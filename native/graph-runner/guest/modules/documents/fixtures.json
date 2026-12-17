@@ -1,0 +1,30 @@
+{
+  "$user": "u1",
+  "migrate": {},
+  "load": {
+    "kind": "timeline",
+    "id": "$timelineId"
+  },
+  "save": {
+    "kind": "timeline",
+    "id": "$timelineId",
+    "baseUpdatedAt": "$updatedAt",
+    "mutationId": "0123456789abcdef0123456789abcdef",
+    "document": { "tracks": [], "clips": [], "markers": [] }
+  },
+  "settings.list": {},
+  "settings.update": { "settings": { "FONT_PATH": "/tmp/fonts" } },
+  "settings.toolRules": {},
+  "settings.setToolRule": { "name": "web_fetch", "rule": "always_allow" },
+  "threads.create": { "title": "Fixture chat" },
+  "threads.update": { "id": "$threadId", "title": "Renamed" },
+  "threads.delete": { "id": "$threadId" },
+  "messages.create": { "role": "user", "content": "hello" },
+  "workflows.create": { "name": "Fixture workflow", "graph": { "nodes": [], "edges": [] } },
+  "workflows.delete": { "id": "$workflowId" },
+  "entities.upsert": { "kind": "prop", "name": "Fixture prop", "descriptor": "a red cube", "imageAssetId": "$imageAssetId" },
+  "entities.update": { "id": "$entityId", "descriptor": "a blue cube" },
+  "entities.delete": { "id": "$entityId" },
+  "create": { "kind": "timeline", "name": "Fixture create", "projectId": "$projectId" },
+  "remove": { "kind": "timeline", "id": "$timelineId" }
+}

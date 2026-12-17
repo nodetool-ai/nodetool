@@ -3,7 +3,6 @@ import { QueueFull, WorkflowFormatUi, InsufficientCredits } from "@comfyorg/sdk"
 import { ApiError } from "@comfyorg/sdk/low";
 import {
   runComfyWorkflow,
-  v2Transport,
   type ComfyJob,
   type ComfyJobError,
   type ComfyOutput,
@@ -11,7 +10,7 @@ import {
   type ComfyRunEvent,
   type ComfyTransport
 } from "@nodetool-ai/integration-nodes";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { v2Transport, type ProcessingContext } from "@nodetool-ai/runtime";
 
 const prompt: ComfyPrompt = {
   "3": { class_type: "KSampler", inputs: { seed: 1, steps: 20 } },

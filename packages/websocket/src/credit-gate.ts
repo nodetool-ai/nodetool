@@ -12,13 +12,30 @@
  * arrives before the run starts, with the model in the message.
  *
  * Like the application-budget gate, it fails open: metering must never take
- * the runner down.
+ * the runner down. A store that is local has no credits to meter. Any other
+ * store without `checkCredits` refuses, so a missing method never lifts the
+ * limit.
  */
-import { checkCredits, type CreditRefusal } from "@nodetool-ai/models";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+import { serverModelInterfaces } from "./session/model-interfaces.js";
+
+/** The store reads of the credit gate. */
+export type CreditStore = Pick<
+  ProcessingContextModelInterfaces,
+  "isLocal" | "checkCredits"
+>;
+
+type CreditCheck = Awaited<
+  ReturnType<NonNullable<CreditStore["checkCredits"]>>
+>;
 
 export type CreditGateResult =
   | { allowed: true }
-  | { allowed: false; refusal: CreditRefusal; reason: string };
+  | {
+      allowed: false;
+      refusal: Extract<CreditCheck, { allowed: false }>["refusal"];
+      reason: string;
+    };
 
 /**
  * In-flight reservations: spend admitted but not yet in the prediction
@@ -81,13 +98,25 @@ export function reservedSpendUsd(userId: string): number {
  * managed provider on `models`, counting spend already admitted but not yet
  * settled. Estimates are floors (unpriceable work estimates 0), so an empty
  * balance blocks even a 0-estimate call. An infinite estimate is refused
- * before the check, so it cannot reach the fail-open path.
+ * before the check, so it cannot reach the fail-open path. `store` is where
+ * the balance is read, by default the server's tables.
  */
 export async function admitSpend(
   userId: string | null | undefined,
   estimatedUsd: number,
-  models: readonly string[] = []
+  models: readonly string[] = [],
+  store: CreditStore = serverModelInterfaces()
 ): Promise<CreditGateResult> {
+  if (store.isLocal) return { allowed: true };
+  const checkCredits = store.checkCredits;
+  if (!checkCredits) {
+    return {
+      allowed: false,
+      refusal: "insufficient_credits",
+      reason:
+        "This store keeps no credit balance, so spend on managed models cannot be checked."
+    };
+  }
   // An unbounded estimate is more than any balance covers. `checkCredits`
   // throws on it, and the catch below would then admit the call.
   if (estimatedUsd === Number.POSITIVE_INFINITY) {
@@ -101,11 +130,11 @@ export async function admitSpend(
   try {
     const safeEstimate =
       Number.isNaN(estimatedUsd) || estimatedUsd <= 0 ? 0 : estimatedUsd;
-    const decision = await checkCredits(
-      userId ?? "1",
-      safeEstimate + reservedSpendUsd(userId ?? "1"),
+    const decision = await checkCredits({
+      userId: userId ?? "1",
+      estimatedUsd: safeEstimate + reservedSpendUsd(userId ?? "1"),
       models
-    );
+    });
     return decision.allowed
       ? { allowed: true }
       : {

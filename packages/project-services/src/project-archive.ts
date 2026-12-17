@@ -105,7 +105,7 @@ import {
   partialContentHash,
   withWorkspaceFingerprint
 } from "@nodetool-ai/asset-services/project-asset-file";
-import { unzipBounded } from "./timeline-bundle.js";
+import { unzipBounded } from "./unzip-bounded.js";
 import {
   exportSourceSize,
   MAX_ZIP_ENTRY_BYTES,

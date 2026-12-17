@@ -77,6 +77,10 @@ export const PRICING_TIERS: Record<string, PricingTier> = {
   // Meta Muse Image — $0.01 per generated image.
   // Source: https://dev.meta.ai/docs/image-generation
   museImage: { costType: CostType.IMAGE_BASED, perImage: 0.01 },
+  // Meta Muse Video 2 — $0.08 per second of input and output video, 720p.
+  // Source: https://openrouter.ai/meta/muse-video-2 (Meta provider row) and
+  // https://fal.ai/models/meta/muse-video-2/text-to-video (2026-12-17).
+  museVideo: { costType: CostType.VIDEO_BASED, perSecondVideo: 0.08 },
   // TTS / Text-to-Speech — per 1000 characters.
   // tts-1 = $15/1M chars ($0.015/1k); tts-1-hd = $30/1M chars ($0.03/1k).
   ttsHd: { costType: CostType.CHARACTER_BASED, per1kChars: 0.015 },
@@ -91,6 +95,10 @@ export const PRICING_TIERS: Record<string, PricingTier> = {
   //   Meshy:  https://www.meshy.ai/pricing
   //   Rodin:  https://hyperhuman.deemos.com/rodin
   // "Preview" = shape-only (fast); "Textured" = preview + refine (PBR textures).
+  // https://docs.meshy.ai/en/api/pricing — 20 credits for mesh only, 30 with textures.
+  // https://www.meshy.ai/pricing — estimate at $20 per 1,000 Pro credits.
+  meshyLatestMeshTier: { costType: CostType.TASK_BASED, perTask: 0.4 },
+  meshyLatestTexturedTier: { costType: CostType.TASK_BASED, perTask: 0.6 },
   meshy4TextPreviewTier: { costType: CostType.TASK_BASED, perTask: 0.42 },
   meshy4TextTexturedTier: { costType: CostType.TASK_BASED, perTask: 1.47 },
   meshy4ImageTier: { costType: CostType.TASK_BASED, perTask: 0.42 },
@@ -115,11 +123,18 @@ export const MODEL_TO_TIER: Record<string, string> = {
   "meta:muse-voice-transcribe-1.0": "museVoiceTranscribe",
   // Meta Muse Image
   "meta:muse-image-1.0": "museImage",
+  // Meta Muse Image 2 — $0.01 per image (https://openrouter.ai/meta/muse-image-2)
+  "meta:muse-image-2.0": "museImage",
+  // Meta Muse Video 2
+  "meta:muse-video-2.0": "museVideo",
   // TTS / Text-to-Speech
   "openai:gpt-4o-mini-tts": "ttsGpt4oMini",
   "openai:tts-1": "ttsHd",
   "openai:tts-1-hd": "ttsUltraHd",
   // Meshy 3D generation — text tier is textured (preview + refine); image is single-step
+  "meshy:latest": "meshyLatestTexturedTier",
+  "meshy:latest-preview": "meshyLatestMeshTier",
+  "meshy:latest-image": "meshyLatestTexturedTier",
   "meshy:meshy-4": "meshy4TextTexturedTier",
   "meshy:meshy-4-preview": "meshy4TextPreviewTier",
   "meshy:meshy-4-image": "meshy4ImageTier",
@@ -188,6 +203,21 @@ export const LOCAL_TOKEN_PRICES: Readonly<Record<string, GenaiProvider>> = {
           or: [
             { equals: "gemini-4-hydrogen" },
             { starts_with: "gemini-4-hydrogen-" }
+          ]
+        },
+        prices: {
+          input_mtok: 1.5,
+          cache_read_mtok: 0.075,
+          output_mtok: 7.5
+        }
+      },
+      {
+        id: "gemini-4-neon",
+        name: "Gemini 4 Neon",
+        match: {
+          or: [
+            { equals: "gemini-4-neon" },
+            { starts_with: "gemini-4-neon-" }
           ]
         },
         prices: {

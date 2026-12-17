@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/vectorstore",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -11,17 +11,18 @@
   "scripts": {
     "build": "node ../../scripts/build-typescript-workspace.mjs",
     "test": "node ../../scripts/run-vitest.mjs run",
+    "test:loopback": "node ../../scripts/run-vitest.mjs run --config vitest.loopback.config.ts",
     "test:watch": "node ../../scripts/run-vitest.mjs",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
     "@nodetool-ai/config": "*",
     "@nodetool-ai/models": "*",
-    "better-sqlite3": "^12.8.0",
+    "@nodetool-ai/models-core": "*",
     "sqlite-vec": "^0.1.7-alpha.2"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
+    "@nodetool-ai/daemon-client": "*",
     "@types/node": "^22.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1"

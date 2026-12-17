@@ -320,9 +320,14 @@ private slots:
         const std::int64_t wakesAfter = engine.stats().workerWakes;
         const std::uint64_t genAfter = engine.feed().device.load().generation;
         QCOMPARE(genAfter, genBefore + 10);
-        QVERIFY2(wakesAfter >= wakesBefore + 20,
+        // Only the worker's drainDevicePublications() advances publishedNotifSeq, which
+        // each simulateDeviceNotification() waits for, and the generation it publishes.
+        // A notification that lands after the worker counted its wake is drained in the
+        // same iteration (workerLoop drains twice per pass), so wakes per notification
+        // can be below one. The worker must have woken at least once.
+        QVERIFY2(wakesAfter > wakesBefore,
                  qPrintable(QStringLiteral("N2 device notifications did not hand publication to the non-audio worker "
-                                           "(workerWakes delta=%1, expected >= 20)")
+                                           "(workerWakes delta=%1)")
                                 .arg(wakesAfter - wakesBefore)));
 
         // Lock-free audio-loop notification path (PulseAudio): invoking notification handler

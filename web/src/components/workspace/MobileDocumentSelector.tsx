@@ -78,7 +78,6 @@ const styles = (theme: Theme) =>
     "&:active": {
       backgroundColor: theme.vars.palette.action.hover
     },
-    "& .glyph": { flexShrink: 0 },
     "& .doc-title": {
       flex: 1,
       minWidth: 0,
@@ -235,17 +234,6 @@ const MobileDocumentSelector = ({
         }
         onClick={() => setOpen(true)}
       >
-        {activeTab ? (
-          <span className="glyph" style={{ color: typeColor[activeTab.type] }}>
-            {typeGlyph[activeTab.type]}
-          </span>
-        ) : (
-          homeIsActive && (
-            <span className="glyph" style={{ color: PROJECT_COLOR }}>
-              {PROJECT_HOME_GLYPH}
-            </span>
-          )
-        )}
         <span className="doc-title">
           {activeTab
             ? tabDisplayTitle(activeTab, t)

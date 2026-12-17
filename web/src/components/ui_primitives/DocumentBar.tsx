@@ -44,18 +44,6 @@ import { TYPOGRAPHY } from "./tokens";
 /** Bar height, px: the `normal` toolbar density. */
 export const DOCUMENT_BAR_HEIGHT = 40;
 
-const visuallyHidden = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap"
-} as const;
-
-/** Below this bar width the save status keeps only its dot. */
-const COMPACT_BAR_WIDTH = 640;
-
 /** Below this bar width the title gets a row of its own. */
 const WRAPPING_BAR_WIDTH = 480;
 
@@ -127,11 +115,6 @@ const DocumentBarInternal: React.FC<DocumentBarProps> = ({
         containerType: "inline-size",
         // A button label never breaks over two lines inside the row.
         "& .MuiButton-root": { whiteSpace: "nowrap" },
-        // Under the compact width the save status keeps its dot and its
-        // label stays readable to screen readers only.
-        [`@container (max-width: ${COMPACT_BAR_WIDTH}px)`]: {
-          "& .document-bar-status .save-state-label": visuallyHidden
-        },
         // On a phone the title takes the first row and the slots follow on
         // the next, so a long title never squeezes them. Without a title the
         // save status stays inline: alone on a row it was a stray dot. A rule

@@ -755,7 +755,7 @@ int main(int argc, char** argv) {
                     workerThread.join();
                     check(callbackCount == 0 && callbackRanOnMessageThread,
                           "D1: latency callback never executes synchronously on listener or audio/worker thread");
-                    pumpMessageQueue(60);
+                    pumpMessageQueueUntil([&] { return callbackCount >= 1; }, 2000);
                     check(callbackRanOnMessageThread,
                           "D1: coalesced latency callback runs on the JUCE message thread");
                     check(callbackCount >= 1 && callbackLat == 1024 && lastGen > genBeforeD2,
@@ -789,7 +789,7 @@ int main(int argc, char** argv) {
                         }
                         check(callbackCount == 0 && callbackRanOnMessageThread,
                               "C1: worker-thread latency burst never executes callback synchronously");
-                        pumpMessageQueue(60);
+                        pumpMessageQueueUntil([&] { return callbackLat == 1280; }, 2000);
                         check(callbackRanOnMessageThread && callbackCount >= 1 && callbackLat == 1280 && lastGen > genBeforeBurst,
                               "C1: message-thread timer delivers coalesced final latency",
                               "count=" + juce::String(callbackCount) + " lat=" + juce::String(callbackLat));
@@ -815,9 +815,10 @@ int main(int argc, char** argv) {
                         }
                         pumpMessageQueue(40);
                         check(destroyedCbCount == 0, "C1: destroyed Instance never fires pending timer callback");
-                        // Restore 1024 for D12.4 bypass check below.
+                        // Restore 1024 for D12.4 bypass check below. Wait for its callback, so a
+                        // late one cannot count as the bypass callback D12.4 waits for.
                         dynParams[1]->setValueNotifyingHost(1024.0f / 2048.0f);
-                        pumpMessageQueue(60);
+                        pumpMessageQueueUntil([&] { return callbackLat == 1024; }, 2000);
                     }
 
                     // D12.4: VST3 internal bypass parameter drops effective latency to 0 and emits callback.

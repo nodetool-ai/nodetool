@@ -3,6 +3,7 @@ import { settingCatalog } from "@nodetool-ai/config";
 import { CLOUD_HIDDEN_SETTING_GROUPS } from "@nodetool-ai/protocol";
 import {
   hostSettingsRefusalMessage,
+  isOperatorOnlySetting,
   refusedHostSettingKeys,
   userSettingCatalog
 } from "../src/host-settings.js";
@@ -62,6 +63,26 @@ describe("host settings", () => {
     );
     expect(cloud.map((d) => d.envVar)).toContain("AUTOSAVE_ENABLED");
     expect(userSettingCatalog(FULL)).toHaveLength(settingCatalog().length);
+  });
+
+  it("keeps ComfyUI, browser and trace addresses for the operator on the cloud profile", () => {
+    const keys = [
+      "COMFY_SERVER_URL",
+      "COMFY_TARGET",
+      "COMFY_WORKER_URL",
+      "COMFY_WORKER_TOKEN",
+      "BROWSER_URL",
+      "TRACELOOP_BASE_URL"
+    ];
+    expect(refusedHostSettingKeys([...keys, "COMFY_API_KEY"], CLOUD)).toEqual(keys);
+    const listed = userSettingCatalog(CLOUD).map((def) => def.envVar);
+    for (const key of keys) {
+      expect(listed).not.toContain(key);
+      expect(isOperatorOnlySetting(key, CLOUD)).toBe(true);
+      expect(isOperatorOnlySetting(key, FULL)).toBe(false);
+    }
+    expect(listed).toContain("COMFY_API_KEY");
+    expect(isOperatorOnlySetting("COMFY_API_KEY", CLOUD)).toBe(false);
   });
 
   it("names the refused keys", () => {

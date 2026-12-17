@@ -103,6 +103,27 @@ namespace strata::dsp
         factorySamples[11] = synthContrabassTimpani();
     }
 
+    const SampleData* SampleBank::getSampleRaw(int index) const noexcept
+    {
+        if (index == kUserSourceIndex)
+        {
+            // Publish-and-revalidate (hazard pointer), seq_cst so the message thread sees it
+            // before it frees a retired sample. The loop only repeats if a load swapped meanwhile.
+            const SampleData* raw = userSampleRaw.load();
+            while (raw != nullptr)
+            {
+                audioHazard.store(raw);
+                const SampleData* again = userSampleRaw.load();
+                if (again == raw)
+                    return raw;
+                raw = again;
+            }
+            return factorySamples[0].get();
+        }
+        const int clamped = std::clamp(index, 0, kNumFactorySources - 1);
+        return factorySamples[static_cast<size_t>(clamped)].get();
+    }
+
     std::shared_ptr<const SampleData> SampleBank::getSample(int index) const
     {
         if (index == kUserSourceIndex)
@@ -139,6 +160,12 @@ namespace strata::dsp
             return false;
         }
 
+        if (reader->numChannels == 0 || !std::isfinite(reader->sampleRate) || reader->sampleRate <= 0.0)
+        {
+            errorOut = "Audio file has no playable channels.";
+            return false;
+        }
+
         // Cap at 30 seconds for safe memory footprint in granular buffer
         const int64_t maxSamples = static_cast<int64_t>(reader->sampleRate * 30.0);
         const int numSamples = static_cast<int>(std::min<int64_t>(reader->lengthInSamples, maxSamples));
@@ -156,7 +183,11 @@ namespace strata::dsp
         data->buffer.setSize(2, numSamples);
 
         juce::AudioBuffer<float> raw(static_cast<int>(reader->numChannels), numSamples);
-        reader->read(&raw, 0, numSamples, 0, true, true);
+        if (!reader->read(&raw, 0, numSamples, 0, true, true) || raw.getNumChannels() <= 0)
+        {
+            errorOut = "Failed to read audio file.";
+            return false;
+        }
 
         if (raw.getNumChannels() == 1)
         {
@@ -172,11 +203,25 @@ namespace strata::dsp
         normalizeAndFadeEdges(data->buffer, 0.90f);
         computePeaks(*data);
 
+        std::vector<std::shared_ptr<const SampleData>> toFree;
         {
             const juce::SpinLock::ScopedLockType lock(userLock);
+            if (userSample != nullptr)
+                retiredUserSamples.push_back(userSample); // Retain off-thread so audio thread never frees
             userSample = std::move(data);
+            userSampleRaw.store(userSample.get());
+
+            // Release retired samples the audio thread no longer holds. The audio thread
+            // publishes the sample it uses in audioHazard before it dereferences it.
+            const SampleData* inUse = audioHazard.load();
+            for (auto it = retiredUserSamples.begin(); it != retiredUserSamples.end();)
+            {
+                if (it->get() != inUse) { toFree.push_back(std::move(*it)); it = retiredUserSamples.erase(it); }
+                else ++it;
+            }
         }
-        userSampleLoaded.store(true);
+        toFree.clear(); // free the buffers on the message thread, outside the lock
+        userSampleLoaded.store(true, std::memory_order_release);
         return true;
     }
 

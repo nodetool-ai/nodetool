@@ -13,7 +13,7 @@ Column {
     required property string labelPrefix
     required property string namePrefix
     readonly property var fill: editor.style[field]
-    spacing: Ui.Metrics.xs
+    spacing: InspectorTokens.rowSpacing
     function typeChange(type) {
         if (type === "none") {
             editor.set(field, undefined);
@@ -116,6 +116,7 @@ Column {
             ariaLabel: root.labelPrefix + " stops"
             value: Helpers.formatGradientStops(root.fill?.stops)
             allowEmpty: true
+            monospace: true
             disabled: root.editor.locked
             onCommit: raw => {
                 const stops = Helpers.parseGradientStops(raw);

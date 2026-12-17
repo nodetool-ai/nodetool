@@ -15,10 +15,24 @@ function runtime(id: string): SdkV1Requirement {
 
 describe("NodeTool SDK v1 runtime requirement probe", () => {
   it("reports the server's own runtimes as available", async () => {
-    const probe = createNodeToolSdkV1RuntimeProbe({ getPythonBridgeReady: () => false });
-    // libav runs in process, so an older requirement naming ffmpeg is met.
-    for (const id of ["typescript", "ffmpeg", "ffprobe"]) {
+    const probe = createNodeToolSdkV1RuntimeProbe({
+      getPythonBridgeReady: () => false,
+      hasFfmpegBinary: () => true
+    });
+    for (const id of ["node", "typescript", "ffmpeg", "ffprobe"]) {
       await expect(probe(runtime(id))).resolves.toEqual({ status: "available", message: null });
+    }
+  });
+
+  it("reports ffmpeg and ffprobe unavailable when no ffmpeg binary is found", async () => {
+    const probe = createNodeToolSdkV1RuntimeProbe({
+      getPythonBridgeReady: () => false,
+      hasFfmpegBinary: () => false
+    });
+    for (const id of ["ffmpeg", "ffprobe"]) {
+      await expect(probe(runtime(id))).resolves.toMatchObject({
+        status: "unavailable"
+      });
     }
   });
 

@@ -515,6 +515,11 @@ sec(
   "OpenRouter",
   "OpenRouter API key for accessing multiple AI models through a unified API. Get yours at https://openrouter.ai/settings/keys"
 );
+s(
+  "OPENROUTER_VIDEO_MAX_RESOLUTION",
+  "OpenRouter",
+  "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged"
+);
 sec(
   "REQUESTY_API_KEY",
   "Requesty",
@@ -906,6 +911,7 @@ s("USEAPI_DREAMINA_ACCOUNT", "useapi.net", "Dreamina account ID (region:email) f
 sec("VGENV_API_KEY", "vgenv", "vgenv API key for MiniMax H3 video generation. Get yours at https://vgenv.com/api-keys");
 sec("KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication");
 sec("BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/");
+sec("GIKY_API_KEY", "Giky", "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/");
 sec("TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/");
 sec("MESHY_API_KEY", "Meshy", "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys");
 sec("RODIN_API_KEY", "Rodin", "Rodin AI API key for 3D model generation. Get yours at https://hyperhuman.deemos.com/");

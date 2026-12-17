@@ -14,7 +14,7 @@
 import { and, desc, eq, gte, inArray, lt, lte, notInArray } from "drizzle-orm";
 import { createLogger } from "@nodetool-ai/config";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { userEvents } from "./schema/user-events.js";
 
 const log = createLogger("nodetool.models.user-event");

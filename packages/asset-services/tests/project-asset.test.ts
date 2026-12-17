@@ -213,6 +213,27 @@ describe.each(["local", "storage"] as const)(
       expect(await rawStore.exists(rawStore.uriForKey(key))).toBe(false);
     });
 
+    it("reads the file without asking the store for the id key first", async () => {
+      const asset = await fox();
+      const uri = assetStore.uriForKey(
+        getAssetStorageKey(USER, asset.id, asset.content_type)
+      );
+      const asked = vi.spyOn(rawStore, "retrieve");
+      const statted = vi.spyOn(rawStore, "stat");
+      const checked = vi.spyOn(rawStore, "exists");
+
+      expect(await assetStore.retrieve(uri)).toEqual(PNG);
+      expect(
+        await assetStore.retrieveRange(uri, { start: 1, end: 3 })
+      ).toEqual(PNG.subarray(1, 4));
+      expect(await assetStore.exists(uri)).toBe(true);
+      expect(await assetStore.stat(uri)).toMatchObject({ size: PNG.byteLength });
+      // A storage-backed folder reads through the same store, under its own prefix.
+      for (const spy of [asked, statted, checked]) {
+        expect(spy.mock.calls.map(([called]) => called)).not.toContain(uri);
+      }
+    });
+
     it("resolves the id key to the file only for its owner and its extension", async () => {
       const asset = await fox();
 

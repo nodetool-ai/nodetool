@@ -257,7 +257,7 @@ private slots:
     QTest::keyClick(window.windowHandle(), Qt::Key_G, Qt::ControlModifier);
     QTest::keyClick(widget->inputWidget(), Qt::Key_Z, Qt::ControlModifier);
     QCOMPARE(window.document()->nodes().size(), 4); QCOMPARE(window.document()->undoStack()->index(), 1);
-    const auto token = presenter->generation(); window.session()->credentialsChanged(QUrl{}, {}, "another-account");
+    const auto token = presenter->generation(); window.session()->serverChanged();
     QVERIFY(!presenter->active()); presenter->commit("stale credentials", token); QCoreApplication::processEvents(); QCOMPARE(window.document()->snapshot(), baseline);
     openNote(window); QTRY_VERIFY(presenter->active()); const auto documentToken = presenter->generation();
     auto replacement = workflow(); auto graph = replacement["graph"].toObject(); auto nodes = graph["nodes"].toArray(); auto first = nodes[0].toObject();

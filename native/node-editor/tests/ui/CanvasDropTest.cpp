@@ -1,6 +1,7 @@
 #include "../support/CanvasProbe.h"
 #include "ui/EditorWindow.h"
 #include "graph/CanvasDropController.h"
+#include <QWebSocket>
 #include "canvas/CanvasStyle.h"
 #include <QBuffer>
 #include <QDragEnterEvent>
@@ -79,7 +80,7 @@ public:
           const auto target = bytes.split(' ').value(1); const auto url = QUrl("http://fixture" + QString::fromUtf8(target));
           QJsonObject response; int status = 200;
           if (target.startsWith("/api/nodes/metadata")) response = {{"nodes", metadata()}};
-          else if (target == "/api/workflows/bound") response = workflow;
+          else if (target.startsWith("/trpc/workflows.get?")) response = {{"result", QJsonObject{{"data", workflow}}}};
           else if (target == "/api/assets" && bytes.startsWith("POST")) {
             ++uploads;
             const auto marker = bytes.indexOf("name=\"json\""); const auto begin = bytes.indexOf("\r\n\r\n", marker) + 4;
@@ -90,23 +91,24 @@ public:
             assets[id] = response; status = uploadStatus;
             if (delayUpload) { pending.append({socket, response, status}); return; }
           } else if (target.startsWith("/trpc/assets.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object(); const auto requested = input["id"].toString();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object(); const auto requested = input["id"].toString();
             auto id = requested;
             if (requested.size() == 12) { QStringList matches; for (auto it = assets.begin(); it != assets.end(); ++it) if (it.key().left(12) == requested) matches.append(it.key()); if (matches.size() == 1) id = matches.first(); else status = 409; }
             auto asset = assets.value(id); if (asset.isEmpty() && status == 200) status = 404; if (assetStatus != 200) status = assetStatus;
             if (mismatchId) asset["id"] = "ffffffffffffffffffffffffffffffff";
             response = {{"result", QJsonObject{{"data", asset}}}};
+            if (status == 409) response = {{"error", QJsonObject{{"message", "ambiguous id"}, {"data", QJsonObject{{"code", "CONFLICT"}, {"httpStatus", 409}}}}}};
             if (delayAsset) { pending.append({socket, response, status}); return; }
           } else if (target.startsWith("/trpc/assets.list") || target.startsWith("/trpc/assets.search")) {
-            if (target.startsWith("/trpc/assets.list")) listInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object());
+            if (target.startsWith("/trpc/assets.list")) listInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object());
             response = {{"result", QJsonObject{{"data", QJsonObject{{"assets", listed}, {"next", QJsonValue::Null}}}}}};
           }
           else if (target.startsWith("/trpc/projects.documentByFile")) {
-            documentInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object());
+            documentInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object());
             response = {{"result", QJsonObject{{"data", documentByFile}}}};
           }
           else if (target.startsWith("/trpc/storyboards.get") || target.startsWith("/trpc/scripts.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             const bool board = target.startsWith("/trpc/storyboards.get");
             documentGets.append(input["id"].toString());
             response = {{"result", QJsonObject{{"data", QJsonObject{{"id", input["id"]}, {"name", board ? "Launch" : "Pilot"}, {"updatedAt", "r1"},
@@ -193,7 +195,7 @@ private slots:
     QMimeData mime; mime.setUrls({QUrl::fromLocalFile(path)}); server.delayUpload = true;
     QVERIFY(drop(window, mime, point)); QTRY_COMPARE(server.uploads, 1); QVERIFY(window.document()->nodes().isEmpty()); QVERIFY(!controller(window)->transfers().isEmpty());
     QCOMPARE(server.uploadMetadata[0]["workflow_id"].toString(), QString("bound")); QCOMPARE(server.uploadMetadata[0]["parent_id"].toString(), QString("1"));
-    QVERIFY(server.requests.last().contains("Authorization: Bearer drop-token")); server.delayUpload = false; server.release();
+    QVERIFY(server.requests.last().toLower().contains("authorization: bearer drop-token")); server.delayUpload = false; server.release();
     QTRY_COMPARE(window.document()->nodes().size(), 1); const auto node = window.document()->nodes()[0].toObject();
     QCOMPARE(node["type"].toString(), QString("nodetool.constant.Image")); QCOMPARE(node["data"].toObject()["extra"].toString(), QString("kept"));
     const auto reference = node["data"].toObject()["value"].toObject(); const auto id = reference["asset_id"].toString(); QCOMPARE(id.size(), 32);
@@ -461,7 +463,7 @@ private slots:
     auto next = window.document()->snapshot(); next["id"] = "other-workflow"; QVERIFY(window.document()->load(next)); server.release(); QTest::qWait(30);
     QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), next); QVERIFY(window.document()->nodes().isEmpty());
     server.delayAsset = false; server.delayContent = true; QMimeData textDrop; assetMime(id, textDrop); QVERIFY(drop(window, textDrop, QPointF(180, 150))); QTRY_VERIFY(!server.pendingText.isEmpty());
-    window.session()->credentialsChanged(server.url(), "new-account-token", "2"); server.release(); QTest::qWait(30);
+    window.session()->serverChanged(); server.release(); QTest::qWait(30);
     QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), next); QVERIFY(window.document()->nodes().isEmpty());
   }
   void failedUploadCancelRetryAndScopeIsolation() {
@@ -478,8 +480,8 @@ private slots:
     server.uploadStatus = 200; clickUpload(window, "canvas-drop-retry-" + key); QTRY_COMPARE(window.document()->nodes().size(), 1);
     window.action("Undo"); server.delayUpload = true; QVERIFY(drop(window, mime, QPointF(220, 170))); QTRY_VERIFY(!server.pending.isEmpty()); key = drops->transfers()[0].toMap()["key"].toString(); QTRY_VERIFY(uploadPanel(window)); clickUpload(window, "canvas-drop-cancel-" + key); server.release(); QTest::qWait(30); QVERIFY(window.document()->nodes().isEmpty()); QCOMPARE(drops->transfers()[0].toMap()["state"].toString(), QString("cancelled"));
     clickUpload(window, "canvas-drop-retry-" + key); QTRY_VERIFY(!server.pending.isEmpty()); const auto local = window.document()->snapshot();
-    window.session()->credentialsChanged(server.url(), "next-token", "2"); server.release(); QTest::qWait(30); QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), local);
-    window.session()->credentialsChanged(server.url(), "drop-token", "1"); QVERIFY(drop(window, mime, QPointF(220, 170))); QTRY_VERIFY(!server.pending.isEmpty());
+    window.session()->serverChanged(); server.release(); QTest::qWait(30); QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), local);
+    window.session()->serverChanged(); QVERIFY(drop(window, mime, QPointF(220, 170))); QTRY_VERIFY(!server.pending.isEmpty());
     auto next = local; next["id"] = "next-workflow"; QVERIFY(window.document()->load(next)); server.release(); QTest::qWait(30); QVERIFY(window.document()->nodes().isEmpty()); QVERIFY(drops->transfers().isEmpty());
   }
   // Saved sketches and timelines enter as constant nodes on the pane, with

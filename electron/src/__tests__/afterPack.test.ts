@@ -208,9 +208,11 @@ describe("placeNodeRuntime", () => {
 
   it("copies the matching-arch node binary + npm into backend/runtime", async () => {
     const cacheRoot = path.join(tempDir, "cache");
-    const srcDir = path.join(cacheRoot, "darwin-arm64");
+    const platform = process.platform === "win32" ? "win32" : "darwin";
+    const binary = platform === "win32" ? "node.exe" : "node";
+    const srcDir = path.join(cacheRoot, `${platform}-arm64`);
     await fs.promises.mkdir(path.join(srcDir, "npm", "bin"), { recursive: true });
-    await fs.promises.writeFile(path.join(srcDir, "node"), "#!fake-node\n");
+    await fs.promises.writeFile(path.join(srcDir, binary), "#!fake-node\n");
     await fs.promises.writeFile(
       path.join(srcDir, "npm", "bin", "npm-cli.js"),
       "// fake npm\n"
@@ -218,7 +220,7 @@ describe("placeNodeRuntime", () => {
 
     const appOutDir = path.join(tempDir, "dist");
     const context = {
-      electronPlatformName: "darwin",
+      electronPlatformName: platform,
       arch: "arm64",
       appOutDir,
       packager: { appInfo: { productFilename: "Nodetool" } },
@@ -231,9 +233,11 @@ describe("placeNodeRuntime", () => {
       "backend",
       "runtime"
     );
-    const placed = path.join(runtimeDir, "node");
-    expect(fs.existsSync(placed)).toBe(true);
-    expect((fs.statSync(placed).mode & 0o111) !== 0).toBe(true); // executable
+    const placed = path.join(runtimeDir, binary);
+    expect(fs.readFileSync(placed, "utf8")).toBe("#!fake-node\n");
+    if (platform !== "win32") {
+      expect(fs.statSync(placed).mode & 0o111).not.toBe(0);
+    }
     // npm CLI ships next to the bundled node so installs stay self-contained.
     expect(
       fs.existsSync(path.join(runtimeDir, "npm", "bin", "npm-cli.js"))

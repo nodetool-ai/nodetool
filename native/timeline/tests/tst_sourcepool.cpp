@@ -2,41 +2,78 @@
 // a decoder's I/O, and the FFmpeg interrupt callback ends a blocked read so
 // the decoder is joined soon after.
 
+#include "audio/AudioSource.h"
+#include "server/ServerSource.h"
 #include "preview/FfmpegSource.h"
 #include "preview/FrameCache.h"
 #include "preview/SourcePool.h"
 #include "preview/StillImageSource.h"
 #include "preview/hw/HwInterop.h"
 
+#include <QDir>
+#include <QFile>
 #include <QElapsedTimer>
 #include <QHostAddress>
 #include <QImage>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QScopeGuard>
+#include <future>
 #include <QTcpServer>
 #include <QTest>
 #include <QThread>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 extern "C" {
 #include <libavformat/avio.h>
+#include <libavutil/error.h>
 }
 
 using namespace nt;
 
 namespace {
 
-// A TCP listener that accepts connections (through the backlog) and never
-// sends a byte: FFmpeg's read on it blocks until interrupted. QTcpServer, so
-// the test also builds on Windows (M6); with no event loop it never accepts.
-class StalledServer {
+// Owned by the test thread. No bytes arrive until the decoder is retired.
+class StalledInput {
 public:
-    StalledServer() { m_server.listen(QHostAddress::LocalHost, 0); }
-    std::string url() const { return "tcp://127.0.0.1:" + std::to_string(m_server.serverPort()); }
+    StalledInput() {
+        if (avio_find_protocol_name("tcp://127.0.0.1:1") && m_server.listen(QHostAddress::LocalHost, 0)) {
+            url = "tcp://127.0.0.1:" + std::to_string(m_server.serverPort());
+            return;
+        }
+#ifdef Q_OS_UNIX
+        // FFmpeg retries EAGAIN on a nonblocking pipe and checks its interrupt
+        // callback between attempts. This also works without loopback access.
+        if (::pipe(m_pipe.data()) == 0 && ::fcntl(m_pipe[0], F_SETFL, O_NONBLOCK) == 0) {
+            url = "pipe:" + std::to_string(m_pipe[0]);
+        }
+#endif
+    }
+    StalledInput(const StalledInput&) = delete;
+    StalledInput& operator=(const StalledInput&) = delete;
+#ifdef Q_OS_UNIX
+    ~StalledInput() {
+        for (auto fd : m_pipe) if (fd >= 0) ::close(fd);
+    }
+#else
+    ~StalledInput() = default;
+#endif
+    std::string url;
 
 private:
     QTcpServer m_server;
+#ifdef Q_OS_UNIX
+    std::array<int, 2> m_pipe{-1, -1};
+#endif
 };
 
 Timeline oneClip(const std::string& mediaPath) {
@@ -109,6 +146,134 @@ private slots:
         if (name.contains("ardware") && hardwareUnavailable()) QSKIP("no hardware decode in this build or on this machine");
     }
 
+    void localTimelinePlaysWithoutCachingBytes() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString root = directory.filePath("cache");
+        const auto previous = qgetenv("NODETOOL_TIMELINE_CACHE_DIR");
+        const auto restore = qScopeGuard([&] {
+            if (previous.isNull()) qunsetenv("NODETOOL_TIMELINE_CACHE_DIR");
+            else qputenv("NODETOOL_TIMELINE_CACHE_DIR", previous);
+        });
+        qputenv("NODETOOL_TIMELINE_CACHE_DIR", root.toUtf8());
+        const server::AssetCacheRoot cache(server::timelineCacheDirectory());
+        QCOMPARE(cache.path(), root);
+        QVERIFY(QDir().mkpath(root));
+        const auto cachePath = std::filesystem::path(root.toStdU16String());
+        // A temporary cache entry also changes the empty root's directory timestamp.
+        std::filesystem::last_write_time(cachePath, std::filesystem::file_time_type::clock::now() - std::chrono::hours(24));
+        const auto before = std::filesystem::last_write_time(cachePath);
+        auto loaded = server::loadTimelineSource(QStringLiteral(NT_FIXTURES_DIR "/av-sync.json"), cache);
+        if (!loaded.timeline) QFAIL(qPrintable(loaded.error));
+        const auto& timeline = *loaded.timeline;
+        QVERIFY(!timeline.clips.empty());
+        const auto& clip = timeline.clips.front();
+        SourcePool pool;
+        pool.update(timeline, clip.startMs, {clip.id});
+        auto* source = dynamic_cast<FfmpegSource*>(pool.sourceFor(clip.id));
+        QVERIFY(source);
+        QTRY_VERIFY_WITH_TIMEOUT(source->decoder().frameAt(clip.inPointMs / 1000.) && source->decoder().exact(), 5000);
+        QVERIFY(source->decoder().leasedInput());
+        std::string error;
+        auto sound = audio::AudioSource::open(source->decoder().leasedInput()->clone(), 48000, &error);
+        QVERIFY2(sound, error.c_str());
+        std::array<float, 256> samples{};
+        QCOMPARE(sound->read(samples.data(), samples.size() / 2), 128);
+        const auto original = nodetool::MediaLease::openLocal(
+            std::filesystem::path(QStringLiteral(NT_FIXTURES_DIR "/media/flash-beep-720p30.mov").toStdU16String()));
+        QVERIFY(original);
+        QCOMPARE(source->decoder().cacheKey(), std::string(original.value().cacheKey()));
+        QVERIFY(QDir(root).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System));
+        QVERIFY(std::filesystem::last_write_time(cachePath) == before);
+    }
+
+    void localFileUrlAndUnsupportedProtocol() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath("clip 1.mp4");
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        auto url = QUrl::fromLocalFile(path);
+        url.setHost(QStringLiteral("localhost"));
+        MediaInput local(url.toEncoded().toStdString());
+        QVERIFY(!acquireLocalInput(local));
+        const auto original = nodetool::MediaLease::openLocal(path.toStdU16String());
+        QVERIFY(original);
+        QCOMPARE(std::get<LeasedInput>(local).lease.cacheKey(), original.value().cacheKey());
+#ifndef _WIN32
+        QTemporaryFile colonFile(QStringLiteral("take:XXXXXX.mp4"));
+        QVERIFY(colonFile.open());
+        MediaInput colon(QFileInfo(colonFile.fileName()).fileName().toStdString());
+        QVERIFY(!acquireLocalInput(colon));
+        QVERIFY(std::holds_alternative<LeasedInput>(colon));
+#endif
+        MediaInput network("unregistered+scheme://server/clip");
+        QVERIFY(!acquireLocalInput(network));
+        QVERIFY(std::holds_alternative<std::string>(network));
+    }
+
+    void leaseIoStopsAnActiveRead() {
+        using namespace nodetool;
+        using namespace std::chrono_literals;
+        struct WaitingReader final : ByteReader {
+            std::promise<void> entered;
+            std::mutex mutex;
+            std::uint64_t size() const noexcept override { return 64; }
+            Result<std::size_t> read(std::uint64_t, std::span<std::byte>, std::stop_token stop) override {
+                std::condition_variable_any cv;
+                std::unique_lock lock(mutex);
+                entered.set_value();
+                cv.wait_for(lock, stop, 2s, [] { return false; });
+                return Error{stop.stop_requested() ? Errc::Cancelled : Errc::Timeout, {}, {}};
+            }
+        };
+        auto reader = std::make_unique<WaitingReader>();
+        auto entered = reader->entered.get_future();
+        auto& waitMutex = reader->mutex;
+        std::stop_source stop;
+        LeaseIo io(std::move(reader), stop.get_token());
+        auto result = std::async(std::launch::async, [&] {
+            uint8_t byte;
+            return avio_read(io.context(), &byte, 1);
+        });
+        QVERIFY(entered.wait_for(1s) == std::future_status::ready);
+        {
+            // The read releases its mutex only after entering the wait.
+            std::lock_guard lock(waitMutex);
+            QVERIFY(result.wait_for(0ms) == std::future_status::timeout);
+        }
+        stop.request_stop();
+        QVERIFY(result.wait_for(100ms) == std::future_status::ready);
+        QCOMPARE(result.get(), AVERROR_EXIT);
+    }
+
+    void largeStillPixels_data() {
+        QTest::addColumn<QString>("name");
+        for (const char* name : {"opaque.png", "alpha.png", "opaque.jpg"}) {
+            QTest::newRow(name) << QString::fromLatin1(name);
+        }
+    }
+
+    void largeStillPixels() {
+        QFETCH(QString, name);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(name);
+        QImage source(384, 256, QImage::Format_ARGB32);
+        QRandomGenerator noise(1234);
+        noise.fillRange(reinterpret_cast<quint32*>(source.bits()), source.sizeInBytes() / sizeof(quint32));
+        if (!name.startsWith(u"alpha")) source = source.convertToFormat(QImage::Format_RGB32);
+        QVERIFY(source.save(path));
+        QVERIFY(QFileInfo(path).size() > 32768);
+        auto lease = nodetool::MediaLease::openLocal(path.toStdU16String());
+        QVERIFY(lease);
+        const auto expected = QImage(path).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        QVERIFY(!expected.isNull());
+        LeasedInput input(std::move(lease.value()), QFileInfo(path).suffix().toStdString());
+        QCOMPARE(StillImageSource::readImage(input, {}), expected);
+        QVERIFY(StillImageSource::readImage(lease.value().clone(), {}).isNull());
+    }
+
     void transparentStillImageDrawsFromRgba_data() {
         QTest::addColumn<bool>("image");
         QTest::newRow("image clip") << true;
@@ -141,11 +306,10 @@ private slots:
         }
     }
     void decoderDestructorInterruptsBlockedIo() {
-        // The LGPL FFmpeg that CI builds has --disable-network: no tcp:// to block on.
-        if (!avio_find_protocol_name("tcp://127.0.0.1:1")) QSKIP("FFmpeg has no tcp protocol");
-        StalledServer server;
-        auto decoder = std::make_unique<FfmpegDecoder>(server.url(), 0.0);
-        QThread::msleep(300);  // the worker is now blocked reading the socket
+        StalledInput input;
+        if (input.url.empty()) QSKIP("no interruptible FFmpeg input available");
+        auto decoder = std::make_unique<FfmpegDecoder>(input.url, 0.0);
+        QThread::msleep(300);  // the worker is now blocked reading the input
         QVERIFY(!decoder->facts());
         QElapsedTimer t;
         t.start();
@@ -154,11 +318,12 @@ private slots:
     }
 
     void closingAClipDoesNotBlockTheRenderThread() {
-        StalledServer server;
+        StalledInput input;
+        if (input.url.empty()) QSKIP("no interruptible FFmpeg input available");
         SourcePool pool;
-        pool.update(oneClip(server.url()), 0.0);
+        pool.update(oneClip(input.url), 0.0);
         QCOMPARE(pool.openDecoders(), 1);
-        QThread::msleep(300);  // its worker is blocked reading the socket
+        QThread::msleep(300);  // its worker is blocked reading the input
 
         QElapsedTimer t;
         t.start();
@@ -179,7 +344,6 @@ private slots:
     // injected stall never returns, as a blocked VTDecompressionSession.
     void queuedHardwareStallsHaveBoundedJoinedTeardown() {
         ModeScope scope(DecodeMode::Hardware);
-        FrameCache::shared().clear();
         Timeline tl = oneClip(media("numbered-a-1080p30.mp4"));
         for (int i = 1; i < 4; ++i) {
             Clip clip = tl.clips.front();
@@ -207,7 +371,6 @@ private slots:
 
     void stalledHardwareDecoderFallsBackToSoftware() {
         ModeScope scope(DecodeMode::Hardware);
-        FrameCache::shared().clear();
         const Timeline tl = oneClip(media("numbered-a-1080p30.mp4"));
         QElapsedTimer teardown;
         {
@@ -268,9 +431,9 @@ private slots:
     // reading, so only decoded frames count as progress.
     void hardwareDecoderThatLosesFramesFallsBack() {
         ModeScope scope(DecodeMode::Hardware);
-        FrameCache::shared().clear();
         const Timeline tl = oneClip(media("numbered-a-1080p30.mp4"));
-        SourcePool pool;
+        auto cache = std::make_shared<FrameCache>();
+        SourcePool pool(cache);
         setTestHardwareFrameLossAfterFrames(3);
         frame(pool, tl, 0.0);
         setTestHardwareFrameLossAfterFrames(-1);
@@ -281,11 +444,12 @@ private slots:
         // after the seek to 3 s would land on the keyframe before it and,
         // followed by the end of the stream, count as the exact pick there.
         // The cache proves frame 1 only once frame 2, the third, is published.
-        const std::string path = media("numbered-a-1080p30.mp4");
+        auto lease = nodetool::MediaLease::openLocal(media("numbered-a-1080p30.mp4"));
+        QVERIFY(lease);
         bool thirdPublished = false;
         while (!thirdPublished && t.elapsed() < 4000) {
             frame(pool, tl, 0.0, &exact);
-            thirdPublished = FrameCache::shared().lookup(path, 1.5 / 30.0) != nullptr;
+            thirdPublished = cache->lookup(std::string(lease.value().cacheKey()), 1.5 / 30.0) != nullptr;
             QThread::msleep(2);
         }
         QVERIFY2(thirdPublished, "the session did not publish its three frames");
@@ -310,7 +474,6 @@ private slots:
     // A healthy VideoToolbox decoder that holds its exact frame is not stalled.
     void idleHardwareDecoderIsNotStalled() {
         ModeScope scope(DecodeMode::Hardware);
-        FrameCache::shared().clear();
         const Timeline tl = oneClip(media("numbered-a-1080p30.mp4"));
         SourcePool pool;
         QElapsedTimer t;
@@ -372,7 +535,6 @@ private slots:
     // Jumping across split clips that share one media file adopts the retiring
     // decoder instead of reopening from disk, and never flashes the old clip's frame.
     void sameMediaClipAdoptsRetiringDecoder() {
-        FrameCache::shared().clear();
         Timeline tl;
         tl.durationMs = 8000;
         Track track;
@@ -448,7 +610,6 @@ private slots:
     // passed clips keep their budget to avoid codec rebuilds on backward scrub.
     void softwareThreadBudgetScalesWithActiveTracks() {
         ModeScope scope(DecodeMode::Software);
-        FrameCache::shared().clear();
 
         const int hwCores = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
         const int expectedMulti = std::clamp((hwCores * 2) / 3, std::min(4, hwCores), 8);

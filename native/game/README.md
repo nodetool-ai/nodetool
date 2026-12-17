@@ -1,15 +1,41 @@
 # Native game runtime
 
-See [Architecture Specification](docs/ARCHITECTURE.md),
-[Component System Specification](docs/COMPONENT_SYSTEM.md),
-[Rendering and Animation Design](docs/RENDERING_DESIGN.md),
-[Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md), and
-[Agent Rules](AGENTS.md) for the desired architecture, contributor rules, and
-verification gates. The original migration context is in
-[the C++ port plan](../../docs/plans/native-game-cpp-port.md).
-The document and simulation libraries run without Qt. The desktop player adds
-Qt Quick rendering and offscreen capture. The Qt editor shares document transactions.
-The worker reports only the operations it implements.
+C++20 3D and 2D game runtime (`engine: native-cpp-1`) with deterministic 60 Hz
+simulation (Jolt 3D physics, swept AABB 2D physics, EnTT ECS, Luau `0.748`
+scripting, and miniaudio mixing). The document and simulation libraries build
+and run without Qt. The desktop player (`game-player`) adds Qt 6.12 Quick/QRhi
+rendering and offscreen capture, the desktop editor (`game-editor`) shares
+document transactions over QML, and the browser build compiles the portable
+runtime to Emscripten WebAssembly. The worker reports only the operations it
+implements.
+
+## Documentation
+
+- [Architecture Specification](docs/ARCHITECTURE.md) — module layers, boundary-only JSON, tick pipeline, threading, and scripting contracts.
+- [Component System Specification](docs/COMPONENT_SYSTEM.md) — typed document authority, generated metadata, play-mode EnTT ECS, and editor integration.
+- [Rendering and Animation Design](docs/RENDERING_DESIGN.md) — QRhi passes, GPU skinning, cache retention, and 2D rendering.
+- [Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md) — verification pyramid, coverage guards, benchmarks, and parallel-agent build protocol.
+- [Agent Rules](AGENTS.md) — contributor rules and Definition of Done.
+- [C++ Port Plan](../../docs/plans/native-game-cpp-port.md) — original migration context.
+
+## Targets and dependencies
+
+| Target | Kind | Role | Key dependencies |
+|---|---|---|---|
+| `game_types`, `game_scene`, `game_boundary_json`, `game_physics`, `game_presentation`, `game_document`, `game_scripts`, `game_assets`, `game_core`, `game_service`, `game_browser_bridge` | Static libraries | Portable headless document, ECS, physics, Luau scripting, presentation, and RPC stack (`cmake/Portable.cmake`) | EnTT `3.14.0`, Jolt `5.3.0`, Luau `0.748`, `nlohmann/json` `3.12.0` |
+| `game_audio`, `game_player_audio` | Libraries | Headless audio mixer and asset-backed player audio (`cmake/Audio.cmake`) | `miniaudio.h` from [`../audio-io`](../audio-io/README.md) |
+| `game_animation` | Static library | Parallel skinning and animation evaluation (`cmake/Animation.cmake`) | `game_types`, `game_assets` |
+| `game-worker` | Executable | Length-prefixed MsgPack stdio RPC worker | `game_service` |
+| `game-bench` | Executable | Headless tick benchmark runner (`cmake/Delivery.cmake`) | `game_core` |
+| `game_render`, `game-player` | Library / executable | Qt Quick / QRhi 2D and 3D renderer and desktop player (`GAME_BUILD_PLAYER=ON`) | Qt `6.12` (`Quick`, `Qml`, `ShaderTools`, `GuiPrivate`), `game_core`, `game_player_audio`, `game_animation` |
+| `game_editor_model`, `game_editor_qml`, `game-editor` | Libraries / executable | Qt Quick desktop editor (`GAME_BUILD_EDITOR=ON`, implies `GAME_BUILD_PLAYER=ON`) | Qt `6.12` (`QuickControls2`, `QuickShapes`, `Network`, `Svg`), [`../ui_primitives`](../ui_primitives/README.md), [`../dock`](../dock/README.md), [`../code-editor`](../code-editor/README.md); optional [`../media-player`](../media-player/README.md) (`GAME_EDITOR_MEDIA_PLAYER=ON` + `Qt6::Multimedia`) and [`../chat`](../chat/README.md) (`GAME_EDITOR_CHAT=ON` + `Qt6::WebSockets`) |
+| `native-game` | Emscripten ES module + WASM | Browser runtime (`browser/CMakeLists.txt`) | `game_service` (no Qt, native threads, or device audio) |
+
+Key CMake options: `GAME_BUILD_PLAYER` (`OFF`), `GAME_BUILD_EDITOR` (`OFF`),
+`GAME_EDITOR_CHAT` (`ON`), `GAME_EDITOR_MEDIA_PLAYER` (`ON`),
+`GAME_BUILD_DEPENDENCY_PROBES` (`ON`), `GAME_LUAU_CODEGEN` (`ON` on allowlisted
+desktop x86_64/ARM64 targets), and `GAME_SANITIZERS` (`OFF`). Pinned archive
+URLs, SHA-256 hashes, and licenses live in [dependencies.json](dependencies.json).
 
 ## Authored 3D presentation
 
@@ -44,12 +70,17 @@ implementation and licenses.
 
 ## Build and verify
 
-Requires CMake, a C++20 compiler, Python 3, and network access for the pinned source
-archives on the first configure. Run from the repository root:
+Requires CMake 3.22+, a C++20 compiler, Python 3, Node.js (for CTest schema,
+boundary, and fixture checks), and network access for the pinned source archives
+on the first configure. Run from the repository root:
 
 ```bash
 node scripts/check-native-game.mjs
 ```
+
+`check-native-game.mjs` verifies generated schemas and C++ types, enforces
+layer-boundary, no-internal-JSON, and skill checks, builds headless targets
+(`-DGAME_BUILD_PLAYER=OFF -DGAME_BUILD_EDITOR=OFF`), and runs CTest.
 
 For focused document/worker work, disable the dependency probes:
 
@@ -121,12 +152,18 @@ relying on this transient cache.
 
 ## Verification coverage
 
-CTest exercises generated-schema admission fixtures shared with TypeScript,
-atomic edits, revision conflicts, undo/redo, cloning, reference checks, cyclic
-hierarchies, prefab expansion, a large hierarchy, framed worker requests,
-idempotent retry, and malformed/truncated/oversized frames. No test here establishes
-GPU performance or desktop packaging support.
-
+Headless CTest covers generated-schema admission fixtures shared with
+TypeScript, atomic edits, revision conflicts, undo/redo, cloning, reference
+checks, cyclic hierarchies, prefab expansion, 2D/3D simulation and ECS
+(`SceneRegistry`, `Spatial2D`, checkpoints, camera, visual hierarchy,
+particles), Luau scripting, audio, animation, assets, fuzz/property tests,
+benchmarks (`game-bench`), 2D/3D fixture suites (`blacksite`, `relay-yard`,
+`kindle`, `sunrush-kart`, `signal-forge`), framed worker requests, idempotent
+retry, malformed/truncated/oversized frames, and layer-boundary,
+no-internal-JSON, skill, and `clang-format` checks. See
+[Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md) for the full
+verification matrix and benchmark enforcement. No test here establishes GPU
+performance or desktop packaging support.
 
 ## Simulation through the worker
 
@@ -199,7 +236,6 @@ Timer state is part of snapshots. Hooks are synchronous and run at the fixed
 60 Hz simulation tick. Render frequency does not invoke gameplay hooks. Yielding
 and unsupported host access fail explicitly.
 
-
 ## Player and offscreen capture
 
 The player requires the pinned Qt Quick and ShaderTools development modules.
@@ -219,9 +255,24 @@ draw implementation. A software Vulkan adapter can establish rendering correctne
 but does not establish a hardware frame-time budget.
 
 The `native-game-player` harness is marked expensive because it needs Qt and a
-graphics device. Run `nodetool harness gate --expensive` to include it. The dedicated
-[Native game workflow](../../.github/workflows/native-game.yml) provisions Qt,
-Mesa Vulkan, and Xvfb and runs the player check for changes to native game code.
+graphics device. Run `nodetool harness gate --expensive` to include it.
+
+Build the Qt desktop editor with `-DGAME_BUILD_EDITOR=ON` (which enables
+`GAME_BUILD_PLAYER=ON`). When `Qt6::WebSockets` and `Qt6::Multimedia` are
+present, the editor enables the `NodeTool.Chat` assistant panel
+(`GAME_EDITOR_CHAT=ON`, exposing 26 `ui_game_*` host tools) and embedded audio
+preview (`GAME_EDITOR_MEDIA_PLAYER=ON`). Run its check from the repository root:
+
+```bash
+NODETOOL_GAME_QT_PREFIX=/path/to/qt/6.12.0/gcc_64 \
+node scripts/check-native-game-editor.mjs
+```
+
+The dedicated [Native game workflow](../../.github/workflows/native-game.yml)
+provisions Qt, Mesa Vulkan, and Xvfb and runs the player, GPU validation
+(`scripts/check-native-game-gpu-validation.mjs`), editor, delivery
+(`scripts/check-native-game-delivery.mjs`), and browser checks for changes to
+native game code.
 
 ## Agent creation and command line
 

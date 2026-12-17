@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const demo: LocalizedPageContent = {
   route: "/demo",
   name: "ライブデモ",
-  title: "ブラウザでNodeToolを試す：タイムラインエディターとノードエディターのデモ",
+  title: "NodeToolをブラウザで試す：エディターのデモ（登録不要）",
   description:
-    "NodeToolの実際のタイムラインエディターとノードエディターをブラウザで開けます。ダウンロードもサインインも不要です。ノードエディターはサンプル結果で動き、何も保存されません。",
+    "NodeToolのタイムラインエディターとノードエディターを、ダウンロードもサインインもなしでブラウザで操作できます。ノードエディターはサンプル結果で動き、何も保存されません。",
   hero: {
     kicker: "ライブデモ",
     h1: "ブラウザでNodeToolを試す。",

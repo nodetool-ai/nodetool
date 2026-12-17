@@ -1,7 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 InspectorSection {
@@ -23,7 +21,10 @@ InspectorSection {
         const longest = role => animations.filter(a => a.role === role && a.enabled !== false).reduce((max,a) => Math.max(max,a.durationMs+(a.delayMs || 0)),0)
         return longest("in")+longest("out")
     }
+    readonly property bool locked: controller.locked
     title: "Animate"
+    // The heading counts the clip's animations, so a folded section still says what it holds.
+    meta: animations.length > 0 ? String(animations.length) : ""
     defaultOpen: false
     function options(role) {
         return MotionAnimationCatalog.presets.filter(p => p.roles.indexOf(role) >= 0).map(p => ({value:p.id,label:MotionAnimationCatalog.labels.presets[p.id] || p.id})).concat([{value:"custom",label:"Custom (keyframes)"}])
@@ -45,54 +46,94 @@ InspectorSection {
         else controller.write(payload)
     }
     function remove(id) { controller.write({action:"animations",animations:animations.filter(a => a.id !== id)}) }
-    RowLayout {
+    function add() {
+        const next = Object.assign({id:controller.newAnimationId(),role:newRole,durationMs:800,enabled:true},presetPatch(newPreset))
+        controller.write({action:"animations",animations:JSON.parse(JSON.stringify(animations.concat([next])))})
+    }
+    Column {
         width: parent.width
-        spacing: Ui.Metrics.md
-        InspectorSelect {
-            Layout.fillWidth: true
-            label: "New animation role"
-            value: root.newRole
-            options: root.roleOptions
-            disabled: root.controller.locked
-            onChange: next => { root.newRole = next; root.newPreset = root.options(next)[0].value }
-        }
-        InspectorSelect {
-            Layout.fillWidth: true
-            label: "New animation preset"
-            value: root.newPreset
-            options: root.options(root.newRole)
-            disabled: root.controller.locked
-            onChange: next => root.newPreset = next
-        }
-        Ui.EditorButton {
-            text: "+ Add"
-            enabled: !root.controller.locked
-            onClicked: {
-                const next = Object.assign({id:root.controller.newAnimationId(),role:root.newRole,durationMs:800,enabled:true},root.presetPatch(root.newPreset))
-                root.controller.write({action:"animations",animations:JSON.parse(JSON.stringify(root.animations.concat([next])))})
+        topPadding: Ui.Metrics.xs
+        spacing: Ui.Metrics.sm
+        // The new animation: a role, a preset, then Add. Each field takes a row of its own,
+        // so the controls keep their width in a narrow dock and line up with the cards below.
+        Ui.InspectorCard {
+            objectName: "motionAnimateComposer"
+            width: parent.width
+            spacing: InspectorTokens.rowSpacing
+            InspectorRow {
+                width: parent.width
+                label: "Role"
+                InspectorSelect {
+                    objectName: "motionAnimateRole"
+                    label: "New animation role"
+                    value: root.newRole
+                    options: root.roleOptions
+                    disabled: root.locked
+                    onChange: next => { root.newRole = next; root.newPreset = root.options(next)[0].value }
+                }
+            }
+            InspectorRow {
+                width: parent.width
+                label: "Preset"
+                InspectorSelect {
+                    objectName: "motionAnimatePreset"
+                    label: "New animation preset"
+                    value: root.newPreset
+                    options: root.options(root.newRole)
+                    disabled: root.locked
+                    onChange: next => root.newPreset = next
+                }
+            }
+            Item {
+                width: parent.width
+                implicitHeight: addButton.implicitHeight
+                Ui.EditorButton {
+                    id: addButton
+                    objectName: "motionAnimateAdd"
+                    anchors.right: parent.right
+                    text: "Add animation"
+                    iconName: "add"
+                    density: Ui.EditorButton.Compact
+                    enabled: !root.locked
+                    disabledReason: "Unlock the clip to add animations."
+                    onClicked: root.add()
+                }
             }
         }
-    }
-    Ui.Text {
-        width: parent.width
-        visible: root.inOutSpan > (root.controller.clip.durationMs || 0)
-        text: "In and out together run " + root.inOutSpan + "ms, past the clip's " + root.controller.clip.durationMs + "ms. They overlap in the middle."
-        role: Ui.Typography.SansLabel
-        tone: Ui.Text.Warning
-        wrapMode: Text.WordWrap
-    }
-    Ui.Text { width: parent.width; visible: root.animations.length === 0; text: "Add an entrance, exit, emphasis, or loop preset."; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary; wrapMode: Text.WordWrap }
-    Repeater {
-        model: root.editorIds
-        KeyframeClipAnimationEditor {
-            required property string modelData
+        Ui.Banner {
+            objectName: "motionAnimateOverlap"
             width: parent.width
-            animation: root.animations.find(a => a.id === modelData) || {role:"in",preset:"custom",durationMs:800}
-            controller: root.controller
-            options: root.options(animation.role)
-            onPatch: (values,phase) => root.patch(animation.id,values,phase)
-            onPresetChange: next => root.patch(animation.id,root.presetPatch(next),"")
-            onRemove: root.remove(animation.id)
+            visible: root.inOutSpan > (root.controller.clip.durationMs || 0)
+            status: Ui.Status.Warning
+            message: "In and out together run " + root.inOutSpan + "ms, past the clip's " + root.controller.clip.durationMs + "ms. They overlap in the middle."
+        }
+        Ui.Text {
+            objectName: "motionAnimateEmpty"
+            width: parent.width
+            visible: root.animations.length === 0
+            text: "Add an entrance, exit, emphasis, or loop preset."
+            role: Ui.Typography.SansCaption
+            tone: Ui.Text.Secondary
+            wrapMode: Text.WordWrap
+        }
+        // One card for each animation, in the order In, Out, Emphasis, Loop.
+        Repeater {
+            model: root.editorIds
+            Ui.InspectorCard {
+                id: card
+                required property string modelData
+                objectName: "motionAnimateCard_" + modelData
+                width: parent ? parent.width : 0
+                KeyframeClipAnimationEditor {
+                    width: parent.width
+                    animation: root.animations.find(a => a.id === card.modelData) || {role:"in",preset:"custom",durationMs:800}
+                    controller: root.controller
+                    options: root.options(animation.role)
+                    onPatch: (values,phase) => root.patch(animation.id,values,phase)
+                    onPresetChange: next => root.patch(animation.id,root.presetPatch(next),"")
+                    onRemove: root.remove(animation.id)
+                }
+            }
         }
     }
 }

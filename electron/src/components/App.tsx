@@ -60,7 +60,7 @@ const App: React.FC = () => {
       if (status === "error") {
         setShowBootMessage(true);
         setBootMessage(error ?? bootMsg);
-        setShowLogs(true);
+        setShowLogs(false);
         setLogs(serverLogs);
         return;
       }
@@ -120,7 +120,7 @@ const App: React.FC = () => {
     setShowBootMessage(true);
     setBootMessage(data.message);
     setShowUpdateSteps(false);
-    setShowLogs(true);
+    setShowLogs(false);
   }, []);
 
   const handleUpdateAvailable = useCallback(
@@ -186,7 +186,9 @@ const App: React.FC = () => {
     unsubs.push(window.api.server.onBootMessage(handleBootMessage));
     unsubs.push(window.api.server.onLog(handleServerLog));
     unsubs.push(window.api.server.onError(handleServerError));
-    unsubs.push(window.api.updates.onAvailable(handleUpdateAvailable));
+    if (window.api.updates) {
+      unsubs.push(window.api.updates.onAvailable(handleUpdateAvailable));
+    }
     unsubs.push(window.api.packages.onUpdatesAvailable(handlePackageUpdatesAvailable));
     unsubs.push(window.api.menu.onEvent(handleMenuEvent));
 
@@ -212,11 +214,11 @@ const App: React.FC = () => {
     setServerStatus("starting");
     setBootMessage("Retrying backend start...");
     setShowBootMessage(true);
-    setShowLogs(true);
+    setShowLogs(false);
     void window.api.server.restart().catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "Failed to restart backend server.";
       setServerStatus("error");
-      setServerError(message);
+      setServerError(previous => previous ?? message);
       setBootMessage(message);
     });
   }, []);

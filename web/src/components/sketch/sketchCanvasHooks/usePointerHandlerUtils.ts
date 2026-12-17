@@ -26,10 +26,10 @@ import {
   type BlurSettings,
   type CloneStampSettings
 } from "../types";
+import { blendModeToCanvasOp } from "@nodetool-ai/gpu";
 import {
   drawBlurStroke as drawBlurStrokeUtil,
-  drawCloneStampStroke as drawCloneStampStrokeUtil,
-  blendModeToComposite
+  drawCloneStampStroke as drawCloneStampStrokeUtil
 } from "../drawingUtils";
 import type { BlurTempCanvases } from "../drawingUtils";
 import type { ActiveStrokeInfo } from "./useCompositing";
@@ -350,7 +350,7 @@ export function usePointerHandlerUtils({
           tmpCtx.globalAlpha =
             layer.opacity *
             getAncestorGroupOpacityProduct(doc.layers, layer, null);
-          tmpCtx.globalCompositeOperation = blendModeToComposite(
+          tmpCtx.globalCompositeOperation = blendModeToCanvasOp(
             layer.blendMode || "normal"
           );
           tmpCtx.drawImage(lc, compositeOffset.x, compositeOffset.y);

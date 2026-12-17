@@ -86,7 +86,11 @@ class FakeChild extends EventEmitter {
 
 vi.mock("node:child_process", async (importOriginal) => {
   const original = (await importOriginal()) as Record<string, unknown>;
-  const spawn = (cmd: string, args: string[]) => {
+  const realSpawn = original.spawn as (...args: unknown[]) => unknown;
+  const spawn = (cmd: string, args: string[], options?: unknown) => {
+    if (path.basename(cmd) !== "yt-dlp") {
+      return realSpawn(cmd, args, options);
+    }
     spawnCalls.push({ cmd, args });
     const child = new FakeChild();
     const res = spawnResponder(cmd, args);

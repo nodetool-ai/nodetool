@@ -588,46 +588,15 @@ export function verifyBackendBundle(bundleDir, { requireWebgpu = true } = {}) {
   const mediabunnyVersion = readPackageVersion(
     path.join(modulesDir, "mediabunny")
   );
-  const mediabunnyServerVersion = readPackageVersion(
-    path.join(modulesDir, "@mediabunny", "server")
-  );
-  const nodeAvVersion = readPackageVersion(path.join(modulesDir, "node-av"));
   const targetPlatform = process.env.NODETOOL_BUNDLE_PLATFORM || process.platform;
   const targetArch = process.env.NODETOOL_BUNDLE_ARCH || process.arch;
-  const nodeAvTarget =
-    targetPlatform === "win32"
-      ? `node-av-win32-${targetArch}-msvc`
-      : `node-av-${targetPlatform}-${targetArch}`;
-  const nodeAvBinary = path.join(
-    modulesDir,
-    "@seydx",
-    nodeAvTarget,
-    "node-av.node"
-  );
-  if (!mediabunnyVersion || !mediabunnyServerVersion || !nodeAvVersion) {
+  if (!mediabunnyVersion) {
     errors.push(
-      "Mediabunny, @mediabunny/server, and node-av must all be staged for " +
-        "sandbox audio/video operations in the packaged backend."
-    );
-  } else if (!existsSync(nodeAvBinary)) {
-    errors.push(
-      `@seydx/${nodeAvTarget}/node-av.node is not staged; Mediabunny cannot ` +
-        `decode or encode media for ${targetPlatform}/${targetArch}.`
+      "mediabunny must be staged for sandbox audio/video container operations " +
+        "in the packaged backend."
     );
   } else {
-    summary.push(
-      `Mediabunny ${mediabunnyVersion} server codecs staged with ` +
-        nodeAvTarget
-    );
-  }
-  const nodeAvCli = (listFiles(path.join(modulesDir, "node-av", "binary")) ?? [])
-    .filter((f) => /^ffmpeg(\.exe)?$/i.test(f));
-  if (nodeAvCli.length > 0) {
-    errors.push(
-      `node-av/binary/${nodeAvCli[0]} is staged. It is the FFmpeg CLI that ` +
-        "node-av's postinstall downloads, and no package may ship it. " +
-        "pruneTargetedPackages in bundle-backend.mjs removes it."
-    );
+    summary.push(`Mediabunny ${mediabunnyVersion} staged`);
   }
 
   // esbuild's JS API throws "cannot be bundled" unless it runs from its own

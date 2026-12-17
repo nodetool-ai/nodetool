@@ -342,25 +342,14 @@ private slots:
             out.sort();
             return out;
         };
-        QCOMPARE(ids(buildMixPlan(tl)), (QStringList{"extracted", "music", "video"}));
+        // Picture tracks never play embedded audio directly (Premiere/Resolve model):
+        // only clips on audible audio/MIDI tracks enter the mix.
+        QCOMPARE(ids(buildMixPlan(tl)), (QStringList{"extracted", "music"}));
 
-        // A video track's own audio keeps unity gain and centre pan.
-        tl.tracks[0].volumeDb = -12.0;
-        tl.tracks[0].pan = 1.0;
-        for (const auto& voice : buildMixPlan(tl).voices) {
-            if (voice.clipId == "video") {
-                QCOMPARE(voice.trackGain, 1.0);
-                QCOMPARE(voice.pan, 0.0);
-                QVERIFY(voice.videoOwnAudio);
-            }
-        }
-
-        tl.tracks[2].solo = true;  // solo a2: a1 and every video's own audio go silent
+        tl.tracks[2].solo = true;  // solo a2: a1 goes silent
         QCOMPARE(ids(buildMixPlan(tl)), (QStringList{"music"}));
         tl.tracks[2].solo = false;
-        tl.tracks[1].muted = true;  // the extracted clip stays the stand-in: the video does not resurface
-        QCOMPARE(ids(buildMixPlan(tl)), (QStringList{"music", "video"}));
-        tl.tracks[0].muted = true;
+        tl.tracks[1].muted = true;  // muting a1 silences extracted audio without resurfacing embedded video audio
         QCOMPARE(ids(buildMixPlan(tl)), (QStringList{"music"}));
 
         // A muted track renders exactly zero.
@@ -404,9 +393,9 @@ private slots:
         QVERIFY(ring.freeFrames() > 16384 - 9600);
     }
 
-    // A server open with a ready proxy: `mediaPath` is the proxy, which has
-    // no audio stream, and `audioPath` is the original. The sound reads
-    // `audioPath`. An audio clip can have `audioPath` only.
+    // An audio clip reads `audioPath` over `mediaPath` (e.g. original audio beside
+    // a silent proxy, or `audioPath` alone). Video clips on picture tracks never
+    // produce audio voices directly.
     void audioReadsAudioPath() {
         const std::string noAudio = NT_FIXTURES_DIR "/media/numbered-a-1080p30.mp4";
         const std::string tone = NT_FIXTURES_DIR "/media/tone-220-48k-mono.wav";
@@ -415,14 +404,20 @@ private slots:
         Clip video = clip("video", "v", MediaType::Video, 0.0, 1000.0);
         video.mediaPath = noAudio;
         video.audioPath = tone;
-        Clip audio = clip("audio", "a", MediaType::Audio, 1000.0, 1000.0);
-        audio.mediaPath.clear();
-        audio.audioPath = tone;
-        tl.clips = {video, audio};
+        Clip audioWithProxy = clip("audioProxy", "a", MediaType::Audio, 0.0, 1000.0);
+        audioWithProxy.mediaPath = noAudio;
+        audioWithProxy.audioPath = tone;
+        Clip audioOnly = clip("audio", "a", MediaType::Audio, 1000.0, 1000.0);
+        audioOnly.mediaPath.clear();
+        audioOnly.audioPath = tone;
+        tl.clips = {video, audioWithProxy, audioOnly};
         tl.durationMs = 2000.0;
         const MixPlan plan = buildMixPlan(tl);
         QCOMPARE(plan.voices.size(), std::size_t(2));
-        for (const auto& v : plan.voices) QCOMPARE(v.mediaPath, tone);
+        for (const auto& v : plan.voices) {
+            QVERIFY(v.clipId != "video");
+            QCOMPARE(v.mediaPath, tone);
+        }
 
         std::vector<std::string> problems;
         const auto mixed = renderOffline(tl, 48000, 0.0, 2000.0, &problems);

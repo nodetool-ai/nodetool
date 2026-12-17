@@ -1,0 +1,328 @@
+#include "launch.h"
+
+#if defined(_WIN32)
+
+#include "nodetool/daemon/transport.h"
+#include "nodetool/daemon/transport_win.h"
+
+#include <objbase.h>
+#include <oleauto.h>
+#include <wbemidl.h>
+
+#include <algorithm>
+#include <array>
+#include <future>
+#include <vector>
+
+// The status channel and the two detached start paths of Windows (daemon.md 6.2).
+namespace nodetool::daemon::detail {
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+using Json = nlohmann::json;
+using transport::win::lastError;
+using transport::win::Win;
+
+namespace {
+
+constexpr DWORD kSliceMs = 50;
+
+// The launcher's end of the status pipe: a named pipe with a random 128-bit
+// name, which the daemon opens by that name, because the second start path
+// inherits no handle. One owning thread.
+class NamedStatusChannel final : public StatusChannel {
+public:
+    NamedStatusChannel(Win pipe, Win event) noexcept : m_pipe(std::move(pipe)), m_event(std::move(event)) {}
+
+    // Two stages, as for a transport handle: cancel, then wait for the
+    // completion before the OVERLAPPED block and the buffer go.
+    ~NamedStatusChannel() override {
+        if (!m_pending) return;
+        (void)CancelIoEx(m_pipe.get(), nullptr);
+        while (!HasOverlappedIoCompleted(&m_op)) (void)WaitForSingleObject(m_event.get(), 10);
+    }
+
+    // Starts the wait for the daemon. Called once, before the daemon starts.
+    Result<void> listen() {
+        m_op = OVERLAPPED{};
+        m_op.hEvent = m_event.get();
+        if (ConnectNamedPipe(m_pipe.get(), &m_op) != 0) {
+            m_connected = true;
+            return {};
+        }
+        const DWORD err = GetLastError();
+        if (err == ERROR_IO_PENDING) m_pending = true;
+        else if (err == ERROR_PIPE_CONNECTED || err == ERROR_NO_DATA) m_connected = true;
+        else return lastError(Errc::Internal, "ConnectNamedPipe", err);
+        return {};
+    }
+
+    // The daemon's process, when the start path gave one. Its end with no
+    // connection means that the channel closed with no line.
+    void watch(Win process) noexcept { m_process = std::move(process); }
+
+    Result<Json> read(Clock::time_point deadline, const std::atomic<bool>& stop) override {
+        std::string line;
+        while (line.find('\n') == std::string::npos) {
+            if (stop.load()) return Error{Errc::Cancelled, "the client is shutting down", {}};
+            if (Clock::now() >= deadline) {
+                return Error{Errc::Offline, "the daemon did not report its start in time", "start_timeout", true};
+            }
+            if (m_pending) {
+                if (!HasOverlappedIoCompleted(&m_op)) {
+                    // A daemon that ended before it opened the channel never will.
+                    if (!m_connected && m_process.valid() && WaitForSingleObject(m_process.get(), 0) == WAIT_OBJECT_0 &&
+                        !HasOverlappedIoCompleted(&m_op)) {
+                        break;
+                    }
+                    (void)WaitForSingleObject(m_event.get(), kSliceMs);
+                    continue;
+                }
+                m_pending = false;
+                DWORD count = 0;
+                const bool ok = GetOverlappedResult(m_pipe.get(), &m_op, &count, FALSE) != 0;
+                if (!m_connected) {
+                    if (!ok) break;
+                    m_connected = true;
+                    continue;
+                }
+                if (!ok || count == 0) break;  // The daemon closed its end.
+                line.append(m_buffer.data(), count);
+                continue;
+            }
+            m_op = OVERLAPPED{};
+            m_op.hEvent = m_event.get();
+            DWORD count = 0;
+            if (ReadFile(m_pipe.get(), m_buffer.data(), static_cast<DWORD>(m_buffer.size()), &count, &m_op) != 0) {
+                if (count == 0) break;
+                line.append(m_buffer.data(), count);
+                continue;
+            }
+            if (GetLastError() != ERROR_IO_PENDING) break;  // ERROR_BROKEN_PIPE: the daemon closed its end.
+            m_pending = true;
+        }
+        return parseLaunchLine(std::move(line));
+    }
+
+private:
+    Win m_pipe;
+    Win m_event;
+    Win m_process;
+    OVERLAPPED m_op{};
+    std::array<char, 1024> m_buffer{};
+    bool m_pending = false;
+    bool m_connected = false;
+};
+
+// Releases one COM interface (rule 6). One owning thread.
+struct ComRelease {
+    void operator()(IUnknown* object) const noexcept {
+        if (object != nullptr) (void)object->Release();
+    }
+};
+template<class T> using Com = std::unique_ptr<T, ComRelease>;
+
+// Owns one BSTR. One owning thread.
+struct BstrFree {
+    void operator()(BSTR text) const noexcept { SysFreeString(text); }
+};
+using Bstr = std::unique_ptr<OLECHAR, BstrFree>;
+Bstr bstr(const wchar_t* text) { return Bstr(SysAllocString(text)); }
+
+// Balances one CoInitializeEx. The thread that made it.
+struct ComApartment {
+    ComApartment() = default;
+    ComApartment(const ComApartment&) = delete;
+    ComApartment& operator=(const ComApartment&) = delete;
+    ~ComApartment() { CoUninitialize(); }
+};
+
+// The variables the daemon reads from its environment (secrets_service.cpp,
+// gap_store.cpp) plus the system variables required to resolve DLLs (vips/webp)
+// and temp directories when Win32_ProcessStartup.EnvironmentVariables replaces
+// the default WMI environment block.
+constexpr std::array<const wchar_t*, 6> kDaemonVariables{
+    L"PATH", L"SYSTEMROOT", L"TEMP", L"TMP", L"SECRETS_MASTER_KEY", L"PROJECTS_DIR"};
+
+// "NAME=value" for each of kDaemonVariables this process has.
+std::vector<std::wstring> daemonEnvironment() {
+    std::vector<std::wstring> out;
+    for (const wchar_t* name : kDaemonVariables) {
+        std::wstring value(256, L'\0');
+        while (true) {
+            const DWORD size = GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size()));
+            if (size == 0) {
+                value.clear();
+                break;
+            }
+            if (size < value.size()) {
+                value.resize(size);
+                break;
+            }
+            value.resize(size);
+        }
+        if (!value.empty()) out.push_back(std::wstring(name) + L"=" + value);
+    }
+    return out;
+}
+
+Error comError(const char* what, HRESULT hr) {
+    return Error{Errc::Internal, std::string("Win32_Process.Create: ") + what + " failed with " + std::to_string(static_cast<long>(hr)), {}};
+}
+
+// The second start path: the WMI service creates the process, so it is not a
+// child of this process and is outside its job. Runs on a thread of its own,
+// which owns its COM apartment. Returns the process id.
+Result<DWORD> createThroughWmi(std::wstring commandLine, std::vector<std::wstring> environment) {
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(hr)) return comError("CoInitializeEx", hr);
+    const ComApartment apartment;
+
+    IWbemLocator* rawLocator = nullptr;
+    hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator,
+                          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the COM out-parameter idiom
+                          reinterpret_cast<void**>(&rawLocator));
+    if (FAILED(hr)) return comError("CoCreateInstance", hr);
+    const Com<IWbemLocator> locator(rawLocator);
+
+    IWbemServices* rawServices = nullptr;
+    hr = locator->ConnectServer(bstr(L"ROOT\\CIMV2").get(), nullptr, nullptr, nullptr, 0, nullptr, nullptr, &rawServices);
+    if (FAILED(hr)) return comError("ConnectServer", hr);
+    const Com<IWbemServices> services(rawServices);
+    hr = CoSetProxyBlanket(services.get(), RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL,
+                           RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
+    if (FAILED(hr)) return comError("CoSetProxyBlanket", hr);
+
+    const Bstr className = bstr(L"Win32_Process");
+    const Bstr methodName = bstr(L"Create");
+    IWbemClassObject* rawClass = nullptr;
+    hr = services->GetObject(className.get(), 0, nullptr, &rawClass, nullptr);
+    if (FAILED(hr)) return comError("GetObject", hr);
+    const Com<IWbemClassObject> processClass(rawClass);
+    IWbemClassObject* rawSignature = nullptr;
+    hr = processClass->GetMethod(methodName.get(), 0, &rawSignature, nullptr);
+    if (FAILED(hr)) return comError("GetMethod", hr);
+    const Com<IWbemClassObject> signature(rawSignature);
+    IWbemClassObject* rawInput = nullptr;
+    hr = signature->SpawnInstance(0, &rawInput);
+    if (FAILED(hr)) return comError("SpawnInstance", hr);
+    const Com<IWbemClassObject> input(rawInput);
+
+    VARIANT command;
+    VariantInit(&command);
+    command.vt = VT_BSTR;
+    command.bstrVal = SysAllocString(commandLine.c_str());
+    hr = input->Put(L"CommandLine", 0, &command, 0);
+    (void)VariantClear(&command);
+    if (FAILED(hr)) return comError("Put", hr);
+
+    // Win32_ProcessStartup: no console window, and the variables of the
+    // launcher that the daemon reads. They do not go on the command line,
+    // which every process of the user can read.
+    const Bstr startupName = bstr(L"Win32_ProcessStartup");
+    IWbemClassObject* rawStartupClass = nullptr;
+    hr = services->GetObject(startupName.get(), 0, nullptr, &rawStartupClass, nullptr);
+    if (FAILED(hr)) return comError("GetObject(Win32_ProcessStartup)", hr);
+    const Com<IWbemClassObject> startupClass(rawStartupClass);
+    IWbemClassObject* rawStartup = nullptr;
+    hr = startupClass->SpawnInstance(0, &rawStartup);
+    if (FAILED(hr)) return comError("SpawnInstance(Win32_ProcessStartup)", hr);
+    const Com<IWbemClassObject> startup(rawStartup);
+
+    VARIANT show;
+    VariantInit(&show);
+    show.vt = VT_I4;
+    show.lVal = SW_HIDE;
+    hr = startup->Put(L"ShowWindow", 0, &show, 0);
+    if (FAILED(hr)) return comError("Put(ShowWindow)", hr);
+
+    if (!environment.empty()) {
+        // The VARIANT owns the array, and VariantClear frees it with its strings.
+        VARIANT variables;
+        VariantInit(&variables);
+        variables.vt = VT_ARRAY | VT_BSTR;
+        variables.parray = SafeArrayCreateVector(VT_BSTR, 0, static_cast<ULONG>(environment.size()));
+        if (variables.parray == nullptr) return comError("SafeArrayCreateVector", E_OUTOFMEMORY);
+        hr = S_OK;
+        for (LONG i = 0; SUCCEEDED(hr) && i < static_cast<LONG>(environment.size()); ++i) {
+            // SafeArrayPutElement copies the string.
+            const Bstr entry = bstr(environment[static_cast<std::size_t>(i)].c_str());
+            hr = entry ? SafeArrayPutElement(variables.parray, &i, entry.get()) : E_OUTOFMEMORY;
+        }
+        if (SUCCEEDED(hr)) hr = startup->Put(L"EnvironmentVariables", 0, &variables, 0);
+        (void)VariantClear(&variables);
+        if (FAILED(hr)) return comError("Put(EnvironmentVariables)", hr);
+    }
+
+    // Put takes its own reference to the startup object.
+    VARIANT startupValue;
+    VariantInit(&startupValue);
+    startupValue.vt = VT_UNKNOWN;
+    startupValue.punkVal = startup.get();
+    hr = input->Put(L"ProcessStartupInformation", 0, &startupValue, 0);
+    if (FAILED(hr)) return comError("Put(ProcessStartupInformation)", hr);
+
+    IWbemClassObject* rawOutput = nullptr;
+    hr = services->ExecMethod(className.get(), methodName.get(), 0, nullptr, input.get(), &rawOutput, nullptr);
+    if (FAILED(hr)) return comError("ExecMethod", hr);
+    const Com<IWbemClassObject> output(rawOutput);
+
+    const auto number = [&output](const wchar_t* name) -> long {
+        VARIANT value;
+        VariantInit(&value);
+        long out = -1;
+        if (SUCCEEDED(output->Get(name, 0, &value, nullptr, nullptr)) && (value.vt == VT_I4 || value.vt == VT_UI4)) out = value.lVal;
+        (void)VariantClear(&value);
+        return out;
+    };
+    const long code = number(L"ReturnValue");
+    if (code != 0) return Error{Errc::Internal, "Win32_Process.Create returned " + std::to_string(code), {}};
+    const long pid = number(L"ProcessId");
+    return static_cast<DWORD>(pid > 0 ? pid : 0);
+}
+
+} // namespace
+
+Result<std::unique_ptr<StatusChannel>> spawnDetached(const fs::path& binary, const fs::path& database,
+                                                     const std::vector<std::string>& extra) {
+    auto security = transport::win::UserSecurity::make();
+    if (!security) return security.error();
+    const std::string token = transport::randomHex32();
+    const std::wstring name = fs::path(R"(\\.\pipe\nodetool-daemon-status-)" + token).wstring();
+    Win pipe(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                              PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0,
+                              security.value()->attributes()));
+    if (!pipe.valid()) return lastError(Errc::Internal, "cannot create the status pipe", GetLastError());
+    Win event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!event.valid()) return lastError(Errc::Internal, "CreateEvent", GetLastError());
+    auto channel = std::make_unique<NamedStatusChannel>(std::move(pipe), std::move(event));
+    if (auto listening = channel->listen(); !listening) return listening.error();
+
+    std::wstring commandLine = transport::win::quoteArgument(binary.wstring()) + L" serve --database " +
+                               transport::win::quoteArgument(database.wstring()) + L" --status " + fs::path(token).wstring();
+    for (const std::string& arg : extra) commandLine += L" " + transport::win::quoteArgument(wire::pathFromUtf8(arg).wstring());
+
+    // First path: a detached process outside this process's job, with no inherited handle.
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION started{};
+    std::wstring mutableLine = commandLine;
+    if (CreateProcessW(binary.c_str(), mutableLine.data(), nullptr, nullptr, FALSE,
+                       DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT, nullptr,
+                       nullptr, &startup, &started) != 0) {
+        (void)CloseHandle(started.hThread);
+        channel->watch(Win(started.hProcess));
+        return Result<std::unique_ptr<StatusChannel>>(std::move(channel));
+    }
+    const DWORD err = GetLastError();
+    // A job that forbids breakaway refuses the flag. A child inside the job
+    // would end with a kill-on-close job, so the WMI service starts the daemon.
+    if (err != ERROR_ACCESS_DENIED) return lastError(Errc::Internal, "cannot start " + wire::pathUtf8(binary), err);
+    auto created = std::async(std::launch::async, createThroughWmi, commandLine, daemonEnvironment()).get();
+    if (!created) return created.error();
+    if (created.value() != 0) channel->watch(Win(OpenProcess(SYNCHRONIZE, FALSE, created.value())));
+    return Result<std::unique_ptr<StatusChannel>>(std::move(channel));
+}
+
+} // namespace nodetool::daemon::detail
+
+#endif

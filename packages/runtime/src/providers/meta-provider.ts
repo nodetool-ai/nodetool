@@ -17,22 +17,47 @@ import {
   toTranscribeWav
 } from "./meta-transcription.js";
 import type { ProviderCapability } from "./base-provider.js";
+import { sniffAudioMime } from "./audio-mime.js";
+import { fetchWithRetry, pollUntilTerminal } from "./http-transport.js";
+import {
+  MUSE_MAX_REFERENCE_AUDIOS,
+  MUSE_MAX_REFERENCE_IMAGES,
+  MUSE_MAX_REFERENCE_VIDEOS,
+  MUSE_VIDEO_DURATIONS,
+  MUSE_VIDEO_MAX_SECONDS,
+  MUSE_VIDEO_MODEL,
+  MUSE_VIDEO_RATIOS,
+  conditionMuseVideo,
+  museDuration,
+  museRatio,
+  requireMuseResolution
+} from "./meta-video.js";
+import { appendContinuation } from "./video-continuation.js";
 import {
   PROVIDER_IDS,
   type ASRModel,
   type ASRResult,
+  type ExtendVideoParams,
   type ImageModel,
   type ImageSegmentationMask,
   type ImageToImageParams,
+  type ImageToVideoParams,
   type LanguageModel,
+  type ReferenceToVideoInputs,
+  type ReferenceToVideoParams,
   type SegmentImageParams,
-  type TextToImageParams
+  type TextToImageParams,
+  type TextToVideoParams,
+  type VideoModel,
+  type VideoToVideoParams
 } from "./types.js";
 import { isRecord, isString } from "@nodetool-ai/protocol";
 
 const META_BASE_URL = "https://api.meta.ai/v1";
 
-/** Muse Image: text-to-image and image editing. */
+/** Muse Image 2: text-to-image and editing, released 2026-12-16. */
+const MUSE_IMAGE_2_MODEL = "muse-image-2.0";
+/** Muse Image 1: text-to-image and image editing. */
 const MUSE_IMAGE_MODEL = "muse-image-1.0";
 /** Muse Voice Transcribe: speech to text over `/v1/asr/transcribe`. */
 const MUSE_TRANSCRIBE_MODEL = "muse-voice-transcribe-1.0";
@@ -59,7 +84,7 @@ const META_FALLBACK_MODELS = [
  * models the same `/v1/models` listing can carry.
  */
 function isMetaChatModel(model: string): boolean {
-  return !/^(muse-image|muse-voice|sam-)/i.test(model);
+  return !/^(muse-image|muse-video|muse-voice|sam-)/i.test(model);
 }
 
 /**
@@ -100,6 +125,46 @@ function imageCount(n: number): number {
     );
   }
   return n;
+}
+
+/** Default polling window for a Muse Video 2 job, which takes 1 to 4 minutes. */
+const VIDEO_TIMEOUT_SECONDS = 15 * 60;
+/** Meta asks clients to poll every 10 to 20 seconds. */
+const VIDEO_POLL_INTERVAL_MS = 10_000;
+
+const MUSE_VIDEO: VideoModel = {
+  id: MUSE_VIDEO_MODEL,
+  name: "Muse Video 2.0",
+  provider: PROVIDER_IDS.META,
+  supportedTasks: [
+    "text_to_video",
+    "image_to_video",
+    "reference_to_video",
+    "video_to_video",
+    "extend_video",
+    "extend_video_end"
+  ],
+  durations: MUSE_VIDEO_DURATIONS,
+  resolutions: ["720p"],
+  aspectRatios: MUSE_VIDEO_RATIOS,
+  endFrame: "none"
+};
+
+function requireMuseVideoModel(model: VideoModel): void {
+  if (model.id !== MUSE_VIDEO_MODEL) {
+    throw new Error(`Meta serves video with ${MUSE_VIDEO_MODEL} only, got ${model.id}.`);
+  }
+}
+
+function dataUri(bytes: Uint8Array, mime: string): string {
+  return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+function limit<T>(items: readonly T[], max: number, what: string): readonly T[] {
+  if (items.length > max) {
+    throw new Error(`Muse Video 2 accepts at most ${max} ${what}, got ${items.length}.`);
+  }
+  return items;
 }
 
 /**
@@ -175,7 +240,12 @@ export class MetaProvider extends OpenAICompatProvider {
       "text_to_image",
       "image_to_image",
       "segment_image",
-      "automatic_speech_recognition"
+      "automatic_speech_recognition",
+      "text_to_video",
+      "image_to_video",
+      "reference_to_video",
+      "video_to_video",
+      "extend_video"
     ];
   }
 
@@ -189,6 +259,12 @@ export class MetaProvider extends OpenAICompatProvider {
   override async getAvailableImageModels(): Promise<ImageModel[]> {
     return [
       {
+        id: MUSE_IMAGE_2_MODEL,
+        name: "Muse Image 2.0",
+        provider: PROVIDER_IDS.META,
+        supportedTasks: ["text_to_image", "image_to_image"]
+      },
+      {
         id: MUSE_IMAGE_MODEL,
         name: "Muse Image 1.0",
         provider: PROVIDER_IDS.META,
@@ -201,6 +277,137 @@ export class MetaProvider extends OpenAICompatProvider {
         supportedTasks: ["segment"]
       }
     ];
+  }
+
+  override async getAvailableVideoModels(): Promise<VideoModel[]> {
+    return [{ ...MUSE_VIDEO, supportedTasks: [...MUSE_VIDEO.supportedTasks!] }];
+  }
+
+  override async textToVideo(params: TextToVideoParams): Promise<Uint8Array> {
+    requireMuseVideoModel(params.model);
+    if (!params.prompt?.trim()) throw new Error("The input prompt cannot be empty.");
+    const references = (params.references ?? []).map((ref) => ref.image);
+    return this.createVideo(
+      this.videoBody(params, promptWithNegative(params.prompt, params.negativePrompt), {
+        images: references
+      }),
+      params.signal,
+      params.timeoutSeconds
+    );
+  }
+
+  /**
+   * Meta has no start-frame field. The start image goes first in
+   * `reference_images`, and the prompt names it as the first frame, which is
+   * how Meta's guide asks for one.
+   */
+  override async imageToVideo(
+    image: Uint8Array,
+    params: ImageToVideoParams
+  ): Promise<Uint8Array> {
+    requireMuseVideoModel(params.model);
+    if (image.length === 0) throw new Error("imageToVideo requires a start frame.");
+    if (params.endImage && params.endImage.length > 0) {
+      throw new Error("Muse Video 2 does not take an end frame.");
+    }
+    const prompt = promptWithNegative(params.prompt ?? "", params.negativePrompt).trim();
+    const framed = `@Image1 is the first frame of the video.${prompt ? ` ${prompt}` : ""}`;
+    return this.createVideo(
+      this.videoBody(params, framed, {
+        images: [image, ...(params.references ?? []).map((ref) => ref.image)]
+      }),
+      params.signal,
+      params.timeoutSeconds
+    );
+  }
+
+  /**
+   * Reference images, videos and audio clips are named @Image1, @Video1 and
+   * @Audio1 in the prompt, counted in the order given.
+   */
+  override async referenceToVideo(
+    inputs: ReferenceToVideoInputs,
+    params: ReferenceToVideoParams
+  ): Promise<Uint8Array> {
+    requireMuseVideoModel(params.model);
+    if (!params.prompt?.trim()) throw new Error("The input prompt cannot be empty.");
+    const images = [...inputs.images, ...(params.references ?? []).map((ref) => ref.image)];
+    const audios = inputs.audios ?? [];
+    if (images.length + inputs.videos.length + audios.length === 0) {
+      throw new Error("reference_to_video requires at least one reference image, video or audio clip.");
+    }
+    const ratio = museRatio(params.aspectRatio);
+    const videos = await this.conditionVideos(inputs.videos, ratio, params.signal);
+    return this.createVideo(
+      this.videoBody(params, promptWithNegative(params.prompt, params.negativePrompt), {
+        images,
+        videos,
+        audios
+      }),
+      params.signal,
+      params.timeoutSeconds,
+      videos.reduce((sum, video) => sum + video.durationSec, 0)
+    );
+  }
+
+  /**
+   * Edit a clip. The source goes in `reference_videos` as @Video1, conditioned
+   * to a Meta output size at 24 fps. Meta writes new sound unless the prompt
+   * asks to keep it.
+   */
+  override async videoToVideo(
+    video: Uint8Array,
+    params: VideoToVideoParams
+  ): Promise<Uint8Array> {
+    requireMuseVideoModel(params.model);
+    if (!params.prompt?.trim()) throw new Error("Muse Video 2 edits need a prompt.");
+    requireMuseResolution(params.resolution);
+    const [source] = await this.conditionVideos([video], undefined, params.signal);
+    const body: Record<string, unknown> = {
+      model: MUSE_VIDEO_MODEL,
+      prompt: promptWithNegative(params.prompt, params.negativePrompt),
+      ratio: source!.ratio,
+      duration:
+        museDuration(params.durationSeconds) ?? museDuration(source!.durationSec),
+      reference_videos: [{ video_url: dataUri(source!.bytes, "video/mp4") }]
+    };
+    const images = limit(params.referenceImages ?? [], MUSE_MAX_REFERENCE_IMAGES, "reference images");
+    if (images.length > 0) {
+      body.reference_images = images.map((image) => ({ image_url: bytesToImageDataUri(image) }));
+    }
+    return this.createVideo(body, params.signal, null, source!.durationSec);
+  }
+
+  /**
+   * Continue a clip from its final frame. Meta reads at most the last 30
+   * seconds of the source and returns only the new footage, so the whole
+   * source is joined to it here.
+   */
+  override async extendVideo(
+    video: Uint8Array,
+    params: ExtendVideoParams
+  ): Promise<Uint8Array> {
+    requireMuseVideoModel(params.model);
+    if (params.mode !== "end") {
+      throw new Error("Muse Video 2 continues a clip from its end only.");
+    }
+    if (!params.prompt?.trim()) throw new Error("Muse Video 2 continuation needs a prompt.");
+    const duration = museDuration(params.durationSeconds);
+    if (duration === undefined) throw new Error("Choose a continuation length of 4 to 30 seconds.");
+    const source = await conditionMuseVideo(video, { window: "last", signal: params.signal });
+    const clip = await this.createVideo(
+      {
+        model: MUSE_VIDEO_MODEL,
+        prompt: params.prompt,
+        ratio: source.ratio,
+        duration,
+        previous_video: { video_url: dataUri(source.bytes, "video/mp4") }
+      },
+      params.signal,
+      null,
+      source.durationSec
+    );
+    return appendContinuation(video, clip, params.signal);
   }
 
   override async getAvailableASRModels(): Promise<ASRModel[]> {
@@ -410,6 +617,118 @@ export class MetaProvider extends OpenAICompatProvider {
       masks = masks.slice(0, params.maxMasks);
     }
     return masks;
+  }
+
+  private videoBody(
+    params: TextToVideoParams | ImageToVideoParams,
+    prompt: string,
+    refs: {
+      images: readonly Uint8Array[];
+      videos?: readonly { bytes: Uint8Array }[];
+      audios?: readonly Uint8Array[];
+    }
+  ): Record<string, unknown> {
+    requireMuseResolution(params.resolution);
+    const body: Record<string, unknown> = { model: MUSE_VIDEO_MODEL, prompt };
+    const ratio = museRatio(params.aspectRatio);
+    if (ratio) body.ratio = ratio;
+    const duration = museDuration(
+      params.durationSeconds ?? (params.numFrames ? params.numFrames / 24 : null)
+    );
+    if (duration !== undefined) body.duration = duration;
+    const images = limit(refs.images, MUSE_MAX_REFERENCE_IMAGES, "reference images");
+    if (images.length > 0) {
+      body.reference_images = images.map((image) => ({ image_url: bytesToImageDataUri(image) }));
+    }
+    const videos = limit(refs.videos ?? [], MUSE_MAX_REFERENCE_VIDEOS, "reference videos");
+    if (videos.length > 0) {
+      body.reference_videos = videos.map((video) => ({
+        video_url: dataUri(video.bytes, "video/mp4")
+      }));
+    }
+    const audios = limit(refs.audios ?? [], MUSE_MAX_REFERENCE_AUDIOS, "reference audio clips");
+    if (audios.length > 0) {
+      body.reference_audios = audios.map((audio) => ({
+        audio_url: dataUri(audio, sniffAudioMime(audio))
+      }));
+    }
+    return body;
+  }
+
+  /** Condition reference clips; Meta reads at most 30 seconds of input video in total. */
+  private async conditionVideos(
+    videos: readonly Uint8Array[],
+    ratio: string | undefined,
+    signal?: AbortSignal
+  ): Promise<Awaited<ReturnType<typeof conditionMuseVideo>>[]> {
+    const out = [];
+    for (const video of limit(videos, MUSE_MAX_REFERENCE_VIDEOS, "reference videos")) {
+      out.push(await conditionMuseVideo(video, { ratio, window: "first", signal }));
+    }
+    const total = out.reduce((sum, video) => sum + video.durationSec, 0);
+    if (total > MUSE_VIDEO_MAX_SECONDS + 0.05) {
+      throw new Error(
+        `Muse Video 2 reads at most ${MUSE_VIDEO_MAX_SECONDS} seconds of input video, got ${total.toFixed(1)}.`
+      );
+    }
+    return out;
+  }
+
+  /**
+   * Create a Muse Video 2 job, poll it, and download the MP4. The create POST
+   * is sent once (it bills); polls and the download retry transient errors.
+   */
+  private async createVideo(
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+    timeoutSeconds?: number | null,
+    inputVideoSeconds = 0
+  ): Promise<Uint8Array> {
+    const created = await this.postJson("videos", body, "video", signal);
+    const id = isRecord(created) && isString(created.id) ? created.id : undefined;
+    if (!id) throw new Error("Meta video create response did not contain an id.");
+    const headers = { Authorization: `Bearer ${this.apiKey}` };
+    const timeout = timeoutSeconds && timeoutSeconds > 0 ? timeoutSeconds : VIDEO_TIMEOUT_SECONDS;
+    const finished = await pollUntilTerminal<Record<string, unknown>>(
+      async () => {
+        const init: RequestInit = { headers };
+        if (signal) init.signal = signal;
+        const response = await fetchWithRetry(`${META_BASE_URL}/videos/${id}`, init, {
+          fetchImpl: this.compatFetch
+        });
+        const payload = await this.readJson(response, "video status");
+        return isRecord(payload) ? payload : {};
+      },
+      {
+        intervalMs: VIDEO_POLL_INTERVAL_MS,
+        maxAttempts: Math.max(1, Math.ceil((timeout * 1000) / VIDEO_POLL_INTERVAL_MS)),
+        onFailure: (job) => {
+          const error = isRecord(job.error) ? job.error : {};
+          const code = isString(error.code) ? ` (${error.code})` : "";
+          const message = isString(error.message) ? error.message : "Meta video generation failed";
+          return new Error(`${message}${code}`);
+        },
+        onTimeout: () => new Error(`Meta video ${id} did not finish within ${timeout} seconds.`),
+        signal
+      }
+    );
+    const init: RequestInit = { headers };
+    if (signal) init.signal = signal;
+    const content = await fetchWithRetry(`${META_BASE_URL}/videos/${id}/content`, init, {
+      fetchImpl: this.compatFetch
+    });
+    if (!content.ok) {
+      const detail = await content.text().catch(() => "");
+      throw new Error(`Meta video download failed: ${content.status}${detail ? ` ${detail}` : ""}`);
+    }
+    const bytes = new Uint8Array(await content.arrayBuffer());
+    if (bytes.length === 0) throw new Error("Meta video download returned no data.");
+    const seconds = Number(finished.seconds ?? body.duration);
+    // Meta bills input video at the output rate.
+    this.trackUsage(MUSE_VIDEO_MODEL, {
+      videoSeconds: (Number.isFinite(seconds) && seconds > 0 ? seconds : 10) + inputVideoSeconds
+    });
+    return bytes;
   }
 
   private async requestImages(

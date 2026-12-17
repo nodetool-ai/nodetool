@@ -80,7 +80,7 @@ QQuickWidget *findInspectorCodePanel(EditorWindow &window) {
         if (widget->objectName() == QLatin1String("code-editor-dialog-view")) { continue; }
         // Each tab and the root window keep an inspector. Only the shown one takes clicks.
         if (!widget->isVisible() || widget->height() == 0) { continue; }
-        if (widget->rootObject() && findItem(widget->rootObject(), QStringLiteral("code-editor"))) {
+        if (widget->rootObject() && findItem(widget->rootObject(), QStringLiteral("codeTextArea"))) {
             return widget;
         }
     }
@@ -120,7 +120,7 @@ private slots:
         QQuickWidget *panel = nullptr;
         QTRY_VERIFY(findInspectorCodePanel(window) != nullptr);
         panel = findInspectorCodePanel(window);
-        auto *inspectorEditor = findItem(panel->rootObject(), QStringLiteral("code-editor"));
+        auto *inspectorEditor = findItem(panel->rootObject(), QStringLiteral("codeTextArea"));
         QVERIFY(inspectorEditor);
         auto *openBtn = findItem(panel->rootObject(), QStringLiteral("code-open-dialog"));
         QVERIFY(openBtn);
@@ -157,7 +157,7 @@ private slots:
                  QStringLiteral("JavaScript"));
         QVERIFY(!findItem(root, QStringLiteral("code-dialog-readonly"))->isVisible());
 
-        auto *dialogEditor = findItem(root, QStringLiteral("code-editor"));
+        auto *dialogEditor = findItem(root, QStringLiteral("codeTextArea"));
         QVERIFY(dialogEditor);
         QCOMPARE(dialogEditor->property("text").toString(), QStringLiteral("return { draft: inputs.x };"));
 
@@ -234,7 +234,7 @@ private slots:
 
         auto popup = nodetool::test::overlay(window, "inline-property-overlay");
         QVERIFY(popup);
-        auto *inlineEditor = findItem(popup->rootObject(), QStringLiteral("code-editor"));
+        auto *inlineEditor = findItem(popup->rootObject(), QStringLiteral("codeTextArea"));
         auto *inlineOpenBtn = findItem(popup->rootObject(), QStringLiteral("code-open-dialog"));
         QVERIFY(inlineEditor);
         QVERIFY(inlineOpenBtn);
@@ -265,7 +265,7 @@ private slots:
 
         auto *dialogView = findCodeDialogView(dialog);
         QVERIFY(dialogView);
-        auto *dialogEditor = findItem(dialogView->rootObject(), QStringLiteral("code-editor"));
+        auto *dialogEditor = findItem(dialogView->rootObject(), QStringLiteral("codeTextArea"));
         QVERIFY(dialogEditor);
         QCOMPARE(dialogEditor->property("text").toString(), QStringLiteral("if (inputs.flag) {}"));
 
@@ -307,7 +307,7 @@ private slots:
         dialog = findCodeDialog(window);
         auto *view = findCodeDialogView(dialog);
         QVERIFY(view);
-        auto *editor = findItem(view->rootObject(), QStringLiteral("code-editor"));
+        auto *editor = findItem(view->rootObject(), QStringLiteral("codeTextArea"));
         QVERIFY(editor);
         editor->forceActiveFocus();
         QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
@@ -371,7 +371,7 @@ private slots:
         QTRY_COMPARE(root->property("wordWrap").toBool(), false);
 
         // Ctrl+/ comments Python code with `# `.
-        auto *editor = findItem(root, QStringLiteral("code-editor"));
+        auto *editor = findItem(root, QStringLiteral("codeTextArea"));
         QVERIFY(editor);
         editor->forceActiveFocus();
         editor->setProperty("cursorPosition", 0);
@@ -419,7 +419,7 @@ private slots:
         QCOMPARE(findItem(root, QStringLiteral("code-dialog-cancel"))->property("text").toString(),
                  QStringLiteral("Close"));
 
-        auto *editor = findItem(root, QStringLiteral("code-editor"));
+        auto *editor = findItem(root, QStringLiteral("codeTextArea"));
         QVERIFY(editor);
         QCOMPARE(editor->property("readOnly").toBool(), true);
         QCOMPARE(editor->property("enabled").toBool(), true);

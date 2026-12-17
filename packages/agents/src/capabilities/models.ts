@@ -54,6 +54,7 @@ import {
   LIST_MODELS_SCHEMA
 } from "./models.specs.js";
 import { unknownArgKeys } from "./args.js";
+import { cachedModelListing } from "./model-catalog-cache.js";
 import {
   isFunction,
   isNonBlankString,
@@ -66,6 +67,37 @@ import { promptingSkillFor } from "../model-prompting-skills.js";
 function providersOf(run: CapabilityRun): Record<string, BaseProvider> {
   return run.providers ?? {};
 }
+
+/** The test provider: no-cost fixed media and text, for tests and fixtures. */
+const FAKE_PROVIDER_ID = "fake";
+
+/**
+ * Whether model discovery lists the `fake` provider: in a test run, and in a
+ * process that runs on fakes on purpose (`NODETOOL_ENABLE_FAKE_PROVIDER=1`,
+ * which the e2e server, the fixture harnesses and the example apps set, or the
+ * hermetic `NODETOOL_FAKE_PROVIDERS=1`). Elsewhere it is registered and
+ * callable by name, but a user's model search must not offer it.
+ */
+export function fakeProviderListed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (
+    Boolean(env["VITEST"]) ||
+    env["NODE_ENV"] === "test" ||
+    env["NODETOOL_ENABLE_FAKE_PROVIDER"] === "1" ||
+    env["NODETOOL_FAKE_PROVIDERS"] === "1"
+  );
+}
+
+/** The providers that model discovery lists: {@link providersOf} without a hidden `fake`. */
+function listedProvidersOf(run: CapabilityRun): Record<string, BaseProvider> {
+  const providers = providersOf(run);
+  if (!(FAKE_PROVIDER_ID in providers) || fakeProviderListed()) return providers;
+  return Object.fromEntries(
+    Object.entries(providers).filter(([id]) => id !== FAKE_PROVIDER_ID)
+  );
+}
+
+/** How many voices a `find_model` row of a speech model lists. */
+const FIND_MODEL_VOICE_LIMIT = 20;
 
 type SupportedCapability = (typeof SUPPORTED_CAPABILITIES)[number];
 
@@ -138,6 +170,8 @@ interface AnyModel {
   supportedTasks?: string[];
   /** Image-to-video models only; see `VideoModel.endFrame` in the runtime. */
   endFrame?: "required" | "optional" | "none";
+  /** Text-to-speech models only; see `TTSModel.voices` in the runtime. */
+  voices?: string[];
 }
 
 interface FindModelResult extends CandidateRankingFields {
@@ -170,6 +204,13 @@ interface FindModelResult extends CandidateRankingFields {
    * before the call.
    */
   end_frame?: "required" | "optional" | "none" | "unknown";
+  /**
+   * On `text_to_speech` results: the model's first voices, the names
+   * `generate_speech` takes as `voice`. Absent when the provider names none.
+   */
+  voices?: string[];
+  /** On `text_to_speech` results: the count of all voices, when `voices` lists only some. */
+  voices_total?: number;
 }
 
 interface ModelRef {
@@ -278,6 +319,32 @@ function capabilityToRecommendedModalities(
     case "generate_embedding":
     case "generate_message":
       return new Set(["language"]);
+  }
+}
+
+/** The listing a capability reads, so capabilities that share one share its cache entry. */
+function modelFamilyOf(capability: SupportedCapability): string {
+  switch (capability) {
+    case "text_to_image":
+    case "image_to_image":
+    case "segment_image":
+      return "image";
+    case "text_to_video":
+    case "image_to_video":
+    case "reference_to_video":
+      return "video";
+    case "text_to_speech":
+      return "tts";
+    case "text_to_music":
+      return "music";
+    case "audio_to_audio":
+      return "audio_to_audio";
+    case "automatic_speech_recognition":
+      return "asr";
+    case "generate_embedding":
+      return "embedding";
+    case "generate_message":
+      return "language";
   }
 }
 
@@ -659,7 +726,7 @@ const findModel: CapabilityExport = {
         ? Math.floor(params["limit"])
         : 5;
 
-    const providerEntries = Object.entries(providersOf(run));
+    const providerEntries = Object.entries(listedProvidersOf(run));
     if (providerEntries.length === 0) {
       return {
         capability,
@@ -687,47 +754,69 @@ const findModel: CapabilityExport = {
     const wantsFake = providerHint?.toLowerCase() === "fake" ||
       /\bfake\b/i.test(query ?? "") ||
       [...modelHints].some((id) => id.startsWith("fake-"));
-    for (const [providerId, instance] of providerEntries) {
-      // Fake is an explicit test choice. Keep automatic choices real, and
-      // never answer a fake request with a provider that can spend money.
-      if ((providerId === "fake") !== wantsFake) {
-        continue;
-      }
-      const hinted = providerId === providerHint;
-      let supports: boolean;
-      try {
-        supports = instance
-          .getCapabilities()
-          .includes(capability);
-      } catch {
-        supports = false;
-      }
-      if (!supports) {
-        if (hinted) hintMiss = `does not offer ${capability}`;
-        continue;
-      }
-
-      const blocked = await unavailableReasonOf(instance);
-      if (blocked) {
-        unavailable.push(`${providerId} (${blocked})`);
-        if (hinted) hintMiss = `cannot run here (${blocked})`;
-        continue;
-      }
-
-      let models: AnyModel[];
-      try {
-        models = await fetchModelsForCapability(instance, capability);
-      } catch (e) {
-        if (hinted) {
-          hintMiss = `failed to list models (${e instanceof Error ? e.message : String(e)})`;
+    // Every provider is asked at once, and its listing is cached, so one
+    // slow provider no longer holds the others. The outcomes are read back
+    // in provider order, as the serial loop read them.
+    type ProviderOutcome =
+      | { kind: "skip" }
+      | { kind: "unsupported" }
+      | { kind: "blocked"; reason: string }
+      | { kind: "failed"; error: unknown }
+      | { kind: "models"; models: AnyModel[] };
+    const outcomes = await Promise.all(
+      providerEntries.map(async ([providerId, instance]): Promise<ProviderOutcome> => {
+        // Fake is an explicit test choice. Keep automatic choices real, and
+        // never answer a fake request with a provider that can spend money.
+        if ((providerId === "fake") !== wantsFake) {
+          return { kind: "skip" };
         }
-        continue;
+        let supports: boolean;
+        try {
+          supports = instance.getCapabilities().includes(capability);
+        } catch {
+          supports = false;
+        }
+        if (!supports) return { kind: "unsupported" };
+        const blocked = await unavailableReasonOf(instance);
+        if (blocked) return { kind: "blocked", reason: blocked };
+        try {
+          return {
+            kind: "models",
+            models: await cachedModelListing(
+              instance,
+              modelFamilyOf(capability),
+              () => fetchModelsForCapability(instance, capability)
+            )
+          };
+        } catch (error) {
+          return { kind: "failed", error };
+        }
+      })
+    );
+    providerEntries.forEach(([providerId], index) => {
+      const outcome = outcomes[index]!;
+      const hinted = providerId === providerHint;
+      switch (outcome.kind) {
+        case "skip":
+          return;
+        case "unsupported":
+          if (hinted) hintMiss = `does not offer ${capability}`;
+          return;
+        case "blocked":
+          unavailable.push(`${providerId} (${outcome.reason})`);
+          if (hinted) hintMiss = `cannot run here (${outcome.reason})`;
+          return;
+        case "failed":
+          if (hinted) {
+            hintMiss = `failed to list models (${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)})`;
+          }
+          return;
+        case "models":
+          for (const m of outcome.models) {
+            candidates.push({ providerId, model: m });
+          }
       }
-
-      for (const m of models) {
-        candidates.push({ providerId, model: m });
-      }
-    }
+    });
 
     // Drop the models that cannot do what the capability asks before anything
     // ranks or filters them: an `image_to_video` endpoint is not an answer to
@@ -819,6 +908,12 @@ const findModel: CapabilityExport = {
       if (capability === "image_to_video") {
         result.end_frame = model.endFrame ?? "unknown";
       }
+      if (capability === "text_to_speech" && model.voices && model.voices.length > 0) {
+        result.voices = model.voices.slice(0, FIND_MODEL_VOICE_LIMIT);
+        if (model.voices.length > FIND_MODEL_VOICE_LIMIT) {
+          result.voices_total = model.voices.length;
+        }
+      }
       return result;
     });
 
@@ -830,6 +925,18 @@ const findModel: CapabilityExport = {
     });
 
     const results = bestRoutePerModel(collected).slice(0, limit);
+    const cutVoices = results.find((row) => row.voices_total !== undefined);
+    if (cutVoices) {
+      notes.push(
+        `A text_to_speech row lists its first ${FIND_MODEL_VOICE_LIMIT} voices. ` +
+          `list_models({model_type: "tts", provider: "${cutVoices.provider}"}) lists every voice of each model.`
+      );
+    }
+    if (wantsFake && !providerEntries.some(([id]) => id === FAKE_PROVIDER_ID)) {
+      notes.push(
+        `The test provider '${FAKE_PROVIDER_ID}' is listed only in tests and in a server that runs on fakes, so nothing matched.`
+      );
+    }
     const answer: FindModelAnswer = {
       capability,
       total: collected.length,
@@ -896,6 +1003,10 @@ interface RankedModel extends CandidateRankingFields {
   prompting_skill?: string;
   /** See {@link FindModelResult.end_frame}. */
   end_frame?: FindModelResult["end_frame"];
+  /** See {@link FindModelResult.voices}. */
+  voices?: string[];
+  /** See {@link FindModelResult.voices_total}. */
+  voices_total?: number;
 }
 
 /** `find_model`'s answer; each note appears only when there is one. */
@@ -967,6 +1078,8 @@ interface ListedModelSource {
   id: string;
   name?: string;
   provider?: string;
+  /** Text-to-speech models only. */
+  voices?: string[];
 }
 
 interface ListedModel {
@@ -977,6 +1090,8 @@ interface ListedModel {
   name: string;
   type: ModelType;
   downloaded: boolean;
+  /** Every voice of a text-to-speech model, the names `generate_speech` takes. */
+  voices?: string[];
 }
 
 /** The capability a provider must report before we ask it for this type. */
@@ -1038,7 +1153,7 @@ const listModels: CapabilityExport = {
           "To search by capability or model name, use find_model."
       };
     }
-    const providers = providersOf(run);
+    const providers = listedProvidersOf(run);
     const modelType = normalizeModelType(params["model_type"]);
     if (modelType === "invalid") {
       return {
@@ -1081,45 +1196,64 @@ const listModels: CapabilityExport = {
     const collected: ListedModel[] = [];
     const unavailable: string[] = [];
 
-    for (const [providerId, instance] of entries) {
-      const downloaded = LOCAL_PROVIDER_IDS.has(providerId);
-      if (downloadedOnly && !downloaded) continue;
-
-      let capabilities: ProviderCapability[];
-      try {
-        capabilities = instance.getCapabilities();
-      } catch {
-        continue;
-      }
-
-      const blocked = await unavailableReasonOf(instance);
-      if (blocked) {
-        unavailable.push(`${providerId} (${blocked})`);
-        continue;
-      }
-
-      for (const type of wantedTypes) {
-        if (!capabilities.includes(TYPE_CAPABILITY[type])) continue;
-
-        let models: ListedModelSource[];
+    // Every provider and type is asked at once, from the shared listing
+    // cache; the rows are read back in provider and type order.
+    const perProvider = await Promise.all(
+      entries.map(async ([providerId, instance]) => {
+        const downloaded = LOCAL_PROVIDER_IDS.has(providerId);
+        if (downloadedOnly && !downloaded) return null;
+        let capabilities: ProviderCapability[];
         try {
-          models = await fetchModelsOfType(instance, type);
+          capabilities = instance.getCapabilities();
         } catch {
-          // A provider that can't be reached (no key, server down) drops out
-          // of the listing rather than failing the whole call.
-          continue;
+          return null;
         }
+        const blocked = await unavailableReasonOf(instance);
+        if (blocked) return { providerId, downloaded, blocked, listings: [] };
+        const listings = await Promise.all(
+          wantedTypes
+            .filter((type) => capabilities.includes(TYPE_CAPABILITY[type]))
+            .map(async (type) => {
+              try {
+                const models = await cachedModelListing(instance, type, () =>
+                  fetchModelsOfType(instance, type)
+                );
+                return { type, models };
+              } catch {
+                // A provider that can't be reached (no key, server down)
+                // drops out of the listing rather than failing the whole call.
+                return null;
+              }
+            })
+        );
+        return { providerId, downloaded, blocked: null, listings };
+      })
+    );
 
+    for (const listed of perProvider) {
+      if (!listed) continue;
+      const { providerId, downloaded } = listed;
+      if (listed.blocked) {
+        unavailable.push(`${providerId} (${listed.blocked})`);
+        continue;
+      }
+      for (const listing of listed.listings) {
+        if (!listing) continue;
+        const { type, models } = listing;
         for (const model of models) {
           if (!model?.id) continue;
-          collected.push({
+          const row: ListedModel = {
             provider: providerId,
             model_id: model.id,
             id: model.id,
             name: model.name ?? model.id,
             type,
             downloaded
-          });
+          };
+          if (type === "tts" && model.voices && model.voices.length > 0) {
+            row.voices = model.voices;
+          }
+          collected.push(row);
         }
       }
     }
@@ -1225,7 +1359,7 @@ const CAPABILITY_TOOL_ENTRIES: ReadonlyMap<ProviderCapability, string> =
 const listProviders: CapabilityExport = {
   spec: listProvidersSpec,
   impl: async (run, params) => {
-    const providers = providersOf(run);
+    const providers = listedProvidersOf(run);
     const capabilityFilter = isNonBlankString(params["capability"])
       ? params["capability"].trim()
       : undefined;

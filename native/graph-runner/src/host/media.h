@@ -2,10 +2,11 @@
 // 4.8 and 4.9). Readers and encoders are sessions: each is a
 // ResourceControl whose body owns its libav contexts, so the operations of
 // one session run one at a time, in submission order, on the run's CPU lane.
-// probe, packetTimes and muxAudio are one-shot jobs on that lane that open,
-// use and free their contexts within one run. Every operation returns a
-// promise. hasEncoder and openEncoder stay synchronous: they only check the
-// grant and register a session.
+// probe, packetTimes, muxAudio, encodeAudio, muxStreamCopy and runPipeline
+// are one-shot jobs on that lane that open, use and free their contexts
+// within one run. Every operation returns a promise. hasEncoder and
+// openEncoder stay synchronous: they only check the grant and register a
+// session.
 #pragma once
 #include "js/engine.h"
 #include "nodetool/graph_runner.h"

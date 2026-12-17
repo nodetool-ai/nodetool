@@ -21,8 +21,7 @@ import {
   getSecret,
   getSecrets,
   hostSettingsRefusalMessage,
-  refusedHostSettingKeys,
-  userSettingCatalog
+  refusedHostSettingKeys
 } from "@nodetool-ai/models";
 import type { Secret as SecretModel } from "@nodetool-ai/models";
 import {
@@ -39,6 +38,7 @@ import {
   readProviderCredit
 } from "@nodetool-ai/runtime";
 import { ApiErrorCode } from "../../error-codes.js";
+import { GAME_PLAY_SIGNING_SECRET_NAME } from "../../lib/game-play-token.js";
 import { onePasswordRouter } from "./onepassword.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -46,7 +46,6 @@ import { throwApiError } from "../error-formatter.js";
 import { mayUseServerCredential, settingCatalog } from "@nodetool-ai/config";
 import { isCloudProvider, isCloudSettingGroup, isCustomProviderId } from "@nodetool-ai/protocol";
 import { isCloudProfile } from "../../lib/cloud-profile.js";
-import type { SettingWithValue } from "../../settings-registry.js";
 import {
   listOutput,
   updateInput,
@@ -81,6 +80,7 @@ import {
   setToolRule,
   toolPermissionCatalog
 } from "../../tool-permission-rules.js";
+import { settingsClient } from "../../lib/settings-client.js";
 
 // ── Secret response helpers ────────────────────────────────────────
 
@@ -152,9 +152,11 @@ const secretsRouter = router({
       })
     );
 
-    // DB secrets not in the registry.
+    // DB secrets not in the registry (excluding internal server-managed keys).
     const registrySecretKeys = new Set(registrySecrets.map((d) => d.envVar));
-    const extraSecrets = configuredSecrets.filter((s) => !registrySecretKeys.has(s.key));
+    const extraSecrets = configuredSecrets.filter(
+      (s) => !registrySecretKeys.has(s.key) && s.key !== GAME_PLAY_SIGNING_SECRET_NAME
+    );
     const extraResponses = await Promise.all(extraSecrets.map((s) => toSecretResponse(s)));
     normalizedResults.push(...extraResponses);
 
@@ -165,6 +167,9 @@ const secretsRouter = router({
     .input(secretGetInput)
     .output(secretResponse)
     .query(async ({ ctx, input }) => {
+      if (input.key === GAME_PLAY_SIGNING_SECRET_NAME) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");
+      }
       const secret = await Secret.find(ctx.userId, input.key);
       if (!secret) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");
@@ -177,6 +182,9 @@ const secretsRouter = router({
     .output(secretResponse)
     .mutation(async ({ ctx, input }) => {
       await requirePermission(ctx.userId, "manage_own_keys");
+      if (input.key === GAME_PLAY_SIGNING_SECRET_NAME) {
+        throwApiError(ApiErrorCode.FORBIDDEN, "Internal signing secret cannot be modified");
+      }
       const refused = refusedHostSettingKeys([input.key]);
       if (refused.length > 0) {
         throwApiError(ApiErrorCode.FORBIDDEN, hostSettingsRefusalMessage(refused));
@@ -200,6 +208,9 @@ const secretsRouter = router({
     .output(secretDeleteOutput)
     .mutation(async ({ ctx, input }) => {
       await requirePermission(ctx.userId, "manage_own_keys");
+      if (input.key === GAME_PLAY_SIGNING_SECRET_NAME) {
+        throwApiError(ApiErrorCode.FORBIDDEN, "Internal signing secret cannot be deleted");
+      }
       const deleted = await Secret.deleteSecret(ctx.userId, input.key);
       if (!deleted) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");
@@ -445,54 +456,9 @@ export const settingsRouter = router({
       return rows.filter((row): row is ProviderCreditsOutput[number] => row !== null);
     }),
 
-  list: protectedProcedure.output(listOutput).query(async ({ ctx }) => {
-    const userSettings = await Setting.listForUser(ctx.userId);
-    const settingsMap = new Map(userSettings.map((s) => [s.key, s.value]));
-
-    // Fetch all secrets once and build a lookup map to avoid N+1 queries.
-    const [userSecrets] = await Secret.listForUser(ctx.userId, 1000);
-    const secretsMap = new Map(userSecrets.map((s) => [s.key, s]));
-
-    const result: SettingWithValue[] = [];
-    // The cloud hides the groups that configure the host, and does not fall
-    // back to the server's environment: those values are the operator's, not
-    // the tenant's.
-    const cloud = isCloudProfile();
-    const catalog = userSettingCatalog();
-
-    // Non-secret settings: read from DB then env.
-    for (const def of catalog) {
-      if (def.isSecret) continue;
-      const envValue = cloud ? undefined : process.env[def.envVar];
-      result.push({
-        package_name: def.packageName,
-        env_var: def.envVar,
-        group: def.group,
-        description: def.description,
-        enum: def.enum ?? null,
-        value: settingsMap.get(def.envVar) ?? envValue ?? null,
-        is_secret: false
-      });
-    }
-
-    // Secrets: "****" if configured (DB or env), null otherwise.
-    for (const def of catalog) {
-      if (!def.isSecret) continue;
-      const hasSecret = secretsMap.has(def.envVar);
-      const hasEnvVar = Boolean(process.env[def.envVar]);
-      result.push({
-        package_name: def.packageName,
-        env_var: def.envVar,
-        group: def.group,
-        description: def.description,
-        enum: null,
-        value: hasSecret || hasEnvVar ? "****" : null,
-        is_secret: true
-      });
-    }
-
-    return { settings: result };
-  }),
+  list: protectedProcedure
+    .output(listOutput)
+    .query(async ({ ctx }) => settingsClient.list(undefined, { userId: ctx.userId })),
 
   update: protectedProcedure
     .input(updateInput)
@@ -506,17 +472,9 @@ export const settingsRouter = router({
         throwApiError(ApiErrorCode.FORBIDDEN, hostSettingsRefusalMessage(hidden));
       }
 
-      // Non-secret settings → Setting.upsert
+      // Non-secret settings: the `settings` module.
       if (input.settings) {
-        for (const [key, value] of Object.entries(input.settings)) {
-          await Setting.upsert({
-            userId: ctx.userId,
-            key,
-            value: String(value ?? "")
-          });
-          clearSecretCache(ctx.userId, key);
-          clearProviderCache();
-        }
+        await settingsClient.update({ settings: input.settings }, { userId: ctx.userId });
       }
 
       // Secrets: skip the unchanged-display placeholder, upsert the rest,

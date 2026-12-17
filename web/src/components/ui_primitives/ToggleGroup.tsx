@@ -13,7 +13,7 @@ import {
   ToggleButtonProps,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { BORDER_RADIUS, ICON_SIZE, MOTION, reducedMotion } from "./tokens";
+import { BORDER_RADIUS, ICON_SIZE, MOTION, reducedMotion, sxEntries } from "./tokens";
 import { SPACING } from "./spacing";
 
 // --- ToggleGroup ---
@@ -65,6 +65,7 @@ const ToggleGroupInternal: React.FC<ToggleGroupProps> = ({
   segmented = false,
   fullWidth = false,
   sx,
+  className,
   children,
   ...props
 }) => {
@@ -120,41 +121,45 @@ const ToggleGroupInternal: React.FC<ToggleGroupProps> = ({
     <ToggleButtonGroup
       size={compact || segmented ? "small" : size}
       fullWidth={fullWidth}
-      sx={{
-        ...(compact &&
-          !segmented && {
-            "& .MuiToggleButton-root": {
-              py: 0.5,
-              px: 1,
-              fontSize: theme.fontSizeSmall || "0.875rem",
-            },
+      // mobile.css grows the segmented pill to the phone touch height.
+      className={segmented ? `toggle-group-segmented${className ? ` ${className}` : ""}` : className}
+      sx={[
+        {
+          ...(compact &&
+            !segmented && {
+              "& .MuiToggleButton-root": {
+                py: 0.5,
+                px: 1,
+                fontSize: theme.fontSizeSmall || "0.875rem",
+              },
+            }),
+          ...segmentedSx,
+          ...(quiet && {
+            gap: SPACING.micro,
+            "& .MuiToggleButtonGroup-grouped": {
+              minHeight: 24,
+              margin: 0,
+              border: "none",
+              borderRadius: BORDER_RADIUS.sm,
+              color: palette.text.secondary,
+              transition: MOTION.background,
+              ...reducedMotion({ transition: MOTION.none }),
+              "&:hover": { backgroundColor: palette.action.hover },
+              "&.Mui-selected": {
+                backgroundColor: palette.action.selected,
+                color: palette.text.primary,
+                "&:hover": { backgroundColor: palette.action.selected }
+              },
+              "&.Mui-focusVisible": {
+                outline: `2px solid ${palette.primary.main}`,
+                outlineOffset: -2
+              },
+              "&.Mui-disabled": { color: palette.action.disabled }
+            }
           }),
-        ...segmentedSx,
-        ...(quiet && {
-          gap: SPACING.micro,
-          "& .MuiToggleButtonGroup-grouped": {
-            minHeight: 24,
-            margin: 0,
-            border: "none",
-            borderRadius: BORDER_RADIUS.sm,
-            color: palette.text.secondary,
-            transition: MOTION.background,
-            ...reducedMotion({ transition: MOTION.none }),
-            "&:hover": { backgroundColor: palette.action.hover },
-            "&.Mui-selected": {
-              backgroundColor: palette.action.selected,
-              color: palette.text.primary,
-              "&:hover": { backgroundColor: palette.action.selected }
-            },
-            "&.Mui-focusVisible": {
-              outline: `2px solid ${palette.primary.main}`,
-              outlineOffset: -2
-            },
-            "&.Mui-disabled": { color: palette.action.disabled }
-          }
-        }),
-        ...sx,
-      }}
+        },
+        ...sxEntries(sx),
+      ]}
       {...props}
     >
       {children}

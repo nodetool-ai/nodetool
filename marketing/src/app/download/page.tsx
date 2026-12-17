@@ -7,6 +7,8 @@ import JsonLd from "@/components/JsonLd";
 import ReadMoreLinks from "@/components/ReadMoreLinks";
 import DownloadPanel from "@/components/DownloadPanel";
 import DownloadStarter from "@/components/DownloadStarter";
+import TrackedLink from "@/components/TrackedLink";
+import { DISCORD_URL } from "@/lib/community";
 import { breadcrumbSchema } from "@/lib/jsonld";
 import { DEFAULT_OG_IMAGES } from "@/lib/defaultOgImage";
 import { languageAlternates } from "@/i18n/routes";
@@ -168,6 +170,27 @@ export default function DownloadPage() {
                 </div>
               ))}
             </div>
+            <p className="mt-6 text-sm text-slate-400">
+              Stuck on a step?{" "}
+              <TrackedLink
+                href={DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                event="Join Discord"
+                eventProps={{ placement: "download" }}
+                className="text-blue-300 underline underline-offset-2 hover:text-blue-200"
+              >
+                Ask in the NodeTool Discord
+              </TrackedLink>{" "}
+              or read the{" "}
+              <a
+                href="https://docs.nodetool.ai/installation"
+                className="text-blue-300 underline underline-offset-2 hover:text-blue-200"
+              >
+                installation guide
+              </a>
+              .
+            </p>
           </div>
         </section>
 

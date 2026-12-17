@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, FlexRow, EditorButton, FormField } from "../ui_primitives";
+import { Box, Text, FlexRow, EditorButton, FormField, SPACING } from "../ui_primitives";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import LanguageModelSelect from "../properties/LanguageModelSelect";
 import ImageModelSelect from "../properties/ImageModelSelect";
@@ -75,11 +75,16 @@ const MODEL_TYPE_CONFIG = [
 ] as const;
 
 interface DefaultModelsMenuProps {
-  /** False when a surrounding fold already names the list. */
+  /** False when a surrounding section already renders the heading. */
   showHeading?: boolean;
+  /** False when a surrounding section already renders the description. */
+  showDescription?: boolean;
 }
 
-function DefaultModelsMenu({ showHeading = true }: DefaultModelsMenuProps) {
+function DefaultModelsMenu({
+  showHeading = true,
+  showDescription = true
+}: DefaultModelsMenuProps) {
   const { t } = useTranslation();
   const defaults = useModelPreferencesStore((s) => s.defaults);
   const setDefault = useModelPreferencesStore((s) => s.setDefault);
@@ -88,13 +93,18 @@ function DefaultModelsMenu({ showHeading = true }: DefaultModelsMenuProps) {
   return (
     <div>
       {showHeading && (
-        <Text size="big" id="default-models" className="settings-heading">
+        <Text component="h2" size="big" id="default-models" className="settings-heading">
           {t("screens4_3.defaultModels.heading")}
         </Text>
       )}
-      <Text className="description" sx={{ mb: 2 }}>
-        {t("screens4_3.defaultModels.description")}
-      </Text>
+      {showDescription && (
+        <Text className="description" sx={{ mb: SPACING.xl }}>
+          {t(
+            "screens4_3.defaultModels.sectionDescription",
+            "Choose which model pre-fills new nodes for each task. Provider credentials unlock available models, and defaults pick your starting choice. Clear a default anytime to return to the app fallback."
+          )}
+        </Text>
+      )}
 
       <div className="default-models-list">
         {MODEL_TYPE_CONFIG.map((config) => (
@@ -171,14 +181,22 @@ function DefaultModelRow({
   return (
     <div className="default-model-row" id={`default-model-${modelType}`}>
       <FormField label={label} helperText={hint}>
-        <FlexRow align="center" gap={1}>
-          <Select
-            onChange={handleChange}
-            value={current?.id || ""}
-            {...selectProps}
-          />
+        <FlexRow align="center" gap={SPACING.md}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Select
+              onChange={handleChange}
+              value={current?.id || ""}
+              {...selectProps}
+            />
+          </Box>
           {current && (
-            <EditorButton size="small" onClick={handleClear}>
+            <EditorButton
+              variant="outlined"
+              color="inherit"
+              size="small"
+              onClick={handleClear}
+              sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            >
               {t("screens4_3.common.clear")}
             </EditorButton>
           )}

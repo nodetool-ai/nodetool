@@ -1,5 +1,13 @@
-import { createDraftOf, useCreateViewStore } from "../../../stores/CreateViewStore";
-import { tabId, useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
+import {
+  GLOBAL_CREATE_SESSION,
+  createDraftOf,
+  useCreateViewStore
+} from "../../../stores/CreateViewStore";
+import {
+  PROJECT_NEW_REF,
+  tabId,
+  useWorkspaceTabsStore
+} from "../../../stores/WorkspaceTabsStore";
 import {
   createSeedFromMedia,
   nameSessionAfterPrompt,
@@ -28,25 +36,31 @@ describe("openCreateSession", () => {
   beforeEach(() => {
     mockCreate.mockReset().mockResolvedValue({ id: "thread-1" });
     mockUpdate.mockReset().mockResolvedValue({});
-    useCreateViewStore.setState({ drafts: {} });
-    useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
-  });
-
-  it("records a Create thread in the project and opens its tab in the mode asked for", async () => {
-    const id = await openCreateSession("project-1", { mode: "video" });
-    expect(id).toBe("thread-1");
-    expect(mockCreate).toHaveBeenCalledWith({
-      title: "New video",
-      project_id: "project-1",
-      kind: "create"
+    useCreateViewStore.setState({ drafts: {}, focusRequest: 0 });
+    useWorkspaceTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      activeProjectId: null
     });
-    expect(draft("thread-1")).toMatchObject({ mode: "video", prompt: "", titled: false });
-    const tab = useWorkspaceTabsStore.getState().tabs.find((item) => item.id === tabId("create", "thread-1"));
-    expect(tab).toMatchObject({ type: "create", ref: "thread-1", projectId: "project-1", title: "New video" });
-    expect(useWorkspaceTabsStore.getState().activeTabId).toBe(tabId("create", "thread-1"));
   });
 
-  it("carries the prompt and library attachments, and keeps a caller's title", async () => {
+  it("routes into the project Home media feed without creating a thread or a New image tab", async () => {
+    const id = await openCreateSession("project-1", { mode: "video" });
+    expect(id).toBe(GLOBAL_CREATE_SESSION);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(draft(GLOBAL_CREATE_SESSION)).toMatchObject({
+      mode: "video",
+      prompt: ""
+    });
+    expect(useCreateViewStore.getState().focusRequest).toBe(1);
+
+    const tabsState = useWorkspaceTabsStore.getState();
+    expect(tabsState.activeProjectId).toBe("project-1");
+    expect(tabsState.activeTabId).toBe(tabId("project-new", PROJECT_NEW_REF));
+    expect(tabsState.tabs.some((item) => item.type === "create")).toBe(false);
+  });
+
+  it("carries the prompt and library attachments into the Home feed draft", async () => {
     await openCreateSession("project-1", {
       mode: "image_edit",
       title: "Harbour at night",
@@ -56,21 +70,37 @@ describe("openCreateSession", () => {
         { id: "2", dataUri: "data:image/png;base64,AA", type: "image/png", name: "unsaved" }
       ])
     });
-    expect(draft("thread-1")).toMatchObject({
+    expect(draft(GLOBAL_CREATE_SESSION)).toMatchObject({
       mode: "image_edit",
       prompt: "make it night",
-      titled: true,
       references: [{ assetId: "pic", contentType: "image/png", name: "harbour" }]
     });
   });
 
-  it("names an unnamed session after its first prompt, once", async () => {
-    await openCreateSession("project-1", { mode: "image" });
+  it("names a legacy Create session tab after its first prompt, once", async () => {
+    useCreateViewStore.getState().startSession("thread-1", { mode: "image" });
+    useWorkspaceTabsStore.getState().openForegroundTab({
+      type: "create",
+      ref: "thread-1",
+      mode: "view",
+      title: "New image",
+      projectId: "project-1"
+    });
     await nameSessionAfterPrompt("thread-1", "a lighthouse at dusk\nlong exposure");
-    expect(mockUpdate).toHaveBeenCalledWith({ id: "thread-1", title: "a lighthouse at dusk" });
-    expect(useWorkspaceTabsStore.getState().tabs[0]?.title).toBe("a lighthouse at dusk");
+    expect(mockUpdate).toHaveBeenCalledWith({
+      id: "thread-1",
+      title: "a lighthouse at dusk"
+    });
+    expect(useWorkspaceTabsStore.getState().tabs[0]?.title).toBe(
+      "a lighthouse at dusk"
+    );
     await nameSessionAfterPrompt("thread-1", "another prompt");
     expect(mockUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips thread renaming for the global Home media feed", async () => {
+    await nameSessionAfterPrompt(GLOBAL_CREATE_SESSION, "a lighthouse at dusk");
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it("cuts a long prompt to a tab's width", () => {

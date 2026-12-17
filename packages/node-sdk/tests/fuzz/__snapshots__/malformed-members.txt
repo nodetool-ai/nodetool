@@ -1,0 +1,9 @@
+invalid_graph graph.nodes[0] must be an object, not null
+invalid_graph graph.nodes[1] must be an object, not an array
+invalid_graph graph.nodes[2] must be an object, not a number
+invalid_graph graph.nodes[3] must be an object, not a string
+invalid_graph graph.edges[0] must be an object, not null
+invalid_graph graph.edges[1] must be an object, not an array
+invalid_graph graph.edges[2] must be an object, not a boolean
+property Required property "a" is not set
+property Property "image" requires a image (asset, uri, or inline data)

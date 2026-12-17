@@ -35,6 +35,16 @@ Item {
         return qsTr("Good evening");
     }
     onEmptyCenteredChanged: if (emptyCentered) greetingHour = new Date().getHours()
+    // The header names a settled turn state in words. A running reply shows
+    // the pulse instead.
+    function turnStatusLabel(status) {
+        switch (status) {
+        case "stopping": return qsTr("Stopping…")
+        case "error": return qsTr("Reply failed")
+        case "interrupted": return qsTr("Interrupted")
+        default: return status
+        }
+    }
     readonly property bool titleMenuShown: !embedded && !!session && !!session.selectedThreadId && !emptyCentered
     readonly property string threadLabel: session && session.threadTitle ? session.threadTitle : qsTr("Untitled chat")
     property bool renamingTitle: false
@@ -207,9 +217,12 @@ Item {
     RowLayout {
         id: conversationHeader
         visible: !root.embedded
-        height: root.embedded ? 0 : implicitHeight
+        height: root.embedded ? 0 : Math.max(implicitHeight, Ui.Metrics.comfortable)
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.topMargin: root.embedded ? Ui.Metrics.none : Ui.Metrics.xs
+        anchors.top: parent.top
+        spacing: Ui.Metrics.xs
         Ui.EditorButton {
             objectName: "chatThreadsButton"
             visible: root.showBack
@@ -220,7 +233,8 @@ Item {
         }
         Ui.Text {
             objectName: "chatConversationTitle"
-            role: Ui.Typography.SansBody
+            role: Ui.Typography.SansLabel
+            elide: Text.ElideRight
             Layout.fillWidth: true
             text: qsTr("Chat")
             visible: !root.showBack && !root.titleMenuShown
@@ -278,9 +292,13 @@ Item {
             onClicked: root.session.createThread()
         }
         Ui.Text {
-            role: Ui.Typography.SansLabel
-            text: root.session && root.session.turnStatus !== "idle" && !root.responding ? root.session.turnStatus : ""
-            tone: Ui.Text.Secondary
+            objectName: "chatTurnStatus"
+            role: Ui.Typography.SansCaption
+            visible: text.length > 0
+            text: root.session && root.session.turnStatus !== "idle" && !root.responding ? root.turnStatusLabel(root.session.turnStatus) : ""
+            tone: root.session && root.session.turnStatus === "error" ? Ui.Text.Error : Ui.Text.Secondary
+            elide: Text.ElideRight
+            Layout.maximumWidth: root.width / 3
             Layout.rightMargin: Ui.Metrics.lg
         }
     }
@@ -414,6 +432,7 @@ Item {
                 required property int index
                 width: messages.width
                 height: turn.implicitHeight
+                ListView.onReused: turn.resetPages()
                 MessageDelegate {
                     id: turn
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -424,6 +443,7 @@ Item {
                     parts: parent.parts
                     status: parent.status
                     latest: parent.index === messages.count - 1
+                    first: parent.index === 0
                     session: root.session
                 }
             }
@@ -487,6 +507,8 @@ Item {
         }
         Ui.EditorButton {
             objectName: "retryEditorChat"
+            Layout.alignment: Qt.AlignHCenter
+            iconName: "refresh"
             text: qsTr("Retry")
             visible: !!root.session && root.session.turnStatus === "error"
             onClicked: root.session.retry()

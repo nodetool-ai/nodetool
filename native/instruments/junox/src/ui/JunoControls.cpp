@@ -1,4 +1,5 @@
 #include "JunoControls.h"
+#include "nt/BackgroundCache.h"
 #include <algorithm>
 #include <cmath>
 
@@ -343,11 +344,20 @@ void SevenSegmentDisplay::paint(juce::Graphics& g)
 void JunoScopeDisplay::pushWaveform(const float* samples, int count, int activeVoices, float peakL, float peakR)
 {
     const int n = std::min(count, static_cast<int>(wave.size()));
+    const float nextL = peakL < 1.0e-4f ? 0.0f : peakL;
+    const float nextR = peakR < 1.0e-4f ? 0.0f : peakR;
+    const bool silent = activeVoices == 0 && nextL == 0.0f && nextR == 0.0f
+        && nt::isAudioSilent(samples, n);
     for (int i = 0; i < n; ++i)
-        wave[static_cast<size_t>(i)] = samples[i];
+        wave[static_cast<size_t>(i)] = silent ? 0.0f : samples[i];
+    const bool metaChanged = (voicesActive != activeVoices)
+        || nt::levelChanged(meterL, nextL) || nt::levelChanged(meterR, nextR);
     voicesActive = activeVoices;
-    meterL = peakL;
-    meterR = peakR;
+    meterL = nextL;
+    meterR = nextR;
+    if (!metaChanged && silent && wasSilent)
+        return;
+    wasSilent = silent;
     repaint();
 }
 

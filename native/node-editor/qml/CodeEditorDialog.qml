@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import NodeTool.CodeEditor
 import NodeTool.UiPrimitives as Ui
 
 // Spacious code editor dialog for editing a node's code property comfortably.
@@ -19,8 +20,8 @@ Rectangle {
     property bool copied: false
 
     readonly property string initialCode: originalValue
-    readonly property bool modified: surface.currentText !== initialCode
-    readonly property string currentText: surface.currentText
+    readonly property bool modified: surface.draftText !== initialCode
+    readonly property string currentText: surface.draftText
     readonly property string languageLabel: {
         if (nodeType === "nodetool.code.Code") return "JavaScript"
         if (nodeType.includes("python")) return "Python"
@@ -42,7 +43,7 @@ Rectangle {
             cancelRequested()
             return
         }
-        saveRequested(surface.currentText)
+        saveRequested(surface.draftText)
     }
     function cancel() { cancelRequested() }
     function copyCode() {
@@ -141,15 +142,18 @@ Rectangle {
         Ui.Separator { Layout.fillWidth: true }
 
         // Main code editing surface.
-        CodeEditorSurface {
+        CodeEditor {
             id: surface
+            objectName: "code-frame"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: Ui.Metrics.md
             value: root.value
-            writable: root.writable
-            nodeType: root.nodeType
-            dialogMode: true
+            readOnly: !root.writable
+            language: root.nodeType.includes("python") ? "python" : "javascript"
+            accessibleName: qsTr("Code")
+            explicitCommit: true
+            gutterPinned: true
             wordWrap: root.wordWrap
             onSaveRequested: root.save()
             onCancelRequested: root.cancel()
@@ -168,7 +172,7 @@ Rectangle {
 
             Ui.Text {
                 objectName: "code-dialog-cursor"
-                text: qsTr("Ln %1, Col %2").arg(surface.cursorLine).arg(surface.cursorColumn)
+                text: qsTr("Ln %1, Col %2").arg(surface.cursorLine + 1).arg(surface.cursorColumn + 1)
                 role: Ui.Typography.MonoCaption
                 tone: Ui.Text.Secondary
                 tight: true

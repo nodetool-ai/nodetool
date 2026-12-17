@@ -40,8 +40,8 @@ import {
   resolveMediaUri,
   resolveStaticMediaUri
 } from "../../../utils/resolveMediaUri";
+import { combineSelections } from "@nodetool-ai/image-editor/raster.js";
 import {
-  combineMasks,
   trimSelectionMask,
   type SelectionCombineOp
 } from "../selection";
@@ -752,7 +752,7 @@ export class Canvas2DRuntime implements SketchRuntime {
       return this.currentSelection;
     }
     const base = op === "replace" ? null : this.currentSelection;
-    const nextSelection = trimSelectionMask(combineMasks(base, normalizedOverlay, op));
+    const nextSelection = trimSelectionMask(combineSelections(base, normalizedOverlay, op));
     this.currentSelection = nextSelection;
     return nextSelection;
   }

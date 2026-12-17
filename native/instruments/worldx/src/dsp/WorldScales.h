@@ -190,13 +190,17 @@ public:
             strings[i].clear();
             lp[i].reset();
             dc[i].reset();
+            pluckPhase[i] = static_cast<float>(i) * 0.25f;
             excBurst[i] = 0;
         }
         bodyL.reset();
         bodyR.reset();
         levelSmooth.reset(0.0f);
         levelSmooth.setCutoff(6.0f, sampleRate);
+        noise.reset();
         shimmerPhase = 0.0f;
+        lastRootClass = -1;
+        lastJawari = -1.0f;
     }
 
     void process(float& outL, float& outR, float droneLevel, int rootPitchClass, float jawariAmount) noexcept
@@ -211,9 +215,23 @@ public:
             return;
         }
 
-        // Base drone root in octave 2 (e.g., D2 = 73.42 Hz, C2 = 65.41 Hz)
-        const int rootMidi = 36 + (((rootPitchClass % 12) + 12) % 12);
-        const float fRoot = 440.0f * std::pow(2.0f, (static_cast<float>(rootMidi) - 69.0f) / 12.0f);
+        // Base drone root in octave 2 (hoisted pow/exp when root & jawari unchanged!)
+        const int normRoot = ((rootPitchClass % 12) + 12) % 12;
+        if (normRoot != lastRootClass)
+        {
+            lastRootClass = normRoot;
+            const int rootMidi = 36 + normRoot;
+            cachedRootHz = 440.0f * std::pow(2.0f, (static_cast<float>(rootMidi) - 69.0f) / 12.0f);
+        }
+        if (std::abs(jawariAmount - lastJawari) > 1.0e-4f)
+        {
+            lastJawari = jawariAmount;
+            const float cut = 1600.0f + 2200.0f * jawariAmount;
+            for (int i = 0; i < 4; ++i)
+                lp[i].setCutoff(cut, sampleRate);
+        }
+
+        const float fRoot = cachedRootHz;
 
         // Classic Tanpura tuning: Pa (5th), Sa (Oct), Sa (Oct, slightly detuned), Low Sa (Root)
         const float freqs[4] = {
@@ -242,7 +260,6 @@ public:
             }
 
             const float period = sampleRate / std::max(40.0f, freqs[i]);
-            lp[i].setCutoff(1600.0f + 2200.0f * jawariAmount, sampleRate);
             const float delaySamples = std::max(4.0f, period - lp[i].phaseDelaySamples());
 
             float y = strings[i].read(delaySamples);
@@ -292,6 +309,9 @@ private:
     OnePole levelSmooth;
     NoiseGen noise;
     float shimmerPhase = 0.0f;
+    int lastRootClass = -1;
+    float cachedRootHz = 73.42f;
+    float lastJawari = -1.0f;
 };
 
 } // namespace worldx::dsp

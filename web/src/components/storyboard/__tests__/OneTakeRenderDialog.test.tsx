@@ -73,7 +73,8 @@ const seed = (
     };
     store.upsertShot(BOARD, shot);
   });
-  store.setOneTake(BOARD, direction);
+  // These tests exercise the stills source; the entity default has its own test.
+  store.setOneTake(BOARD, { reference_source: "stills", ...direction });
 };
 
 const renderDialog = (onClose = jest.fn()) =>
@@ -177,6 +178,19 @@ describe("OneTakeRenderDialog", () => {
       screen.getByText(
         "Seedance does not offer a 20 seconds clip. Choose one of 5 seconds, 10 seconds, 15 seconds."
       )
+    ).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+
+  it("sends no stills by default and asks for an entity reference image", () => {
+    seed([5, 5], 2);
+    useStoryboardStore
+      .getState()
+      .setOneTake(BOARD, { prompt: "One continuous take." });
+    renderDialog();
+    expect(setting("Images")).toBe("0 / 9 images");
+    expect(
+      screen.getByText("Give a reference on the board an image first.")
     ).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
   });

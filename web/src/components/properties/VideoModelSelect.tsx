@@ -1,16 +1,16 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
 import isEqual from "../../utils/isEqual";
 import VideoModelMenuDialog from "../model_menu/VideoModelMenuDialog";
 import type {
   ModelPack,
   UnifiedModel,
-  VideoModel,
   VideoModelValue
 } from "../../stores/ApiTypes";
-import { trpc } from "../../lib/trpc";
-import { useQuery } from "@tanstack/react-query";
-import type { VideoModelTask } from "../../hooks/useModelsByProvider";
+import {
+  useProviderModelLookup,
+  type VideoModelTask
+} from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import useModelSelectMenu from "./shared/useModelSelectMenu";
 import CuratedModelSelect from "./curated/CuratedModelSelect";
@@ -46,19 +46,12 @@ const VideoModelSelect: React.FC<VideoModelSelectProps> = ({
     useModelSelectMenu("video_model", onChange);
   const inStudio = useInStudio();
 
-  const { data: models } = useQuery({
-    queryKey: ["video-models"],
-    queryFn: () => trpc.models.video.query() as Promise<VideoModel[]>
-  });
-
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!models || !value) {
-      return null;
-    }
-    return models.find(
-      (m) => m.id === value && (!provider || m.provider === provider)
-    );
-  }, [models, value, provider]);
+  // Only the selected model's provider is fetched, to show its name.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "video",
+    provider,
+    value
+  );
 
   if (inStudio) {
     return (

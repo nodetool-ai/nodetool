@@ -4,9 +4,9 @@
 
 #include "interfaces/DocumentTabs.h"
 #include "interfaces/ExampleGallery.h"
-#include "interfaces/GenerationActivity.h"
-#include "interfaces/WorkerFleet.h"
-#include "interfaces/GenerationRowsModel.h"
+#include "GenerationActivity.h"
+#include "GenerationRowsModel.h"
+#include "JobQueue.h"
 #include "interfaces/GenerationReplay.h"
 #include "interfaces/NodeCatalog.h"
 #include "interfaces/NodeInfo.h"
@@ -19,8 +19,6 @@
 #include "interfaces/RunState.h"
 #include "interfaces/Viewport.h"
 #include "interfaces/FirstWorkflowGuide.h"
-#include "interfaces/ChatWindow.h"
-#include "run/OutputValues.h"
 #include "server/WorkflowBrowser.h"
 #include "library/LibraryBrowser.h"
 #include "server/ProjectFolder.h"
@@ -149,21 +147,14 @@ struct ExampleGalleryForeign {
 
 struct GenerationActivityForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::GenerationActivity)
+    QML_FOREIGN(nodetool::activity::GenerationActivity)
     QML_NAMED_ELEMENT(GenerationActivity)
     QML_UNCREATABLE("A GenerationActivity comes from its owner.")
 };
 
-struct WorkerFleetForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::WorkerFleet)
-    QML_NAMED_ELEMENT(WorkerFleet)
-    QML_UNCREATABLE("A WorkerFleet comes from its owner.")
-};
-
 struct GenerationRowsModelForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::GenerationRowsModel)
+    QML_FOREIGN(nodetool::activity::GenerationRowsModel)
     QML_NAMED_ELEMENT(GenerationRowsModel)
 };
 
@@ -223,6 +214,13 @@ struct SelectionForeign {
     QML_UNCREATABLE("A Selection comes from its owner.")
 };
 
+struct JobQueueForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::activity::JobQueue)
+    QML_NAMED_ELEMENT(JobQueue)
+    QML_UNCREATABLE("A JobQueue comes from its RunState.")
+};
+
 struct RunStateForeign {
     Q_GADGET
     QML_FOREIGN(nodetool::node_editor::RunState)
@@ -244,13 +242,6 @@ struct FirstWorkflowGuideForeign {
     QML_UNCREATABLE("A FirstWorkflowGuide comes from its owner.")
 };
 
-struct ChatWindowForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::ChatWindow)
-    QML_NAMED_ELEMENT(ChatWindow)
-    QML_UNCREATABLE("A ChatWindow comes from its owner.")
-};
-
 // WorkflowBrowser.qml already names the panel, so the model takes another name.
 struct WorkflowBrowserForeign {
     Q_GADGET
@@ -261,65 +252,16 @@ struct WorkflowBrowserForeign {
 
 struct LibraryBrowserForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::LibraryBrowser)
+    QML_FOREIGN(nodetool::media::AssetLibrary)
     QML_NAMED_ELEMENT(LibraryBrowser)
     QML_UNCREATABLE("A LibraryBrowser comes from its owner.")
 };
 
 struct ProjectFolderForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::ProjectFolder)
+    QML_FOREIGN(nodetool::project_folder::ProjectFolder)
     QML_NAMED_ELEMENT(ProjectFolder)
     QML_UNCREATABLE("A ProjectFolder comes from its owner.")
-};
-
-// The rich run output values that the output components take.
-struct OutputLocatorForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputLocator)
-    QML_VALUE_TYPE(outputLocator)
-};
-
-struct OutputModel3DForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputModel3D)
-    QML_VALUE_TYPE(outputModel3D)
-};
-
-struct OutputDocumentForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputDocument)
-    QML_VALUE_TYPE(outputDocument)
-};
-
-struct OutputSketchForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputSketch)
-    QML_VALUE_TYPE(outputSketch)
-};
-
-struct OutputTimelineClipForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputTimelineClip)
-    QML_VALUE_TYPE(outputTimelineClip)
-};
-
-struct OutputTimelineTrackForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputTimelineTrack)
-    QML_VALUE_TYPE(outputTimelineTrack)
-};
-
-struct OutputTimelineForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputTimeline)
-    QML_VALUE_TYPE(outputTimeline)
-};
-
-struct OutputChartForeign {
-    Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::OutputChart)
-    QML_VALUE_TYPE(outputChart)
 };
 
 }  // namespace nodetool::node_editor::qml

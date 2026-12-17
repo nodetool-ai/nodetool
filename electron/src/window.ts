@@ -3,7 +3,8 @@ import { setMainWindow, getMainWindow, serverState } from "./state";
 import { IpcChannels } from "./types.d";
 import path from "path";
 import { logMessage } from "./logger";
-import { isAppQuitting } from "./main";
+import { isAppQuitting, isClosingWindowsForShutdown } from "./main";
+import { isQuittingForUpdate } from "./updater";
 import { isElectronDevMode, getWebDevServerUrl } from "./devMode";
 import { hardenWebContents, isTrustedAppOrigin } from "./windowSecurity";
 import { LOCAL_CLIENT_TOKEN_HEADER, getLocalClientToken } from "./localClientToken";
@@ -79,9 +80,15 @@ function createWindow(): BrowserWindow {
   hardenWebContents(window.webContents);
 
   window.on("close", (event) => {
-    if (!isAppQuitting) {
+    if (!isAppQuitting && !isQuittingForUpdate() && !isClosingWindowsForShutdown) {
       event.preventDefault();
       window.destroy();
+      setMainWindow(null);
+    }
+  });
+
+  window.on("closed", () => {
+    if (getMainWindow() === window) {
       setMainWindow(null);
     }
   });
@@ -288,9 +295,9 @@ function forceQuit(errorMessage: string): never {
  */
 function handleActivation(): void {
   // Reuse the main window whenever one exists. On Windows and Linux a
-  // minimized window still reports isVisible(), and a chat or mini-app window
-  // can be open while the main window is closed, so counting visible windows
-  // left the tray's "Show NodeTool" doing nothing.
+  // minimized window still reports isVisible(), and a workflow window can be
+  // open while the main window is closed, so counting visible windows left
+  // the tray's "Show NodeTool" doing nothing.
   const mainWindow = getMainWindow();
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();

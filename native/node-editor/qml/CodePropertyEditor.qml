@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import NodeTool.CodeEditor
 import NodeTool.UiPrimitives as Ui
 
-// The source editor of a code property: wraps CodeEditorSurface with toolbar
+// The source editor of a code property: wraps NodeTool.CodeEditor with toolbar
 // actions in the inspector and an unobtrusive pop-out trigger on the canvas.
 // On the canvas (canvas: true) it covers the card's code field exactly: the
 // font and offsets match paintCodeField in NodePainter.cpp and the code
@@ -23,12 +24,12 @@ ColumnLayout {
     signal openDialogRequested(string draft)
 
     function focusEditor() { surface.focusEditor() }
-    function finishEdit() { surface.finishEdit() }
-    function cancelEdit() { surface.cancelEdit() }
-    function resetScope() { surface.cancelEdit(); expanded = false }
+    function finishEdit() { surface.commit() }
+    function cancelEdit() { surface.cancel() }
+    function resetScope() { surface.cancel(); expanded = false }
     function requestOpenDialog() {
-        const draft = surface.currentText
-        surface.discardDraftSilently()
+        const draft = surface.draftText
+        surface.discardDraft()
         openDialogRequested(draft)
     }
 
@@ -69,13 +70,36 @@ ColumnLayout {
         Layout.fillHeight: true
         implicitHeight: root.expanded ? Ui.Metrics.touch * 12 : Ui.Metrics.touch * 6
 
-        CodeEditorSurface {
+        EditorRoles { id: roles }
+
+        // The canvas variant lies on the painted field: the card color under
+        // the field tint, as paintCodeField in NodePainter.cpp draws it.
+        Rectangle {
+            visible: root.canvas
+            anchors.fill: parent
+            radius: 6
+            color: roles.node
+            Rectangle { anchors.fill: parent; radius: parent.radius; color: roles.field }
+        }
+
+        CodeEditor {
             id: surface
+            objectName: "code-frame"
             anchors.fill: parent
             value: root.value
-            writable: root.writable
-            nodeType: root.nodeType
-            canvas: root.canvas
+            readOnly: !root.writable
+            language: root.nodeType.includes("python") ? "python" : "javascript"
+            accessibleName: qsTr("Code")
+            // Ctrl/Cmd+Enter runs the workflow.
+            modEnterCommits: false
+            // NodeLayout.h codeFontSize, codeGutterWidth, codeTextGap and codePaddingY.
+            chromeless: root.canvas
+            color: root.canvas ? "transparent" : Ui.Theme.surfaceInput
+            radius: root.canvas ? 6 : Ui.Metrics.radiusControl
+            textPixelSize: root.canvas ? 12 : 0
+            fixedGutterWidth: root.canvas ? 32 : 0
+            textInset: root.canvas ? 8 : Ui.Metrics.md
+            textPadding: root.canvas ? 6 : Ui.Metrics.sm
             onEditCanceled: root.editCanceled()
             onEditStarted: root.editStarted()
             onValueCommitted: value => root.valueCommitted(value)

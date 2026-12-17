@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const aiVideoEditor: LocalizedPageContent = {
   route: "/ai-video-editor",
   name: "AI動画エディター",
-  title: "オープンソースのAI動画エディター | エージェントが編集し、あなたが仕上げる · NodeTool",
+  title: "オープンソースのAI動画編集ソフト | NodeTool",
   description:
-    "エージェントが絵コンテを作り、選んだ動画モデルでショットを生成し、マルチトラックのタイムラインに組み上げます。同じタイムラインを開いて、テイクの差し替え、カットのトリム、一つのショットだけの再生成ができます。",
+    "エージェントが絵コンテを作り、選んだ動画モデルでショットを生成して、マルチトラックのタイムラインに並べます。テイクの差し替え、トリム、1ショットだけの再生成も自分でできます。",
   hero: {
     kicker: "オープンソースのAI動画エディター",
     h1: "エージェントが編集し、あなたが仕上げる。",

@@ -24,9 +24,6 @@ declare global {
     api: {
       platform: string;
 
-      // Backwards-compatible (flat) API surface (used by some legacy pages)
-      runApp: (workflowId: string) => Promise<void>;
-
       openLogFile: () => Promise<void>;
       showItemInFolder: (fullPath: string) => Promise<void>;
       openModelDirectory: (
@@ -70,7 +67,6 @@ declare global {
         create: (workflow: Workflow) => Promise<void>;
         update: (workflow: Workflow) => Promise<void>;
         delete: (workflow: Workflow) => Promise<void>;
-        run: (workflowId: string) => Promise<void>;
       };
 
       // Package management
@@ -192,10 +188,13 @@ declare global {
         ) => () => void;
       };
 
-      // Updates
-      updates: {
+      // Updates (available in local desktop windows, omitted in cloud window)
+      updates?: {
+        getState: () => Promise<AppUpdateIpcResult<AppUpdateState>>;
+        checkForUpdates: () => Promise<AppUpdateIpcResult<AppUpdateState>>;
+        onStateChange: (callback: (state: AppUpdateState) => void) => () => void;
         onAvailable: (callback: (info: UpdateInfo) => void) => () => void;
-        restartAndInstall: () => Promise<void>;
+        restartAndInstall: () => Promise<AppUpdateIpcResult<void>>;
       };
 
       // Menu events
@@ -223,8 +222,10 @@ declare global {
         getCloseBehavior: () => Promise<WindowCloseAction>;
         setCloseBehavior: (action: WindowCloseAction) => Promise<void>;
         getSystemInfo: () => Promise<SystemInfo>;
-        getAutoUpdates: () => Promise<boolean>;
-        setAutoUpdates: (enabled: boolean) => Promise<void>;
+        getAutoUpdates?: () => Promise<boolean>;
+        setAutoUpdates?: (enabled: boolean) => Promise<void>;
+        getUpdateChannel?: () => Promise<UpdateChannel>;
+        setUpdateChannel?: (channel: UpdateChannel) => Promise<UpdateChannel>;
         openSettings: () => Promise<void>;
       };
 
@@ -455,13 +456,15 @@ export enum IpcChannels {
   SELECT_CUSTOM_LOCATION = "select-custom-location",
   START_SERVER = "start-server",
   RESTART_SERVER = "restart-server",
-  RUN_APP = "run-app",
   BOOT_MESSAGE = "boot-message",
   SERVER_STARTED = "server-started",
   SERVER_LOG = "server-log",
   SERVER_ERROR = "server-error",
   UPDATE_PROGRESS = "update-progress",
   UPDATE_AVAILABLE = "update-available",
+  UPDATE_GET_STATE = "update-get-state",
+  UPDATE_CHECK = "update-check",
+  UPDATE_STATE_CHANGED = "update-state-changed",
   INSTALL_LOCATION_PROMPT = "install-location-prompt",
   INSTALL_UPDATE = "install-update",
   WINDOW_CLOSE = "window-close",
@@ -906,7 +909,8 @@ export interface IpcRequest {
   [IpcChannels.SELECT_CUSTOM_LOCATION]: void;
   [IpcChannels.START_SERVER]: void;
   [IpcChannels.RESTART_SERVER]: void;
-  [IpcChannels.RUN_APP]: string;
+  [IpcChannels.UPDATE_GET_STATE]: void;
+  [IpcChannels.UPDATE_CHECK]: void;
   [IpcChannels.INSTALL_UPDATE]: void;
   [IpcChannels.WINDOW_CLOSE]: void;
   [IpcChannels.WINDOW_MINIMIZE]: void;
@@ -1041,8 +1045,9 @@ export interface IpcResponse {
   [IpcChannels.SELECT_CUSTOM_LOCATION]: string | null;
   [IpcChannels.START_SERVER]: void;
   [IpcChannels.RESTART_SERVER]: void;
-  [IpcChannels.RUN_APP]: void;
-  [IpcChannels.INSTALL_UPDATE]: void;
+  [IpcChannels.UPDATE_GET_STATE]: AppUpdateIpcResult<AppUpdateState>;
+  [IpcChannels.UPDATE_CHECK]: AppUpdateIpcResult<AppUpdateState>;
+  [IpcChannels.INSTALL_UPDATE]: AppUpdateIpcResult<void>;
   [IpcChannels.WINDOW_CLOSE]: void;
   [IpcChannels.WINDOW_MINIMIZE]: void;
   [IpcChannels.WINDOW_MAXIMIZE]: void;
@@ -1157,6 +1162,7 @@ export interface IpcEvents {
   [IpcChannels.SERVER_ERROR]: { message: string };
   [IpcChannels.UPDATE_PROGRESS]: UpdateProgressData;
   [IpcChannels.UPDATE_AVAILABLE]: UpdateInfo;
+  [IpcChannels.UPDATE_STATE_CHANGED]: AppUpdateState;
   [IpcChannels.INSTALL_LOCATION_PROMPT]: InstallLocationData;
   [IpcChannels.MENU_EVENT]: MenuEventData;
   [IpcChannels.PACKAGE_UPDATES_AVAILABLE]: PackageUpdateInfo[];
@@ -1175,6 +1181,53 @@ export interface UpdateProgressData {
   action: string;
   eta?: string;
 }
+
+export type AppUpdateStatus =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "downloaded"
+  | "installing"
+  | "up-to-date"
+  | "error"
+  | "unsupported";
+
+export type AppUpdateErrorCode =
+  | "missing-config"
+  | "network"
+  | "signature"
+  | "download"
+  | "install"
+  | "ipc"
+  | "unknown";
+
+export interface AppUpdateState {
+  status: AppUpdateStatus;
+  /** Monotonically increasing revision (starts at 1, increments on every broadcast). */
+  revision: number;
+  /** Monotonically increasing manual request counter so dismissed banners resurface. */
+  requestId?: number;
+  currentVersion: string;
+  channel: UpdateChannel;
+  version?: string;
+  releaseUrl?: string;
+  /** True only when a download is actively expected/starting for an available update. */
+  downloading?: boolean;
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  bytesPerSecond?: number;
+  errorCode?: AppUpdateErrorCode;
+  /** Diagnostic message for logs only; renderer maps errorCode to user copy. */
+  error?: string;
+  manualCheck?: boolean;
+  downloadFailed?: boolean;
+}
+
+export type AppUpdateIpcResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: AppUpdateErrorCode };
 
 export interface UpdateInfo {
   version: string;

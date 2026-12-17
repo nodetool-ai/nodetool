@@ -8,6 +8,8 @@ import {
   type AppAction,
   type AppEvent
 } from "../src/actions.js";
+import { chatAppLayout, isChatApp } from "../src/chat-app.js";
+import type { ApplicationDocument } from "../src/document.js";
 import { messagesToEvents } from "../src/fold.js";
 import {
   applyEvent,
@@ -228,6 +230,7 @@ describe("Directed Campaign Kit bundle", () => {
     ]);
     expect(bundle.app.operations.map((candidate) => candidate.id)).toEqual([
       "autofill",
+      "structure",
       "renderHero",
       "acceptHero",
       "reviseHero",
@@ -382,9 +385,10 @@ describe("Directed Campaign Kit bundle", () => {
     expect(proposed.actions.map((action) => action.kind)).toEqual([
       "run",
       "setVariable",
+      "setVariable",
       "setVariable"
     ]);
-    expect(state.variables.phase).toBe("autofilling");
+    expect(state.variables).toMatchObject({ phase: "autofilling", step: "brief" });
 
     state = fold(state, [
       {
@@ -540,5 +544,66 @@ describe("Directed Campaign Kit bundle", () => {
     expect(state.variables.originalRecord).toBe("immutable-original-record");
     expect(state.variables.recordFile).toEqual(originalRecordFile);
     expect(state.variables.phase).toBe("complete");
+  });
+
+  it("runs in chat as four steps, each holding the controls of its phases", () => {
+    const document = bundle.app as unknown as ApplicationDocument;
+    expect(isChatApp(document)).toBe(true);
+    const layout = chatAppLayout(document);
+    expect(layout?.steps.map((step) => step.value)).toEqual([
+      "brief",
+      "hero",
+      "campaign",
+      "revision"
+    ]);
+    const stepOfWidget = new Map<string, string>();
+    for (const step of layout?.steps ?? []) {
+      for (const widget of flattenWidgets(step.items as Widget[])) {
+        stepOfWidget.set(widget.props.id, step.value);
+      }
+    }
+    // The chat agent writes the brief itself, so its run_agent transcript and
+    // writing-model picker stay out of the card.
+    expect(stepOfWidget.has("autofill-agent")).toBe(false);
+    expect(stepOfWidget.has("autofill-model")).toBe(false);
+    expect(operation("autofill")).toMatchObject({
+      agentTask: expect.stringContaining("run the operation `structure`")
+    });
+    expect(operation("structure").inputs).toMatchObject({
+      draft_json: { from: "variable", variableId: "draft" }
+    });
+
+    // Each phase's stage message sits in the step that shows that phase. A
+    // control that moves the phase moves the step there, so a run's progress
+    // and its result land in the same card.
+    const phaseStep = new Map<string, string>();
+    for (const widget of widgets.filter((candidate) => candidate.props.id.startsWith("phase-"))) {
+      const gate = widget.props.visibleWhen as { value?: string };
+      const owner = stepOfWidget.get(widget.props.id);
+      expect(owner, widget.props.id).toBeDefined();
+      phaseStep.set(String(gate.value), String(owner));
+    }
+    expect(phaseStep.size).toBe(12);
+    let checked = 0;
+    for (const widget of widgets.filter((candidate) => candidate.type === "Button")) {
+      const actions = actionsOf(widget);
+      const phase = actions.find(
+        (action) => action.kind === "setVariable" && action.variableId === "phase"
+      );
+      const step = actions.find(
+        (action) => action.kind === "setVariable" && action.variableId === "step"
+      );
+      if (phase?.kind !== "setVariable") continue;
+      if (step?.kind !== "setVariable") {
+        // Only a control that stays inside its own step may leave it alone.
+        expect(phaseStep.get(String(phase.value)), widget.props.id).toBe(
+          stepOfWidget.get(widget.props.id)
+        );
+        continue;
+      }
+      expect(step.value, widget.props.id).toBe(phaseStep.get(String(phase.value)));
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(5);
   });
 });

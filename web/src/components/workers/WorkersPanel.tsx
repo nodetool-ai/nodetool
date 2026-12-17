@@ -116,6 +116,14 @@ const panelStyles =
     },
     ".scrollable-content": {
       flexShrink: 0
+    },
+    ".empty-state .empty-action": {
+      color: "var(--palette-text-primary)",
+      borderColor: "var(--palette-divider)",
+      "&:hover": {
+        borderColor: "var(--palette-text-secondary)",
+        backgroundColor: "var(--palette-action-hover)"
+      }
     }
   });
 
@@ -381,6 +389,7 @@ const ComfyPresetsSection: React.FC<ComfyPresetsSectionProps> = ({
                 <EditorButton
                   density="compact"
                   variant="outlined"
+                  color="inherit"
                   aria-label={t("screens4_8.workers.presets.startAria", {
                     name: preset.label
                   })}
@@ -567,6 +576,7 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
     <EditorButton
       density="compact"
       variant="outlined"
+      color="inherit"
       aria-label={t("screens4_8.workers.instance.detachAria", { id: instance.id })}
       disabled={busy}
       onClick={onDetach}
@@ -577,6 +587,7 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
     <EditorButton
       density="compact"
       variant="outlined"
+      color="inherit"
       aria-label={t("screens4_8.workers.instance.resumeAria", { id: instance.id })}
       disabled={stopping}
       onClick={() => onResume(instance.id)}
@@ -587,6 +598,7 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
     <EditorButton
       density="compact"
       variant="outlined"
+      color="inherit"
       aria-label={t("screens4_8.workers.instance.attachAria", { id: instance.id })}
       // Only enable once the worker is actually answering — attaching
       // mid-boot just fails the handshake and rolls back.
@@ -771,6 +783,9 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [headerMenuButton, setHeaderMenuButton] =
+    useState<HTMLButtonElement | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [startingPresetId, setStartingPresetId] = useState<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
@@ -947,6 +962,10 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
     setBusy(false);
   }, [detach, runAction]);
 
+  const closeHeaderMenu = useCallback(() => {
+    setHeaderMenuOpen(false);
+  }, []);
+
   const handleReconcile = useCallback(async () => {
     setBusy(true);
     try {
@@ -988,6 +1007,7 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
             <EditorButton
               density="compact"
               variant="text"
+              color="inherit"
               onClick={() => setProfilesOpen(true)}
               aria-label={t("screens4_8.workers.actions.manageProfiles")}
             >
@@ -996,29 +1016,50 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
             <EditorButton
               density="compact"
               variant="outlined"
+              color="inherit"
               onClick={openStart}
               aria-label={t("screens4_8.workers.actions.startWorker")}
             >
               {t("screens4_8.workers.actions.startWorker")}
             </EditorButton>
-            <EditorButton
-              density="compact"
-              variant="text"
-              onClick={handleReconcile}
-              disabled={busy}
-              aria-label={t("screens4_8.workers.actions.reconcile")}
+            <ToolbarIconButton
+              ref={setHeaderMenuButton}
+              icon={<MoreVertIcon fontSize="small" />}
+              size="small"
+              tooltip={t("screens4_8.workers.actions.moreWorkerActions", {
+                defaultValue: "More worker actions"
+              })}
+              aria-label={t("screens4_8.workers.actions.moreWorkerActions", {
+                defaultValue: "More worker actions"
+              })}
+              aria-haspopup="menu"
+              aria-expanded={headerMenuOpen}
+              onClick={() => setHeaderMenuOpen(true)}
+            />
+            <EditorMenu
+              anchorEl={headerMenuButton}
+              open={headerMenuOpen}
+              onClose={closeHeaderMenu}
+              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+              transformOrigin={{ vertical: "top", horizontal: "right" }}
             >
-              {t("screens4_8.workers.actions.reconcile")}
-            </EditorButton>
-            <EditorButton
-              density="compact"
-              variant="text"
-              onClick={handleStopAll}
-              disabled={shownInstances.length === 0}
-              aria-label={t("screens4_8.workers.actions.stopAll")}
-            >
-              {t("screens4_8.workers.actions.stopAll")}
-            </EditorButton>
+              <MenuItemPrimitive
+                label={t("screens4_8.workers.actions.reconcile")}
+                disabled={busy}
+                onClick={() => {
+                  closeHeaderMenu();
+                  void handleReconcile();
+                }}
+              />
+              <MenuItemPrimitive
+                label={t("screens4_8.workers.actions.stopAll")}
+                disabled={shownInstances.length === 0}
+                onClick={() => {
+                  closeHeaderMenu();
+                  handleStopAll();
+                }}
+              />
+            </EditorMenu>
           </>
         }
       />

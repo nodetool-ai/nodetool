@@ -94,14 +94,23 @@ jest.mock('../state', () => ({
   serverState: { serverPort: 7777 },
 }));
 
-// Create a controllable mock for isAppQuitting
+// Create controllable mocks for main shutdown flags and isQuittingForUpdate
 const mockIsAppQuitting = { value: false };
+const mockIsClosingWindowsForShutdown = { value: false };
+const mockIsQuittingForUpdate = { value: false };
 
 jest.mock('../main', () => ({
   get isAppQuitting() {
     return mockIsAppQuitting.value;
   },
+  get isClosingWindowsForShutdown() {
+    return mockIsClosingWindowsForShutdown.value;
+  },
   mainWindow: null,
+}));
+
+jest.mock('../updater', () => ({
+  isQuittingForUpdate: () => mockIsQuittingForUpdate.value,
 }));
 
 jest.mock('path', () => ({
@@ -112,7 +121,7 @@ jest.mock('path', () => ({
  * The BrowserWindow members these tests drive. Typing the listener registrars
  * is what lets `.mock.calls.find(...)` read `call[0]` as the event name.
  */
-type Listener = (...args: never[]) => void;
+type Listener = (...args: unknown[]) => void;
 
 interface MockWindow {
   setBackgroundColor: jest.Mock;
@@ -308,6 +317,9 @@ describe('Window Module', () => {
   describe('window event handlers', () => {
     beforeEach(() => {
       (getMainWindow as jest.Mock).mockReturnValue(null);
+      mockIsAppQuitting.value = false;
+      mockIsClosingWindowsForShutdown.value = false;
+      mockIsQuittingForUpdate.value = false;
     });
 
     it('should handle devtools shortcut in main window', () => {
@@ -374,6 +386,51 @@ describe('Window Module', () => {
       
       expect(mockEvent.preventDefault).not.toHaveBeenCalled();
       expect(mockWindow.destroy).not.toHaveBeenCalled();
+    });
+
+    it('skips destroy shortcut during update install so beforeunload runs and clears mainWindow only on closed (R1)', () => {
+      mockIsAppQuitting.value = false;
+      mockIsQuittingForUpdate.value = true;
+
+      createWindow();
+      (setMainWindow as jest.Mock).mockClear();
+
+      const closeCall = mockWindow.on.mock.calls.find((call) => call[0] === 'close');
+      const closedCall = mockWindow.on.mock.calls.find((call) => call[0] === 'closed');
+      expect(closeCall).toBeDefined();
+      expect(closedCall).toBeDefined();
+
+      const closeEvent = { preventDefault: jest.fn() };
+      closeCall![1](closeEvent);
+
+      // Must NOT destroy or clear mainWindow on "close": renderer beforeunload can still cancel.
+      expect(closeEvent.preventDefault).not.toHaveBeenCalled();
+      expect(mockWindow.destroy).not.toHaveBeenCalled();
+      expect(setMainWindow).not.toHaveBeenCalled();
+
+      // Once the window actually closes, clear mainWindow when it is still the current one.
+      (getMainWindow as jest.Mock).mockReturnValue(mockWindow);
+      closedCall![1]();
+      expect(setMainWindow).toHaveBeenCalledWith(null);
+    });
+
+    it('skips destroy shortcut during normal shutdown window-approval pass (R2)', () => {
+      mockIsAppQuitting.value = false;
+      mockIsQuittingForUpdate.value = false;
+      mockIsClosingWindowsForShutdown.value = true;
+
+      createWindow();
+      (setMainWindow as jest.Mock).mockClear();
+
+      const closeCall = mockWindow.on.mock.calls.find((call) => call[0] === 'close');
+      expect(closeCall).toBeDefined();
+
+      const closeEvent = { preventDefault: jest.fn() };
+      closeCall![1](closeEvent);
+
+      expect(closeEvent.preventDefault).not.toHaveBeenCalled();
+      expect(mockWindow.destroy).not.toHaveBeenCalled();
+      expect(setMainWindow).not.toHaveBeenCalled();
     });
   });
 

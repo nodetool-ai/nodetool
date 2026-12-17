@@ -9,9 +9,9 @@ import { LOCAL_RUNTIMES } from "../shared";
 export const pricing: LocalizedPageContent = {
   route: "/pricing",
   name: "料金",
-  title: "料金 | Studioは無料、Cloudアルファも無料、プロバイダーには直接支払い · NodeTool",
+  title: "料金：Studioは無料、AIの利用料はプロバイダーに直接 | NodeTool",
   description:
-    "NodeTool Studioは無料のオープンソースです。現在のCloudアルファは無料で、将来のCloudの料金は未発表です。どちらのエディションでも、プロバイダーの料金は別にかかります。",
+    "NodeTool Studioは無料のオープンソースです。Cloudは現在アルファ版で無料、今後の料金は未発表です。どちらでも、AIプロバイダーの利用料は各社に直接支払います。",
   hero: {
     kicker: "料金",
     h1: "ダウンロードは無料。プロバイダーの価格に、上乗せなし。",

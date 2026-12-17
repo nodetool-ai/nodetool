@@ -158,7 +158,7 @@ export const STUDIO_STILL_MODEL: ImageModelValue =
   optionById(STUDIO_STILL_MODELS, "nodetool/nano-banana") ??
   STUDIO_STILL_MODELS[0].value;
 export const STUDIO_CLIP_MODEL: VideoModelValue =
-  optionById(STUDIO_CLIP_MODELS, "nodetool/kling-turbo") ??
+  optionById(STUDIO_CLIP_MODELS, "nodetool/seedance") ??
   STUDIO_CLIP_MODELS[0].value;
 export const STUDIO_VOICE: TTSModelValue | undefined = STUDIO_VOICES[0]?.value;
 

@@ -129,6 +129,10 @@ describe("VgenvProvider", () => {
       { model: MODEL, prompt: "x" }
     )).rejects.toThrow("images only");
     await expect(provider().referenceToVideo(
+      { images: [PNG], videos: [], audios: [new Uint8Array([1])] },
+      { model: MODEL, prompt: "x" }
+    )).rejects.toThrow("images only");
+    await expect(provider().referenceToVideo(
       { images: Array.from({ length: 10 }, () => PNG), videos: [] },
       { model: MODEL, prompt: "x" }
     )).rejects.toThrow("at most 9");

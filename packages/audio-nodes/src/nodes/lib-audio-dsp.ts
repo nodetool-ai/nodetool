@@ -283,8 +283,8 @@ export class PeakFilterNode extends PeakFilterProperties {
   }
 }
 
-// Server-only: these decode the input audio to PCM (WAV directly, or mp3/flac/
-// … via WebAudio `decodeAudioData`), which needs Node's `node-web-audio-api`.
+// Server-only: these decode the input audio to PCM (WAV directly, or
+// compressed formats via libav on Node).
 export const LIB_AUDIO_DSP_NODES = tagAsServer([
   GainNode_,
   DelayNode_,

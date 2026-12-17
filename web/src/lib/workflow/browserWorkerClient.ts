@@ -218,6 +218,7 @@ export function runBrowserGraphJobInWorker(
       jobId,
       graph,
       params,
+      triggerEvent: options.triggerEvent,
       workflowId,
       sandboxModules
     });

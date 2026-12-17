@@ -70,20 +70,11 @@ with front matter, for example `/cli.md` and `/nodes/index.md`.
 `scripts/build-node-index.mjs` rebuilds `nodes/index.md` straight from the pages
 on disk, so totals and namespaces always match what's actually published.
 
-> **Known drift:** the on-disk directory layout (e.g. `lib/numpy`, `lib/pillow`,
-> `vector/sqlite-vec`) predates a namespace rename and no longer matches the
-> `namespace:` front matter (e.g. `lib.array`, `lib.image`, `vector.chroma`). The
-> index labels each entry by its (authoritative) front-matter namespace and links
-> to the real directory, so navigation works today. A full `generate:node-docs`
-> run against the current node registry is the proper fix and will realign the
-> directories.
-
 ## Bridge Protocol Documentation
 
 The Python worker bridge is documented in:
 
 - `python-bridge-protocol.md` — public website page
-- `../nodetool-core/README.md` — repo-local overview for Python contributors
 
 
 ## Project Structure
@@ -104,6 +95,7 @@ docs/
 │   └── nav-position.html # Section label and previous/next links for a page
 ├── _data/
 │   └── navigation.yml   # Sidebar groups and pages, in reading order
+├── _plugins/            # Local Jekyll plugins (Mermaid tag, Markdown alternates, sitemap and canonical-URL fixes)
 ├── assets/              # Theme assets and media
 │   ├── css/
 │   │   └── main.scss    # Main theme stylesheet
@@ -188,6 +180,7 @@ This site uses several helpful Jekyll plugins:
 - `jekyll-sitemap`: Automatic sitemap generation
 - `jekyll-feed`: RSS feed
 - `jekyll-relative-links`: Convert `.md` links to `.html`
+- `jekyll-readme-index`: Use a directory's `README.md` as its index page
 - `jekyll-optional-front-matter`: Allow pages without front matter
 - `jekyll-titles-from-headings`: Extract titles from first heading
 

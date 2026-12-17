@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const marketing: LocalizedPageContent = {
   route: "/marketing",
   name: "広告・マーケティング",
-  title: "AI広告制作 | オープンソースのAI広告ソフトウェア · NodeTool",
+  title: "AI広告制作ツール（オープンソース） | NodeTool",
   description:
-    "NodeToolは、オープンソースのAI広告ソフトウェアです。エージェントに商品写真と企画を渡すと、広告の絵コンテを作り、プロバイダーキーで静止画とクリップをレンダリングして、編集できるタイムラインにカットします。",
+    "商品写真と企画をエージェントに渡すと、広告の絵コンテを作り、自分のプロバイダーキーで静止画とクリップを生成して、編集できるタイムラインにまとめます。",
   hero: {
     kicker: "広告とマーケティング",
     h1: "AIで広告を作る。",

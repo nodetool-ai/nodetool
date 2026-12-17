@@ -345,10 +345,12 @@ private slots:
         QVERIFY(process.waitForFinished(30000));
         QCOMPARE(process.exitStatus(),QProcess::NormalExit);
         QVERIFY2(process.exitCode() == 0,process.readAllStandardError().constData());
-        auto timeline = document();
-        timeline.durationMs = 2000;
-        timeline.clips.resize(1);
-        timeline.clips[0].durationMs = 2000;
+        auto singleRaw = document().document().toJson();  // json-boundary: test builds a JSON fixture
+        singleRaw.insert("durationMs", 2000);
+        auto singleClip = singleRaw.value("clips").toArray().at(0).toObject();
+        singleClip.insert("durationMs", 2000);
+        singleRaw.insert("clips", QJsonArray{singleClip});
+        auto timeline = *nt::parseTimelineJson(QJsonDocument(singleRaw).toJson()).timeline;
         sources();
         m_hooks.push_back(nt::registerLayerDecorator([](nt::ActiveLayer& l, const nt::Clip&, double) {
             l.ext.insert("secondSource",true);
@@ -373,7 +375,9 @@ private slots:
         QVERIFY(!white.isNull()); QVERIFY(!black.isNull());
         near(white.pixelColor(32,16),bottom);
         near(black.pixelColor(32,16),QColor(Qt::black));
-        timeline.clips[0].inPointMs = 1000;
+        singleClip.insert("inPointMs", 1000);
+        singleRaw.insert("clips", QJsonArray{singleClip});
+        timeline = *nt::parseTimelineJson(QJsonDocument(singleRaw).toJson()).timeline;
         const auto shifted = at(500);
         QVERIFY(!shifted.isNull());
         near(shifted.pixelColor(32,16),QColor(Qt::black));

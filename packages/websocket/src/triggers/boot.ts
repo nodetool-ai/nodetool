@@ -32,7 +32,11 @@ import {
   type DispatcherHandle,
   type StartTriggerJob
 } from "./dispatcher.js";
-import { startFileWatch, type FileWatchHandle } from "./file-watch.js";
+import {
+  startFileWatch,
+  type FileWatchHandle,
+  type StopFileWatchOptions
+} from "./file-watch.js";
 import { createRegistryPollerResolver } from "./poll.js";
 import { startScheduler, type SchedulerHandle } from "./scheduler.js";
 import {
@@ -71,6 +75,8 @@ interface StartTriggerServicesOptions {
   fileWatchIntervalMs?: number;
 }
 
+export type TriggerStopOptions = StopFileWatchOptions;
+
 interface TriggerServicesHandle {
   /** False when the subsystem was opted out; every member is then inert. */
   readonly enabled: boolean;
@@ -81,7 +87,7 @@ interface TriggerServicesHandle {
   /** Await the dispatcher's current pass (tests, graceful shutdown). */
   drain(): Promise<void>;
   /** Stop the dispatcher timer, both adapters, and clear the singleton. */
-  stop(): Promise<void>;
+  stop(options?: TriggerStopOptions): Promise<void>;
 }
 
 const DISABLED: TriggerServicesHandle = {
@@ -200,14 +206,14 @@ export function startTriggerServices(
     wakeupService,
     notify: () => dispatcher?.notify(),
     drain: () => dispatcher?.drain() ?? Promise.resolve(),
-    stop: async () => {
+    stop: async (stopOptions?: TriggerStopOptions) => {
       if (stopped) return;
       stopped = true;
       scheduler?.();
       dispatcher?.();
-      // The file-watch teardown persists each registration's catch-up cursor,
-      // so it is awaited rather than fired and forgotten.
-      await fileWatch?.();
+      // The file-watch teardown persists each registration's catch-up cursor
+      // only while `persistCursors` remains true (`A1R7-5`).
+      await fileWatch?.(stopOptions);
       if (getTriggerWakeupService() === wakeupService) {
         setTriggerWakeupService(null);
       }

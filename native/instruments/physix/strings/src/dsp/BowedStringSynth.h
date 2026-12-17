@@ -2,6 +2,7 @@
 
 #include "BowedWaveguideString.h"
 #include "StringBodyResonator.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -116,6 +117,8 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        declickPole_ = physix_rt::expDecayPole(0.005, fs_);
+        cachedSpread_ = -1.0;
 
         // Golden-ratio distributed ensemble desk profiles
         static constexpr std::array<PlayerProfile, kPlayersPerVoice> kBaseProfiles = {{
@@ -147,13 +150,20 @@ public:
         for (auto& v : voices_)
         {
             v.active        = false;
+            v.keyHeld       = false;
+            v.sustained     = false;
             v.midiNote      = -1;
             v.age           = 0;
             v.silentSamples = 0;
+            v.lastOutL      = 0.0;
+            v.lastOutR      = 0.0;
+            v.declickL      = 0.0;
+            v.declickR      = 0.0;
             for (auto& pl : v.players)
                 pl.reset();
         }
         body_.reset();
+        sustainPedal_ = false;
         scopeIdx_ = 0;
         phaseIdx_ = 0;
     }
@@ -162,6 +172,40 @@ public:
     {
         params_ = p;
         body_.configureInstrument(params_.instrument);
+    }
+
+    void setSustainPedal(bool down) noexcept
+    {
+        if (sustainPedal_ == down)
+            return;
+        sustainPedal_ = down;
+        if (!down)
+        {
+            for (auto& v : voices_)
+            {
+                if (v.active && v.sustained && !v.keyHeld)
+                {
+                    v.sustained = false;
+                    for (auto& pl : v.players)
+                        pl.noteOff();
+                }
+            }
+        }
+    }
+
+    void allNotesOff() noexcept
+    {
+        sustainPedal_ = false;
+        for (auto& v : voices_)
+        {
+            if (v.active)
+            {
+                v.keyHeld   = false;
+                v.sustained = false;
+                for (auto& pl : v.players)
+                    pl.noteOff();
+            }
+        }
     }
 
     void noteOn(int midiNote, double velocity01)
@@ -201,7 +245,15 @@ public:
         }
 
         auto& v = voices_[static_cast<size_t>(idx)];
+        const bool stealing = v.active && (v.midiNote != midiNote);
+        if (stealing)
+        {
+            v.declickL += v.lastOutL;
+            v.declickR += v.lastOutR;
+        }
         v.active        = true;
+        v.keyHeld       = true;
+        v.sustained     = false;
         v.midiNote      = midiNote;
         v.age           = 0;
         v.silentSamples = 0;
@@ -221,6 +273,7 @@ public:
         else if (params_.instrument == StringInstrument::Cello)      sectionCenter = 0.64;
         else if (params_.instrument == StringInstrument::Contrabass) sectionCenter = 0.72;
         v.sectionPanCenter = sectionCenter;
+        updateVoicePan(v, std::clamp(params_.ensembleSpread, 0.15, 1.0));
 
         for (auto& pl : v.players)
             pl.noteOn(midiNote, velocity01, params_);
@@ -230,9 +283,22 @@ public:
     void noteOff(int midiNote)
     {
         for (auto& v : voices_)
+        {
             if (v.active && v.midiNote == midiNote)
-                for (auto& pl : v.players)
-                    pl.noteOff();
+            {
+                v.keyHeld = false;
+                if (sustainPedal_)
+                {
+                    v.sustained = true;
+                }
+                else
+                {
+                    v.sustained = false;
+                    for (auto& pl : v.players)
+                        pl.noteOff();
+                }
+            }
+        }
     }
 
     void renderSample(float& outL, float& outR) noexcept
@@ -240,6 +306,12 @@ public:
         double stageL = 0.0;
         double stageR = 0.0;
         const double spread = std::clamp(params_.ensembleSpread, 0.15, 1.0);
+        if (std::abs(spread - cachedSpread_) > 1.0e-5)
+        {
+            cachedSpread_ = spread;
+            for (auto& v : voices_)
+                updateVoicePan(v, spread);
+        }
         constexpr double kPlayerNorm = 0.52; // ~ 1 / sqrt(4)
 
         for (auto& v : voices_)
@@ -251,9 +323,12 @@ public:
             bool anyHeld = false;
             double maxBowEnv = 0.0;
             double maxEnergy = 0.0;
+            double vL = 0.0;
+            double vR = 0.0;
 
-            for (auto& pl : v.players)
+            for (size_t pi = 0; pi < kPlayersPerVoice; ++pi)
             {
+                auto& pl = v.players[pi];
                 const double s = pl.step(params_);
                 if (!std::isfinite(s))
                 {
@@ -261,19 +336,30 @@ public:
                     continue;
                 }
 
-                // Place player around their orchestral section center
-                const double playerOffset = (pl.getPan() - 0.5) * 0.70 * spread;
-                const double pan  = std::clamp(v.sectionPanCenter + playerOffset, 0.08, 0.92);
-                const double panL = std::cos(pan * 0.5 * kPi);
-                const double panR = std::sin(pan * 0.5 * kPi);
-
-                stageL += s * kPlayerNorm * panL;
-                stageR += s * kPlayerNorm * panR;
+                vL += s * kPlayerNorm * v.panL[pi];
+                vR += s * kPlayerNorm * v.panR[pi];
 
                 anyHeld   = anyHeld || pl.isHeld();
                 maxBowEnv = std::max(maxBowEnv, pl.getBowEnv());
                 maxEnergy = std::max(maxEnergy, pl.getEnergy());
             }
+
+            if (std::abs(v.declickL) > 1.0e-7 || std::abs(v.declickR) > 1.0e-7)
+            {
+                vL += v.declickL;
+                vR += v.declickR;
+                v.declickL *= declickPole_;
+                v.declickR *= declickPole_;
+            }
+            else
+            {
+                v.declickL = 0.0;
+                v.declickR = 0.0;
+            }
+            v.lastOutL = vL;
+            v.lastOutR = vR;
+            stageL += vL;
+            stageR += vR;
 
             if (!anyHeld && maxBowEnv < 1.0e-3 && maxEnergy < 1.0e-8)
             {
@@ -344,14 +430,36 @@ private:
     struct Voice
     {
         bool                 active           = false;
+        bool                 keyHeld          = false;
+        bool                 sustained        = false;
         int                  midiNote         = -1;
         uint64_t             age              = 0;
         uint64_t             silentSamples    = 0;
         double               sectionPanCenter = 0.50;
+        double               lastOutL         = 0.0;
+        double               lastOutR         = 0.0;
+        double               declickL         = 0.0;
+        double               declickR         = 0.0;
+        std::array<double, kPlayersPerVoice> panL{};
+        std::array<double, kPlayersPerVoice> panR{};
         std::array<BowedWaveguideString, kPlayersPerVoice> players;
     };
 
-    double      fs_ = 48000.0;
+    static void updateVoicePan(Voice& v, double spread) noexcept
+    {
+        for (size_t pi = 0; pi < kPlayersPerVoice; ++pi)
+        {
+            const double playerOffset = (v.players[pi].getPan() - 0.5) * 0.70 * spread;
+            const double pan = std::clamp(v.sectionPanCenter + playerOffset, 0.08, 0.92);
+            v.panL[pi] = std::cos(pan * 0.5 * kPi);
+            v.panR[pi] = std::sin(pan * 0.5 * kPi);
+        }
+    }
+
+    double      fs_           = 48000.0;
+    double      declickPole_  = 0.9958;
+    double      cachedSpread_ = -1.0;
+    bool        sustainPedal_ = false;
     BowedParams params_{};
     std::array<Voice, kMaxVoices> voices_{};
     StringBodyResonator body_;

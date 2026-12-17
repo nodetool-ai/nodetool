@@ -20,6 +20,7 @@ import AssetFileStatus from "./AssetFileStatus";
 import { colorForType } from "../../config/data_types";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import VideoFileIcon from "@mui/icons-material/VideoFile";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import {
@@ -196,6 +197,10 @@ const styles = (theme: Theme) =>
         pointerEvents: "none"
       }
     },
+    ".asset-item-thumbnail-fallback": {
+      fontSize: ICON_SIZE.sm,
+      color: theme.vars.palette.text.secondary
+    },
     ".asset-item-name": {
       flex: "1 1 200px",
       minWidth: "150px",
@@ -252,7 +257,8 @@ const AssetRowThumbnail: React.FC<{
   const isVideo = asset.content_type?.startsWith("video/") ?? false;
   const videoThumbUrl = useVideoThumbnail(
     isVideo ? previewUrl : null,
-    isVideo ? asset.get_url : null
+    isVideo ? asset.get_url : null,
+    isVideo && !asset.offline ? asset.id : null
   );
   // A fresh upload can be listed before its thumbnail is written. The hook
   // shows the full image until the thumbnail loads.
@@ -263,7 +269,16 @@ const AssetRowThumbnail: React.FC<{
   );
   const src = isVideo ? videoThumbUrl : isRaster ? rasterThumbUrl : previewUrl;
   if (!src) {
-    return <div className="asset-item-thumbnail" />;
+    return (
+      <div className="asset-item-thumbnail">
+        {isVideo && (
+          <VideoFileIcon
+            className="asset-item-thumbnail-fallback"
+            titleAccess={asset.content_type || t("fileTypes.video")}
+          />
+        )}
+      </div>
+    );
   }
   return (
     <div

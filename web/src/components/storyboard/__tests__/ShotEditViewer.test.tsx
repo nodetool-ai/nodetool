@@ -131,7 +131,10 @@ describe("ShotEditViewer keyboard", () => {
     expect(storedShot().keyframe?.asset_id).toBe("still-1");
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Set Still take 2 as current" })
+      screen.getByRole("button", { name: "Stage actions" })
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Set as current" })
     );
     expect(storedShot().keyframe?.asset_id).toBe("still-2");
   });
@@ -212,6 +215,7 @@ describe("ShotEditViewer versions (criterion 15)", () => {
       }
     }
     const original = window.PointerEvent;
+    // SAFETY: FakePointerEvent implements the pointer fields the viewer reads.
     window.PointerEvent = FakePointerEvent as unknown as typeof PointerEvent;
     renderViewer(
       seedShot({
@@ -284,11 +288,27 @@ describe("ShotEditViewer versions (criterion 15)", () => {
     expect(storedShot().keyframe?.asset_id).toBe("still-1");
   });
 
+  it("hides the version pager, current-take caption, and pan arrows for a single version at 100% zoom", () => {
+    renderViewer(seedShot());
+
+    expect(screen.queryByTestId("shot-version-pager")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Current Still/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Pan right" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("shot-stage-zoom-trigger")).toHaveTextContent(
+      "100%"
+    );
+  });
+
   it("makes the flip the current still and keeps the still it mirrored", async () => {
     renderViewer(seedShot());
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Flip image" })
+      screen.getByRole("button", { name: "Stage actions" })
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Flip image" })
     );
     await waitFor(() => expect(uploadAssetMock).toHaveBeenCalled());
     expect(flippedStillMock).toHaveBeenCalledWith(
@@ -310,7 +330,10 @@ describe("ShotEditViewer versions (criterion 15)", () => {
     renderViewer(seedShot());
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Open editor" })
+      screen.getByRole("button", { name: "Stage actions" })
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Open editor" })
     );
     await waitFor(() => expect(uploadAssetMock).toHaveBeenCalled());
     expect(copiedStillMock).toHaveBeenCalledWith(
@@ -325,8 +348,6 @@ describe("ShotEditViewer versions (criterion 15)", () => {
       "still-1",
       "still-2"
     ]);
-    // The editor opens on the copy — "Save to image" writes back into that
-    // asset, never into the still the shot already had.
     const tabs = useWorkspaceTabsStore.getState().tabs;
     expect(tabs.some((t) => t.type === "image" && t.ref === "still-2")).toBe(
       true
@@ -340,24 +361,28 @@ describe("ShotEditViewer versions (criterion 15)", () => {
       </ThemeProvider>
     );
     expect(
-      screen.queryByRole("button", { name: "Flip image" })
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Open editor" })
+      screen.queryByRole("button", { name: "Stage actions" })
     ).not.toBeInTheDocument();
   });
 
-  it("offers click and tap controls for every pan direction", async () => {
+  it("shows pan controls only once zoomed above 100%", async () => {
     renderViewer(seedShot());
 
     const transform = screen.getByTestId("shot-edit-media-transform");
     expect(transform).toHaveStyle({
       transform: "translate(0px, 0px) scale(1)"
     });
+    expect(
+      screen.queryByRole("button", { name: "Pan right" })
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId("shot-stage-zoom-trigger"));
+    await userEvent.click(screen.getByRole("button", { name: /Zoom in/i }));
+    await userEvent.keyboard("{Escape}");
 
     await userEvent.click(screen.getByRole("button", { name: "Pan right" }));
     await userEvent.click(screen.getByRole("button", { name: "Pan down" }));
-    expect(transform.style.transform).not.toBe("translate(0px, 0px) scale(1)");
+    expect(transform.style.transform).not.toContain("translate(0px, 0px)");
 
     expect(screen.getByRole("button", { name: "Pan up" })).toBeInTheDocument();
     expect(
@@ -378,7 +403,10 @@ describe("ShotEditViewer versions (criterion 15)", () => {
     );
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Open editor" })
+      screen.getByRole("button", { name: "Stage actions" })
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Open editor" })
     );
     expect(onBeforeImageEditor).toHaveBeenCalled();
     expect(copiedStillMock).not.toHaveBeenCalled();

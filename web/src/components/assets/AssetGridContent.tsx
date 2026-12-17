@@ -16,6 +16,7 @@ import { Asset } from "../../stores/ApiTypes";
 import AssetGridRow from "./AssetGridRow";
 import {
   calculateGridDimensions,
+  getAssetGroup,
   prepareItems,
   calculateRowCount,
   getItemsForRow,
@@ -32,11 +33,15 @@ import { assetTypeLabel } from "./assetTypeLabels";
 import {
   BORDER_RADIUS,
   EmptyState,
+  FlexColumn,
   LoadingSpinner,
   MOTION,
   getSpacingPx,
+  snapSpacing,
   SPACING,
-  focusRing
+  SPACING_PX,
+  focusRing,
+  thinScrollbarStyles
 } from "../ui_primitives";
 
 const styles = (theme: Theme) =>
@@ -55,10 +60,14 @@ const styles = (theme: Theme) =>
       flex: 1,
       minHeight: 0,
       marginTop: getSpacingPx(SPACING.sm),
-      overflow: "auto"
+      overflow: "auto",
+      ...thinScrollbarStyles(theme)
     },
+    // Room below the last row for the background context menu and drops.
+    // Padding also sets the list's smallest height: 14em kept the list taller
+    // than a phone sheet's grid area, so the bottom row was clipped.
     ".autosizer-list": {
-      paddingBottom: "14em"
+      paddingBottom: getSpacingPx(SPACING.xxxl)
     },
     ".content-type-header": {
       width: "100%",
@@ -71,6 +80,10 @@ const styles = (theme: Theme) =>
       },
       "&:focus-visible": focusRing(theme)
     },
+    ".loading-more": {
+      flexShrink: 0,
+      paddingTop: getSpacingPx(SPACING.sm)
+    }
   });
 
 // Constant, so `memo(AssetGridRow)` actually hits — a literal at the call site
@@ -82,22 +95,31 @@ interface AssetGridContentProps {
   assets?: Asset[];
   isHorizontal?: boolean;
   onDoubleClick?: (asset: Asset) => void;
+  /** Hide the type group divider when only a single asset group is visible. */
+  hideSingleGroupHeader?: boolean;
 }
 
 const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
-  itemSpacing = 2,
+  itemSpacing = SPACING_PX.micro,
   assets: propAssets,
   isHorizontal,
-  onDoubleClick
+  onDoubleClick,
+  hideSingleGroupHeader = false
 }) => {
+  const resolvedItemSpacing = snapSpacing(itemSpacing / 4) * 4;
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
-  const { folderFilesFiltered, isLoading, error, refetchAssets } = useAssets();
+  const {
+    folderFilesFiltered,
+    isLoading,
+    isLoadingMore,
+    error,
+    refetchAssets
+  } = useAssets();
   const assetItemSize = useSettingsStore(
     (state) => state.settings.assetItemSize
   );
-  const workflowFilter = useAssetGridStore((state) => state.workflowFilter);
   const favoritesOnly = useAssetGridStore((state) => state.favoritesOnly);
 
   // Base asset list (without dividers)
@@ -121,11 +143,32 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     [collapsedAssetGroups]
   );
 
-  // With one type filtered in, a single group header adds nothing (and
-  // collapsing it would hide every asset), so the grid drops the headers.
+  const hasMultipleGroups = useMemo(() => {
+    if (!hideSingleGroupHeader) {
+      return true;
+    }
+    let firstGroup: string | null = null;
+    for (const asset of assets) {
+      const group = getAssetGroup(asset.content_type);
+      if (firstGroup === null) {
+        firstGroup = group;
+      } else if (group !== firstGroup) {
+        return true;
+      }
+    }
+    return false;
+  }, [assets, hideSingleGroupHeader]);
+
+  // With one type filtered in (or one type group in compact drawer mode), a
+  // single group header adds nothing (and collapsing it would hide every
+  // asset), so the grid drops the headers.
   const preparedItems = useMemo(() => {
-    return prepareItems(assets || [], collapsedGroups, typeFilter === "all");
-  }, [assets, collapsedGroups, typeFilter]);
+    return prepareItems(
+      assets || [],
+      collapsedGroups,
+      typeFilter === "all" && hasMultipleGroups
+    );
+  }, [assets, collapsedGroups, typeFilter, hasMultipleGroups]);
 
   // Extract visual order of assets excluding dividers – this is the order that
   // users actually see and therefore the order that shift-range selection must
@@ -160,7 +203,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
         const dimensions = calculateGridDimensions(
           width,
           assetItemSize,
-          itemSpacing
+          resolvedItemSpacing
         );
         setGridDimensions((prevDimensions) => {
           if (
@@ -174,7 +217,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
         });
       }
     },
-    [assetItemSize, itemSpacing]
+    [assetItemSize, resolvedItemSpacing]
   );
 
   const rowCount = useMemo(
@@ -222,9 +265,9 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       if (rowItems[0]?.isDivider) {
         return DIVIDER_HEIGHT;
       }
-      return gridDimensions.itemHeight + itemSpacing * 2;
+      return gridDimensions.itemHeight + resolvedItemSpacing * 2;
     },
-    [preparedItems, gridDimensions, itemSpacing]
+    [preparedItems, gridDimensions, resolvedItemSpacing]
   );
 
   // Separate stable data from selection state to prevent unnecessary re-renders
@@ -233,7 +276,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       getItemsForRow: (index: number) =>
         getItemsForRow(preparedItems, index, gridDimensions.columns),
       gridDimensions,
-      itemSpacing,
+      itemSpacing: resolvedItemSpacing,
       handleSelectAsset,
       onDragStart,
       onDoubleClick: onDoubleClick || (() => {}),
@@ -243,7 +286,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   }, [
     preparedItems,
     gridDimensions,
-    itemSpacing,
+    resolvedItemSpacing,
     handleSelectAsset,
     onDragStart,
     onDoubleClick,
@@ -299,6 +342,15 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     virtualizerRef.current.measure();
   }, [gridDimensions, assetItemSize, preparedItems]);
 
+  // Later pages of a large library arrive behind the first one. Only the
+  // panel's own listing pages; a caller's `assets` prop is complete.
+  const loadingMoreFooter =
+    isLoadingMore && !propAssets ? (
+      <div className="loading-more">
+        <LoadingSpinner size="small" text={t("states.loadingMore")} />
+      </div>
+    ) : null;
+
   // If list view is selected, render AssetListView instead
   if (viewMode === "list") {
     return (
@@ -310,9 +362,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
         style={{
           width: "100%",
           height: "100%",
-          borderLeft: isHorizontal
-            ? `1px solid ${theme.vars.palette.divider}`
-            : "none",
           paddingLeft: isHorizontal ? getSpacingPx(SPACING.md) : "0"
         }}
       >
@@ -322,28 +371,27 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
           containerWidth={containerSize.width}
           isHorizontal={isHorizontal}
         />
+        {loadingMoreFooter}
       </div>
     );
   }
 
   // Default grid view. While the folder is loading (or failed to load), show
-  // that instead of a misleading "empty folder" message.
+  // that instead of a misleading "empty folder" message. A filter that
+  // matches nothing on the pages so far may still match on a later page.
   if (assets.length === 0) {
     return (
-      <div
+      <FlexColumn
         className="asset-grid-content"
         css={cssStyles}
         ref={containerRef}
         onContextMenu={handleContextMenu}
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center"
-        }}
+        align="center"
+        justify="center"
+        fullWidth
+        fullHeight
       >
-        {isLoading ? (
+        {isLoading || (isLoadingMore && !propAssets) ? (
           <LoadingSpinner size="small" text={t("states.loading")} />
         ) : error ? (
           <EmptyState
@@ -373,21 +421,17 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
             title={
               favoritesOnly
                 ? t("states.empty.favorites.title")
-                : workflowFilter
-                  ? t("states.empty.workflow.title")
-                  : t("states.empty.folder.title")
+                : t("states.empty.folder.title")
             }
             description={
               favoritesOnly
                 ? t("states.empty.favorites.description")
-                : workflowFilter
-                  ? t("states.empty.workflow.description")
-                  : t("states.empty.folder.description")
+                : t("states.empty.folder.description")
             }
             size="small"
           />
         )}
-      </div>
+      </FlexColumn>
     );
   }
 
@@ -400,9 +444,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       style={{
         width: "100%",
         height: "100%",
-        borderLeft: isHorizontal
-          ? `1px solid ${theme.vars.palette.divider}`
-          : "none",
         paddingLeft: isHorizontal ? getSpacingPx(SPACING.md) : "0"
       }}
     >
@@ -439,6 +480,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
           ))}
         </div>
       </div>
+      {loadingMoreFooter}
     </div>
   );
 });
@@ -453,6 +495,7 @@ export default React.memo(AssetGridContent, (prevProps, nextProps) => {
     prevProps.itemSpacing === nextProps.itemSpacing &&
     prevProps.isHorizontal === nextProps.isHorizontal &&
     prevProps.assets === nextProps.assets &&
-    prevProps.onDoubleClick === nextProps.onDoubleClick
+    prevProps.onDoubleClick === nextProps.onDoubleClick &&
+    prevProps.hideSingleGroupHeader === nextProps.hideSingleGroupHeader
   );
 });

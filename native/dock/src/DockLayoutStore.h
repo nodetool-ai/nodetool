@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <map>
 #include <optional>
@@ -70,6 +72,8 @@ class DockLayoutStore : public QObject {
     Q_PROPERTY(double requestedBottom READ requestedBottom NOTIFY sizesChanged)
     Q_PROPERTY(double bottomMaxRatio READ bottomMaxRatio NOTIFY policyChanged)
     Q_PROPERTY(DockPanelListModel *panelsModel READ panelsModel CONSTANT)
+    // Session-only: panels the host leaves out of the current layout without changing it.
+    Q_PROPERTY(QStringList suppressedIds READ suppressedIds WRITE setSuppressedIds NOTIFY suppressedIdsChanged)
 
 public:
     explicit DockLayoutStore(QObject *parent = nullptr);
@@ -90,6 +94,18 @@ public:
     double requestedBottom() const { return m_layout.sizes.bottom; }
     double bottomMaxRatio() const { return m_policy.bottomMaxRatio; }
     DockPanelListModel *panelsModel() { return &m_panelsModel; }
+    // The current layout in the web DockLayout JSON shape, for C++ callers and tests.
+    // QML reads exportLayoutJson().
+    QVariantMap layout() const;
+    QStringList suppressedIds() const { return m_suppressedIds; }
+    void setSuppressedIds(const QStringList &ids);
+
+    // Registers panels from QML: a list of maps with id, title, icon and defaultRegion.
+    Q_INVOKABLE void registerPanels(const QVariantList &panels);
+    // Applies one web DockLayoutAction map. Returns true when the layout changed.
+    Q_INVOKABLE bool dispatch(const QVariantMap &action);
+    // True for a registered (or available) panel the host does not suppress.
+    Q_INVOKABLE bool canShowPanel(const QString &id) const;
 
     Q_INVOKABLE void registerPanel(
         const QString &id,
@@ -151,6 +167,7 @@ signals:
     void layoutRevisionChanged();
     void sizesChanged();
     void availableIdsChanged();
+    void suppressedIdsChanged();
 
 private:
     bool isPanelAvailable(const QString &id) const;
@@ -159,6 +176,7 @@ private:
     void loadFromPersistence();
     void saveToPersistence();
     void syncPanelsModel();
+    DockLayoutState focusPresetPanel(const DockLayoutState &layout, const QString &preset) const;
 
     DockHostPolicy m_policy;
     DockLayoutState m_layout;
@@ -167,6 +185,7 @@ private:
     std::map<QString, DockLayoutState> m_workspaces;
     std::vector<DockPanelMeta> m_panels;
     QStringList m_availableIds;
+    QStringList m_suppressedIds;
     bool m_hasExplicitAvailableIds = false;
     int m_layoutEpoch = 0;
     int m_layoutRevision = 0;

@@ -4,17 +4,19 @@ import { presetParameterKeys } from "./params.js";
 import { compilePresets, type CompiledPresets } from "./compile.js";
 import type { Catalog } from "./catalog.js";
 import type { PresetMode } from "./schema.js";
+/** Preset ids as callers submit them: at most three, none empty. */
+export const presetIdsSchema = z.array(z.string().min(1)).max(3).optional();
+
 /** Compile at the media boundary before provider work. */
 export function compileMediaPresets(
-  ids: unknown,
+  ids: z.input<typeof presetIdsSchema>,
   provider: string,
   model: string,
   mode: string,
   prompt: string,
   catalog: Catalog
 ): CompiledPresets {
-  const presetIds =
-    z.array(z.string().min(1)).max(3).optional().parse(ids) ?? [];
+  const presetIds = presetIdsSchema.parse(ids) ?? [];
   if (!presetIds.length) {
     return { prompt, params: {}, applied: [], warnings: [] };
   }

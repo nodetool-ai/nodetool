@@ -41,7 +41,10 @@ import {
   subscribeDirectGen,
   useTimelineDirectGenJob
 } from "../useTimelineDirectGenJob";
-import { createMediaEditRequest } from "@nodetool-ai/timeline";
+import {
+  composeGenerativeTakePatch,
+  createMediaEditRequest
+} from "@nodetool-ai/timeline";
 import type { MediaEditRequest } from "@nodetool-ai/timeline";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
 import { useNotificationStore } from "../../../stores/NotificationStore";
@@ -566,5 +569,59 @@ describe("native media edit destination lifecycle", () => {
         (version) => version.assetId === "asset-once"
       )
     ).toHaveLength(1);
+  });
+
+  it("lands no second take when server recovery already added the edit", async () => {
+    useNotificationStore.getState().clearNotifications();
+    const store = createTimelineStore();
+    loadSequence(store);
+    const request = makeRequest();
+    rememberEdit("req-recovered", request, true);
+    // The server's recovery put the output on the clip while the editor was
+    // closed. Its take carries the generation id, not the request id.
+    const recovered = composeGenerativeTakePatch(
+      store.getState().clips[0],
+      "restyle",
+      {
+        assetId: "asset-recovered",
+        jobId: "gen-recovered",
+        createdAt: "2026-01-01T00:01:00.000Z",
+        provider: request.provider,
+        model: request.model,
+        prompt: request.instruction,
+        durationMs: request.sourceContext.timelineDurationMs,
+        mediaEdit: request
+      }
+    );
+    store.getState().patchClip("c1", { versions: recovered.versions });
+    lookupMock.mockResolvedValue(
+      new Map([
+        [
+          "req-recovered",
+          {
+            requestId: "req-recovered",
+            generationId: "gen-recovered",
+            status: "completed",
+            assetIds: ["asset-recovered"],
+            error: null
+          }
+        ]
+      ])
+    );
+
+    await reattachSequenceJobs(store, "seq-1");
+
+    const clip = store.getState().clips[0];
+    expect(
+      clip.versions?.filter((version) => version.assetId === "asset-recovered")
+    ).toHaveLength(1);
+    // Replace on timeline activates the take that is there.
+    expect(clip.currentAssetId).toBe("asset-recovered");
+    expect(clip.activeTakeId).toBe("gen-recovered");
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.filter((n) => n.type === "warning")
+    ).toHaveLength(0);
   });
 });

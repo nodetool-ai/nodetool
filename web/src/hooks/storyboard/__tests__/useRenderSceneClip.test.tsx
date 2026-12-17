@@ -77,7 +77,12 @@ const seed = (shots: Shot[]): void => {
       ...state.boards,
       [BOARD]: {
         ...state.boards[BOARD],
-        oneTake: { prompt: "Film-wide rules.", model, resolution: "720p" }
+        oneTake: {
+          prompt: "Film-wide rules.",
+          model,
+          resolution: "720p",
+          reference_source: "stills"
+        }
       }
     }
   }));

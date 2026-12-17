@@ -27,6 +27,7 @@ import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined
 import GraphicEqOutlinedIcon from "@mui/icons-material/GraphicEqOutlined";
 import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import PianoOutlinedIcon from "@mui/icons-material/PianoOutlined";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
@@ -34,6 +35,8 @@ import VerticalAlignTopIcon from "@mui/icons-material/VerticalAlignTop";
 import VerticalAlignBottomIcon from "@mui/icons-material/VerticalAlignBottom";
 import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import RadioButtonCheckedOutlinedIcon from "@mui/icons-material/RadioButtonCheckedOutlined";
+import { trackSupportsAutomation } from "./automation/automationLayout";
 
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 import {
@@ -130,7 +133,14 @@ const headerStyles = (theme: Theme, heightPx: number, compact: boolean) =>
     backgroundColor: theme.vars.palette.background.default,
     borderBottom: `1px solid ${theme.vars.palette.divider}`,
     overflow: "hidden",
-    userSelect: "none"
+    userSelect: "none",
+    "& .track-header__hover-reveal": {
+      opacity: 0,
+      transition: `opacity ${MOTION.fast}`
+    },
+    "&:hover .track-header__hover-reveal, &:focus-within .track-header__hover-reveal": {
+      opacity: 1
+    }
   });
 
 const topRowStyles = css({
@@ -687,6 +697,27 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
     const [instrumentMenuAnchor, setInstrumentMenuAnchor] = useState<HTMLElement | null>(null);
     const closeInstrumentMenu = useCallback(() => setInstrumentMenuAnchor(null), []);
 
+    const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+    const showAutomation = useTimelineUIStore((s) => s.showAutomation);
+    const setShowAutomation = useTimelineUIStore((s) => s.setShowAutomation);
+    const automationOpen = useTimelineUIStore((s) =>
+      s.automationOpenTrackIds.includes(track.id)
+    );
+    const toggleTrackAutomation = useTimelineUIStore(
+      (s) => s.toggleAutomationSubLanes
+    );
+    const supportsAutomation = trackSupportsAutomation(track);
+    const handleToggleAutomation = useCallback(() => {
+      if (!showAutomation) {
+        setShowAutomation(true);
+        if (!automationOpen) toggleTrackAutomation(track.id);
+      } else {
+        toggleTrackAutomation(track.id);
+      }
+      setMoreAnchor(null);
+      setContextMenuPos(null);
+    }, [automationOpen, setShowAutomation, showAutomation, toggleTrackAutomation, track.id]);
+
     const fxExpanded = useTimelineUIStore(
       (s) => s.expandedFxTrackId === track.id
     );
@@ -919,7 +950,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
     ) : null;
 
     const visibilityToggle =
-      track.type !== "midi" ? (
+      !isSoundTrack && track.type !== "midi" ? (
         <Tooltip title={track.visible ? t("i18n-next6.trackHeader.hideTrack") : t("i18n-next6.trackHeader.showTrack")}>
           <button
             type="button"
@@ -971,45 +1002,45 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
     // Logic layout: in DAW mode Mute and Solo sit on the name row, so a
     // sound track reads in two lines (name, then instrument and tools).
     const msOnTopRow = dawMode && isSoundTrack && !simple && !compact;
-    const lockSyncControls = (
-      <>
-            {!hideLock && (
-            <Tooltip title={track.locked ? t("i18n-next6.trackHeader.unlockTrack") : t("i18n-next6.trackHeader.lockTrack")}>
-              <button
-                type="button"
-                css={track.locked ? iconButtonWarningCss : iconButtonOnCss}
-                onClick={() => setTrackLocked(track.id, !track.locked)}
-                aria-label={track.locked ? t("i18n-next6.trackHeader.unlockTrack") : t("i18n-next6.trackHeader.lockTrack")}
-                aria-pressed={track.locked}
-              >
-                {track.locked ? <LockOutlinedIcon /> : <LockOpenOutlinedIcon />}
-              </button>
-            </Tooltip>
-            )}
+    const lockControl = !hideLock ? (
+      <Tooltip title={track.locked ? t("i18n-next6.trackHeader.unlockTrack") : t("i18n-next6.trackHeader.lockTrack")}>
+        <button
+          type="button"
+          css={track.locked ? iconButtonWarningCss : iconButtonOnCss}
+          onClick={() => setTrackLocked(track.id, !track.locked)}
+          aria-label={track.locked ? t("i18n-next6.trackHeader.unlockTrack") : t("i18n-next6.trackHeader.lockTrack")}
+          aria-pressed={track.locked}
+        >
+          {track.locked ? <LockOutlinedIcon /> : <LockOpenOutlinedIcon />}
+        </button>
+      </Tooltip>
+    ) : null;
 
-            {track.type !== "chord" && (
-              <Tooltip
-                title={
-                  syncLocked
-                    ? t("i18n-next6.trackHeader.syncLockOnDescription")
-                    : t("i18n-next6.trackHeader.syncLockOffDescription")
-                }
-              >
-                <button
-                  type="button"
-                  css={syncLocked ? iconButtonOnCss : iconButtonWarningCss}
-                  onClick={() => setTrackSyncLocked(track.id, !syncLocked)}
-                  aria-label={syncLocked ? t("i18n-next6.trackHeader.turnSyncLockOff") : t("i18n-next6.trackHeader.turnSyncLockOn")}
-                  aria-pressed={!syncLocked}
-                  data-testid={`track-sync-lock-${track.id}`}
-                >
-                  {syncLocked ? <SyncOutlinedIcon /> : <SyncDisabledOutlinedIcon />}
-                </button>
-              </Tooltip>
-            )}
+    const syncOffIndicator =
+      track.type !== "chord" && !syncLocked ? (
+        <Tooltip title={t("i18n-next6.trackHeader.syncLockOffDescription")}>
+          <button
+            type="button"
+            css={iconButtonWarningCss}
+            onClick={() => setTrackSyncLocked(track.id, true)}
+            aria-label={t("i18n-next6.trackHeader.turnSyncLockOn")}
+            aria-pressed
+            data-testid={`track-sync-lock-${track.id}`}
+          >
+            <SyncDisabledOutlinedIcon />
+          </button>
+        </Tooltip>
+      ) : null;
 
-      </>
-    );
+    const chipLabel = `${meta.prefix}${typedIndex}`;
+    const chipDuplicatesName =
+      track.name.trim().toLowerCase() === chipLabel.toLowerCase();
+    const showIndexChip = !chipDuplicatesName || (track.type !== "chord" && !simple && !targeted);
+    const trackMenuOpen = contextMenuPos !== null || moreAnchor !== null;
+    const closeTrackMenu = () => {
+      closeContextMenu();
+      setMoreAnchor(null);
+    };
 
     return (
       <>
@@ -1040,6 +1071,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
                 <Tooltip title={t("i18n-next6.trackHeader.dragToReorder")}>
                   <div
                     css={dragHandleCss}
+                    className="track-header__hover-reveal"
                     draggable
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
@@ -1071,42 +1103,42 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
                 ariaLabel={t("i18n-next6.trackHeader.trackName", { name: track.name })}
                 title={t("i18n-next6.trackHeader.clickToRename")}
               />
-              {track.type === "chord" || simple ? (
-                <span
-                  css={indexChipCss}
-                  aria-label={t("i18n-next6.trackHeader.trackTypeIndex", { type: meta.label, index: typedIndex })}
-                  title={t("i18n-next6.trackHeader.typeIndex", { type: meta.label, index: typedIndex })}
-                >
-                  {meta.prefix}
-                  {typedIndex}
-                </span>
-              ) : (
-                <Tooltip
-                  title={
-                    targeted
-                      ? t("i18n-next6.trackHeader.targetedDescription")
-                      : t("i18n-next6.trackHeader.notTargetedDescription")
-                  }
-                >
-                  <button
-                    type="button"
-                    css={targetChipCss}
-                    onClick={() => setTrackTargeted(track.id, !targeted)}
-                    onPointerDown={stopPointerPropagation}
-                    aria-label={t("i18n-next6.trackHeader.targetTrack", { type: meta.label.toLowerCase(), index: typedIndex })}
-                    aria-pressed={targeted}
-                    data-testid={`track-target-${track.id}`}
+              {showIndexChip && (
+                track.type === "chord" || simple ? (
+                  <span
+                    css={indexChipCss}
+                    aria-label={t("i18n-next6.trackHeader.trackTypeIndex", { type: meta.label, index: typedIndex })}
+                    title={t("i18n-next6.trackHeader.typeIndex", { type: meta.label, index: typedIndex })}
                   >
-                    {meta.prefix}
-                    {typedIndex}
-                  </button>
-                </Tooltip>
+                    {chipLabel}
+                  </span>
+                ) : (
+                  <Tooltip
+                    title={
+                      targeted
+                        ? t("i18n-next6.trackHeader.targetedDescription")
+                        : t("i18n-next6.trackHeader.notTargetedDescription")
+                    }
+                  >
+                    <button
+                      type="button"
+                      css={targetChipCss}
+                      onClick={() => setTrackTargeted(track.id, !targeted)}
+                      onPointerDown={stopPointerPropagation}
+                      aria-label={t("i18n-next6.trackHeader.targetTrack", { type: meta.label.toLowerCase(), index: typedIndex })}
+                      aria-pressed={targeted}
+                      data-testid={`track-target-${track.id}`}
+                    >
+                      {chipLabel}
+                    </button>
+                  </Tooltip>
+                )
               )}
             </div>
             {simple && (muteToggle ?? visibilityToggle)}
             {msOnTopRow && (
               <div css={topRowToggleStyles}>
-                {lockSyncControls}
+                {lockControl}
                 {muteToggle}
                 {soloToggle}
               </div>
@@ -1117,7 +1149,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
             <div css={instrumentRowStyles}>{instrumentControls}</div>
           )}
 
-          {/* Controls row */}
+          {/* Controls row (T7: Hide/Mute, Solo, Lock; FX/Sync/Actions on hover or active) */}
           {!simple && (
           <div
             css={controlsRowCss}
@@ -1126,17 +1158,15 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
             {isMidi && !instrumentOnOwnRow && instrumentControls}
             {visibilityToggle}
 
-            {!msOnTopRow && lockSyncControls}
-
             {isSoundTrack && !msOnTopRow && (
               <>
                 {muteToggle}
-
-{soloToggle}
+                {soloToggle}
               </>
             )}
 
-            
+            {!msOnTopRow && lockControl}
+            {!msOnTopRow && syncOffIndicator}
 
             {supportsEffects && !narrowHeader && (
               <Tooltip
@@ -1153,6 +1183,11 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
                       ? iconButtonOnCss
                       : iconButtonOffCss
                   }
+                  className={
+                    hasActiveEffects || fxExpanded
+                      ? undefined
+                      : "track-header__hover-reveal"
+                  }
                   onClick={handleFxToggle}
                   aria-label={
                     fxExpanded ? t("i18n-next6.trackHeader.hideEffectsChain") : t("i18n-next6.trackHeader.showEffectsChain")
@@ -1165,6 +1200,32 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
               </Tooltip>
             )}
 
+            {!compact && (
+              <Tooltip
+                title={t("timelineRedesign.trackHeader.moreActions", {
+                  defaultValue: "Track actions"
+                })}
+              >
+                <button
+                  type="button"
+                  css={iconButtonOffCss}
+                  className="track-header__hover-reveal"
+                  style={{ marginLeft: "auto" }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setMoreAnchor(event.currentTarget);
+                  }}
+                  aria-label={t("timelineRedesign.trackHeader.moreActions", {
+                    defaultValue: "Track actions"
+                  })}
+                  aria-haspopup="menu"
+                  aria-expanded={trackMenuOpen}
+                  data-testid={`track-actions-${track.id}`}
+                >
+                  <MoreVertIcon />
+                </button>
+              </Tooltip>
+            )}
           </div>
           )}
 
@@ -1188,28 +1249,35 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
           />
         </div>
         <ContextMenu
-          open={contextMenuPos !== null}
-          position={contextMenuPos}
-          onClose={closeContextMenu}
+          open={trackMenuOpen}
+          anchorEl={moreAnchor}
+          position={moreAnchor ? null : contextMenuPos}
+          onClose={closeTrackMenu}
           disableRestoreFocus
           data-testid={`track-context-menu-${track.id}`}
         >
           <MenuItemPrimitive
             label={t("i18n-next6.trackHeader.rename")}
             icon={<DriveFileRenameOutlineIcon fontSize="small" />}
-            onClick={handleMenuRename}
+            onClick={() => {
+              setMoreAnchor(null);
+              handleMenuRename();
+            }}
           />
           <MenuItemPrimitive
             label={t("i18n-next6.trackHeader.duplicateTrack")}
             icon={<ContentCopyIcon fontSize="small" />}
-            onClick={handleMenuDuplicate}
+            onClick={() => {
+              setMoreAnchor(null);
+              handleMenuDuplicate();
+            }}
           />
           <MenuItemPrimitive
             label={t("i18n-next6.trackHeader.newFolderWithTrack")}
             icon={<CreateNewFolderOutlinedIcon fontSize="small" />}
             onClick={() => {
               createTrackFolderForTrack(track.id);
-              closeContextMenu();
+              closeTrackMenu();
             }}
           />
           {track.folderId && (
@@ -1218,7 +1286,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
               icon={<FolderOutlinedIcon fontSize="small" />}
               onClick={() => {
                 setTrackFolder(track.id, null);
-                closeContextMenu();
+                closeTrackMenu();
               }}
             />
           )}
@@ -1229,24 +1297,93 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
               icon={<FolderOutlinedIcon fontSize="small" />}
               onClick={() => {
                 setTrackFolder(track.id, folder.id);
-                closeContextMenu();
+                closeTrackMenu();
               }}
             />
           ))}
           <MenuItemPrimitive
             label={t("i18n-next6.trackHeader.insertTrackAbove", { type: menuTypeLabel })}
             icon={<VerticalAlignTopIcon fontSize="small" />}
-            onClick={handleMenuInsertAbove}
+            onClick={() => {
+              setMoreAnchor(null);
+              handleMenuInsertAbove();
+            }}
           />
           <MenuItemPrimitive
             label={t("i18n-next6.trackHeader.insertTrackBelow", { type: menuTypeLabel })}
             icon={<VerticalAlignBottomIcon fontSize="small" />}
-            onClick={handleMenuInsertBelow}
+            onClick={() => {
+              setMoreAnchor(null);
+              handleMenuInsertBelow();
+            }}
           />
+          {track.type !== "chord" && (
+            <MenuItemPrimitive
+              dividerBefore
+              label={t("timelineRedesign.trackHeader.targetTrack", {
+                defaultValue: "Target track"
+              })}
+              icon={<RadioButtonCheckedOutlinedIcon fontSize="small" />}
+              checkable="checkbox"
+              checked={targeted}
+              onClick={() => {
+                setTrackTargeted(track.id, !targeted);
+                closeTrackMenu();
+              }}
+            />
+          )}
+          {track.type !== "chord" && (
+            <MenuItemPrimitive
+              label={t("timelineRedesign.trackHeader.syncLock", {
+                defaultValue: "Sync lock"
+              })}
+              icon={
+                syncLocked ? (
+                  <SyncOutlinedIcon fontSize="small" />
+                ) : (
+                  <SyncDisabledOutlinedIcon fontSize="small" />
+                )
+              }
+              checkable="checkbox"
+              checked={syncLocked}
+              onClick={() => {
+                setTrackSyncLocked(track.id, !syncLocked);
+                closeTrackMenu();
+              }}
+            />
+          )}
+          {supportsEffects && (
+            <MenuItemPrimitive
+              label={t("timelineRedesign.trackHeader.effectsChain", {
+                defaultValue: "Effects chain"
+              })}
+              icon={<GraphicEqOutlinedIcon fontSize="small" />}
+              checkable="checkbox"
+              checked={fxExpanded}
+              onClick={() => {
+                handleFxToggle();
+                closeTrackMenu();
+              }}
+            />
+          )}
+          {supportsAutomation && (
+            <MenuItemPrimitive
+              label={t("timelineRedesign.trackHeader.automation", {
+                defaultValue: "Automation"
+              })}
+              icon={<TuneOutlinedIcon fontSize="small" />}
+              checkable="checkbox"
+              checked={showAutomation && automationOpen}
+              onClick={handleToggleAutomation}
+            />
+          )}
           <MenuItemPrimitive
             label={t("i18n-next6.trackHeader.deleteTrack")}
             icon={<DeleteOutlineOutlinedIcon fontSize="small" />}
-            onClick={handleMenuRemove}
+            onClick={() => {
+              setMoreAnchor(null);
+              handleMenuRemove();
+            }}
             color="error"
             dividerBefore
           />

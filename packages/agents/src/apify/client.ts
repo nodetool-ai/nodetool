@@ -38,20 +38,6 @@ import { isNonBlankString, isRecord, isString } from "../utils/type-guards.js";
 /** The public API root. Not configurable: it is also the SSRF answer. */
 export const APIFY_API_BASE = "https://api.apify.com";
 
-/** Terminal and non-terminal run states, as the API spells them. */
-export const APIFY_RUN_STATUSES = [
-  "READY",
-  "RUNNING",
-  "SUCCEEDED",
-  "FAILED",
-  "TIMING-OUT",
-  "TIMED-OUT",
-  "ABORTING",
-  "ABORTED"
-] as const;
-
-export type ApifyRunStatus = (typeof APIFY_RUN_STATUSES)[number];
-
 /** States that will not change again without a new call. */
 const TERMINAL: ReadonlySet<string> = new Set([
   "SUCCEEDED",

@@ -42,6 +42,11 @@ public:
     // previewFile for a file:// URL. QUrl::toLocalFile gives the platform path,
     // so a Windows drive letter does not keep a leading slash.
     Q_INVOKABLE bool previewUrl(const QUrl& url, const QString& mediaType, double durationMs = 0);
+    // Plays a document, such as a proposed edit or the timeline before it, from fromMs to toMs in a
+    // loop. The document is a copy: the media comes from the timeline and nothing writes to it.
+    bool previewDocument(const nt::schema::Root& root, double fromMs, double toMs);
+    double spanFromMs() const { return m_spanFrom; }
+    double spanToMs() const { return m_spanTo; }
     Q_INVOKABLE void close();
 signals:
     void timelineChanged();
@@ -60,5 +65,7 @@ private:
     QString m_audioMode = QStringLiteral("none");
     std::unique_ptr<nt::audio::AppAudio> m_audio;
     quint64 m_serial = 0;
+    double m_spanFrom = 0;
+    double m_spanTo = 0;
     bool m_ready = false;
 };

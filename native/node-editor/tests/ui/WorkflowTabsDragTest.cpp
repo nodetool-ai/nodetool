@@ -4,7 +4,7 @@
 // real pointer and key events on EditorWindow.
 #include "ui/EditorWindow.h"
 #include "canvas/CanvasStyle.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
@@ -24,6 +24,7 @@
 #include <QToolTip>
 #include <QWebSocket>
 #include <QWebSocketServer>
+#include <QUrlQuery>
 #include <QtTest>
 using namespace nodetool;
 
@@ -463,9 +464,9 @@ private slots:
             return value;
         };
         const QHash<QString, QJsonObject> workflows{
-            {"/api/workflows/w1", stored("w1", "Campaign brief", "p1")},
-            {"/api/workflows/w2", stored("w2", "Campaign cut", "p1")},
-            {"/api/workflows/w3", stored("w3", "Personal notes", "personal:user")}};
+            {"w1", stored("w1", "Campaign brief", "p1")},
+            {"w2", stored("w2", "Campaign cut", "p1")},
+            {"w3", stored("w3", "Personal notes", "personal:user")}};
         const QJsonObject projects{{"result", QJsonObject{{"data", QJsonArray{
             QJsonObject{{"id", "personal:user"}, {"name", "Personal"}, {"isPersonal", true}},
             QJsonObject{{"id", "p1"}, {"name", "Marketing"}},
@@ -483,8 +484,11 @@ private slots:
                     socket->setProperty("done", true);
                     const auto path = QString::fromLatin1(bytes.split(' ').value(1));
                     QJsonObject body;
-                    if (workflows.contains(path)) {
-                        body = workflows[path];
+                    if (path.startsWith("/trpc/workflows.get?")) {
+                        // input={"id":"w1"}: the loaded document is the id's row.
+                        const auto input = QJsonDocument::fromJson(
+                            QUrlQuery(QUrl(path).query()).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+                        body = QJsonObject{{"result", QJsonObject{{"data", workflows.value(input["id"].toString())}}}};
                     } else if (path.startsWith("/trpc/projects.list")) {
                         body = projects;
                     }

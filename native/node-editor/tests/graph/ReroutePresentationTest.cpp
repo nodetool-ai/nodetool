@@ -49,7 +49,7 @@ private slots:
     QCOMPARE(model.portData<QString>(route,PortType::In,0,PortRole::DataType),QString("any"));
     QVERIFY(!model.setNodeData(route,NodeRole::Size,QSize(200,300)));QCOMPARE(model.layout(route).size,QSize(60,20));
     QCOMPARE(model.rerouteHandleType(route),QString("image"));
-    QCOMPARE(model.rerouteHandleType(id(model,"r2")),QString("any"));
+    QCOMPARE(model.rerouteHandleType(id(model,"r2")),QString("image"));
     for (const auto &c:model.allConnectionIds(id(model,"r2"))) {
       QCOMPARE(model.wirePortColor(c,PortType::Out),typeColor("image"));
       if (model.isReroute(c.inNodeId)) { QCOMPARE(model.wirePortColor(c,PortType::In),typeColor("image")); }
@@ -64,7 +64,7 @@ private slots:
     }
     QElapsedTimer timer;timer.start();const auto types=resolveForwardDisplayTypes(nodes,edges,catalog());
     QCOMPARE(types.sources.value(displayPortKey(previous,"output")),QString("image"));
-    QCOMPARE(types.rerouteHandles.value("r0"),QString("image"));QCOMPARE(types.rerouteHandles.value("r11999"),QString("any"));
+    QCOMPARE(types.rerouteHandles.value("r0"),QString("image"));QCOMPARE(types.rerouteHandles.value("r11999"),QString("image"));
     QVERIFY2(timer.elapsed()<10000,"Forward-chain projection must remain bounded on a reversed 12k chain");
     const auto cyclic=resolveForwardDisplayTypes(QJsonArray{node("a","nodetool.control.Reroute"),node("b","nodetool.control.Reroute")},QJsonArray{edge("a","a","b"),edge("b","b","a")},catalog());
     QCOMPARE(cyclic.sources.value(displayPortKey("a","output")),QString("any"));QCOMPARE(cyclic.sources.value(displayPortKey("b","output")),QString("any"));
@@ -76,7 +76,7 @@ private slots:
     QCOMPARE(declared.sources.value(displayPortKey("source","cache")),QString("tjs.cached"));
     const auto forwarded=resolveForwardDisplayTypes(QJsonArray{node("source","Source"),node("if","nodetool.control.If"),node("switch","nodetool.control.Switch"),node("r","nodetool.control.Reroute")},QJsonArray{edge("1","source","if","output","value"),edge("2","if","switch","if_true","input"),edge("3","switch","r","default")},catalog());
     QCOMPARE(forwarded.sources.value(displayPortKey("r","output")),QString("image"));
-    QCOMPARE(forwarded.rerouteHandles.value("r"),QString("any"));
+    QCOMPARE(forwarded.rerouteHandles.value("r"),QString("image"));
   }
   void nativePillDoubleClickMoveNoResizeAndPortDraft() {
     WorkflowGraphModel model;

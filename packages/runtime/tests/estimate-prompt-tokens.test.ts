@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Message, MessageContent } from "@nodetool-ai/protocol";
 import { estimatePromptTokens } from "../src/providers/base-provider.js";
-import { countTokens } from "../src/token-counter.js";
+import { countTokens, MESSAGE_OVERHEAD_TOKENS } from "../src/token-counter.js";
 
 /** A `data:` uri whose base64 payload is about 200 KB, as `resolveMessageMediaUris` produces. */
 function dataUriImage(bytes: number): string {
@@ -25,7 +25,9 @@ describe("estimatePromptTokens", () => {
     const text = "Summarize the release notes for the last three versions.";
     const message = { role: "user", content: text } as Message;
 
-    expect(estimatePromptTokens([message])).toBe(countTokens(text));
+    expect(estimatePromptTokens([message])).toBe(
+      MESSAGE_OVERHEAD_TOKENS + countTokens(text)
+    );
   });
 
   it("counts the text parts of a mixed message", () => {

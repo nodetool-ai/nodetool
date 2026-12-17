@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const aiImageEditor: LocalizedPageContent = {
   route: "/ai-image-editor",
   name: "AI画像エディター",
-  title: "レイヤー対応のオープンソースAI画像エディター | NodeTool",
+  title: "AI画像編集ソフト：レイヤー対応・オープンソース | NodeTool",
   description:
-    "レイヤーを使えるAI画像エディター。FluxやGPT Image、自分のワークフローで一つのレイヤーを生成し、選択範囲をインペイントし、バージョンを残し、エージェントにレイヤーの構成を編集させられます。",
+    "レイヤーを使えるAI画像エディター。FLUXやGPT Imageで一つのレイヤーだけを生成し、選択範囲をインペイントし、バージョンを残せます。レイヤーの構成をエージェントに編集させることもできます。",
   hero: {
     kicker: "オープンソースのAI画像エディター",
     h1: "再生成するのは一つのレイヤーだけ。残りはそのまま。",

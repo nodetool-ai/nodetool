@@ -1,11 +1,11 @@
 ---
-title: "Best AI canvas tools in 2026: 7 compared"
-description: "NodeTool, ComfyUI, Figma Weave, Flora, Krea, Adobe Firefly Boards and Leonardo compared on billing, model choice, open source, local models and editing."
+title: "Best AI canvas tools 2026: node-based image and video"
+description: "The best AI canvas for node-based image and video, team work and fast single images: NodeTool, ComfyUI, Figma Weave, Flora, Krea, Firefly, Leonardo."
 headline: "Best AI canvas tools in 2026"
-excerpt: "Seven visual workspaces for AI image and video, compared on who picks the models, how you pay, where your work lives and what you can edit after the render. Which one is best depends on whether you want one fast image or a pipeline you run again."
+excerpt: "Seven visual workspaces for AI image and video, compared on who picks the models, how you pay, where your work lives and what you can edit after the render. Short answers for node-based image, node-based video and team canvases first."
 tag: Roundup
 date: 2026-10-08
-updated: 2026-11-05
+updated: 2026-12-06
 author: "The NodeTool team"
 accent: blue
 ogImage: screen_canvas.png
@@ -13,19 +13,32 @@ priority: 0.8
 changeFrequency: monthly
 ---
 
-An AI canvas is a visual workspace where you place prompts, images, models and edits on a surface and connect them, instead of working in a chat box. The best one depends on the job. For an open-source canvas that uses your own API keys, runs local models and covers image, video, audio and text, use NodeTool. For deep control over local Stable Diffusion and video graphs, use ComfyUI. For a polished hosted canvas with a curated model list, use Flora or Figma Weave. For real-time image generation as you sketch, use Krea. If you work in Adobe's products, use Firefly Boards.
+The best AI canvas depends on the job: NodeTool for open-source, node-based pipelines across image, video, audio and text on your own API keys, ComfyUI for local diffusion graphs, Krea for real-time single images, and Figma Weave or Adobe Firefly Boards for hosted team canvases. An AI canvas is a visual workspace where prompts, images, models and edits sit on a surface and connect, instead of a chat box.
+
+| If you need | Use |
+| :--- | :--- |
+| A node-based canvas for image generation | ComfyUI (local graphs) or NodeTool (every provider, plus layer editing) |
+| A node-based canvas for video generation | NodeTool (storyboard, per-shot workflows, timeline) |
+| A collaborative canvas for a team | Figma Weave or Adobe Firefly Boards (hosted), NodeTool (self-hosted or Cloud) |
+| One image, fast, while you sketch | Krea or Leonardo's Realtime Canvas |
+| A polished hosted canvas, billed in credits | Flora or Figma Weave |
+| Image, video, audio and text in one graph (multi-modal) | NodeTool |
 
 We make NodeTool, so read this with that in mind. Every competitor fact below comes from the comparison pages we maintain for each product, such as the [ComfyUI comparison](/alternatives/comfyui). Where another tool is the better choice, we say so.
 
-## What to compare
+## Short answers
 
-Five questions separate these tools more than any feature list:
+### Best node-based AI canvas for image generation
 
-1. **Who picks the models?** A curated list is simpler. Your own provider accounts give you every model, including the one released this week.
-2. **How do you pay?** Credits bundle model cost into the product's own currency. Your own keys mean the provider bills you at list price.
-3. **Where does the work live?** A hosted canvas keeps it on the vendor's servers. A desktop or self-hosted one keeps it on yours.
-4. **What can you do after the render?** Masks, inpainting, layers and a timeline decide whether the canvas is where the work finishes or where it starts.
-5. **Can you run it again?** A one-off board and a workflow you can rerun on new inputs, from a CLI or an API, are different products.
+ComfyUI, for control over a local diffusion graph on your own GPU. NodeTool, for image pipelines that call every connected provider's image models on your own keys, run local models, and finish in a sketch editor with layers and masks. Both are open source. For one image at a time, Krea is faster than either.
+
+### Best node-based AI canvas for video generation
+
+NodeTool, when the video has more than one shot. A [storyboard](/storyboards) holds the shots and a cast of reusable characters, each shot renders through a workflow, and a [multi-track timeline](/ai-video-editor) cuts the clips, which stay bound to the workflow that made them. ComfyUI runs local video graphs, but storyboards and timelines are outside its scope. Flora covers image and video on a hosted canvas with credits.
+
+### Best collaborative AI creative canvas
+
+For a team that already works in Figma or Adobe's products, Figma Weave or Adobe Firefly Boards. Both are hosted. For a team that wants an open-source canvas on its own keys, NodeTool: on Cloud or a server you host, a share link gives a teammate view or edit access to a workflow, storyboard, script, timeline or sketch, and a workflow can go to a teammate as a mini app with a Run button.
 
 ## The seven tools at a glance
 
@@ -39,15 +52,15 @@ Five questions separate these tools more than any feature list:
 | Adobe Firefly Boards | Creative suite | Plan features and generative allowances | Adobe and partner models | Closed | ❌ | ❌ |
 | Leonardo | Creation platform | Plan allowances, separate API | Hosted list, custom training | Closed | ❌ | ❌ |
 
+Five questions separate these tools more than any feature list. Who picks the models? How do you pay? Where does the work live? What can you edit after the render? Can you run the same job again on new inputs?
+
 ## NodeTool
 
 **Best for:** repeatable pipelines across image, video, audio and text, on your own keys.
 
-NodeTool is an open-source workspace under AGPL-3.0. Studio is free and runs on macOS, Windows and Linux. You connect provider accounts such as [fal](/providers/fal), [Replicate](/providers/replicate), [kie](/providers/kie), OpenAI, Google and ElevenLabs, and every node calls the provider directly at its list price. NodeTool issues no credits and adds no markup ([pricing](/pricing)). Local models run through Ollama, MLX and llama.cpp.
+NodeTool is an open-source workspace under AGPL-3.0. Studio is free and runs on macOS, Windows and Linux. You connect provider accounts such as [fal](/providers/fal), [Replicate](/providers/replicate), [kie](/providers/kie), OpenAI, Google and ElevenLabs, and every node calls the provider directly at its list price ([pricing](/pricing)). Local models run through Ollama, MLX and llama.cpp.
 
-The canvas is one editor among several in a project. A storyboard holds shots and a cast of reusable characters and props. A sketch editor holds layers, masks and generated layers. A script editor voices lines. A multi-track timeline cuts the result, and its clips can stay bound to the workflow that made them, so changing a parameter regenerates that clip. An agent builds and edits all of these: describe the pipeline and it wires the graph, picks models and validates it before it runs.
-
-A finished graph is a workflow you can run again from the CLI, call over the API or an MCP server, or wrap in a mini app with a Run button for a teammate.
+The [node canvas](/node-based-workflows) is one editor among several in a project: a storyboard with a cast, a sketch editor with layers and masks, a script editor that voices lines, and a timeline whose clips can stay bound to the workflow that made them. An agent builds and edits all of these, and validates a graph before it runs. A finished graph runs again from the CLI, the API or an MCP server, or as a mini app.
 
 **Where it falls short:** NodeTool is built for batch and workflow work, not real-time generation under your cursor. The canvas trades some of a hosted tool's first-run polish for depth, and Cloud is still in alpha.
 
@@ -55,9 +68,9 @@ A finished graph is a workflow you can run again from the CLI, call over the API
 
 **Best for:** fine-grained control over local image and video generation graphs.
 
-ComfyUI is an open-source node editor focused on generation pipelines: samplers, VAEs, ControlNets and the hundreds of community custom nodes around them. It runs as a local web interface, with Comfy Cloud as the hosted option. If you want to tune a Stable Diffusion or video graph at the level of individual model components on your own GPU, it is the reference tool.
+ComfyUI is an open-source node editor for generation pipelines: samplers, VAEs, ControlNets and the hundreds of community custom nodes around them. It runs as a local web interface, with Comfy Cloud as the hosted option.
 
-**Where it falls short:** shared graphs can need matching models and custom nodes on another machine, and third-party custom nodes vary in quality and can conflict across versions. Editing, storyboards and timelines are outside its scope. Our [ComfyUI comparison](/alternatives/comfyui) covers the trade in detail, and [NodeTool vs ComfyUI vs n8n vs Flowise](/blog/nodetool-vs-comfyui-vs-n8n-vs-flowise) puts it next to workflow-automation tools.
+**Where it falls short:** shared graphs can need matching models and custom nodes on another machine, and third-party custom nodes vary in quality and can conflict across versions. Editing, storyboards and timelines are outside its scope. See the [ComfyUI comparison](/alternatives/comfyui).
 
 ## Figma Weave (formerly Weavy)
 
@@ -71,15 +84,15 @@ Weavy became Figma Weave after Figma's October 2025 acquisition. It is a polishe
 
 **Best for:** a fast, well-designed hosted canvas for image and video.
 
-Flora's onboarding and canvas are carefully designed, and for a quick hosted image or video it is quick to reach for. It covers image and video with a curated model selection.
+Flora's onboarding and canvas are carefully designed, and it covers image and video with a curated model selection.
 
-**Where it falls short:** it is closed and credit-metered, each render spends credits, and the work lives on Flora's platform. There is no self-hosting and no local model support. See [Flora alternative](/alternatives/flora).
+**Where it falls short:** it is closed and credit-metered, and the work lives on Flora's platform. There is no self-hosting and no local model support. See [Flora alternative](/alternatives/flora).
 
 ## Krea
 
 **Best for:** real-time image generation while you sketch.
 
-Krea's real-time canvas is the standout here: type or sketch and the image resolves as you go, then enhance and upscale. Nothing to install. If a fast, interactive single image is the job, Krea is hard to beat.
+Type or sketch and the image resolves as you go, then enhance and upscale. Nothing to install. If a fast, interactive single image is the job, Krea is hard to beat.
 
 **Where it falls short:** it is hosted and closed, billed as a subscription plus credits, with a curated model list. Editing centres on enhance and upscale rather than masks, inpainting and layers. See [Krea alternative](/alternatives/krea).
 
@@ -99,36 +112,11 @@ Leonardo combines image and video generation with editing, upscaling, a Realtime
 
 **Where it falls short:** billing runs through plan allowances, with API access as a separate offering, and the platform is hosted only. See [Leonardo AI alternative](/alternatives/leonardo-ai).
 
-## How to choose
+## What a model costs on each
 
-| If you need | Use |
-| :--- | :--- |
-| One great image, fast, while you sketch | Krea or Leonardo's Realtime Canvas |
-| A polished hosted canvas and you are fine with credits | Flora or Figma Weave |
-| To stay inside Adobe's tools | Adobe Firefly Boards |
-| Maximum control over a local diffusion graph | ComfyUI |
-| Every provider's models on your own keys, local models, and a pipeline you rerun | NodeTool |
-| Your work and keys on your own machine or server | NodeTool or ComfyUI |
+On a credit-billed canvas, the price of a render is the vendor's credit price. On NodeTool it is the provider's list price. For example, Ideogram v3 is $0.03 per image on fal, and Kling O3 Pro video is $0.14 per second on fal. See [AI image generation cost](/blog/ai-image-generation-cost) and [AI video generation cost](/blog/ai-video-generation-cost) for the full tables, and compare them with the credit price of the same model on the canvas you are considering.
 
-The tools at the top of the table are faster for a single image. The tools at the bottom are better once the same job comes back with new inputs, such as forty product shots, a weekly social batch, or a trailer per episode.
-
-## Best AI canvas by job
-
-### For image generation
-
-For one image at a time, Krea is the fastest: the image resolves as you type or sketch. For a node-based image pipeline that you run again, use NodeTool or ComfyUI. ComfyUI gives the most control over a local diffusion graph on your own GPU. NodeTool connects every provider's image models on your own keys, runs local models, and keeps the result editable in a sketch editor with layers and masks.
-
-### For video generation
-
-For video as a production, from script to finished cut, use NodeTool. A storyboard holds the shots and a cast of reusable characters, each shot renders through a workflow, and a multi-track timeline cuts the clips, which stay bound to the workflow that made them. ComfyUI runs local video generation graphs but storyboards and timelines are outside its scope. Flora covers image and video on a hosted canvas with credits.
-
-### For team collaboration
-
-Adobe Firefly Boards is built for collaborative ideation inside Adobe's products, and Figma Weave fits teams already working in Figma. Both are hosted. On a shared NodeTool server, Cloud or one you host yourself, a share link gives a teammate view or edit access to a workflow, storyboard, script, timeline or sketch. A workflow can also go to a teammate as a mini app with a Run button, or to another system over the API.
-
-## What a model actually costs on each
-
-On a credit-billed canvas, the price of a render is the product's own credit price, set by the vendor. On NodeTool it is the provider's list price. For example, Ideogram v3 is $0.03 per image on fal and Kling O3 Pro edits are $0.14 per second. See [AI image generation cost](/blog/ai-image-generation-cost) and [AI video generation cost](/blog/ai-video-generation-cost) for the full tables. Compare them with the credit price of the same model on the canvas you are considering.
+The hosted canvases are faster for a single image. The node-based ones pay off once the same job comes back with new inputs, such as forty product shots, a weekly social batch, or a trailer per episode.
 
 ## FAQ
 
@@ -148,17 +136,9 @@ Yes. NodeTool calls each provider with your own API key and passes the provider'
 
 In NodeTool and ComfyUI, yes. NodeTool runs local language and media models through Ollama, MLX and llama.cpp alongside hosted providers on the same canvas. The hosted canvases in this list do not support local models.
 
-### What is the best node-based AI canvas for image generation?
+### What is the best multi-modal creative canvas?
 
-For control over a local diffusion graph, ComfyUI. For image pipelines across every provider on your own API keys, with local models and an editor for layers and masks, NodeTool. Both are open source. For a single image while you sketch, Krea is faster than either.
-
-### What is the best node-based AI canvas for video generation?
-
-NodeTool, when the video has more than one shot. It is open source and connects storyboards, per-shot generation workflows and a multi-track timeline in one project, on your own provider keys. ComfyUI runs video generation graphs locally, without a storyboard or timeline.
-
-### What is the best collaborative AI creative canvas?
-
-If the team already works in Adobe's or Figma's products, Adobe Firefly Boards or Figma Weave, both hosted and billed in plan allowances or credits. If the team wants an open-source canvas on its own keys, NodeTool: on Cloud or a self-hosted server, share links give teammates view or edit access to workflows, storyboards and timelines, and a workflow can be shared as a mini app.
+NodeTool, if one graph has to mix image, video, audio and text, for example a script voiced by a speech model, shots rendered by a video model and music cut on one timeline. Adobe Firefly also covers image, video and audio generation, as a hosted suite.
 
 ### What is the best alternative to Weavy?
 
@@ -166,7 +146,7 @@ Weavy is now Figma Weave. If you want a similar node canvas without credits and 
 
 ## Read next
 
-- [NodeTool vs ComfyUI vs n8n vs Flowise](/blog/nodetool-vs-comfyui-vs-n8n-vs-flowise) — The workflow-tool comparison.
 - [Node-based AI](/node-based-ai) — How a node canvas works and why it matters.
+- [NodeTool vs ComfyUI vs n8n vs Flowise](/blog/nodetool-vs-comfyui-vs-n8n-vs-flowise) — The workflow-tool comparison.
+- [Best AI video models in 2026](/blog/best-ai-video-models) — Which video model to put in each node.
 - [Figma Weave alternative](/alternatives/figma-weave) — The full side-by-side.
-- [Pricing](/pricing) — Your keys, provider prices, no markup.

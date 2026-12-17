@@ -75,6 +75,9 @@ public:
     // P2 can address an insert by its document id and set automatable fields.
     std::string id;
     virtual bool setParameter(std::string_view, double) noexcept { return false; }
+    // Sample-accurate automation sets the value it must hold at this sample,
+    // so a processor that smooths knob moves applies it without a ramp.
+    virtual bool setAutomatedParameter(std::string_view name, double value) noexcept { return setParameter(name, value); }
     // A merged device curve already includes stored lanes. Control-thread query.
     virtual bool drivesDeviceAutomation() const noexcept { return false; }
     // Reported processing delay in samples at the prepared sample rate.
@@ -132,6 +135,8 @@ struct TrackPlan {
 struct VoicePlan {
     std::string clipId;
     std::string segmentId;  // stable within an expanded clip, empty without expansion
+    // The voice and immutable timeline snapshots independently retain the reader source.
+    std::shared_ptr<const nodetool::MediaLease> mediaLease;
     std::string mediaPath;  // the clip's `audioPath`, else its `mediaPath`
     double startMs = 0.0;
     double durationMs = 0.0;

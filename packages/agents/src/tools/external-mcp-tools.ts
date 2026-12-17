@@ -24,6 +24,8 @@ import {
   type McpServerConfig
 } from "@nodetool-ai/protocol";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { Tool } from "./base-tool.js";
 import { IMAGE_CONTENTS_FIELD } from "./image-injection.js";
 import { isRecord, isString } from "../utils/type-guards.js";
@@ -175,6 +177,8 @@ export interface McpClientPoolOptions {
   ) => Promise<Client>;
   /** How long one connection has to open. Default 30s. */
   connectTimeoutMs?: number;
+  /** How long paginated `tools/list` discovery has to finish. Defaults to `connectTimeoutMs`. */
+  discoverTimeoutMs?: number;
 }
 
 /**
@@ -195,6 +199,7 @@ export class McpClientPool {
     signal: AbortSignal
   ) => Promise<Client>;
   private readonly connectTimeoutMs: number;
+  private readonly discoverTimeoutMs: number;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: McpClientPoolOptions = {}) {
@@ -205,6 +210,8 @@ export class McpClientPool {
       ((config, secrets, signal) => this.connect(config, secrets, signal));
     this.connectTimeoutMs =
       options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+    this.discoverTimeoutMs =
+      options.discoverTimeoutMs ?? this.connectTimeoutMs;
   }
 
   /** Run `fn` after every queued reconciliation, and before the next. */
@@ -314,7 +321,7 @@ export class McpClientPool {
           try {
             if (entry.tools === null) {
               const client = await entry.client;
-              entry.tools = await listAllTools(client);
+              entry.tools = await this.discoverEntryTools(entry, client);
             }
             out.set(entry.config.id, entry.tools);
           } catch (err) {
@@ -331,6 +338,50 @@ export class McpClientPool {
     });
   }
 
+  /**
+   * Run paginated tool discovery under a cancellation-aware deadline linked to
+   * the entry's lifecycle signal so `sync()`/`close()` or a hung server cannot
+   * wedge the serialized pool queue.
+   */
+  private async discoverEntryTools(
+    entry: PoolEntry,
+    client: Client
+  ): Promise<McpRemoteTool[]> {
+    const discoveryCancel = new AbortController();
+    const onEntryCancel = () => {
+      discoveryCancel.abort(
+        entry.cancel.signal.reason ?? cancelledError(entry.config.id)
+      );
+    };
+    if (entry.cancel.signal.aborted) {
+      onEntryCancel();
+    } else {
+      entry.cancel.signal.addEventListener("abort", onEntryCancel, {
+        once: true
+      });
+    }
+    const deadline = Date.now() + this.discoverTimeoutMs;
+    const timer = setTimeout(() => {
+      discoveryCancel.abort(
+        new Error(
+          `MCP server "${entry.config.id}" did not finish tool discovery within ${this.discoverTimeoutMs}ms`
+        )
+      );
+    }, this.discoverTimeoutMs);
+    timer.unref?.();
+    try {
+      return await listAllTools(
+        client,
+        entry.config.id,
+        discoveryCancel.signal,
+        deadline
+      );
+    } finally {
+      clearTimeout(timer);
+      entry.cancel.signal.removeEventListener("abort", onEntryCancel);
+    }
+  }
+
   /** The last discovered tool list, without connecting. */
   cachedTools(): Map<string, McpRemoteTool[]> {
     const out = new Map<string, McpRemoteTool[]>();
@@ -342,7 +393,8 @@ export class McpClientPool {
 
   /**
    * Invoke one remote tool. A transport failure evicts the connection so the
-   * next turn reconnects; a tool that answered `isError` is not a failure.
+   * next turn reconnects; a tool that answered `isError` or a JSON-RPC
+   * application error leaves the healthy connection intact for sibling calls.
    */
   async call(
     serverId: string,
@@ -354,8 +406,16 @@ export class McpClientPool {
     if (entry === undefined) {
       throw new Error(`MCP server "${serverId}" is not configured or enabled`);
     }
+    let client: Client;
     try {
-      const client = await entry.client;
+      client = await entry.client;
+    } catch (err) {
+      if (signal?.aborted !== true) {
+        await this.serialized(() => this.evict(entry));
+      }
+      throw redactedError(err, entry.secrets);
+    }
+    try {
       const result = await client.callTool(
         { name: remoteName, arguments: args },
         undefined,
@@ -363,7 +423,7 @@ export class McpClientPool {
       );
       return redactResult(normalizeCallResult(result), entry.secrets);
     } catch (err) {
-      if (signal?.aborted !== true) {
+      if (signal?.aborted !== true && isConnectionFailure(err)) {
         await this.serialized(() => this.evict(entry));
       }
       throw redactedError(err, entry.secrets);
@@ -472,23 +532,82 @@ export class McpClientPool {
   }
 }
 
+const EVICT_HTTP_STATUSES = new Set([401, 403, 404, 502, 503, 504]);
+
+/**
+ * True when a `callTool` error means the transport or session is broken and
+ * should be evicted; false for valid JSON-RPC application errors (such as
+ * `InvalidParams`, `MethodNotFound`, `InternalError`, or `RequestTimeout`)
+ * and response validation errors on a healthy connection.
+ */
+function isConnectionFailure(err: unknown): boolean {
+  if (err instanceof McpError) {
+    return err.code === ErrorCode.ConnectionClosed;
+  }
+  if (
+    err instanceof Error &&
+    err.name === "McpError" &&
+    "code" in err &&
+    typeof err.code === "number"
+  ) {
+    return err.code === ErrorCode.ConnectionClosed;
+  }
+  if (err instanceof StreamableHTTPError) {
+    return (
+      err.code === undefined ||
+      err.code < 0 ||
+      EVICT_HTTP_STATUSES.has(err.code)
+    );
+  }
+  if (err instanceof Error && err.name === "ZodError") {
+    return false;
+  }
+  return true;
+}
+
 /** The error a dropped or expired entry rejects its pending connection with. */
 function cancelledError(serverId: string): Error {
   return new Error(`MCP server "${serverId}" connection cancelled`);
+}
+
+function abortReason(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error("MCP connection cancelled");
 }
 
 /** A promise that rejects when `signal` aborts, and never resolves. */
 function abortRejection(signal: AbortSignal): Promise<never> {
   return new Promise((_resolve, reject) => {
     const fail = () => {
-      reject(
-        signal.reason instanceof Error
-          ? signal.reason
-          : new Error("MCP connection cancelled")
-      );
+      reject(abortReason(signal));
     };
     if (signal.aborted) fail();
     else signal.addEventListener("abort", fail, { once: true });
+  });
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(abortReason(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      promise.catch(() => undefined);
+      reject(abortReason(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
   });
 }
 
@@ -529,14 +648,45 @@ async function startTransport(
   await client.connect(transport);
 }
 
-/** Every page of `tools/list`. */
-async function listAllTools(client: Client): Promise<McpRemoteTool[]> {
+/** Every page of `tools/list`, with cycle detection and a shared deadline. */
+async function listAllTools(
+  client: Client,
+  serverId: string,
+  signal: AbortSignal,
+  deadline: number
+): Promise<McpRemoteTool[]> {
   const tools: McpRemoteTool[] = [];
+  const seenCursors = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = await client.listTools(
-      cursor === undefined ? undefined : { cursor }
+    if (signal.aborted) {
+      throw abortReason(signal);
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error(
+        `MCP server "${serverId}" tool discovery deadline exceeded`
+      );
+    }
+    const page = await raceWithAbort(
+      client.listTools(cursor === undefined ? undefined : { cursor }, {
+        signal,
+        timeout: remainingMs
+      }),
+      signal
     );
+    if (signal.aborted) {
+      throw abortReason(signal);
+    }
+    const nextCursor = page.nextCursor;
+    if (nextCursor !== undefined) {
+      if (seenCursors.has(nextCursor)) {
+        throw new Error(
+          `MCP server "${serverId}" repeated a tools/list pagination cursor`
+        );
+      }
+      seenCursors.add(nextCursor);
+    }
     for (const t of page.tools) {
       tools.push({
         name: t.name,
@@ -548,7 +698,7 @@ async function listAllTools(client: Client): Promise<McpRemoteTool[]> {
         readOnly: t.annotations?.readOnlyHint === true
       });
     }
-    cursor = page.nextCursor;
+    cursor = nextCursor;
   } while (cursor !== undefined);
   return tools;
 }

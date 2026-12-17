@@ -33,6 +33,7 @@ Rectangle {
     signal dragStarted()
     signal dragMoved(point scenePoint)
     signal dragEnded()
+    signal mediaDropped(string kind, string assetId, string uri, string dragText, var urls)
 
     objectName: "shotCard_" + shot.id
     readonly property bool generating: Draft.isGenerating(shot)
@@ -76,8 +77,11 @@ Rectangle {
     implicitHeight: body.implicitHeight
     radius: Ui.Metrics.radiusCard
     color: Ui.Theme.surfacePanel
-    border.width: dropTarget ? Ui.Metrics.focus : Ui.Metrics.border
-    border.color: dropTarget || selected ? Ui.Theme.accentPrimary : generating ? Ui.Theme.statusInfo : Ui.Theme.borderSubtle
+    readonly property bool mediaDropActive: mediaDrop.containsDrag && !readOnly && !generating
+    border.width: dropTarget || mediaDropActive ? Ui.Metrics.focus : Ui.Metrics.border
+    border.color: dropTarget || (mediaDropActive && mediaDrop.acceptedKind !== "") ? Ui.Theme.accentPrimary
+        : mediaDropActive ? Ui.Theme.statusWarning
+        : selected ? Ui.Theme.accentPrimary : generating ? Ui.Theme.statusInfo : Ui.Theme.borderSubtle
     Behavior on border.color {
         enabled: !Ui.Theme.reducedMotion
         ColorAnimation { duration: Ui.Metrics.motionQuick }
@@ -107,6 +111,83 @@ Rectangle {
     Keys.onReturnPressed: if (!readOnly) editRequested()
 
     HoverHandler { id: hover }
+    DropArea {
+        id: mediaDrop
+        objectName: "shotCardDrop_" + card.shot.id
+        anchors.fill: parent
+        enabled: !card.readOnly && !card.generating
+        keys: ["application/x-nodetool-asset", "application/x-nodetool-drag", "text/uri-list"]
+        property string acceptedKind: ""
+        property string pendingAssetId: ""
+        property string pendingUri: ""
+        function kindFromExtension(name) {
+            const base = String(name || "").split("/").pop()
+            const dot = base.lastIndexOf(".")
+            if (dot <= 0) return ""
+            const ext = base.slice(dot + 1).toLowerCase()
+            switch (ext) {
+            case "png": case "jpg": case "jpeg": case "webp": case "gif":
+            case "bmp": case "tif": case "tiff": case "heic": case "avif":
+                return "image"
+            case "mp4": case "mov": case "mkv": case "webm":
+            case "m4v": case "avi": case "mts": case "mxf":
+                return "video"
+            }
+            return ""
+        }
+        function inspectDrag(drag) {
+            acceptedKind = ""
+            pendingAssetId = ""
+            pendingUri = ""
+            if (drag.keys.includes("application/x-nodetool-asset") && drag.source && drag.source.asset && !Array.isArray(drag.source.asset)) {
+                const asset = drag.source.asset
+                const ct = String(asset.content_type || "").toLowerCase()
+                const kind = ct.startsWith("image/") ? "image" : ct.startsWith("video/") ? "video" : kindFromExtension(asset.name || "")
+                const id = String(asset.id || "")
+                if (kind !== "" && id !== "") {
+                    acceptedKind = kind
+                    pendingAssetId = id
+                    pendingUri = String(asset.get_url || asset.uri || ("asset://" + id))
+                }
+                return
+            }
+            const dragText = drag.getDataAsString("application/x-nodetool-drag")
+            if (dragText) {
+                try {
+                    const parsed = JSON.parse(dragText)
+                    if (parsed && parsed.type === "project-file" && parsed.payload && parsed.payload.path) {
+                        acceptedKind = kindFromExtension(parsed.payload.path)
+                        return
+                    }
+                } catch (e) {}
+            }
+            if (drag.urls && drag.urls.length === 1) {
+                const rawUrl = String(drag.urls[0] || "")
+                if (rawUrl.startsWith("file:")) acceptedKind = kindFromExtension(rawUrl)
+            }
+        }
+        onEntered: drag => {
+            inspectDrag(drag)
+            if (acceptedKind !== "") drag.accept(Qt.CopyAction)
+        }
+        onExited: {
+            acceptedKind = ""
+            pendingAssetId = ""
+            pendingUri = ""
+        }
+        onDropped: drop => {
+            inspectDrag(drop)
+            const kind = acceptedKind
+            const assetId = pendingAssetId
+            const uri = pendingUri
+            acceptedKind = ""
+            pendingAssetId = ""
+            pendingUri = ""
+            if (kind === "") return
+            drop.accept(Qt.CopyAction)
+            card.mediaDropped(kind, assetId, uri, drop.getDataAsString("application/x-nodetool-drag"), drop.urls)
+        }
+    }
     TapHandler {
         onTapped: card.selectRequested()
         onDoubleTapped: if (card.previewMedia) card.fullscreenRequested(card.previewClip ? "video" : "image", card.previewMedia)
@@ -174,6 +255,41 @@ Rectangle {
                 visible: card.generating
                 color: Ui.Theme.scrimMedia
                 Ui.BusyIndicator { anchors.centerIn: parent; running: parent.visible }
+            }
+            Rectangle {
+                objectName: "shotCardMediaDropOverlay_" + card.shot.id
+                anchors.fill: parent
+                visible: card.mediaDropActive
+                color: Ui.Theme.scrimMedia
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 2 * Ui.Metrics.md, dropBadgeRow.implicitWidth + 2 * Ui.Metrics.md)
+                    height: dropBadgeRow.implicitHeight + 2 * Ui.Metrics.sm
+                    radius: Ui.Metrics.radiusControl
+                    color: Ui.Theme.surfaceOverlay
+                    border.width: Ui.Metrics.border
+                    border.color: mediaDrop.acceptedKind !== "" ? Ui.Theme.accentPrimary : Ui.Theme.statusWarning
+                    Row {
+                        id: dropBadgeRow
+                        anchors.centerIn: parent
+                        spacing: Ui.Metrics.xs
+                        Ui.Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: Ui.Metrics.iconSm
+                            name: mediaDrop.acceptedKind === "video" ? "movie"
+                                : mediaDrop.acceptedKind === "image" ? "image" : "block"
+                            tone: mediaDrop.acceptedKind !== "" ? Ui.Text.Primary : Ui.Text.Warning
+                        }
+                        Ui.Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: mediaDrop.acceptedKind === "video" ? "Drop to set clip"
+                                : mediaDrop.acceptedKind === "image" ? "Drop to set still"
+                                : "Drop an image or video"
+                            role: Ui.Typography.SansLabel
+                            tone: mediaDrop.acceptedKind !== "" ? Ui.Text.Primary : Ui.Text.Warning
+                        }
+                    }
+                }
             }
 
             // The shot's actions on the media's top left, shown on hover or focus.

@@ -12,7 +12,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { readEntityMarker } from "@nodetool-ai/protocol";
 import { Asset, saveAssetInProject } from "./asset.js";
 import { Game } from "./game.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { applications } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";
 import { imageDocuments } from "./schema/image-documents.js";

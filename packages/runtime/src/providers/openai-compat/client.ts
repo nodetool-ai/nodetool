@@ -10,7 +10,7 @@ import type {
   ChatCompletionResponse,
   ChatCompletionsRequest
 } from "./types.js";
-import { isObjectLike } from "@nodetool-ai/protocol";
+import { isObjectLike } from "@nodetool-ai/protocol/guest";
 
 export interface OpenAICompatClientOptions {
   /** Endpoint root, e.g. `https://api.groq.com/openai/v1`. */

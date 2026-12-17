@@ -12,6 +12,7 @@
  * lower bound the caller can say so about (the `nodetool costs` convention).
  */
 
+import { and, desc, eq, like, lt, or, sql, type SQL } from "drizzle-orm";
 import {
   effectiveVoice,
   needsVoicing,
@@ -24,22 +25,25 @@ import type {
   Speaker as ProtocolSpeaker
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import {
+  ENTITY_METADATA_KEY,
   paceSpeed,
   readEntityMarker,
   type EntityMarker
 } from "@nodetool-ai/protocol";
 import { Application } from "./application.js";
+import { getPortableDb } from "./db-runtime.js";
 import { Game } from "./game.js";
-import { Asset } from "./asset.js";
+import { projectScopeCondition } from "./project-scope.js";
+import { assets } from "./schema/assets.js";
 import {
   listProjectTextFiles,
   listProjectWorkflows,
   projectDocumentKinds,
   type ProjectDocumentKind
 } from "./document-index.js";
-import { ImageDocument } from "./image-document.js";
+import { ImageDocument, type ImageDocumentSummary } from "./image-document.js";
 import { JsScript } from "./js-script.js";
-import { Prediction } from "./prediction.js";
+import { Prediction, type ProjectSpendGroup } from "./prediction.js";
 import { Script, type ScriptDocument } from "./script.js";
 import { Storyboard, type StoryboardDocument } from "./storyboard.js";
 import { TimelineSequence } from "./timeline-sequence.js";
@@ -238,6 +242,8 @@ export interface ProjectSummary {
   documentsPartial: boolean;
   /** The project's entities, newest first. */
   entities: ProjectEntitySummary[];
+  /** True when the entity list hit {@link ENTITIES_PER_PROJECT}. */
+  entitiesPartial: boolean;
   spend: ProjectSpend;
 }
 
@@ -390,6 +396,10 @@ const CAPABILITY_CATEGORY: Record<string, SpendCategory> = {
   segment_image: "stills",
   relight_image: "stills",
   vectorize_image: "stills",
+  svg_layering: "stills",
+  video_to_image: "stills",
+  layer_decomposition: "stills",
+  dense_perception: "stills",
   text_to_video: "clips",
   image_to_video: "clips",
   reference_to_video: "clips",
@@ -490,31 +500,100 @@ export function summarizeSpend(rows: SpendRow[], partial = false): ProjectSpend 
 // ── Entities ─────────────────────────────────────────────────────────────────
 
 /**
- * Image assets a project's entity read scans. An entity is an image asset
- * carrying the marker, and only the project's own assets are read — the
- * column is indexed, so this is not the library-wide scan the agent's
- * `list_entities` does.
+ * Entities a project overview keeps. Exported so tests can drive the overflow
+ * branch without writing 501 entity assets.
  */
-const PROJECT_ENTITY_ASSET_LIMIT = 500;
+export const ENTITIES_PER_PROJECT = 500;
+
+/** Candidate rows read per page when scanning marked entity images. */
+const ENTITY_SCAN_BATCH_SIZE = 500;
+
+const ENTITY_MARKER_PATTERN = `%${JSON.stringify(ENTITY_METADATA_KEY).replace(/[\\%_]/g, "\\$&")}%`;
+
+interface ProjectEntityRows {
+  entities: ProjectEntitySummary[];
+  partial: boolean;
+}
+
+/**
+ * Collect up to `limit` valid entities in a project, newest first, reporting
+ * whether more matching entities exist beyond `limit`.
+ *
+ * Filtering on the JSON marker pattern in SQL skips ordinary project images,
+ * and cursor pagination handles any number of false-positive text matches
+ * before applying the display bound to validated markers.
+ */
+async function loadProjectEntities(
+  userId: string,
+  projectId: string,
+  limit = ENTITIES_PER_PROJECT,
+  batchSizeOverride?: number
+): Promise<ProjectEntityRows> {
+  const maxEntities = Math.max(0, Math.trunc(limit));
+  const batchSize = Math.max(
+    1,
+    batchSizeOverride ?? Math.min(Math.max(maxEntities + 1, 50), ENTITY_SCAN_BATCH_SIZE)
+  );
+  const db = getPortableDb();
+  const baseConditions = [
+    eq(assets.user_id, userId),
+    projectScopeCondition(assets.project_id, userId, projectId),
+    like(assets.content_type, "image%"),
+    sql`${assets.metadata} LIKE ${ENTITY_MARKER_PATTERN} ESCAPE '\\'`
+  ];
+
+  const entities: ProjectEntitySummary[] = [];
+  let cursor: { updatedAt: string; id: string } | null = null;
+
+  for (;;) {
+    const where: SQL | undefined = cursor
+      ? and(
+          ...baseConditions,
+          or(
+            lt(assets.updated_at, cursor.updatedAt),
+            and(eq(assets.updated_at, cursor.updatedAt), lt(assets.id, cursor.id))
+          )!
+        )
+      : and(...baseConditions);
+    const rows: Array<{
+      id: string;
+      metadata: Record<string, unknown> | null;
+      updated_at: string;
+    }> = await db
+      .select({
+        id: assets.id,
+        metadata: assets.metadata,
+        updated_at: assets.updated_at
+      })
+      .from(assets)
+      .where(where)
+      .orderBy(desc(assets.updated_at), desc(assets.id))
+      .limit(batchSize);
+
+    for (const row of rows) {
+      const marker = readEntityMarker(row.metadata);
+      if (!marker) continue;
+      if (entities.length >= maxEntities) {
+        return { entities, partial: true };
+      }
+      entities.push({ ...marker, id: row.id, updatedAt: row.updated_at });
+    }
+    if (rows.length < batchSize) break;
+    const last = rows[rows.length - 1]!;
+    cursor = { updatedAt: last.updated_at, id: last.id };
+  }
+
+  return { entities, partial: false };
+}
 
 /** Every entity filed under this project, newest first. */
 export async function listProjectEntities(
   userId: string,
   projectId: string,
-  limit = PROJECT_ENTITY_ASSET_LIMIT
+  limit = ENTITIES_PER_PROJECT
 ): Promise<ProjectEntitySummary[]> {
-  const [rows] = await Asset.paginate(userId, {
-    contentType: "image",
-    projectId,
-    limit
-  });
-  const entities: ProjectEntitySummary[] = [];
-  for (const asset of rows) {
-    const marker = readEntityMarker(asset.metadata);
-    if (!marker) continue;
-    entities.push({ ...marker, id: asset.id, updatedAt: asset.updated_at });
-  }
-  return entities.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const { entities } = await loadProjectEntities(userId, projectId, limit);
+  return entities;
 }
 
 // ── Gathering ────────────────────────────────────────────────────────────────
@@ -523,7 +602,7 @@ interface ProjectDocumentRows {
   storyboards: Storyboard[];
   scripts: Script[];
   timelines: TimelineSequence[];
-  sketches: ImageDocument[];
+  sketches: ImageDocumentSummary[];
   applications: Application[];
   jsScripts: JsScript[];
   games: Game[];
@@ -549,9 +628,10 @@ export const DOCUMENTS_PER_TYPE = 200;
  */
 export const LEDGER_CAP = 20_000;
 
-/** The caps a rollup reads with. Both are injectable so the overflow branches are testable. */
+/** The caps a rollup reads with. Injectable so the overflow branches are testable. */
 export interface ProjectSummaryLimits {
   documentsPerType?: number;
+  entitiesLimit?: number;
   ledgerCap?: number;
 }
 
@@ -580,7 +660,7 @@ async function loadProjectDocuments(
       Storyboard.listByProject(projectId, userId, cap),
       Script.listByProject(projectId, userId, cap),
       TimelineSequence.listByProject(projectId, userId, cap),
-      ImageDocument.listByProject(projectId, userId, cap),
+      ImageDocument.listSummariesByProject(projectId, userId, cap),
       Application.listByProject(projectId, userId, cap),
       JsScript.listByProject(projectId, userId, cap),
       Game.listByProject(userId, projectId),
@@ -764,7 +844,9 @@ const timelineCard = (row: TimelineSequence): DocumentCard => {
 };
 
 // A sketch keeps a rendered thumbnail on its row; nothing else does.
-const sketchCard = (row: ImageDocument): DocumentCard => ({
+const sketchCard = (
+  row: Pick<ImageDocumentSummary, "thumbnail_asset_id">
+): DocumentCard => ({
   status: null,
   thumbnails: row.thumbnail_asset_id
     ? [{ asset_id: row.thumbnail_asset_id }]
@@ -794,11 +876,14 @@ export async function summarizeProject(
   projectId: string,
   limits: ProjectSummaryLimits = {}
 ): Promise<ProjectSummary> {
-  const { documentsPerType = DOCUMENTS_PER_TYPE, ledgerCap = LEDGER_CAP } =
-    limits;
-  const [rows, entities] = await Promise.all([
+  const {
+    documentsPerType = DOCUMENTS_PER_TYPE,
+    entitiesLimit = ENTITIES_PER_PROJECT,
+    ledgerCap = LEDGER_CAP
+  } = limits;
+  const [rows, entityRows] = await Promise.all([
     loadProjectDocuments(userId, projectId, documentsPerType),
-    listProjectEntities(userId, projectId)
+    loadProjectEntities(userId, projectId, entitiesLimit)
   ]);
   // Projected to the columns the rollup reads — a ledger row's `logs` and
   // `parameters` are never looked at here. One row past the cap, so a capped
@@ -841,9 +926,133 @@ export async function summarizeProject(
   return {
     documents,
     documentsPartial: rows.partial,
-    entities,
+    entities: entityRows.entities,
+    entitiesPartial: entityRows.partial,
     spend: summarizeSpend(ledger, ledgerPartial)
   };
+}
+
+// ── The project list ─────────────────────────────────────────────────────────
+
+/** The document kinds whose card reads the whole document. */
+const WHOLE_CARD_TYPES: ReadonlySet<ProjectSummaryDocumentType> = new Set([
+  "storyboard",
+  "script",
+  "timeline",
+  "sketch"
+]);
+
+/**
+ * How many documents of each of those kinds a project card reads whole, the
+ * newest first. A card shows the newest document's status per kind and the
+ * first stills, so older documents keep their name, kind and spend only.
+ */
+export const LIST_CARDS_PER_TYPE = 3;
+
+/**
+ * Category totals from summed ledger groups, the same numbers
+ * {@link summarizeSpend} gives for the rows the groups sum.
+ */
+function summarizeSpendGroups(groups: readonly ProjectSpendGroup[]): ProjectSpend {
+  const usd = new Map<SpendCategory, number>();
+  const unpriced = new Map<SpendCategory, number>();
+  for (const group of groups) {
+    const category = spendCategory({ ...group, cost: null });
+    if (group.usd !== 0) usd.set(category, (usd.get(category) ?? 0) + group.usd);
+    if (group.unpriced > 0) {
+      unpriced.set(category, (unpriced.get(category) ?? 0) + group.unpriced);
+    }
+  }
+  const byCategory = CATEGORY_ORDER.map((category) => ({
+    category,
+    usd: usd.get(category) ?? 0,
+    unpricedCount: unpriced.get(category) ?? 0
+  }));
+  return {
+    totalUsd: byCategory.reduce((sum, entry) => sum + entry.usd, 0),
+    unpricedCount: byCategory.reduce((sum, entry) => sum + entry.unpricedCount, 0),
+    partial: false,
+    byCategory
+  };
+}
+
+/**
+ * What the project list shows for each of a user's projects.
+ *
+ * {@link summarizeProject} serves one project's overview: it reads every
+ * document whole, every entity and the whole ledger. Doing that for every
+ * project made the list the heaviest read in the app. Here the documents are
+ * listed by name and date, only the newest {@link LIST_CARDS_PER_TYPE} of the
+ * kinds with a card status are read whole, spend is summed by the database in
+ * one query for all projects, and entities are left out: the list shows none.
+ */
+export async function summarizeProjectList(
+  userId: string,
+  projectIds: readonly string[],
+  documentsPerType = DOCUMENTS_PER_TYPE
+): Promise<Map<string, ProjectSummary>> {
+  const cap = documentsPerType + 1;
+  const [groups, listed] = await Promise.all([
+    Prediction.spendGroupsByProject(userId, projectIds),
+    Promise.all(
+      projectIds.map(async (projectId) => ({
+        projectId,
+        lists: await Promise.all(
+          projectDocumentKinds(userId, projectId, cap).map(async (kind) => ({
+            type: kind.type,
+            rows: await kind.read()
+          }))
+        )
+      }))
+    )
+  ]);
+  const groupsByProject = new Map<string, ProjectSpendGroup[]>();
+  for (const group of groups) {
+    const list = groupsByProject.get(group.project_id);
+    if (list) list.push(group);
+    else groupsByProject.set(group.project_id, [group]);
+  }
+
+  const summaries = new Map<string, ProjectSummary>();
+  await Promise.all(
+    listed.map(async ({ projectId, lists }) => {
+      const partial = lists.some(({ rows }) => rows.length > documentsPerType);
+      const refs = newestFirst(
+        lists.flatMap(({ type, rows }) =>
+          rows.slice(0, documentsPerType).map((row) => toRef(type, row))
+        )
+      );
+      const wholeLeft = new Map<ProjectSummaryDocumentType, number>();
+      const cards = await Promise.all(
+        refs.map((ref) => {
+          if (!WHOLE_CARD_TYPES.has(ref.type)) return EMPTY_CARD;
+          const used = wholeLeft.get(ref.type) ?? 0;
+          if (used >= LIST_CARDS_PER_TYPE) return EMPTY_CARD;
+          wholeLeft.set(ref.type, used + 1);
+          return loadCard(ref.type, ref.ref);
+        })
+      );
+      const projectGroups = groupsByProject.get(projectId) ?? [];
+      const perDocument = new Map<string, { usd: number; unpriced: number }>();
+      for (const group of projectGroups) {
+        if (!group.document_id) continue;
+        const entry = perDocument.get(group.document_id) ?? { usd: 0, unpriced: 0 };
+        entry.usd += group.usd;
+        entry.unpriced += group.unpriced;
+        perDocument.set(group.document_id, entry);
+      }
+      summaries.set(projectId, {
+        documents: refs.map((ref, index) =>
+          withSpend(ref, cards[index]!, perDocument.get(ref.ref))
+        ),
+        documentsPartial: partial,
+        entities: [],
+        entitiesPartial: false,
+        spend: summarizeSpendGroups(projectGroups)
+      });
+    })
+  );
+  return summaries;
 }
 
 // ── One page of cards ────────────────────────────────────────────────────────

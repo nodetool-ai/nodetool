@@ -11,7 +11,7 @@ Rectangle {
     EditorRoles { id: roles }
     color: roles.chrome
     implicitWidth: roles.railWidth
-    Rectangle { anchors.right: parent.right; height: parent.height; width: Ui.Metrics.border; color: roles.divider }
+    Rectangle { anchors.right: parent.right; height: parent.height; width: Ui.Metrics.border; color: roles.chromeDivider }
     // One rail button. A view with no native panel stays visible and disabled, and its tooltip says why.
     component RailEntry: Item {
         id: entry
@@ -25,7 +25,14 @@ Rectangle {
         signal activated()
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredWidth: Ui.Metrics.comfortable
-        Layout.preferredHeight: Ui.Metrics.compact
+        Layout.preferredHeight: Ui.Metrics.comfortable
+        Rectangle {
+            anchors.fill: parent
+            radius: Ui.Metrics.radiusCard
+            color: entry.active ? roles.railActive : "transparent"
+            border.width: entry.active ? Ui.Metrics.border : Ui.Metrics.none
+            border.color: roles.chromeDivider
+        }
         Ui.ToolbarIconButton {
             id: button
             anchors.fill: parent
@@ -35,6 +42,7 @@ Rectangle {
             iconName: entry.glyph
             iconSize: Ui.Metrics.iconMd
             iconTone: !enabled ? Ui.Text.Disabled : entry.active ? Ui.Text.Primary : Ui.Text.Secondary
+            iconColor: !enabled ? undefined : (entry.active || hovered) ? roles.toolbarIconHover : roles.toolbarIcon
             active: entry.active
             enabled: entry.unavailable === ""
             onClicked: entry.activated()
@@ -49,25 +57,11 @@ Rectangle {
         Image { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: Ui.Metrics.iconLg; Layout.preferredHeight: Ui.Metrics.iconLg; source: "qrc:/editor/resources/nodetool_48px.png"; sourceSize: Qt.size(48, 48); fillMode: Image.PreserveAspectFit; Accessible.name: "NodeTool" }
         Item { Layout.preferredHeight: Ui.Metrics.xs }
         RailEntry {
-            objectName: "rail-projects"
-            label: "Projects"
-            glyph: "toolProjects"
-            tip: qsTr("Switch or create a project")
-            onActivated: root.panels.showProjects(button.mapToGlobal(button.width, 0))
-        }
-        RailEntry {
             objectName: "rail-documents"
             label: "Documents"
             glyph: "folderCopyOutlined"
             active: root.panels.browserVisible
             onActivated: root.panels.toggleBrowser()
-        }
-        RailEntry {
-            objectName: "rail-chats"
-            label: "Chats"
-            glyph: "forumOutlined"
-            active: root.panels.chatVisible
-            onActivated: root.panels.toggleChat()
         }
         RailEntry {
             objectName: "rail-files"

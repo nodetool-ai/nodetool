@@ -81,7 +81,7 @@ private slots:
         QCOMPARE(run.takeFirst().first().toString(), "Auto layout");
 
         // Only the open workflow's jobs count.
-        runs.setQueue({job("w1", "running", 1), job("w1", "queued", 2), job("other", "queued", 3)});
+        runs.jobs()->setQueue({job("w1", "running", 1), job("w1", "queued", 2), job("other", "queued", 3)});
         commands.setRunning(true);
         QCOMPARE(root->property("runLabel").toString(), "Running · 1 queued");
         QTRY_VERIFY(named(root, "toolbar-stop")->isVisible());

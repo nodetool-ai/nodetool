@@ -6,49 +6,30 @@ product
 
 ## Users
 
-Creators, directors, filmmakers, developers, and small production teams use
-NodeTool to build repeatable multimodal work. They move between agent-guided
-creation and direct editing, often in dense desktop workflows where project
-context, model choice, cost, and intermediate results must remain visible.
+Creators, directors, filmmakers, developers, and small production teams building repeatable multimodal work. They shift fluidly between agent-driven generation and manual editing inside dense desktop workflows—where project context, model selection, cost, and intermediate outputs must stay visible at all times.
 
 ## Product Purpose
 
-NodeTool is an open-source, agent-first creative workspace for producing
-images, video, audio, text, and applications. Agents and people operate the
-same editable projects and workflows. Success means a creator can move from a
-brief to a finished asset without losing context, surrendering provider choice,
-or being locked into marked-up credits.
+NodeTool is an open-source, agent-first creative workspace for images, video, audio, text, and apps. Humans and agents collaborate on the exact same editable projects and pipelines. We succeed when a creator goes from brief to finished asset without losing context, surrendering model choice, or paying marked-up platform credits.
 
 ## Brand Personality
 
-Capable, practical, and transparent. The product should feel like a focused
-professional studio: dense when the work requires it, direct in its language,
-and explicit about costs and tradeoffs.
+Capable, pragmatic, transparent. NodeTool feels like a precision workbench: information-dense when the task demands it, plainspoken in its copy, and upfront about costs and tradeoffs.
 
-## Anti-references
+## Anti-References
 
-- Generic SaaS surfaces with oversized cards, decorative gradients, or loose
-  spacing that reduces working density.
-- Enterprise interfaces that bury common actions behind jargon or ceremony.
-- AI hype aesthetics, including neon-on-black decoration, gratuitous motion,
-  and unfamiliar controls where standard product patterns work better.
+- **Bloated SaaS UI:** Oversized cards, decorative gradients, and airy padding that sacrifice screen real estate and working density.
+- **Enterprise ceremony:** Interfaces that bury everyday actions beneath nested menus, wizards, or proprietary jargon.
+- **AI hype aesthetics:** Neon-on-black cyber themes, gratuitous motion, sparkling magic icons, and bespoke controls where standard OS/desktop patterns work better.
 
 ## Design Principles
 
-1. Keep the work in focus. Navigation and chrome support the active creative
-   task without competing with it.
-2. Prefer familiar product patterns. Standard menus, lists, tabs, and controls
-   should behave predictably.
-3. Preserve context. Projects, documents, assets, and agent actions remain
-   connected and easy to recover across sessions.
-4. Make complexity inspectable. Show model, cost, state, and execution details
-   when they affect a decision.
-5. Use compact hierarchy. Dense professional workflows need clear grouping and
-   restrained emphasis rather than large decorative surfaces.
+1. **Frame the work, not the chrome.** Toolbars and navigation serve the active canvas; they never compete with it.
+2. **Use standard controls.** Menus, lists, tabs, and inputs follow established desktop conventions and behave predictably.
+3. **Never drop context.** Projects, documents, assets, and agent history stay linked and immediately recoverable across sessions.
+4. **Make the mechanics inspectable.** Surface model choices, execution states, data types, and cost estimates whenever they inform a creative or technical decision.
+5. **Favor compact hierarchy.** Organize dense workflows through tight grouping, crisp typography, and restrained contrast—never big decorative containers.
 
 ## Accessibility & Inclusion
 
-Target WCAG 2.2 AA on every user-facing surface. Every interactive element has
-a keyboard path and visible focus state. Maintain token-level contrast, do not
-encode meaning through color alone, support text resizing, and respect reduced
-motion preferences.
+Meet WCAG 2.2 AA across every user-facing surface. Guarantee full keyboard navigation and unmistakable focus states on all interactive controls. Enforce contrast at the design-token level, never rely on color alone to convey state, support clean text scaling, and honor `prefers-reduced-motion`.

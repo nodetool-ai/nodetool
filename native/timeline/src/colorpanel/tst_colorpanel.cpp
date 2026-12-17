@@ -320,6 +320,97 @@ Item {
         QVERIFY2(std::abs(reset[0].toDouble() - 1) < 0.001, qPrintable(QJsonDocument(reset).toJson()));
     }
 
+    // A preview step reaches the picture through the transient model path, which the panel's clip
+    // properties do not hear until the commit. The graph, its handle and its readout follow the
+    // pointer before the release all the same, for the tone curve and a periodic hue curve.
+    void curveDragFollowsThePointerBeforeRelease() {
+        Editor e({clipJson("a", 0, 1000)});
+        QVERIFY2(e.object, qPrintable(e.error));
+        e.workspace("Color");
+        e.select("a");
+        for (const QString& name : {QStringLiteral("colorCurvesEditor"), QStringLiteral("colorHueSat_hueVsSat")}) {
+            const bool tone = name == u"colorCurvesEditor";
+            const QString type = tone ? "curves" : "hueSatCurves";
+            const QString key = tone ? "master" : "hueVsSat";
+            auto* editor = e.item(name);
+            QVERIFY2(editor, qPrintable(name));
+            auto* graph = find(editor, "toneCurveGraph");
+            QVERIFY2(graph, qPrintable(name));
+            QTRY_VERIFY(graph->width() > 100);
+            e.reveal(graph, QPointF{});
+            const auto at = [&](double x, double y) { return graph->mapToScene({x * graph->width(), (1 - y) * graph->height()}).toPoint(); };
+            const auto shown = [&] { return editor->property("points").toList(); };
+            const auto shownY = [&](int index) { return shown().value(index).toMap().value("y").toDouble(); };
+            const auto documentBefore = e.model.documentJson();
+            const int undoBefore = e.model.undoStack()->index();
+            QCOMPARE(shown().size(), 2);
+            // A press on the graph places a point, and the graph shows it before any move.
+            QTest::mousePress(&e.window, Qt::LeftButton, Qt::NoModifier, at(0.5, 0.5));
+            e.settle();
+            QCOMPARE(shown().size(), 3);
+            auto* handle = find(graph, "toneCurvePoint_1");
+            QVERIFY2(handle, qPrintable(name));
+            for (int step = 1; step <= 5; ++step) {
+                const double y = 0.5 + step * 0.05;
+                QTest::mouseMove(&e.window, at(0.5, y));
+                e.settle();
+                QVERIFY2(std::abs(shownY(1) - y) < 0.02, qPrintable(name + ": the graph holds the pressed value"));
+                const auto center = handle->mapToItem(graph, QPointF(handle->width() / 2, handle->height() / 2));
+                QVERIFY2(std::abs(center.y() - (1 - shownY(1)) * graph->height()) < 1, qPrintable(name + ": the handle stays behind"));
+                // The picture hears the same step through the preview.
+                const auto previewed = e.effectOf(type).value(key).toArray();
+                QCOMPARE(previewed.size(), 3);
+                QVERIFY(std::abs(previewed[1].toObject().value("y").toDouble() - y) < 0.02);
+                QCOMPARE(e.model.undoStack()->index(), undoBefore);
+            }
+            auto* readout = find(graph, "toneCurveReadoutText");
+            QVERIFY(readout);
+            QVERIFY(readout->isVisible());
+            QCOMPARE(readout->property("text").toString(), QString("In 0.50  Out %1").arg(shownY(1), 0, 'f', 2));
+            QTest::mouseRelease(&e.window, Qt::LeftButton, Qt::NoModifier, at(0.5, 0.75));
+            e.settle();
+            QCOMPARE(e.model.undoStack()->index(), undoBefore + 1);
+            const auto committed = e.effectOf(type).value(key).toArray();
+            QCOMPARE(committed.size(), 3);
+            QVERIFY(std::abs(committed[1].toObject().value("y").toDouble() - 0.75) < 0.02);
+            QCOMPARE(shown().size(), 3);
+            QVERIFY(std::abs(shownY(1) - committed[1].toObject().value("y").toDouble()) < 1e-9);
+            // Escape takes a drag back: the graph and the picture return, and no entry is added.
+            const auto settled = e.effectOf(type);
+            QTest::mousePress(&e.window, Qt::LeftButton, Qt::NoModifier, at(0.5, shownY(1)));
+            QTest::mouseMove(&e.window, at(0.5, 0.3));
+            e.settle();
+            QVERIFY(std::abs(shownY(1) - 0.3) < 0.02);
+            QVERIFY(e.effectOf(type) != settled);
+            QTest::keyClick(&e.window, Qt::Key_Escape);
+            e.settle();
+            QCOMPARE(e.effectOf(type), settled);
+            QCOMPARE(shownY(1), committed[1].toObject().value("y").toDouble());
+            QTest::mouseRelease(&e.window, Qt::LeftButton, Qt::NoModifier, at(0.5, 0.3));
+            e.settle();
+            QCOMPARE(e.effectOf(type), settled);
+            QCOMPARE(e.model.undoStack()->count(), undoBefore + 1);
+            // An interior point dragged off the graph leaves the curve at once and goes on release.
+            const auto below = graph->mapToScene({graph->width() / 2, graph->height() + 60}).toPoint();
+            QTest::mousePress(&e.window, Qt::LeftButton, Qt::NoModifier, at(0.5, shownY(1)));
+            QTest::mouseMove(&e.window, at(0.5, 0.2));
+            QTest::mouseMove(&e.window, below);
+            e.settle();
+            QCOMPARE(shown().size(), 2);
+            QCOMPARE(readout->property("text").toString(), QString("Release to remove"));
+            QCOMPARE(e.effectOf(type).value(key).toArray().size(), 2);
+            QTest::mouseRelease(&e.window, Qt::LeftButton, Qt::NoModifier, below);
+            e.settle();
+            QCOMPARE(e.model.undoStack()->count(), undoBefore + 2);
+            QCOMPARE(e.effectOf(type).value(key).toArray().size(), 2);
+            e.model.undoStack()->undo();
+            e.model.undoStack()->undo();
+            e.settle();
+            QCOMPARE(e.model.documentJson(), documentBefore);
+            QCOMPARE(shown().size(), 2);
+        }
+    }
+
     void basicSliderWritesTheInspectorEffect() {
         Editor e({clipJson("a", 0, 1000)});
         QVERIFY2(e.object, qPrintable(e.error));

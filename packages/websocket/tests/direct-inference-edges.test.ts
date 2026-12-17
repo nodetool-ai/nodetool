@@ -5,7 +5,7 @@
  * provider, and the guard clauses of the direct text / media / transcription
  * paths. All dependencies are injected — no module mocking, no network.
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,7 +16,8 @@ process.env.ASSET_FOLDER = mkdtempSync(join(tmpdir(), "nt-inference-test-"));
 import { describe, it, expect, beforeEach } from "vitest";
 import { closeDb, initTestDb, Asset, Prediction, Storyboard, TimelineSequence, emptyStoryboardDocument } from "@nodetool-ai/models";
 import type { BaseProvider } from "@nodetool-ai/runtime";
-import { shortResourceId } from "@nodetool-ai/protocol";
+import { ENTITY_METADATA_KEY, shortResourceId } from "@nodetool-ai/protocol";
+import type { DaemonClientLike } from "@nodetool-ai/daemon-store/node";
 
 import {
   DirectInferenceHandler,
@@ -27,6 +28,8 @@ import {
   type DirectInferenceDeps,
   type DirectMediaGenerationRequest
 } from "../src/session/inference.js";
+import { setActiveDaemonStoreClient, resolveSessionModelInterfaces } from "../src/session/model-interfaces.js";
+import { lookupGenerations } from "@nodetool-ai/generation-services";
 import { releaseSpend, reserveSpend, reservedSpendUsd } from "../src/credit-gate.js";
 import { getAssetFileName, retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
@@ -1515,6 +1518,167 @@ describe("entity reference helpers", () => {
     await expect(retrieveSourceAssetBytes("1", rowOnly)).rejects.toThrow(
       `Source asset bytes not found: ${rowOnly}`
     );
+  });
+
+  it("resolves entity metadata and reference image bytes through the active daemon store", async () => {
+    const refId = "1".repeat(32);
+    const entityId = "2".repeat(32);
+    const refFile = join(process.env.ASSET_FOLDER!, `${refId}.png`);
+    writeFileSync(refFile, PNG_1x1);
+
+    const rows = new Map<string, Record<string, unknown>>([
+      [
+        refId,
+        {
+          id: refId,
+          user_id: "1",
+          project_id: "personal:1",
+          name: "hero-ref.png",
+          content_type: "image/png",
+          workspace_path: "hero-ref.png",
+          size: PNG_1x1.length,
+          metadata: null,
+          created_at: "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      [
+        entityId,
+        {
+          id: entityId,
+          user_id: "1",
+          project_id: "personal:1",
+          name: "Hero",
+          content_type: "application/json",
+          workspace_path: null,
+          size: 0,
+          metadata: {
+            [ENTITY_METADATA_KEY]: {
+              kind: "character",
+              name: "Hero",
+              descriptor: "blue coat",
+              reference_asset_id: refId
+            }
+          },
+          created_at: "2026-01-01T00:00:00.000Z"
+        }
+      ]
+    ]);
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder();
+    const predictions = new Map<string, Record<string, unknown>>();
+    const daemonMethods: string[] = [];
+    const daemonClient: DaemonClientLike = {
+      capabilities: new Set(),
+      call: async (method, params, payload) => {
+        daemonMethods.push(method);
+        const rec = (params ?? {}) as Record<string, unknown>;
+        const body = payload && payload.byteLength > 0
+          ? (JSON.parse(textDecoder.decode(payload)) as Record<string, unknown>)
+          : null;
+        if (method === "rows.get" && rec.kind === "asset") {
+          const row = rows.get(String(rec.id));
+          if (!row) return { result: {} };
+          return {
+            result: { row },
+            payload: textEncoder.encode(JSON.stringify(row))
+          };
+        }
+        if (method === "assets.localPath" && String(rec.id) === refId) {
+          return { result: { path: refFile } };
+        }
+        if (method === "rows.put" && body?.kind === "prediction") {
+          const row = body.row as Record<string, unknown>;
+          const id = String(row.id);
+          predictions.set(id, row);
+          return {
+            result: {},
+            payload: textEncoder.encode(JSON.stringify(row))
+          };
+        }
+        if (method === "rows.patch" && body?.kind === "prediction") {
+          const id = String(body.id);
+          const existing = predictions.get(id) ?? { id };
+          const set = (body.set as Record<string, unknown> | undefined) ?? {};
+          const updated = { ...existing, ...set };
+          predictions.set(id, updated);
+          return {
+            result: {},
+            payload: textEncoder.encode(JSON.stringify(updated))
+          };
+        }
+        if (method === "rows.list" && rec.kind === "prediction") {
+          const where = (rec.where as Array<{ column: string; op: string; value?: unknown }> | undefined) ?? [];
+          const matched = [...predictions.values()].filter((row) =>
+            where.every((clause) => {
+              if (clause.op === "=") return row[clause.column] === clause.value;
+              if (clause.op === "in" && Array.isArray(clause.value)) {
+                return clause.value.includes(row[clause.column]);
+              }
+              return true;
+            })
+          );
+          return {
+            result: {},
+            payload: textEncoder.encode(JSON.stringify({ rows: matched, next: null }))
+          };
+        }
+        return { result: {} };
+      }
+    };
+
+    setActiveDaemonStoreClient(daemonClient);
+    try {
+      const resolver = entityRefResolver("1");
+      const info = await resolver.getAssetInfo(entityId);
+      expect(info).toMatchObject({
+        id: entityId,
+        name: "Hero",
+        content_type: "application/json"
+      });
+
+      const images = await resolveEntityReferenceImages("1", [
+        imageRef(`asset://${refId}.png`)
+      ]);
+      expect(images).toHaveLength(1);
+      expect(Array.from(images[0])).toEqual(Array.from(PNG_1x1));
+
+      let capturedInputImages: Uint8Array[] = [];
+      let capturedPrompt = "";
+      const provider = asProvider({
+        imageToImages: async (inputImages: Uint8Array[], params: { prompt: string }) => {
+          capturedInputImages = inputImages;
+          capturedPrompt = params.prompt;
+          return [PNG_1x1];
+        }
+      });
+      const { handler } = makeHandler(provider, { userId: "1" });
+      const result = await handler.runDirectMediaGeneration({
+        mode: "image",
+        provider: "gemini",
+        model: "gemini-nano-banana-3",
+        prompt: `Wide shot\nentity://${entityId}`,
+        requestId: "daemon-req-1"
+      });
+
+      expect(result.asset_ids).toHaveLength(1);
+      expect(capturedInputImages).toHaveLength(1);
+      expect(Array.from(capturedInputImages[0])).toEqual(Array.from(PNG_1x1));
+      expect(capturedPrompt).toContain("blue coat");
+      expect(daemonMethods).toContain("rows.put");
+
+      const lookedUp = await lookupGenerations(
+        resolveSessionModelInterfaces("1"),
+        "1",
+        ["daemon-req-1"]
+      );
+      expect(lookedUp.generations).toHaveLength(1);
+      expect(lookedUp.generations[0]).toMatchObject({
+        request_id: "daemon-req-1",
+        status: "completed"
+      });
+    } finally {
+      setActiveDaemonStoreClient(null);
+    }
   });
 });
 

@@ -40,7 +40,7 @@ describe("agents index exports", () => {
     expect(belt.map((tool) => tool.name)).toEqual([...mod.BUILTIN_TOOL_NAMES]);
     for (const tool of belt) {
       expect(tool.description).toBeTruthy();
-      expect(tool.inputSchema).toBeDefined();
+      expect(tool.inputSchema).toMatchObject({ type: "object" });
     }
   });
 

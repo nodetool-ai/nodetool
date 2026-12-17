@@ -1,8 +1,9 @@
 {
   "name": "@nodetool-ai/runtime-core",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Lean execution contracts, workspace interface, egress policy and remote text adapter",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -30,27 +31,32 @@
     ".": {
       "nodetool-dev": "./src/index.ts",
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./safe-url": {
       "nodetool-dev": "./src/safe-url.ts",
       "types": "./dist/safe-url.d.ts",
-      "import": "./dist/safe-url.js"
+      "import": "./dist/safe-url.js",
+      "default": "./dist/safe-url.js"
     },
     "./cost-ledger": {
       "nodetool-dev": "./src/cost-ledger.ts",
       "types": "./dist/cost-ledger.d.ts",
-      "import": "./dist/cost-ledger.js"
+      "import": "./dist/cost-ledger.js",
+      "default": "./dist/cost-ledger.js"
     },
     "./host": {
       "nodetool-dev": "./src/host.ts",
       "types": "./dist/host.d.ts",
-      "import": "./dist/host.js"
+      "import": "./dist/host.js",
+      "default": "./dist/host.js"
     },
     "./context-host": {
       "nodetool-dev": "./src/context-host.ts",
       "types": "./dist/context-host.d.ts",
-      "import": "./dist/context-host.js"
+      "import": "./dist/context-host.js",
+      "default": "./dist/context-host.js"
     }
   },
   "license": "MIT",

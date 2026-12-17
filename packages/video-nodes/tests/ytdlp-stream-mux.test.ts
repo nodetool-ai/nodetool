@@ -15,6 +15,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { resolveFfmpegPath } from "@nodetool-ai/runtime/ffmpeg-codecs";
 import { streamCodecs } from "@nodetool-ai/runtime/media";
 import { generateMedia } from "@nodetool-ai/runtime/media/testing";
 
@@ -25,8 +26,13 @@ let binDir: string;
 let callLog: string;
 let ffmpegMarker: string;
 const oldPath = process.env.PATH ?? "";
+const oldFfmpegPath = process.env.NODETOOL_FFMPEG_PATH;
 
 beforeAll(async () => {
+  const realFfmpeg = resolveFfmpegPath();
+  if (realFfmpeg) {
+    process.env.NODETOOL_FFMPEG_PATH = realFfmpeg;
+  }
   dir = await mkdtemp(path.join(os.tmpdir(), "ytdlp-stream-mux-"));
   binDir = path.join(dir, "bin");
   callLog = path.join(dir, "yt-dlp-calls.log");
@@ -88,6 +94,11 @@ echo "$out"
 
 afterAll(async () => {
   process.env.PATH = oldPath;
+  if (oldFfmpegPath === undefined) {
+    delete process.env.NODETOOL_FFMPEG_PATH;
+  } else {
+    process.env.NODETOOL_FFMPEG_PATH = oldFfmpegPath;
+  }
   await rm(dir, { recursive: true, force: true });
 });
 

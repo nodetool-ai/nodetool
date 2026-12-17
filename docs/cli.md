@@ -1,16 +1,34 @@
 ---
 layout: page
-title: "NodeTool CLI"
-description: "The `nodetool` command-line interface — manage servers, workflows, jobs, assets, and secrets from your terminal."
+title: "NodeTool CLI: Run AI Workflows and Agents from the Terminal"
+description: "Install the nodetool CLI from npm to run AI workflows, call LLMs, start a server and manage jobs, assets and secrets from a terminal or CI job."
 ---
 
-
+The `nodetool` CLI is an npm package that runs NodeTool workflows, LLM calls, agents and servers from a terminal or a CI job, with no editor open. It needs Node.js 22 or later and only the API key of the provider you use:
 
 ```bash
-npx --package=@nodetool-ai/cli nodetool --help
+npm install -g @nodetool-ai/cli
+export OPENAI_API_KEY=...
+nodetool text "Write a haiku about rivers"   # one LLM call
+nodetool nodes --example > flow.json         # input -> template -> LLM -> output
+nodetool run flow.json --params '{"topic":"rivers"}'
 ```
 
-The `nodetool` CLI runs servers, workflows, jobs, assets, and secrets from a terminal. Every sub-command has its own `--help`.
+## Common tasks
+
+| Task | Command | Feature |
+|---|---|---|
+| Call an LLM once | [`nodetool text`](#nodetool-text-prompt) | built in |
+| Run a JSON workflow | [`nodetool run`](#nodetool-run-dsl-file) | built in |
+| Start an authenticated server | [`nodetool serve`](#nodetool-serve) | built in |
+| Write a workflow in TypeScript | [`nodetool workflows init`](#nodetool-workflows-init-name), then [`nodetool run file.ts`](#nodetool-run-dsl-file) | `cli-workflow` |
+| Check a workflow before running it | [`nodetool validate`](#nodetool-validate-workflow_id_or_file) | built in |
+| Chat in the terminal | [`nodetool chat`](#nodetool-chat) | `cli-chat` |
+| Run an agent on a task | [`nodetool agent`](#nodetool-agent) | `cli-chat` |
+| Serve NodeTool tools to Claude Code or Codex | [`nodetool mcp`](#nodetool-mcp) | `cli-mcp` |
+| Generate an image or video | [`nodetool generate`](#nodetool-generate-provider-model-prompt) | `cli-workflow` |
+
+Install a feature with `nodetool packs add <feature> --yes`. Every command has its own `--help`.
 
 ## Installation
 
@@ -168,7 +186,9 @@ for a provider that a pack registers.
 List the providers you can use now: a provider whose key is set in the
 environment or the local secret store, a provider that an installed pack
 registers (`transformers_js`, `whisper_cpp`), and `claude_agent_sdk` when the
-`claude` CLI is found on `CLAUDE_CLI_PATH`, `PATH` or `~/.local/bin`.
+`claude` CLI is found. The lookup uses `CLAUDE_CLI_PATH` if set (and stops there),
+then `CLAUDE_CODE_EXECPATH` (the binary of the Claude Code session that started
+the CLI), then `PATH`, `~/.local/bin` and `~/.claude/local`.
 `nodetool models providers` prints the same list. `--all` also lists the
 providers that are not usable yet, with the credential each one needs.
 The output is JSON with `id`, `name`, `requires`, `usable` and `source`.
@@ -2727,6 +2747,12 @@ nodetool-mcp config
 
 # Remove from all clients
 nodetool-mcp uninstall
+
+# Register the timeline app's relay (entry nodetool-timeline) instead of the server
+nodetool-mcp install --timeline --claude
+nodetool-mcp install --timeline --relay /path/to/nodetool-mcp-relay
+nodetool-mcp status --timeline --check
+nodetool-mcp uninstall --timeline
 ```
 
 | Option | Applies to | Effect |
@@ -2736,6 +2762,22 @@ nodetool-mcp uninstall
 | `--http`, `--url <url>` | `install`, `config` | Write an HTTP entry. The default URL is `http://127.0.0.1:7777/mcp`. |
 | `--no-verify` | `install` | Write the config without a test start of the server. |
 | `--check` | `status` | Start each registered server and list its tools. |
+| `--timeline` | `install`, `uninstall`, `status` | Act on the `nodetool-timeline` entry instead of the `nodetool` entry. The entry runs `nodetool-mcp-relay --app timeline`. |
+| `--relay <path>` | `install --timeline` | Use this relay program. |
+
+`install --timeline` registers the relay of the native timeline app in place of
+the server. The two entries are separate, so run both commands to have both.
+The relay answers `tools/list` on its own and forwards tool calls to a running
+timeline app. The command looks for the relay in this order and stops at the
+first file it finds:
+
+1. The `--relay` path.
+2. `NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay` in `/Applications`, then `~/Applications`.
+3. On Windows, `nodetool-mcp-relay.exe` in the `NodeTool Timeline` folder under `%LOCALAPPDATA%\Programs`, `%ProgramFiles%` or `%ProgramFiles(x86)%`.
+4. `native/timeline/build/nodetool-mcp-relay` in a checkout, found from the working directory or from this package.
+
+When none exists, the command exits 1 and names `--relay`. `uninstall` and
+`status` without `--timeline` leave the relay entry alone.
 
 `mcp status --check` exits 1 when a registered server fails to start, and
 `mcp uninstall` exits 1 when a client config cannot be written.
@@ -3181,14 +3223,14 @@ silently polling. Design notes: [telegram-bot-design.md](telegram-bot-design.md)
 
 ### `nodetool extension`
 
-Set up and check the bridge between NodeTool and the [Chrome extension](chrome-extension.md). The bridge needs no server: Chrome starts the native messaging host when the extension connects, and local clients reach it over a unix socket.
+Set up and check the bridge between NodeTool and the [Chrome extension](chrome-extension.md). The current extension connects to the local server over a WebSocket. Both subcommands below concern the older native messaging host, which Chrome started when an older extension build connected and local clients reached over a unix socket. The current extension does not use it.
 
 **Subcommands:** `install`, `status`
 
 Neither subcommand takes options.
 
 - `install` registers the native messaging host with Chrome, Chromium, Brave, Edge and Arc. It prints the wrapper path, each manifest it registered, and the extension ID.
-- `status` prints `connected` or `not connected`, followed by one `socket: <path>` line for each bridge socket it finds. It exits with code 1 when the extension is not connected.
+- `status` prints `connected` or `not connected`, then `transport`, `connectedVersion` and `bundledVersion` lines, a version-mismatch warning when the versions differ, and one `socket: <path>` line for each bridge socket it finds. It exits with code 1 when the extension is not connected. It sees a WebSocket extension only from inside the server process, so a separate CLI run reports `not connected` for one. Check the extension popup instead.
 
 ```bash
 # Register the native host, then load or reload the extension in chrome://extensions

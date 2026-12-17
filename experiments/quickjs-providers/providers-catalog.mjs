@@ -793,7 +793,7 @@ export const ALL_PROVIDERS = [
     protocol: "meshy",
     origin: "https://api.meshy.ai",
     routePrefix: "/media/meshy",
-    model: "meshy-4",
+    model: "latest",
     secretKey: "MESHY_API_KEY",
     hasAuth: true,
     authHeader: "authorization",

@@ -5,8 +5,9 @@
 #include <QJsonDocument>
 #include <QtTest>
 #include <array>
-#include <memory>
 #include <cmath>
+#include <limits>
+#include <memory>
 #include <span>
 
 using namespace nt;
@@ -186,6 +187,64 @@ private slots:
         MixStats stats;
         mixBlock(plan, &pcm, 48000, 0, 1000.0 / 48000, 8, output.data(), stats);
         for (float sample : output) { QCOMPARE(sample, 0.0625f); }
+    }
+    void nonFinitePanAndSamplesDoNotCrashOrProduceNaN() {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        for (const bool withEffects : {false, true}) {
+            for (const double badPan : {nan, inf, -inf, -5.0, 5.0}) {
+                auto tl = document();
+                tl.tracks[0].pan = badPan;
+                if (withEffects) {
+                    nt::testjson::put(tl.clips[0], "audioEffects",
+                                      QJsonArray{QJsonObject{{"id", "g"}, {"type", "gain"}, {"enabled", true}, {"gainDb", 0}}});
+                }
+                auto plan = buildMixPlan(tl);
+                QVERIFY(!plan.tracks.empty());
+                // Also inject an unguarded pan directly on TrackPlan/VoicePlan to exercise defense-in-depth.
+                plan.tracks[0].pan = badPan;
+                plan.voices[0].pan = badPan;
+                std::array<float, 16> input{
+                    std::numeric_limits<float>::quiet_NaN(), 0.5f,
+                    -0.25f, std::numeric_limits<float>::infinity(),
+                    0.5f, -0.5f,
+                    0.0f, 0.0f,
+                    0.25f, 0.25f,
+                    -0.25f, -0.25f,
+                    0.1f, -0.1f,
+                    0.0f, 0.0f,
+                };
+                std::array<float, 16> output{};
+                VoicePcm pcm;
+                pcm.linear = input.data();
+                pcm.linearCount = 8;
+                MixStats stats;
+                mixBlock(plan, &pcm, 48000, 0, 1000.0 / 48000, 8, output.data(), stats);
+                for (const float sample : output) {
+                    QVERIFY(std::isfinite(sample));
+                }
+            }
+        }
+        // Oversampler (used by distortion) must guard NaN/Inf samples from OOB curve LUT indexing.
+        auto tl = document();
+        nt::testjson::put(tl.clips[0], "audioEffects",
+                          QJsonArray{QJsonObject{{"id", "drive"}, {"type", "distortion"}, {"enabled", true},
+                                                 {"driveDb", 18}, {"outputDb", 0}}});
+        const auto plan = buildMixPlan(tl);
+        std::array<float, 32> input{};
+        input[0] = std::numeric_limits<float>::quiet_NaN();
+        input[1] = std::numeric_limits<float>::infinity();
+        input[2] = -std::numeric_limits<float>::infinity();
+        input[3] = 0.5f;
+        std::array<float, 32> output{};
+        VoicePcm pcm;
+        pcm.linear = input.data();
+        pcm.linearCount = 16;
+        MixStats stats;
+        mixBlock(plan, &pcm, 48000, 0, 1000.0 / 48000, 16, output.data(), stats);
+        for (const float sample : output) {
+            QVERIFY(std::isfinite(sample));
+        }
     }
 };
 QTEST_APPLESS_MAIN(TestAudioEffects)

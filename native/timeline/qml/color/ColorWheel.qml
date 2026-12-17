@@ -34,8 +34,9 @@ Column {
     Ui.Text {
         width: parent.width
         text: root.title
+        elide: Text.ElideRight
         role: Ui.Typography.SansLabel
-        tone: Ui.Text.Secondary
+        tone: root.disabled ? Ui.Text.Disabled : Ui.Text.Secondary
         horizontalAlignment: Text.AlignHCenter
     }
     Item {
@@ -92,6 +93,17 @@ Column {
         }
         onActiveFocusChanged: if (!activeFocus)
             finishKeys()
+        // The well inside the hue ring, so the puck travels over a surface and not over the panel.
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.max(0, 2 * (dial.ringRadius - Ui.Metrics.sm))
+            height: width
+            radius: Ui.Metrics.radiusPill
+            color: Ui.Theme.surfaceInput
+            border.width: Ui.Metrics.border
+            border.color: dial.activeFocus ? Ui.Theme.borderFocus : Ui.Theme.borderSubtle
+            opacity: root.disabled ? 0.4 : 1
+        }
         Canvas {
             id: ring
             anchors.fill: parent
@@ -130,6 +142,7 @@ Column {
             height: Ui.Metrics.lg
             radius: Ui.Metrics.radiusPill
             color: Ui.Theme.textPrimary
+            opacity: root.disabled ? 0.4 : 1
             border.width: dial.activeFocus ? Ui.Metrics.focus : Ui.Metrics.border
             border.color: dial.activeFocus ? Ui.Theme.borderFocus : Ui.Theme.surfaceCanvas
         }

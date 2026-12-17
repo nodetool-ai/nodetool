@@ -1,8 +1,9 @@
 #include "../support/OverlayProbe.h"
+#include <QWebSocket>
 #include "ui/EditorWindow.h"
 #include "EntryMenuSupport.h"
 #include "canvas/CanvasStyle.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "FakeRunServer.h"
 #include <QWebSocketServer>
 #include <QAbstractButton>
@@ -259,7 +260,7 @@ private slots:
     window.session()->connectToServer(first, {});
     window.newTab();
     QCOMPARE(window.session()->serverUrl(), first);
-    QSignalSpy active(window.session(), &node_editor::WorkflowSession::credentialsChanged);
+    QSignalSpy active(window.session(), &node_editor::WorkflowSession::serverChanged);
     window.session()->connectToServer(second, {});
     QCOMPARE(active.size(), 1);
     QCOMPARE(window.session()->serverUrl(), second);

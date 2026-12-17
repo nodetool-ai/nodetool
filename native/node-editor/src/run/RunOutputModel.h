@@ -5,9 +5,12 @@
 #include <QSet>
 #include <QHash>
 #include "OutputCollectionModel.h"
-#include "media/PcmStream.h"
+#include "PcmStream.h"
 
 namespace nodetool::node_editor {
+using outputviews::PcmQueue;
+using outputviews::PcmSink;
+using outputviews::PcmStream;
 class RunOutputModel final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QObject *pcm READ pcm CONSTANT)

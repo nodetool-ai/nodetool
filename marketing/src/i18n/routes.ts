@@ -10,6 +10,8 @@
  * `tests/e2e/localized-pages.spec.ts` checks that the three stay in step.
  */
 
+import { TRANSLATED_BLOG_SLUGS } from "./blogTranslations.generated";
+
 export type Locale = "zh" | "ja" | "ko";
 
 export const LOCALES: Record<Locale, { hreflang: string; ogLocale: string; label: string }> = {
@@ -49,6 +51,13 @@ const SECOND_PAGES = [
     "/alternatives/lm-studio",
     "/alternatives/flora",
     "/use-cases/movie-poster",
+    "/alternatives/google-flow",
+    "/alternatives/higgsfield",
+    "/alternatives/krea",
+    "/alternatives/weavy",
+    "/alternatives/openart",
+    "/alternatives/dreamina",
+    "/alternatives/jan",
   ] as const;
 
 /** English routes with a translated page, per locale, in nav order. */
@@ -70,6 +79,12 @@ export const TRANSLATED_DETAIL_SECTIONS: Record<Locale, readonly string[]> = {
   ko: ["/storyboards", "/recipes", "/ad-library"],
 };
 
+/** Blog posts with a translation, from content/blog/<locale>/ via gen:blog. */
+function isTranslatedPost(locale: Locale, route: string): boolean {
+  const slug = route.match(/^\/blog\/([a-z0-9-]+)$/)?.[1];
+  return !!slug && (TRANSLATED_BLOG_SLUGS[locale] ?? []).includes(slug);
+}
+
 const LOCALE_LIST = Object.keys(LOCALES) as Locale[];
 
 function isTranslatedDetail(locale: Locale, route: string): boolean {
@@ -79,7 +94,11 @@ function isTranslatedDetail(locale: Locale, route: string): boolean {
 }
 
 export function hasTranslation(locale: Locale, route: string): boolean {
-  return TRANSLATED_ROUTES[locale].includes(route) || isTranslatedDetail(locale, route);
+  return (
+    TRANSLATED_ROUTES[locale].includes(route) ||
+    isTranslatedDetail(locale, route) ||
+    isTranslatedPost(locale, route)
+  );
 }
 
 /** `/zh/studio` for a translated route, `/zh` for home, else null. */

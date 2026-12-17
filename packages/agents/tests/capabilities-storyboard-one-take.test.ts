@@ -63,6 +63,8 @@ interface OneTakeResult {
 }
 
 const NO_MODEL = "No video model is chosen: set `model` here or the board's video model.";
+const NO_ENTITY_IMAGES =
+  "reference_source is entities, but no entity the shots use has a reference image: the take sends no image.";
 
 const context = { userId: "u1" } as unknown as ProcessingContext;
 const run = () => createCapabilityRun({ context, gate: UNGATED });
@@ -143,22 +145,9 @@ describe("get_storyboard_one_take", () => {
     expect(result.storyboard_id).toBe(board.id);
     expect(result.stored).toBe(false);
     expect(result.prompt).toBe("");
-    expect(result.references).toEqual([
-      {
-        image_number: 1,
-        marker: "[Image 1]",
-        shot_id: "s1",
-        asset_id: "k1",
-        label: "the still of shot 1 at 0-5s"
-      },
-      {
-        image_number: 2,
-        marker: "[Image 2]",
-        shot_id: "s2",
-        asset_id: "k2",
-        label: "the still of shot 2 at 5-8s"
-      }
-    ]);
+    // Stills are for review only: without a direction the take sends entity
+    // images, and this board's shots have none.
+    expect(result.references).toEqual([]);
     expect(result.duration_seconds).toBe(8);
     expect(
       result.steps.map((s) => [s.shot_id, s.index, s.start_seconds, s.end_seconds])
@@ -167,8 +156,7 @@ describe("get_storyboard_one_take", () => {
       ["s2", 1, 5, 8]
     ]);
     expect(result.compiled).toBe(
-      "REFS: [Image 1] is the still of shot 1 at 0-5s. [Image 2] is the still of shot 2 at 5-8s.\n\n" +
-        `SHOTS:\n${JSON.stringify(
+      `SHOTS:\n${JSON.stringify(
           [
             { shot: 1, window: "0-5s", action: "beat 0", motion: "Push in" },
             { shot: 2, window: "5-8s", action: "beat 1" }
@@ -186,14 +174,14 @@ describe("get_storyboard_one_take", () => {
       reference_source: null
     });
     expect(result.effective).toEqual({
-      reference_source: "stills",
+      reference_source: "entities",
       duration_seconds: 8,
       shot_total_seconds: 8,
       aspect_ratio: "9:16",
       resolution: null,
       model: null
     });
-    expect(result.warnings).toEqual([NO_MODEL]);
+    expect(result.warnings).toEqual([NO_MODEL, NO_ENTITY_IMAGES]);
   });
 
   it("leaves blank shot fields and an all-blank camera out of the SHOTS JSON", async () => {
@@ -242,7 +230,10 @@ describe("get_storyboard_one_take", () => {
       shot({ id: "bare", index: 10, slug: "the end" })
     ];
     const entity = await makeEntity("A");
-    const board = await makeBoard(shots, { entityIds: [entity.id] });
+    const board = await makeBoard(shots, {
+      entityIds: [entity.id],
+      one_take: { prompt: "", reference_source: "stills" }
+    });
 
     const result = await call("get_storyboard_one_take", { storyboard_id: board.id });
 
@@ -279,6 +270,7 @@ describe("update_storyboard_one_take", () => {
       storyboard_id: board.id,
       expected_revision: board.revision,
       prompt: "Brand: Acme. [Image 1] stays on screen.",
+      reference_source: "stills",
       shots: [
         { shot_id: "s1", end_state: "The fox looks up", sound: "wind" },
         { shot_id: "1", sound: "a bark" }
@@ -318,7 +310,10 @@ describe("update_storyboard_one_take", () => {
     expect(result.warnings).toEqual([NO_MODEL, "Shots without a still send no image: s2."]);
 
     const doc = await reread(board.id);
-    expect(doc.one_take).toEqual({ prompt: "Brand: Acme. [Image 1] stays on screen." });
+    expect(doc.one_take).toEqual({
+      prompt: "Brand: Acme. [Image 1] stays on screen.",
+      reference_source: "stills"
+    });
     expect(doc.shots.map((s) => [s.end_state, s.sound])).toEqual([
       ["The fox looks up", "wind"],
       [undefined, "a bark"]
@@ -421,7 +416,7 @@ describe("update_storyboard_one_take", () => {
     expect(second.settings.duration_seconds).toBe(12);
   });
 
-  it("sends the board's entity images for reference_source entities, and clears it with null", async () => {
+  it("sends the board's entity images for reference_source entities, and clears it back to that default", async () => {
     const runner = await makeEntity("Runner");
     const board = await makeBoard(
       [
@@ -456,8 +451,8 @@ describe("update_storyboard_one_take", () => {
       storyboard_id: board.id,
       reference_source: null
     });
-    expect(cleared.effective.reference_source).toBe("stills");
-    expect(cleared.references.map((r) => r["asset_id"])).toEqual(["k1"]);
+    expect(cleared.effective.reference_source).toBe("entities");
+    expect(cleared.references.map((r) => r["asset_id"])).toEqual([runner.id]);
     expect((await reread(board.id)).one_take).toEqual({ prompt: "" });
   });
 
@@ -504,7 +499,7 @@ describe("update_storyboard_one_take", () => {
       reference_source: null
     });
     expect(result.effective).toEqual({
-      reference_source: "stills",
+      reference_source: "entities",
       duration_seconds: 16,
       shot_total_seconds: 8,
       aspect_ratio: "4:5",
@@ -516,7 +511,7 @@ describe("update_storyboard_one_take", () => {
       [0, 10],
       [10, 16]
     ]);
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([NO_ENTITY_IMAGES]);
     expect((await reread(board.id)).one_take).toEqual({ prompt: "", duration_seconds: 16 });
   });
 
@@ -526,7 +521,10 @@ describe("update_storyboard_one_take", () => {
     });
     const result = await call("get_storyboard_one_take", { storyboard_id: board.id });
     expect(result.effective.shot_total_seconds).toBe(5);
-    expect(result.warnings).toEqual(["The take runs 40s, over the 30s one-take limit."]);
+    expect(result.warnings).toEqual([
+      "The take runs 40s, over the 30s one-take limit.",
+      NO_ENTITY_IMAGES
+    ]);
   });
 
   it("refuses a stale expected_revision", async () => {

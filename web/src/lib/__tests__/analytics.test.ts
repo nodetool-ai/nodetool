@@ -185,7 +185,7 @@ describe("consent", () => {
 });
 
 describe("first session", () => {
-  it("asks at the first Home view on Cloud, not elsewhere", async () => {
+  it("waits until first success rather than asking at the first Home view on Cloud or local", async () => {
     const local = initProductAnalytics({ fetch: okFetch() });
     await local?.ready;
     noteFirstRunViewed();
@@ -196,6 +196,8 @@ describe("first session", () => {
     const cloud = initProductAnalytics({ fetch: okFetch() });
     await cloud?.ready;
     noteFirstRunViewed();
+    expect(isConsentPromptRequested()).toBe(false);
+    recordFirstResult("storyboard");
     expect(isConsentPromptRequested()).toBe(true);
   });
 

@@ -58,7 +58,7 @@ Ui.Surface {
         else edits.apply("updateTrackEffect", payload(finalPatch))
     }
     Rectangle {
-        visible: card.panel.dropIndex === card.effectIndex || (card.effectIndex === card.panel.effects.length - 1 && card.panel.dropIndex === card.effectIndex + 1)
+        visible: card.panel.dropIndex === card.effectIndex || (card.effectIndex === (card.panel.effects ? card.panel.effects.length : 0) - 1 && card.panel.dropIndex === card.effectIndex + 1)
         x: card.panel.dropIndex === card.effectIndex ? -5 : card.width + 2
         width: 3; height: parent.height; radius: Ui.Metrics.micro; color: Ui.Theme.accentPrimary
     }

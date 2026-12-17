@@ -92,6 +92,7 @@ export type TrackEvent =
   | "Cloud CTA"
   | "Open Docs"
   | "Join Discord"
+  | "Follow on X"
   | "Contact"
   | "Calculator Interaction"
   | "Open Template"

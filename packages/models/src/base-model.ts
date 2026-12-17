@@ -9,14 +9,17 @@ import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";
 import {
-  and, Column, eq, getTableColumns, getTableName, like, Table
+  and, Column, eq, getTableColumns, getTableName, inArray, like, Table
 } from "drizzle-orm";
+import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
-  getDatabase
-} from "./db.js";
+  getDatabase,
+  recordHeldNotification,
+  withTransaction
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -48,6 +51,15 @@ export interface ModelChangeMeta {
    * cannot look the grants up afterwards.
    */
   sharedWith?: readonly string[];
+  /**
+   * The editing instance that made this write, without its user. Absent for
+   * a write no editor made. A change feed must take it from here: the row
+   * keeps the instance of its last content write, so after a rename it names
+   * another one.
+   */
+  writerInstance?: string;
+  /** The schema version the written document has, when its kind has one. */
+  schemaVersion?: number;
 }
 
 export type ModelObserverCallback = (
@@ -82,6 +94,9 @@ export class ModelObserver {
     event: ModelChangeEvent,
     meta?: ModelChangeMeta
   ): void {
+    if (recordHeldNotification({ instance, event, meta })) {
+      return;
+    }
     const className = instance.constructor.name;
 
     for (const cb of ModelObserver.observers.get(className) ?? []) {
@@ -237,12 +252,32 @@ export abstract class DBModel {
       .where(like(pkCol, `${key}%`))
       .limit(2);
     if (matches.length > 1) {
-      throw new Error(
+      throw new AmbiguousResourceIdError(
+        key,
         `short id "${key}" matches more than one row; use the full id`
       );
     }
     const match = matches[0];
     return match ? (new this(match as Record<string, unknown>) as T) : null;
+  }
+
+  /**
+   * The rows with these full keys, in one query. A missing key gives no row.
+   * Short ids are not resolved here: a prefix lookup would be one query per key.
+   */
+  static async getMany<T extends DBModel>(
+    this: ModelConstructor<T>,
+    keys: readonly string[]
+  ): Promise<T[]> {
+    if (keys.length === 0) return [];
+    const db = getPortableDb();
+    const table = this.table as DrizzleTable;
+    const pkCol = getTableColumn(table, this.primaryKey);
+    const rows = await db
+      .select()
+      .from(table)
+      .where(inArray(pkCol, [...new Set(keys)]));
+    return rows.map((row) => new this(row as Record<string, unknown>) as T);
   }
 
   /**
@@ -279,7 +314,8 @@ export abstract class DBModel {
       .where(and(eq(userCol, userId), like(pkCol, `${key}%`)))
       .limit(2);
     if (matches.length > 1) {
-      throw new Error(
+      throw new AmbiguousResourceIdError(
+        key,
         `short id "${key}" matches more than one row; use the full id`
       );
     }
@@ -350,21 +386,34 @@ export abstract class DBModel {
     const pkCol = getTableColumn(table, ctor.primaryKey);
     const connection = getDatabase();
     if (connection.dialect === "sqlite") {
-      connection.db.transaction((tx): void => {
-        if (guardProject) {
-          const [project] = tx.select({ deletedAt: projects.deleted_at })
+      if (guardProject) {
+        await withTransaction(async (): Promise<void> => {
+          const tx = getPortableDb();
+          const [project] = await tx
+            .select({ deletedAt: projects.deleted_at })
             .from(projects)
             .where(and(eq(projects.id, projectId), eq(projects.user_id, userId)))
-            .limit(1).all();
+            .limit(1);
           if (!project) throw new Error("Project not found");
           if (project.deletedAt) throw new Error("Project has been deleted");
-        }
-        // Dynamic DBModel metadata cannot express a concrete primary-key type.
-        tx.insert(table).values(row).onConflictDoUpdate({
-          target: pkCol as SQLiteColumn,
-          set: row
-        }).run();
-      });
+          // Dynamic DBModel metadata cannot express a concrete primary-key type.
+          await tx
+            .insert(table)
+            .values(row)
+            .onConflictDoUpdate({
+              target: pkCol as SQLiteColumn,
+              set: row
+            });
+        });
+      } else {
+        await getPortableDb()
+          .insert(table)
+          .values(row)
+          .onConflictDoUpdate({
+            target: pkCol as SQLiteColumn,
+            set: row
+          });
+      }
     } else {
       // DBModel still discovers its table dynamically. Resolve the actual Pg
       // declaration here rather than passing a SQLite table to a Pg driver.

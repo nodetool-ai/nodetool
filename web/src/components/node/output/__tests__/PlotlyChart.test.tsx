@@ -11,7 +11,7 @@ const deleteFrames = jest.fn((..._args: unknown[]) =>
 const purge = jest.fn((..._args: unknown[]) => undefined);
 const resize = jest.fn((..._args: unknown[]) => Promise.resolve(undefined));
 
-jest.mock("plotly.js", () => ({
+jest.mock("plotly.js-basic-dist-min", () => ({
   react: (...args: unknown[]) => react(...args),
   addFrames: (...args: unknown[]) => addFrames(...args),
   deleteFrames: (...args: unknown[]) => deleteFrames(...args),

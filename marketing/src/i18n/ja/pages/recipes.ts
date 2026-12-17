@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const recipes: LocalizedPageContent = {
   route: "/recipes",
   name: "レシピ",
-  title: "レシピ | 一つのアイデアを、一歩ずつ形に · NodeTool",
+  title: "レシピ：AI動画を一歩ずつ作るガイド | NodeTool",
   description:
-    "作りたいものを選び、絵コンテや台本のガイドに沿って一歩ずつ進めます。各パートを確認しながら、エディターで手を入れ続けられます。キャンペーンキット、UGC動画、商品コマーシャル、多言語動画、商品カタログ、トレーラー。",
+    "キャンペーンキット、UGC動画、商品コマーシャル、多言語動画、商品カタログ、トレーラー。作りたいものを選び、絵コンテや台本のガイドに沿って一歩ずつ仕上げます。",
   hero: {
     kicker: "レシピ",
     h1: "一つのアイデアから。一歩ずつ形に。",

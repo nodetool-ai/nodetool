@@ -19,6 +19,7 @@ namespace dxxx {
  * - Authentic 4-rate/4-level operator EGs + 4-rate/4-level Pitch EG
  * - Keyboard level scaling, keyboard rate scaling, velocity sensitivity, AMS/PMS LFO
  * - Selectable DAC emulation (32-bit Pure, DX7 MkI 12-bit YM3012, DX7 MkII Warm)
+ * - Click-free steal / quick-release cosine fade-out ramp
  */
 class DX7Voice {
 public:
@@ -26,6 +27,7 @@ public:
     void noteOn(int midiNote, int velocity, const DXXXPatch& patch);
     void noteOff();
     void forceQuickRelease();
+    void startStealFade(double fadeMs = 4.0);
     void reset();
 
     // Renders one sample of 6-operator FM output
@@ -36,6 +38,7 @@ public:
 
     bool isActive() const { return active_; }
     bool isReleased() const { return released_; }
+    bool isStealing() const { return stealing_; }
     int  getMidiNote() const { return midiNote_; }
     float getCurrentEnvelopeEnergy() const { return lastEnergy_; }
 
@@ -43,6 +46,9 @@ private:
     double sampleRate_ = 44100.0;
     bool active_ = false;
     bool released_ = false;
+    bool stealing_ = false;
+    float stealGain_ = 1.0f;
+    float stealStep_ = 0.0f;
     int midiNote_ = 60;
     int velocity_ = 100;
 
@@ -57,8 +63,10 @@ private:
     float fbPrev1_ = 0.0f;
     float fbPrev2_ = 0.0f;
 
-    // Gentle DX7 MkI analog reconstruction LPF state (classic ~14 kHz warm roll-off)
+    // SR-invariant DAC reconstruction LPF states & cached coefficients
     float dacLpfState_ = 0.0f;
+    float dacAlphaMkI_ = 0.85f;
+    float dacAlphaMkII_ = 0.90f;
     float lastEnergy_ = 0.0f;
 };
 

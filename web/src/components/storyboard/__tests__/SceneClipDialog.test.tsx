@@ -67,6 +67,7 @@ jest.mock("../../ui_primitives/VideoPlayer", () => ({
 const mockDownload = jest.fn(async () => undefined);
 jest.mock("../shotMediaDownload", () => ({
   ...jest.requireActual("../shotMediaDownload"),
+  // SAFETY: the mock forwards the arguments untouched to a jest.fn that resolves undefined.
   downloadResolvedMedia: (...args: unknown[]) =>
     (mockDownload as unknown as (...a: unknown[]) => Promise<void>)(...args)
 }));
@@ -113,6 +114,8 @@ const seed = (): void => {
     name: "Seedance"
   });
   shots.forEach((shot) => store.upsertShot(BOARD, shot));
+  // Most tests here pick stills; the entity default has its own test.
+  store.setOneTake(BOARD, { prompt: "", reference_source: "stills" });
 };
 
 const renderDialog = (
@@ -178,6 +181,7 @@ describe("SceneClipDialog", () => {
       { ...draft, shot_ids: ["s2", "s3"] }
     ]);
     expect(mockStartOneTakeClip).toHaveBeenCalledTimes(1);
+    // SAFETY: mock.calls holds the arguments startOneTakeClip is called with, which the next lines assert one by one.
     const [boardId, firstShot, data, completion] = mockStartOneTakeClip.mock
       .calls[0] as unknown as [
       string,
@@ -194,6 +198,7 @@ describe("SceneClipDialog", () => {
 
   it("shows the entity images it sends when the board sends entities", () => {
     mockEntities = [
+      // SAFETY: the dialog reads only the entity's id, kind, name and reference_images.
       {
         id: "loc-1",
         kind: "location",
@@ -215,6 +220,15 @@ describe("SceneClipDialog", () => {
     );
   });
 
+  it("sends no stills when the board sets no reference source", () => {
+    useStoryboardStore.getState().setOneTake(BOARD, { prompt: "" });
+    renderDialog();
+    expect(screen.getByTestId("scene-clip-still-s2")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+
   it("offers no prompt field", () => {
     renderDialog();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
@@ -222,6 +236,7 @@ describe("SceneClipDialog", () => {
 
   it("stores the chosen stills and entities on the board and sends only them", async () => {
     mockEntities = [
+      // SAFETY: the dialog reads only the entity's id, kind, name and reference_images.
       {
         id: "loc-1",
         kind: "location",
@@ -247,6 +262,7 @@ describe("SceneClipDialog", () => {
     const saved = useStoryboardStore.getState().getBoard(BOARD)?.sceneClips?.[0];
     expect(saved?.reference_shot_ids).toEqual(["s1", "s3", "s4", "s5"]);
     expect(saved?.reference_entity_ids).toEqual(["loc-1"]);
+    // SAFETY: the data argument is the clip request the dialog builds, whose fields the next lines assert.
     const data = (mockStartOneTakeClip.mock.calls[0] as unknown as unknown[])[2] as {
       reference_images: { asset_id: string }[];
       prompt: string;
@@ -287,6 +303,7 @@ describe("SceneClipDialog", () => {
 
   it("adds a library entity without changing the board's cast", async () => {
     mockEntities = [
+      // SAFETY: the dialog reads only the entity's id, kind, name and reference_images.
       {
         id: "lib-1",
         kind: "prop",

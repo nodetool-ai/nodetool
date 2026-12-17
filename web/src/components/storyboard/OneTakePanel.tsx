@@ -62,6 +62,7 @@ import {
   resolveOneTakeSettings
 } from "../../hooks/storyboard/useRenderOneTake";
 import { useVideoModelsByProvider } from "../../hooks/useModelsByProvider";
+import { toShotModelRef } from "../../lib/storyboard/shotModelRef";
 import type { VideoModelValue } from "../../stores/ApiTypes";
 import { ASPECT_OPTIONS } from "./aspectOptions";
 import { modelFieldSx } from "./shotRenderModels";
@@ -146,12 +147,12 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   const referenceOptions = useMemo(
     () => [
       {
-        value: "stills",
-        label: t("screens4_13.storyboard.oneTake.referenceStills")
-      },
-      {
         value: "entities",
         label: t("screens4_13.storyboard.oneTake.referenceEntities")
+      },
+      {
+        value: "stills",
+        label: t("screens4_13.storyboard.oneTake.referenceStills")
       }
     ],
     [t]
@@ -270,7 +271,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   const handleModelChange = useCallback(
     (value: VideoModelValue) =>
       update({
-        model: { id: value.id, provider: value.provider, name: value.name }
+        model: toShotModelRef(value)
       }),
     [update]
   );
@@ -289,6 +290,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   );
   const handleReferenceSourceChange = useCallback(
     (value: string) =>
+      // SAFETY: the select options enumerate OneTakeReferenceSource values.
       update({ reference_source: value as OneTakeReferenceSource }),
     [update]
   );

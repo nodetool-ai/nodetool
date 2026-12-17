@@ -113,6 +113,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   openrouter: "OpenRouter",
   xai: "xAI",
   bfl: "Black Forest Labs",
+  giky: "Giky",
   kie: "Kie.ai",
   deepseek: "DeepSeek",
   together: "Together AI",

@@ -18,7 +18,7 @@
 
 import type { ProviderId } from "@nodetool-ai/protocol";
 import { createLogger } from "@nodetool-ai/config";
-import { CostCalculator } from "./providers/cost-calculator.js";
+import { CostCalculator } from "#cost-calculator";
 
 const log = createLogger("nodetool.runtime.turn-budget");
 

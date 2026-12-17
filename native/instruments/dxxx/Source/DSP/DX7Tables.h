@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cmath>
 
@@ -65,7 +66,7 @@ public:
     static float quantizeYM3012(float x);
 
 private:
-    static bool sInitialized;
+    static std::atomic<bool> sInitialized;
     static std::array<float, kSinTableSize> sSinTable;
     static std::array<float, kSinTableSize> sSinTable14Bit;
     static std::array<int, 100> sOutLevelTable;

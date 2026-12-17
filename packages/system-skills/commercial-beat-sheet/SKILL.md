@@ -43,7 +43,7 @@ The storyboard, entity and render call shapes live in `storyboard-core` § Tool 
 - `create_storyboard` returns the id as `storyboard_id` (and as `id`). `create_entity` returns `{entity}`; the entity's id is the `asset_id` you passed in. `nodetool.media.generateImage` returns `.asset_id`.
 - The render calls take `provider` + `model` and fall back to the board's `image_model` / `video_model`. With neither, the call fails and says so. It never picks one.
 - `render_storyboard_clips` sends the shot's `duration_seconds`, and the model snaps it to the lengths it offers. A beat shorter than the model's shortest clip still buys the whole clip; `storyboard-core` § Fusing shots says when to fuse beats and when to render long and trim.
-- **What the model reads.** The still prompt is `action`, the camera framing, angle and lens, the scene lighting and the board `style`, with the matched entities' descriptors and one reference image each. A keyframe clip prompt is `motion`, `action`, the camera movement and equipment. The beat sheet's SOUND DESIGN and MUSIC lines reach a native-audio model only through `action` or `motion`.
+- **What the model reads.** The still prompt is `action`, the camera framing, angle and lens, the scene lighting and the board `style`, with the matched entities' descriptors and one reference image each. A clip prompt is all of that plus `motion` and the camera movement and equipment, and the clip renders from the entities' reference images, never from the still. The beat sheet's SOUND DESIGN and MUSIC lines reach a native-audio model only through `action` or `motion`.
 - **The chosen model line has its own prompting skill.** `find_model` returns `prompting_skill` on a route it covers; `load_skill` it before writing `action` and `motion`, because the same beat is worded differently for Seedance (verbs and a sound brief), Kling (a shot list, tagged elements), Hailuo (beats in order, no negatives) or Veo (a five-element shot description). The image line for the stills has one too.
 
 ---
@@ -250,7 +250,7 @@ The roster goes on `set_board`, and so do the board's default models — resolve
 
 ```js
 const stills = await find_model({ capability: "text_to_image" });
-const clips = await find_model({ capability: "image_to_video" });
+const clips = await find_model({ capability: "reference_to_video" });
 // .ref is {type, provider, id, name} — the object the board and the render read.
 // .prompting_skill names the guide to load before writing shot text.
 await edit_storyboard({
@@ -283,11 +283,11 @@ await edit_storyboard({
 HOOK (0:00–0:01.5): In media res failure. ECU of [Protagonist]'s hand trembling over a mechanical keyboard, spilling cheap neon soda. Text: YOUR ENERGY IS BROKEN.
 ```
 
-Write `action` and `motion` the way the chosen model line's prompting skill says (the `prompting_skill` that `find_model` returned in step 7). The still prompt is this text plus the camera framing, angle and lens, the scene lighting and the board style; the keyframe clip prompt is `motion`, `action` and the camera movement and equipment. Camera direction goes in `camera`, not repeated in `action`. Put the beat's sound design into `motion` when the video line writes native audio.
+Write `action` and `motion` the way the chosen model line's prompting skill says (the `prompting_skill` that `find_model` returned in step 7). The still prompt is this text plus the camera framing, angle and lens, the scene lighting and the board style; the clip prompt adds `motion` and the camera movement and equipment. Camera direction goes in `camera`, not repeated in `action`. Put the beat's sound design into `motion` when the video line writes native audio.
 
 On-screen text in `action` is a note for the cut, not a render instruction: supers, captions and the CTA card go on as text clips after assembly (`caption-titles`), because a generator letters unreliably and the copy has to stay editable.
 
-Set `render_mode` per shot: `"keyframe"` (default) where a subject must hold steady, `"direct"` for a heavy-motion shot where first-frame conditioning renders stiff.
+Leave `render_mode` unset: clips render from the entity reference images (`"reference"`, the default). Stills are for review. Never send a still to the video model: as a start frame it pins the clip to one composition and comes back near-static.
 
 ### 9. Season a prompt outside the board
 
@@ -306,7 +306,7 @@ const seasoned = await apply_entities({
 
 ### 10. Render (only on request)
 
-The default path stops at the planned board. When asked, keyframes first — stills cost less than clips, and you look at them before any clip renders. Report the shot count and models; no tool prices a render in advance:
+The default path stops at the planned board. When asked, stills first — they cost less than clips, and you review them before any clip renders. They are review frames only; the clips render from the entity references. Report the shot count and models; no tool prices a render in advance:
 
 ```js
 import { render_storyboard_stills, render_storyboard_clips } from "@nodetool-ai/sandbox-nodetool/storyboards";
@@ -316,7 +316,7 @@ await render_storyboard_stills({ storyboard_id: boardId, provider, model });
 
 `provider` and `model` default to the board's `image_model` / `video_model` from step 7. With neither set nor passed, the render fails and says so — it never silently picks something. Pass them explicitly when one shot needs a different line than the board default.
 
-A still that violates entity consistency (wrong face, wrong can, wrong look) is fixed at the **entity**: revise its reference and re-render every shot using it. Never paper over drift in one shot's prompt. A clip wrong where its keyframe was right is a **motion** problem: one `revise_storyboard_clip`.
+A still that violates entity consistency (wrong face, wrong can, wrong look) is fixed at the **entity**: revise its reference and re-render every shot using it. Never paper over drift in one shot's prompt. A clip wrong where its still was right is a **motion** problem: one `revise_storyboard_clip`.
 
 ### 11. Assemble (only on request)
 

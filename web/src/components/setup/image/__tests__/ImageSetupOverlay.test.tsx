@@ -42,6 +42,14 @@ const mockProviders: string[] = [];
 const mockRefetchModels = jest.fn(async () => {});
 jest.mock("../../../../hooks/useModelsByProvider", () => ({
   useLanguageModelsByProvider: () => ({ models: [] }),
+  useProviderModelLookup: (
+    kind: string,
+    provider?: string | null,
+    id?: string | null
+  ) =>
+    kind === "image"
+      ? mockImageModels.find((m) => m.provider === provider && m.id === id)
+      : undefined,
   useImageModelsByProvider: () => ({
     models: mockImageModels,
     providers: mockProviders,

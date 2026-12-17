@@ -1,29 +1,36 @@
 #include "ActivityController.h"
+#include "ActivityRows.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
+
+#include <nodetool/rows/typed.h>
+
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QSet>
 #include <algorithm>
-#include <cmath>
+#include <optional>
+#include <string_view>
 
 namespace {
-bool activeJob(const QString& status) { return status == "running" || status == "scheduled"; }
-QString reportedCost(const QJsonValue& value, const QString& currency) {
-    if (!value.isDouble() || !std::isfinite(value.toDouble()) || value.toDouble() < 0 || currency.isEmpty()) { return "Not reported"; }
-    return QString::number(value.toDouble(), 'g', 10) + " " + currency;
+bool activeJob(const QString& status) { return nodetool::activity::cancellableJobStatus(status); }
+QByteArray compactObjectJson(const QJsonValue& value) {
+    if (!value.isObject()) { return {}; }
+    return QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact);
+}
+std::string_view asView(const QByteArray& bytes) {
+    return {bytes.constData(), static_cast<std::size_t>(bytes.size())};
 }
 struct Page { QString procedure; QJsonObject input; bool generation = false; };
 struct Result { QVariantList rows; QString jobCursor, generationCursor, error; bool jobsFetched = false, generationsFetched = false, proxiesFetched = false; };
 }
-ActivityController::ActivityController(QObject* parent) : QObject(parent) {
+ActivityController::ActivityController(QObject* parent) : ActivitySource(parent) {
     m_poll.setInterval(5000);
     connect(&m_poll, &QTimer::timeout, this, &ActivityController::refresh);
 }
-void ActivityController::setActive(bool value) {
-    if (m_active == value) { return; }
-    m_active = value;
+void ActivityController::activeUpdated(bool value) {
     if (value) { m_poll.start(); refresh(); } else { m_poll.stop(); }
-    emit activeChanged();
 }
 ActivityController::~ActivityController() { if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); } }
 QString ActivityController::projectId() const { return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{}; }
@@ -44,40 +51,12 @@ void ActivityController::reset() {
     if (!m_explicitTarget) { m_target = nt::server::serverSaveTarget(); }
     m_rows.clear(); m_jobCursor.clear(); m_generationCursor.clear(); m_jobHeadCursor.clear(); m_generationHeadCursor.clear(); m_error.clear(); m_lastUpdated.clear(); m_stale = true;
     emit changed();
-    if (m_active) { QTimer::singleShot(0, this, &ActivityController::refresh); }
+    if (active()) { QTimer::singleShot(0, this, &ActivityController::refresh); }
 }
 QVariantList ActivityController::rows() const {
     auto result = m_rows;
     for (auto& value : result) { auto row = value.toMap(); if (m_stale || row.value("stale").toBool() || busy()) { row.insert("cancellable", false); } row.insert("stale", m_stale || row.value("stale").toBool()); value = row; }
     return result;
-}
-QVariantMap ActivityController::jobRow(const QJsonObject& value) {
-    const auto status = value.value("status").toString();
-    return {{"id", value.value("id").toString()}, {"source", "Server job"}, {"kind", "Workflow"},
-        {"title", value.value("name").toString().isEmpty() ? value.value("workflow_id").toString() : value.value("name").toString()},
-        {"status", status}, {"detail", value.value("error").toString()}, {"progress", -1.0},
-        {"cost", reportedCost(value.value("cost"), "(currency not reported)")}, {"cancellable", activeJob(status)},
-        {"updatedAt", value.value("finished_at").toString().isEmpty() ? value.value("started_at").toString() : value.value("finished_at").toString()}};
-}
-QVariantMap ActivityController::generationRow(const QJsonObject& value) {
-    const auto status = value.value("status").toString();
-    QStringList detail;
-    for (const auto& field : {"submission_status", "provider_status", "output_status", "attachment_status", "submission_error", "provider_error", "output_error", "attachment_error"}) {
-        const auto state = value.value(field).toString(); if (!state.isEmpty()) { detail.append(QString::fromLatin1(field).replace('_', ' ') + ": " + state); }
-    }
-    if (value.value("cancellation_requested").toBool()) { detail.append("Cancellation requested"); }
-    if (!value.value("generation_error").toString().isEmpty()) { detail.append(value.value("generation_error").toString()); }
-    auto cost = reportedCost(value.value("cost"), value.value("currency").toString());
-    if (cost != "Not reported" && !value.value("price_source").toString().isEmpty()) { cost += " (" + value.value("price_source").toString() + ")"; }
-    if (value.value("quantity").isDouble() && !value.value("billing_unit").toString().isEmpty()) {
-        cost += " · " + QString::number(value.value("quantity").toDouble(), 'g', 10) + " " + value.value("billing_unit").toString();
-    }
-    const bool active = value.value("can_cancel").toBool();
-    return {{"id", value.value("generation_id").toString()}, {"source", "Generation"}, {"kind", value.value("capability").toString()},
-        {"title", value.value("provider").toString() + " / " + value.value("model").toString()}, {"status", status},
-        {"detail", detail.join("\n")}, {"progress", -1.0}, {"cost", cost},
-        {"cancellable", active && !value.value("cancellation_requested").toBool()},
-        {"updatedAt", value.value("completed_at").toString().isEmpty() ? value.value("started_at").toString() : value.value("completed_at").toString()}};
 }
 void ActivityController::refresh() { request(false); }
 void ActivityController::loadMore() { if (hasMore()) { request(true); } }
@@ -99,7 +78,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
     if (!cancelId.isEmpty()) { for (const auto& row : m_rows) { if (row.toMap().value("id") == cancelId && row.toMap().value("source") == cancelSource) { cancelProcedure = row.toMap().value("source") == "Generation" ? "generations.cancel" : "jobs.cancel"; } } }
     const QPointer<ActivityController> guard(this);
     auto* worker = QThread::create([guard, target, project, epoch, call, more, jobCursor, generationCursor, cancelId, cancelProcedure, knownRows] {
-        nt::server::ServerClient client(target.server, target.token, 5000);
+        nt::server::SessionRpcClient client(target.server, target.token, 5000);
         client.setExpectedInstance(target.expectedInstance); client.setDeadlineMs(5000);
         const auto invoke = [&](bool write, const QString& procedure, const QJsonObject& input) { return call ? call(write, procedure, input) : write ? client.mutate(procedure, input) : client.query(procedure, input); };
         Result result;
@@ -116,18 +95,33 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
             if (QThread::currentThread()->isInterruptionRequested()) { return; }
             const auto response = invoke(false, page.procedure, page.input);
             if (!response.ok()) { if (!result.error.isEmpty()) { result.error += "\n"; } result.error += page.procedure + ": " + response.describe(); continue; }
+            if (!page.generation) {
+                const QByteArray payload = compactObjectJson(response.data);
+                const auto decoded = payload.isEmpty()
+                    ? nodetool::Result<nodetool::rows::JobPage>(nodetool::Error{nodetool::Errc::Corrupt, "invalid jobs page", {}})
+                    : nodetool::rows::decodeJobPage(asView(payload));
+                if (!decoded) { result.error += "Invalid activity response from " + page.procedure; continue; }
+                for (const auto& job : decoded.value().jobs) {
+                    const auto jobProject = job.project_id ? QString::fromStdString(*job.project_id) : QString{};
+                    if (!project.isEmpty() && jobProject != project) { continue; }
+                    if (!job.id.empty()) { result.rows.append(nodetool::activity::jobRow(job)); }
+                }
+                result.jobsFetched = true;
+                result.jobCursor = decoded.value().next_start_key ? QString::fromStdString(*decoded.value().next_start_key) : QString{};
+                continue;
+            }
             const auto object = response.data.toObject();
-            if (!response.data.isObject() || !object.value(page.generation ? "generations" : "jobs").isArray()) { result.error += "Invalid activity response from " + page.procedure; continue; }
-            const auto values = object.value(page.generation ? "generations" : "jobs").toArray();
+            if (!response.data.isObject() || !object.value("generations").isArray()) { result.error += "Invalid activity response from " + page.procedure; continue; }
+            const auto values = object.value("generations").toArray();
             for (const auto& value : values) {
                 if (!value.isObject()) { result.error += "Invalid activity record"; continue; }
                 const auto item = value.toObject();
                 if (!project.isEmpty() && item.value("project_id").toString() != project) { continue; }
-                const auto row = page.generation ? generationRow(item) : jobRow(item);
+                const auto row = nodetool::activity::generationRow(item);
                 if (!row.value("id").toString().isEmpty()) { result.rows.append(row); }
             }
-            if (page.generation) { result.generationsFetched = true; result.generationCursor = object.value("next").toString(); }
-            else { result.jobsFetched = true; result.jobCursor = object.value("next_start_key").toString(); }
+            result.generationsFetched = true;
+            result.generationCursor = object.value("next").toString();
         }
         if (!more) {
             QSet<QString> refreshed;
@@ -145,26 +139,46 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                     else { result.error += "\nPreviously discovered activity: " + response.describe(); }
                     continue;
                 }
-                const auto item = response.data.toObject();
-                if (!project.isEmpty() && item.value("project_id").toString() != project) { continue; }
-                result.rows.append(source == "Generation" ? generationRow(item) : jobRow(item));
+                if (source == "Generation") {
+                    const auto item = response.data.toObject();
+                    if (!project.isEmpty() && item.value("project_id").toString() != project) { continue; }
+                    result.rows.append(nodetool::activity::generationRow(item));
+                } else {
+                    const QByteArray payload = compactObjectJson(response.data);
+                    if (const auto decoded = payload.isEmpty()
+                            ? nodetool::Result<nodetool::rows::Job>(nodetool::Error{nodetool::Errc::Corrupt, "invalid job", {}})
+                            : nodetool::rows::decodeJob(asView(payload))) {
+                        const auto& job = decoded.value();
+                        const auto jobProject = job.project_id ? QString::fromStdString(*job.project_id) : QString{};
+                        if (!project.isEmpty() && jobProject != project) { continue; }
+                        result.rows.append(nodetool::activity::jobRow(job));
+                    }
+                }
             }
             if (QThread::currentThread()->isInterruptionRequested()) { return; }
             QJsonObject input{{"page_size", 10000}, {"content_type", "video/"}};
             if (!project.isEmpty()) { input.insert("project_id", project); }
             const auto response = invoke(false, "assets.list", input);
             if (!response.ok()) { result.error += "\nProxies: " + response.describe(); }
-            else if (!response.data.toObject().value("assets").isArray()) { result.error += "\nInvalid proxy activity response"; }
             else {
-                result.proxiesFetched = true;
-                const auto object = response.data.toObject();
-                if (!object.value("next").isNull() && !object.value("next").toString().isEmpty()) { result.error += "\nProxy activity is limited to the first 10000 video assets. The server does not accept a proxy history cursor."; }
-                for (const auto& value : object.value("assets").toArray()) {
-                    const auto asset = value.toObject(); const auto status = asset.value("proxy_status").toString();
-                    if (status.isEmpty() || status == "none" || asset.value("id").toString().isEmpty()) { continue; }
-                    if (!project.isEmpty() && asset.value("project_id").toString() != project) { continue; }
-                    result.rows.append(QVariantMap{{"id", asset.value("id").toString()}, {"source", "Proxy"}, {"kind", "Video proxy"}, {"title", asset.value("name").toString()}, {"status", status},
-                        {"detail", "Server asset proxy status. Cancellation and progress are not reported by this source."}, {"progress", -1.0}, {"cost", "Not reported"}, {"cancellable", false}, {"updatedAt", asset.value("updated_at").toString()}});
+                const QByteArray payload = compactObjectJson(response.data);
+                const auto decoded = payload.isEmpty()
+                    ? nodetool::Result<nodetool::rows::AssetPage>(nodetool::Error{nodetool::Errc::Corrupt, "invalid proxy activity", {}})
+                    : nodetool::rows::decodeAssetPage(asView(payload));
+                if (!decoded) { result.error += "\nInvalid proxy activity response"; }
+                else {
+                    result.proxiesFetched = true;
+                    if (decoded.value().next.has_value() && !decoded.value().next->empty()) {
+                        result.error += "\nProxy activity is limited to the first 10000 video assets. The server does not accept a proxy history cursor.";
+                    }
+                    for (const auto& asset : decoded.value().assets) {
+                        if (!asset.proxy_status.has_value() ||
+                            *asset.proxy_status == nodetool::protocol::assets::VideoProxyStatus::None ||
+                            asset.id.empty()) { continue; }
+                        const auto assetProject = asset.project_id ? QString::fromStdString(*asset.project_id) : QString{};
+                        if (!project.isEmpty() && assetProject != project) { continue; }
+                        result.rows.append(nodetool::activity::proxyRow(asset));
+                    }
                 }
             }
         }

@@ -6,7 +6,7 @@
  * 1. display vs flattenToDataUrl pixel-parity
  * 2. effects applied in both display and export
  * 3. readbackComposite matches display
- * 4. serializeLayerData / deserializeLayerData round-trip
+ * 4. encodeSketchLayerData / decodeSketchLayerData round-trip
  * 5. lasso + magic-wand selection-mode coverage
  * 6. drainPendingStrokeCommit integration proof
  */
@@ -23,9 +23,9 @@ import {
   rectSelectionMask
 } from "../selection";
 import {
-  serializeLayerData,
-  deserializeLayerData
-} from "../serialization";
+  decodeSketchLayerData,
+  encodeSketchLayerData
+} from "@nodetool-ai/protocol/api-schemas/sketch.js";
 
 // ─── Test helpers ───────────────────────────────────────────────────────────
 
@@ -418,26 +418,26 @@ describe("readbackComposite matches display", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4. serializeLayerData / deserializeLayerData round-trip
+// 4. encodeSketchLayerData / decodeSketchLayerData round-trip
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("serializeLayerData / deserializeLayerData round-trip", () => {
+describe("encodeSketchLayerData / decodeSketchLayerData round-trip", () => {
   it("round-trips image data and bounds", () => {
     const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
     const bounds = { x: 10, y: -5, width: 200, height: 150 };
 
-    const serialized = serializeLayerData(image, bounds);
+    const serialized = encodeSketchLayerData(image, bounds);
     expect(serialized.startsWith("ntlayer:")).toBe(true);
 
-    const deserialized = deserializeLayerData(serialized, 512, 512);
+    const deserialized = decodeSketchLayerData(serialized, 512, 512);
     expect(deserialized.image).toBe(image);
     expect(deserialized.bounds).toEqual(bounds);
   });
 
   it("round-trips null image with bounds", () => {
     const bounds = { x: 0, y: 0, width: 64, height: 64 };
-    const serialized = serializeLayerData(null, bounds);
-    const deserialized = deserializeLayerData(serialized, 128, 128);
+    const serialized = encodeSketchLayerData(null, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 128, 128);
     expect(deserialized.image).toBeNull();
     expect(deserialized.bounds).toEqual(bounds);
   });
@@ -446,8 +446,8 @@ describe("serializeLayerData / deserializeLayerData round-trip", () => {
     const image = "data:image/png;base64,stub";
     const bounds = { x: -20, y: -15, width: 100, height: 80 };
 
-    const serialized = serializeLayerData(image, bounds);
-    const deserialized = deserializeLayerData(serialized, 512, 512);
+    const serialized = encodeSketchLayerData(image, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 512, 512);
     expect(deserialized.image).toBe(image);
     expect(deserialized.bounds).toEqual(bounds);
   });
@@ -456,33 +456,33 @@ describe("serializeLayerData / deserializeLayerData round-trip", () => {
     const image = "data:image/png;base64,stub";
     const bounds = { x: 0, y: 0, width: 1, height: 1 };
 
-    const serialized = serializeLayerData(image, bounds);
-    const deserialized = deserializeLayerData(serialized, 64, 64);
+    const serialized = encodeSketchLayerData(image, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 64, 64);
     expect(deserialized.bounds).toEqual(bounds);
   });
 
   it("falls back to legacy data URL when prefix is absent", () => {
     const legacyData = "data:image/png;base64,legacyPayload";
-    const deserialized = deserializeLayerData(legacyData, 128, 64);
+    const deserialized = decodeSketchLayerData(legacyData, 128, 64);
     expect(deserialized.image).toBe(legacyData);
     expect(deserialized.bounds).toEqual({ x: 0, y: 0, width: 128, height: 64 });
   });
 
   it("returns fallback bounds for null input", () => {
-    const deserialized = deserializeLayerData(null, 256, 128);
+    const deserialized = decodeSketchLayerData(null, 256, 128);
     expect(deserialized.image).toBeNull();
     expect(deserialized.bounds).toEqual({ x: 0, y: 0, width: 256, height: 128 });
   });
 
   it("returns fallback bounds for undefined input", () => {
-    const deserialized = deserializeLayerData(undefined, 64, 64);
+    const deserialized = decodeSketchLayerData(undefined, 64, 64);
     expect(deserialized.image).toBeNull();
     expect(deserialized.bounds).toEqual({ x: 0, y: 0, width: 64, height: 64 });
   });
 
   it("handles corrupted base64 gracefully", () => {
     const corrupted = "ntlayer:!!!invalid-base64!!!";
-    const deserialized = deserializeLayerData(corrupted, 128, 128);
+    const deserialized = decodeSketchLayerData(corrupted, 128, 128);
     // Should not throw, should return fallback
     expect(deserialized.bounds).toBeDefined();
     expect(deserialized.bounds.width).toBe(128);
@@ -492,8 +492,8 @@ describe("serializeLayerData / deserializeLayerData round-trip", () => {
     const image = "data:image/png;base64,stub";
     const bounds = { x: 3.7, y: -2.1, width: 100.5, height: 80.9 };
 
-    const serialized = serializeLayerData(image, bounds);
-    const deserialized = deserializeLayerData(serialized, 512, 512);
+    const serialized = encodeSketchLayerData(image, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 512, 512);
     // serialization/index.ts does NOT round; Canvas2DRuntime's internal version does
     expect(deserialized.bounds.x).toBe(bounds.x);
     expect(deserialized.bounds.y).toBe(bounds.y);
@@ -507,8 +507,8 @@ describe("serializeLayerData / deserializeLayerData round-trip", () => {
       "data:image/png;base64," + "A".repeat(10000);
     const bounds = { x: 0, y: 0, width: 1024, height: 768 };
 
-    const serialized = serializeLayerData(largeImage, bounds);
-    const deserialized = deserializeLayerData(serialized, 512, 512);
+    const serialized = encodeSketchLayerData(largeImage, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 512, 512);
     expect(deserialized.image).toBe(largeImage);
     expect(deserialized.bounds).toEqual(bounds);
   });

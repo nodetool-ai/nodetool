@@ -31,6 +31,12 @@ import { storyboardMergeAdapter } from "../../stores/storyboard/merge";
 import { useStoryboardSaveStatusStore } from "../../stores/storyboard/StoryboardSaveStatusStore";
 import { isPermanentSaveError } from "../../utils/saveErrors";
 import {
+  sanitizeOneTakeDirection,
+  sanitizeSceneClipDirection,
+  sanitizeScreenplayModelRefs,
+  sanitizeShotsModelRefs
+} from "../../lib/storyboard/shotModelRef";
+import {
   registerStoryboardSaver,
   type StoryboardSaveResult
 } from "./storyboardSaveRegistry";
@@ -49,8 +55,10 @@ export const boardToDocument = (board: StoryboardBoard): StoryboardWireDocument 
   // board. Its screenplay and shot objects are passthrough records with a
   // string `status`, so TypeScript cannot see that `Shot` satisfies them.
   const document = {
-    screenplay: board.screenplay,
-    shots: board.shots,
+    screenplay: board.screenplay
+      ? sanitizeScreenplayModelRefs(board.screenplay)
+      : null,
+    shots: sanitizeShotsModelRefs(board.shots),
     brief: board.brief,
     style: board.style,
     look_preset_ids: board.look_preset_ids ?? [],
@@ -69,10 +77,10 @@ export const boardToDocument = (board: StoryboardBoard): StoryboardWireDocument 
     document.creative_context = board.creativeContext;
   }
   if (board.oneTake) {
-    document.one_take = board.oneTake;
+    document.one_take = sanitizeOneTakeDirection(board.oneTake);
   }
   if (board.sceneClips) {
-    document.scene_clips = board.sceneClips;
+    document.scene_clips = board.sceneClips.map(sanitizeSceneClipDirection);
   }
   return document;
 };

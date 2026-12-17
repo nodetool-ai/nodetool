@@ -47,6 +47,13 @@ public:
 
         inHpL.setHighpass(90.0f, 0.707f, sampleRate);
         inHpR.setHighpass(90.0f, 0.707f, sampleRate);
+
+        // SR-invariant FDN modulation depth (~0.08 ms = 3.84 samples @ 48k) and echo time smoother
+        fdnModDepthSamples = 0.00008f * sampleRate;
+        echoMinSamplesL = std::max(8.0f, 0.0085f * sampleRate);
+        echoMinSamplesR = std::max(8.0f, 0.0063f * sampleRate);
+        echoTimeSmoothCoeff = 1.0f - std::exp(-1.0f / (0.015f * sampleRate));
+
         reset();
     }
 
@@ -57,6 +64,7 @@ public:
             fdnLines[i].clear();
             dampLp[i].reset();
             dc[i].reset();
+            lfoPhase[i] = static_cast<float>(i) * 0.125f;
         }
         echoL.clear();
         echoR.clear();
@@ -66,6 +74,9 @@ public:
         echoDcR.reset();
         inHpL.reset();
         inHpR.reset();
+        lastSpaceType = SpaceType::Count;
+        echoTimeSeeded = false;
+        smoothedEchoSamplesL = 0.42f * sampleRate;
     }
 
     void process(float& ioL, float& ioR,
@@ -79,16 +90,26 @@ public:
         const float dryL = ioL;
         const float dryR = ioR;
 
-        // 1. Stereo Ping-Pong Echo (warm canyon/desert tape-style repeat)
+        // 1. Stereo Ping-Pong Echo (Cubic Hermite + SR-invariant min samples & time smoothing)
         float echoOutL = 0.0f;
         float echoOutR = 0.0f;
         if (echoMix > 0.001f || echoFeedback > 0.01f)
         {
-            const float dSamplesL = clampf(echoTimeSec * sampleRate, 400.0f, sampleRate * 1.15f);
-            const float dSamplesR = clampf(dSamplesL * 0.75f, 300.0f, sampleRate * 1.15f);
+            const float targetSamplesL = clampf(echoTimeSec * sampleRate, echoMinSamplesL, sampleRate * 1.15f);
+            if (!echoTimeSeeded)
+            {
+                smoothedEchoSamplesL = targetSamplesL;
+                echoTimeSeeded = true;
+            }
+            else
+            {
+                smoothedEchoSamplesL += (targetSamplesL - smoothedEchoSamplesL) * echoTimeSmoothCoeff;
+            }
+            const float dSamplesL = clampf(smoothedEchoSamplesL, echoMinSamplesL, sampleRate * 1.15f);
+            const float dSamplesR = clampf(dSamplesL * 0.75f, echoMinSamplesR, sampleRate * 1.15f);
 
-            const float tapL = echoL.readLinear(dSamplesL);
-            const float tapR = echoR.readLinear(dSamplesR);
+            const float tapL = echoL.read(dSamplesL);
+            const float tapR = echoR.read(dSamplesR);
 
             const float fb = clampf(echoFeedback, 0.0f, 0.78f);
             const float nextL = echoDcL.process(echoLpL.process(dryL * 0.65f + dryR * 0.25f + tapR * fb));
@@ -104,7 +125,7 @@ public:
         const float toRevL = dryL + echoOutL * 0.55f;
         const float toRevR = dryR + echoOutR * 0.55f;
 
-        // 2. 8-channel Hadamard FDN Reverb
+        // 2. 8-channel Hadamard FDN Reverb (Cubic Hermite + hoisted dampLp cutoffs!)
         float revL = 0.0f;
         float revR = 0.0f;
 
@@ -133,6 +154,14 @@ public:
                     break;
             }
 
+            // Hoist 8x std::exp dampLp.setCutoff() out of the per-sample hot loop!
+            if (spaceType != lastSpaceType)
+            {
+                lastSpaceType = spaceType;
+                for (int i = 0; i < 8; ++i)
+                    dampLp[static_cast<size_t>(i)].setCutoff(dampHz - 220.0f * static_cast<float>(i), sampleRate);
+            }
+
             const float fbGain = clampf(baseFb + reverbDecay * 0.165f, 0.35f, 0.945f);
             const float filtInL = inHpL.process(toRevL);
             const float filtInR = inHpR.process(toRevR);
@@ -140,44 +169,40 @@ public:
             std::array<float, 8> x{};
             for (int i = 0; i < 8; ++i)
             {
-                lfoPhase[i] += (0.21f + 0.037f * static_cast<float>(i)) / sampleRate;
-                if (lfoPhase[i] >= 1.0f) lfoPhase[i] -= 1.0f;
-                const float mod = std::sin(lfoPhase[i] * kTwoPi) * 3.8f;
-                x[i] = fdnLines[i].readLinear(baseDelays[i] * sizeMult + mod);
+                lfoPhase[static_cast<size_t>(i)] += (0.21f + 0.037f * static_cast<float>(i)) / sampleRate;
+                if (lfoPhase[static_cast<size_t>(i)] >= 1.0f) lfoPhase[static_cast<size_t>(i)] -= 1.0f;
+                const float mod = std::sin(lfoPhase[static_cast<size_t>(i)] * kTwoPi) * fdnModDepthSamples;
+                x[static_cast<size_t>(i)] = fdnLines[static_cast<size_t>(i)].read(baseDelays[static_cast<size_t>(i)] * sizeMult + mod);
             }
 
             // Fast normalized 8x8 Walsh-Hadamard transform (orthogonal energy-preserving mixing)
-            // Stage 1
             for (int i = 0; i < 8; i += 2)
             {
-                const float a = x[i], b = x[i + 1];
-                x[i] = a + b;
-                x[i + 1] = a - b;
+                const float a = x[static_cast<size_t>(i)], b = x[static_cast<size_t>(i) + 1];
+                x[static_cast<size_t>(i)] = a + b;
+                x[static_cast<size_t>(i) + 1] = a - b;
             }
-            // Stage 2
             for (int i = 0; i < 8; i += 4)
             {
                 for (int j = 0; j < 2; ++j)
                 {
-                    const float a = x[i + j], b = x[i + j + 2];
-                    x[i + j] = a + b;
-                    x[i + j + 2] = a - b;
+                    const float a = x[static_cast<size_t>(i) + static_cast<size_t>(j)], b = x[static_cast<size_t>(i) + static_cast<size_t>(j) + 2];
+                    x[static_cast<size_t>(i) + static_cast<size_t>(j)] = a + b;
+                    x[static_cast<size_t>(i) + static_cast<size_t>(j) + 2] = a - b;
                 }
             }
-            // Stage 3
             for (int j = 0; j < 4; ++j)
             {
-                const float a = x[j], b = x[j + 4];
-                x[j] = (a + b) * 0.35355339f;     // 1 / sqrt(8)
-                x[j + 4] = (a - b) * 0.35355339f;
+                const float a = x[static_cast<size_t>(j)], b = x[static_cast<size_t>(j) + 4];
+                x[static_cast<size_t>(j)] = (a + b) * 0.35355339f;
+                x[static_cast<size_t>(j) + 4] = (a - b) * 0.35355339f;
             }
 
             for (int i = 0; i < 8; ++i)
             {
-                dampLp[i].setCutoff(dampHz - 220.0f * static_cast<float>(i), sampleRate);
                 const float inSig = ((i & 1) == 0 ? filtInL : filtInR) * 0.32f;
-                const float next = dc[i].process(dampLp[i].process(x[i] * fbGain + inSig));
-                fdnLines[i].push(flushDenormal(next));
+                const float next = dc[static_cast<size_t>(i)].process(dampLp[static_cast<size_t>(i)].process(x[static_cast<size_t>(i)] * fbGain + inSig));
+                fdnLines[static_cast<size_t>(i)].push(flushDenormal(next));
             }
 
             // Decorrelated stereo tap out
@@ -203,6 +228,13 @@ private:
     OnePole echoLpL, echoLpR;
     DcBlocker echoDcL, echoDcR;
     Biquad inHpL, inHpR;
+    SpaceType lastSpaceType = SpaceType::Count;
+    float fdnModDepthSamples = 3.84f;
+    float echoMinSamplesL = 408.0f;
+    float echoMinSamplesR = 302.0f;
+    float echoTimeSmoothCoeff = 0.0014f;
+    float smoothedEchoSamplesL = 20160.0f;
+    bool echoTimeSeeded = false;
 };
 
 } // namespace worldx::dsp

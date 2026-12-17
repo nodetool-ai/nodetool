@@ -223,6 +223,8 @@ public:
   // Runs a full garbage collection. Finalizers of adopted buffers release
   // their ledger charges.
   virtual void collectGarbage() = 0;
+  // Bytes the engine heap holds from the system allocator. Constant time.
+  virtual size_t heapBytes() const = 0;
   // Caps the engine heap. A guest allocation past it raises an out-of-memory
   // error. The default is kJsHeapBytes.
   virtual void setMemoryLimit(size_t bytes) = 0;

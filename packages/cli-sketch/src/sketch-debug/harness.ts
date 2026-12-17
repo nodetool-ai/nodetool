@@ -18,7 +18,11 @@ import type {
   SketchValidation
 } from "@nodetool-ai/execution/sketch-debug";
 import type { SketchInteractionStep } from "./interactions.js";
-import { runInteractionSteps } from "@nodetool-ai/cli-common/interaction-script";
+import {
+  runInteractionSteps,
+  type InteractionTool
+} from "@nodetool-ai/cli-common/interaction-script";
+import type { JsonValue } from "@nodetool-ai/cli-common/document-json";
 import { writeDebugBundle } from "@nodetool-ai/cli-common/debug-bundle";
 import {
   resolveSketchTarget,
@@ -30,7 +34,7 @@ import {
 /** The pieces of the shared core this host calls. */
 export interface SketchDebugCore {
   validateSketchDocument: (
-    raw: unknown,
+    raw: JsonValue,
     meta?: SketchCanvasSettings
   ) => SketchValidation | Promise<SketchValidation>;
   buildSketchDebugReport: (input: {
@@ -45,15 +49,7 @@ export interface SketchDebugCore {
 }
 
 /** The bridge surface this host drives — one tool per `ui_sketch_*` name. */
-export interface SketchBridgeTool {
-  name: string;
-  /**
-   * HOLDOUT (anti-slop/no-unknown-returns): a `ui_sketch_*` tool answers in
-   * the open tool-result domain, and the bridge that implements this lives in
-   * `@nodetool-ai/agents`.
-   */
-  execute: (args: Record<string, unknown>) => Promise<unknown>;
-}
+export type SketchBridgeTool = InteractionTool;
 
 /** One layer of the bridge's snapshot. */
 export interface SketchBridgeLayer {

@@ -63,6 +63,8 @@ export async function persistOutput(
     namePrefix: string;
     mime: string;
     outputFile?: string;
+    projectId?: string | null;
+    directory?: string | null;
   }
 ): Promise<SavedOutput> {
   const ext = MIME_TO_EXT[opts.mime] ?? "bin";
@@ -83,7 +85,9 @@ export async function persistOutput(
       const saved = await saveRunFileAsset(context, bytes, {
         path: opts.outputFile,
         name: posix.basename(opts.outputFile),
-        contentType: opts.mime
+        contentType: opts.mime,
+        ...(opts.projectId !== undefined && { projectId: opts.projectId }),
+        ...(opts.directory !== undefined && { directory: opts.directory })
       });
       if (saved.asset_id) setAsset(saved.asset_id);
       if (saved.path) result.path = saved.path;
@@ -100,7 +104,9 @@ export async function persistOutput(
       const asset = (await context.createAsset({
         name: timestampedName(opts.namePrefix, ext),
         contentType: opts.mime,
-        content: bytes
+        content: bytes,
+        ...(opts.projectId !== undefined && { projectId: opts.projectId }),
+        ...(opts.directory !== undefined && { directory: opts.directory })
       })) as { id?: string };
       if (asset && isString(asset.id)) setAsset(asset.id);
     } catch {

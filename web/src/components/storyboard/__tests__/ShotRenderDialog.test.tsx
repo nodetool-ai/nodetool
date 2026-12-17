@@ -169,7 +169,9 @@ describe("ShotCard render dialog", () => {
     });
     renderCard(shot);
 
-    await openMenuItem("Render still…");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Generate still" })
+    );
     expect(screen.getByTestId("image-model-select")).toHaveAttribute(
       "data-value",
       "flux"
@@ -203,7 +205,9 @@ describe("ShotCard render dialog", () => {
     }));
     renderCard(seedShot());
 
-    await openMenuItem("Render still…");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Generate still" })
+    );
     expect(screen.getByTestId("image-model-select")).toHaveAttribute(
       "data-value",
       "imagen"
@@ -217,12 +221,13 @@ describe("ShotCard render dialog", () => {
   it("renders a clip with the shot's remembered clip model", async () => {
     const shot = seedShot({
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
     renderCard(shot);
 
-    await openMenuItem("Render clip…");
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
     const picker = screen.getByTestId("video-model-select");
     expect(picker).toHaveAttribute("data-value", "kling");
     expect(picker).toHaveAttribute("data-task", "image_to_video");
@@ -241,12 +246,13 @@ describe("ShotCard render dialog", () => {
   it("renders a clip at the resolution picked in the dialog", async () => {
     const shot = seedShot({
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
     renderCard(shot);
 
-    await openMenuItem("Render clip…");
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
     await userEvent.click(screen.getByRole("combobox", { name: "Resolution" }));
     const offered = screen
       .getAllByRole("option")
@@ -268,19 +274,20 @@ describe("ShotCard render dialog", () => {
   it("opens the next clip dialog on the last rendered resolution", async () => {
     const shot = seedShot({
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
     const { unmount } = renderCard(shot);
 
-    await openMenuItem("Render clip…");
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
     await userEvent.click(screen.getByRole("combobox", { name: "Resolution" }));
     await userEvent.click(screen.getByRole("option", { name: "720p" }));
     await userEvent.click(screen.getByRole("button", { name: /^Render clip/ }));
     unmount();
 
     renderCard(shot);
-    await openMenuItem("Render clip…");
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
     expect(
       screen.getByRole("combobox", { name: "Resolution" })
     ).toHaveTextContent("720p");
@@ -308,14 +315,14 @@ describe("ShotCard render dialog", () => {
     });
     renderCard(shot);
 
-    await openMenuItem("Render clip…");
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
     const picker = screen.getByTestId("video-model-select");
     // Kling cannot render from a prompt alone, so the board's Veo is offered.
     expect(picker).toHaveAttribute("data-task", "text_to_video");
     expect(picker).toHaveAttribute("data-value", "veo");
   });
 
-  it("cannot start a clip for a shot with no still to animate", async () => {
+  it("asks a shot with no mode for a reference model, with no still needed", async () => {
     const shot = seedShot({
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
@@ -323,19 +330,35 @@ describe("ShotCard render dialog", () => {
 
     await openMenuItem("Render clip…");
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Render a still first");
-    expect(screen.getByRole("button", { name: /^Render clip/ })).toBeDisabled();
+    expect(screen.getByTestId("video-model-select")).toHaveAttribute(
+      "data-task",
+      "reference_to_video"
+    );
+    expect(screen.queryByText(/Render a still first/)).toBeNull();
+  });
+
+  it("cannot start a clip for a keyframe-mode shot with no still to animate", async () => {
+    const shot = seedShot({
+      render_mode: "keyframe",
+      clip_model: { id: "kling", provider: "fal", name: "Kling" }
+    });
+    renderCard(shot);
+
+    await userEvent.click(screen.getByRole("button", { name: "Shot actions" }));
+    expect(
+      screen.getByRole("menuitem", { name: "Render clip…" })
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables both renders while the shot is rendering", async () => {
     const shot = seedShot({ status: "clip_generating" });
     renderCard(shot);
 
+    expect(
+      screen.getByRole("button", { name: "Generate still" })
+    ).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Shot actions" }));
 
-    expect(
-      screen.getByRole("menuitem", { name: "Render still…" })
-    ).toHaveAttribute("aria-disabled", "true");
     expect(
       screen.getByRole("menuitem", { name: "Render clip…" })
     ).toHaveAttribute("aria-disabled", "true");
@@ -357,6 +380,7 @@ describe("ShotRenderDialog with a linked blockout", () => {
           blockout={{
             cameraMove: "The camera pushes in.",
             durationMs,
+            // SAFETY: the dialog reads only kind and cameraMove from the prepared blockout.
             prepare: async () => ({ kind: "prompt", cameraMove: "The camera pushes in." }) as never
           }}
         />

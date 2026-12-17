@@ -4,13 +4,28 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 include(CTest)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg Network WebSockets Test QuickTest)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg)
+if(BUILD_TESTING)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Test QuickTest)
+endif()
 qt_standard_project_setup(REQUIRES 6.12)
 # Qt Multimedia is optional: with it the chat plays audio and video in the
 # message, without it media opens in the system viewer.
 find_package(Qt6 6.12 QUIET COMPONENTS Multimedia)
 if(NOT TARGET nodetool_model_picker)
     add_subdirectory(../model-picker ${CMAKE_CURRENT_BINARY_DIR}/model-picker)
+endif()
+if(NOT TARGET nodetool_net)
+    set(chat_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING ${chat_build_testing})
+endif()
+if(NOT TARGET nodetool_qt_bridge)
+    set(chat_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../qt-bridge ${CMAKE_CURRENT_BINARY_DIR}/qt-bridge EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING ${chat_build_testing})
 endif()
 
 file(GLOB chat_qml_files CONFIGURE_DEPENDS qml/*.qml)
@@ -40,9 +55,11 @@ qt_add_qml_module(nodetool_chat
         src/runtime/ChatSession.h src/runtime/ChatSession.cpp
         src/runtime/ComposerRules.h src/runtime/ComposerRules.cpp
         src/runtime/CodeHighlighter.h src/runtime/CodeHighlighter.cpp
-        src/server/ChatClient.h src/server/ChatClient.cpp)
+        src/server/ChatClient.h src/server/ChatClient.cpp
+        src/backend/ChatBackend.h
+        src/backend/ScriptedChatBackend.h src/backend/ScriptedChatBackend.cpp)
 target_include_directories(nodetool_chat PUBLIC src PRIVATE src/runtime)
-target_link_libraries(nodetool_chat PUBLIC nodetool_ui_primitives nodetool_model_picker Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::WebSockets)
+target_link_libraries(nodetool_chat PUBLIC nodetool_ui_primitives nodetool_model_picker nodetool_net nodetool_qt_bridge Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(TARGET Qt6::Multimedia)
     target_link_libraries(nodetool_chat PUBLIC Qt6::Multimedia nodetool_media_player nodetool_media_playerplugin)
     target_compile_definitions(nodetool_chat PRIVATE NODETOOL_CHAT_MEDIA)
@@ -57,6 +74,25 @@ nodetool_use_ui_primitives(nodetool-chat)
 target_link_libraries(nodetool-chat PRIVATE nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
 set_target_properties(nodetool-chat PROPERTIES MACOSX_BUNDLE TRUE WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE_GUI_IDENTIFIER ai.nodetool.chat)
+# Backends that run each turn through an installed agent CLI: claude, codex
+# and agy. QtCore only.
+add_library(nodetool_chat_cli_backends STATIC
+    src/backend/CliChatBackend.h src/backend/CliChatBackend.cpp
+    src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp
+    src/backend/CodexChatBackend.h src/backend/CodexChatBackend.cpp
+    src/backend/AntigravityChatBackend.h src/backend/AntigravityChatBackend.cpp)
+target_include_directories(nodetool_chat_cli_backends PUBLIC src)
+target_link_libraries(nodetool_chat_cli_backends PUBLIC Qt6::Core)
+if(NOT MSVC)
+    target_compile_options(nodetool_chat_cli_backends PRIVATE -Wall -Wextra)
+endif()
+# The appearance settings of the chat apps.
+add_library(nodetool_chat_appearance STATIC src/appearance/AppearanceSettings.h src/appearance/AppearanceSettings.cpp)
+target_include_directories(nodetool_chat_appearance PUBLIC src)
+target_link_libraries(nodetool_chat_appearance PUBLIC Qt6::Core Qt6::Gui)
+if(NOT MSVC)
+    target_compile_options(nodetool_chat_appearance PRIVATE -Wall -Wextra)
+endif()
 install(TARGETS nodetool-chat BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 install(FILES ../ui_primitives/resources/licenses/LICENSE-Inter.txt ../ui_primitives/resources/licenses/LICENSE-JetBrainsMono.txt
     ../ui_primitives/resources/licenses/LICENSE-MUI.txt ../ui_primitives/resources/licenses/LICENSE-Material-Icons.txt

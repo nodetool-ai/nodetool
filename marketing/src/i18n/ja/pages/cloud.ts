@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const cloud: LocalizedPageContent = {
   route: "/cloud",
   name: "Cloud（アルファ版）",
-  title: "NodeTool Cloud（アルファ版）| ブラウザで使うNodeToolのワークスペース",
+  title: "NodeTool Cloud（アルファ版）：ブラウザで使うAIワークスペース",
   description:
-    "エージェント、編集できるプロジェクト画面、ホスト型ストレージ、リモートのプロバイダーを備えたNodeToolのワークスペースを、ブラウザで試せます。Cloudはアルファ版のプレビューです。仕事にはStudioをお使いください。",
+    "エージェント、プロジェクト画面、ホスト型ストレージ、リモートのプロバイダーを備えたNodeToolを、ブラウザで試せます。Cloudはアルファ版のプレビューなので、仕事にはStudioをお使いください。",
   hero: {
     kicker: "NodeTool Cloud · アルファ版プレビュー",
     h1: "NodeToolのワークスペースを、ブラウザで。",

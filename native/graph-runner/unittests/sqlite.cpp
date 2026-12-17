@@ -14,6 +14,7 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
@@ -335,6 +336,69 @@ void grantNamedThroughASymlink() {
   CHECK(!fs::exists(outside.path / "x.db"));
 }
 
+// A database that another live process serves, named by `database` in the
+// writer.lock of its folder, opens for no guest (daemon.md section 10).
+void managedDatabaseIsRefused() {
+  TempDir base;
+  const fs::path dir = fs::canonical(base.path);
+  const auto record = [&dir](long long pid, const std::string& database) {
+    std::ofstream out(dir / "writer.lock", std::ios::binary | std::ios::trunc);
+    out << "{\"pid\":" << pid << ",\"acquiredAtMs\":1,\"instanceId\":\"i\",\"appName\":\"nodetool-daemon\"";
+    if (!database.empty()) out << ",\"database\":\"" << database << "\"";
+    out << "}";
+  };
+  // A process id that no process has: a child that ended and was reaped.
+  const pid_t ended = ::fork();
+  if (ended == 0) ::_exit(0);
+  int status = 0;
+  CHECK(ended > 0 && ::waitpid(ended, &status, 0) == ended);
+
+  gr::HostOptions options;
+  options.sqliteDirectory = dir.string() + "/";
+  Guest g(options);
+  g.e->set(g.e->global(), "DIR", g.e->string(dir.string()));
+  const std::string body = R"JS(
+    const opens = (name) => thrown(() => S.close(S.open(DIR + "/" + name, false, false, 0)));
+    const attach = (name) => thrown(() => {
+      const db = S.open(DIR + "/other.db", false, false, 0);
+      try { S.exec(db, "ATTACH '" + DIR + "/" + name + "' AS m; CREATE TABLE IF NOT EXISTS m.t (x)"); } finally { S.close(db); }
+    });
+    globalThis.probe = () => JSON.stringify({main: opens("nodetool.sqlite3"), other: opens("other.db"),
+      wal: opens("nodetool.sqlite3-wal"), attach: attach("nodetool.sqlite3")});
+  )JS";
+  CHECK(pass(g.run(body)));
+  const auto probe = [&g] { return g.e->toString(g.e->evaluateScript("probe()", "probe.js")); };
+  const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+  const char* allFree = R"({"main":"","other":"","wal":"","attach":""})";
+
+  // No record: every file opens.
+  CHECK(probe() == allFree);
+
+  // A live holder that is not this process: the database, its log and an ATTACH are refused.
+  record(::getppid(), "nodetool.sqlite3");
+  const std::string held = probe();
+  std::fprintf(stderr, "  held: %s\n", held.c_str());
+  CHECK(has(held, R"("main":"SQLITE_CANTOPEN: database is served by another process (nodetool-daemon, PID )"));
+  CHECK(has(held, "and opens only through it"));
+  CHECK(has(held, R"("other":"")"));
+  CHECK(!has(held, R"("wal":"")"));
+  CHECK(!has(held, R"("attach":"")"));
+
+  // The process that holds the record is the one that serves the file.
+  record(::getpid(), "nodetool.sqlite3");
+  CHECK(probe() == allFree);
+  // A holder that ended serves nothing.
+  record(ended, "nodetool.sqlite3");
+  CHECK(probe() == allFree);
+  // A record without `database` (a Node server, an older app) excludes nothing.
+  record(::getppid(), "");
+  CHECK(probe() == allFree);
+  // The record names a file of its own folder, never a path.
+  record(::getppid(), "../elsewhere/other.db");
+  const std::string byName = probe();
+  CHECK(has(byName, R"("main":"")") && !has(byName, R"("other":"")"));
+}
+
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
 // module, bundled with their test script.
 void wrapper(const std::string& bundle) {
@@ -368,6 +432,7 @@ int main(int argc, char** argv) {
       {"sqliteVecKnn", sqliteVecKnn},
       {"pathsOutsideTheGrantAreRefused", pathsOutsideTheGrantAreRefused},
       {"grantNamedThroughASymlink", grantNamedThroughASymlink},
+      {"managedDatabaseIsRefused", managedDatabaseIsRefused},
   };
   if (argc > 1) tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });
   for (const auto& [name, fn] : tests) {

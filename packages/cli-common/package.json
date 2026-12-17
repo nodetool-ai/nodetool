@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli-common",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Independent NodeTool common command module",
   "type": "module",
   "engines": {

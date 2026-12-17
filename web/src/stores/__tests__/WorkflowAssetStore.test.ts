@@ -81,7 +81,75 @@ describe("WorkflowAssetStore", () => {
       expect(result.current.assetsByWorkflow["workflow1"]).toEqual(mockAssets);
       expect(result.current.loadingByWorkflow["workflow1"]).toBe(false);
       expect(result.current.errorsByWorkflow["workflow1"]).toBeNull();
-      expect(mockClient.GET).toHaveBeenCalledWith({ workflow_id: "workflow1" });
+      expect(mockClient.GET).toHaveBeenCalledWith(
+        { workflow_id: "workflow1" },
+        { signal: expect.any(AbortSignal) }
+      );
+    });
+
+    it("follows next cursors while preserving workflow_id and deduplicating assets", async () => {
+      const olderAsset: Asset = {
+        id: "asset3",
+        user_id: "user1",
+        workflow_id: "workflow1",
+        parent_id: "",
+        name: "older.png",
+        content_type: "image/png",
+        created_at: "2023-12-31T00:00:00Z",
+        get_url: null,
+        thumb_url: null
+      };
+      mockClient.GET
+        .mockResolvedValueOnce({ assets: mockAssets, next: "cursor-2" })
+        .mockResolvedValueOnce({
+          assets: [mockAssets[1], olderAsset],
+          next: "cursor-2"
+        });
+
+      const { result } = renderHook(() => useWorkflowAssetStore());
+
+      let loadedAssets: Asset[] = [];
+      await act(async () => {
+        loadedAssets = await result.current.loadWorkflowAssets("workflow1");
+      });
+
+      expect(loadedAssets.map((a) => a.id)).toEqual([
+        "asset1",
+        "asset2",
+        "asset3"
+      ]);
+      expect(mockClient.GET).toHaveBeenCalledTimes(2);
+      expect(mockClient.GET).toHaveBeenNthCalledWith(
+        1,
+        { workflow_id: "workflow1" },
+        { signal: expect.any(AbortSignal) }
+      );
+      expect(mockClient.GET).toHaveBeenNthCalledWith(
+        2,
+        { workflow_id: "workflow1", cursor: "cursor-2" },
+        { signal: expect.any(AbortSignal) }
+      );
+    });
+
+    it("aborts in-flight pagination when clearWorkflowAssets is called", async () => {
+      let receivedSignal: AbortSignal | undefined;
+      mockClient.GET.mockImplementationOnce(
+        async (_input: unknown, opts?: { signal?: AbortSignal }) => {
+          receivedSignal = opts?.signal;
+          useWorkflowAssetStore.getState().clearWorkflowAssets("workflow1");
+          return { assets: mockAssets, next: "cursor-2" };
+        }
+      );
+
+      await act(async () => {
+        await useWorkflowAssetStore.getState().loadWorkflowAssets("workflow1");
+      });
+
+      expect(receivedSignal?.aborted).toBe(true);
+      expect(mockClient.GET).toHaveBeenCalledTimes(1);
+      expect(
+        useWorkflowAssetStore.getState().assetsByWorkflow["workflow1"]
+      ).toBeUndefined();
     });
 
     it("handles empty assets response", async () => {

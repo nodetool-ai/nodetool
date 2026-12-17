@@ -208,22 +208,6 @@ private slots:
     QVERIFY(exposed != sample(point));
     QVERIFY(exposed != withMedia);
   }
-  // The chat window floats over the canvas, so it hides the preview below it.
-  void mediaUnderChat() {
-    QSettings().setValue(QStringLiteral("canvas-chat-dock/collapsed"), false);
-    showVideo();
-    QVERIFY(media_);
-    test::OverlayProbe chat;
-    QTRY_VERIFY((chat = overlay(*window_, "editor-chat-overlay")));
-    // Pan until the chat window covers the right half of the preview.
-    auto &canvas = window_->canvas();
-    const auto shift = mediaPictureRect().center().x() - chat->inWindow(*window_).left();
-    canvas.setHorizontalOffset(canvas.horizontalOffset() + shift);
-    QTRY_VERIFY((media_ = overlay(*window_, "canvas-media-" + VideoNode)) &&
-                chat->inWindow(*window_).intersected(mediaPictureRect()).width() >=
-                    std::max(1, mediaPictureRect().width() / 4));
-    compare("media-under-chat", chat->inWindow(*window_).intersected(mediaPictureRect()));
-  }
   // The inline note editor of the text card opens below that card, over the preview.
   void mediaUnderNoteEditor() {
     showVideo({100, -10});

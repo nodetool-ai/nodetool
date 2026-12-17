@@ -17,7 +17,7 @@ function stubMaskDownloads(): void {
       return Promise.resolve({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new Uint8Array([tail]).buffer)
+        get body() { return new Response(new Uint8Array([tail])).body; }
       });
     })
   );

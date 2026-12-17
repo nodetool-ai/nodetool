@@ -236,10 +236,14 @@ describe("url egress inventory", () => {
     // loadMediaRefBytes counts because it is not a predicate: its http(s)
     // branch ends in fetchExternalMedia, and media-ref-bytes.ts carries its own
     // guarded entry, so a caller delegating to it still gets per-hop checking.
+    // downloadResultMedia and downloadResultBytes follow the same pattern
+    // through result-download.ts and safeFetch.
     const protectedFetches = [
       "safeFetch",
       "fetchExternalMedia",
-      "loadMediaRefBytes"
+      "loadMediaRefBytes",
+      "downloadResultMedia",
+      "downloadResultBytes"
     ];
     const offenders = URL_EGRESS_INVENTORY.filter(
       (entry) =>

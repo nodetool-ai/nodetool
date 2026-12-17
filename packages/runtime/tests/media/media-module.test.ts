@@ -10,8 +10,12 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  concatSegments,
   convertAudioToWav,
   decodeAudioToPcm,
+  encodeAudioToFile,
+  hasNativeMedia,
+  lastFramePng,
   muxAudioWithVideoCopy,
   openFilterComplex,
   openFilterGraph,
@@ -22,8 +26,12 @@ import {
   probeHasAudio,
   probeMedia,
   probeVideoStream,
-  trimVideo
+  transformMedia,
+  trimVideo,
+  verifyDecodes
 } from "../../src/media/index.js";
+import { muxerFormatFor } from "../../src/media/ffmpeg.js";
+import { resetFfmpegCache } from "../../src/ffmpeg-codecs.js";
 import {
   encodeWav,
   generateMedia,
@@ -34,6 +42,7 @@ import {
   rmsBetween,
   sineSamples,
   solidRgba,
+  videoStreamFormat,
   writeRgbaVideo
 } from "../../src/media/testing.js";
 
@@ -218,8 +227,8 @@ describe("filter graphs", () => {
   });
 
   it("keeps reading the longer input after a shorter one ends", async () => {
-    // av.mp4 has 2 s of sound, tone.wav 1 s. node-av's own driver stopped the
-    // whole graph when the first input ended.
+    // av.mp4 has 2 s of sound, tone.wav 1 s; the graph must keep reading the
+    // longer input after the shorter one ends.
     const run = await openFilterComplex({
       inputs: [
         { filePath: file("tone.wav"), kind: "audio", label: "1:a" },
@@ -414,7 +423,7 @@ describe("muxAudioWithVideoCopy", () => {
 
 describe("audio encode", () => {
   it("keeps the last partial frame", async () => {
-    // 8000 samples is 7.8 AAC frames; node-av's own encoder drops the 0.8.
+    // 8000 samples is 7.8 AAC frames; the encoder must preserve the trailing 0.8.
     await generateMedia({
       outPath: file("tail.m4a"),
       audio: { source: "sine=frequency=440:sample_rate=8000:duration=1" }
@@ -449,5 +458,194 @@ describe("Mediabunny conversions", () => {
     await expect(convertAudioToWav(file("vfr.mkv"), file("none.wav"))).rejects.toThrow(
       /no audio/
     );
+  });
+});
+
+describe("FFmpeg filter-graph, WAV export, concatSegments, verifyDecodes, and stream format", () => {
+  it("extracts cropdetect metadata through openFilterGraph", async () => {
+    await generateMedia({
+      outPath: file("letterbox.mp4"),
+      video: {
+        source: "color=c=black:size=64x48:rate=10:duration=0.4",
+        filter: "drawbox=x=8:y=6:w=48:h=36:color=white:t=fill"
+      }
+    });
+    const run = await openFilterGraph({
+      filePath: file("letterbox.mp4"),
+      kind: "video",
+      filter: "cropdetect=24:16:0"
+    });
+    expect(run).not.toBeNull();
+    let crop: string | null = null;
+    try {
+      for await (const frame of run!.frames()) {
+        try {
+          const tags = frame.getMetadata().getAll();
+          const [w, h, x, y] = ["w", "h", "x", "y"].map((k) => tags[`lavfi.cropdetect.${k}`]);
+          if (w && h && x && y) crop = `${w}:${h}:${x}:${y}`;
+        } finally {
+          frame.free();
+        }
+      }
+    } finally {
+      await run!.close();
+    }
+    expect(crop).toMatch(/^\d+:\d+:\d+:\d+$/);
+  });
+
+  it("streams PAM RGBA frames for showwavespic through openFilterComplex", async () => {
+    const run = await openFilterComplex({
+      inputs: [{ filePath: file("tone.wav"), kind: "audio", label: "0:a" }],
+      graph: "[0:a]showwavespic=s=64x32:colors=0x4a90e2,format=rgba[out]",
+      output: "out",
+      outputKind: "video"
+    });
+    let frameSize: { width: number; height: number; bytes: number } | null = null;
+    try {
+      for await (const frame of run.frames()) {
+        try {
+          frameSize = { width: frame.width, height: frame.height, bytes: frame.toBuffer().byteLength };
+        } finally {
+          frame.free();
+        }
+      }
+    } finally {
+      await run.close();
+    }
+    expect(frameSize).toEqual({ width: 64, height: 32, bytes: 64 * 32 * 4 });
+  });
+
+  it("sanitizes NaN/Inf in 32-bit float WAV and preserves headroom > 1.0 through encodeAudioToFile", async () => {
+    const sampleRate = 48000;
+    const frames = 2400;
+    const samples = new Float32Array(frames * 2);
+    for (let i = 0; i < frames; i++) {
+      const m = i % 5;
+      const v = m === 0 ? Number.NaN : m === 1 ? Number.POSITIVE_INFINITY : m === 2 ? Number.NEGATIVE_INFINITY : m === 3 ? 1.5 : -1.75;
+      samples[i * 2] = v;
+      samples[i * 2 + 1] = v;
+    }
+    const header = Buffer.alloc(44 + samples.byteLength);
+    header.write("RIFF", 0);
+    header.writeUInt32LE(36 + samples.byteLength, 4);
+    header.write("WAVE", 8);
+    header.write("fmt ", 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(3, 20);
+    header.writeUInt16LE(2, 22);
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(sampleRate * 8, 28);
+    header.writeUInt16LE(8, 32);
+    header.writeUInt16LE(32, 34);
+    header.write("data", 36);
+    header.writeUInt32LE(samples.byteLength, 40);
+    Buffer.from(samples.buffer).copy(header, 44);
+    await fs.writeFile(file("nonfinite.wav"), header);
+
+    const run = await openFilterComplex({
+      inputs: [{ filePath: file("nonfinite.wav"), kind: "audio", label: "0:a" }],
+      graph: "[0:a]anull[aout]",
+      output: "aout",
+      outputKind: "audio"
+    });
+    try {
+      await encodeAudioToFile({
+        audio: run.frames(),
+        outPath: file("sanitized-f32.wav"),
+        codec: "pcm_f32le",
+        sampleRate,
+        channels: 2,
+        durationSec: 0.05
+      });
+    } finally {
+      await run.close();
+    }
+    const out = await fs.readFile(file("sanitized-f32.wav"));
+    expect(out.readUInt16LE(20)).toBe(3);
+    expect(out.readUInt16LE(34)).toBe(32);
+    let nonFinite = 0;
+    let maxAbs = 0;
+    for (let o = 44; o + 4 <= out.length; o += 4) {
+      const v = out.readFloatLE(o);
+      if (!Number.isFinite(v)) nonFinite += 1;
+      maxAbs = Math.max(maxAbs, Math.abs(v));
+    }
+    expect(nonFinite).toBe(0);
+    expect(maxAbs).toBeGreaterThan(1.5);
+  });
+
+  it("joins video and blank segments via concatSegments", async () => {
+    await concatSegments({
+      outPath: file("concat-seg.mp4"),
+      width: 64,
+      height: 48,
+      fps: 24,
+      segments: [
+        { kind: "video", filePath: file("av.mp4"), inSec: 0, outSec: 0.5, durationSec: 0.5, withAudio: true },
+        { kind: "blank", durationSec: 0.5 }
+      ],
+      videoFilter: "scale=64:48",
+      video: { codec: "libx264", pixelFormat: "yuv420p" },
+      audioCodec: "aac"
+    });
+    const report = await inspectMedia(file("concat-seg.mp4"));
+    expect(report.video).toMatchObject({ width: 64, height: 48 });
+    expect(report.durationSec).toBeGreaterThan(0.9);
+    expect(report.durationSec).toBeLessThan(1.15);
+  });
+
+  it("extracts lastFramePng, verifies decodes, and reads videoStreamFormat color tags", async () => {
+    const last = await lastFramePng({ filePath: file("av.mp4"), durationSec: 2 });
+    expect(last).not.toBeNull();
+    await verifyDecodes(last!, { kind: "video", format: "png_pipe" });
+    await expect(
+      verifyDecodes(last!.subarray(0, Math.floor(last!.length / 2)), { kind: "video", format: "png_pipe" })
+    ).rejects.toThrow();
+
+    const fmt = await videoStreamFormat(file("bt709.mp4"));
+    expect(fmt).toMatchObject({
+      codec: "h264",
+      pixelFormat: "yuv420p",
+      colorRange: "tv",
+      colorSpace: "bt709",
+      colorPrimaries: "bt709",
+      colorTransfer: "bt709"
+    });
+
+    const saved = process.env.NODETOOL_FFMPEG_PATH;
+    try {
+      process.env.NODETOOL_FFMPEG_PATH = "none";
+      resetFfmpegCache();
+      expect(hasNativeMedia()).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.NODETOOL_FFMPEG_PATH;
+      else process.env.NODETOOL_FFMPEG_PATH = saved;
+      resetFfmpegCache();
+    }
+    expect(hasNativeMedia()).toBe(true);
+  });
+
+  it("maps .m4v and .aac in muxerFormatFor and transformMedia", async () => {
+    expect(muxerFormatFor("clip.m4v")).toBe("mp4");
+    expect(muxerFormatFor("track.aac")).toBe("adts");
+
+    await transformMedia({
+      inputs: [{ filePath: file("av.mp4") }],
+      outPath: file("out.m4v"),
+      video: { copy: 0 },
+      audio: { copy: 0 }
+    });
+    const m4vProbe = await probeMedia(file("out.m4v"));
+    expect(m4vProbe.video?.codec).toBe("avc");
+
+    await transformMedia({
+      inputs: [{ filePath: file("av.mp4") }],
+      outPath: file("out.aac"),
+      video: null,
+      audio: { copy: 0 }
+    });
+    const aacBytes = await fs.readFile(file("out.aac"));
+    expect(aacBytes.byteLength).toBeGreaterThan(0);
+    await verifyDecodes(aacBytes, { kind: "audio" });
   });
 });

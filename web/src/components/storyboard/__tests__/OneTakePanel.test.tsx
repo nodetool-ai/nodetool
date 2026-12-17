@@ -189,7 +189,7 @@ describe("OneTakePanel", () => {
   });
 
   it("compiles REFS and the SHOTS JSON from the board", () => {
-    seed(SHOTS, { prompt: "Warm light." }, ["mark"]);
+    seed(SHOTS, { prompt: "Warm light.", reference_source: "stills" }, ["mark"]);
     renderPanel();
 
     const text = compiled();
@@ -217,7 +217,7 @@ describe("OneTakePanel", () => {
   });
 
   it("lists the image numbering with each label", () => {
-    seed(SHOTS, undefined, ["mark"]);
+    seed(SHOTS, { prompt: "", reference_source: "stills" }, ["mark"]);
     renderPanel();
 
     const rows = screen.getAllByTestId("one-take-image");
@@ -242,7 +242,7 @@ describe("OneTakePanel", () => {
         keyframe: still(`k${i}`)
       })
     );
-    seed(long);
+    seed(long, { prompt: "", reference_source: "stills" });
     renderPanel();
 
     expect(screen.getByTestId("one-take-image-count")).toHaveTextContent(
@@ -253,7 +253,7 @@ describe("OneTakePanel", () => {
   });
 
   it("does not warn within the limits", () => {
-    seed(SHOTS);
+    seed(SHOTS, { prompt: "", reference_source: "stills" });
     renderPanel();
 
     expect(screen.getByTestId("one-take-image-count")).toHaveTextContent(
@@ -383,7 +383,7 @@ describe("OneTakePanel", () => {
     });
   });
 
-  it("switches the references to the cast's images and keeps the prompt", async () => {
+  it("defaults to the cast's images and switches to the stills, keeping the prompt", async () => {
     mockEntities.push({
       type: "entity",
       id: "ent-runner",
@@ -399,17 +399,20 @@ describe("OneTakePanel", () => {
     );
     renderPanel();
 
+    // The cast's images are the default: stills are for review only.
     expect(
       screen.getByRole("combobox", { name: "Reference images" })
-    ).toHaveTextContent("Shot stills");
-    await pick("Reference images", "Cast and locations");
+    ).toHaveTextContent("Cast and locations");
+    expect(compiled()).toContain("[Image 1] is the character Runner.");
+    expect(compiled()).not.toContain("still of");
+
+    await pick("Reference images", "Shot stills");
 
     expect(stored()).toEqual({
       prompt: "Warm light.",
-      reference_source: "entities"
+      reference_source: "stills"
     });
-    expect(compiled()).toContain("[Image 1] is the character Runner.");
-    expect(compiled()).not.toContain("still of");
+    expect(compiled()).toContain("still of");
   });
 
   it("opens the render dialog", async () => {

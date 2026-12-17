@@ -79,7 +79,7 @@ export const GENERIC_AI_NODES: readonly GenericAINode[] = [
     capability: "image_to_video",
     task: "Image → Video",
     summary:
-      "Animate a source image into a video. Required: image, prompt, model.",
+      "Animate a source image into a video. Required: image, prompt, model. Not for shots of a film or ad: a generated still as the start frame yields a near-static clip, so generate shots with ReferenceToVideo from reference images.",
     acceptsModel: true
   },
   {

@@ -148,6 +148,7 @@ DreadXAudioProcessorEditor::DreadXAudioProcessorEditor(DreadXAudioProcessor& p)
 
     syncModeButtons();
     syncTextureButtons();
+    setOpaque(true);
     setSize(1120, 680);
     startTimerHz(30);
 }
@@ -171,7 +172,10 @@ void DreadXAudioProcessorEditor::syncModeButtons() {
         modeIdx = static_cast<int>(std::lround(v->load(std::memory_order_relaxed)));
     }
     for (int i = 0; i < dreadx::kNumEngineModes; ++i) {
-        modeButtons[static_cast<size_t>(i)].setToggleState(i == modeIdx, juce::dontSendNotification);
+        const bool want = (i == modeIdx);
+        auto& btn = modeButtons[static_cast<size_t>(i)];
+        if (btn.getToggleState() != want)
+            btn.setToggleState(want, juce::dontSendNotification);
     }
 }
 
@@ -181,18 +185,45 @@ void DreadXAudioProcessorEditor::syncTextureButtons() {
         texIdx = static_cast<int>(std::lround(v->load(std::memory_order_relaxed)));
     }
     for (int i = 0; i < dreadx::kNumTextureTypes; ++i) {
-        textureButtons[static_cast<size_t>(i)].setToggleState(i == texIdx, juce::dontSendNotification);
+        const bool want = (i == texIdx);
+        auto& btn = textureButtons[static_cast<size_t>(i)];
+        if (btn.getToggleState() != want)
+            btn.setToggleState(want, juce::dontSendNotification);
     }
 }
 
 void DreadXAudioProcessorEditor::timerCallback() {
+    if (!isShowing())
+        return;
     syncModeButtons();
     syncTextureButtons();
     if (chaosOrb) chaosOrb->advanceVisual(1.0f / 30.0f);
     if (outputMeter) outputMeter->refresh();
-    if (holdButton) holdButton->repaint();
-    if (freezeButton) freezeButton->repaint();
-    if (keyboard) keyboard->repaint();
+
+    bool holdOn = false;
+    if (auto* v = audioProcessor.getAPVTS().getRawParameterValue(dreadx::ParamIds::droneHold))
+        holdOn = v->load(std::memory_order_relaxed) > 0.5f;
+    bool freezeOn = false;
+    if (auto* v = audioProcessor.getAPVTS().getRawParameterValue(dreadx::ParamIds::abyssFreeze))
+        freezeOn = v->load(std::memory_order_relaxed) > 0.5f;
+    if (!toggleInit_ || holdOn != lastHoldOn_) {
+        lastHoldOn_ = holdOn;
+        if (holdButton) holdButton->repaint();
+    }
+    if (!toggleInit_ || freezeOn != lastFreezeOn_) {
+        lastFreezeOn_ = freezeOn;
+        if (freezeButton) freezeButton->repaint();
+    }
+    toggleInit_ = true;
+
+    const auto& eng = audioProcessor.getEngine();
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return eng.isNoteActive(n);
+    });
+    if (!(keyMask == lastKeyMask_)) {
+        lastKeyMask_ = keyMask;
+        if (keyboard) keyboard->repaint();
+    }
 }
 
 void DreadXAudioProcessorEditor::refreshVisualsForCapture(float dtSeconds) {
@@ -212,7 +243,7 @@ void DreadXAudioProcessorEditor::refreshVisualsForCapture(float dtSeconds) {
     if (fxMixKnob) fxMixKnob->syncFromParam();
     if (attackKnob) attackKnob->syncFromParam();
     if (masterGainKnob) masterGainKnob->syncFromParam();
-    if (chaosOrb) chaosOrb->advanceVisual(dtSeconds);
+    if (chaosOrb) chaosOrb->advanceVisual(dtSeconds, true);
     if (outputMeter) outputMeter->refresh();
     if (holdButton) holdButton->repaint();
     if (freezeButton) freezeButton->repaint();
@@ -222,63 +253,64 @@ void DreadXAudioProcessorEditor::refreshVisualsForCapture(float dtSeconds) {
 void DreadXAudioProcessorEditor::paint(juce::Graphics& g) {
     using namespace dreadx::ui;
 
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg) {
     // Deep obsidian canvas with subtle atmospheric vignette
-    g.fillAll(DreadPalette::obsidianBg);
+    bg.fillAll(DreadPalette::obsidianBg);
     {
         juce::ColourGradient vig(DreadPalette::panelCharcoal.withAlpha(0.55f), 560.0f, 260.0f,
                                  DreadPalette::obsidianBg, 560.0f, 700.0f, true);
-        g.setGradientFill(vig);
-        g.fillRect(getLocalBounds());
+        bg.setGradientFill(vig);
+        bg.fillRect(getLocalBounds());
     }
 
     // --- Top Bar Surface (0..62) ---
-    g.setColour(DreadPalette::topBarBg);
-    g.fillRect(0, 0, getWidth(), 62);
-    g.setColour(DreadPalette::hairline);
-    g.drawHorizontalLine(62, 0.0f, static_cast<float>(getWidth()));
+    bg.setColour(DreadPalette::topBarBg);
+    bg.fillRect(0, 0, getWidth(), 62);
+    bg.setColour(DreadPalette::hairline);
+    bg.drawHorizontalLine(62, 0.0f, static_cast<float>(getWidth()));
 
     // Signature vertical blood-crimson monolith bar on far left
-    g.setColour(DreadPalette::bloodCrimson);
-    g.fillRect(0, 12, 4, 38);
+    bg.setColour(DreadPalette::bloodCrimson);
+    bg.fillRect(0, 12, 4, 38);
 
     // Stark DREADX sculptural wordmark with tight surgical kerning
     const juce::Font wordmarkFont(juce::FontOptions(24.0f).withStyle("Bold"));
-    g.setFont(wordmarkFont);
+    bg.setFont(wordmarkFont);
     const float dreadW = juce::GlyphArrangement::getStringWidth(wordmarkFont, "DREAD");
-    g.setColour(DreadPalette::paleSilver);
-    g.drawText("DREAD", juce::Rectangle<float>(16.0f, 8.0f, dreadW + 4.0f, 28.0f), juce::Justification::centredLeft, false);
-    g.setColour(DreadPalette::emberCrimson);
-    g.drawText("X", juce::Rectangle<float>(16.0f + dreadW + 1.0f, 8.0f, 24.0f, 28.0f), juce::Justification::centredLeft, false);
+    bg.setColour(DreadPalette::paleSilver);
+    bg.drawText("DREAD", juce::Rectangle<float>(16.0f, 8.0f, dreadW + 4.0f, 28.0f), juce::Justification::centredLeft, false);
+    bg.setColour(DreadPalette::emberCrimson);
+    bg.drawText("X", juce::Rectangle<float>(16.0f + dreadW + 1.0f, 8.0f, 24.0f, 28.0f), juce::Justification::centredLeft, false);
 
-    g.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
-    g.setColour(DreadPalette::dimSilver);
-    g.drawText("PURE-DSP HORROR SYNTH", juce::Rectangle<float>(17.0f, 37.0f, 170.0f, 14.0f), juce::Justification::centredLeft, false);
+    bg.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
+    bg.setColour(DreadPalette::dimSilver);
+    bg.drawText("PURE-DSP HORROR SYNTH", juce::Rectangle<float>(17.0f, 37.0f, 170.0f, 14.0f), juce::Justification::centredLeft, false);
 
     // --- Three Main Architectural Zone Panels (y = 70..524, h = 454) ---
     auto drawPanel = [&](juce::Rectangle<float> r, const juce::String& heading, const juce::String& rightTag = {}) {
-        g.setColour(DreadPalette::panelCharcoal);
-        g.fillRoundedRectangle(r, 6.0f);
-        g.setColour(DreadPalette::hairline);
-        g.drawRoundedRectangle(r, 6.0f, 1.0f);
+        bg.setColour(DreadPalette::panelCharcoal);
+        bg.fillRoundedRectangle(r, 6.0f);
+        bg.setColour(DreadPalette::hairline);
+        bg.drawRoundedRectangle(r, 6.0f, 1.0f);
 
         // Heading bar
-        g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
-        g.setColour(DreadPalette::ghostSilver);
-        g.drawText(heading, juce::Rectangle<float>(r.getX() + 14.0f, r.getY() + 9.0f, r.getWidth() - 28.0f, 16.0f),
+        bg.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+        bg.setColour(DreadPalette::ghostSilver);
+        bg.drawText(heading, juce::Rectangle<float>(r.getX() + 14.0f, r.getY() + 9.0f, r.getWidth() - 28.0f, 16.0f),
                    juce::Justification::centredLeft, false);
 
         if (rightTag.isNotEmpty()) {
-            g.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
-            g.setColour(DreadPalette::oxidizedRust.brighter(0.25f));
-            g.drawText(rightTag, juce::Rectangle<float>(r.getX() + 14.0f, r.getY() + 9.0f, r.getWidth() - 28.0f, 16.0f),
+            bg.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
+            bg.setColour(DreadPalette::oxidizedRust.brighter(0.25f));
+            bg.drawText(rightTag, juce::Rectangle<float>(r.getX() + 14.0f, r.getY() + 9.0f, r.getWidth() - 28.0f, 16.0f),
                        juce::Justification::centredRight, false);
         }
 
         // Subtle rust-tinted accent underline
-        g.setColour(DreadPalette::hairline);
-        g.drawHorizontalLine(static_cast<int>(r.getY() + 29.0f), r.getX() + 12.0f, r.getRight() - 12.0f);
-        g.setColour(DreadPalette::oxidizedRust);
-        g.drawHorizontalLine(static_cast<int>(r.getY() + 29.0f), r.getX() + 12.0f, r.getX() + 54.0f);
+        bg.setColour(DreadPalette::hairline);
+        bg.drawHorizontalLine(static_cast<int>(r.getY() + 29.0f), r.getX() + 12.0f, r.getRight() - 12.0f);
+        bg.setColour(DreadPalette::oxidizedRust);
+        bg.drawHorizontalLine(static_cast<int>(r.getY() + 29.0f), r.getX() + 12.0f, r.getX() + 54.0f);
     };
 
     const juce::Rectangle<float> leftPanel  (16.0f,  70.0f, 348.0f, 454.0f);
@@ -290,48 +322,49 @@ void DreadXAudioProcessorEditor::paint(juce::Graphics& g) {
     drawPanel(rightPanel,  "CORRUPTION & ABYSSAL SPACE");
 
     // Horizontal internal dividers in Left & Right zones above lower strips
-    g.setColour(DreadPalette::hairline);
-    g.drawHorizontalLine(348, leftPanel.getX() + 12.0f, leftPanel.getRight() - 12.0f);
-    g.drawHorizontalLine(348, rightPanel.getX() + 12.0f, rightPanel.getRight() - 12.0f);
+    bg.setColour(DreadPalette::hairline);
+    bg.drawHorizontalLine(348, leftPanel.getX() + 12.0f, leftPanel.getRight() - 12.0f);
+    bg.drawHorizontalLine(348, rightPanel.getX() + 12.0f, rightPanel.getRight() - 12.0f);
 
-    g.setFont(juce::FontOptions(9.5f).withStyle("Bold"));
-    g.setColour(DreadPalette::dimSilver);
-    g.drawText("LAYER MIXERS", juce::Rectangle<float>(leftPanel.getX() + 14.0f, 355.0f, 200.0f, 14.0f),
+    bg.setFont(juce::FontOptions(9.5f).withStyle("Bold"));
+    bg.setColour(DreadPalette::dimSilver);
+    bg.drawText("LAYER MIXERS", juce::Rectangle<float>(leftPanel.getX() + 14.0f, 355.0f, 200.0f, 14.0f),
                juce::Justification::centredLeft, false);
-    g.drawText("ENVELOPE & ABYSS CONTROL", juce::Rectangle<float>(rightPanel.getX() + 14.0f, 355.0f, 220.0f, 14.0f),
+    bg.drawText("ENVELOPE & ABYSS CONTROL", juce::Rectangle<float>(rightPanel.getX() + 14.0f, 355.0f, 220.0f, 14.0f),
                juce::Justification::centredLeft, false);
 
     // Center zone lower descriptor & Layer C Texture label
-    g.setColour(DreadPalette::hairline);
-    g.drawHorizontalLine(452, centerPanel.getX() + 14.0f, centerPanel.getRight() - 14.0f);
+    bg.setColour(DreadPalette::hairline);
+    bg.drawHorizontalLine(452, centerPanel.getX() + 14.0f, centerPanel.getRight() - 14.0f);
 
-    g.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
-    g.setColour(DreadPalette::dimSilver);
-    g.drawText("BOW  /  DISSONANCE  /  TAPE  /  SUB  /  ABYSS",
+    bg.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
+    bg.setColour(DreadPalette::dimSilver);
+    bg.drawText("BOW  /  DISSONANCE  /  TAPE  /  SUB  /  ABYSS",
                juce::Rectangle<float>(centerPanel.getX() + 12.0f, 424.0f, centerPanel.getWidth() - 24.0f, 16.0f),
                juce::Justification::centred, false);
 
-    g.setFont(juce::FontOptions(9.5f).withStyle("Bold"));
-    g.setColour(DreadPalette::ghostSilver);
-    g.drawText("LAYER C TEXTURE SOURCE",
+    bg.setFont(juce::FontOptions(9.5f).withStyle("Bold"));
+    bg.setColour(DreadPalette::ghostSilver);
+    bg.drawText("LAYER C TEXTURE SOURCE",
                juce::Rectangle<float>(centerPanel.getX() + 14.0f, 459.0f, centerPanel.getWidth() - 28.0f, 14.0f),
                juce::Justification::centred, false);
 
     // --- Bottom Keyboard Frame (y = 532..668) ---
     const juce::Rectangle<float> kbFrame(16.0f, 532.0f, 1088.0f, 136.0f);
-    g.setColour(DreadPalette::panelCharcoal);
-    g.fillRoundedRectangle(kbFrame, 6.0f);
-    g.setColour(DreadPalette::hairline);
-    g.drawRoundedRectangle(kbFrame, 6.0f, 1.0f);
+    bg.setColour(DreadPalette::panelCharcoal);
+    bg.fillRoundedRectangle(kbFrame, 6.0f);
+    bg.setColour(DreadPalette::hairline);
+    bg.drawRoundedRectangle(kbFrame, 6.0f, 1.0f);
 
-    g.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
-    g.setColour(DreadPalette::dimSilver);
-    g.drawText("C1 - C6  PLAYABLE KEYBOARD",
+    bg.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
+    bg.setColour(DreadPalette::dimSilver);
+    bg.drawText("C1 - C6  PLAYABLE KEYBOARD",
                juce::Rectangle<float>(kbFrame.getX() + 12.0f, kbFrame.getY() + 4.0f, 240.0f, 14.0f),
                juce::Justification::centredLeft, false);
-    g.drawText("CLICK / DRAG OR MIDI  |  CC1 MOD WHEEL DRIVES DREAD",
+    bg.drawText("CLICK / DRAG OR MIDI  |  CC1 MOD WHEEL DRIVES DREAD",
                juce::Rectangle<float>(kbFrame.getRight() - 360.0f, kbFrame.getY() + 4.0f, 348.0f, 14.0f),
                juce::Justification::centredRight, false);
+    });
 }
 
 void DreadXAudioProcessorEditor::resized() {

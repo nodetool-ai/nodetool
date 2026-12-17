@@ -382,7 +382,7 @@ support remote execution accept `--api-url` or `NODETOOL_API_URL`.
 For interactive agent chat, connect a provider first as described in the
 [CLI package guide](packages/cli/README.md), then run `nodetool-chat`.
 
-See the [CLI reference](https://docs.nodetool.ai/cli) and
+See the [CLI reference](https://docs.nodetool.ai/cli.html) and
 [CLI package guide](packages/cli/README.md). A one-off install is available with
 `npx --package=@nodetool-ai/cli nodetool --help`.
 

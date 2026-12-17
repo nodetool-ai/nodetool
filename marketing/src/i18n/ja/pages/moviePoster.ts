@@ -13,9 +13,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const moviePoster: LocalizedPageContent = {
   route: "/use-cases/movie-poster",
   name: "AI映画ポスタージェネレーター",
-  title: "AI映画ポスター生成：ビリングブロック付き | NodeTool",
+  title: "AIで映画ポスターを作成：ビリングブロック付き | NodeTool",
   description:
-    "タイトル、ジャンル、観客層から、AIで映画ポスターを作成します。ストーリーのコンセプト、キービジュアル、キャッチコピー、ビリングブロックまで、自分のキーを使うオープンソースのキャンバスで。",
+    "タイトル、ジャンル、観客層から、コンセプト、キービジュアル、キャッチコピー、ビリングブロックまで入った映画ポスターをAIで作れます。自分のキーで使うオープンソースのキャンバスです。",
   hero: {
     kicker: "ユースケース · デザイン",
     h1: "AIで映画ポスターを作る",

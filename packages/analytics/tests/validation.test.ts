@@ -373,3 +373,46 @@ describe("consent_granted", () => {
     expect(reason(envelope({ event: "consent_granted", clientType: "npm_cli", platform: "linux", properties: { surface: "prompt" } }))).not.toBe("ok");
   });
 });
+
+describe("funnel events", () => {
+  const event = (name: string, properties: Record<string, unknown>) =>
+    reason(envelope({ event: name, properties }));
+
+  it("accepts a Home entry by kind and nothing that names the work", () => {
+    expect(event("home_start_used", { entry: "card_image", homeState: "returning", viewport: "desktop" })).toBe("ok");
+    expect(event("home_start_used", { entry: "prompt", homeState: "first_run", viewport: "phone" })).toBe("ok");
+    expect(event("home_start_used", { entry: "/storyboard", homeState: "returning", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:entry"
+    );
+    expect(
+      event("home_start_used", {
+        entry: "recent_project",
+        homeState: "returning",
+        viewport: "desktop",
+        projectId: "0123456789abcdef0123456789abcdef"
+      })
+    ).toBe("forbidden_field:projectId");
+  });
+
+  it("accepts provider setup opens and key saves by provider kind only", () => {
+    expect(event("provider_setup_opened", { trigger: "blocked", capability: "text_to_image", viewport: "desktop" })).toBe("ok");
+    expect(event("provider_setup_opened", { trigger: "browse", capability: "any", viewport: "tablet" })).toBe("ok");
+    expect(event("provider_setup_opened", { trigger: "blocked", capability: "remove_background", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:capability"
+    );
+    expect(event("provider_key_saved", { provider: "openai", surface: "settings", viewport: "desktop" })).toBe("ok");
+    expect(event("provider_key_saved", { provider: "MY_CUSTOM_KEY", surface: "settings", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:provider"
+    );
+    expect(
+      reason(
+        envelope({
+          event: "provider_key_saved",
+          clientType: "npm_cli",
+          platform: "linux",
+          properties: { provider: "openai", surface: "settings", viewport: "desktop" }
+        })
+      )
+    ).not.toBe("ok");
+  });
+});

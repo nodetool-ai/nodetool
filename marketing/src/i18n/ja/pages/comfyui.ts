@@ -8,9 +8,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const comfyui: LocalizedPageContent = {
   route: "/alternatives/comfyui",
   name: "ComfyUIとの比較",
-  title: "ComfyUIの代替 | ComfyUIのグラフはそのままに、周りのエディターを加える · NodeTool",
+  title: "ComfyUIの代替：グラフはそのまま使えるオープンソースアプリ | NodeTool",
   description:
-    "NodeToolは、Python環境と壊れやすいカスタムノードを、クラウドモデルとローカルモデルに対応した一つのオープンソースのデスクトップアプリに置き換えます。内蔵のエージェント、絵コンテ、タイムライン付き。既存のComfyUIグラフはAPI形式で読み込み、一つのノードとして実行できます。",
+    "Python環境や壊れやすいカスタムノードの管理は不要です。NodeToolはクラウドとローカルのモデルに対応したオープンソースのデスクトップアプリで、既存のComfyUIグラフも読み込んで実行できます。",
   hero: {
     kicker: "ComfyUIの代替",
     h1: "ComfyUIのグラフはそのままに。周りのエディターを加える。",

@@ -15,8 +15,10 @@ import {
   Caption,
   Card,
   EditorButton,
+  FieldError,
   FlexColumn,
   FlexRow,
+  FormField,
   Text,
   TextInput,
   MOTION,
@@ -169,7 +171,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   );
   // Probing before storing catches a typo or a revoked key here instead of
   // halfway through the person's first run.
-  const entry = useProviderKeyEntry(provider.secretKey, handleSaved);
+  const entry = useProviderKeyEntry(provider.secretKey, handleSaved, "provider_setup");
   const { reset: resetEntry } = entry;
 
   // `validateSecret` never rejects: a failed probe is a result.
@@ -255,6 +257,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 <EditorButton
                   density="compact"
                   variant="outlined"
+                  color="inherit"
                   size="small"
                   startIcon={<SettingsOutlinedIcon />}
                   onClick={onOpenSettings}
@@ -263,7 +266,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 </EditorButton>
               )
             ) : hasStoredKey ? (
-              <FlexRow align="center" gap={SPACING.micro}>
+              <FlexRow align="center" gap={SPACING.xs} wrap>
                 {/* A check mark on a rejected key read as "connected" (study 22). */}
                 {storedStatus === "rejected" ? (
                   <ErrorOutlineRoundedIcon
@@ -287,6 +290,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 <EditorButton
                   density="compact"
                   variant="text"
+                  color="inherit"
                   size="small"
                   onClick={handleRecheck}
                   loading={rechecking}
@@ -296,6 +300,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 <EditorButton
                   density="compact"
                   variant="outlined"
+                  color="inherit"
                   size="small"
                   onClick={handleReplace}
                 >
@@ -338,6 +343,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                   <EditorButton
                     density="compact"
                     variant="text"
+                    color="inherit"
                     size="small"
                     onClick={oauth.cancelManual}
                   >
@@ -348,6 +354,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                   <EditorButton
                     density="compact"
                     variant="outlined"
+                    color="inherit"
                     size="small"
                     startIcon={
                       oauthProvider ? undefined : (
@@ -378,41 +385,45 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
         {/* Inline API-key entry */}
         {expanded && (!isConnected || replacing) && !provider.oauthOnly && !provider.setupInSettings && (
           <FlexColumn ref={keyFieldRef} id={keyFieldId} gap={SPACING.lg} className="nodrag nowheel" sx={{ pt: SPACING.lg }}>
-            <FlexRow gap={SPACING.xs} align="center">
-              <TextInput
-                size="small"
-                label={t("i18n-next33.provider.apiKeyLabel", { provider: provider.name })}
-                type="password"
-                placeholder={t("i18n-next33.provider.apiKeyPlaceholder", { provider: provider.name })}
-                value={entry.value}
-                onChange={(e) => entry.setValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    void entry.save();
-                  }
-                }}
-                fullWidth
-                autoFocus
-                errorMessage={entry.rejected ? t("i18n-next33.provider.keyRejected") : undefined}
-                slotProps={
-                  entry.rejected
-                    ? { formHelperText: { role: "alert" } }
-                    : undefined
-                }
-              />
-              <EditorButton
-                variant="contained"
-                density="compact"
-                size="small"
-                onClick={() => void entry.save()}
-                disabled={!entry.value.trim()}
-                loading={entry.saving}
-              >
-                {replacing
-                  ? t("i18n-next33.provider.replace")
-                  : t("i18n-next33.provider.connect")}
-              </EditorButton>
-            </FlexRow>
+            <FormField
+              label={t("i18n-next33.provider.apiKeyLabel", { provider: provider.name })}
+            >
+              <FlexRow gap={SPACING.md} align="center">
+                <TextInput
+                  size="small"
+                  type="password"
+                  placeholder={t("i18n-next33.provider.apiKeyPlaceholder", { provider: provider.name })}
+                  value={entry.value}
+                  onChange={(e) => entry.setValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      void entry.save();
+                    }
+                  }}
+                  fullWidth
+                  autoFocus
+                  error={entry.rejected}
+                />
+                <EditorButton
+                  variant="contained"
+                  density="compact"
+                  size="small"
+                  onClick={() => void entry.save()}
+                  disabled={!entry.value.trim()}
+                  loading={entry.saving}
+                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                >
+                  {replacing
+                    ? t("i18n-next33.provider.replace")
+                    : t("i18n-next33.provider.connect")}
+                </EditorButton>
+              </FlexRow>
+              {entry.rejected && (
+                <FieldError alert sx={{ mt: SPACING.xs }}>
+                  {t("i18n-next33.provider.keyRejected")}
+                </FieldError>
+              )}
+            </FormField>
             <FlexRow
               justify="space-between"
               align="center"
@@ -422,6 +433,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
               <EditorButton
                 density="compact"
                 variant="text"
+                color="inherit"
                 size="small"
                 endIcon={<OpenInNewIcon />}
                 onClick={() =>
@@ -439,6 +451,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 <EditorButton
                   density="compact"
                   variant="text"
+                  color="inherit"
                   size="small"
                   onClick={() => void entry.saveAnyway()}
                   disabled={entry.saving}

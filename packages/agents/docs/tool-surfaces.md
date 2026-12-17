@@ -135,10 +135,10 @@ The onset and tempo detector lives in `@nodetool-ai/timeline`
 (`src/audioOnsets.ts`) so the timeline editor's Detect beats action runs the
 same code in the browser. `audio-dsp.ts` re-exports it.
 
-`src/analysis/mediabunny-runtime.ts` is where the Node codec adapter is
-registered, once per process. `sandbox-av-media.ts` imports it rather than
-keeping its own copy — two bootstraps racing to register the same adapter is
-the kind of thing that works until it does not.
+`src/analysis/mediabunny-runtime.ts` opens in-memory containers with pure-JS
+Mediabunny for container probing across Node and browsers. Codec-backed decode
+and encode route through `@nodetool-ai/runtime/media` (ffmpeg) on Node and
+WebCodecs in browsers.
 
 Audio headroom uses the original interleaved channel samples. Peak and clipping
 count individual channel samples, and `channel_samples_analyzed` is the
@@ -158,8 +158,9 @@ checks the real scheduling and response paths with a controlled decoder.
 
 Three properties worth keeping when changing any of this:
 
-- **No ffmpeg.** Mediabunny decodes, so an install with no managed runtime
-  tools still answers.
+- **Pure-JS container probes, runtime-backed decode.** Container metadata reads
+  stay pure JS via Mediabunny, while PCM and RGBA frame decode route through
+  `@nodetool-ai/runtime/media` on Node and WebCodecs in browsers.
 - **Every answer is bounded, and says so.** Series are decimated to a point
   budget (`decimated`), decoding stops at a duration cap (`truncated`), and
   video frames are never all held at once — `forEachVideoFrame` closes each one

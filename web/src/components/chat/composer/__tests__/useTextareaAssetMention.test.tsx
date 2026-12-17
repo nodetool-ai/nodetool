@@ -27,16 +27,18 @@ const MOCK_ENTITIES = stub<Entity[]>([
   }
 ]);
 const setActiveTab = jest.fn();
+const mockUseAssetMentionSearch = jest.fn((..._args: unknown[]) => ({
+  activeTab: "saved",
+  setActiveTab,
+  entities: MOCK_ENTITIES,
+  displayedAssets: MOCK_ASSETS,
+  handleRename: jest.fn()
+}));
 jest.mock(
   "../../../node_types/editing/promptComposer/useAssetMentionSearch",
   () => ({
-    useAssetMentionSearch: () => ({
-      activeTab: "saved",
-      setActiveTab,
-      entities: MOCK_ENTITIES,
-      displayedAssets: MOCK_ASSETS,
-      handleRename: jest.fn()
-    })
+    useAssetMentionSearch: (...args: unknown[]) =>
+      mockUseAssetMentionSearch(...args)
   })
 );
 
@@ -131,19 +133,22 @@ const Harness: React.FC<{
   onSelectAsset?: (asset: Asset) => void;
   onSelectEntity?: (entity: Entity) => void;
   includeEntities?: boolean;
-}> = ({ onSelectAsset, onSelectEntity, includeEntities }) => {
+  projectId?: string;
+}> = ({ onSelectAsset, onSelectEntity, includeEntities, projectId }) => {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [value, setValue] = useState("");
-  const { mentionMenu, handleKeyDown } = useTextareaAssetMention({
+  const { mentionMenu, handleKeyDown, isOpen } = useTextareaAssetMention({
     textareaRef: ref,
     value,
     setValue,
     onSelectAsset,
     onSelectEntity,
-    includeEntities
+    includeEntities,
+    projectId
   });
   return (
     <>
+      <span data-testid="mention-open">{String(isOpen)}</span>
       <textarea
         ref={ref}
         aria-label="prompt"
@@ -180,7 +185,10 @@ describe("removeMentionToken", () => {
 });
 
 describe("useTextareaAssetMention", () => {
-  beforeEach(() => setActiveTab.mockClear());
+  beforeEach(() => {
+    setActiveTab.mockClear();
+    mockUseAssetMentionSearch.mockClear();
+  });
 
   it("opens the picker when @ is typed at a word boundary", async () => {
     const user = userEvent.setup();
@@ -365,5 +373,80 @@ describe("useTextareaAssetMention", () => {
     await user.keyboard("{ArrowDown}");
     await user.keyboard("{Enter}");
     expect(onSelectAsset).toHaveBeenCalledWith(MOCK_ASSETS[0]);
+  });
+
+  it("reports isOpen state and forwards projectId to useAssetMentionSearch", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSelectAsset={jest.fn()} projectId="proj-home" />);
+    expect(screen.getByTestId("mention-open")).toHaveTextContent("false");
+    expect(mockUseAssetMentionSearch).toHaveBeenLastCalledWith(
+      null,
+      undefined,
+      undefined,
+      true,
+      "proj-home"
+    );
+
+    const textarea = screen.getByLabelText("prompt");
+    await user.type(textarea, "@mar");
+    await screen.findByTestId("asset-mention-menu");
+    expect(screen.getByTestId("mention-open")).toHaveTextContent("true");
+    expect(mockUseAssetMentionSearch).toHaveBeenLastCalledWith(
+      "mar",
+      undefined,
+      undefined,
+      true,
+      "proj-home"
+    );
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.getByTestId("mention-open")).toHaveTextContent("false")
+    );
+  });
+
+  it("opens above a bottom composer and clamps left on narrow mobile viewports", async () => {
+    const user = userEvent.setup();
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    const rectSpy = jest
+      .spyOn(HTMLTextAreaElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        top: 720,
+        bottom: 776,
+        left: 24,
+        right: 366,
+        width: 342,
+        height: 56,
+        x: 24,
+        y: 720,
+        toJSON: () => ({})
+      });
+
+    try {
+      render(<Harness onSelectAsset={jest.fn()} includeEntities />);
+      await user.type(screen.getByLabelText("prompt"), "@");
+      const menu = await screen.findByTestId("asset-mention-menu");
+      const wrapper = menu.parentElement as HTMLElement;
+      expect(wrapper.style.position).toBe("fixed");
+      expect(wrapper.style.top).toBe("");
+      expect(parseInt(wrapper.style.bottom, 10)).toBeGreaterThan(0);
+      // 380px menu width + left must stay within the 390px viewport.
+      const left = parseInt(wrapper.style.left, 10);
+      expect(left).toBeGreaterThanOrEqual(4);
+      expect(left + 380).toBeLessThanOrEqual(390);
+    } finally {
+      rectSpy.mockRestore();
+      Object.defineProperty(window, "innerWidth", {
+        value: originalWidth,
+        configurable: true
+      });
+      Object.defineProperty(window, "innerHeight", {
+        value: originalHeight,
+        configurable: true
+      });
+    }
   });
 });

@@ -4,10 +4,10 @@
  * studios. One instance, built from the generated `preset-catalog.json`.
  */
 
-import { createCatalog } from "@nodetool-ai/presets";
+import { catalogRowsSchema, createCatalog } from "@nodetool-ai/presets";
 import presetData from "@nodetool-ai/presets/preset-catalog.json";
 
-export const presetCatalog = createCatalog(presetData);
+export const presetCatalog = createCatalog(catalogRowsSchema.parse(presetData));
 
 /** Every camera preset, in catalogue order. */
 export const CAMERA_PRESETS = presetCatalog.filter({ kind: "camera" });
@@ -25,7 +25,7 @@ export const STUDIOS = [...presetCatalog.studios];
 
 /** Replace the shared exports before workspace surfaces mount. */
 export function setPresetCatalog(data: unknown): void {
-  const next = createCatalog(data);
+  const next = createCatalog(catalogRowsSchema.parse(data));
   Object.assign(presetCatalog, next);
   CAMERA_PRESETS.splice(0, CAMERA_PRESETS.length, ...next.filter({ kind: "camera" }));
   LOOK_PRESETS.splice(0, LOOK_PRESETS.length, ...next.filter({ kind: "look" }));

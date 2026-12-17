@@ -1,0 +1,928 @@
+#include "trigger_cron.h"
+
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <sstream>
+#include <unordered_map>
+#include <vector>
+
+namespace nodetool::daemon::server::triggers {
+namespace {
+
+constexpr std::int64_t kMinuteMs = 60'000;
+constexpr std::int64_t kDayMs = std::int64_t{24} * 60 * kMinuteMs;
+constexpr int kMaxWalkMinutes = 4 * 366 * 24 * 60;  // 4 years covers leap years (Feb 29)
+constexpr int kMaxSlotWalk = 100'000;
+
+std::string trim(std::string_view value) {
+    std::size_t start = 0;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start]))) ++start;
+    std::size_t end = value.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1]))) --end;
+    return std::string(value.substr(start, end - start));
+}
+
+std::string upperAscii(std::string_view value) {
+    std::string out(value);
+    for (char& ch : out) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    return out;
+}
+
+std::vector<std::string> splitWhitespace(std::string_view value) {
+    std::vector<std::string> parts;
+    std::size_t i = 0;
+    while (i < value.size()) {
+        while (i < value.size() && std::isspace(static_cast<unsigned char>(value[i]))) ++i;
+        if (i >= value.size()) break;
+        const std::size_t start = i;
+        while (i < value.size() && !std::isspace(static_cast<unsigned char>(value[i]))) ++i;
+        parts.emplace_back(value.substr(start, i - start));
+    }
+    return parts;
+}
+
+std::string joinSpaces(const std::vector<std::string>& parts) {
+    std::string out;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i > 0) out.push_back(' ');
+        out += parts[i];
+    }
+    return out;
+}
+
+// Civil calendar arithmetic (Howard Hinnant's algorithms).
+// Days since 1970-01-01.
+std::int64_t daysFromCivil(int y, unsigned m, unsigned d) noexcept {
+    y -= m <= 2 ? 1 : 0;
+    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + static_cast<std::int64_t>(doe) - 719468;
+}
+
+struct CivilDate {
+    int year = 1970;
+    int month = 1;  // 1..12
+    int day = 1;    // 1..31
+    int dow = 4;    // 0=Sunday..6=Saturday
+};
+
+CivilDate civilFromDays(std::int64_t z) noexcept {
+    const std::int64_t dow = ((z + 4) % 7 + 7) % 7;
+    z += 719468;
+    const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    const unsigned doe = static_cast<unsigned>(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int y = static_cast<int>(yoe) + static_cast<int>(era * 400);
+    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const unsigned mp = (5 * doy + 2) / 153;
+    const unsigned d = doy - (153 * mp + 2) / 5 + 1;
+    const unsigned m = mp + (mp < 10 ? 3 : -9);
+    y += (m <= 2 ? 1 : 0);
+    return {y, static_cast<int>(m), static_cast<int>(d), static_cast<int>(dow)};
+}
+
+int daysInMonth(int year, int month) noexcept {
+    static constexpr std::array<int, 12> kDays{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month == 2) {
+        const bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+        return leap ? 29 : 28;
+    }
+    return kDays[static_cast<std::size_t>(month - 1)];
+}
+
+struct DateTime {
+    int year = 1970;
+    int month = 1;
+    int day = 1;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+    int dow = 4;  // 0=Sun..6=Sat
+};
+
+DateTime utcDateTime(std::int64_t epochSec) noexcept {
+    std::int64_t days = epochSec / 86400;
+    std::int64_t rem = epochSec % 86400;
+    if (rem < 0) {
+        rem += 86400;
+        --days;
+    }
+    const CivilDate date = civilFromDays(days);
+    const int hour = static_cast<int>(rem / 3600);
+    rem %= 3600;
+    const int minute = static_cast<int>(rem / 60);
+    const int second = static_cast<int>(rem % 60);
+    return {date.year, date.month, date.day, hour, minute, second, date.dow};
+}
+
+std::int64_t utcEpochSeconds(int year, int month, int day, int hour, int minute, int second) noexcept {
+    return daysFromCivil(year, static_cast<unsigned>(month), static_cast<unsigned>(day)) * 86400 +
+           static_cast<std::int64_t>(hour) * 3600 + static_cast<std::int64_t>(minute) * 60 + second;
+}
+
+// --- RFC 8536 TZif + POSIX TZ footer reader (POSIX) / chrono::tzdb (Windows) ---
+
+struct PosixTransitionRule {
+    enum class Kind { None, MmWd, Julian1, Julian0 };
+    Kind kind = Kind::None;
+    int month = 0;      // 1..12 for MmWd
+    int week = 0;       // 1..5 for MmWd
+    int dow = 0;        // 0..6 for MmWd
+    int day = 0;        // Julian day
+    int timeSec = 7200; // default 02:00:00
+};
+
+struct PosixTz {
+    bool valid = false;
+    int stdOffsetSec = 0;  // east-positive (opposite of POSIX sign!)
+    bool hasDst = false;
+    int dstOffsetSec = 0;
+    PosixTransitionRule startRule;
+    PosixTransitionRule endRule;
+};
+
+bool parseUnsignedInt(std::string_view s, std::size_t& pos, int& out) {
+    if (pos >= s.size() || !std::isdigit(static_cast<unsigned char>(s[pos]))) return false;
+    int val = 0;
+    while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
+        val = val * 10 + (s[pos] - '0');
+        ++pos;
+    }
+    out = val;
+    return true;
+}
+
+bool parseTzAbbr(std::string_view s, std::size_t& pos) {
+    if (pos >= s.size()) return false;
+    if (s[pos] == '<') {
+        ++pos;
+        const std::size_t start = pos;
+        while (pos < s.size() && s[pos] != '>') ++pos;
+        if (pos >= s.size() || pos == start) return false;
+        ++pos;
+        return true;
+    }
+    const std::size_t start = pos;
+    while (pos < s.size() && std::isalpha(static_cast<unsigned char>(s[pos]))) ++pos;
+    return pos > start;
+}
+
+bool parseHmsOffset(std::string_view s, std::size_t& pos, int& secondsOut) {
+    int sign = 1;
+    if (pos < s.size() && s[pos] == '+') {
+        ++pos;
+    } else if (pos < s.size() && s[pos] == '-') {
+        sign = -1;
+        ++pos;
+    }
+    int hh = 0;
+    if (!parseUnsignedInt(s, pos, hh)) return false;
+    int mm = 0;
+    int ss = 0;
+    if (pos < s.size() && s[pos] == ':') {
+        ++pos;
+        if (!parseUnsignedInt(s, pos, mm)) return false;
+        if (pos < s.size() && s[pos] == ':') {
+            ++pos;
+            if (!parseUnsignedInt(s, pos, ss)) return false;
+        }
+    }
+    secondsOut = sign * (hh * 3600 + mm * 60 + ss);
+    return true;
+}
+
+bool parseRule(std::string_view s, std::size_t& pos, PosixTransitionRule& rule) {
+    if (pos >= s.size()) return false;
+    if (s[pos] == 'M' || s[pos] == 'm') {
+        ++pos;
+        rule.kind = PosixTransitionRule::Kind::MmWd;
+        if (!parseUnsignedInt(s, pos, rule.month) || pos >= s.size() || s[pos] != '.') return false;
+        ++pos;
+        if (!parseUnsignedInt(s, pos, rule.week) || pos >= s.size() || s[pos] != '.') return false;
+        ++pos;
+        if (!parseUnsignedInt(s, pos, rule.dow)) return false;
+    } else if (s[pos] == 'J' || s[pos] == 'j') {
+        ++pos;
+        rule.kind = PosixTransitionRule::Kind::Julian1;
+        if (!parseUnsignedInt(s, pos, rule.day)) return false;
+    } else {
+        rule.kind = PosixTransitionRule::Kind::Julian0;
+        if (!parseUnsignedInt(s, pos, rule.day)) return false;
+    }
+    rule.timeSec = 7200;
+    if (pos < s.size() && s[pos] == '/') {
+        ++pos;
+        if (!parseHmsOffset(s, pos, rule.timeSec)) return false;
+    }
+    return true;
+}
+
+PosixTz parsePosixTz(std::string_view spec) {
+    PosixTz tz;
+    std::size_t pos = 0;
+    if (!parseTzAbbr(spec, pos)) return tz;
+    int posixStd = 0;
+    if (!parseHmsOffset(spec, pos, posixStd)) return tz;
+    tz.stdOffsetSec = -posixStd;
+    tz.valid = true;
+    if (pos >= spec.size()) return tz;
+
+    if (!parseTzAbbr(spec, pos)) return tz;
+    tz.hasDst = true;
+    if (pos < spec.size() && spec[pos] != ',') {
+        int posixDst = 0;
+        if (parseHmsOffset(spec, pos, posixDst)) {
+            tz.dstOffsetSec = -posixDst;
+        } else {
+            tz.dstOffsetSec = tz.stdOffsetSec + 3600;
+        }
+    } else {
+        tz.dstOffsetSec = tz.stdOffsetSec + 3600;
+    }
+    if (pos < spec.size() && spec[pos] == ',') {
+        ++pos;
+        if (!parseRule(spec, pos, tz.startRule)) {
+            tz.hasDst = false;
+            return tz;
+        }
+        if (pos >= spec.size() || spec[pos] != ',') {
+            tz.hasDst = false;
+            return tz;
+        }
+        ++pos;
+        if (!parseRule(spec, pos, tz.endRule)) {
+            tz.hasDst = false;
+            return tz;
+        }
+    } else {
+        tz.hasDst = false;
+    }
+    return tz;
+}
+
+std::int64_t ruleTransitionUtcSec(int year, const PosixTransitionRule& rule, int offsetBeforeSec) {
+    std::int64_t dayEpoch = 0;
+    if (rule.kind == PosixTransitionRule::Kind::MmWd) {
+        const int dim = daysInMonth(year, rule.month);
+        const std::int64_t firstDay = daysFromCivil(year, static_cast<unsigned>(rule.month), 1);
+        const int firstDow = civilFromDays(firstDay).dow;
+        int dayOfMonth = 1 + ((rule.dow - firstDow + 7) % 7) + (rule.week - 1) * 7;
+        while (dayOfMonth > dim) dayOfMonth -= 7;
+        dayEpoch = daysFromCivil(year, static_cast<unsigned>(rule.month), static_cast<unsigned>(dayOfMonth));
+    } else if (rule.kind == PosixTransitionRule::Kind::Julian1) {
+        const bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+        int zeroBased = rule.day - 1;
+        if (leap && rule.day >= 60) ++zeroBased;
+        dayEpoch = daysFromCivil(year, 1, 1) + zeroBased;
+    } else {
+        dayEpoch = daysFromCivil(year, 1, 1) + rule.day;
+    }
+    return dayEpoch * 86400 + rule.timeSec - offsetBeforeSec;
+}
+
+int posixOffsetAt(const PosixTz& tz, std::int64_t utcSec) {
+    if (!tz.hasDst) return tz.stdOffsetSec;
+    const int year = utcDateTime(utcSec).year;
+    const std::int64_t start = ruleTransitionUtcSec(year, tz.startRule, tz.stdOffsetSec);
+    const std::int64_t end = ruleTransitionUtcSec(year, tz.endRule, tz.dstOffsetSec);
+    if (start < end) {
+        return (utcSec >= start && utcSec < end) ? tz.dstOffsetSec : tz.stdOffsetSec;
+    }
+    // Southern hemisphere: DST spans year boundary.
+    return (utcSec >= end && utcSec < start) ? tz.stdOffsetSec : tz.dstOffsetSec;
+}
+
+struct TimeZoneData {
+    std::vector<std::int64_t> transitions;
+    std::vector<std::uint8_t> typeIndices;
+    std::vector<int> offsetsSec;
+    int initialOffsetSec = 0;
+    PosixTz footer;
+
+    int offsetSecAt(std::int64_t utcSec) const {
+        if (transitions.empty()) {
+            if (footer.valid) return posixOffsetAt(footer, utcSec);
+            return initialOffsetSec;
+        }
+        if (utcSec < transitions.front()) return initialOffsetSec;
+        if (utcSec >= transitions.back() && footer.valid) {
+            return posixOffsetAt(footer, utcSec);
+        }
+        const auto it = std::upper_bound(transitions.begin(), transitions.end(), utcSec);
+        const std::size_t idx = static_cast<std::size_t>(std::distance(transitions.begin(), it) - 1);
+        return offsetsSec[typeIndices[idx]];
+    }
+};
+
+std::uint32_t readBe32(const unsigned char* p) noexcept {
+    return (static_cast<std::uint32_t>(p[0]) << 24U) | (static_cast<std::uint32_t>(p[1]) << 16U) |
+           (static_cast<std::uint32_t>(p[2]) << 8U) | static_cast<std::uint32_t>(p[3]);
+}
+
+std::int64_t readBe64(const unsigned char* p) noexcept {
+    std::uint64_t v = 0;
+    for (int i = 0; i < 8; ++i) v = (v << 8U) | static_cast<std::uint64_t>(p[i]);
+    return static_cast<std::int64_t>(v);
+}
+
+bool parseTzifBlock(const unsigned char* data, std::size_t size, bool is64, std::size_t& consumed, TimeZoneData& out) {
+    if (size < 44 || std::memcmp(data, "TZif", 4) != 0) return false;
+    const std::uint32_t isutcnt = readBe32(data + 20);
+    const std::uint32_t isstdcnt = readBe32(data + 24);
+    const std::uint32_t leapcnt = readBe32(data + 28);
+    const std::uint32_t timecnt = readBe32(data + 32);
+    const std::uint32_t typecnt = readBe32(data + 36);
+    const std::uint32_t charcnt = readBe32(data + 40);
+    if (typecnt == 0) return false;
+    const std::size_t timeSize = is64 ? 8 : 4;
+    const std::size_t leapSize = is64 ? 12 : 8;
+    const std::size_t needed = 44 + static_cast<std::size_t>(timecnt) * (timeSize + 1) +
+                               static_cast<std::size_t>(typecnt) * 6 + charcnt +
+                               static_cast<std::size_t>(leapcnt) * leapSize + isstdcnt + isutcnt;
+    if (needed > size) return false;
+
+    const unsigned char* p = data + 44;
+    out.transitions.clear();
+    out.transitions.reserve(timecnt);
+    for (std::uint32_t i = 0; i < timecnt; ++i) {
+        out.transitions.push_back(is64 ? readBe64(p) : static_cast<std::int32_t>(readBe32(p)));
+        p += timeSize;
+    }
+    out.typeIndices.assign(p, p + timecnt);
+    p += timecnt;
+
+    out.offsetsSec.clear();
+    out.offsetsSec.reserve(typecnt);
+    int firstStd = 0;
+    bool foundStd = false;
+    for (std::uint32_t i = 0; i < typecnt; ++i) {
+        const int off = static_cast<std::int32_t>(readBe32(p));
+        const bool isDst = p[4] != 0;
+        if (!foundStd && !isDst) {
+            firstStd = off;
+            foundStd = true;
+        }
+        out.offsetsSec.push_back(off);
+        p += 6;
+    }
+    for (const std::uint8_t idx : out.typeIndices) {
+        if (idx >= out.offsetsSec.size()) return false;
+    }
+    out.initialOffsetSec = foundStd ? firstStd : out.offsetsSec.front();
+    consumed = needed;
+    return true;
+}
+
+bool validZoneName(std::string_view name) {
+    if (name.empty() || name.size() > 128 || name.front() == '/' || name.back() == '/') return false;
+    if (name.find("..") != std::string_view::npos || name.find('\\') != std::string_view::npos) return false;
+    for (const char ch : name) {
+        const unsigned char u = static_cast<unsigned char>(ch);
+        if (!(std::isalnum(u) || ch == '/' || ch == '_' || ch == '-' || ch == '+')) return false;
+    }
+    return true;
+}
+
+std::optional<TimeZoneData> loadTimeZone(std::string_view zoneName) {
+    const std::string name = trim(zoneName);
+    if (!validZoneName(name)) return std::nullopt;
+    if (name == "UTC" || name == "Etc/UTC" || name == "GMT" || name == "Etc/GMT" || name == "Z") {
+        TimeZoneData utc;
+        utc.initialOffsetSec = 0;
+        return utc;
+    }
+    static std::mutex cacheMutex;
+    static std::unordered_map<std::string, std::optional<TimeZoneData>> cache;
+    {
+        std::lock_guard lock(cacheMutex);
+        if (const auto it = cache.find(name); it != cache.end()) return it->second;
+    }
+
+    std::optional<TimeZoneData> loaded;
+    namespace fs = std::filesystem;
+    for (const char* root : {"/usr/share/zoneinfo", "/var/db/timezone/zoneinfo", "/etc/zoneinfo"}) {
+        std::error_code ec;
+        const fs::path candidate = fs::path(root) / name;
+        if (!fs::is_regular_file(candidate, ec)) continue;
+        std::ifstream file(candidate, std::ios::binary);
+        if (!file) continue;
+        const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (bytes.size() < 44 || std::memcmp(bytes.data(), "TZif", 4) != 0) continue;
+        const char ver = static_cast<char>(bytes[4]);
+        std::size_t consumed1 = 0;
+        TimeZoneData v1;
+        if (!parseTzifBlock(bytes.data(), bytes.size(), false, consumed1, v1)) continue;
+        if ((ver == '2' || ver == '3' || ver == '4') && consumed1 < bytes.size()) {
+            std::size_t consumed2 = 0;
+            TimeZoneData v2;
+            if (parseTzifBlock(bytes.data() + consumed1, bytes.size() - consumed1, true, consumed2, v2)) {
+                const std::size_t footerStart = consumed1 + consumed2;
+                if (footerStart < bytes.size()) {
+                    std::string footer(reinterpret_cast<const char*>(bytes.data() + footerStart), bytes.size() - footerStart);
+                    const std::string trimmed = trim(footer);
+                    if (!trimmed.empty()) v2.footer = parsePosixTz(trimmed);
+                }
+                loaded = std::move(v2);
+                break;
+            }
+        }
+        loaded = std::move(v1);
+        break;
+    }
+
+    std::lock_guard lock(cacheMutex);
+    cache.emplace(name, loaded);
+    return loaded;
+}
+
+// --- 5-field Vixie cron parser ---
+
+struct CronPattern {
+    std::bitset<60> minutes;
+    std::bitset<24> hours;
+    std::bitset<32> dom;    // 1..31
+    std::bitset<13> months; // 1..12
+    std::bitset<7> dow;     // 0..6 (Sunday=0)
+    bool domWildcard = false;
+    bool dowWildcard = false;
+    bool hourWildcard = false;
+
+    bool matchesDate(int month, int day, int dayOfWeek) const noexcept {
+        if (month < 1 || month >= static_cast<int>(months.size()) || !months[static_cast<std::size_t>(month)]) return false;
+        const bool domHit = day >= 0 && day < static_cast<int>(dom.size()) && dom[static_cast<std::size_t>(day)];
+        const bool dowHit = dayOfWeek >= 0 && dayOfWeek < static_cast<int>(dow.size()) && dow[static_cast<std::size_t>(dayOfWeek)];
+        if (domWildcard && dowWildcard) return true;
+        if (domWildcard) return dowHit;
+        if (dowWildcard) return domHit;
+        return domHit || dowHit; // Vixie cron OR-semantics when both DOM and DOW are restricted.
+    }
+
+    bool matches(const DateTime& dt) const noexcept {
+        if (dt.minute < 0 || dt.minute >= static_cast<int>(minutes.size())) return false;
+        if (dt.hour < 0 || dt.hour >= static_cast<int>(hours.size())) return false;
+        return minutes[static_cast<std::size_t>(dt.minute)] &&
+               hours[static_cast<std::size_t>(dt.hour)] &&
+               matchesDate(dt.month, dt.day, dt.dow);
+    }
+};
+
+std::optional<int> parseFieldToken(std::string_view raw, int minVal, int maxVal, bool isMonth, bool isDow) {
+    const std::string token = upperAscii(raw);
+    if (token.empty()) return std::nullopt;
+    if (isMonth) {
+        static constexpr std::array<std::string_view, 12> kMonths{
+            "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+        for (int i = 0; i < 12; ++i) {
+            if (token == kMonths[static_cast<std::size_t>(i)]) return i + 1;
+        }
+    }
+    if (isDow) {
+        static constexpr std::array<std::string_view, 7> kDays{"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+        for (int i = 0; i < 7; ++i) {
+            if (token == kDays[static_cast<std::size_t>(i)]) return i;
+        }
+    }
+    for (const char ch : token) {
+        if (!std::isdigit(static_cast<unsigned char>(ch))) return std::nullopt;
+    }
+    int value = 0;
+    try {
+        value = std::stoi(token);
+    } catch (...) {
+        return std::nullopt;
+    }
+    if (isDow && value == 7) return 0;
+    if (value < minVal || value > maxVal) return std::nullopt;
+    return value;
+}
+
+template <std::size_t N>
+std::optional<std::string> parseField(std::string_view field, int minVal, int maxVal, bool isMonth, bool isDow,
+                                      std::bitset<N>& bits, bool* isWildcard = nullptr) {
+    bits.reset();
+    if (isWildcard) *isWildcard = (field == "*" || field.starts_with("*/"));
+    std::size_t start = 0;
+    while (start <= field.size()) {
+        const std::size_t comma = field.find(',', start);
+        const std::string_view part =
+            comma == std::string_view::npos ? field.substr(start) : field.substr(start, comma - start);
+        if (part.empty()) return "empty list item";
+
+        const std::size_t slash = part.find('/');
+        const std::string_view rangePart = slash == std::string_view::npos ? part : part.substr(0, slash);
+        int step = 1;
+        if (slash != std::string_view::npos) {
+            const std::string_view stepStr = part.substr(slash + 1);
+            if (stepStr.empty()) return "missing step value";
+            for (const char ch : stepStr) {
+                if (!std::isdigit(static_cast<unsigned char>(ch))) return "invalid step value";
+            }
+            try {
+                step = std::stoi(std::string(stepStr));
+            } catch (...) {
+                return "invalid step value";
+            }
+            if (step <= 0) return "step must be positive";
+        }
+
+        int rangeStart = minVal;
+        int rangeEnd = maxVal;
+        if (rangePart == "*") {
+            rangeStart = minVal;
+            rangeEnd = maxVal;
+        } else if (const std::size_t dash = rangePart.find('-'); dash != std::string_view::npos) {
+            const auto a = parseFieldToken(rangePart.substr(0, dash), minVal, maxVal, isMonth, isDow);
+            const auto b = parseFieldToken(rangePart.substr(dash + 1), minVal, maxVal, isMonth, isDow);
+            if (!a || !b) return "invalid range";
+            rangeStart = *a;
+            rangeEnd = *b;
+            if (isDow && rangeStart > rangeEnd && rangeEnd == 0) {
+                // Allow e.g. 5-7 (Fri-Sun) where 7 mapped to 0.
+                for (int v = rangeStart; v <= 6; v += step) bits.set(static_cast<std::size_t>(v));
+                if ((7 - rangeStart) % step == 0) bits.set(0);
+                if (comma == std::string_view::npos) break;
+                start = comma + 1;
+                continue;
+            }
+            if (rangeStart > rangeEnd) return "range start exceeds end";
+        } else {
+            const auto single = parseFieldToken(rangePart, minVal, maxVal, isMonth, isDow);
+            if (!single) return "invalid field value";
+            rangeStart = *single;
+            rangeEnd = slash == std::string_view::npos ? *single : maxVal;
+        }
+
+        for (int v = rangeStart; v <= rangeEnd; v += step) {
+            bits.set(static_cast<std::size_t>(isDow && v == 7 ? 0 : v));
+        }
+
+        if (comma == std::string_view::npos) break;
+        start = comma + 1;
+    }
+    if (bits.none()) return "field matches no value";
+    return std::nullopt;
+}
+
+bool parseCron(std::string_view expr, CronPattern& out, std::string& error) {
+    const std::string trimmed = trim(expr);
+    if (trimmed.empty()) {
+        error = "Cron expression is empty. Use five fields, for example 0 8 * * 1-5.";
+        return false;
+    }
+    const auto fields = splitWhitespace(trimmed);
+    const std::string normalized = joinSpaces(fields);
+    if (fields.size() != 5) {
+        error = "Cron expression \"" + normalized + "\" has " + std::to_string(fields.size()) +
+                " fields. Use exactly 5: minute, hour, day of month, month, day of week.";
+        return false;
+    }
+    out = CronPattern{};
+    out.hourWildcard = fields[1].starts_with('*');
+    if (auto err = parseField(fields[0], 0, 59, false, false, out.minutes)) {
+        error = "Invalid cron expression \"" + normalized + "\": minute " + *err;
+        return false;
+    }
+    if (auto err = parseField(fields[1], 0, 23, false, false, out.hours)) {
+        error = "Invalid cron expression \"" + normalized + "\": hour " + *err;
+        return false;
+    }
+    if (auto err = parseField(fields[2], 1, 31, false, false, out.dom, &out.domWildcard)) {
+        error = "Invalid cron expression \"" + normalized + "\": day of month " + *err;
+        return false;
+    }
+    if (auto err = parseField(fields[3], 1, 12, true, false, out.months)) {
+        error = "Invalid cron expression \"" + normalized + "\": month " + *err;
+        return false;
+    }
+    if (auto err = parseField(fields[4], 0, 6, false, true, out.dow, &out.dowWildcard)) {
+        error = "Invalid cron expression \"" + normalized + "\": day of week " + *err;
+        return false;
+    }
+    // Note: standard Vixie cron treats `*` (without step) as wildcard for DOM/DOW OR-semantics.
+    out.domWildcard = (fields[2] == "*");
+    out.dowWildcard = (fields[4] == "*");
+    return true;
+}
+
+// Next UTC slot strictly after `afterMs` (rounded up to whole minute).
+std::optional<std::int64_t> nextUtcSlotMs(const CronPattern& pattern, std::int64_t afterMs) {
+    // Strictly after afterMs, at second 0.
+    std::int64_t minuteEpoch = (afterMs >= 0 ? (afterMs / kMinuteMs) + 1 : -(((-afterMs) - 1) / kMinuteMs));
+    const std::int64_t maxMinute = minuteEpoch + kMaxWalkMinutes;
+    while (minuteEpoch <= maxMinute) {
+        const DateTime dt = utcDateTime(minuteEpoch * 60);
+        if (!pattern.months.test(static_cast<std::size_t>(dt.month))) {
+            const int nextMonth = dt.month == 12 ? 1 : dt.month + 1;
+            const int nextYear = dt.month == 12 ? dt.year + 1 : dt.year;
+            minuteEpoch = utcEpochSeconds(nextYear, nextMonth, 1, 0, 0, 0) / 60;
+            continue;
+        }
+        if (!pattern.matchesDate(dt.month, dt.day, dt.dow)) {
+            const int dim = daysInMonth(dt.year, dt.month);
+            const int nextDay = dt.day == dim ? 1 : dt.day + 1;
+            const int nextMonth = dt.day == dim ? (dt.month == 12 ? 1 : dt.month + 1) : dt.month;
+            const int nextYear = (dt.day == dim && dt.month == 12) ? dt.year + 1 : dt.year;
+            minuteEpoch = utcEpochSeconds(nextYear, nextMonth, nextDay, 0, 0, 0) / 60;
+            continue;
+        }
+        if (!pattern.hours.test(static_cast<std::size_t>(dt.hour))) {
+            const int nextHour = dt.hour + 1;
+            if (nextHour < 24) {
+                minuteEpoch = utcEpochSeconds(dt.year, dt.month, dt.day, nextHour, 0, 0) / 60;
+            } else {
+                const int dim = daysInMonth(dt.year, dt.month);
+                const int nextDay = dt.day == dim ? 1 : dt.day + 1;
+                const int nextMonth = dt.day == dim ? (dt.month == 12 ? 1 : dt.month + 1) : dt.month;
+                const int nextYear = (dt.day == dim && dt.month == 12) ? dt.year + 1 : dt.year;
+                minuteEpoch = utcEpochSeconds(nextYear, nextMonth, nextDay, 0, 0, 0) / 60;
+            }
+            continue;
+        }
+        if (pattern.minutes.test(static_cast<std::size_t>(dt.minute))) {
+            return minuteEpoch * kMinuteMs;
+        }
+        ++minuteEpoch;
+    }
+    return std::nullopt;
+}
+
+std::int64_t zoneOffsetMs(const TimeZoneData& tz, std::int64_t instantMs) {
+    const std::int64_t sec = instantMs >= 0 ? instantMs / 1000 : -(((-instantMs) + 999) / 1000);
+    return static_cast<std::int64_t>(tz.offsetSecAt(sec)) * 1000;
+}
+
+// Mirrors wallSlotInstantMs in packages/nodes-utils/src/cron-schedule.ts.
+std::int64_t wallSlotInstantMs(const TimeZoneData& tz, std::int64_t wallMs) {
+    const std::int64_t before = zoneOffsetMs(tz, wallMs - kDayMs);
+    const std::int64_t after = zoneOffsetMs(tz, wallMs + kDayMs);
+    std::vector<std::int64_t> candidates;
+    for (const std::int64_t offset : {before, after}) {
+        const std::int64_t instant = wallMs - offset;
+        if (zoneOffsetMs(tz, instant) == offset) {
+            if (std::find(candidates.begin(), candidates.end(), instant) == candidates.end()) {
+                candidates.push_back(instant);
+            }
+        }
+    }
+    if (!candidates.empty()) {
+        return *std::min_element(candidates.begin(), candidates.end());
+    }
+    // Spring-forward gap: binary search for the first instant after the gap.
+    std::int64_t low = wallMs - std::max(before, after);
+    std::int64_t high = wallMs - std::min(before, after);
+    const std::int64_t offsetBeforeGap = zoneOffsetMs(tz, low);
+    while (high - low > 1) {
+        const std::int64_t middle = low + (high - low) / 2;
+        if (zoneOffsetMs(tz, middle) == offsetBeforeGap) low = middle;
+        else high = middle;
+    }
+    return high;
+}
+
+double readNumber(const nlohmann::json& config, const char* key, double fallback) {
+    if (!config.is_object()) return fallback;
+    const auto it = config.find(key);
+    if (it == config.end() || it->is_null()) return fallback;
+    if (it->is_number()) {
+        const double v = it->get<double>();
+        return std::isfinite(v) ? v : fallback;
+    }
+    if (it->is_string()) {
+        try {
+            const double v = std::stod(it->get<std::string>());
+            return std::isfinite(v) ? v : fallback;
+        } catch (...) {
+            return fallback;
+        }
+    }
+    return fallback;
+}
+
+bool readBool(const nlohmann::json& config, const char* key, bool fallback) {
+    if (!config.is_object()) return fallback;
+    const auto it = config.find(key);
+    if (it == config.end() || it->is_null()) return fallback;
+    if (it->is_boolean()) return it->get<bool>();
+    if (it->is_number_integer()) return it->get<std::int64_t>() != 0;
+    return fallback;
+}
+
+} // namespace
+
+std::optional<std::string> cronExprError(std::string_view expr) {
+    CronPattern pattern;
+    std::string error;
+    if (!parseCron(expr, pattern, error)) return error;
+    // Check that the expression actually matches at least one date (e.g. reject 0 0 30 2 *).
+    const std::int64_t probe = utcEpochSeconds(2024, 1, 1, 0, 0, 0) * 1000;
+    if (!nextUtcSlotMs(pattern, probe)) {
+        const std::string normalized = joinSpaces(splitWhitespace(trim(expr)));
+        return "Cron expression \"" + normalized + "\" never matches a date.";
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> cronTimezoneError(std::string_view timezone) {
+    const std::string zone = trim(timezone);
+    if (zone.empty()) {
+        return "Timezone is empty. Use an IANA name such as Europe/Berlin or " + std::string(kDefaultCronTz) + ".";
+    }
+    if (!loadTimeZone(zone)) {
+        return "Unknown timezone \"" + zone + "\". Use an IANA name such as Europe/Berlin or America/New_York.";
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> cronScheduleError(std::string_view expr, std::string_view timezone) {
+    if (auto err = cronExprError(expr)) return err;
+    return cronTimezoneError(timezone);
+}
+
+std::optional<std::int64_t> nextCronFireMs(std::string_view expr, std::string_view timezone, std::int64_t afterMs) {
+    CronPattern pattern;
+    std::string error;
+    if (!parseCron(expr, pattern, error)) return std::nullopt;
+    const auto tz = loadTimeZone(timezone);
+    if (!tz) return std::nullopt;
+
+    if (pattern.hourWildcard) {
+        // Wildcard hour fires in real time: walk real-time minutes after afterMs and check zone wall clock.
+        std::int64_t minuteEpoch = (afterMs >= 0 ? (afterMs / kMinuteMs) + 1 : -(((-afterMs) - 1) / kMinuteMs));
+        const std::int64_t maxMinute = minuteEpoch + kMaxWalkMinutes;
+        while (minuteEpoch <= maxMinute) {
+            const std::int64_t instantMs = minuteEpoch * kMinuteMs;
+            const std::int64_t wallSec = (instantMs + zoneOffsetMs(*tz, instantMs)) / 1000;
+            const DateTime wall = utcDateTime(wallSec);
+            if (pattern.matches(wall)) return instantMs;
+            // Fast-forward by hours/days when date doesn't match and no transition is nearby.
+            if (!pattern.matchesDate(wall.month, wall.day, wall.dow) && wall.hour < 21) {
+                minuteEpoch += 60;
+            } else {
+                ++minuteEpoch;
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Fixed hour: walk wall-clock slots as if UTC and resolve each through wallSlotInstantMs.
+    std::int64_t wall = afterMs + zoneOffsetMs(*tz, afterMs);
+    for (int walked = 0; walked < kMaxSlotWalk; ++walked) {
+        const auto slot = nextUtcSlotMs(pattern, wall);
+        if (!slot) return std::nullopt;
+        wall = *slot;
+        const std::int64_t instant = wallSlotInstantMs(*tz, wall);
+        if (instant > afterMs) return instant;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::int64_t> parseIsoMs(std::string_view iso) {
+    const std::string s = trim(iso);
+    if (s.size() < 19) return std::nullopt;
+    const auto parseDigits = [](std::string_view text, std::size_t pos, std::size_t count, int& out) -> bool {
+        if (pos + count > text.size()) return false;
+        int val = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const unsigned char c = static_cast<unsigned char>(text[pos + i]);
+            if (c < '0' || c > '9') return false;
+            val = val * 10 + static_cast<int>(c - '0');
+        }
+        out = val;
+        return true;
+    };
+    int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+    const bool sepOk = s[4] == '-' && s[7] == '-' && (s[10] == 'T' || s[10] == ' ') && s[13] == ':' && s[16] == ':';
+    if (!sepOk || !parseDigits(s, 0, 4, year) || !parseDigits(s, 5, 2, month) || !parseDigits(s, 8, 2, day) ||
+        !parseDigits(s, 11, 2, hour) || !parseDigits(s, 14, 2, minute) || !parseDigits(s, 17, 2, second)) {
+        return std::nullopt;
+    }
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
+        return std::nullopt;
+    }
+    std::size_t pos = 19;
+    int ms = 0;
+    if (pos < s.size() && s[pos] == '.') {
+        ++pos;
+        int scale = 100;
+        while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
+            if (scale > 0) {
+                ms += (s[pos] - '0') * scale;
+                scale /= 10;
+            }
+            ++pos;
+        }
+    }
+    int tzOffsetSec = 0;
+    if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+        const int sign = s[pos] == '+' ? 1 : -1;
+        ++pos;
+        int tzh = 0, tzm = 0;
+        if (parseDigits(s, pos, 2, tzh)) {
+            if (pos + 2 < s.size() && s[pos + 2] == ':') {
+                (void)parseDigits(s, pos + 3, 2, tzm);
+            }
+            tzOffsetSec = sign * (tzh * 3600 + tzm * 60);
+        }
+    }
+    return (utcEpochSeconds(year, month, day, hour, minute, second) - tzOffsetSec) * 1000 + ms;
+}
+
+std::string isoFromMs(std::int64_t epochMs) {
+    std::int64_t sec = epochMs / 1000;
+    std::int64_t ms = epochMs % 1000;
+    if (ms < 0) {
+        ms += 1000;
+        --sec;
+    }
+    const DateTime dt = utcDateTime(sec);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d.%03lldZ", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second,
+                  static_cast<long long>(ms));
+    return std::string(buf);
+}
+
+std::optional<CronSettings> scheduleCronSettings(const ScheduleRowView& row) {
+    if (row.kind != kScheduleKind || !row.config.is_object()) return std::nullopt;
+    const auto it = row.config.find("cron_expr");
+    if (it == row.config.end() || !it->is_string()) return std::nullopt;
+    std::string tz(kDefaultCronTz);
+    if (const auto tzIt = row.config.find("cron_tz"); tzIt != row.config.end() && tzIt->is_string()) {
+        tz = tzIt->get<std::string>();
+    }
+    return CronSettings{it->get<std::string>(), std::move(tz)};
+}
+
+std::optional<ScheduleTiming> computeScheduleTiming(const ScheduleRowView& row) {
+    if (row.kind != kScheduleKind) return std::nullopt;
+    if (const auto cron = scheduleCronSettings(row)) {
+        std::optional<std::int64_t> anchor;
+        const auto consider = [&](const std::optional<std::string>& iso) {
+            if (!iso) return;
+            if (const auto ms = parseIsoMs(*iso)) {
+                if (!anchor || *ms > *anchor) anchor = ms;
+            }
+        };
+        consider(row.createdAt);
+        consider(row.cursor);
+        consider(row.lastFiredAt);
+        if (!anchor) return std::nullopt;
+        const auto next = nextCronFireMs(cron->expr, cron->timezone, *anchor);
+        if (!next) return std::nullopt;
+        ScheduleTiming out;
+        out.mode = ScheduleTiming::Mode::Cron;
+        out.cron = *cron;
+        out.nextFireAtMs = *next;
+        return out;
+    }
+
+    const double intervalSeconds = readNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
+    const std::int64_t intervalMs = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::llround(intervalSeconds * 1000.0)));
+    if (row.lastFiredAt) {
+        if (const auto lastMs = parseIsoMs(*row.lastFiredAt)) {
+            ScheduleTiming out;
+            out.mode = ScheduleTiming::Mode::Interval;
+            out.intervalSeconds = intervalSeconds;
+            out.intervalMs = intervalMs;
+            out.nextFireAtMs = *lastMs + intervalMs;
+            return out;
+        }
+    }
+    const auto createdMs = parseIsoMs(row.createdAt);
+    if (!createdMs) return std::nullopt;
+    const double initialDelaySeconds = readNumber(row.config, "initial_delay_seconds", 0.0);
+    const bool emitOnStart = readBool(row.config, "emit_on_start", true);
+    ScheduleTiming out;
+    out.mode = ScheduleTiming::Mode::Interval;
+    out.intervalSeconds = intervalSeconds;
+    out.intervalMs = intervalMs;
+    out.nextFireAtMs = *createdMs + static_cast<std::int64_t>(std::llround(initialDelaySeconds * 1000.0)) +
+                       (emitOnStart ? 0 : intervalMs);
+    return out;
+}
+
+std::optional<std::string> nextFireAtIso(const ScheduleRowView& row) {
+    if (row.kind != kScheduleKind || !row.enabled) return std::nullopt;
+    const auto timing = computeScheduleTiming(row);
+    if (!timing) return std::nullopt;
+    return isoFromMs(timing->nextFireAtMs);
+}
+
+std::optional<double> scheduleIntervalSeconds(const ScheduleRowView& row) {
+    if (row.kind != kScheduleKind) return std::nullopt;
+    if (scheduleCronSettings(row)) return std::nullopt;
+    return readNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
+}
+
+} // namespace nodetool::daemon::server::triggers

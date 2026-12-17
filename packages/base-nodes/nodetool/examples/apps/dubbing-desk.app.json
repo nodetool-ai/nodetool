@@ -534,7 +534,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-subtitles-captions",
+                        "id": "lbl-captions",
                         "text": "Subtitle lines",
                         "level": "3"
                       }
@@ -542,8 +542,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-subtitles-captions",
-                        "binding": "op:subtitles/out:out",
+                        "id": "out-captions",
+                        "binding": "var:captions",
                         "text": ""
                       }
                     }
@@ -792,7 +792,8 @@
             "variableId": "translation"
           }
         },
-        "policy": "replace"
+        "policy": "replace",
+        "agentTask": "Translate `script` into the target language yourself (the Target language value on the translate step).\nKeep each line about as long as the source line when spoken, so the dub fits the picture. Keep names and brand terms as they are. Write the plain translated script, one line per source line.\nRead the values with ui_app_run_get_state first. Write `translation` with ui_app_run_set_inputs, then show the step so the result appears in the chat."
       },
       {
         "id": "voice",
@@ -826,8 +827,14 @@
             "variableId": "llm"
           }
         },
-        "outputs": {},
-        "policy": "replace"
+        "outputs": {
+          "out": {
+            "to": "variable",
+            "variableId": "captions"
+          }
+        },
+        "policy": "replace",
+        "agentTask": "Split `translation` into subtitle lines yourself: at most 42 characters per line and two lines per subtitle, broken at natural pauses.\nWrite them as a numbered Markdown list, one subtitle per item.\nRead the values with ui_app_run_get_state first. Write `captions` with ui_app_run_set_inputs, then show the step so the result appears in the chat."
       },
       {
         "id": "spokesperson",
@@ -917,6 +924,16 @@
           "name": "GPT-5.6-Luna",
           "path": null,
           "supported_tasks": []
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "captions",
+        "name": "Subtitle lines",
+        "type": {
+          "type": "str",
+          "optional": true
         },
         "scope": "instance",
         "persist": false

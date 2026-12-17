@@ -229,6 +229,7 @@ uint32_t nt_rt_audio_load_plan(
             engine->active->quantum == candidate->quantum &&
             engine->active->channels == candidate->channels) {
             candidate->audio->continueAt(engine->streamFrame);
+            candidate->audioControl->continueAt(engine->streamFrame);
         } else {
             engine->quantumIndex = 0;
             engine->streamFrame = 0;

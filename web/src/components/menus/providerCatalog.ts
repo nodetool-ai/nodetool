@@ -264,7 +264,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     makes: ["chat", "pictures", "video"],
     docsUrl: "https://cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth",
     icon: geminiColorIcon,
-    note: "Paste a service account key or a Vertex AI API key. On this computer you can instead run `gcloud auth application-default login` and leave both empty.",
+    note: "Paste a service account key or a Vertex AI API key. On this computer you can instead run gcloud auth application-default login and leave both empty.",
     fields: [
       { key: "GOOGLE_CLOUD_PROJECT", label: "Project ID" },
       { key: "GOOGLE_CLOUD_LOCATION", label: "Location (default: global)", optional: true },
@@ -352,9 +352,9 @@ export const PROVIDER_META: ProviderMeta[] = [
     key: "META_API_KEY",
     providerId: PROVIDER_IDS.META,
     name: "Meta AI",
-    description: "Meta's Muse Spark models for agentic and coding work.",
+    description: "Meta's Muse models: Muse Spark chat, Muse Image 2 and Muse Video 2 with sound.",
     section: "language",
-    makes: ["chat"],
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://dev.meta.ai/docs/overview",
     icon: metaColorIcon
   },
@@ -653,6 +653,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     makes: ["pictures", "video"],
     docsUrl: "https://docs.bfl.ai/quick_start/get_started",
     aliases: ["BFL", "FLUX"]
+  },
+  {
+    key: "GIKY_API_KEY",
+    providerId: PROVIDER_IDS.GIKY,
+    name: "Giky",
+    description: "Seedance 2.5 video from a first and optional last frame, billed to your prepaid Giky balance.",
+    section: "media",
+    makes: ["video"],
+    docsUrl: "https://gikyapi.com/docs/"
   },
   {
     key: "REVE_API_KEY",

@@ -49,6 +49,9 @@ Item {
     }
     function endVolume() { if(volumeGesture) { volumeCommit(draftDb); volumeGesture=false; volumeEnded() } }
     function endPan() { if(panGesture) { panCommit(draftPan); panGesture=false; panEnded() } }
+    // The strip height the name, device slot, pan row, readout, gaps and a minimum fader travel take.
+    readonly property real insertReserve: head.height + TimelineMetrics.mixerSlotHeight + TimelineMetrics.mixerPanRowHeight
+        + Ui.Metrics.compact + 5 * Ui.Metrics.xs + Ui.Metrics.touch
     Ui.Text { role: Ui.Typography.SansLabel;
         id: head; x: 0
         width: parent.width-x; height: Math.max(Ui.Metrics.iconSm, implicitHeight)
@@ -101,7 +104,8 @@ Item {
     InsertSlots {
         id: inserts; anchors.top: device.bottom; anchors.topMargin: Ui.Metrics.xs
         width: parent.width; channelId: root.channelId; channel: root.channelName; effects: root.channel.effects || []
-        maxListHeight: Math.max(20,Math.min(96,root.height-180))
+        // The inserts give way first, so the fader keeps a usable travel in a short panel.
+        maxListHeight: Math.max(TimelineMetrics.mixerSlotHeight, Math.min(4 * TimelineMetrics.mixerSlotHeight, root.height - root.insertReserve))
         onAdd: effect => root.addEffect(effect)
         onToggle: (id,enabled) => root.toggleEffect(id,enabled)
         onOpen: (id,anchor) => root.openEffect(id,anchor)
@@ -111,7 +115,7 @@ Item {
         width: parent.width
         Item {
             id: side
-            width: root.compact ? parent.width : 36
+            width: root.compact ? parent.width : Ui.Metrics.comfortable
             height: root.compact ? TimelineMetrics.mixerPanRowHeight : parent.height
             x: root.compact ? 0 : parent.width-width
             visible: !root.master
@@ -191,9 +195,9 @@ Item {
                     onDoubleClicked: { pan.dragging=false; root.panStarted(); root.panGesture=false; root.panCommit(0); root.panEnded() }
                 }
             }
-            Ui.Text { role: Ui.Typography.MonoCaption; x: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.xs : 0; anchors.verticalCenter: root.compact ? pan.verticalCenter : undefined; y: root.compact ? 0 : 30; width: root.compact ? parent.width - x : 36; elide: Text.ElideRight; text: Taper.formatPan(root.displayPan); tone: Ui.Text.Secondary; horizontalAlignment: Text.AlignHCenter }
+            Ui.Text { role: Ui.Typography.MonoCaption; x: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.xs : 0; anchors.verticalCenter: root.compact ? pan.verticalCenter : undefined; y: root.compact ? 0 : TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm; width: root.compact ? parent.width - x : side.width; elide: Text.ElideRight; text: Taper.formatPan(root.displayPan); tone: Ui.Text.Secondary; horizontalAlignment: Text.AlignHCenter }
             Item {
-                x: 0; y: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm : 60; height: root.compact ? TimelineMetrics.mixerToggleHeight : Ui.Metrics.compact * 2 + Ui.Metrics.xs
+                x: 0; y: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm : 2 * (TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm); height: root.compact ? TimelineMetrics.mixerToggleHeight : Ui.Metrics.compact * 2 + Ui.Metrics.xs
                 width: parent.width
                 // The roomy strip stacks the two toggles beside the fader.
                 MixerToggle {
@@ -221,11 +225,11 @@ Item {
         Item {
             id: level
             y: root.compact ? TimelineMetrics.mixerPanRowHeight + Ui.Metrics.xs : 0; height: parent.height-y
-            width: root.compact || root.master ? parent.width : parent.width-40
+            width: root.compact || root.master ? parent.width : parent.width - side.width - Ui.Metrics.xs
             MixerFader {
                 id: fader; objectName: "fader-" + root.channelId
-                height: parent.height; width: Math.max(24,Math.min(54,parent.width-18))
-                x: Math.max(0,(parent.width-72)/2)
+                // The fader and the meter fill the strip's column, edge to edge with the slots and the readout.
+                height: parent.height; width: Math.max(Ui.Metrics.small, parent.width - TimelineMetrics.mixerMeterWidth - Ui.Metrics.xs)
                 value: root.displayDb
                 minimumDb: root.volumeRecording ? -60 : -120
                 maximumDb: root.volumeRecording ? 6 : 24
@@ -239,7 +243,7 @@ Item {
                 objectName: "mixer-meter-"+root.channelId
                 clock: root.meterClock
                 active: root.metering
-                x: fader.x+fader.width+Ui.Metrics.xs; width: TimelineMetrics.mixerMeterWidth; height: parent.height
+                x: parent.width - width; width: TimelineMetrics.mixerMeterWidth; height: parent.height
                 channelId: root.channelId
             }
         }

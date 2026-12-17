@@ -5,8 +5,9 @@
  */
 
 import { eq, and, gt, lt, desc, asc } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { threads } from "./schema/threads.js";
 
@@ -80,7 +81,9 @@ export class Thread extends DBModel {
       conditions.push(eq(threads.workflow_id, workflowId));
     }
     if (projectId !== undefined) {
-      conditions.push(eq(threads.project_id, projectId));
+      conditions.push(
+        projectScopeCondition(threads.project_id, userId, projectId)
+      );
     }
     // Seek past the cursor row so following `next` advances the page. Without
     // this the same first page was returned forever while still advertising a

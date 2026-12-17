@@ -85,6 +85,122 @@ Rectangle {
                     }
                 }
             }
+            Ui.Text {
+                visible: root.metadata && root.controller.available
+                text: "Triggers"
+                role: Ui.Typography.SansTitle
+                Layout.topMargin: Ui.Metrics.md
+                Layout.fillWidth: true
+            }
+            Ui.Text {
+                objectName: "triggers-empty"
+                visible: root.metadata && root.controller.available && root.controller.triggerCount === 0
+                text: "No triggers in this workflow. Add a Schedule, Interval, File Watch, or Manual trigger node and save."
+                role: Ui.Typography.SansBody
+                tone: Ui.Text.Secondary
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: root.metadata && root.controller.available ? root.controller.triggers : null
+                Rectangle {
+                    id: triggerCard
+                    required property string triggerId
+                    required property string nodeId
+                    required property string kindLabel
+                    required property string scheduleLabel
+                    required property bool triggerEnabled
+                    required property string disabledReason
+                    required property string nextFireAt
+                    required property string lastFiredAt
+                    required property string lastError
+                    required property int runCount
+                    Layout.fillWidth: true
+                    implicitHeight: cardBody.implicitHeight + Ui.Metrics.md * 2
+                    color: Ui.Theme.surfaceCard
+                    border.color: triggerCard.disabledReason !== "" || triggerCard.lastError !== ""
+                        ? Ui.Theme.statusError
+                        : Ui.Theme.borderControl
+                    border.width: Ui.Metrics.border
+                    radius: Ui.Metrics.radiusControl
+                    ColumnLayout {
+                        id: cardBody
+                        anchors.fill: parent
+                        anchors.margins: Ui.Metrics.md
+                        spacing: Ui.Metrics.xs
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Ui.Metrics.sm
+                            Ui.Text {
+                                text: triggerCard.kindLabel + " · " + triggerCard.nodeId
+                                role: Ui.Typography.SansLabel
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Ui.Text {
+                                text: triggerCard.triggerEnabled
+                                    ? "Active"
+                                    : (triggerCard.disabledReason !== "" ? "Disabled (" + triggerCard.disabledReason + ")" : "Inactive")
+                                role: Ui.Typography.SansCaption
+                                tone: triggerCard.triggerEnabled
+                                    ? Ui.Text.Success
+                                    : (triggerCard.disabledReason !== "" ? Ui.Text.Error : Ui.Text.Secondary)
+                            }
+                        }
+                        Ui.Text {
+                            visible: triggerCard.scheduleLabel !== ""
+                            text: triggerCard.scheduleLabel
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.Text {
+                            visible: triggerCard.nextFireAt !== ""
+                            text: "Next fire: " + root.controller.absoluteLabel(triggerCard.nextFireAt)
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.Text {
+                            visible: triggerCard.runCount > 0 || triggerCard.lastFiredAt !== ""
+                            text: "Runs: " + triggerCard.runCount
+                                + (triggerCard.lastFiredAt !== "" ? " · Last fired: " + root.controller.absoluteLabel(triggerCard.lastFiredAt) : "")
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.Text {
+                            visible: triggerCard.lastError !== ""
+                            text: triggerCard.lastError
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Error
+                            Layout.fillWidth: true
+                            wrapMode: Text.WrapAnywhere
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Ui.Metrics.sm
+                            Ui.EditorButton {
+                                objectName: "trigger-toggle-" + triggerCard.nodeId
+                                text: triggerCard.triggerEnabled ? "Deactivate" : "Activate"
+                                enabled: !root.controller.triggersBusy
+                                onClicked: triggerCard.triggerEnabled
+                                    ? root.controller.stopTrigger(triggerCard.triggerId)
+                                    : root.controller.startTrigger(triggerCard.triggerId)
+                            }
+                            Ui.EditorButton {
+                                objectName: "trigger-fire-" + triggerCard.nodeId
+                                text: "Fire now"
+                                enabled: triggerCard.triggerEnabled && !root.controller.triggersBusy
+                                onClicked: root.controller.fireTrigger(triggerCard.triggerId)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

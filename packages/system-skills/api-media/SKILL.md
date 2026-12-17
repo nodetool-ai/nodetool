@@ -28,6 +28,11 @@ a `"provider/model_id"` string.
 | `transcribe(inputFile, model, opts)` | `language`, `prompt` | `automatic_speech_recognition` |
 | `embed(text, model, opts)` | `dimensions`. `text` is a string or an array. | `generate_embedding` |
 
+Generate the shots of a film, trailer or ad with `videoFromReferences`, passing the
+reference images of the cast, product, location and style. Never pass a still
+rendered for a shot to `animateImage` or `videoFromReferences`: the clip comes back
+near-static. Stills are for review only.
+
 A generation answers with `asset_id`, `asset_uri` (`asset://…`),
 `generation_id`, `mime_type` and `bytes`, plus `path` when you passed
 `output_file`. An input file (`inputFile`, `reference_files`) is an

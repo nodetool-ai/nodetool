@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DspSafety.h"
 #include "PianoHammer.h"
 #include "PianoParameters.h"
 #include <algorithm>
@@ -53,8 +54,8 @@ public:
             const double x    = tap(intDelay);
             const double y    = eta * (x - apState_) + prevIn_;
             prevIn_  = x;
-            apState_ = y;
-            return y;
+            apState_ = physix_rt::flushDenormal(y);
+            return apState_;
         }
         else
         {
@@ -112,30 +113,61 @@ public:
 
     double configure(double B, double f0, double fs)
     {
-        // Strong metallic high-tension steel music-wire inharmonicity across all registers
+        // Strong metallic high-tension steel music-wire inharmonicity across all registers,
+        // bounded against the string's sample period minus the 10-sample minimum waveguide loop
+        // (4 delay legs >= 2.0 samples each + 2 unit delays) so extreme treble notes (C8 @ 44.1/48k)
+        // never exhaust the waveguide loop delay and collapse flat in pitch!
         const double bNorm  = std::pow(std::max(0.0, B), 0.32);
-        const double scaled = std::clamp(bNorm * (1.30 + 0.50 * (f0 / 261.63)), 0.0, 0.62);
+        double scaled = std::clamp(bNorm * (1.30 + 0.50 * (f0 / 261.63)), 0.0, 0.62);
+        const double periodSamples = fs / std::max(20.0, f0);
+        const double maxDispBudget = std::max(0.0, 0.45 * (periodSamples - 10.5));
+        const double omega0        = kTwoPi * std::max(20.0, f0) / fs;
+
+        auto phaseDelayAtF0 = [&](double a) noexcept -> double
+        {
+            if (omega0 < 1.0e-5)
+                return (1.0 - a) / std::max(0.1, 1.0 + a);
+            const double cw = std::cos(omega0);
+            const double sw = std::sin(omega0);
+            double phi = std::atan2(-sw, a + cw) - std::atan2(-a * sw, 1.0 + a * cw);
+            if (phi > 0.0)
+                phi -= kTwoPi;
+            return -phi / omega0;
+        };
+
         a_ = -scaled;
-        const double singleDelay = (1.0 - a_) / (1.0 + a_);
-        (void)fs;
-        return static_cast<double>(kNumSections) * singleDelay;
+        double singleDelay = phaseDelayAtF0(a_);
+        activeSections_ = kNumSections;
+        while (activeSections_ > 0 && static_cast<double>(activeSections_) * singleDelay > maxDispBudget)
+        {
+            --activeSections_;
+        }
+        if (activeSections_ == 0 && maxDispBudget >= 1.05)
+        {
+            const double maxScaled = std::clamp((maxDispBudget - 1.0) / (maxDispBudget + 1.0), 0.0, scaled);
+            a_ = -maxScaled;
+            singleDelay = phaseDelayAtF0(a_);
+            activeSections_ = (singleDelay <= maxDispBudget) ? 1 : 0;
+        }
+        return static_cast<double>(activeSections_) * singleDelay;
     }
 
     double process(double x) noexcept
     {
         double s = x;
-        for (size_t i = 0; i < static_cast<size_t>(kNumSections); ++i)
+        for (size_t i = 0; i < static_cast<size_t>(activeSections_); ++i)
         {
             const double y = a_ * s + xPrev_[i] - a_ * yPrev_[i];
             xPrev_[i] = s;
-            yPrev_[i] = y;
-            s = y;
+            yPrev_[i] = (std::abs(y) < 1.0e-24) ? 0.0 : y;
+            s = yPrev_[i];
         }
         return s;
     }
 
 private:
     double a_ = 0.0;
+    int activeSections_ = kNumSections;
     std::array<double, kNumSections> xPrev_{};
     std::array<double, kNumSections> yPrev_{};
 };
@@ -155,6 +187,10 @@ public:
     {
         fs_ = std::max(8000.0, sampleRate);
         k_  = 1.0 / fs_;
+        damperAlpha_ = physix_rt::expSmoothAlpha(0.006, fs_);
+        dcPole_      = physix_rt::dcPoleFromCutoff(23.0, fs_);
+        uStrikeLeak_ = physix_rt::expDecayPole(0.04166, fs_);
+        energyPole_  = physix_rt::expDecayPole(0.00416, fs_);
         const int maxDelay = static_cast<int>(fs_ / 20.0) + 64;
         for (auto& s : strings_)
         {
@@ -213,6 +249,12 @@ public:
         (void)params;
     }
 
+    void updateCoefficients(const NotePhysicalSpec& spec, const PianoParams& params)
+    {
+        spec_ = spec;
+        updateCoefficients(params);
+    }
+
     void updateCoefficients(const PianoParams& params)
     {
         interpMode_ = params.wgInterp;
@@ -267,10 +309,10 @@ public:
             s.dampedLpCoeff = std::clamp(s.openLpCoeff + 0.32, 0.08, 0.64);
 
             const double lpDelay   = s.openLpCoeff / (1.0 - s.openLpCoeff);
-            const double totalLoop = std::max(9.0, fs_ / f - dispDelay - lpDelay - 2.0);
+            const double totalLoop = std::max(8.0, fs_ / f - dispDelay - lpDelay - 2.0);
 
-            double halfLeft  = std::max(2.2, 0.5 * totalLoop * xh);
-            double halfRight = std::max(2.2, 0.5 * totalLoop - halfLeft);
+            double halfLeft  = std::max(2.0, 0.5 * totalLoop * xh);
+            double halfRight = std::max(2.0, 0.5 * totalLoop - halfLeft);
 
             s.dLeft  = halfLeft;
             s.dRight = halfRight;
@@ -290,10 +332,9 @@ public:
 
     double step(PianoHammer& hammer, double sympatheticVel = 0.0)
     {
-        // Smooth felt damper engagement (~6 ms ramp)
+        // Smooth felt damper engagement (~6 ms ramp, precomputed in prepare())
         const double damperTarget = damperEngaged_ ? 1.0 : 0.0;
-        const double damperAlpha  = 1.0 - std::exp(-1.0 / (0.006 * fs_));
-        damperEnv_ += damperAlpha * (damperTarget - damperEnv_);
+        damperEnv_ += damperAlpha_ * (damperTarget - damperEnv_);
 
         const size_t nStrings = static_cast<size_t>(unisonCount_);
 
@@ -305,7 +346,7 @@ public:
             s.vInLeft  = s.leftToHammer.read(s.dLeft, interpMode_);
             s.vInRight = s.bridgeToHammer.read(s.dRight, interpMode_);
             const double vFree = s.vInLeft + s.vInRight;
-            s.uFree = s.uStrike * 0.9995 + k_ * vFree;
+            s.uFree = s.uStrike * uStrikeLeak_ + k_ * vFree;
             uFreeAvg += s.uFree;
         }
         uFreeAvg /= static_cast<double>(unisonCount_);
@@ -316,7 +357,7 @@ public:
 
         // Finite felt-width smoothing: spreads the raw point impulse over realistic felt contact width
         // (softer velocity = lower cutoff = mellower felt tone; fortissimo = brighter!)
-        feltLpState_ += feltLpAlpha_ * (hammerForce - feltLpState_);
+        feltLpState_ = physix_rt::flushDenormal(feltLpState_ + feltLpAlpha_ * (hammerForce - feltLpState_));
         const double dvHammer = feltLpState_ / (2.0 * static_cast<double>(unisonCount_) * Z0_);
 
         // 3. Scatter at strike point and propagate
@@ -327,7 +368,7 @@ public:
             const double vOutLeft  = s.vInRight + dvHammer;
             const double vOutRight = s.vInLeft + dvHammer;
 
-            s.uStrike = s.uFree + k_ * dvHammer;
+            s.uStrike = physix_rt::flushDenormal(s.uFree + k_ * dvHammer);
 
             s.hammerToLeft.push(vOutLeft);
             const double vAtAgraffe = s.hammerToLeft.read(s.dLeft, interpMode_);
@@ -353,7 +394,7 @@ public:
             const double lpCoeff  = s.openLpCoeff + damperEnv_ * (s.dampedLpCoeff - s.openLpCoeff);
             const double loopGain = s.openLoopGain + damperEnv_ * (s.dampedLoopGain - s.openLoopGain);
 
-            s.lpState = (1.0 - lpCoeff) * vReflRaw + lpCoeff * s.lpState;
+            s.lpState = physix_rt::flushDenormal((1.0 - lpCoeff) * vReflRaw + lpCoeff * s.lpState);
             const double vLossy = loopGain * s.lpState;
             const double vDisp  = s.dispersion.process(vLossy);
 
@@ -363,17 +404,17 @@ public:
 
         // 6. Crisp bridge coupling + acoustic soundboard radiation shelf (boosts 400..4000 Hz over <360 Hz)
         const double rawForce = (Zb_ * vBridge) * 0.030;
-        const double hp = rawForce - dcX_ + 0.997 * dcY_;
+        const double hp = physix_rt::flushDenormal(rawForce - dcX_ + dcPole_ * dcY_);
         dcX_ = rawForce;
         dcY_ = hp;
 
-        radShelfLp_ += radShelfAlpha_ * (hp - radShelfLp_);
+        radShelfLp_ = physix_rt::flushDenormal(radShelfLp_ + radShelfAlpha_ * (hp - radShelfLp_));
         const double radiated = radShelfLp_ * 0.62 + (hp - radShelfLp_) * radiationHighGain_;
 
-        bridgeLp1_ += bridgeLpAlpha_ * (radiated - bridgeLp1_);
+        bridgeLp1_ = physix_rt::flushDenormal(bridgeLp1_ + bridgeLpAlpha_ * (radiated - bridgeLp1_));
         attackEnv_ += attackAlpha_ * (1.0 - attackEnv_);
         lastBridgeForce_ = bridgeLp1_ * attackEnv_;
-        energyEstimate_  = 0.995 * energyEstimate_ + 0.005 * energy;
+        energyEstimate_  = physix_rt::flushDenormal(energyPole_ * energyEstimate_ + (1.0 - energyPole_) * energy);
 
         return lastBridgeForce_;
     }
@@ -382,8 +423,7 @@ public:
     double stepWithForce(double externalForce, double sympatheticVel = 0.0)
     {
         const double damperTarget = damperEngaged_ ? 1.0 : 0.0;
-        const double damperAlpha  = 1.0 - std::exp(-1.0 / (0.006 * fs_));
-        damperEnv_ += damperAlpha * (damperTarget - damperEnv_);
+        damperEnv_ += damperAlpha_ * (damperTarget - damperEnv_);
 
         const size_t nStrings = static_cast<size_t>(unisonCount_);
         for (size_t i = 0; i < nStrings; ++i)
@@ -424,7 +464,7 @@ public:
             const double lpCoeff  = s.openLpCoeff + damperEnv_ * (s.dampedLpCoeff - s.openLpCoeff);
             const double loopGain = s.openLoopGain + damperEnv_ * (s.dampedLoopGain - s.openLoopGain);
 
-            s.lpState = (1.0 - lpCoeff) * vReflRaw + lpCoeff * s.lpState;
+            s.lpState = physix_rt::flushDenormal((1.0 - lpCoeff) * vReflRaw + lpCoeff * s.lpState);
             const double vLossy = loopGain * s.lpState;
             const double vDisp  = s.dispersion.process(vLossy);
 
@@ -433,13 +473,13 @@ public:
         }
 
         const double rawForce = (Zb_ * vBridge) * 0.032;
-        const double hp = rawForce - dcX_ + 0.997 * dcY_;
+        const double hp = physix_rt::flushDenormal(rawForce - dcX_ + dcPole_ * dcY_);
         dcX_ = rawForce;
         dcY_ = hp;
 
-        bridgeLp1_ += bridgeLpAlpha_ * (hp - bridgeLp1_);
+        bridgeLp1_ = physix_rt::flushDenormal(bridgeLp1_ + bridgeLpAlpha_ * (hp - bridgeLp1_));
         lastBridgeForce_ = bridgeLp1_;
-        energyEstimate_  = 0.995 * energyEstimate_ + 0.005 * energy;
+        energyEstimate_  = physix_rt::flushDenormal(energyPole_ * energyEstimate_ + (1.0 - energyPole_) * energy);
         return lastBridgeForce_;
     }
 
@@ -488,6 +528,10 @@ private:
     double           Zb_           = 3600.0;
     bool             damperEngaged_   = false;
     double           damperEnv_       = 0.0;
+    double           damperAlpha_     = 0.00346;
+    double           dcPole_          = 0.997;
+    double           uStrikeLeak_     = 0.9995;
+    double           energyPole_      = 0.995;
     double           feltLpAlpha_     = 0.35;
     double           feltLpState_     = 0.0;
     double           bridgeLpAlpha_   = 0.45;

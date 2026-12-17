@@ -124,7 +124,8 @@ describe("rough-cut fallback", () => {
     const out = await render(
       sequence(
         [
-          clip({ id: "c1", trackId: "video", name: "Red", mediaType: "video", currentAssetId: "red", startMs: 0, durationMs: 1000, inPointMs: 0, outPointMs: 1000 }),
+          clip({ id: "c1", trackId: "video", name: "Red", mediaType: "video", currentAssetId: "red", linkId: "red-link", startMs: 0, durationMs: 1000, inPointMs: 0, outPointMs: 1000 }),
+          clip({ id: "c1-audio", trackId: "audio", name: "Red Audio", mediaType: "audio", currentAssetId: "red", linkId: "red-link", startMs: 0, durationMs: 1000, inPointMs: 0, outPointMs: 1000 }),
           clip({ id: "c2", trackId: "video", name: "Blue", mediaType: "image", currentAssetId: "blue", startMs: 1000, durationMs: 1000 }),
           clip({ id: "c3", trackId: "audio", name: "Voice", mediaType: "audio", currentAssetId: "voice", startMs: 1200, durationMs: 500 })
         ],

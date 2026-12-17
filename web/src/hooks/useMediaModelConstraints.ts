@@ -24,13 +24,12 @@
  */
 
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { trpc } from "../lib/trpc";
+import { isObjectLike, isString } from "../utils/typePredicates";
 import { useNodes } from "../contexts/NodeContext";
-import type { ImageModel, VideoModel } from "../stores/ApiTypes";
+import type { VideoModel } from "../stores/ApiTypes";
 import { videoModelConstraints } from "../components/chat/composer/videoModelOptions";
 import { imageModelConstraints } from "../components/chat/composer/imageModelOptions";
-import { MODEL_STALE_TIME } from "./useModelsByProvider";
+import { useProviderModelLookup } from "./useModelsByProvider";
 
 /** The property name every media node carries its provider-model on. */
 const MODEL_PROPERTY = "model";
@@ -43,10 +42,9 @@ interface StoredModelRef {
 
 /** Read a usable provider+id off a node's stored model property, else null. */
 export function readStoredModelRef(value: unknown): StoredModelRef | null {
-  if (typeof value !== "object" || value === null) return null;
-  const ref = value as { provider?: unknown; id?: unknown };
-  const provider = typeof ref.provider === "string" ? ref.provider.trim() : "";
-  const id = typeof ref.id === "string" ? ref.id.trim() : "";
+  if (!isObjectLike(value)) return null;
+  const provider = isString(value.provider) ? value.provider.trim() : "";
+  const id = isString(value.id) ? value.id.trim() : "";
   return provider !== "" && id !== "" ? { provider, id } : null;
 }
 
@@ -66,56 +64,6 @@ function useStoredModelRef(nodeId: string): StoredModelRef | null {
   );
 }
 
-/**
- * The selected model's own entry from its provider's model list.
- *
- * Shares `useModelsByProvider`'s query keys and shape, so this resolves off
- * cache whenever the model menu or composer has already loaded that provider,
- * and otherwise costs one request for the one provider the node selected —
- * not the fan-out across every provider that `use*ModelsByProvider` performs.
- */
-function useProviderModel<T extends { id: string }>(
-  ref: StoredModelRef | null,
-  queryKeyPrefix: "video-models" | "image-models",
-  fetchModels: (provider: string) => Promise<T[]>
-): T | undefined {
-  const provider = ref?.provider;
-  const { data } = useQuery({
-    queryKey: [queryKeyPrefix, provider],
-    queryFn: async () => ({
-      provider: provider as string,
-      models: await fetchModels(provider as string)
-    }),
-    enabled: !!provider,
-    staleTime: MODEL_STALE_TIME,
-    refetchOnWindowFocus: false
-  });
-  const models = data?.models;
-  return useMemo(
-    () => (ref ? models?.find((m) => m.id === ref.id) : undefined),
-    [models, ref]
-  );
-}
-
-const fetchVideoModels = async (provider: string): Promise<VideoModel[]> => {
-  try {
-    return ((await trpc.models.videoByProvider.query({ provider })) ||
-      []) as VideoModel[];
-  } catch {
-    // A provider that cannot be listed leaves the constraints unknown, which
-    // keeps the full static list — never an empty picker.
-    return [];
-  }
-};
-
-const fetchImageModels = async (provider: string): Promise<ImageModel[]> => {
-  try {
-    return ((await trpc.models.imageByProvider.query({ provider })) ||
-      []) as ImageModel[];
-  } catch {
-    return [];
-  }
-};
 
 export interface VideoOptionConstraints {
   durations?: number[];
@@ -133,11 +81,7 @@ export function useNodeVideoModelConstraints(
   nodeId: string
 ): VideoOptionConstraints {
   const ref = useStoredModelRef(nodeId);
-  const model = useProviderModel<VideoModel>(
-    ref,
-    "video-models",
-    fetchVideoModels
-  );
+  const model = useProviderModelLookup("video", ref?.provider, ref?.id);
   return useMemo(
     () => (model ? videoModelConstraints(model) : {}),
     [model]
@@ -153,11 +97,7 @@ export function useCatalogVideoModel(
   provider: string | undefined,
   id: string | undefined
 ): VideoModel | undefined {
-  const ref = useMemo(
-    () => (provider && id ? { provider, id } : null),
-    [provider, id]
-  );
-  return useProviderModel<VideoModel>(ref, "video-models", fetchVideoModels);
+  return useProviderModelLookup("video", provider, id);
 }
 
 /** Resolution / aspect constraints of `nodeId`'s selected image model. */
@@ -165,11 +105,7 @@ export function useNodeImageModelConstraints(
   nodeId: string
 ): ImageOptionConstraints {
   const ref = useStoredModelRef(nodeId);
-  const model = useProviderModel<ImageModel>(
-    ref,
-    "image-models",
-    fetchImageModels
-  );
+  const model = useProviderModelLookup("image", ref?.provider, ref?.id);
   return useMemo(
     () => (model ? imageModelConstraints(model) : {}),
     [model]

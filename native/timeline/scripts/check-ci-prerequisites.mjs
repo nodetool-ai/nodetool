@@ -21,8 +21,8 @@ export function checkPrerequisites(ffmpeg = "ffmpeg") {
     const entry = require.resolve(name);
     if (!fs.existsSync(entry)) { throw new Error(`Build the server packages before native checks: missing ${entry}`); }
   }
-  const Database = require("better-sqlite3");
-  const database = new Database(":memory:");
+  const { DatabaseSync } = require("node:sqlite");
+  const database = new DatabaseSync(":memory:");
   database.prepare("SELECT 1").get();
   database.close();
   console.log("Native CI prerequisites: FFmpeg capabilities, server packages and SQLite binding available");

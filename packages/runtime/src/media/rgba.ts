@@ -1,33 +1,22 @@
 /**
- * Raw RGBA frames in and out of libav with node-av: a bounded decode reader
- * for the compositor's inputs and an encoder for its output.
+ * Raw RGBA frames in and out of FFmpeg via stdio pipes: a bounded decode reader
+ * for the compositor's inputs and a streaming encoder for its output.
  */
 
 import {
-  AV_CODEC_ID_MJPEG,
-  AV_CODEC_ID_PNG,
-  AV_CODEC_ID_WEBP,
-  AV_PIX_FMT_RGBA,
-  Codec,
-  CodecContext,
-  Encoder,
-  FilterAPI,
-  Frame,
-  Packet,
-  Rational,
-  type AVCodecID
-} from "node-av";
-
-import {
   abortError,
-  findEncoder,
-  openFileMuxer,
-  quietLibav,
-  rationalFor,
+  colorSetparamsFilter,
+  hasStreamKind,
+  muxerFormatFor,
+  muxerOptionCliArgs,
+  resolveVideoEncoder,
+  runFfmpeg,
+  spawnFfmpeg,
   throwIfAborted,
-  type FileMuxer
-} from "./av.js";
-import { openFilterGraph, type FilterRun } from "./filter-graph.js";
+  videoEncoderCliArgs,
+  type SpawnedFfmpeg
+} from "./ffmpeg.js";
+import { PamStreamParser } from "./filter-graph.js";
 
 /** One decoded frame as packed RGBA8. */
 export interface RgbaFrame {
@@ -42,7 +31,7 @@ export interface RgbaFrame {
 export interface RgbaFrameReader {
   /** The next frame, or `null` once the source is exhausted. */
   next(): Promise<RgbaFrame | null>;
-  /** Stop decoding and free the decoder. Waits for a decode in progress. */
+  /** Stop decoding and terminate the child process. */
   close(): Promise<void>;
 }
 
@@ -50,8 +39,8 @@ export interface RgbaFrameReader {
  * Decode `filePath`'s first video stream through `filter` and hand out the
  * frames as RGBA. `filter` is a `-vf` chain that ends in `format=rgba`.
  *
- * `seekSec` reproduces the CLI's `-ss` before `-i`: seek to the keyframe at or
- * before it, drop every frame before it, and count time from it. At most
+ * `seekSec` reproduces `-ss` before `-i`: seek to the keyframe at or before it,
+ * drop frames before it, and report timestamps relative to it. At most
  * `readAhead` frames wait decoded; at 1080p each is 8 MB.
  */
 export async function openRgbaFrameReader(opts: {
@@ -61,72 +50,167 @@ export async function openRgbaFrameReader(opts: {
   readAhead?: number;
   signal?: AbortSignal;
 }): Promise<RgbaFrameReader | null> {
+  const { signal } = opts;
+  throwIfAborted(signal);
+  if (!(await hasStreamKind(opts.filePath, "video", signal))) {
+    return null;
+  }
+
   const seekSec = opts.seekSec && opts.seekSec > 0 ? opts.seekSec : 0;
-  const run: FilterRun | null = await openFilterGraph({
-    filePath: opts.filePath,
-    kind: "video",
-    // The decoder has already moved the seek point to zero, so `trim` drops
-    // the frames decoded on the way from the keyframe to it.
-    filter: seekSec > 0 ? `trim=start=0,${opts.filter}` : opts.filter,
-    seekSec,
-    signal: opts.signal
-  });
-  if (!run) return null;
   const readAhead = Math.max(1, opts.readAhead ?? 4);
-  const queue: RgbaFrame[] = [];
+  const vfChain = [opts.filter, "showinfo"].filter(Boolean).join(",");
+
+  const args: string[] = ["-hide_banner", "-loglevel", "info"];
+  if (seekSec > 0) {
+    args.push("-ss", String(seekSec));
+  }
+  args.push(
+    "-i",
+    opts.filePath,
+    "-map",
+    "0:v:0",
+    "-sws_flags",
+    "accurate_rnd+full_chroma_int",
+    "-vf",
+    vfChain,
+    "-fps_mode",
+    "passthrough",
+    "-pix_fmt",
+    "rgba",
+    "-f",
+    "image2pipe",
+    "-vcodec",
+    "pam",
+    "pipe:1"
+  );
+
+  const proc = spawnFfmpeg(args, { stdin: "ignore", stdout: "pipe", signal });
+  const parser = new PamStreamParser();
+  const pendingFrames: Array<{ rgba: Uint8Array; width: number; height: number }> = [];
+  const pendingPts: number[] = [];
+  const readyQueue: RgbaFrame[] = [];
+
+  let stdoutEnded = false;
+  let stderrEnded = false;
+  let procSettled = false;
   let failure: unknown = null;
-  let ended = false;
   let closed = false;
   let wakeConsumer: (() => void) | null = null;
-  let wakeProducer: (() => void) | null = null;
+  let stderrRemainder = "";
 
   const wake = (): void => {
     wakeConsumer?.();
     wakeConsumer = null;
   };
 
-  const pump = (async () => {
-    try {
-      for await (const frame of run.frames()) {
-        try {
-          const { timeBase } = frame;
-          queue.push({
-            rgba: new Uint8Array(frame.toBuffer()),
-            width: frame.width,
-            height: frame.height,
-            ptsSec: timeBase.den > 0 ? (Number(frame.pts) * timeBase.num) / timeBase.den : 0
-          });
-        } finally {
-          frame.free();
-        }
-        wake();
-        while (queue.length >= readAhead && !closed) {
-          await new Promise<void>((resolve) => {
-            wakeProducer = resolve;
-          });
-        }
-        if (closed) break;
+  const pairAvailable = (): void => {
+    while (pendingFrames.length > 0 && pendingPts.length > 0) {
+      const frame = pendingFrames.shift()!;
+      const ptsSec = pendingPts.shift()!;
+      readyQueue.push({
+        rgba: frame.rgba,
+        width: frame.width,
+        height: frame.height,
+        ptsSec
+      });
+    }
+    if (stdoutEnded && stderrEnded && pendingFrames.length > 0) {
+      while (pendingFrames.length > 0) {
+        const frame = pendingFrames.shift()!;
+        readyQueue.push({
+          rgba: frame.rgba,
+          width: frame.width,
+          height: frame.height,
+          ptsSec: pendingPts.shift() ?? 0
+        });
       }
-    } catch (error) {
-      failure = error;
-    } finally {
-      ended = true;
+    }
+    if (readyQueue.length > 0 || (stdoutEnded && stderrEnded && procSettled) || failure) {
       wake();
     }
-  })();
+  };
+
+  const updateBackpressure = (): void => {
+    const stdout = proc.child.stdout;
+    if (!stdout || closed || stdoutEnded) return;
+    if (readyQueue.length + pendingFrames.length >= readAhead) {
+      stdout.pause();
+    } else {
+      stdout.resume();
+    }
+  };
+
+  const parseShowinfoLine = (line: string): void => {
+    const match = /\bn:\s*\d+\b.*\bpts_time:\s*([^\s]+)/.exec(line);
+    if (!match?.[1]) return;
+    const parsed = Number.parseFloat(match[1]);
+    pendingPts.push(Number.isFinite(parsed) ? parsed : 0);
+  };
+
+  proc.child.stderr?.on("data", (chunk: Buffer) => {
+    if (closed) return;
+    stderrRemainder += chunk.toString("utf8");
+    const lines = stderrRemainder.split(/\r?\n/);
+    stderrRemainder = lines.pop() ?? "";
+    for (const line of lines) parseShowinfoLine(line);
+    pairAvailable();
+  });
+  proc.child.stderr?.on("end", () => {
+    if (stderrRemainder) {
+      parseShowinfoLine(stderrRemainder);
+      stderrRemainder = "";
+    }
+    stderrEnded = true;
+    pairAvailable();
+  });
+
+  proc.child.stdout?.on("data", (chunk: Buffer) => {
+    if (closed) return;
+    try {
+      for (const frame of parser.push(chunk)) {
+        pendingFrames.push({
+          rgba: new Uint8Array(frame.rgba.buffer, frame.rgba.byteOffset, frame.rgba.byteLength),
+          width: frame.width,
+          height: frame.height
+        });
+      }
+      pairAvailable();
+      updateBackpressure();
+    } catch (error) {
+      failure = error;
+      proc.killForClose();
+      wake();
+    }
+  });
+  proc.child.stdout?.on("end", () => {
+    stdoutEnded = true;
+    pairAvailable();
+  });
+
+  void proc.done.then(
+    () => {
+      procSettled = true;
+      pairAvailable();
+    },
+    (error: unknown) => {
+      procSettled = true;
+      if (!closed) failure = error;
+      pairAvailable();
+    }
+  );
 
   return {
     async next(): Promise<RgbaFrame | null> {
       for (;;) {
         if (closed) return null;
-        const frame = queue.shift();
+        if (signal?.aborted) throw abortError(signal);
+        const frame = readyQueue.shift();
         if (frame) {
-          wakeProducer?.();
-          wakeProducer = null;
+          updateBackpressure();
           return frame;
         }
         if (failure) throw failure;
-        if (ended) return null;
+        if (stdoutEnded && stderrEnded && procSettled) return null;
         await new Promise<void>((resolve) => {
           wakeConsumer = resolve;
         });
@@ -135,12 +219,13 @@ export async function openRgbaFrameReader(opts: {
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
-      queue.length = 0;
-      wakeProducer?.();
-      wakeProducer = null;
+      readyQueue.length = 0;
+      pendingFrames.length = 0;
+      pendingPts.length = 0;
+      proc.killForClose();
+      proc.child.stdout?.resume();
       wake();
-      await pump;
-      await run.close();
+      await proc.exited;
     }
   };
 }
@@ -170,71 +255,95 @@ export interface VideoFrameEncoder {
   abort(): Promise<void>;
 }
 
-/** The decoder for an image file's bytes: PNG, JPEG or WebP. */
-function imageCodecId(bytes: Uint8Array): AVCodecID {
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return AV_CODEC_ID_MJPEG;
-  if (
-    Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "RIFF" &&
-    Buffer.from(bytes.subarray(8, 12)).toString("latin1") === "WEBP"
-  ) {
-    return AV_CODEC_ID_WEBP;
+function isPngBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  );
+}
+
+function isWebpBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  );
+}
+
+async function convertImageToPng(bytes: Uint8Array, signal?: AbortSignal): Promise<Uint8Array> {
+  const args: string[] = ["-hide_banner", "-loglevel", "error"];
+  if (isWebpBytes(bytes)) {
+    args.push("-f", "webp_pipe");
   }
-  return AV_CODEC_ID_PNG;
+  args.push("-i", "pipe:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1");
+  const { stdout } = await runFfmpeg(args, { stdin: bytes, collectStdout: true, signal });
+  if (!isPngBytes(stdout)) {
+    throw new Error("The image decoder returned no picture");
+  }
+  return new Uint8Array(stdout.buffer, stdout.byteOffset, stdout.byteLength);
+}
+
+async function writeChunkWithBackpressure(
+  proc: SpawnedFfmpeg,
+  chunk: Uint8Array,
+  signal: AbortSignal | undefined
+): Promise<void> {
+  throwIfAborted(signal);
+  const stdin = proc.child.stdin;
+  if (!stdin || stdin.destroyed || stdin.writableEnded) {
+    await proc.done;
+    throw new Error("The ffmpeg encoder stdin closed unexpectedly");
+  }
+  if (stdin.write(chunk)) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = (): void => {
+      stdin.off("drain", onDrain);
+      stdin.off("error", onError);
+      stdin.off("close", onClose);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onDrain = (): void => {
+      cleanup();
+      resolve();
+    };
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+    const onClose = (): void => {
+      cleanup();
+      resolve();
+    };
+    const onAbort = (): void => {
+      cleanup();
+      proc.killForAbort();
+      reject(signal ? abortError(signal) : new Error("Aborted"));
+    };
+    stdin.on("drain", onDrain);
+    stdin.on("error", onError);
+    stdin.on("close", onClose);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /**
- * Decodes standalone image files, one packet per file, as the image2 demuxer
- * read them. Each file gets a fresh decoder: libav's PNG decoder keeps the
- * last row of the previous image and applies it to the first row of the next
- * when the size is unchanged, so one context adds each frame onto the last.
- */
-class ImageDecoder {
-  private readonly packet = new Packet();
-  private allocated = false;
-
-  async decode(bytes: Uint8Array): Promise<Frame> {
-    const id = imageCodecId(bytes);
-    const codec = Codec.findDecoder(id);
-    if (!codec) throw new Error(`This libav build has no ${id} image decoder`);
-    const context = new CodecContext();
-    context.allocContext3(codec);
-    try {
-      const opened = await context.open2(codec, null);
-      if (opened < 0) throw new Error(`Could not open the ${codec.name} decoder (${opened})`);
-      if (!this.allocated) {
-        this.packet.alloc();
-        this.allocated = true;
-      }
-      this.packet.data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      const sent = await context.sendPacket(this.packet);
-      this.packet.unref();
-      if (sent < 0) throw new Error(`The image decoder refused a frame (${sent})`);
-      const frame = new Frame();
-      frame.alloc();
-      const received = await context.receiveFrame(frame);
-      if (received < 0) {
-        frame.free();
-        throw new Error(`The image decoder returned no picture (${received})`);
-      }
-      return frame;
-    } finally {
-      context.freeContext();
-    }
-  }
-
-  free(): void {
-    if (this.allocated) this.packet.free();
-    this.allocated = false;
-  }
-}
-
-/**
- * Encode frames written at `fps` into `outPath`, the in-process form of
- * `ffmpeg -f rawvideo -pix_fmt rgba -s WxH -r FPS -i pipe:0 <args> out` (and of
- * `-f image2pipe` for `input: "png"`, which also takes JPEG and WebP files).
- * Frames are converted by the
- * spec's filter and then to its pixel format, as the CLI's `-vf` and
- * `-pix_fmt` did.
+ * Encode frames written at `fps` into `outPath`, using `ffmpeg` stdio pipes
+ * (`-f rawvideo -pix_fmt rgba` for RGBA, or `-f image2pipe -vcodec png` for
+ * PNG/JPEG/WebP image inputs).
  */
 export async function openVideoFrameEncoder(opts: {
   outPath: string;
@@ -248,61 +357,76 @@ export async function openVideoFrameEncoder(opts: {
   muxerOptions?: Record<string, string>;
   signal?: AbortSignal;
 }): Promise<VideoFrameEncoder> {
-  quietLibav();
-  throwIfAborted(opts.signal);
   const { spec, signal } = opts;
+  throwIfAborted(signal);
   if (opts.input === "rgba" && !(opts.width && opts.height)) {
     throw new Error("RGBA input needs the frame size");
   }
-  const codec = findEncoder(spec.codec);
-  if (!codec) throw new Error(`This libav build has no ${spec.codec} encoder`);
-  const rate = rationalFor(opts.fps);
-  const timeBase = new Rational(rate.den, rate.num);
-  const filter = FilterAPI.create(
-    [spec.filter, `format=${spec.pixelFormat}`].filter(Boolean).join(","),
-    { signal }
+
+  const resolved = await resolveVideoEncoder(spec.codec, spec.options, signal);
+  const format = muxerFormatFor(opts.outPath);
+  const vfChain = [
+    spec.filter,
+    spec.pixelFormat ? `format=${spec.pixelFormat}` : null,
+    colorSetparamsFilter(resolved.options)
+  ]
+    .filter(Boolean)
+    .join(",");
+
+  const baseArgs: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
+  if (opts.input === "rgba") {
+    baseArgs.push(
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-s",
+      `${opts.width}x${opts.height}`,
+      "-r",
+      String(opts.fps),
+      "-i",
+      "pipe:0"
+    );
+  } else {
+    baseArgs.push("-f", "image2pipe", "-vcodec", "png", "-r", String(opts.fps), "-i", "pipe:0");
+  }
+  baseArgs.push("-sws_flags", "accurate_rnd+full_chroma_int");
+  if (vfChain) {
+    baseArgs.push("-vf", vfChain);
+  }
+  baseArgs.push(
+    ...videoEncoderCliArgs(resolved, spec.pixelFormat),
+    ...muxerOptionCliArgs(opts.muxerOptions),
+    "-f",
+    format,
+    opts.outPath
   );
-  let encoder: Encoder | null = null;
-  let output: FileMuxer | null = null;
-  let streamIndex = -1;
-  const png = opts.input === "png" ? new ImageDecoder() : null;
-  let index = 0;
+
+  let proc: SpawnedFfmpeg | null = null;
+  let frameCount = 0;
   let failure: unknown = null;
   let done = false;
 
-  const release = async (): Promise<void> => {
+  const ensureSpawned = (): SpawnedFfmpeg => {
+    if (!proc) {
+      proc = spawnFfmpeg(baseArgs, { stdin: "pipe", stdout: "ignore", signal });
+    }
+    return proc;
+  };
+
+  const releaseAbort = async (): Promise<void> => {
     if (done) return;
     done = true;
-    png?.free();
-    filter.close();
-    encoder?.close();
-    await output?.close();
-  };
-
-  const writePackets = async (frame: Frame | null): Promise<void> => {
-    if (!encoder || !output) return;
-    for (const packet of await encoder.encodeAll(frame)) {
-      await output.muxer.writePacket(packet, streamIndex);
-      packet.free();
-    }
-  };
-
-  const encodeFiltered = async (frame: Frame | null): Promise<void> => {
-    for (const filtered of await filter.processAll(frame)) {
+    const active = proc;
+    proc = null;
+    if (active) {
+      active.killForClose();
       try {
-        if (!encoder) {
-          encoder = await Encoder.create(codec, {
-            options: spec.options,
-            context: { framerate: new Rational(rate.num, rate.den) },
-            signal
-          });
-          output = await openFileMuxer(opts.outPath, { muxerOptions: opts.muxerOptions, signal });
-          streamIndex = output.muxer.addStream(encoder);
-        }
-        await writePackets(filtered);
-      } finally {
-        filtered.free();
+        active.child.stdin?.destroy();
+      } catch {
+        // Ignore stream destroy errors during abort.
       }
+      await active.exited;
     }
   };
 
@@ -311,14 +435,14 @@ export async function openVideoFrameEncoder(opts: {
     if (done) throw new Error("The encoder is closed");
     if (signal?.aborted) {
       failure = abortError(signal);
-      await release();
+      await releaseAbort();
       throw failure;
     }
     try {
       await work();
     } catch (error) {
       failure = error;
-      await release();
+      await releaseAbort();
       throw error;
     }
   };
@@ -326,10 +450,8 @@ export async function openVideoFrameEncoder(opts: {
   return {
     write(bytes: Uint8Array): Promise<void> {
       return guard(async () => {
-        let frame: Frame;
-        if (png) {
-          frame = await png.decode(bytes);
-        } else {
+        let payload = bytes;
+        if (opts.input === "rgba") {
           const width = opts.width ?? 0;
           const height = opts.height ?? 0;
           if (bytes.byteLength !== width * height * 4) {
@@ -337,29 +459,26 @@ export async function openVideoFrameEncoder(opts: {
               `Expected a ${width}x${height} RGBA frame (${width * height * 4} bytes), got ${bytes.byteLength}`
             );
           }
-          frame = Frame.fromVideoBuffer(
-            Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-            { width, height, format: AV_PIX_FMT_RGBA, timeBase }
-          );
+        } else if (!isPngBytes(bytes)) {
+          payload = await convertImageToPng(bytes, signal);
         }
-        frame.pts = BigInt(index);
-        frame.timeBase = timeBase;
-        index += 1;
-        try {
-          await encodeFiltered(frame);
-        } finally {
-          frame.free();
-        }
+        const active = ensureSpawned();
+        await writeChunkWithBackpressure(active, payload, signal);
+        frameCount += 1;
       });
     },
     finish(): Promise<void> {
       return guard(async () => {
-        await encodeFiltered(null);
-        await writePackets(null);
-        if (!output) throw new Error("No frames were written");
-        await release();
+        if (frameCount === 0 || !proc) {
+          throw new Error("No frames were written");
+        }
+        const active = proc;
+        done = true;
+        proc = null;
+        active.child.stdin?.end();
+        await active.done;
       });
     },
-    abort: release
+    abort: releaseAbort
   };
 }

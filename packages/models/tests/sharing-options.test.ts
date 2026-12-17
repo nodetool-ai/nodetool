@@ -4,7 +4,7 @@
  * migration that brings existing links and grants to them.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { ModelObserver } from "../src/base-model.js";
 import { initTestDb } from "../src/db.js";
 import {
@@ -351,7 +351,7 @@ describe("add_sharing_options_and_document_refs migration", () => {
   );
 
   async function legacyDatabase(): Promise<SQLiteMigrationAdapter> {
-    const adapter = new SQLiteMigrationAdapter(new Database(":memory:"));
+    const adapter = new SQLiteMigrationAdapter(new DatabaseSync(":memory:"));
     await adapter.execute(`CREATE TABLE nodetool_document_collaborators (
       id TEXT PRIMARY KEY NOT NULL, document_type TEXT NOT NULL,
       document_id TEXT NOT NULL, user_id TEXT NOT NULL,

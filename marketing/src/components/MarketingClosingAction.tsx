@@ -1,6 +1,7 @@
 import React from "react";
 import type { PlausibleProps, TrackEvent } from "../lib/analytics";
 import TrackedLink from "./TrackedLink";
+import { DISCORD_URL } from "../lib/community";
 
 interface MarketingClosingActionProps {
   headingId: string;
@@ -53,6 +54,20 @@ export default function MarketingClosingAction({
             <a {...linkProps}>{secondaryAction.label}</a>
           )}
         </div>
+        <p className="mt-6 text-sm text-slate-400">
+          Questions first?{" "}
+          <TrackedLink
+            href={DISCORD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            event="Join Discord"
+            eventProps={{ placement: "closing" }}
+            className="text-slate-200 underline decoration-slate-600 underline-offset-4 hover:text-white focus-ring"
+          >
+            Ask in the NodeTool Discord
+          </TrackedLink>
+          .
+        </p>
       </div>
     </section>
   );

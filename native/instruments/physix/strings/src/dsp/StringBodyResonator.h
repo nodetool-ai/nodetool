@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ElastoPlasticBow.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,8 +25,9 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        configured_ = false; // Always retune all 32 body SVFs when sample rate changes
         initHallFdn();
-        configureInstrument(StringInstrument::FullOrchestra);
+        configureInstrument(currentInst_);
         reset();
     }
 
@@ -143,16 +145,16 @@ public:
             const double v3L = inL - mL.s2;
             const double v1L = mL.a1 * mL.s1 + mL.a2 * v3L;
             const double v2L = mL.s2 + mL.a2 * mL.s1 + mL.a3 * v3L;
-            mL.s1 = 2.0 * v1L - mL.s1;
-            mL.s2 = 2.0 * v2L - mL.s2;
+            mL.s1 = physix_rt::flushDenormal(2.0 * v1L - mL.s1);
+            mL.s2 = physix_rt::flushDenormal(2.0 * v2L - mL.s2);
             bL += v1L * mL.gain;
 
             auto& mR = modesR_[i];
             const double v3R = inR - mR.s2;
             const double v1R = mR.a1 * mR.s1 + mR.a2 * v3R;
             const double v2R = mR.s2 + mR.a2 * mR.s1 + mR.a3 * v3R;
-            mR.s1 = 2.0 * v1R - mR.s1;
-            mR.s2 = 2.0 * v2R - mR.s2;
+            mR.s1 = physix_rt::flushDenormal(2.0 * v1R - mR.s1);
+            mR.s2 = physix_rt::flushDenormal(2.0 * v2R - mR.s2);
             bR += v1R * mR.gain;
         }
 
@@ -168,8 +170,8 @@ public:
             int rIdx = fdnWrite_[i] - fdnDelays_[i];
             if (rIdx < 0) rIdx += size;
             const double d = fdnBuf_[i][static_cast<size_t>(rIdx)];
-            // Air & velvet-seat high-frequency hall absorption
-            fdnLp_[i] = (1.0 - fdnLpCoeff_[i]) * d + fdnLpCoeff_[i] * fdnLp_[i];
+            // Air & velvet-seat high-frequency hall absorption (SR-invariant)
+            fdnLp_[i] = physix_rt::flushDenormal((1.0 - fdnLpCoeff_[i]) * d + fdnLpCoeff_[i] * fdnLp_[i]);
             x[i] = fdnLp_[i] * fdnGain_[i];
         }
 
@@ -197,8 +199,8 @@ public:
             else       hallR += mixed * sign;
         }
 
-        hallWarmL_ += hallWarmAlpha_ * (hallL - hallWarmL_);
-        hallWarmR_ += hallWarmAlpha_ * (hallR - hallWarmR_);
+        hallWarmL_ = physix_rt::flushDenormal(hallWarmL_ + hallWarmAlpha_ * (hallL - hallWarmL_));
+        hallWarmR_ = physix_rt::flushDenormal(hallWarmR_ + hallWarmAlpha_ * (hallR - hallWarmR_));
 
         outL = sigL + roomMix * hallWarmL_ * 0.65;
         outR = sigR + roomMix * hallWarmR_ * 0.65;
@@ -227,7 +229,7 @@ private:
             fdnWrite_[i]   = 0;
             fdnLp_[i]      = 0.0;
             fdnGain_[i]    = std::pow(10.0, -3.0 * (kDelayMs[i] * 0.001) / targetRt60);
-            fdnLpCoeff_[i] = 0.24 + 0.035 * static_cast<double>(i);
+            fdnLpCoeff_[i] = physix_rt::fdnLpFromRef48k(0.24 + 0.035 * static_cast<double>(i), fs_);
         }
     }
 

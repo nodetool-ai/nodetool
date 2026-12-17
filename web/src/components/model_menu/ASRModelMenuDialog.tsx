@@ -2,7 +2,6 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import ModelMenuDialogBase from "./shared/ModelMenuDialogBase";
-import { useAllowedProviderModels } from "../../hooks/useAllowedProviderModels";
 import type { ASRModel, ModelPack, UnifiedModel } from "../../stores/ApiTypes";
 import {
   useASRModelMenuStore
@@ -34,10 +33,7 @@ function ASRModelMenuDialog({
   modelPacks
 }: ASRModelMenuDialogProps) {
   const { t } = useTranslation();
-  const modelData = useAllowedProviderModels(
-    useASRModelsByProvider(),
-    allowedProviders
-  );
+  const modelData = useASRModelsByProvider({ allowedProviders, enabled: open });
   // Local providers such as whisper.cpp list only the files on disk. Without
   // the recommended list a caller that passes none offers nothing to download.
   const needsFallback =

@@ -1,10 +1,14 @@
 #pragma once
+#include "assets/ClipMediaResolver.h"
 #include "assets/TimelineMediaConsumer.h"
 #include "server/AutosaveController.h"
+#include "server/SessionRpc.h"
+#include "server/TimelineHost.h"
 #include "model/TimelineModel.h"
 #include "model/TrackWindowModel.h"
 #include "assets/AssetMedia.h"
 #include "AssetListModel.h"
+#include <nodetool/app_host/assets.h>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
@@ -54,7 +58,8 @@ public:
     explicit AssetBrowser(QObject* parent = nullptr);
     explicit AssetBrowser(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~AssetBrowser() override;
-    bool configured() const { return m_target.has_value(); }
+    void setHostForTest(std::shared_ptr<nt::server::TimelineHost> host);
+    bool configured() const;
     bool busy() const { return !m_thread.isNull(); }
     QString error() const { return m_error; }
     QVariantMap thumbnails() const { return m_thumbnails; }
@@ -135,18 +140,30 @@ private:
         QString error;
         bool replace = false;
         QStringList failedWatchIds = {};
-        QJsonObject settlement = {};
         std::optional<QString> folder = {};
-        std::optional<nt::Clip> media = {};
         std::optional<quint64> queryGeneration = {};
         bool display = true;
         // The project the server files the timeline under, when the work asked.
         std::optional<QString> project = {};
     };
-    void request(std::function<Result(nt::server::ServerClient&)> work,
+    // What one worker call reads and writes through. Built on the worker
+    // thread from handles captured on the UI thread, and used only there.
+    struct RequestContext {
+        std::shared_ptr<nt::server::TimelineHost> host;
+        std::shared_ptr<nodetool::rows::Rows> rows;
+        std::shared_ptr<nodetool::MediaStore> media;
+        std::shared_ptr<nodetool::session::ServerSession> session;
+        // The host's asset writes: the server or the daemon. Null without a host.
+        std::shared_ptr<nodetool::app::Assets> assets;
+        bool isLocal = false;
+        QString localUserId;
+        std::stop_token stop;
+    };
+    void request(std::function<Result(RequestContext&)> work,
                  std::function<void(const Result&)> done = {},
                  std::optional<quint64> documentEpoch = {},
                  std::shared_ptr<std::atomic_bool> queryCancel = {});
+    std::shared_ptr<nt::server::TimelineHost> resolveHost();
     void updateAsset(const QJsonObject& fields);
     QString projectId() const;
     QString timelineId() const;
@@ -159,26 +176,16 @@ private:
     void receive(const Result& result);
     // Diffs next into the model. reset clears the view, for a new folder, project or filter.
     void applyAssets(const QJsonArray& next, bool reset = false);
+    // Runs the placement edit. The timeline's ClipMediaResolver gives the new clips their media.
     bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset");
-    void queueMedia(const QJsonObject& asset, const QJsonObject& clip,
-                    QPointer<TimelineModel> model, quint64 generation);
-    void queueLinkedAudio(const QJsonObject& asset, const QString& audioClipId,
-                          QPointer<TimelineModel> model, quint64 generation, quint64 token,
-                          const QJsonObject& capturedResult, const QString& createdAudioTrackId);
     void resetDocumentState();
-    void protectDocumentMedia();
-    void scheduleProtectDocumentMedia();
-    bool m_protectQueued = false;
-    void reconcileLinkedAudio();
-    struct AudioSettlement {
-        quint64 token;
-        QJsonObject payload;
-        QJsonObject capturedDocument;
-    };
-    QHash<QString, AudioSettlement> m_settlements;
-    bool m_reconciling = false;
     std::optional<nt::server::SaveTarget> m_target;
+    std::shared_ptr<nt::server::TimelineHost> m_testHost;
+    std::shared_ptr<nt::server::TimelineHost> m_cachedHost;
+    QString m_cachedHostKey;
     QPointer<TimelineModel> m_timeline;
+    // The resolver of m_timeline, which the model owns.
+    QPointer<ClipMediaResolver> m_resolver;
     QPointer<nt::server::AutosaveController> m_autosave;
     QString m_folderWorkspaceId;
     QElapsedTimer m_projectCheck;
@@ -209,10 +216,10 @@ private:
     QString m_folderId;
     QStringList m_folderPath;
     struct Request {
-        std::function<Result(nt::server::ServerClient&)> work;
+        std::function<Result(RequestContext&)> work;
         std::function<void(const Result&)> done;
         std::optional<quint64> documentEpoch;
-        // native-rules #1: std::shared_ptr atomic flag shared with a worker, no justification comment
+        // Shared with the worker thread so a newer query cancels the in-flight page loop.
         std::shared_ptr<std::atomic_bool> queryCancel;
     };
     std::deque<Request> m_requests;

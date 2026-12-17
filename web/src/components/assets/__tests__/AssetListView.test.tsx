@@ -103,4 +103,17 @@ describe("AssetListView file status", () => {
     const row = screen.getByRole("button", { name: "interview.wav" });
     expect(within(row).getByTestId("asset-linked")).toHaveTextContent("Linked");
   });
+
+  it("shows a VideoFileIcon fallback for video rows without a stored thumbnail", () => {
+    renderList([
+      asset("raw-clip", {
+        name: "raw-clip.mp4",
+        content_type: "video/mp4",
+        get_url: "/raw-clip.mp4",
+        thumb_url: null
+      })
+    ]);
+    const row = screen.getByRole("button", { name: "raw-clip.mp4" });
+    expect(within(row).getByTestId("VideoFileIcon")).toBeInTheDocument();
+  });
 });

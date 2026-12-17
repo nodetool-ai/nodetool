@@ -252,47 +252,50 @@ struct VowelDatabase
     }
 };
 
-// Zero-Delay Feedback / Cytomic TPT State-Variable Bandpass Resonator
+// Zero-Delay Feedback / Cytomic TPT State-Variable Bandpass Resonator (double precision)
 struct SvfBandpass
 {
-    float g = 0.1f;
-    float k = 0.2f;
-    float a1 = 0.0f;
-    float a2 = 0.0f;
-    float a3 = 0.0f;
-    float gain = 1.0f;
-    float ic1eq = 0.0f;
-    float ic2eq = 0.0f;
+    double g = 0.1;
+    double k = 0.2;
+    double a1 = 0.0;
+    double a2 = 0.0;
+    double a3 = 0.0;
+    double gain = 1.0;
+    double ic1eq = 0.0;
+    double ic2eq = 0.0;
 
     void reset() noexcept
     {
-        ic1eq = 0.0f;
-        ic2eq = 0.0f;
+        ic1eq = 0.0;
+        ic2eq = 0.0;
     }
 
     inline void setParams(float freqHz, float bwHz, float gainLin, double sampleRate) noexcept
     {
-        const float maxF = static_cast<float>(sampleRate * 0.44);
-        const float fc = std::clamp(freqHz, 60.0f, maxF);
-        const float q = std::clamp(fc / std::max(28.0f, bwHz), 1.2f, 24.0f);
+        const double maxF = sampleRate * 0.44;
+        const double fc = std::clamp(static_cast<double>(freqHz), 60.0, maxF);
+        const double q = std::clamp(fc / std::max(28.0, static_cast<double>(bwHz)), 1.2, 24.0);
 
-        g = std::tan(3.14159265f * fc / static_cast<float>(sampleRate));
-        k = 1.0f / q;
-        a1 = 1.0f / (1.0f + g * (g + k));
+        g = std::tan(3.14159265358979323846 * fc / sampleRate);
+        k = 1.0 / q;
+        a1 = 1.0 / (1.0 + g * (g + k));
         a2 = g * a1;
         a3 = g * a2;
         // Scale by k so bandpass peak gain at fc equals gainLin!
-        gain = gainLin * k;
+        gain = static_cast<double>(gainLin) * k;
     }
 
-    inline float process(float v0) noexcept
+    inline float process(float v0In) noexcept
     {
-        const float v3 = v0 - ic2eq;
-        const float v1 = a1 * ic1eq + a2 * v3;
-        const float v2 = ic2eq + a2 * ic1eq + a3 * v3;
-        ic1eq = 2.0f * v1 - ic1eq;
-        ic2eq = 2.0f * v2 - ic2eq;
-        return v1 * gain;
+        const double v0 = static_cast<double>(v0In);
+        const double v3 = v0 - ic2eq;
+        const double v1 = a1 * ic1eq + a2 * v3;
+        const double v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        ic1eq = 2.0 * v1 - ic1eq;
+        ic2eq = 2.0 * v2 - ic2eq;
+        if (std::abs(ic1eq) < 1.0e-24 || !std::isfinite(ic1eq)) ic1eq = 0.0;
+        if (std::abs(ic2eq) < 1.0e-24 || !std::isfinite(ic2eq)) ic2eq = 0.0;
+        return static_cast<float>(v1 * gain);
     }
 };
 
@@ -348,6 +351,7 @@ public:
 
         // Subtle warm chest resonance floor
         chestLp += chestAlpha * (y - chestLp);
+        if (std::abs(chestLp) < 1.0e-20f || !std::isfinite(chestLp)) chestLp = 0.0f;
         return (y + chestLp * 0.12f) * 1.45f;
     }
 

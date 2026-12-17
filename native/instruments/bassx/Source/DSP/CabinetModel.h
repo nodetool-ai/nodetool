@@ -22,6 +22,9 @@ public:
         currentType = static_cast<CabinetType>(-1);
         diLowWarmth.configure(Biquad::Type::LowShelf, sr, 55.0, 0.72, 1.8);
         diSubSafe.configure(Biquad::Type::HighPass, sr, 24.0, 0.707);
+        coneDispAlpha = 1.0 - std::exp(-1.0 / (sr * 0.000337));
+        cabMixSmoother.prepare(sr, 12.0);
+        cabMixSeeded = false;
         reset();
     }
 
@@ -32,6 +35,8 @@ public:
         diLowWarmth.reset();
         diSubSafe.reset();
         coneDisp = 0.0;
+        cabMixSmoother.reset(0.0);
+        cabMixSeeded = false;
     }
 
     inline double process(double x, const BassParameters& params) noexcept
@@ -42,16 +47,28 @@ public:
         // Clean studio console DI path (for parallel DI + Cabinet fatness!)
         const double diSig = diLowWarmth.process(diSubSafe.process(x));
 
-        const double mix = clampd(static_cast<double>(params.cabMix), 0.0, 1.0);
-        if (mix < 0.005 || params.cabinetType == CabinetType::StudioDI)
+        const double targetMix = (params.cabinetType == CabinetType::StudioDI)
+                                 ? 0.0
+                                 : clampd(static_cast<double>(params.cabMix), 0.0, 1.0);
+        if (!cabMixSeeded)
+        {
+            cabMixSmoother.reset(targetMix);
+            cabMixSeeded = true;
+        }
+        else
+        {
+            cabMixSmoother.setTarget(targetMix);
+        }
+        const double mix = cabMixSmoother.next();
+        if (mix < 1.0e-4)
             return diSig;
 
         double cab = x;
         for (int i = 0; i < numActiveStages; ++i)
             cab = stages[static_cast<size_t>(i)].process(cab);
 
-        // Subtle woofer excursion compression (real 10"/15" speakers compress slightly on hard lows!)
-        coneDisp = flushDenormal(coneDisp * 0.94 + cab * 0.06);
+        // Subtle SR-invariant woofer excursion compression (real 10"/15" speakers compress slightly on hard lows!)
+        coneDisp = flushDenormal(coneDisp + coneDispAlpha * (cab - coneDisp));
         const double coneComp = 1.0 / (1.0 + 0.16 * coneDisp * coneDisp);
         cab *= coneComp * cabGainCompensation;
 
@@ -142,6 +159,9 @@ private:
     Biquad diLowWarmth;
     Biquad diSubSafe;
     double coneDisp = 0.0;
+    double coneDispAlpha = 0.06;
+    ParamSmoother cabMixSmoother;
+    bool cabMixSeeded = false;
 };
 
 } // namespace bassx::dsp

@@ -168,7 +168,7 @@ private slots:
   window.setCatalog(metadata({second, first, color, caption})); QCoreApplication::processEvents();
   auto* substituted = findItem(panel->rootObject(), "image-width-second"); QVERIFY(substituted); QVERIFY(!substituted->property("editing").toBool()); QCOMPARE(substituted->property("text").toString(), "640");
   window.setCatalog(metadata({first, second, color, caption})); QCoreApplication::processEvents();
-  const auto invalidateCredentials = [&] { emit window.session()->credentialsChanged(QUrl{}, QString{}, "different-account"); QCoreApplication::processEvents(); };
+  const auto invalidateCredentials = [&] { emit window.session()->serverChanged(); QCoreApplication::processEvents(); };
   auto* colorEditor = findItem(panel->rootObject(), "color-editor-color"); QVERIFY(colorEditor);
   QVERIFY(QMetaObject::invokeMethod(colorEditor, "choose", Q_ARG(QVariant, "#ff0000"))); invalidateCredentials(); QCOMPARE(window.document()->undoStack()->count(), 0);
   editor = findItem(panel->rootObject(), "image-size-editor-first"); QVERIFY(editor);

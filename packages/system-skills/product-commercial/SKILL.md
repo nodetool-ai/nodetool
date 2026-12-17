@@ -64,14 +64,15 @@ when the **light** moves and the pack does not — write that literally:
   `/ugc-video`'s casting pass, but keep the pack's shots free of them with an
   explicit `entity_ids`.
 
-## Where a still is the wrong unit
+## Stills are for judging, references are for rendering
 
-Macro glass, mist and specular highlights are where `keyframe` mode pays — the still
-is cheap and you can judge the light before spending on motion. Keep the default.
-
-Switch a shot to `render_mode: "direct"` only for heavy motion the first frame would
-stiffen: a fast orbit, liquid pouring, an explosive reveal. The direct clip prompt
-carries the camera fields, the scene lighting and the board style itself.
+Macro glass, mist and specular highlights are cheap to judge on a still before
+spending on motion. The still stays a review frame: clips render from the
+product entity's reference images (`render_mode: "reference"`, the default),
+never from the still. A still sent as the start frame pins the clip to one
+composition and comes back near-static. Give the product entity a clean
+packshot and a label close-up before clips. The clip prompt carries the camera
+fields, the scene lighting and the board style itself.
 
 ## Briefs
 

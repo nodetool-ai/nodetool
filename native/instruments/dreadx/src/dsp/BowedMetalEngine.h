@@ -19,17 +19,22 @@ public:
     static constexpr int kSpringAllpasses = 8;
 
     void prepare(double sr, uint32_t rngSeed = 0x517CC1B7u) {
-        sampleRate = static_cast<float>(sr);
-        rng.seed(rngSeed);
-        chaos.reset(static_cast<float>(rngSeed & 0xFFu) * 0.13f);
-        springDelayA.prepare(static_cast<int>(sr * 0.18));
-        springDelayB.prepare(static_cast<int>(sr * 0.18));
+        sampleRate = static_cast<float>(std::max(sr, 8000.0));
+        initialSeed = rngSeed;
+        chaos.prepare(sampleRate, static_cast<float>(rngSeed & 0xFFu) * 0.13f);
+        springDelayA.prepare(static_cast<int>(sampleRate * 0.18));
+        springDelayB.prepare(static_cast<int>(sampleRate * 0.18));
         dcL.prepare(sampleRate);
         dcR.prepare(sampleRate);
+        rulerDropDecay = std::exp(-14.0f / sampleRate);
+        pluckDecaySpring = std::exp(-38.0f / sampleRate);
+        pluckDecayMetal = std::exp(-16.0f / sampleRate);
         reset();
     }
 
     void reset() noexcept {
+        rng.seed(initialSeed);
+        chaos.reset();
         for (auto& m : modes) m.reset();
         for (auto& ap : springApA) ap.reset();
         for (auto& ap : springApB) ap.reset();
@@ -47,6 +52,8 @@ public:
         pluckImpulseEnv = 0.0f;
         rulerPitchDrop = 0.0f;
         modeUpdateCounter = 0;
+        cachedBowHz = -1.0f;
+        cachedSpringHz = -1.0f;
     }
 
     void trigger(float freqHz, float velocity, MetalModel model) noexcept {
@@ -102,7 +109,7 @@ public:
             pitchMult = std::pow(2.0f, semitones / 12.0f);
         } else {
             // SpringTank: initial ruler tension pitch-drop + slow mechanical wobble
-            rulerPitchDrop *= (1.0f - 14.0f / sampleRate);
+            rulerPitchDrop = flushDenormal(rulerPitchDrop * rulerDropDecay);
             const float semitones = sloshWave * (0.12f + effSlosh * 1.6f) - rulerPitchDrop * 3.2f;
             pitchMult = std::pow(2.0f, semitones / 12.0f);
         }
@@ -132,13 +139,15 @@ public:
         float transient = 0.0f;
         if (pluckImpulseEnv > 1.0e-4f) {
             transient = noise * pluckImpulseEnv * (model == MetalModel::SpringTank ? 1.65f : 0.75f);
-            pluckImpulseEnv *= (model == MetalModel::SpringTank)
-                                   ? std::exp(-38.0f / sampleRate)
-                                   : std::exp(-16.0f / sampleRate);
+            pluckImpulseEnv = flushDenormal(pluckImpulseEnv * (model == MetalModel::SpringTank ? pluckDecaySpring : pluckDecayMetal));
         }
 
-        // Band-shape bow excitation so it feeds realistic energy into metal modes
-        bowFilter.setCutoff(950.0f + effPressure * 4600.0f + dread * 2400.0f, sampleRate);
+        // Band-shape bow excitation (cached cutoff avoids redundant exp())
+        const float bowHz = 950.0f + effPressure * 4600.0f + dread * 2400.0f;
+        if (std::abs(bowHz - cachedBowHz) > 0.5f) {
+            cachedBowHz = bowHz;
+            bowFilter.setCutoff(bowHz, sampleRate);
+        }
         const float rawExcite = bowFilter.process((friction * 0.42f + rosinGrit) * noteVelocity + transient);
 
         // --- Model-Specific Physical Resonator Bank ---
@@ -202,13 +211,14 @@ public:
                 velFeedback += modes[static_cast<size_t>(i)].velocity() * 0.22f;
             }
 
-            // Dual dispersive acoustic spring tank loops
+            // Dual dispersive acoustic spring tank loops (SR-invariant ms modulation depth)
             const float springDelayTimeA = clampf(sampleRate / std::max(baseFreq * 0.5f, 22.0f),
                                                   sampleRate * 0.006f, sampleRate * 0.085f);
             const float springDelayTimeB = clampf(springDelayTimeA * (1.37f + effDiss * 0.19f),
                                                   sampleRate * 0.008f, sampleRate * 0.12f);
-            const float modA = chaos.getX() * (2.5f + effSlosh * 18.0f);
-            const float modB = chaos.getY() * (3.0f + effSlosh * 22.0f);
+            const float msScale = sampleRate * 0.001f;
+            const float modA = chaos.getX() * (0.052f + effSlosh * 0.375f) * msScale;
+            const float modB = chaos.getY() * (0.062f + effSlosh * 0.458f) * msScale;
 
             float sA = springDelayA.readCubic(springDelayTimeA + modA);
             float sB = springDelayB.readCubic(springDelayTimeB + modB);
@@ -220,8 +230,12 @@ public:
                 sB = springApB[static_cast<size_t>(k)].process(sB, dispCoeff * 0.94f);
             }
 
-            springLpA.setCutoff(1600.0f + effPressure * 3400.0f, sampleRate);
-            springLpB.setCutoff(1350.0f + effPressure * 2900.0f, sampleRate);
+            const float spHzA = 1600.0f + effPressure * 3400.0f;
+            if (std::abs(spHzA - cachedSpringHz) > 0.5f) {
+                cachedSpringHz = spHzA;
+                springLpA.setCutoff(spHzA, sampleRate);
+                springLpB.setCutoff(1350.0f + effPressure * 2900.0f, sampleRate);
+            }
             sA = springLpA.process(sA);
             sB = springLpB.process(sB);
 
@@ -307,6 +321,12 @@ private:
     }
 
     float sampleRate = 48000.0f;
+    uint32_t initialSeed = 0x517CC1B7u;
+    float rulerDropDecay = 0.9997f;
+    float pluckDecaySpring = 0.9992f;
+    float pluckDecayMetal = 0.9996f;
+    float cachedBowHz = -1.0f;
+    float cachedSpringHz = -1.0f;
     float baseFreq = 130.81f;
     float noteVelocity = 0.8f;
     MetalModel currentModel = MetalModel::Waterphone;

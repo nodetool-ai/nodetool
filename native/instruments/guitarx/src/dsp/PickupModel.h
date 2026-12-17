@@ -35,7 +35,7 @@ public:
         archtopTop.reset();
         archtopWood.reset();
         dcOut.reset();
-        dcOut.setRadius(0.999);
+        dcOut.setCutoff(7.5, sampleRate);
         lastBody = -1;
         lastPos = -1;
         lastTone = -1.0f;

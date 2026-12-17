@@ -342,9 +342,6 @@ bool SourceViewerState::perform(const QString& kind, ClipGestureController* gest
     }
     const auto label = kind.first(1).toUpper() + kind.sliced(1) + " source";
     if (!timeline->commitEdit(label, before, result->doc.value("clips").toArray())) { return false; }
-    if (m_mediaBrowser && m_mediaBrowser->timeline() == timeline) {
-        m_mediaBrowser->resolveClipMedia(m_asset, result->id);
-    }
     gestures->setSelection({result->id});
     clearError(); return true;
 }

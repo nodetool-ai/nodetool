@@ -1,5 +1,5 @@
 pragma ComponentBehavior: Bound
-// nt-panel: slot=toolbar id=mixerToggle order=100 title="Mixer"
+// nt-panel: slot=toolbarHost id=mixerToggle order=100 title="Mixer"
 import QtQuick
 import QtQuick.Controls as Controls
 import NodeTool.Timeline

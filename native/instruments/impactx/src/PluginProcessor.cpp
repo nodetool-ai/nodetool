@@ -143,10 +143,14 @@ ImpactXAudioProcessor::ImpactXAudioProcessor()
 void ImpactXAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/)
 {
     engine_.prepare(static_cast<float>(sampleRate));
+    setLatencySamples(engine_.getLatencySamples());
     syncParametersToEngine();
     {
-        const juce::SpinLock::ScopedLockType lock(patternLock_);
-        engine_.sequencer().setPattern(sharedPattern_);
+        StepPattern pat{};
+        for (int p = 0; p < kNumPads; ++p)
+            for (int s = 0; s < kNumSteps; ++s)
+                pat.velocities[p][s] = sharedPatternAtomic_[p][s].load(std::memory_order_acquire);
+        engine_.sequencer().setPattern(pat);
     }
     engine_.updateReverbParams();
 }
@@ -158,7 +162,8 @@ void ImpactXAudioProcessor::releaseResources()
 
 bool ImpactXAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
 void ImpactXAudioProcessor::syncParametersToEngine() noexcept
@@ -200,8 +205,14 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
 
     const int numSamples = buffer.getNumSamples();
-    if (numSamples <= 0 || buffer.getNumChannels() < 2)
+    const int numChannels = buffer.getNumChannels();
+    // A zero-length block still carries MIDI (a note-off must not be lost), so only
+    // bail out when there is no channel to write. renderSpan() ignores empty spans.
+    if (numChannels <= 0)
+    {
+        midiMessages.clear();
         return;
+    }
 
     syncParametersToEngine();
 
@@ -218,22 +229,16 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-#if NT_JUCE_IN_PROCESS
-    if (patternDirty_.exchange(false, std::memory_order_acq_rel)) {
-        engine_.sequencer().setPattern(sharedPattern_);
-    }
-#else
-    // Apply any pending sequencer pattern edits from UI thread
+    // Apply any pending sequencer pattern edits from UI thread (100% lock-free)
     if (patternDirty_.exchange(false, std::memory_order_acq_rel))
     {
-        const juce::SpinLock::ScopedTryLockType tryLock(patternLock_);
-        if (tryLock.isLocked())
-            engine_.sequencer().setPattern(sharedPattern_);
-        else
-            patternDirty_.store(true, std::memory_order_release);
+        StepPattern pat{};
+        for (int p = 0; p < kNumPads; ++p)
+            for (int s = 0; s < kNumSteps; ++s)
+                pat.velocities[p][s] = sharedPatternAtomic_[p][s].load(std::memory_order_relaxed);
+        engine_.sequencer().setPattern(pat);
     }
 
-#endif
     // Drain UI pad audition triggers
     while (triggerRead_.load(std::memory_order_acquire) != triggerWrite_.load(std::memory_order_acquire))
     {
@@ -244,7 +249,35 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     }
 
     float* outL = buffer.getWritePointer(0);
-    float* outR = buffer.getWritePointer(1);
+    float* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
+    for (int ch = 2; ch < numChannels; ++ch)
+        buffer.clear(ch, 0, numSamples);
+
+    auto renderSpan = [&](int start, int count) noexcept
+    {
+        if (count <= 0)
+            return;
+        if (outR != nullptr)
+        {
+            engine_.processBlock(outL + start, outR + start, count);
+        }
+        else
+        {
+            // Allocation-free mono downmix 0.5*(L+R)
+            constexpr int kChunk = 256;
+            float tmpL[kChunk];
+            float tmpR[kChunk];
+            int done = 0;
+            while (done < count)
+            {
+                const int n = std::min(kChunk, count - done);
+                engine_.processBlock(tmpL, tmpR, n);
+                for (int i = 0; i < n; ++i)
+                    outL[start + done + i] = 0.5f * (tmpL[i] + tmpR[i]);
+                done += n;
+            }
+        }
+    };
 
     // Sample-accurate MIDI dispatch
     int samplePos = 0;
@@ -253,7 +286,7 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         const int eventSample = std::clamp(metadata.samplePosition, 0, numSamples);
         if (eventSample > samplePos)
         {
-            engine_.processBlock(outL + samplePos, outR + samplePos, eventSample - samplePos);
+            renderSpan(samplePos, eventSample - samplePos);
             samplePos = eventSample;
         }
 
@@ -266,23 +299,27 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         {
             engine_.handleMidiNoteOff(msg.getNoteNumber());
         }
-        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        else if (msg.isAllSoundOff())
         {
-            engine_.reset();
+            engine_.reset(); // CC120: silence voices and tails (reverb, master bus)
+        }
+        else if (msg.isAllNotesOff())
+        {
+            engine_.allNotesOff(); // CC123: release only, tails ring
         }
     }
 
     if (samplePos < numSamples)
-        engine_.processBlock(outL + samplePos, outR + samplePos, numSamples - samplePos);
+        renderSpan(samplePos, numSamples - samplePos);
 
-#if !NT_JUCE_IN_PROCESS
-    // Publish telemetry snapshot for UI
-    {
-        const juce::SpinLock::ScopedTryLockType lock(telemetryLock_);
-        if (lock.isLocked())
-            telemetry_ = engine_.captureTelemetry();
-    }
-#endif
+    midiMessages.clear();
+
+    // Publish wait-free triple-buffered telemetry snapshot for UI
+    telemetrySlots_[static_cast<size_t>(telemetryWriteIdx_)] = engine_.captureTelemetry();
+    // Publish with the dirty bit set so the reader swaps only when data is new.
+    const int published = static_cast<int>(static_cast<unsigned>(telemetryWriteIdx_) | static_cast<unsigned>(kTelemetryDirty));
+    const int previous = telemetrySharedIdx_.exchange(published, std::memory_order_acq_rel);
+    telemetryWriteIdx_ = static_cast<int>(static_cast<unsigned>(previous) & static_cast<unsigned>(kTelemetryIdxMask));
 }
 
 juce::AudioProcessorEditor* ImpactXAudioProcessor::createEditor()
@@ -336,11 +373,10 @@ void ImpactXAudioProcessor::applyFactoryPreset(int presetIndex)
         setParamNorm(padParamId(p, "char"), static_cast<float>(pad.character));
     }
 
-    {
-        const juce::SpinLock::ScopedLockType lock(patternLock_);
-        sharedPattern_ = preset.pattern;
-        patternDirty_.store(true, std::memory_order_release);
-    }
+    for (int p = 0; p < kNumPads; ++p)
+        for (int s = 0; s < kNumSteps; ++s)
+            sharedPatternAtomic_[p][s].store(preset.pattern.velocities[p][s], std::memory_order_relaxed);
+    patternDirty_.store(true, std::memory_order_release);
 }
 
 void ImpactXAudioProcessor::setSelectedPad(int padIndex) noexcept
@@ -361,64 +397,72 @@ void ImpactXAudioProcessor::triggerPadFromUI(int padIndex, float velocity) noexc
 
 StepPattern ImpactXAudioProcessor::getStepPatternCopy() const
 {
-    const juce::SpinLock::ScopedLockType lock(patternLock_);
-    return sharedPattern_;
+    StepPattern pat{};
+    for (int p = 0; p < kNumPads; ++p)
+        for (int s = 0; s < kNumSteps; ++s)
+            pat.velocities[p][s] = sharedPatternAtomic_[p][s].load(std::memory_order_acquire);
+    return pat;
 }
 
 void ImpactXAudioProcessor::cycleSequencerStep(int padIndex, int stepIndex)
 {
-    const juce::SpinLock::ScopedLockType lock(patternLock_);
-    sharedPattern_.cycleStep(padIndex, stepIndex);
+    if (padIndex < 0 || padIndex >= kNumPads || stepIndex < 0 || stepIndex >= kNumSteps)
+        return;
+    const float cur = sharedPatternAtomic_[padIndex][stepIndex].load(std::memory_order_relaxed);
+    const float next = (cur < 0.05f) ? 0.72f : ((cur < 0.85f) ? 1.0f : 0.0f);
+    sharedPatternAtomic_[padIndex][stepIndex].store(next, std::memory_order_relaxed);
     patternDirty_.store(true, std::memory_order_release);
 }
 
 void ImpactXAudioProcessor::setSequencerStep(int padIndex, int stepIndex, float velocity)
 {
-    const juce::SpinLock::ScopedLockType lock(patternLock_);
-    sharedPattern_.setStep(padIndex, stepIndex, velocity);
+    if (padIndex < 0 || padIndex >= kNumPads || stepIndex < 0 || stepIndex >= kNumSteps)
+        return;
+    sharedPatternAtomic_[padIndex][stepIndex].store(std::clamp(velocity, 0.0f, 1.0f), std::memory_order_relaxed);
     patternDirty_.store(true, std::memory_order_release);
 }
 
 void ImpactXAudioProcessor::clearSequencerLane(int padIndex)
 {
-    const juce::SpinLock::ScopedLockType lock(patternLock_);
     if (padIndex >= 0 && padIndex < kNumPads)
-        sharedPattern_.velocities[padIndex].fill(0.0f);
+        for (int s = 0; s < kNumSteps; ++s)
+            sharedPatternAtomic_[padIndex][s].store(0.0f, std::memory_order_relaxed);
     patternDirty_.store(true, std::memory_order_release);
 }
 
 void ImpactXAudioProcessor::resetSequencerPattern()
 {
     const auto& preset = getFactoryPresets()[std::clamp(currentPreset_.load(), 0, kNumPresets - 1)];
-    const juce::SpinLock::ScopedLockType lock(patternLock_);
-    sharedPattern_ = preset.pattern;
+    for (int p = 0; p < kNumPads; ++p)
+        for (int s = 0; s < kNumSteps; ++s)
+            sharedPatternAtomic_[p][s].store(preset.pattern.velocities[p][s], std::memory_order_relaxed);
     patternDirty_.store(true, std::memory_order_release);
 }
 
-TelemetrySnapshot ImpactXAudioProcessor::getTelemetrySnapshot() const
+TelemetrySnapshot ImpactXAudioProcessor::getTelemetrySnapshot() const noexcept
 {
-    const juce::SpinLock::ScopedLockType lock(telemetryLock_);
-    return telemetry_;
+    if ((static_cast<unsigned>(telemetrySharedIdx_.load(std::memory_order_acquire)) & static_cast<unsigned>(kTelemetryDirty)) != 0u)
+        telemetryReadIdx_ = static_cast<int>(static_cast<unsigned>(telemetrySharedIdx_.exchange(telemetryReadIdx_, std::memory_order_acq_rel)) & static_cast<unsigned>(kTelemetryIdxMask));
+    return telemetrySlots_[static_cast<size_t>(telemetryReadIdx_)];
 }
 
 void ImpactXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty("currentPreset", currentPreset_.load(), nullptr);
-    state.setProperty("selectedPad", selectedPad_.load(), nullptr);
+    state.setProperty("schemaVersion", 1, nullptr);
+    state.setProperty("currentPreset", std::clamp(currentPreset_.load(), 0, kNumPresets - 1), nullptr);
+    state.setProperty("selectedPad", std::clamp(selectedPad_.load(), 0, kNumPads - 1), nullptr);
 
-    // Serialize step pattern compactly
+    // Serialize step pattern compactly (lock-free atomic snapshot)
     juce::String patternCsv;
+    for (int p = 0; p < kNumPads; ++p)
     {
-        const juce::SpinLock::ScopedLockType lock(patternLock_);
-        for (int p = 0; p < kNumPads; ++p)
+        for (int s = 0; s < kNumSteps; ++s)
         {
-            for (int s = 0; s < kNumSteps; ++s)
-            {
-                if (p > 0 || s > 0)
-                    patternCsv += ",";
-                patternCsv += juce::String(sharedPattern_.velocities[p][s], 2);
-            }
+            if (p > 0 || s > 0)
+                patternCsv += ",";
+            const float v = std::clamp(sharedPatternAtomic_[p][s].load(std::memory_order_acquire), 0.0f, 1.0f);
+            patternCsv += juce::String(v, 2);
         }
     }
     state.setProperty("stepPattern", patternCsv, nullptr);
@@ -429,14 +473,34 @@ void ImpactXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 
 void ImpactXAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
     {
         if (xml->hasTagName(apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml(*xml);
+            const int schemaVersion = static_cast<int>(tree.getProperty("schemaVersion", 1));
+            if (schemaVersion < 1)
+                return;
+
             apvts.replaceState(tree);
-            currentPreset_.store(static_cast<int>(tree.getProperty("currentPreset", 0)), std::memory_order_relaxed);
-            selectedPad_.store(static_cast<int>(tree.getProperty("selectedPad", 0)), std::memory_order_relaxed);
+            // Clamp all restored parameters to valid finite [0..1] range
+            for (auto* param : getParameters())
+            {
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param))
+                {
+                    float norm = ranged->getValue();
+                    if (!std::isfinite(norm)) norm = ranged->getDefaultValue();
+                    norm = std::clamp(norm, 0.0f, 1.0f);
+                    if (norm != ranged->getValue()) ranged->setValueNotifyingHost(norm);
+                }
+            }
+
+            currentPreset_.store(std::clamp(static_cast<int>(tree.getProperty("currentPreset", 0)), 0, kNumPresets - 1),
+                                 std::memory_order_relaxed);
+            selectedPad_.store(std::clamp(static_cast<int>(tree.getProperty("selectedPad", 0)), 0, kNumPads - 1),
+                               std::memory_order_relaxed);
 
             const juce::String csv = tree.getProperty("stepPattern", "").toString();
             if (csv.isNotEmpty())
@@ -445,11 +509,14 @@ void ImpactXAudioProcessor::setStateInformation(const void* data, int sizeInByte
                 tokens.addTokens(csv, ",", "");
                 if (tokens.size() == kNumPads * kNumSteps)
                 {
-                    const juce::SpinLock::ScopedLockType lock(patternLock_);
                     int idx = 0;
                     for (int p = 0; p < kNumPads; ++p)
                         for (int s = 0; s < kNumSteps; ++s)
-                            sharedPattern_.velocities[p][s] = std::clamp(tokens[idx++].getFloatValue(), 0.0f, 1.0f);
+                        {
+                            float v = tokens[idx++].getFloatValue();
+                            if (!std::isfinite(v)) v = 0.0f;
+                            sharedPatternAtomic_[p][s].store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed);
+                        }
                     patternDirty_.store(true, std::memory_order_release);
                 }
             }

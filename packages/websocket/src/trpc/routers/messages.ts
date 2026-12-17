@@ -14,6 +14,10 @@ import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import { resolveContentUrls } from "../../resolve-media-urls.js";
 import {
+  getMessage,
+  listMessages
+} from "@nodetool-ai/document-services/reads/messages";
+import {
   listInput,
   getInput,
   createInput,
@@ -67,21 +71,13 @@ export const messagesRouter = router({
     .input(listInput)
     .output(listOutput)
     .query(async ({ ctx, input }) => {
-      const [msgs, cursor] = await Message.paginate(input.thread_id, {
-        limit: input.limit,
-        startKey: input.cursor,
-        reverse: input.reverse
-      });
-      // Verify user ownership — legacy handler short-circuits on the first
-      // mismatch and returns 404. Mirror that exactly.
-      for (const msg of msgs) {
-        if (msg.user_id !== ctx.userId) {
-          throwApiError(ApiErrorCode.NOT_FOUND, "Message not found");
-        }
+      const page = await listMessages(ctx.userId, input);
+      if (!page) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Message not found");
       }
       return {
-        messages: await Promise.all(msgs.map((m) => toMessageResponse(m))),
-        next: cursor || null
+        messages: await Promise.all(page.messages.map((m) => toMessageResponse(m))),
+        next: page.next
       };
     }),
 
@@ -89,8 +85,8 @@ export const messagesRouter = router({
     .input(getInput)
     .output(messageResponse)
     .query(async ({ ctx, input }) => {
-      const msg = await Message.find(input.id);
-      if (!msg || msg.user_id !== ctx.userId) {
+      const msg = await getMessage(ctx.userId, input.id);
+      if (!msg) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Message not found");
       }
       return toMessageResponse(msg);

@@ -171,6 +171,7 @@ jobs:
           retention-days: 30
 
       - name: Rank impact signals
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/agent-impact.mjs "$RUNNER_TEMP/agent-impact.md"

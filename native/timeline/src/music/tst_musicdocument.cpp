@@ -143,7 +143,7 @@ private slots:
 
     // The autosave request carries every music field: the document the
     // server parses is the fixture's document part, which the protocol test
-    // shows the schema keeps whole (an empty stripped report).
+    // shows the schema keeps whole.
     void saveSendsEveryMusicField() {
         const auto raw = fixture();
         const auto parsed = nt::parseTimeline(raw);
@@ -154,7 +154,7 @@ private slots:
         QJsonObject sent;
         http.setPost([&sent](const QByteArray&, const QByteArray& body) {
             sent = QJsonDocument::fromJson(body).object().value("document").toObject();
-            return QByteArray(R"({"result":{"data":{"id":"music-seq","updatedAt":"u1","stripped":[]}}})");
+            return QByteArray(R"({"result":{"data":{"id":"music-seq","updatedAt":"u1"}}})");
         });
         QUndoStack undo;
         auto draft = raw;
@@ -168,7 +168,7 @@ private slots:
         undo.push(new QUndoCommand("edit"));  // NOLINT(cppcoreguidelines-owning-memory): QUndoStack::push takes ownership
         QTRY_VERIFY_WITH_TIMEOUT(!sent.isEmpty(), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!save.dirty(), 5000);
-        QVERIFY(save.stripped().isEmpty());
+        QVERIFY(save.unknownFields().isEmpty());
 
         auto expected = nt::server::documentForSave(raw);
         expected.insert("markers", draft["markers"]);

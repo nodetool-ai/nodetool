@@ -13,7 +13,7 @@
 
 import { and, eq, inArray } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { shareRoleLimits } from "./schema/document-sharing.js";
 import type { CollaboratorRole } from "./workflow-collaborator.js";
 

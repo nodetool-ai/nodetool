@@ -370,15 +370,22 @@ test.describe("marketing smoke", () => {
 
     await page.goto("/alternatives/lm-studio");
     await expect(page).toHaveTitle(
-      "LM Studio Alternatives for Local AI Workflows | NodeTool"
+      "6 LM Studio Alternatives: Open Source Local LLM Apps"
     );
     await expect(
       page.locator('section[aria-labelledby="alt-list-title"] h3')
-    ).toHaveText([/^NodeTool/, "Jan"]);
+    ).toHaveText([
+      /^NodeTool/,
+      "Jan",
+      "Ollama",
+      "llama.cpp",
+      "AnythingLLM",
+      "GPT4All"
+    ]);
 
     await page.goto("/alternatives/figma-weave");
     await expect(page).toHaveTitle(
-      "Figma Weave Alternative: Open-Source, Self-Hosted | NodeTool"
+      "8 Figma Weave Alternatives: Open Source & Online Canvases"
     );
 
     await page.goto("/alternatives/weavy");

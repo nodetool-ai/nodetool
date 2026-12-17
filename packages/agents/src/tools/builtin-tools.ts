@@ -269,8 +269,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "browser_capture_media",
   "browser_upload_asset",
 
-  // Workspace media editing, in process. Mediabunny and node-av decode, so
-  // neither needs ffmpeg on the host.
+  // Workspace media editing and probing through `@nodetool-ai/runtime/media`.
   "media_edit",
   "media_probe",
   // The host binary. Dropped under the cloud profile — see

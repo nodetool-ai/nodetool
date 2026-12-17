@@ -12,7 +12,8 @@ const ASSET_TAB_TYPES: ReadonlySet<WorkspaceTabType> = new Set([
   "svg",
   "audio",
   "model3d",
-  "text"
+  "text",
+  "entity"
 ]);
 
 /**

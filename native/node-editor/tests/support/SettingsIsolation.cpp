@@ -1,10 +1,12 @@
-// Every test binary gets a private, empty config directory. QSettings state then
-// never carries over between runs or into the user's own configuration.
+// Give each test binary private settings and keep QML cache files off disk.
 #include <QSettings>
 #include <QTemporaryDir>
 
 namespace {
 const bool isolated = [] {
+    qunsetenv("QML_FORCE_DISK_CACHE");
+    qputenv("QML_DISK_CACHE", "aot");
+
     // native-rules #14: function-local static QTemporaryDir is global mutable state
     static QTemporaryDir directory;
     qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());

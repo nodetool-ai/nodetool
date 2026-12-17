@@ -65,8 +65,10 @@ try {
   if (!process.argv.includes('--no-render')) {
     const doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/av-sync.json')));
     doc.durationMs = 300000;
-    Object.assign(doc.clips[0], { startMs: 0, durationMs: 300000,
-      mediaPath: path.join(root, 'fixtures', doc.clips[0].mediaPath) });
+    for (const clip of doc.clips) {
+      Object.assign(clip, { startMs: 0, durationMs: 300000,
+        mediaPath: path.join(root, 'fixtures', clip.mediaPath) });
+    }
     const fixture = path.join(dir, 'bounded.json');
     fs.writeFileSync(fixture, JSON.stringify(doc));
     // Measure the complete offline mix separately, without waiting for 9000 video frames.
@@ -83,8 +85,10 @@ try {
   const fixture = path.join(root, 'fixtures/av-sync.json');
   const oversized = JSON.parse(fs.readFileSync(fixture));
   oversized.durationMs = 2184600;
-  Object.assign(oversized.clips[0], { startMs: 0, durationMs: 2184600,
-    mediaPath: path.join(root, 'fixtures', oversized.clips[0].mediaPath) });
+  for (const clip of oversized.clips) {
+    Object.assign(clip, { startMs: 0, durationMs: 2184600,
+      mediaPath: path.join(root, 'fixtures', clip.mediaPath) });
+  }
   const oversizedFixture = path.join(dir, 'oversized.json');
   fs.writeFileSync(oversizedFixture, JSON.stringify(oversized));
   const limit = spawnSync(bin, [oversizedFixture, '--export', path.join(dir, 'oversized.zip'),

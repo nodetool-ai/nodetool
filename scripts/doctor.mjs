@@ -39,6 +39,6 @@ row("node", process.version);
 row(".env", has(".env", "present", "missing, created by npm run bootstrap"));
 row("node_modules", has("node_modules", "present", "missing, installed by npm run bootstrap"));
 row("packages built", has("packages/base-nodes/dist", "yes", "no, built by npm run bootstrap"));
-row("better-sqlite3", has("node_modules/better-sqlite3/build", "built", "not built"));
+row("sqlite", "node:sqlite (built-in)");
 row("blender", blender());
 row(`port ${port}`, await portState(port));

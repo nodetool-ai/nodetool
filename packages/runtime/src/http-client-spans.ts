@@ -9,7 +9,7 @@
  * tracer returns a span that records nothing there, so the exporter never
  * traces itself.
  */
-import diagnosticsChannel from "node:diagnostics_channel";
+import { getNodeBuiltinSync } from "@nodetool-ai/config";
 import {
   context,
   SpanKind,
@@ -48,6 +48,12 @@ const ERROR = "undici:request:error";
  * that stops the recording.
  */
 export function installHttpClientSpans(tracer: Tracer): () => void {
+  const diagnosticsChannel = getNodeBuiltinSync<
+    typeof import("node:diagnostics_channel")
+  >("node:diagnostics_channel");
+  if (!diagnosticsChannel) {
+    return () => {};
+  }
   const spans = new WeakMap<UndiciRequest, Span>();
 
   const onCreate = (message: unknown): void => {

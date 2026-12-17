@@ -113,7 +113,7 @@ std::optional<ClipTransform> transitionTransform(const std::optional<ClipTransfo
 
 scene::Camera2D sampleCamera(const scene::Camera2D& cam, double t) {
     const auto& f = cam.keyframes;
-    if (f.empty()) return cam;
+    if (f.empty() || !std::isfinite(t)) return cam;
     const auto apply = [&](const scene::CameraKeyframe& k) {
         scene::Camera2D c = cam;
         c.x = k.x;
@@ -129,6 +129,7 @@ scene::Camera2D sampleCamera(const scene::Camera2D& cam, double t) {
         const auto& end = f[i];
         if (t > end.timeMs) continue;
         const auto& start = f[i - 1];
+        if (end.timeMs <= start.timeMs) return apply(end);
         const double u = (t - start.timeMs) / (end.timeMs - start.timeMs);
         const auto mix = [u](double a, double b) { return a + (b - a) * u; };
         scene::Camera2D c = cam;

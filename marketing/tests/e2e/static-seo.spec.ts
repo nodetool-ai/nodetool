@@ -30,7 +30,14 @@ test("comparison discovery indexes list every indexable alternative", async ({ r
  * terms past the cut-off in results. The page still names NodeTool in its
  * description and structured data.
  */
-const UNBRANDED_TITLES = new Set(["/alternatives/comfyui"]);
+const UNBRANDED_TITLES = new Set([
+  "/alternatives/comfyui",
+  "/alternatives/google-flow",
+  "/alternatives/figma-weave",
+  "/alternatives/krea",
+  "/alternatives/lm-studio",
+  "/alternatives/dreamina",
+]);
 
 const MEDIA_MAGIC: Record<string, string> = {
   jpg: "\xff\xd8\xff",

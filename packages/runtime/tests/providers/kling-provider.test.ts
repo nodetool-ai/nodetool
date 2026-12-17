@@ -126,8 +126,61 @@ describe("KlingProvider", () => {
     expect(videos.find((model) => model.id === "kling-2.6")?.durations).toEqual([5, 10]);
     expect(videos.find((model) => model.id === "kling-4.0-flash")?.endFrame).toBe("none");
     const images = await provider().getAvailableImageModels();
-    expect(images.map((model) => model.id)).toEqual(["kling-v3", "kling-v3-omni", "kling-image-o1"]);
-    expect(images[1].resolutions).toEqual(["1k", "2k", "4k"]);
+    expect(images.map((model) => model.id)).toEqual(["kling-image-4.0", "kling-v3", "kling-v3-omni", "kling-image-o1"]);
+    expect(images[0].resolutions).toEqual(["2k", "4k", "8k"]);
+    expect(images[2].resolutions).toEqual(["1k", "2k", "4k"]);
+    const kling4 = videos.find((model) => model.id === "kling-4.0");
+    expect(kling4?.resolutions).toEqual(["720p", "1080p", "4k"]);
+    expect(kling4?.aspectRatios).toEqual(["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"]);
+    expect(videos.filter((model) => model.supportedTasks?.includes("reference_to_video")).map((model) => model.id)).toEqual([
+      "kling-4.0",
+      "kling-4.0-flash",
+      "kling-3.0-omni",
+      "kling-o1"
+    ]);
+  });
+
+  // Shape from https://kling.ai/document-api/api/video/4-0/video-omni.md
+  it("sends reference-to-video images as refer_image items on the omni endpoint", async () => {
+    const fetchMock = stubFetch(videoCreated("r1"), videoTask("r1", "processing"), videoDone("r1"));
+    const bytes = await settle(
+      provider().referenceToVideo(
+        { images: [PNG, new Uint8Array(), PNG], videos: [] },
+        { model: video("kling-4.0"), prompt: "@image_1 hands @image_2 a cup", negativePrompt: "text", durationSeconds: 8, aspectRatio: "4:3" }
+      )
+    );
+    expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    expect(jsonTo(fetchMock, `${API}/omni-video/kling-4.0`)).toEqual({
+      contents: [
+        { type: "prompt", text: "@image_1 hands @image_2 a cup\n\nDo not include: text" },
+        { type: "refer_image", id: "image_1", url: PNG_B64 },
+        { type: "refer_image", id: "image_2", url: PNG_B64 }
+      ],
+      settings: { duration: 8, aspect_ratio: "4:3" }
+    });
+    expect(fetchMock.mock.calls.filter(([url]) => url === `${API}/tasks?task_ids=r1`)).toHaveLength(2);
+  });
+
+  it("defaults the aspect ratio for 3.0 Omni and O1 reference-to-video and leaves 4.0 adaptive", async () => {
+    let fetchMock = stubFetch(videoCreated("r2"), videoDone("r2"));
+    await settle(provider().referenceToVideo({ images: [PNG], videos: [] }, { model: video("kling-o1"), prompt: "a portrait" }));
+    expect(jsonTo(fetchMock, `${API}/omni-video/kling-o1`).settings).toEqual({ aspect_ratio: "16:9" });
+    fetchMock = stubFetch(videoCreated("r3"), videoDone("r3"));
+    await settle(provider().referenceToVideo({ images: [PNG], videos: [] }, { model: video("kling-4.0-flash"), prompt: "a portrait" }));
+    expect(jsonTo(fetchMock, `${API}/omni-video/kling-4.0-flash`).settings).toEqual({});
+  });
+
+  it("rejects reference-to-video inputs Kling cannot take before creating a task", async () => {
+    const fetchMock = stubFetch();
+    const params = { model: video("kling-3.0-omni"), prompt: "x" };
+    await expect(provider().referenceToVideo({ images: [PNG], videos: [] }, { ...params, model: video("kling-3.0") })).rejects.toThrow(
+      "does not support reference-to-video"
+    );
+    await expect(provider().referenceToVideo({ images: [PNG], videos: [PNG] }, params)).rejects.toThrow("public URL");
+    await expect(provider().referenceToVideo({ images: [], videos: [] }, params)).rejects.toThrow("at least one reference image");
+    await expect(provider().referenceToVideo({ images: Array(8).fill(PNG), videos: [] }, params)).rejects.toThrow("at most 7");
+    await expect(provider().referenceToVideo({ images: [PNG], videos: [] }, { ...params, prompt: " " })).rejects.toThrow("prompt");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("refuses chat", async () => {
@@ -293,6 +346,40 @@ describe("KlingProvider", () => {
       negative_prompt: "people"
     });
     expect(fetchMock.mock.calls.filter(([url]) => url === `${API}/v1/images/generations/i1`)).toHaveLength(2);
+  });
+
+  // Shape from https://kling.ai/document-api/api/image/4-0/image-generation.md
+  it("generates an Image 4.0 image through contents and GET /tasks", async () => {
+    const fetchMock = stubFetch(videoCreated("n1"), videoTask("n1", "processing"), videoTask("n1", "succeeded", {
+      outputs: [{ type: "image", url: RESULT_URL, watermark_url: "https://cdn.klingai.com/wm.png" }]
+    }));
+    const bytes = await settle(
+      provider().textToImage({ model: image("kling-image-4.0"), prompt: "a poster", negativePrompt: "text", resolution: "8K" })
+    );
+    expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    expect(jsonTo(fetchMock, `${API}/image-generation/kling-4.0`)).toEqual({
+      contents: [{ type: "prompt", text: "a poster\n\nDo not include: text" }],
+      settings: { result_type: "single", n: 1, resolution: "8k", aspect_ratio: "1:1" }
+    });
+    expect(fetchMock.mock.calls.filter(([url]) => url === `${API}/tasks?task_ids=n1`)).toHaveLength(2);
+  });
+
+  it("sends Image 4.0 references as refer_image items and leaves the ratio to auto", async () => {
+    const fetchMock = stubFetch(videoCreated("n2"), videoTask("n2", "succeeded", { outputs: [{ type: "image", url: RESULT_URL }] }));
+    await settle(provider().imageToImage([PNG, PNG], { model: image("kling-image-4.0"), prompt: "@image_1 wearing @image_2" }));
+    expect(jsonTo(fetchMock, `${API}/image-generation/kling-4.0`)).toEqual({
+      contents: [
+        { type: "prompt", text: "@image_1 wearing @image_2" },
+        { type: "refer_image", id: "image_1", url: PNG_B64 },
+        { type: "refer_image", id: "image_2", url: PNG_B64 }
+      ],
+      settings: { result_type: "single", n: 1 }
+    });
+  });
+
+  it("fails when a succeeded Image 4.0 task has no image output", async () => {
+    stubFetch(videoCreated("n3"), videoTask("n3", "succeeded", { outputs: [] }));
+    await expect(settle(provider().textToImage({ model: image("kling-image-4.0"), prompt: "x" }))).rejects.toThrow("without an image URL");
   });
 
   it("defaults Image 3.0 Omni text-to-image to 1:1, since it rejects auto", async () => {

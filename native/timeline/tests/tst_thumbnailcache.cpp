@@ -1,11 +1,13 @@
 #include "ui/MediaPreviews.h"
 #include "ui/ThumbnailDiskCache.h"
+#include "FakeLeasedFile.h"
 
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QProcess>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -43,6 +45,28 @@ private slots:
             QCOMPARE(actual->thumbs[i].image, expected->atlas.copy(static_cast<int>(i) * 16, 0, 16, 8));
         }
         QVERIFY(!cache.load("different-version"));
+    }
+
+    // A single picture can be a Library poster of POSTER_MAX_PX. A strip keeps
+    // small frames: a wider one is refused on load.
+    void posterEntryRoundTrips() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        ThumbnailDiskCache cache(directory.path());
+        QImage poster(POSTER_MAX_PX, POSTER_MAX_PX / 2, QImage::Format_RGB32);
+        poster.fill(Qt::red);
+        cache.store("poster", *makeThumbnailSet({{0, poster}}));
+        const auto loaded = cache.load("poster");
+        QVERIFY(loaded);
+        QCOMPARE(loaded->thumbs.front().image.size(), poster.size());
+        QImage wide(POSTER_MAX_PX + 1, 8, QImage::Format_RGB32);
+        wide.fill(Qt::blue);
+        cache.store("too-wide", *makeThumbnailSet({{0, wide}}));
+        QVERIFY(!cache.load("too-wide"));
+        QImage frame(POSTER_MAX_PX, 8, QImage::Format_RGB32);
+        frame.fill(Qt::green);
+        cache.store("wide-strip", *makeThumbnailSet({{0, frame}, {1, frame}}));
+        QVERIFY(!cache.load("wide-strip"));
     }
 
     void reusesThumbnailsFromAnotherProcess() {
@@ -129,6 +153,46 @@ private slots:
             QCOMPARE(second->thumbs[i].timeSec, first->thumbs[i].timeSec);
             QCOMPARE(second->thumbs[i].image, first->thumbs[i].image);
         }
+    }
+
+    void aHostLeaseDecodesAsThePathDoes() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString media = directory.filePath("video.mp4");
+        QProcess ffmpeg;
+        ffmpeg.start("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=8",
+                               "-t", "2", "-c:v", "libx264", "-g", "16", media});
+        QVERIFY(ffmpeg.waitForFinished(10000));
+        QCOMPARE(ffmpeg.exitCode(), 0);
+        const FakeLeasedFile leased(media);
+        QVERIFY(leased.lease());
+        const auto byPath = extractThumbnails(media);
+        const auto byLease = extractThumbnails(*leased.lease(), THUMBNAIL_COUNT, THUMBNAIL_WIDTH_PX, nullptr, OPEN_TIMEOUT_MS);
+        QCOMPARE(byLease.size(), byPath.size());
+        for (size_t i = 0; i < byPath.size(); ++i) { QCOMPARE(byLease[i].image, byPath[i].image); }
+        // The cache decodes a lease off the GUI thread, announces its key, and keeps the atlas on disk.
+        auto& cache = MediaPreviewCache::instance();
+        cache.setThumbnailCacheDirectoryForTesting(directory.filePath("cache"));
+        QSignalSpy ready(&cache, &MediaPreviewCache::thumbnailsReady);
+        QObject subscriber;
+        QVERIFY(!cache.thumbnails(*leased.lease(), "video", &subscriber));
+        QTRY_COMPARE_WITH_TIMEOUT(cache.pendingCount(), 0, 5000);
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(ready.front().front().toString(), leaseMediaKey(*leased.lease()));
+        const auto first = cache.thumbnails(*leased.lease(), "video", &subscriber);
+        QVERIFY(first);
+        QCOMPARE(first->thumbs.size(), size_t(THUMBNAIL_COUNT));
+        QCOMPARE(cache.guiThreadDecodes(), 0);
+        cache.clear();
+        const int hits = cache.thumbnailDiskHits();
+        QVERIFY(!cache.thumbnails(*leased.lease(), "video", &subscriber));
+        QTRY_COMPARE_WITH_TIMEOUT(cache.pendingCount(), 0, 5000);
+        QCOMPARE(cache.thumbnailDiskHits(), hits + 1);
+        // A stopped read decodes nothing.
+        std::stop_source stop;
+        stop.request_stop();
+        QVERIFY(extractThumbnails(*leased.lease(), THUMBNAIL_COUNT, THUMBNAIL_WIDTH_PX, nullptr, OPEN_TIMEOUT_MS,
+                                  stop.get_token()).empty());
     }
 
     void evictsLeastRecentlyUsedEntries() {

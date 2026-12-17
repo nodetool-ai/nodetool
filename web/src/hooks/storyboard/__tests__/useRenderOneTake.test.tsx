@@ -83,7 +83,8 @@ const model = { id: "seedance-2", provider: "dreamina", name: "Seedance" };
 
 const oneTake: OneTakeDirection = {
   prompt: "Warm dusk light. No cuts.",
-  model
+  model,
+  reference_source: "stills"
 };
 
 const seedBoard = (
@@ -241,10 +242,13 @@ describe("useRenderOneTake", () => {
     });
   });
 
-  it("renders a board without a stored direction from the compiled block", () => {
+  it("renders a board without a stored direction from the cast's images, not the stills", () => {
     seedBoard(null);
     const { result } = renderHook(() => useRenderOneTake(BOARD));
-    expect(result.current.plan?.compiled.prompt.startsWith("REFS:")).toBe(true);
+    expect(result.current.plan?.compiled.reference_source).toBe("entities");
+    expect(
+      result.current.plan?.compiled.references.every((r) => r.shot_id === undefined)
+    ).toBe(true);
   });
 
   it("refuses to send while the board has no images", async () => {

@@ -6,6 +6,8 @@
 #include "nodetool/account/http_transport.h"
 #include "nodetool/account/token_endpoint.h"
 
+#include <memory>
+#include <stop_token>
 #include <string>
 
 namespace nodetool::account {
@@ -21,11 +23,12 @@ public:
 
   TokenResult exchangeCode(const CodeExchange& exchange) override;
   TokenResult refresh(std::string_view refreshToken) override;
+  TokenResult refreshUntilStopped(std::string_view refreshToken, std::stop_token stop) override;
   EndSessionStatus endSession(std::string_view revocationHandle) override;
   std::string serverOrigin() const override { return origin_; }
 
 private:
-  TokenResult postToken(std::string body);
+  TokenResult postToken(std::string body, std::shared_ptr<const RequestCancel> cancel = {});
 
   HttpTransport& transport_;
   const std::string origin_;

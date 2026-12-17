@@ -161,6 +161,8 @@ void SceneEditController::run(std::vector<Job> jobs, std::shared_ptr<Run> state,
         }
         nt::shots::ScanRequest request;
         request.path = job.clip.mediaPath;
+        // A server clip reads the picture lease its binding acquired. The job's clip holds it.
+        request.lease = job.clip.media.picture.get();
         request.sourceTimesMs.reserve(static_cast<size_t>(job.frames));
         for (int frame = 0; frame < job.frames; ++frame) {
             request.sourceTimesMs.push_back(nt::clipSourceMsAt(job.clip, job.scan.startMs + frame * job.scan.periodMs));

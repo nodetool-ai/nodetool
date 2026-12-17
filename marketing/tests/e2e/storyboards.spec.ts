@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { storyboards } from "../../src/data/storyboards";
+import { STORYBOARD_SEO_KIND } from "../../src/data/storyboardSeo";
 
 test("overview links to every storyboard", async ({ page }) => {
   await page.goto("/storyboards");
@@ -8,6 +9,17 @@ test("overview links to every storyboard", async ({ page }) => {
   );
   for (const board of storyboards) {
     await expect(page.locator(`main a[href="${board.route}"]`).first()).toBeVisible();
+  }
+});
+
+test("every English storyboard title says it is an AI storyboard example", async ({ request }) => {
+  for (const board of storyboards) {
+    expect(STORYBOARD_SEO_KIND[board.slug], `${board.slug} needs a kind`).toBeTruthy();
+    const html = await (await request.get(board.route)).text();
+    expect(html).toContain(
+      `<title>${board.title}: ${STORYBOARD_SEO_KIND[board.slug]} AI storyboard example | NodeTool</title>`
+    );
+    expect(html).toMatch(/<meta name="description" content="AI storyboard example: /);
   }
 });
 

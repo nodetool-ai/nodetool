@@ -15,7 +15,12 @@
  */
 
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
+import { documentMutationId, editingInstanceId } from "./sync.js";
 import { isNumber, isRecord, isString } from "../predicates.js";
+import { rule } from "../schema-rules/registry.js";
+import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
+import { unrecognizedTestFieldsMessage } from "../schema-rules/js-scripts.js";
 
 /** The only document version that exists. */
 export const JS_SCRIPT_SCHEMA_VERSION = 1;
@@ -55,9 +60,7 @@ export const jsScriptTestCase = z.strictObject({
     .array(z.object({ name: z.string(), value: z.unknown() }))
     .optional()
 }, {
-  error: (issue) => issue.code === "unrecognized_keys"
-    ? `Unrecognized test field(s): ${issue.keys.join(", ")}. Use expect for final outputs and expectedStreamed for ordered emitted values.`
-    : undefined
+  error: rule(unrecognizedTestFieldsMessage)
 });
 export type JsScriptTestCase = z.infer<typeof jsScriptTestCase>;
 
@@ -351,12 +354,39 @@ export type CreateJsScriptInput = z.infer<typeof createJsScriptInput>;
 export const patchJsScriptInput = z
   .object({
     name: z.string().min(1).optional(),
-    document: jsScriptDocument.optional()
+    document: strictSchema(jsScriptDocument).optional()
   })
-  .refine((value) => Object.keys(value).length > 0, {
+  .refine(rule(hasAnyField), {
     message: "At least one field must be provided"
   });
 export type PatchJsScriptInput = z.infer<typeof patchJsScriptInput>;
+
+/** The save input of `jsScripts.update`. */
+export const jsScriptUpdateInput = z
+  .object({
+    ...patchJsScriptInput.shape,
+    id: z.string(),
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in sync.ts. */
+    editingInstance: editingInstanceId.optional(),
+    /** See `documentMutationId` in sync.ts. */
+    mutationId: documentMutationId.optional()
+  })
+  // An intersection would hide the unknown keys of the strict document.
+  .refine(rule(someFieldSet, Object.keys(patchJsScriptInput.shape)), {
+    message: "At least one field must be provided"
+  });
+export type JsScriptUpdateInput = z.infer<typeof jsScriptUpdateInput>;
+
+/** The answer of `jsScripts.update`: the stored row, and whether the save was committed before. */
+export const jsScriptUpdateOutput = jsScriptResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type JsScriptUpdateOutput = z.infer<typeof jsScriptUpdateOutput>;
+
+/** The answer of `jsScripts.list`. */
+export const jsScriptListOutput = z.array(jsScriptListItem);
+export type JsScriptListOutput = z.infer<typeof jsScriptListOutput>;
 
 // ── Version history ─────────────────────────────────────────────────────────
 

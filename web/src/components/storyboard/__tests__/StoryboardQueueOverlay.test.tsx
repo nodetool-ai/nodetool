@@ -30,6 +30,7 @@ const BOARD = "qo-board";
 const seedShot = (id: string, index: number, slug: string): void => {
   const store = useStoryboardStore.getState();
   store.ensureBoard(BOARD);
+  // SAFETY: the overlay reads only the shot's id, index, slug, action and status.
   store.upsertShot(BOARD, {
     type: "shot",
     id,
@@ -136,6 +137,7 @@ describe("StoryboardQueueOverlay", () => {
   it("stops tracking without removing the recoverable provider request", async () => {
     seedShot("s1", 0, "Opening");
     const store = useStoryboardStore.getState();
+    // SAFETY: the overlay reads only the shot's id, index, slug, action and status.
     store.upsertShot(BOARD, {
       type: "shot",
       id: "s2",
@@ -248,6 +250,7 @@ describe("StoryboardQueueOverlay", () => {
       "req-review",
       "clip",
       undefined,
+      // SAFETY: an empty job payload: the overlay never reads the request body.
       {} as never,
       undefined,
       undefined,
@@ -257,6 +260,7 @@ describe("StoryboardQueueOverlay", () => {
     gen.updateJobStatus("req-review", "completed", {
       assetId: "candidate-asset"
     });
+    // SAFETY: the overlay reads only the shot's id, index, slug, action and status.
     useStoryboardStore.getState().upsertShot(BOARD, {
       type: "shot",
       id: "s-review",
@@ -284,6 +288,7 @@ describe("StoryboardQueueOverlay", () => {
   it("counts inactive still candidates but not already accepted media", async () => {
     const store = useStoryboardStore.getState();
     store.ensureBoard(BOARD);
+    // SAFETY: the overlay reads only the shot's id, index, slug, action and status.
     store.upsertShot(BOARD, {
       type: "shot",
       id: "s-candidates",
@@ -346,6 +351,7 @@ describe("StoryboardQueueOverlay", () => {
   it("opens the first unaccepted candidate rather than an accepted completion", async () => {
     const store = useStoryboardStore.getState();
     store.ensureBoard(BOARD);
+    // SAFETY: the overlay reads only the shot's id, index, slug, action and status.
     store.upsertShot(BOARD, {
       type: "shot",
       id: "s-accepted",
@@ -356,6 +362,7 @@ describe("StoryboardQueueOverlay", () => {
       clip: { type: "video", asset_id: "clip-current" },
       clip_versions: [{ type: "video", asset_id: "clip-current" }]
     } as never);
+    // SAFETY: the overlay reads only the shot's id, index, slug, action and status.
     store.upsertShot(BOARD, {
       type: "shot",
       id: "s-unreviewed",

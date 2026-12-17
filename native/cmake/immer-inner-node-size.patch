@@ -1,0 +1,57 @@
+diff --git a/immer/detail/rbts/node.hpp b/immer/detail/rbts/node.hpp
+index 1d78876..8658588 100644
+--- a/immer/detail/rbts/node.hpp
++++ b/immer/detail/rbts/node.hpp
+@@ -14,6 +14,7 @@
+ #include <immer/detail/util.hpp>
+ #include <immer/heap/tags.hpp>
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <cstddef>
+ #include <memory>
+@@ -101,21 +102,29 @@ struct node
+     // transient when it has only one reference
+     constexpr static bool keep_headroom = !std::is_empty<refs_t>{};
+ 
++    // Leaf and inner nodes are constructed as a whole node_t, and a relaxed
++    // block as a whole relaxed_t, so each block holds at least that type.
++    // The packed size alone can be smaller, and UBSan then reports a
++    // constructor call with insufficient space.
+     constexpr static std::size_t sizeof_packed_leaf_n(count_t count)
+     {
+-        return immer_offsetof(impl_t, d.data.leaf.buffer) +
+-               sizeof(leaf_t::buffer) * count;
++        return std::max(sizeof(impl_t),
++                        immer_offsetof(impl_t, d.data.leaf.buffer) +
++                            sizeof(leaf_t::buffer) * count);
+     }
+ 
+     constexpr static std::size_t sizeof_packed_inner_n(count_t count)
+     {
+-        return immer_offsetof(impl_t, d.data.inner.buffer) +
+-               sizeof(inner_t::buffer) * count;
++        return std::max(sizeof(impl_t),
++                        immer_offsetof(impl_t, d.data.inner.buffer) +
++                            sizeof(inner_t::buffer) * count);
+     }
+ 
+     constexpr static std::size_t sizeof_packed_relaxed_n(count_t count)
+     {
+-        return immer_offsetof(relaxed_t, d.sizes) + sizeof(size_t) * count;
++        return std::max(sizeof(relaxed_t),
++                        immer_offsetof(relaxed_t, d.sizes) +
++                            sizeof(size_t) * count);
+     }
+ 
+     constexpr static std::size_t sizeof_packed_inner_r_n(count_t count)
+@@ -1025,7 +1034,8 @@ constexpr bits_t derive_bits_leaf_aux()
+     using node_t               = node<T, MP, B, B>;
+     constexpr auto sizeof_elem = sizeof(T);
+     constexpr auto space =
+-        node_t::max_sizeof_inner - node_t::sizeof_packed_leaf_n(0);
++        node_t::max_sizeof_inner -
++        immer_offsetof(typename node_t::impl_t, d.data.leaf.buffer);
+     constexpr auto full_elems = space / sizeof_elem;
+     constexpr auto BL         = log2(full_elems);
+     return BL;

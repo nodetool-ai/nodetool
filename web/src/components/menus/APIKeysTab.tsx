@@ -1,8 +1,9 @@
 /** @jsxImportSource @emotion/react */
-import { Fragment, memo, useState, useCallback, useMemo } from "react";
+import { memo, useState, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 import LoginIcon from "@mui/icons-material/Login";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
@@ -10,6 +11,8 @@ import ShieldIcon from "@mui/icons-material/Shield";
 
 import useSecretsStore from "../../stores/SecretsStore";
 import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";
+import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
+import { noteProviderKeySaved } from "../../lib/funnelAnalytics";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useOAuthConnection } from "../../hooks/useOAuthConnection";
 import { OAuthCallbackAddress } from "../oauth/OAuthCallbackAddress";
@@ -33,7 +36,6 @@ import {
   SPACING,
   getSpacingPx
 } from "../ui_primitives";
-import { ToolbarIconButton } from "../ui_primitives";
 import { ConfirmDialog } from "../ui_primitives";
 import AntigravityCard from "./AntigravityCard";
 import CopilotCard from "./CopilotCard";
@@ -42,14 +44,20 @@ import LocalComfyConnect from "../comfy/LocalComfyConnect";
 import DefaultModelsMenu from "./DefaultModelsMenu";
 import RemoteSettingsMenu from "./RemoteSettingsMenu";
 import { openPageTab } from "../workspace/openPageTab";
+import { isElectron, isLocalhost } from "../../lib/env";
 import { isCloudProfile } from "../../lib/runtimeConfig";
+import { openBrowserExtensionSettings } from "../../lib/chromeExtensionProvider";
+import { useExtensionStatus } from "../../serverState/useExtensionStatus";
 import { formatProviderMakes } from "./providerMakes";
 import {
   DEFAULT_MODELS_KEYWORDS,
   LOCAL_MODELS_KEYWORDS,
   matchesAnyKeywords
 } from "./settingsSearch";
-import { CustomProvidersSection } from "./CustomProvidersSection";
+import {
+  CUSTOM_PROVIDERS_KEYWORDS,
+  CustomProvidersSection
+} from "./CustomProvidersSection";
 import { OnePasswordPicker, type OnePasswordPick } from "./OnePasswordPicker";
 import { useOnePasswordStatus } from "../../serverState/useOnePassword";
 import { useProviderCredit } from "../../serverState/useProviderCredits";
@@ -101,7 +109,7 @@ interface ProviderCardProps {
   meta: ProviderMeta;
   onConnect: (secret: SecretResponse) => void;
   onManage: (secret: SecretResponse) => void;
-  onDelete: (secret: SecretResponse) => void;
+  onDelete?: (secret: SecretResponse) => void;
 }
 
 export const ProviderCard = (props: ProviderCardProps) =>
@@ -117,18 +125,14 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   secret,
   meta,
   onConnect,
-  onManage,
-  onDelete
+  onManage
 }: ProviderCardProps) {
   const theme = useTheme();
   const { t, i18n } = useTranslation();
   const oauth = useOAuthConnection(meta.oauth ?? null);
-  const validateSecret = useSecretsStore((s) => s.validateSecret);
-  const { credit, refresh: refreshCredit } = useProviderCredit(
+  const { credit } = useProviderCredit(
     secret.is_configured ? meta.providerId : undefined
   );
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<SecretValidation | null>(null);
   // A card has two ways to be connected and they are independent: a stored
   // API key, and an OAuth sign-in. Only the key can be tested, managed or
   // deleted, so the two stay separate rather than collapsing into one flag.
@@ -168,11 +172,16 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   }, [credentialedProviderIds, providers, providersLoading]);
 
   const makesLabel = formatProviderMakes(meta.makes, t, i18n.language);
+  const isCodexOAuth = meta.oauthProviderId === "codex";
   const statusTone = isUnavailable ? "warning" : "secondary";
   const statusLabel = isUnavailable
     ? t("i18n-cont-settings-01.apiKeys.unavailable")
     : isConnected
-    ? t("i18n-cont-settings-01.apiKeys.connected")
+    ? meta.oauth && !meta.oauthOnly && hasKey && !oauth.isConnected
+      ? t("i18n-cont-settings-01.apiKeys.apiKeyConnected", {
+          defaultValue: "API key connected"
+        })
+      : t("i18n-cont-settings-01.apiKeys.connected")
     : t("i18n-cont-settings-01.apiKeys.notConnected");
 
   const handleConnect = useCallback(() => {
@@ -182,24 +191,6 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   const handleManage = useCallback(() => {
     onManage(secret);
   }, [onManage, secret]);
-
-  const handleDelete = useCallback(() => {
-    onDelete(secret);
-  }, [onDelete, secret]);
-
-  // Spends one small request against the provider to answer the question the
-  // card can't: is the key that's stored still good?
-  const handleTest = useCallback(async () => {
-    setTesting(true);
-    setTestResult(null);
-    const [result] = await Promise.all([
-      validateSecret(meta.key),
-      // A test after a top-up is how a card leaves the out-of-credit state.
-      refreshCredit().catch(() => undefined)
-    ]);
-    setTestResult(result);
-    setTesting(false);
-  }, [validateSecret, refreshCredit, meta.key]);
 
   const creditText = useMemo(() => {
     if (!credit) return null;
@@ -225,150 +216,238 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
     <FlexColumn
       component="article"
       aria-label={meta.name}
-      gap={SPACING.lg}
+      gap={SPACING.sm}
       sx={{
-        padding: SPACING.xl,
+        px: SPACING.xl,
+        py: SPACING.lg,
         borderBottom: `1px solid ${theme.vars.palette.divider}`,
         "&:last-child": { borderBottom: 0 }
       }}
     >
-      <FlexRow align="flex-start" gap={SPACING.lg} sx={{ minWidth: 0 }}>
-        <FlexRow
-          align="center"
-          justify="center"
-          sx={{
-            width: PROVIDER_ICON_CHIP_PX,
-            height: PROVIDER_ICON_CHIP_PX,
-            minWidth: PROVIDER_ICON_CHIP_PX,
-            borderRadius: BORDER_RADIUS.lg,
-            backgroundColor: theme.vars.palette.background.default,
-            overflow: "hidden"
-          }}
-        >
-          {meta.icon ? (
-            <Box
-              component="img"
-              src={meta.icon}
-              alt=""
-              sx={{
-                width: PROVIDER_ICON_GLYPH_PX,
-                height: PROVIDER_ICON_GLYPH_PX,
-                objectFit: "contain",
-                ...(meta.mono &&
-                  theme.applyStyles("dark", {
-                    filter: "invert(1)"
-                  }))
-              }}
-            />
-          ) : (
-            <Text size="big" weight={600}>
-              {meta.name.charAt(0)}
-            </Text>
-          )}
-        </FlexRow>
-
-        <FlexColumn
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            gap: getSpacingPx(SPACING.micro),
-            justifyContent: "center"
-          }}
-        >
-          <Text>{meta.name}</Text>
-          {/* What it makes, in the same words on every row (review F6). A
-              service that makes nothing keeps its description. */}
-          <Caption size="small" sx={{ lineHeight: 1.5 }}>
-            {makesLabel ?? meta.description}
-          </Caption>
-          {(meta.noteKey || meta.note) && (
-            <Caption
-              size="smaller"
-              sx={{
-                lineHeight: 1.4
-              }}
-            >
-              {meta.noteKey ? t(meta.noteKey) : meta.note}
-            </Caption>
-          )}
-        </FlexColumn>
-      </FlexRow>
-
       <FlexRow
-        align="flex-start"
+        align="center"
+        justify="space-between"
         gap={SPACING.lg}
         wrap
-        sx={{ justifyContent: "space-between" }}
       >
-        <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0, flex: `1 1 ${getSpacingPx(40)}` }}>
+        <FlexRow
+          align="center"
+          gap={SPACING.lg}
+          sx={{ flex: `1 1 ${getSpacingPx(60)}`, minWidth: 0 }}
+        >
           <FlexRow
             align="center"
-            gap={SPACING.md}
-            wrap
+            justify="center"
             sx={{
-              minHeight: getSpacingPx(7)
+              width: PROVIDER_ICON_CHIP_PX,
+              height: PROVIDER_ICON_CHIP_PX,
+              minWidth: PROVIDER_ICON_CHIP_PX,
+              borderRadius: BORDER_RADIUS.md,
+              backgroundColor: theme.vars.palette.background.default,
+              overflow: "hidden"
             }}
           >
-            <span
-              style={{
-                width: STATUS_DOT_PX,
-                height: STATUS_DOT_PX,
-                borderRadius: BORDER_RADIUS.circle,
-                backgroundColor:
-                  isConnected || isUnavailable
-                    ? theme.vars.palette[isUnavailable ? "warning" : "success"]
-                        .main
-                    : theme.vars.palette.text.secondary,
-                display: "inline-block"
-              }}
-            />
-            <Caption
-              size="smaller"
-              color={statusTone}
-              sx={{
-                lineHeight: 1.6,
-                whiteSpace: "nowrap"
-              }}
-            >
-              {statusLabel}
-            </Caption>
-            {hasKey && !isUnavailable && secret.updated_at && (
-              <Caption size="smaller" sx={{ whiteSpace: "nowrap" }}>
-                {t("i18n-cont-settings-01.apiKeys.updated", { date: new Intl.DateTimeFormat(i18n.language).format(new Date(secret.updated_at)) })}
-              </Caption>
+            {meta.icon ? (
+              <Box
+                component="img"
+                src={meta.icon}
+                alt=""
+                sx={{
+                  width: PROVIDER_ICON_GLYPH_PX,
+                  height: PROVIDER_ICON_GLYPH_PX,
+                  objectFit: "contain",
+                  ...(meta.mono &&
+                    theme.applyStyles("dark", {
+                      filter: "invert(1)"
+                    }))
+                }}
+              />
+            ) : (
+              <Text size="normal" weight={600}>
+                {meta.name.charAt(0)}
+              </Text>
             )}
           </FlexRow>
-          {oauth.isConnected && !meta.oauthOnly && (
-            <FlexRow
-              align="center"
-              gap={SPACING.xs}
-              sx={{
-                minWidth: 0
-              }}
-            >
+
+          <FlexColumn
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              gap: getSpacingPx(SPACING.micro),
+              justifyContent: "center"
+            }}
+          >
+            <FlexRow align="center" gap={SPACING.md} wrap>
+              <Text weight={500}>{meta.name}</Text>
+              <FlexRow align="center" gap={SPACING.xs}>
+                <span
+                  aria-hidden
+                  style={{
+                    width: STATUS_DOT_PX,
+                    height: STATUS_DOT_PX,
+                    borderRadius: BORDER_RADIUS.circle,
+                    backgroundColor:
+                      isConnected || isUnavailable
+                        ? theme.vars.palette[isUnavailable ? "warning" : "success"]
+                            .main
+                        : theme.vars.palette.text.secondary,
+                    display: "inline-block"
+                  }}
+                />
+                <Caption
+                  size="smaller"
+                  color={statusTone}
+                  sx={{
+                    lineHeight: 1.4,
+                    whiteSpace: "nowrap"
+                  }}
+                >
+                  {statusLabel}
+                </Caption>
+              </FlexRow>
+              {oauth.isConnected && !meta.oauthOnly && (
+                <Caption
+                  size="smaller"
+                  color="secondary"
+                  sx={{
+                    lineHeight: 1.4,
+                    whiteSpace: "nowrap"
+                  }}
+                >
+                  {t("i18n-cont-settings-01.apiKeys.connectedViaOAuth")}
+                </Caption>
+              )}
+            </FlexRow>
+            {/* What it makes, in the same words on every row (review F6). A
+                service that makes nothing keeps its description. */}
+            <Caption size="small" sx={{ lineHeight: 1.4 }}>
+              {makesLabel ?? meta.description}
+            </Caption>
+            {!isConnected && (meta.noteKey || meta.note) && (
               <Caption
                 size="smaller"
-                color="secondary"
                 sx={{
-                  lineHeight: 1.6,
-                  whiteSpace: "nowrap"
+                  lineHeight: 1.4
                 }}
               >
-                {t("i18n-cont-settings-01.apiKeys.connectedViaOAuth")}
+                {meta.noteKey ? t(meta.noteKey) : meta.note}
               </Caption>
-            </FlexRow>
+            )}
+          </FlexColumn>
+        </FlexRow>
+
+        <FlexRow
+          align="center"
+          gap={SPACING.sm}
+          wrap
+          sx={{
+            flexShrink: 0,
+            justifyContent: { xs: "flex-start", sm: "flex-end" }
+          }}
+        >
+          {meta.oauth &&
+            (oauth.isConnected ? (
+              oauth.canDisconnect && (
+                <EditorButton
+                  density="compact"
+                  variant="outlined"
+                  color="inherit"
+                  size="small"
+                  startIcon={<LinkOffIcon />}
+                  onClick={oauth.disconnect}
+                  sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                >
+                  {t("i18n-cont-settings-01.apiKeys.disconnect")}
+                </EditorButton>
+              )
+            ) : (
+              <EditorButton
+                density="compact"
+                variant="outlined"
+                color="inherit"
+                size="small"
+                startIcon={<LoginIcon />}
+                onClick={oauth.connect}
+                loading={oauth.isConnecting}
+                sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+              >
+                {oauth.isConnecting
+                  ? t("i18n-cont-settings-01.apiKeys.connecting")
+                  : isCodexOAuth
+                    ? t("i18n-cont-settings-01.apiKeys.signInWithChatGpt", {
+                        defaultValue: "Sign in with ChatGPT"
+                      })
+                    : t("i18n-cont-settings-01.apiKeys.signInWith", {
+                        provider: meta.name
+                      })}
+              </EditorButton>
+            ))}
+
+          {meta.oauth && oauth.isConnecting && (
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              color="inherit"
+              size="small"
+              onClick={oauth.cancelManual}
+              sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+            >
+              {t("common.cancel")}
+            </EditorButton>
           )}
+
+          {meta.oauthOnly ? null : hasKey ? (
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              color="inherit"
+              size="small"
+              onClick={handleManage}
+              sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+            >
+              {t("i18n-cont-settings-01.apiKeys.manage")}
+            </EditorButton>
+          ) : (
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              color="inherit"
+              size="small"
+              onClick={handleConnect}
+              sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+            >
+              {t("i18n-cont-settings-01.apiKeys.connect")}
+            </EditorButton>
+          )}
+        </FlexRow>
+      </FlexRow>
+
+      {(isUnavailable || (hasKey && creditText)) && (
+        <FlexColumn
+          gap={SPACING.xs}
+          sx={{
+            pl: {
+              xs: SPACING.none,
+              sm: `calc(${PROVIDER_ICON_CHIP_PX}px + ${getSpacingPx(SPACING.lg)})`
+            }
+          }}
+        >
           {isUnavailable && (
             <Caption
               size="smaller"
               color="warning"
               sx={{
                 lineHeight: 1.5,
-                maxWidth: 280,
+                maxWidth: "56ch",
                 overflowWrap: "anywhere"
               }}
             >
-              {t(hasKey ? "i18n-cont-settings-01.apiKeys.keyStoredUnavailable" : "i18n-cont-settings-01.apiKeys.signedInUnavailable", { provider: meta.name })}
+              {t(
+                hasKey
+                  ? "i18n-cont-settings-01.apiKeys.keyStoredUnavailable"
+                  : "i18n-cont-settings-01.apiKeys.signedInUnavailable",
+                { provider: meta.name }
+              )}
             </Caption>
           )}
           {hasKey && creditText && (
@@ -383,121 +462,15 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
               }
               sx={{
                 lineHeight: 1.5,
-                maxWidth: 280,
+                maxWidth: "56ch",
                 overflowWrap: "anywhere"
               }}
             >
               {creditText}
             </Caption>
           )}
-          {testResult && (
-            <Caption
-              size="smaller"
-              color={
-                accountWarning(testResult)
-                  ? "warning"
-                  : testResult.status === "valid"
-                  ? "success"
-                  : testResult.status === "invalid"
-                    ? "error"
-                    : undefined
-              }
-              sx={{
-                lineHeight: 1.5,
-                maxWidth: 280,
-                overflowWrap: "anywhere"
-              }}
-            >
-              {testResult.message}
-            </Caption>
-          )}
         </FlexColumn>
-
-        <FlexRow
-          align="center"
-          gap={SPACING.md}
-          wrap
-          sx={{ justifyContent: "flex-end" }}
-        >
-          {meta.oauth &&
-            (oauth.isConnected ? (
-              oauth.canDisconnect && (
-                <EditorButton
-                  density="compact"
-                  variant="text"
-                  size="small"
-                  startIcon={<LinkOffIcon />}
-                  onClick={oauth.disconnect}
-                >
-                  {t("i18n-cont-settings-01.apiKeys.disconnect")}
-                </EditorButton>
-              )
-            ) : (
-              <EditorButton
-                density="compact"
-                variant="outlined"
-                size="small"
-                startIcon={<LoginIcon />}
-                onClick={oauth.connect}
-                loading={oauth.isConnecting}
-              >
-                {oauth.isConnecting
-                  ? t("i18n-cont-settings-01.apiKeys.connecting")
-                  : t("i18n-cont-settings-01.apiKeys.signInWith", { provider: meta.name })}
-              </EditorButton>
-            ))}
-
-          {meta.oauth && oauth.isConnecting && (
-            <EditorButton
-              density="compact"
-              variant="text"
-              size="small"
-              onClick={oauth.cancelManual}
-            >
-              {t("common.cancel")}
-            </EditorButton>
-          )}
-
-          {meta.oauthOnly ? null : hasKey ? (
-            <>
-              <EditorButton
-                density="compact"
-                variant="text"
-                size="small"
-                onClick={handleTest}
-                loading={testing}
-              >
-                {testing ? t("i18n-cont-settings-01.apiKeys.testing") : t("i18n-cont-settings-01.apiKeys.test")}
-              </EditorButton>
-              <EditorButton
-                density="compact"
-                variant="outlined"
-                size="small"
-                onClick={handleManage}
-              >
-                {t("i18n-cont-settings-01.apiKeys.manage")}
-              </EditorButton>
-              <ToolbarIconButton
-                tooltip={t("i18n-cont-settings-01.apiKeys.deleteKey")}
-                icon={<DeleteIcon fontSize="small" />}
-                size="small"
-                color="error"
-                onClick={handleDelete}
-                aria-label={t("i18n-cont-settings-01.apiKeys.deleteProviderKey", { provider: meta.name })}
-              />
-            </>
-          ) : (
-            <EditorButton
-              density="compact"
-              variant="outlined"
-              size="small"
-              onClick={handleConnect}
-            >
-              {t("i18n-cont-settings-01.apiKeys.connect")}
-            </EditorButton>
-          )}
-        </FlexRow>
-      </FlexRow>
+      )}
       <OAuthCallbackAddress url={oauth.callbackUrl} />
       <OAuthManualCompletionDialog
         prompt={oauth.manualPrompt}
@@ -506,20 +479,6 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
         onSubmit={oauth.submitManualCode}
         onCancel={oauth.cancelManual}
       />
-    </FlexColumn>
-  );
-});
-
-const ProviderHero = memo(function ProviderHero() {
-  const { t } = useTranslation();
-  return (
-    <FlexColumn gap={SPACING.md}>
-      <Text component="h2" size="big">
-        {t("i18n-cont-settings-01.apiKeys.modelsAndProviders")}
-      </Text>
-      <Text color="secondary" sx={{ maxWidth: "65ch" }}>
-        {t("i18n-cont-settings-01.apiKeys.heroDescription")}
-      </Text>
     </FlexColumn>
   );
 });
@@ -539,7 +498,7 @@ const SectionTitle = memo(function SectionTitle({
     <SectionHeader
       title={title}
       titleComponent="h3"
-      size="large"
+      size="medium"
       count={count}
       sx={{ justifyContent: "flex-start", py: SPACING.none, mb: SPACING.lg }}
     />
@@ -550,8 +509,8 @@ const SectionTitle = memo(function SectionTitle({
 //  Constants
 /* ------------------------------------------------------------------ */
 
-const PROVIDER_ICON_CHIP_PX = 40;
-const PROVIDER_ICON_GLYPH_PX = 24;
+const PROVIDER_ICON_CHIP_PX = 36;
+const PROVIDER_ICON_GLYPH_PX = 20;
 const STATUS_DOT_PX = 6;
 
 // Web search keys live under Integrations > Search provider, so this tab
@@ -563,6 +522,15 @@ const listedSection = (section: ProviderMeta["section"]): ListedSection | null =
   section === "search" ? null : section === "compute" ? "advanced" : section;
 /** Search words that find the ComfyUI-on-this-computer card. */
 const LOCAL_COMFY_KEYWORDS = "comfyui comfy local server checkpoints";
+/** Search words that find the Chrome-extension providers row. */
+const BROWSER_EXTENSION_KEYWORDS = [
+  "chrome extension",
+  "browser extension",
+  "chatgpt",
+  "gemini",
+  "google flow",
+  "dreamina"
+];
 const SECTION_TITLE_KEYS = {
   popular: "popular",
   language: "languageModels",
@@ -605,40 +573,126 @@ const OnThisComputerSection = memo(function OnThisComputerSection({
   // The cloud has no model caches to fill (see LOCAL_ONLY_PAGES in PageSurface).
   const showLocalModels =
     !isCloudProfile() && matchesAnyKeywords([LOCAL_MODELS_KEYWORDS], search);
+  const showBrowserExtension =
+    (isLocalhost || isElectron) &&
+    !isCloudProfile() &&
+    matchesAnyKeywords(BROWSER_EXTENSION_KEYWORDS, search);
+  const { status: extensionStatus, isLoading: extensionLoading } =
+    useExtensionStatus(showBrowserExtension);
+  const extensionConnected = extensionStatus?.connected ?? false;
   const handleOpen = useCallback(() => openPageTab("models"), []);
   return (
-    <FlexColumn gap={SPACING.lg} id="on-this-computer">
-      {showLocalModels && (
-        <div>
-          <SectionTitle
-            title={t("i18n-cont-settings-01.apiKeys.sections.onThisComputer")}
-          />
-          <FlexRow
-            align="center"
-            gap={SPACING.lg}
-            wrap
+    <FlexColumn gap={SPACING.xl}>
+      {(showLocalModels || showBrowserExtension) && (
+        <div className="settings-section">
+          <Text
+            component="h2"
+            size="big"
+            id="on-this-computer"
+            className="settings-heading"
+          >
+            {t("i18n-cont-settings-01.apiKeys.sections.onThisComputer")}
+          </Text>
+          <Text className="description" sx={{ mb: SPACING.xl }}>
+            {t(
+              "i18n-cont-settings-01.apiKeys.onThisComputerHelp",
+              "Run models on your own hardware or use your signed-in Chrome tabs without paying for API keys."
+            )}
+          </Text>
+          <FlexColumn
             sx={{
-              padding: SPACING.xl,
               border: `1px solid ${theme.vars.palette.divider}`,
               borderRadius: BORDER_RADIUS.lg,
-              backgroundColor: theme.vars.palette.background.paper
+              backgroundColor: theme.vars.palette.background.paper,
+              overflow: "hidden"
             }}
           >
-            <FlexColumn sx={{ flex: 1, minWidth: 0 }} gap={SPACING.micro}>
-              <Text>{t("i18n-cont-settings-01.apiKeys.localModels.title")}</Text>
-              <Caption size="small" sx={{ lineHeight: 1.5 }}>
-                {t("i18n-cont-settings-01.apiKeys.localModels.description")}
-              </Caption>
-            </FlexColumn>
-            <EditorButton
-              density="compact"
-              variant="outlined"
-              size="small"
-              onClick={handleOpen}
-            >
-              {t("i18n-cont-settings-01.apiKeys.localModels.open")}
-            </EditorButton>
-          </FlexRow>
+            {showLocalModels && (
+              <FlexRow
+                align="center"
+                gap={SPACING.lg}
+                wrap
+                sx={{
+                  padding: SPACING.xl,
+                  borderBottom: showBrowserExtension
+                    ? `1px solid ${theme.vars.palette.divider}`
+                    : 0
+                }}
+              >
+                <FlexColumn sx={{ flex: 1, minWidth: 0 }} gap={SPACING.micro}>
+                  <Text>{t("i18n-cont-settings-01.apiKeys.localModels.title")}</Text>
+                  <Caption size="small" sx={{ lineHeight: 1.5 }}>
+                    {t("i18n-cont-settings-01.apiKeys.localModels.description")}
+                  </Caption>
+                </FlexColumn>
+                <EditorButton
+                  density="compact"
+                  variant="outlined"
+                  color="inherit"
+                  size="small"
+                  onClick={handleOpen}
+                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                >
+                  {t("i18n-cont-settings-01.apiKeys.localModels.open")}
+                </EditorButton>
+              </FlexRow>
+            )}
+            {showBrowserExtension && (
+              <FlexRow
+                align="center"
+                gap={SPACING.lg}
+                wrap
+                sx={{ padding: SPACING.xl }}
+              >
+                <FlexColumn sx={{ flex: 1, minWidth: 0 }} gap={SPACING.micro}>
+                  <FlexRow align="center" gap={SPACING.md} wrap>
+                    <Text>
+                      {t("screens4_6.settings.sidebar.items.browserExtension")}
+                    </Text>
+                    <FlexRow align="center" gap={SPACING.xs}>
+                      <Box
+                        aria-hidden
+                        sx={{
+                          width: STATUS_DOT_PX,
+                          height: STATUS_DOT_PX,
+                          borderRadius: BORDER_RADIUS.circle,
+                          bgcolor: extensionConnected
+                            ? "success.main"
+                            : "text.disabled"
+                        }}
+                      />
+                      <Caption size="small" color="secondary">
+                        {extensionLoading
+                          ? t("screens4_1.browserExtension.checking")
+                          : extensionConnected
+                            ? t("screens4_1.browserExtension.connected")
+                            : t("screens4_1.browserExtension.notConnected")}
+                      </Caption>
+                    </FlexRow>
+                  </FlexRow>
+                  <Caption size="small" sx={{ lineHeight: 1.5 }}>
+                    {t("i18n-next7.chromeExtension.intro")}
+                  </Caption>
+                  <Caption size="small" color="secondary">
+                    ChatGPT · Gemini · Google Flow
+                  </Caption>
+                </FlexColumn>
+                <EditorButton
+                  density="compact"
+                  variant="outlined"
+                  color="inherit"
+                  size="small"
+                  startIcon={<ExtensionOutlinedIcon />}
+                  onClick={openBrowserExtensionSettings}
+                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                >
+                  {extensionConnected
+                    ? t("i18n-cont-settings-01.apiKeys.manage")
+                    : t("i18n-next115.providerOnboarding.setUp")}
+                </EditorButton>
+              </FlexRow>
+            )}
+          </FlexColumn>
         </div>
       )}
       <RemoteSettingsMenu search={search} only={["local-model-servers"]} />
@@ -648,27 +702,83 @@ const OnThisComputerSection = memo(function OnThisComputerSection({
 
 /** The saved default for each model kind, folded until asked for. */
 const DefaultModelsSection = memo(function DefaultModelsSection({
-  search
+  search,
+  activeAnchor
 }: {
   search: string;
+  activeAnchor?: string | null;
 }) {
+  const theme = useTheme();
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const configuredCount = useModelPreferencesStore(
+    (state) => Object.keys(state.defaults).length
+  );
+  const [open, setOpen] = useState(activeAnchor === "default-models");
+
+  useEffect(() => {
+    if (activeAnchor === "default-models") {
+      setOpen(true);
+    }
+  }, [activeAnchor]);
+
   if (!matchesAnyKeywords([DEFAULT_MODELS_KEYWORDS], search)) {
     return null;
   }
+
   return (
-    <CollapsibleSection
-      title={
-        <SectionTitle
-          title={t("screens4_3.defaultModels.heading")}
-        />
-      }
-      open={open || search.length > 0}
-      onToggle={setOpen}
-    >
-      <DefaultModelsMenu showHeading={false} />
-    </CollapsibleSection>
+    <div className="settings-section">
+      <Text
+        component="h2"
+        size="big"
+        id="default-models"
+        className="settings-heading"
+      >
+        {t("screens4_3.defaultModels.heading")}
+      </Text>
+      <Text className="description" sx={{ mb: SPACING.xl }}>
+        {t(
+          "screens4_3.defaultModels.sectionDescription",
+          "Choose which model pre-fills new nodes for each task. Clear a default anytime to return to the app fallback."
+        )}
+      </Text>
+      <Box
+        sx={{
+          border: `1px solid ${theme.vars.palette.divider}`,
+          borderRadius: BORDER_RADIUS.lg,
+          backgroundColor: theme.vars.palette.background.paper,
+          px: SPACING.xl,
+          py: SPACING.md
+        }}
+      >
+        <CollapsibleSection
+          title={
+            <FlexRow align="center" gap={SPACING.md}>
+              <Text size="small">
+                {t(
+                  "screens4_3.defaultModels.configureLabel",
+                  "Choose default models"
+                )}
+              </Text>
+              {configuredCount > 0 && (
+                <Caption
+                  size="smaller"
+                  color="secondary"
+                  sx={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  {configuredCount}
+                </Caption>
+              )}
+            </FlexRow>
+          }
+          open={open || search.length > 0 || activeAnchor === "default-models"}
+          onToggle={setOpen}
+        >
+          <Box sx={{ pt: SPACING.lg, pb: SPACING.xs }}>
+            <DefaultModelsMenu showHeading={false} showDescription={false} />
+          </Box>
+        </CollapsibleSection>
+      </Box>
+    </div>
   );
 });
 
@@ -678,13 +788,21 @@ const DefaultModelsSection = memo(function DefaultModelsSection({
 
 interface APIKeysTabContentProps {
   searchTerm?: string;
+  activeAnchor?: string | null;
+  /**
+   * Render CustomProvidersSection inline. SettingsMenu passes `false` so
+   * Custom endpoints sits inside the page's collapsed Advanced fold.
+   */
+  showCustomProviders?: boolean;
 }
 
 export const APIKeysTabContent = memo(function APIKeysTabContent({
-  searchTerm = ""
+  searchTerm = "",
+  activeAnchor = null,
+  showCustomProviders = true
 }: APIKeysTabContentProps) {
   const theme = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const secrets = useSecretsStore((state) => state.secrets);
   const safeSecrets = useMemo(() => secrets ?? [], [secrets]);
 
@@ -695,6 +813,9 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
   const [formError, setFormError] = useState<string | null>(null);
   const [rejectedKeyValue, setRejectedKeyValue] = useState<string | null>(null);
   const [savingSecret, setSavingSecret] = useState(false);
+  const [testingDialogKey, setTestingDialogKey] = useState(false);
+  const [dialogTestResult, setDialogTestResult] =
+    useState<SecretValidation | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [secretToDelete, setSecretToDelete] = useState<SecretResponse | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -826,6 +947,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     setOnePasswordLabel(null);
     setFormError(null);
     setRejectedKeyValue(null);
+    setDialogTestResult(null);
     if (meta?.fields) {
       setFormValues({});
     }
@@ -839,6 +961,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     setOnePasswordLabel(null);
     setFormError(null);
     setRejectedKeyValue(null);
+    setDialogTestResult(null);
     if (meta?.fields) {
       setFormValues({});
     }
@@ -849,6 +972,32 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     setSecretToDelete(secret);
     setDeleteDialogOpen(true);
   }, []);
+
+  const handleDialogTest = useCallback(async () => {
+    if (!editingSecret || testingDialogKey) return;
+    setTestingDialogKey(true);
+    setDialogTestResult(null);
+    try {
+      const result = await validateSecret(editingSecret.key);
+      setDialogTestResult(result);
+    } finally {
+      setTestingDialogKey(false);
+    }
+  }, [editingSecret, testingDialogKey, validateSecret]);
+
+  const handleDialogRemove = useCallback(() => {
+    if (!editingSecret) return;
+    const target = editingSecret;
+    setDialogOpen(false);
+    setEditingSecret(null);
+    setFormValue("");
+    setFormValues({});
+    setFormError(null);
+    setRejectedKeyValue(null);
+    setOnePasswordLabel(null);
+    setDialogTestResult(null);
+    handleDelete(target);
+  }, [editingSecret, handleDelete]);
 
   const handleSave = useCallback(async () => {
     if (!editingSecret || savingSecret) return;
@@ -906,6 +1055,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         }
         await updateSecret(editingSecret.key, trimmed);
       }
+      noteProviderKeySaved(editingSecret.key, "settings");
 
       // A key that works on an empty account is saved, and the user hears
       // now that the first call would fail, not from a failed run.
@@ -973,6 +1123,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     setFormError(null);
     setRejectedKeyValue(null);
     setOnePasswordLabel(null);
+    setDialogTestResult(null);
   }, []);
 
   const handleCloseDelete = useCallback(() => {
@@ -982,27 +1133,49 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
 
   // Force advanced section open while searching
   const forceAdvancedOpen = lowerSearch.length > 0;
+  // The cloud runs Comfy workflows on Comfy Cloud only: a ComfyUI address
+  // there would point the server at a host of the user's choosing.
   const showLocalComfy =
-    !lowerSearch || LOCAL_COMFY_KEYWORDS.includes(lowerSearch);
+    !isCloudProfile() &&
+    (!lowerSearch || LOCAL_COMFY_KEYWORDS.includes(lowerSearch));
+  const showLocalModelsMatch =
+    !isCloudProfile() && matchesAnyKeywords([LOCAL_MODELS_KEYWORDS], lowerSearch);
+  const showBrowserExtensionMatch =
+    (isLocalhost || isElectron) &&
+    !isCloudProfile() &&
+    matchesAnyKeywords(BROWSER_EXTENSION_KEYWORDS, lowerSearch);
+  const showDefaultModelsMatch = matchesAnyKeywords(
+    [DEFAULT_MODELS_KEYWORDS],
+    lowerSearch
+  );
+  const showCustomProvidersMatch = matchesAnyKeywords(
+    [CUSTOM_PROVIDERS_KEYWORDS],
+    lowerSearch
+  );
 
-  const hasContent = useMemo(() => {
-    if (connected.length > 0) return true;
+  const hasCatalogMatches = useMemo(() => {
+    if (showLocalComfy) return true;
     for (const sectionKey of SECTION_ORDER) {
       const configured = configuredBySection[sectionKey] || [];
       const unconfigured = unconfiguredBySection[sectionKey] || [];
       if (configured.length > 0 || unconfigured.length > 0) return true;
     }
     return false;
-  }, [connected, configuredBySection, unconfiguredBySection]);
+  }, [configuredBySection, showLocalComfy, unconfiguredBySection]);
+
+  const hasContent =
+    connected.length > 0 ||
+    hasCatalogMatches ||
+    showLocalModelsMatch ||
+    showBrowserExtensionMatch ||
+    showDefaultModelsMatch ||
+    showCustomProvidersMatch;
 
   return (
-    <FlexColumn gap={SPACING.xxl}>
-      <ProviderHero />
-
+    <FlexColumn gap={SPACING.xl}>
       {/* Google Workspace has no API key — access rides on the Google login.
           Renders nothing when the backend does not offer the integration. */}
       <GoogleWorkspaceCard />
-
 
       {!hasContent && lowerSearch && (
         <EmptyState
@@ -1013,11 +1186,26 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
       )}
 
       {connected.length > 0 && (
-        <div>
-          <SectionTitle
-            title={t("i18n-cont-settings-01.apiKeys.connectedProviders")}
-            count={connected.length}
-          />
+        <div className="settings-section">
+          <Text
+            component="h2"
+            size="big"
+            id="connected-providers"
+            className="settings-heading"
+          >
+            {t("i18n-cont-settings-01.apiKeys.connectedProviders")}
+            <Caption
+              component="span"
+              size="smaller"
+              color="secondary"
+              sx={{
+                ml: SPACING.md,
+                fontVariantNumeric: "tabular-nums"
+              }}
+            >
+              {connected.length}
+            </Caption>
+          </Text>
           <FlexColumn
             sx={{
               border: `1px solid ${theme.vars.palette.divider}`,
@@ -1040,117 +1228,133 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         </div>
       )}
 
-      {SECTION_ORDER.map((sectionKey) => {
-        const configured = configuredBySection[sectionKey] || [];
-        const unconfigured = unconfiguredBySection[sectionKey] || [];
-        const allInSection = [
-          ...configured,
-          ...unconfigured.map((meta) => ({
-            secret: {
-              key: meta.key,
-              is_configured: false,
-              description: meta.description,
-              user_id: null,
-              created_at: null,
-              updated_at: null
-            } as SecretResponse,
-            meta
-          }))
-        ];
+      <DefaultModelsSection search={lowerSearch} activeAnchor={activeAnchor} />
 
-        // "ComfyUI on this computer" sits beside Comfy Cloud (study-18-I1).
-        const withLocalComfy = sectionKey === "media" && showLocalComfy;
-        const isAdvanced = sectionKey === "advanced";
-        const beforeAdvanced = isAdvanced ? (
-          <>
-            <OnThisComputerSection search={lowerSearch} />
-            <DefaultModelsSection search={lowerSearch} />
-          </>
-        ) : null;
+      <OnThisComputerSection search={lowerSearch} />
 
-        if (allInSection.length === 0 && !withLocalComfy) {
-          return beforeAdvanced ? (
-            <Fragment key={sectionKey}>{beforeAdvanced}</Fragment>
-          ) : null;
-        }
+      {hasCatalogMatches && (
+        <div className="settings-section">
+          <Text
+            component="h2"
+            size="big"
+            id="provider-catalog"
+            className="settings-heading"
+          >
+            {t(
+              "screens4_6.settings.sidebar.items.providerCatalog",
+              "Provider catalog"
+            )}
+          </Text>
+          <Text className="description" sx={{ mb: SPACING.xl }}>
+            {t(
+              "i18n-cont-settings-01.apiKeys.providerCatalogHelp",
+              "Connect cloud providers with an API key or account sign-in. Keys are encrypted and never saved inside workflow files."
+            )}
+          </Text>
+          <FlexColumn gap={SPACING.xxl}>
+            {SECTION_ORDER.map((sectionKey) => {
+              const configured = configuredBySection[sectionKey] || [];
+              const unconfigured = unconfiguredBySection[sectionKey] || [];
+              const allInSection = [
+                ...configured,
+                ...unconfigured.map((meta) => ({
+                  secret: {
+                    key: meta.key,
+                    is_configured: false,
+                    description: meta.description,
+                    user_id: null,
+                    created_at: null,
+                    updated_at: null
+                  } as SecretResponse,
+                  meta
+                }))
+              ];
 
-        const comfyCloudIndex = allInSection.findIndex(
-          ({ meta }) => meta.key === "COMFY_API_KEY"
-        );
-        const localComfyAt = comfyCloudIndex >= 0 ? comfyCloudIndex + 1 : 0;
-        const renderRows = () =>
-          allInSection.flatMap(({ secret, meta }, index) => {
-            const card = (
-              <ProviderCard
-                key={meta.key}
-                secret={secret}
-                meta={meta}
-                onConnect={handleConnect}
-                onManage={handleManage}
-                onDelete={handleDelete}
-              />
-            );
-            return withLocalComfy && index === localComfyAt - 1
-              ? [card, <LocalComfyRow key="local-comfy" />]
-              : [card];
-          });
+              // "ComfyUI on this computer" sits beside Comfy Cloud (study-18-I1).
+              const withLocalComfy = sectionKey === "media" && showLocalComfy;
+              const isAdvanced = sectionKey === "advanced";
 
-        const sectionTitle = t(`i18n-cont-settings-01.apiKeys.sections.${SECTION_TITLE_KEYS[sectionKey]}`);
-        const section = (
-          <div key={sectionKey}>
-            <SectionTitle
-              title={sectionTitle}
-              count={allInSection.length}
-            />
-            <FlexColumn
-              sx={{
-                border: `1px solid ${theme.vars.palette.divider}`,
-                borderRadius: BORDER_RADIUS.lg,
-                backgroundColor: theme.vars.palette.background.paper,
-                overflow: "hidden"
-              }}
-            >
-              {withLocalComfy && localComfyAt === 0 && (
-                <LocalComfyRow />
-              )}
-              {renderRows()}
-            </FlexColumn>
-          </div>
-        );
-
-        if (isAdvanced) {
-          return (
-            <Fragment key={sectionKey}>
-            {beforeAdvanced}
-            <CollapsibleSection
-              title={
-                <SectionTitle
-                  title={sectionTitle}
-                  count={allInSection.length}
-                />
+              if (allInSection.length === 0 && !withLocalComfy) {
+                return null;
               }
-              open={forceAdvancedOpen || advancedOpen}
-              onToggle={setAdvancedOpen}
-            >
-              <FlexColumn
-                sx={{
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  borderRadius: BORDER_RADIUS.lg,
-                  backgroundColor: theme.vars.palette.background.paper,
-                  overflow: "hidden"
-                }}
-              >
-                {renderRows()}
-              </FlexColumn>
-            </CollapsibleSection>
-            </Fragment>
-          );
-        }
 
-        return section;
-      })}
+              const comfyCloudIndex = allInSection.findIndex(
+                ({ meta }) => meta.key === "COMFY_API_KEY"
+              );
+              const localComfyAt = comfyCloudIndex >= 0 ? comfyCloudIndex + 1 : 0;
+              const renderRows = () =>
+                allInSection.flatMap(({ secret, meta }, index) => {
+                  const card = (
+                    <ProviderCard
+                      key={meta.key}
+                      secret={secret}
+                      meta={meta}
+                      onConnect={handleConnect}
+                      onManage={handleManage}
+                      onDelete={handleDelete}
+                    />
+                  );
+                  return withLocalComfy && index === localComfyAt - 1
+                    ? [card, <LocalComfyRow key="local-comfy" />]
+                    : [card];
+                });
 
-      <CustomProvidersSection />
+              const sectionTitle = t(`i18n-cont-settings-01.apiKeys.sections.${SECTION_TITLE_KEYS[sectionKey]}`);
+
+              if (isAdvanced) {
+                return (
+                  <CollapsibleSection
+                    key={sectionKey}
+                    title={
+                      <SectionTitle
+                        title={sectionTitle}
+                        count={allInSection.length}
+                      />
+                    }
+                    open={forceAdvancedOpen || advancedOpen}
+                    onToggle={setAdvancedOpen}
+                  >
+                    <FlexColumn
+                      sx={{
+                        border: `1px solid ${theme.vars.palette.divider}`,
+                        borderRadius: BORDER_RADIUS.lg,
+                        backgroundColor: theme.vars.palette.background.paper,
+                        overflow: "hidden"
+                      }}
+                    >
+                      {renderRows()}
+                    </FlexColumn>
+                  </CollapsibleSection>
+                );
+              }
+
+              return (
+                <div key={sectionKey}>
+                  <SectionTitle
+                    title={sectionTitle}
+                    count={allInSection.length}
+                  />
+                  <FlexColumn
+                    sx={{
+                      border: `1px solid ${theme.vars.palette.divider}`,
+                      borderRadius: BORDER_RADIUS.lg,
+                      backgroundColor: theme.vars.palette.background.paper,
+                      overflow: "hidden"
+                    }}
+                  >
+                    {withLocalComfy && localComfyAt === 0 && (
+                      <LocalComfyRow />
+                    )}
+                    {renderRows()}
+                  </FlexColumn>
+                </div>
+              );
+            })}
+          </FlexColumn>
+        </div>
+      )}
+
+      {showCustomProviders && <CustomProvidersSection searchTerm={lowerSearch} />}
 
       {/* Edit / Connect dialog */}
       {editingSecret &&
@@ -1186,6 +1390,15 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
               confirmDisabled={!allFieldsFilled || savingSecret}
             >
               <FlexColumn gap={SPACING.lg}>
+                {editingSecret.is_configured && editingSecret.updated_at && (
+                  <Caption size="smaller" color="secondary">
+                    {t("i18n-cont-settings-01.apiKeys.updated", {
+                      date: new Intl.DateTimeFormat(i18n.language).format(
+                        new Date(editingSecret.updated_at)
+                      )
+                    })}
+                  </Caption>
+                )}
                 {meta?.combinedCredential ? (
                   <TextInput
                     label={meta.combinedCredential.label}
@@ -1266,6 +1479,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                         <EditorButton
                           density="compact"
                           variant="text"
+                          color="inherit"
                           size="small"
                           onClick={() => setOnePasswordOpen(true)}
                         >
@@ -1280,6 +1494,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                     <EditorButton
                       density="compact"
                       variant="text"
+                      color="inherit"
                       size="small"
                       endIcon={<OpenInNewIcon />}
                       onClick={() =>
@@ -1289,6 +1504,66 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                       {t("i18n-next33.provider.getKey", { provider: meta.name })}
                     </EditorButton>
                   </FlexRow>
+                )}
+                {editingSecret.is_configured && (
+                  <FlexColumn
+                    gap={SPACING.sm}
+                    sx={{
+                      pt: SPACING.md,
+                      borderTop: `1px solid ${theme.vars.palette.divider}`
+                    }}
+                  >
+                    <FlexRow
+                      align="center"
+                      justify="space-between"
+                      gap={SPACING.sm}
+                      wrap
+                    >
+                      <EditorButton
+                        density="compact"
+                        variant="outlined"
+                        color="inherit"
+                        size="small"
+                        onClick={handleDialogTest}
+                        loading={testingDialogKey}
+                      >
+                        {testingDialogKey
+                          ? t("i18n-cont-settings-01.apiKeys.testing")
+                          : t("i18n-cont-settings-01.apiKeys.testConnection", {
+                              defaultValue: "Test connection"
+                            })}
+                      </EditorButton>
+                      <EditorButton
+                        density="compact"
+                        variant="outlined"
+                        color="error"
+                        size="small"
+                        startIcon={<DeleteIcon />}
+                        onClick={handleDialogRemove}
+                      >
+                        {t("i18n-cont-settings-01.apiKeys.removeKey", {
+                          defaultValue: "Remove key"
+                        })}
+                      </EditorButton>
+                    </FlexRow>
+                    {dialogTestResult && (
+                      <Caption
+                        size="smaller"
+                        color={
+                          accountWarning(dialogTestResult)
+                            ? "warning"
+                            : dialogTestResult.status === "valid"
+                              ? "success"
+                              : dialogTestResult.status === "invalid"
+                                ? "error"
+                                : undefined
+                        }
+                        sx={{ lineHeight: 1.5, overflowWrap: "anywhere" }}
+                      >
+                        {dialogTestResult.message}
+                      </Caption>
+                    )}
+                  </FlexColumn>
                 )}
               </FlexColumn>
             </Dialog>
@@ -1352,6 +1627,7 @@ export const SecurityNotice = memo(function SecurityNotice() {
           <EditorButton
             density="compact"
             variant="text"
+            color="inherit"
             size="small"
             endIcon={<OpenInNewIcon />}
             onClick={() =>

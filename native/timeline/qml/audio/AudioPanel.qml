@@ -50,7 +50,7 @@ Rectangle {
     // Bumped on every clip change so the role of the selection is read again after an edit.
     property int revision: 0
     function summarize(revisionNow, chosen, controller) {
-        return controller ? controller.roleSummary(chosen) : ({role: "", count: 0})
+        return controller ? controller.roleSummary(chosen) : ({role: "", count: 0, lockedCount: 0, name: "", mediaType: ""})
     }
     readonly property var summary: summarize(revision, selection, roles)
     readonly property bool hasSound: summary.count > 0
@@ -67,31 +67,76 @@ Rectangle {
         {role: "sfx", label: "SFX"},
         {role: "ambience", label: "Ambience"}
     ]
+    function roleLabel(role) {
+        switch (role) {
+        case "dialogue": return "Dialogue"
+        case "music": return "Music"
+        case "sfx": return "SFX"
+        case "ambience": return "Ambience"
+        case "mixed": return "Mixed roles"
+        }
+        return "No role"
+    }
+    // The selected clips that make sound (audio and video), as the role summary counts them.
+    readonly property int soundingCount: summary.count
+    readonly property int lockedCount: summary.lockedCount
+    readonly property bool allLocked: soundingCount > 0 && lockedCount === soundingCount
+    readonly property string identityName: soundingCount === 1 ? (summary.name || "Untitled clip")
+        : soundingCount + " clips selected"
+    readonly property string identityType: soundingCount === 1 ? summary.mediaType : "audio"
+    readonly property list<string> identityMetadata: {
+        if (soundingCount === 0) return []
+        const parts = [soundingCount === 1 ? identityType.charAt(0).toUpperCase() + identityType.slice(1) : "Audio and video"]
+        parts.push(roleLabel(summary.role))
+        if (lockedCount > 0) parts.push(lockedCount === soundingCount ? "Locked" : lockedCount + " locked")
+        return parts
+    }
+
+    Ui.EmptyState {
+        objectName: "audioNoEditor"
+        anchors.centerIn: parent
+        visible: !root.roles
+        // Keep a positive width, so the text wraps in a narrow dock instead of running past the edges.
+        maxTextWidth: Math.max(Ui.Metrics.panelWidth / 4, Math.min(root.width - Ui.Metrics.xxl, Ui.Metrics.dialogCompactWidth))
+        title: "No timeline open"
+        message: "Open a timeline to set audio roles and match loudness."
+    }
 
     Flickable {
         id: viewport
         objectName: "audioViewport"
+        // The viewport spans the panel, so the scroll bar sits on the panel edge inside the content padding.
         anchors.fill: parent
-        anchors.leftMargin: Ui.Metrics.lg
-        anchors.rightMargin: Ui.Metrics.lg
-        anchors.topMargin: Ui.Metrics.md
+        visible: !!root.roles
         contentWidth: width
-        contentHeight: content.implicitHeight + Ui.Metrics.xxl
+        contentHeight: content.y + content.implicitHeight + Ui.Metrics.xl
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: Ui.ScrollBar {}
 
         ColumnLayout {
             id: content
-            width: viewport.width
-            spacing: Ui.Metrics.sm
+            x: Ui.Metrics.lg
+            y: Ui.Metrics.md
+            width: Math.max(0, viewport.width - 2 * Ui.Metrics.lg)
+            spacing: Ui.Metrics.md
 
-            Ui.EmptyState {
-                objectName: "audioNoEditor"
+            // The clips the role and loudness controls act on, for when the timeline sits behind another tab.
+            ClipIdentityCard {
+                objectName: "audioClip"
                 Layout.fillWidth: true
-                visible: !root.roles
-                title: "No timeline open"
-                message: "Open a timeline to set audio roles and match loudness."
+                visible: root.soundingCount > 0
+                name: root.identityName
+                metadata: root.identityMetadata
+                accentColor: TimelineVisuals.clipAccent(root.identityType)
+            }
+            Ui.Banner {
+                objectName: "audioLocked"
+                Layout.fillWidth: true
+                visible: root.lockedCount > 0
+                status: Ui.Status.Info
+                message: root.allLocked ? "This clip or its track is locked. Unlock it to change its role or loudness."
+                    : "Some selected clips are locked. Role, Match loudness and Duck skip them."
             }
 
             // Progress and the last result of Match loudness, Normalize and Duck.
@@ -99,14 +144,15 @@ Rectangle {
                 objectName: "audioStatus"
                 Layout.fillWidth: true
                 visible: !!root.roles && (root.busy || root.roles.message !== "")
-                spacing: Ui.Metrics.sm
+                spacing: Ui.Metrics.xs
                 RowLayout {
                     Layout.fillWidth: true
                     visible: root.busy
-                    spacing: Ui.Metrics.sm
+                    spacing: Ui.Metrics.md
                     Ui.Progress {
                         objectName: "audioProgress"
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         accessibleName: "Measuring"
                         value: root.roles ? root.roles.progress : 0
                     }
@@ -120,7 +166,7 @@ Rectangle {
                 Ui.Text {
                     Layout.fillWidth: true
                     visible: root.busy
-                    text: root.roles && root.roles.task === "duck" ? "Finding where the dialogue is..." : "Measuring loudness..."
+                    text: root.roles && root.roles.task === "duck" ? "Finding where the dialogue is…" : "Measuring loudness…"
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                 }
@@ -155,7 +201,7 @@ Rectangle {
                 Flow {
                     objectName: "audioRoles"
                     width: parent.width
-                    spacing: Ui.Metrics.sm
+                    spacing: Ui.Metrics.xs
                     Repeater {
                         model: root.roleChoices
                         delegate: Ui.EditorButton {
@@ -166,8 +212,10 @@ Rectangle {
                             density: Ui.EditorButton.Compact
                             active: root.summary.role === modelData.role
                             variant: active ? Ui.EditorButton.Primary : Ui.EditorButton.Default
-                            enabled: root.hasSound && !root.busy
-                            disabledReason: root.busy ? "Wait for the measurement to finish." : "Select an audio clip to give it a role."
+                            enabled: root.hasSound && !root.busy && !root.allLocked
+                            disabledReason: root.busy ? "Wait for the measurement to finish."
+                                : root.allLocked ? "Unlock the clip to change its role."
+                                : "Select an audio clip to give it a role."
                             accessibleName: modelData.label + (active ? ", selected" : "")
                             // A role that only comes from how a clip was made (generated voice, generated music) has
                             // no field to clear, so clicking it does nothing.
@@ -221,6 +269,7 @@ Rectangle {
                 }
                 Ui.EditorButton {
                     objectName: "audioMatch"
+                    width: parent.width
                     text: "Match loudness"
                     variant: Ui.EditorButton.Primary
                     density: Ui.EditorButton.Comfortable
@@ -305,6 +354,7 @@ Rectangle {
                 }
                 Ui.EditorButton {
                     objectName: "audioDuck"
+                    width: parent.width
                     text: "Duck music and ambience"
                     variant: Ui.EditorButton.Primary
                     density: Ui.EditorButton.Comfortable

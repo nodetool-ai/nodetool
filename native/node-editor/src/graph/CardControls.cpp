@@ -150,28 +150,28 @@ void fillField(QPainter *painter, const CanvasTheme &theme, const QRectF &rect) 
     painter->drawRoundedRect(rect, nm::fieldRadius, nm::fieldRadius);
 }
 
-// CheckerDropzone: a checker field with an icon over a centered message.
+// Calm recessed empty-state surface with a subtle 1px dashed inner frame, reserving
+// the checkerboard strictly for rendered transparent images.
 void paintPlaceholder(QPainter *painter, const CanvasTheme &theme, const QRectF &rect, const QString &icon, const QString &message,
                       CanvasIconCache *icons) {
-    fillField(painter, theme, rect);
     painter->save();
-    QPainterPath clip;
-    clip.addRoundedRect(rect, nm::fieldRadius, nm::fieldRadius);
-    painter->setClipPath(clip, Qt::IntersectClip);
-    constexpr int cell = nm::placeholderCell;
-    for (int y = 0; y * cell < rect.height(); ++y) {
-        for (int x = y % 2; x * cell < rect.width(); x += 2) {
-            painter->fillRect(QRectF(rect.x() + x * cell, rect.y() + y * cell, cell, cell), theme.checker);
-        }
-    }
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(theme.recessed.isValid() ? theme.recessed : theme.field);
+    painter->drawRoundedRect(rect, nm::fieldRadius, nm::fieldRadius);
+    QPen dashed(theme.recessedBorder.isValid() ? theme.recessedBorder : theme.divider, nm::borderWidth, Qt::CustomDashLine);
+    dashed.setDashPattern({4.0, 4.0});
+    painter->setPen(dashed);
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRoundedRect(outlined(rect), nm::fieldRadius, nm::fieldRadius);
     painter->restore();
     const auto ink = faded(theme.textSecondary, nm::placeholderIconOpacity);
     const auto top = rect.center().y() - nm::iconSize;
     paintMaterialIcon(painter, icon, QRectF(rect.center().x() - nm::iconSize / 2.0, top, nm::iconSize, nm::iconSize), ink, icons);
     painter->setPen(theme.textSecondary);
     painter->setFont(sans(theme, nm::fontValue));
-    painter->drawText(QRectF(rect.x(), top + nm::iconSize + nm::micro, rect.width(), nm::rowHeight), Qt::AlignHCenter | Qt::AlignTop,
-                      painter->fontMetrics().elidedText(message, Qt::ElideRight, int(rect.width())));
+    painter->drawText(QRectF(rect.x() + nm::padding, top + nm::iconSize + nm::micro, std::max(0.0, rect.width() - 2 * nm::padding), nm::rowHeight),
+                      Qt::AlignHCenter | Qt::AlignTop,
+                      painter->fontMetrics().elidedText(message, Qt::ElideRight, int(std::max(0.0, rect.width() - 2 * nm::padding))));
 }
 
 void paintChevron(QPainter *painter, const CanvasTheme &theme, const QRectF &field) {
@@ -427,7 +427,7 @@ void paintModelChip(QPainter *painter, const CanvasTheme &theme, const NodeRow &
         painter->setFont(sans(theme, nm::fontLabel));
         painter->drawText(QRectF(row.rect.x(), row.rect.y() - nm::rowHeight, row.rect.width(), nm::rowHeight), Qt::AlignLeft | Qt::AlignVCenter, row.label);
     }
-    const QColor borderColor = row.error ? theme.error : row.warning ? theme.warning : theme.divider;
+    const QColor borderColor = row.error ? theme.error : row.warning ? theme.warning : (theme.fieldBorder.isValid() ? theme.fieldBorder : theme.divider);
     const double borderWidth = row.error ? 1.5 * nm::borderWidth : nm::borderWidth;
     painter->setPen(QPen(borderColor, borderWidth));
     painter->setBrush(theme.field);
@@ -448,17 +448,28 @@ void paintModelChip(QPainter *painter, const CanvasTheme &theme, const NodeRow &
         painter->drawEllipse(indicator);
         text.adjust(dot + nm::chipGap + 2.0, 0, 0, 0);
     }
+    if (!row.typeName.isEmpty() && text.width() > 48.0) {
+        const auto badgeFont = sans(theme, nm::fontCaption + 1, QFont::Medium);
+        const QFontMetricsF badgeMetrics(badgeFont);
+        constexpr double badgePadX = 5.0;
+        constexpr double badgeHeight = 18.0;
+        const double maxBadgeW = text.width() * 0.40;
+        const double badgeW = std::min(maxBadgeW, badgeMetrics.horizontalAdvance(row.typeName) + 2.0 * badgePadX);
+        const QRectF pill(text.left(), row.rect.center().y() - badgeHeight / 2.0, badgeW, badgeHeight);
+        const bool dark = theme.node.lightnessF() < 0.5;
+        painter->setPen(QPen(borderColor, nm::borderWidth));
+        painter->setBrush(dark ? QColor(255, 255, 255, 15) : QColor(24, 24, 27, 13));
+        painter->drawRoundedRect(outlined(pill), nm::chipRadius, nm::chipRadius);
+        painter->setFont(badgeFont);
+        painter->setPen(theme.textSecondary);
+        painter->drawText(pill.adjusted(badgePadX, 0, -badgePadX, 0), Qt::AlignCenter,
+                          badgeMetrics.elidedText(row.typeName, Qt::ElideRight, int(std::max(0.0, badgeW - 2.0 * badgePadX))));
+        text.adjust(badgeW + 6.0, 0, 0, 0);
+    }
     painter->setFont(sans(theme, nm::fontValue));
     painter->setPen(row.error ? theme.error : row.warning ? theme.warning : row.placeholder ? theme.textSecondary : theme.textPrimary);
     const auto name = painter->fontMetrics().elidedText(row.value, Qt::ElideRight, int(std::max(0.0, text.width())));
     painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, name);
-    if (!row.typeName.isEmpty()) {
-        const auto offset = painter->fontMetrics().horizontalAdvance(name + QStringLiteral(" "));
-        painter->setFont(sans(theme, nm::fontCaption));
-        painter->setPen(theme.textSecondary);
-        painter->drawText(text.adjusted(offset, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
-                          painter->fontMetrics().elidedText(row.typeName, Qt::ElideRight, int(std::max(0.0, text.width() - offset))));
-    }
     paintChevron(painter, theme, row.rect);
 }
 

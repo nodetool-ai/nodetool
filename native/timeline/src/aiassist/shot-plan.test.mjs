@@ -4,7 +4,7 @@ import ts from 'typescript';
 import {mediaRefFromAsset} from '../../../../web/src/utils/mediaRef.ts';
 import {isString,isObjectLike} from '../../../../web/src/utils/typePredicates.ts';
 import {spawnSync} from 'node:child_process';
-import {keyframePrompt, clipPromptFor, sceneForShot, CLIP_RESOLUTION, STILL_RESOLUTION, currentRenderInputs, entitiesForShot, injectEntities, assertProductionGenerationAllowed, productionRequirement} from '@nodetool-ai/protocol';
+import {keyframePrompt, clipPromptFor, sceneForShot, shotRenderMode, CLIP_RESOLUTION, STILL_RESOLUTION, currentRenderInputs, entitiesForShot, injectEntities, assertProductionGenerationAllowed, productionRequirement} from '@nodetool-ai/protocol';
 import {compileProductionCandidates} from '@nodetool-ai/timeline';
 import {boardRenderContext} from '../../../../web/src/lib/storyboard/boardRenderContext.ts';
 // Compile the actual pure mapper declarations without loading the React hook's
@@ -41,11 +41,12 @@ const cases = [
  {shot:{...base,render_mode:'direct',production:{duration_ms:2000,speech_duration_ms:3000}},kind:'video',productionError:true},
  {shot:{...base,render_mode:'direct',production:{visual_treatment:'product_close_up'}},kind:'video',productionError:true},
  {shot:{...base,render_mode:'direct',production:{visual_treatment:'product_close_up',reference_bindings:[{kind:'product',asset_id:'product-picture'}]}},kind:'video'},
- {shot:{...base,keyframe:{type:'image',asset_id:'still'}},kind:'video'},
+ {shot:{...base,render_mode:'keyframe',keyframe:{type:'image',asset_id:'still'}},kind:'video'},
+ {shot:{...base},kind:'video'},
  {shot:{...base,render_mode:'reference',production:{reference_bindings:[{kind:'style',asset_id:'ref',label:'Reference'}]}},kind:'video'},
  {shot:{...base},kind:'image'},
  {shot:{...base,render_mode:'direct',entity_ids:['one','two']},kind:'video'},
- {shot:{...base,keyframe:{type:'image',asset_id:'still'}},kind:'video',tasks:['text_to_video'],error:true},
+ {shot:{...base,render_mode:'keyframe',keyframe:{type:'image',asset_id:'still'}},kind:'video',tasks:['text_to_video'],error:true},
  {shot:{...base,action:'Mara runs',render_mode:'direct'},kind:'video',cast},
  {shot:{...base,action:'Mara runs'},kind:'image',cast},
  {shot:{...base,action:'Mara runs'},kind:'image',cast,tasks:['text_to_image','image_to_image']},
@@ -69,7 +70,7 @@ for (const item of cases) {
  try {
   const requirement=item.shot.production===undefined?undefined:productionRequirement.parse(item.shot.production);
   assertProductionGenerationAllowed(requirement,item.kind==='image'?'text_to_image':'text_to_video');
-  if(item.kind==='video') compiled=compileProductionCandidates({batchId:'storyboard-render-plan',destinationId:'shot',destinationKind:'storyboard_shot',operation:'initial_generation',prompt:basePrompt,requirement,entityIds:entities.map(entity=>entity.id),referenceAssetIds:item.shot.render_mode==='reference'?entities.flatMap(entity=>(entity.reference_images??[]).map(image=>image.asset_id??(image.uri?.startsWith('asset://')?image.uri.slice(8).replace(/\.[^.]+$/,''):undefined)).filter(Boolean)):[],referenceBindings:board.document.creativeContext?.reference_bindings??[],provider:'provider',model:'model',requestedDurationMs:4000,routeSupport:{referenceToVideo:true,audioDrivenPerformance:false}});
+  if(item.kind==='video') compiled=compileProductionCandidates({batchId:'storyboard-render-plan',destinationId:'shot',destinationKind:'storyboard_shot',operation:'initial_generation',prompt:basePrompt,requirement,entityIds:entities.map(entity=>entity.id),referenceAssetIds:shotRenderMode(item.shot)==='reference'?entities.flatMap(entity=>(entity.reference_images??[]).map(image=>image.asset_id??(image.uri?.startsWith('asset://')?image.uri.slice(8).replace(/\.[^.]+$/,''):undefined)).filter(Boolean)):[],referenceBindings:board.document.creativeContext?.reference_bindings??[],provider:'provider',model:'model',requestedDurationMs:4000,routeSupport:{referenceToVideo:true,audioDrivenPerformance:false}});
  }catch(error){productionError=error.message;}
  if(productionError){assert.equal(actual.error,productionError);continue;}
  assert.equal(actual.error,'');
@@ -81,8 +82,8 @@ for (const item of cases) {
  const draft = currentRenderInputs(item.shot,{...renderContext,image_model:'model',video_model:'model'},item.kind==='image'?'keyframe':'clip');
  if(item.kind==='video'){
   expected.duration=(compiled[0]?.snapshot.requestedDurationMs??4000)/1000;
-  if(draft.render_mode==='reference'){ expected.capability='reference_to_video'; expected.reference_images=draft.reference_asset_ids.map(asset_id=>({type:'image',asset_id})); }
-  else if(item.shot.render_mode!=='direct'){ expected.source_asset_id='still'; }
+  if(draft.render_mode==='reference'){ if(draft.reference_asset_ids.length>0){ expected.capability='reference_to_video'; expected.reference_images=draft.reference_asset_ids.map(asset_id=>({type:'image',asset_id})); } }
+  else if(shotRenderMode(item.shot)==='keyframe'){ expected.source_asset_id='still'; }
  }
  assert.deepEqual(actual.request,expected);
  assert.deepEqual(actual.requests,Array.from({length:compiled.length||1},()=>expected));

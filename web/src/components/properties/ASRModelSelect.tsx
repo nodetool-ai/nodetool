@@ -1,9 +1,8 @@
-import React, { useMemo } from "react";
+import React from "react";
 import isEqual from "../../utils/isEqual";
 import ASRModelMenuDialog from "../model_menu/ASRModelMenuDialog";
-import type { ASRModel, ModelPack, UnifiedModel } from "../../stores/ApiTypes";
-import { trpc } from "../../lib/trpc";
-import { useQuery } from "@tanstack/react-query";
+import type { ModelPack, UnifiedModel } from "../../stores/ApiTypes";
+import { useProviderModelLookup } from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import useModelSelectMenu from "./shared/useModelSelectMenu";
 import { modelLabelFromId } from "../../utils/modelNormalization";
@@ -35,19 +34,13 @@ const ASRModelSelect: React.FC<ASRModelSelectProps> = ({
 }) => {
   const { anchorEl, buttonRef, handleClick, handleClose, handleSelect } =
     useModelSelectMenu("asr_model", onChange);
-  const { data: models } = useQuery({
-    queryKey: ["asr-models"],
-    queryFn: () => trpc.models.asr.query() as Promise<ASRModel[]>
-  });
 
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!models || !value) {
-      return null;
-    }
-    return models.find(
-      (m) => m.id === value && (!provider || m.provider === provider)
-    );
-  }, [models, value, provider]);
+  // Only the selected model's provider is fetched, to show its details.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "asr",
+    provider,
+    value
+  );
 
   return (
     <>

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <random>
 #include <memory>
+#include <set>
 #include <stdexcept>
 
 namespace gr::host {
@@ -17,6 +18,16 @@ void checkGrantMaps(const ContextOptions& options) {
                                   "' is granted both synchronously and asynchronously");
     }
   }
+  for (const auto& entry : options.binaryAsyncOperations) {
+    if (options.operations.contains(entry.first)) {
+      throw std::invalid_argument("Context operation '" + entry.first +
+                                  "' is granted both synchronously and asynchronously");
+    }
+    if (options.asyncOperations.contains(entry.first)) {
+      throw std::invalid_argument("Context operation '" + entry.first +
+                                  "' is granted in both asyncOperations and binaryAsyncOperations");
+    }
+  }
 }
 
 void installContext(js::Engine& e, const js::Value& object, const ContextOptions& options) {
@@ -25,11 +36,20 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
   auto grants = std::make_shared<ContextOptions>(options);
   // Each callback is shared by this table and by every call still running or
   // retained by the embedder, which can outlive the engine and the runner.
-  std::map<std::string, std::shared_ptr<const ContextOptions::AsyncCallback>> asyncGrants;
+  std::map<std::string, std::shared_ptr<const ContextOptions::BinaryAsyncCallback>> asyncGrants;
+  std::set<std::string> binaryGrantNames;
   for (auto& [name, callback] : grants->asyncOperations) {
-    asyncGrants.emplace(name, std::make_shared<const ContextOptions::AsyncCallback>(std::move(callback)));
+    auto wrapped = [cb = std::move(callback)](ContextPayload req, std::stop_token stop, ContextCompletion done) {
+      cb(std::move(req.text), stop, std::move(done));
+    };
+    asyncGrants.emplace(name, std::make_shared<const ContextOptions::BinaryAsyncCallback>(std::move(wrapped)));
+  }
+  for (auto& [name, callback] : grants->binaryAsyncOperations) {
+    binaryGrantNames.insert(name);
+    asyncGrants.emplace(name, std::make_shared<const ContextOptions::BinaryAsyncCallback>(std::move(callback)));
   }
   grants->asyncOperations.clear();
+  grants->binaryAsyncOperations.clear();
   auto binding = RunBinding::of(e);
   installSandboxOcr(e,object,options.ocrDataDirectory,options.cancelled);
   // Shared by both transports, the run cleanup, and the converter of every
@@ -74,6 +94,10 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
   e.set(object, "isAsync", e.function("isAsync", 1, [asyncGrants](js::Engine& en, const std::vector<js::Value>& args) {
     return en.boolean(!args.empty() && asyncGrants.contains(en.toString(args[0])));
   }));
+  // Whether a granted async operation accepts and may return out-of-band binary blobs.
+  e.set(object, "isBinary", e.function("isBinary", 1, [binaryGrantNames](js::Engine& en, const std::vector<js::Value>& args) {
+    return en.boolean(!args.empty() && binaryGrantNames.contains(en.toString(args[0])));
+  }));
   e.set(object, "aborted", e.function("aborted", 0, [grants](js::Engine& en, const std::vector<js::Value>&) {
     return en.boolean(grants->cancelled && grants->cancelled());
   }));
@@ -110,8 +134,10 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
   // Returns a promise. Request-side failures throw at the call, as call()
   // does. The callback runs on the run's I/O lane, and its outcome settles
   // the promise as a macrotask, after the response checks on the worker.
-  e.set(object, "callAsync", e.function("callAsync", 2, [grants, asyncGrants, rules, binding](js::Engine& en, const std::vector<js::Value>& args) {
-    if (args.size() != 2) throw std::invalid_argument("Context call requires operation and JSON payload");
+  e.set(object, "callAsync", e.function("callAsync", 2, [grants, asyncGrants, binaryGrantNames, rules, binding](js::Engine& en, const std::vector<js::Value>& args) {
+    if (args.size() < 2 || args.size() > 3) {
+      throw std::invalid_argument("Context call requires operation and JSON payload");
+    }
     const auto operation = en.toString(args[0]);
     if (grants->operations.contains(operation)) {
       throw std::runtime_error("ProcessingContext service '" + operation + "' is granted for synchronous calls only");
@@ -120,32 +146,67 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
     rules->admit(operation);
     AsyncRun* run = binding->run();
     // The request's bytes are charged to the run before they are copied
-    // (design section 4.7). A string longer than the payload limit fails
-    // before its copy as well.
+    // (design section 4.7). A payload longer than the limit fails before copy.
     nodetool::jobs::Reservation reservation = run ? run->reserve() : nodetool::jobs::Reservation{};
-    std::string input;
+    ContextPayload payload;
     if (run && en.isString(args[1])) {
       const uint64_t bound = stringBytesBound(en, args[1], "Context payload");
       if (bound / 3 > grants->maxPayloadBytes) rules->checkRequestSize(bound / 3);
-      input = snapshotString(en, args[1], "Context payload", reservation);
+      payload.text = snapshotString(en, args[1], "Context payload", reservation);
     } else {
-      input = en.toString(args[1]);
-      if (run) reservation.reserveSnapshot(input.size());
+      payload.text = en.toString(args[1]);
+      if (run) reservation.reserveSnapshot(payload.text.size());
     }
-    rules->checkRequestSize(input.size());
+    size_t totalBytes = payload.text.size();
+    rules->checkRequestSize(totalBytes);
+    if (args.size() == 3 && !en.isUndefined(args[2]) && !en.isNull(args[2])) {
+      if (!binaryGrantNames.contains(operation)) {
+        throw std::runtime_error("ProcessingContext service '" + operation + "' is not granted for binary payloads");
+      }
+      if (!en.isArray(args[2])) {
+        throw std::invalid_argument("Context blobs must be an array");
+      }
+      const size_t count = en.arrayLength(args[2]);
+      payload.blobs.reserve(count);
+      for (size_t i = 0; i < count; ++i) {
+        const js::Value item = en.getIndex(args[2], i);
+        if (!en.isBytes(item)) {
+          throw std::invalid_argument("Context blob must be an ArrayBuffer or typed array");
+        }
+        const size_t len = en.byteLength(item);
+        if (len > grants->maxPayloadBytes || totalBytes > grants->maxPayloadBytes - len) {
+          rules->checkRequestSize(grants->maxPayloadBytes + 1);
+        }
+        payload.blobs.push_back(run ? snapshotBytes(en, item, "Context blob", reservation)
+                                    : snapshotBytes(en, item, "Context blob"));
+        totalBytes += payload.blobs.back().size();
+      }
+      rules->checkRequestSize(totalBytes);
+    }
     if (!run) throw std::runtime_error("Asynchronous context calls need a running graph");
     nodetool::jobs::JobExecutor& io = *binding->io();
     // Cleanup keeps running through the run's cancellation; every other call
     // rejects with an AbortError when the cancellation begins.
     const bool cancellable = !ContextCallRules::isCleanup(operation);
     return run->submit(io,
-                       makeContextJob(operation, std::move(input), callback, io.stopRelay(), run->identity(),
+                       makeContextJob(operation, std::move(payload), callback, io.stopRelay(), run->identity(),
                                       grants->maxPayloadBytes),
                        [rules, operation](ResultConversion& conversion) {
-                         const auto* response = static_cast<ContextResponse*>(conversion.payload());
+                         auto* response = static_cast<ContextResponse*>(conversion.payload());
                          rules->checkResponse(operation, response->bytes);
                          conversion.chargeCopy(response->text.size());
-                         return conversion.engine().string(response->text);
+                         js::Engine& engine = conversion.engine();
+                         if (response->blobs.empty()) {
+                           return engine.string(response->text);
+                         }
+                         js::Value out = engine.object();
+                         engine.set(out, "text", engine.string(response->text));
+                         js::Value blobs = engine.array(response->blobs.size());
+                         for (size_t i = 0; i < response->blobs.size(); ++i) {
+                           engine.setIndex(blobs, i, conversion.adoptBytes(std::move(response->blobs[i])));
+                         }
+                         engine.set(out, "blobs", blobs);
+                         return out;
                        },
                        cancellable, std::move(reservation));
   }));

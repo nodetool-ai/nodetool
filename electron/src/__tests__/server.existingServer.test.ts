@@ -33,7 +33,7 @@ jest.mock("fs/promises", () => ({
   access: jest.fn().mockResolvedValue(undefined),
   unlink: jest.fn().mockResolvedValue(undefined)
 }));
-jest.mock("child_process", () => ({ ...jest.requireActual("child_process"), execFileSync: jest.fn(() => "4242\n") }));
+jest.mock("child_process", () => ({ ...jest.requireActual("child_process"), execFileSync: jest.fn((command: string) => command === "netstat" ? "TCP 127.0.0.1:7777 0.0.0.0:0 LISTENING 4242\n" : "4242\n") }));
 // Port 7777 is taken; every other port is free.
 jest.mock("net", () => ({
   createServer: () => {
@@ -59,7 +59,7 @@ const originalFetch = global.fetch;
 const originalResourcesPath = process.resourcesPath;
 
 /** How each port answers /health with the nonce it is sent. */
-type Answer = "proof" | "no-proof" | "wrong-key";
+type Answer = "proof" | "no-proof" | "wrong-key" | "initializing" | "unverified-503";
 
 function installHealth(proof: ProofModule, answers: Record<number, Answer>): void {
   global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -69,11 +69,13 @@ function installHealth(proof: ProofModule, answers: Record<number, Answer>): voi
     const nonce = headers[proof.SERVER_PROOF_NONCE_HEADER];
     const answer = answers[port];
     const value =
-      answer === "proof" ? proof.serverProofFor(proof.getServerProofSecret(), port, nonce)
+      answer === "proof" || answer === "initializing" ? proof.serverProofFor(proof.getServerProofSecret(), port, nonce)
         : answer === "wrong-key" ? proof.serverProofFor("b".repeat(64), port, nonce)
           : null;
+    const unavailable = answer === "initializing" || answer === "unverified-503";
     return {
-      ok: answer !== undefined,
+      status: unavailable ? 503 : 200,
+      ok: answer !== undefined && !unavailable,
       headers: { get: (name: string) => (name === proof.SERVER_PROOF_HEADER ? value : null) },
     } as unknown as Response;
   }) as typeof fetch;
@@ -82,6 +84,56 @@ function installHealth(proof: ProofModule, answers: Record<number, Answer>): voi
 function load(): { server: ServerModule; proof: ProofModule; state: StateModule } {
   return { server: require("../server"), proof: require("../serverProof"), state: require("../state") };
 }
+
+test("startup waits for the database on the same verified listener", async () => {
+  const { server, proof } = load();
+  jest.mocked(electronMock.dialog.showMessageBox).mockResolvedValue({ response: 0 });
+  const answers: Record<number, Answer> = { 7777: "no-proof", 7778: "initializing" };
+  installHealth(proof, answers);
+  const fetchHealth = global.fetch;
+  let probes = 0;
+  global.fetch = async (input, init) => {
+    const response = await fetchHealth(input, init);
+    if (new URL(String(input)).port === "7778") {
+      probes++;
+      expect(proof.trustedLocalOrigin()).toBeNull();
+      answers[7778] = "proof";
+    }
+    return response;
+  };
+  await server.initializeBackendServer();
+  expect(probes).toBe(2);
+  expect(require("../watchdog").Watchdog).toHaveBeenCalledTimes(1);
+});
+
+test("startup times out without trusting a persistently degraded listener", async () => {
+  const { server, proof } = load();
+  jest.mocked(electronMock.dialog.showMessageBox).mockResolvedValue({ response: 0 });
+  installHealth(proof, { 7777: "no-proof", 7778: "initializing" });
+  const clock = jest.spyOn(Date, "now");
+  const fetchHealth = global.fetch;
+  global.fetch = async (input, init) => {
+    const response = await fetchHealth(input, init);
+    if (response.status === 503) {
+      clock.mockReturnValue(Date.now() + 61000);
+    }
+    return response;
+  };
+  try {
+    await expect(server.initializeBackendServer()).rejects.toThrow("did not become healthy");
+    expect(proof.trustedLocalOrigin()).toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("startup rejects an unverified 503 without retrying", async () => {
+  const { server, proof } = load();
+  jest.mocked(electronMock.dialog.showMessageBox).mockResolvedValue({ response: 0 });
+  installHealth(proof, { 7777: "no-proof", 7778: "unverified-503" });
+  await expect(server.initializeBackendServer()).rejects.toThrow("did not prove");
+  expect(proof.trustedLocalOrigin()).toBeNull();
+});
 
 beforeEach(() => {
   jest.resetModules();

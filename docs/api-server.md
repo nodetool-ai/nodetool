@@ -71,4 +71,24 @@ Returns `200 OK` when healthy and `503` when the database check fails (`"status"
 `GET /ready` is a simple liveness probe (always `200` with `{ "status": "ok" }`),
 and `GET /api/health` returns `{ version, uptime }`. None require authentication.
 
+### Shared folder proof
+
+A server in Local mode with file storage, outside production, writes
+`server.instance.json` into its data folder after it starts to listen. Only the
+user can read the file. It holds a random `secret` and the `schema_version` of
+the database. The server removes the file at exit and replaces one that another
+server left.
+
+A native app that reads the file proves that the server uses the same folder:
+
+| Request header on `/ready` | Response headers |
+|---|---|
+| `x-nodetool-folder-nonce`: 32 to 128 lowercase hex characters | `x-nodetool-folder-path`: the canonical data folder path, percent-encoded UTF-8. `x-nodetool-folder-proof`: `v1 <hex>` |
+| `x-nodetool-instance-nonce`: the same format | `x-nodetool-instance-proof`: HMAC-SHA256 of the nonce with the secret, in hex |
+
+The folder proof is HMAC-SHA256 of `<nonce>\n<path>`, with the decoded path. Its
+key is the raw HMAC-SHA256 of `folder-v1` with the secret. The secret is used as
+the text in the file. The server answers the folder nonce only over loopback and
+only for a loopback name or an IP address in `Host`.
+
 For deployment setup, see [Deployment Guide](deployment.md) and [Authentication](authentication.md#authentication-modes).

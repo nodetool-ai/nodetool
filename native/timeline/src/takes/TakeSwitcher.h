@@ -1,7 +1,6 @@
 // Behaviour ported from FilmCraft (https://github.com/storytold/filmcraft), crates/engine/src/multicam.rs, MIT.
 // See licenses/FilmCraft-MIT.txt.
 #pragma once
-#include "server/AssetCache.h"
 
 class QQmlEngine;
 class QJSEngine;
@@ -14,16 +13,22 @@ class QJSEngine;
 #include <QObject>
 #include <QPointer>
 #include <QSet>
+#include <QString>
 #include <QThread>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <concepts>
 #include <functional>
 #include <memory>
 
+namespace nt::assets {
+class MediaProtection;
+}
 class ClipGestureController;
 class PlaybackClock;
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 
 // What the number keys do on one timeline: switch or cut while stopped, and cut
 // live during a recording pass. Keeps the media of the takes it can reach.
@@ -40,10 +45,23 @@ public:
     // Runs on a worker thread. Returns a clip with its media paths set, or with none when it fails.
     using MediaResolver = std::function<nt::Clip(const QJsonObject& rawClip, const QString& assetId)>;
 
-    TakeSwitcher(TimelineModel* model, const nt::server::AssetCacheRoot& cache);
+    TakeSwitcher(TimelineModel* model, QString cacheDir);
+    template <typename CacheLike>
+        requires requires(const CacheLike& cache) {
+            { cache.path() } -> std::convertible_to<QString>;
+        }
+    TakeSwitcher(TimelineModel* model, const CacheLike& cache)
+        : TakeSwitcher(model, QString(cache.path())) {}
     ~TakeSwitcher() override;
     static TakeSwitcher* forTimeline(TimelineModel* model);
-    static TakeSwitcher* attach(TimelineModel& model, const nt::server::AssetCacheRoot& cache);
+    static TakeSwitcher* attach(TimelineModel& model, QString cacheDir);
+    template <typename CacheLike>
+        requires requires(const CacheLike& cache) {
+            { cache.path() } -> std::convertible_to<QString>;
+        }
+    static TakeSwitcher* attach(TimelineModel& model, const CacheLike& cache) {
+        return attach(model, QString(cache.path()));
+    }
 
     bool recording() const { return m_recording; }
     QString message() const { return m_message; }
@@ -87,6 +105,9 @@ private:
     int m_page = 0;
     int m_openGrids = 0;
     MediaResolver m_resolver;
+    QString m_cacheDir;
+    // Shared with the take-resolution worker thread, which may pin leases while running.
+    std::shared_ptr<nt::assets::MediaProtection> m_protection;
     QHash<QString, nt::Clip> m_resolved;
     QSet<QString> m_failed;
     QList<MediaRequest> m_mediaQueue;
@@ -101,11 +122,11 @@ class TakeInfo : public QObject {
     QML_ELEMENT
     QML_SINGLETON
 public:
-    TakeInfo(const nt::server::AssetCacheRoot& cache, QObject* parent) : QObject(parent), m_cache(cache) {}
+    TakeInfo(QString cacheDir, QObject* parent) : QObject(parent), m_cacheDir(std::move(cacheDir)) {}
     static TakeInfo* create(QQmlEngine* engine, QJSEngine*);
     Q_INVOKABLE TakeSwitcher* switcherFor(TimelineModel* timeline) const;
     Q_INVOKABLE QString badge(TimelineModel* timeline, const QString& clipId) const;
 
 private:
-    const nt::server::AssetCacheRoot m_cache;
+    const QString m_cacheDir;
 };

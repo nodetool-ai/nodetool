@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/timeline",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Core timeline types and status models for the NodeTool timeline feature",
   "type": "module",
   "engines": {
@@ -35,6 +35,12 @@
       "types": "./dist/ops/index.d.ts",
       "import": "./dist/ops/index.js",
       "default": "./dist/ops/index.js"
+    },
+    "./generative": {
+      "nodetool-dev": "./src/generative.ts",
+      "types": "./dist/generative.d.ts",
+      "import": "./dist/generative.js",
+      "default": "./dist/generative.js"
     },
     ".": {
       "nodetool-dev": "./src/index.ts",

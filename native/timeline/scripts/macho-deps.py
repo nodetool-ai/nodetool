@@ -233,9 +233,11 @@ def unit_of(rel):
 
 
 def bundle_units(bundle):
-    """Every shipped Mach-O unit except the app's own executable."""
+    """Every shipped Mach-O unit except the app's own executables: the main
+    executable in Contents/MacOS and the helpers (the daemon and nodetool-migrate,
+    built from this repository) in Contents/Helpers."""
     units = set()
-    own = os.path.join("Contents", "MacOS") + os.sep
+    own = tuple(os.path.join("Contents", d) + os.sep for d in ("MacOS", "Helpers"))
     for root, _, names in os.walk(bundle):
         for n in names:
             p = os.path.join(root, n)
@@ -310,12 +312,43 @@ def keg_record(keg, formula, version):
     return rec
 
 
+def uuids(path):
+    """The LC_UUID values of a Mach-O file, one per slice (empty for a framework
+    directory or a file without any)."""
+    if not os.path.isfile(path):
+        return frozenset()
+    try:
+        out = subprocess.run(["otool", "-l", path], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return frozenset()
+    return frozenset(re.findall(r"^\s+uuid ([0-9A-F-]{36})\s*$", out, re.M))
+
+
+def same_build_kegs(copied, origins, cellar):
+    """The single (formula, version) keg whose file in ORIGINS is the build that
+    COPIED came from, or None when none or several match."""
+    if not os.path.isfile(copied):
+        return None
+    digest, ids = sha256_file(copied), uuids(copied)
+    for same_build in (lambda real: sha256_file(real) == digest,
+                       lambda real: bool(ids) and uuids(real) == ids):
+        found = set()
+        for real in origins:
+            m = re.match(re.escape(cellar) + r"/([^/]+)/([^/]+)/", real)
+            if m and os.path.isfile(real) and same_build(real):
+                found.add((m.group(1), m.group(2)))
+        if len(found) == 1:
+            return found
+    return None
+
+
 def notices(argv):
     ap = argparse.ArgumentParser(prog="macho-deps.py notices")
     ap.add_argument("bundle")
     ap.add_argument("--brew-prefix", required=True)
     ap.add_argument("--local", action="append", default=[],
-                    help='JSON: {"name","match" (basename regex),"version","licenses":[...],"source":{"file"}}')
+                    help='JSON: {"name","match" (basename regex),"version","licenses":[...],'
+                         '"source":{"file"} (in Resources/source) or {"url","sha256"}}')
     ap.add_argument("--default-licence", action="append", default=[],
                     help="FORMULA_PREFIX=FILE[,FILE]: licence files (already in licenses/) for kegs that ship none")
     ap.add_argument("--qt-sdk", help='JSON: {"prefix","version","licenses":[...],"source":{"url","sha256"}}')
@@ -357,6 +390,13 @@ def notices(argv):
             m = re.match(re.escape(cellar) + r"/([^/]+)/([^/]+)/", real)
             if m:
                 kegs.add((m.group(1), m.group(2)))
+        if len(kegs) > 1:
+            # Several kegs ship a file of this name (libomp: libomp and llvm).
+            # The copy in the bundle came from the keg whose file is the same
+            # build: the same bytes, or the same Mach-O UUIDs when deployment
+            # stripped, re-signed or re-linked the copy. Exactly one keg must
+            # match, else the unit stays ambiguous.
+            kegs = same_build_kegs(os.path.join(bundle, unit), origins, cellar) or kegs
         if len(kegs) != 1:
             problems.append({"unit": unit, "reason": "no Homebrew origin" if not kegs else f"several origins: {sorted(kegs)}"})
             continue
@@ -386,7 +426,10 @@ def notices(argv):
         for l in c["licenses"]:
             if not os.path.isfile(os.path.join(lic_root, l)):
                 problems.append({"component": name, "reason": f"licence file {l} is missing"})
-        if c["kind"] == "local":
+        if c["kind"] == "local" and "url" in c["source"]:
+            if not re.fullmatch(r"[0-9a-f]{64}", c["source"].get("sha256", "")):
+                problems.append({"component": name, "reason": "the source URL has no SHA-256"})
+        elif c["kind"] == "local":
             f = os.path.join(res, "source", c["source"]["file"])
             if os.path.isfile(f):
                 c["source"]["sha256"] = sha256_file(f)
@@ -475,9 +518,9 @@ def notices_check(bundle):
         src = c.get("source") or {}
         if not src.get("sha256") or src["sha256"] not in sources_txt:
             problems.append({"component": name, "reason": "the source checksum is not in SOURCES.txt"})
-        if c.get("kind") in ("homebrew", "qt-sdk") and (not src.get("url") or src["url"] not in sources_txt):
+        if (c.get("kind") in ("homebrew", "qt-sdk") or "url" in src) and (not src.get("url") or src["url"] not in sources_txt):
             problems.append({"component": name, "reason": "the source URL is not in SOURCES.txt"})
-        if c.get("kind") == "local":
+        if c.get("kind") == "local" and "url" not in src:
             f = os.path.join(res, "source", src.get("file", ""))
             if not os.path.isfile(f) or sha256_file(f) != src.get("sha256"):
                 problems.append({"component": name, "reason": "the bundled source does not match its checksum"})

@@ -3,10 +3,12 @@
  * a response into rows the sync can use.
  *
  * AA publishes one endpoint per arena, each answering with
- * `{status, data: [{id, name, slug, model_creator: {name}, elo, rank, …}]}`.
- * The paths and the score field are pinned to the AA data API documentation
- * (https://artificialanalysis.ai/documentation, "Media Endpoints"); they live
- * in the table below so a change upstream is one edit here.
+ * `{tier, data: [{id, name, slug, model_creator: {name}, elo, ci_95, …}]}`.
+ * The sync reads the free tier, which lists only models that hold a rank.
+ * The paths and the score field are pinned to the AA data API reference
+ * (https://artificialanalysis.ai/data-api/docs); they live in the table below
+ * so a change upstream is one edit here. AA retired the older
+ * `/data/media/*` paths on 2026-11-04 and answers them with HTTP 410.
  *
  * The parse is deliberately unforgiving: a body that is not the documented
  * shape, or a leaderboard left with no usable row, drops the whole task from
@@ -23,11 +25,11 @@ export const AA_BASE_URL = "https://artificialanalysis.ai/api/v2";
  * NodeTool's `image_to_image` names.
  */
 export const LEADERBOARDS = [
-  { task: "text_to_image", path: "/data/media/text-to-image" },
-  { task: "image_to_image", path: "/data/media/image-editing" },
-  { task: "text_to_video", path: "/data/media/text-to-video" },
-  { task: "image_to_video", path: "/data/media/image-to-video" },
-  { task: "text_to_speech", path: "/data/media/text-to-speech" }
+  { task: "text_to_image", path: "/media/text-to-image/models/free" },
+  { task: "image_to_image", path: "/media/image-editing/models/free" },
+  { task: "text_to_video", path: "/media/text-to-video/models/free" },
+  { task: "image_to_video", path: "/media/image-to-video/models/free" },
+  { task: "text_to_speech", path: "/media/text-to-speech/models/free" }
 ];
 
 export const LEADERBOARD_TASKS = LEADERBOARDS.map((board) => board.task);

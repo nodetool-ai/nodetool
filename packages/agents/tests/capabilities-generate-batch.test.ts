@@ -66,6 +66,33 @@ describe("generate_batch", () => {
     expect(last.items.every((i) => i.started_at && i.finished_at)).toBe(true);
   });
 
+  it("runs a shot clip from reference images with the video default estimate", async () => {
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const { run, updates } = harness(async (name, args) => {
+      calls.push({ name, args });
+      return { type: "video", asset_id: "v-1", asset_uri: "asset://v-1.mp4" };
+    });
+
+    const result = (await batch.impl(run, {
+      requests: [
+        {
+          tool: "generate_video_from_references",
+          label: "Shot 1 clip",
+          args: { provider: "p", model: "r", prompt: "she turns", images: ["asset://hero.png"] }
+        }
+      ]
+    })) as { completed: number; failed: number };
+
+    expect(result).toMatchObject({ completed: 1, failed: 0 });
+    expect(calls).toEqual([
+      {
+        name: "generate_video_from_references",
+        args: { provider: "p", model: "r", prompt: "she turns", images: ["asset://hero.png"] }
+      }
+    ]);
+    expect(updates[0]!.items.map((i) => i.estimate_seconds)).toEqual([120]);
+  });
+
   it("refuses a request naming a tool outside the media set", async () => {
     const { run, updates } = harness(async () => ({}));
     const result = await batch.impl(run, { requests: [{ tool: "delete_workflow", args: {} }] });

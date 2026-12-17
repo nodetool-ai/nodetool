@@ -55,8 +55,11 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
 }
 
 /** A shot carrying a still and a clip, each stamped with today's inputs. */
-function makeRenderedShot(board: BoardRenderContext = BOARD): Shot {
-  const base = makeShot();
+function makeRenderedShot(
+  board: BoardRenderContext = BOARD,
+  overrides: Partial<Shot> = {}
+): Shot {
+  const base = makeShot(overrides);
   const keyframe = {
     type: "image" as const,
     asset_id: "asset-still-1",
@@ -86,10 +89,16 @@ describe("versionId", () => {
 });
 describe("currentRenderInputs", () => {
   it("names the still a keyframe-mode clip would animate", () => {
-    const shot = makeRenderedShot();
+    const shot = makeRenderedShot(BOARD, { render_mode: "keyframe" });
     expect(currentRenderInputs(shot, BOARD, "clip").source_version_id).toBe(
       "asset-still-1"
     );
+  });
+
+  it("records a default-mode clip as a reference render with no source still", () => {
+    const draft = currentRenderInputs(makeRenderedShot(), BOARD, "clip");
+    expect(draft.render_mode).toBe("reference");
+    expect(draft.source_version_id).toBeUndefined();
   });
 
   it("leaves a direct-mode clip without a source", () => {
@@ -412,8 +421,20 @@ describe("isVersionStale", () => {
     });
   }
 
-  it("reads a keyframe-mode clip stale when another take is selected", () => {
+  it("keeps a default-mode clip fresh when another still take is selected", () => {
     const rendered = makeRenderedShot();
+    const other = { type: "image" as const, asset_id: "asset-still-2" };
+    const shot: Shot = {
+      ...rendered,
+      keyframe: other,
+      keyframe_versions: [...(rendered.keyframe_versions ?? []), other]
+    };
+    // The still is for review only: picking another take changes no clip input.
+    expect(isVersionStale(shot.clip, shot, BOARD)).toBe(false);
+  });
+
+  it("reads a keyframe-mode clip stale when another take is selected", () => {
+    const rendered = makeRenderedShot(BOARD, { render_mode: "keyframe" });
     const other = { type: "image" as const, asset_id: "asset-still-2" };
     const shot: Shot = {
       ...rendered,

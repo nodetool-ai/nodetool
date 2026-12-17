@@ -22,15 +22,15 @@ Incoming chunks awaiting FIFO approval do not produce the visualized signal.
 An analyser therefore describes routed playback, rather than every arrival.
 Its output does not prove that a physical device emitted sound.
 
-F3. [PcmStream](../src/media/PcmStream.h) currently exposes a level computed
+F3. [PcmStream](../../output-views/src/PcmStream.h) currently exposes a level computed
 while converting source samples, before successful sink writes. It can describe
-unaccepted samples. Before this slice, [RichOutput](../qml/RichOutput.qml) showed
+unaccepted samples. Before this slice, [RichOutput](../../output-views/qml/RichOutput.qml) showed
 that numeric telemetry and controls. It now renders accepted-frame waveform and
 frequency data beside the existing controls. [CanvasMedia](../qml/CanvasMedia.qml) already hosts RichOutput for
 rich node output. The actual `nodetool.audio.realtime.AudioOutput` is designated
 live by [EditorWindow](../src/ui/EditorWindow.cpp). Completed-file audio uses
-[AudioWaveform](../src/media/AudioWaveform.h) and
-[MediaPreview](../qml/MediaPreview.qml), with a decoder, envelope, and seek
+[AudioWaveform](../../output-views/src/AudioWaveform.h) and
+[MediaPreview](../../output-views/qml/MediaPreview.qml), with a decoder, envelope, and seek
 position. That completed-file path remains separate.
 
 ## Decisions and interface

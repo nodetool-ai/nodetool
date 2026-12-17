@@ -186,4 +186,70 @@ describe("segment_image", () => {
     expect(String(result["error"])).toContain("fal_ai:fal-ai/flux/dev");
     expect(String(result["error"])).toContain("segment_image");
   });
+
+  it("resolves 12-char project_id and forwards projectId and directory when persisting masks", async () => {
+    const projectId = "abcd1234567890abcdef1234567890ab";
+    const createAsset = vi.fn(async () => ({
+      id: "11112222333344445555666677778888"
+    }));
+    const predict = vi.fn(async () => [
+      { mask: maskBytes(), mimeType: "image/png", label: "subject" }
+    ]);
+    const context = {
+      userId: "user-1",
+      runProviderPrediction: predict,
+      hasModelInterface: (name: string) => name === "createAsset",
+      createAsset,
+      workspace: {
+        localDir: null,
+        write: vi.fn(async () => {}),
+        read: async () => new Uint8Array([1, 2, 3]),
+        key: (p: string) => p
+      }
+    } as unknown as ProcessingContext;
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: {
+        getProject: async ({ id }: { userId: string; id: string }) =>
+          id === projectId || id === projectId.slice(0, 12)
+            ? {
+                id: projectId,
+                name: "Episode 01",
+                kind: "video",
+                isPersonal: false,
+                threadId: null,
+                archivedAt: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z"
+              }
+            : null
+      }
+    });
+
+    const result = (await segmentImage.impl(run, {
+      provider: "fal_ai",
+      model: "fal-ai/sam-3-1/image",
+      input_file: "shot.png",
+      project_id: projectId.slice(0, 12),
+      directory: "masks/ep01"
+    })) as Record<string, unknown>;
+
+    expect(result["found"]).toBe(1);
+    expect(createAsset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId,
+        directory: "masks/ep01"
+      })
+    );
+
+    const refused = (await segmentImage.impl(run, {
+      provider: "fal_ai",
+      model: "fal-ai/sam-3-1/image",
+      input_file: "shot.png",
+      project_id: "999999999999"
+    })) as Record<string, unknown>;
+    expect(String(refused["error"])).toContain("was not found");
+    expect(predict).toHaveBeenCalledTimes(1);
+  });
 });

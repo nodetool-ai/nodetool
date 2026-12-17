@@ -16,6 +16,19 @@ export default defineConfig({
         __dirname,
         "../runtime/src/tracing-helpers.ts"
       ),
+      "@nodetool-ai/runtime/chat": resolve(__dirname, "../runtime/src/chat.ts"),
+      "@nodetool-ai/runtime/trim-video-window": resolve(
+        __dirname,
+        "../runtime/src/trim-video-window.ts"
+      ),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime/context": resolve(
         __dirname,
         "../runtime/src/context.ts"
@@ -36,6 +49,18 @@ export default defineConfig({
         __dirname,
         "../runtime/src/providers/provider-transport.ts"
       ),
+      "@nodetool-ai/runtime/provider-registry": resolve(
+        __dirname,
+        "../runtime/src/providers/builtin-registry.ts"
+      ),
+      "@nodetool-ai/runtime/generation": resolve(
+        __dirname,
+        "../runtime/src/generation.ts"
+      ),
+      "@nodetool-ai/runtime/cost-calculator": resolve(
+        __dirname,
+        "../runtime/src/providers/cost-calculator.ts"
+      ),
       "@nodetool-ai/runtime/media/testing": resolve(
         __dirname,
         "../runtime/src/media/testing.ts"
@@ -54,7 +79,17 @@ export default defineConfig({
         __dirname,
         "../node-sdk/src/code-body.ts"
       ),
+      "@nodetool-ai/node-sdk/code-analysis": resolve(
+        __dirname,
+        "../node-sdk/src/code-analysis.ts"
+      ),
       "@nodetool-ai/node-sdk": resolve(__dirname, "../node-sdk/src/index.ts"),
+      // Subpaths before the root (Vite alias is prefix-based).
+      "@nodetool-ai/config/paths": resolve(__dirname, "../config/src/paths.ts"),
+      "@nodetool-ai/config/writer-lock": resolve(
+        __dirname,
+        "../config/src/writer-lock.ts"
+      ),
       "@nodetool-ai/config": resolve(__dirname, "../config/src/index.ts"),
       // Dependency-free source, so the app-debug tests exercise the real
       // runtime core rather than a build of it.
@@ -80,9 +115,17 @@ export default defineConfig({
         __dirname,
         "../timeline/src/examples/node.ts"
       ),
+      "@nodetool-ai/timeline/music/process": resolve(
+        __dirname,
+        "../timeline/src/music/process.ts"
+      ),
       "@nodetool-ai/timeline/ops": resolve(
         __dirname,
         "../timeline/src/ops/index.ts"
+      ),
+      "@nodetool-ai/timeline/generative": resolve(
+        __dirname,
+        "../timeline/src/generative.ts"
       ),
       "@nodetool-ai/timeline": resolve(__dirname, "../timeline/src/index.ts")
     }

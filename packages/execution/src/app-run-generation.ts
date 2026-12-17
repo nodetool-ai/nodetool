@@ -1,28 +1,37 @@
+/**
+ * The app-run bookkeeping of a full host: which generations a mini-app run
+ * produced and what the run cost, over the models. The generation services
+ * call it through {@link GenerationAppRunHooks}.
+ */
 import {
   GenerationAttempt,
   GenerationOutput,
-  type Prediction,
   attachGenerationToAppRun,
   reconcileAppRunCost
 } from "@nodetool-ai/models";
-import type { AppRunContext } from "@nodetool-ai/runtime";
+import type { GenerationAppRunHooks } from "@nodetool-ai/generation-services";
 
-export function appRunGenerationMetadata(
-  context?: AppRunContext
-): Record<string, unknown> {
-  return context
-    ? {
-        app_run_id: context.appRunId,
-        app_instance_id: context.instanceId,
-        app_run_user_id: context.userId
-      }
-    : {};
+export { appRunGenerationMetadata } from "@nodetool-ai/generation-services";
+
+/** The generation fields the bookkeeping reads. */
+interface AppRunGeneration {
+  readonly id: string;
+  readonly user_id: string;
+  readonly provider: string;
+  readonly metadata: Record<string, unknown> | null;
+  readonly asset_ids?: string[] | null;
+}
+
+/** The output fields the bookkeeping reads. */
+interface AppRunOutput {
+  readonly id: string;
+  readonly status: string;
 }
 
 /** Recovery uses the accepted association, never a process-local context. */
 export async function attachAppRunGenerationOutputs(
-  generation: Prediction | null,
-  outputs: readonly GenerationOutput[]
+  generation: AppRunGeneration | null,
+  outputs: readonly AppRunOutput[]
 ): Promise<void> {
   if (!generation) {
     return;
@@ -48,7 +57,7 @@ export async function attachAppRunGenerationOutputs(
 
 /** Legacy provider calls already own a prediction row. Add output references only. */
 export async function attachLegacyAppRunGeneration(
-  generation: Prediction
+  generation: AppRunGeneration
 ): Promise<void> {
   if (typeof generation.metadata?.app_run_id !== "string") {
     return;
@@ -80,3 +89,12 @@ export async function attachLegacyAppRunGeneration(
   }
   await attachAppRunGenerationOutputs(generation, outputs);
 }
+
+/** The app-run hooks a full host passes to the generation services. */
+export const modelsAppRunHooks: GenerationAppRunHooks = {
+  attachOutputs: attachAppRunGenerationOutputs,
+  attachLegacy: attachLegacyAppRunGeneration,
+  refreshCost: async (userId, runId) => {
+    await reconcileAppRunCost(userId, runId);
+  }
+};

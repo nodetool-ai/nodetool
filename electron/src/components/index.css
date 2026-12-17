@@ -994,6 +994,10 @@ ul li {
 }
 
 .boot-error-message {
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow-y: auto;
+  user-select: text;
   color: var(--c_text_secondary);
   margin-bottom: 14px;
   text-align: center;

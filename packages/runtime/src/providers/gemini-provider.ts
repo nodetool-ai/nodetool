@@ -1,8 +1,8 @@
-import { PROVIDER_IDS, type Chunk, type ProviderId } from "@nodetool-ai/protocol";
+import { PROVIDER_IDS, type Chunk, type ProviderId } from "@nodetool-ai/protocol/guest";
 import { createLogger } from "@nodetool-ai/config";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { geminiContextExceeded } from "./context-exceeded.js";
-import { sniffAudioMime } from "./audio-mime.js";
+import { sniffAudioMime, sniffAudioMimeOrNull } from "./audio-mime.js";
 import { sniffVideoMime } from "./video-mime.js";
 import { detectImageMime } from "./image-mime.js";
 import { safeFetch } from "./safe-url.js";
@@ -17,7 +17,7 @@ import {
   isString,
   geminiModelCapabilities,
   type GeminiThinkingLevel
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 
 const log = createLogger("nodetool.runtime.providers.gemini");
 import type {
@@ -25,32 +25,62 @@ import type {
   EmbeddingModel,
   EncodedAudioResult,
   ExtendVideoParams,
+  DensePerceptionParams,
+  DensePerceptionResult,
   ImageModel,
+  ImageSegmentationMask,
   ImageToImageParams,
   ImageToVideoParams,
+  InpaintingParams,
   LanguageModel,
+  LayerDecompositionParams,
   Message,
   MessageContent,
   MessageAudioContent,
   MessageImageContent,
   MessageTextContent,
   MessageVideoContent,
+  MusicConditioning,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
   MusicModel,
+  MusicSourceParams,
+  MusicTask,
   ProviderEffort,
   ProviderStreamItem,
   ProviderTool,
   ReferenceToVideoInputs,
   ReferenceToVideoParams,
+  SegmentImageParams,
   StreamingAudioChunk,
+  SvgLayeringParams,
+  SvgLayeringResult,
   TextToImageParams,
   TextToMusicParams,
   TextToVideoParams,
   ToolCall,
   TTSModel,
+  UpscaleImageParams,
   VideoModel,
+  VideoToImageParams,
   VideoToVideoParams
 } from "./types.js";
 import { WEB_SEARCH_TOOL_NAME } from "./types.js";
+import { alphaMaskOf, imageSizeOf } from "../image-codec.js";
+import { nanoBanana3SegmentParams } from "./nano-banana-3-segment.js";
+import {
+  NANO_BANANA_3_ASPECT_RATIOS,
+  NANO_BANANA_3_MODEL_ID,
+  NANO_BANANA_3_RESOLUTIONS,
+  densePerceptionPrompt,
+  geminiImageGenerationConfig,
+  geminiOutputMedia,
+  geminiOutputText,
+  geminiSvgOutput,
+  layerDecompositionPrompt,
+  segmentObjectPrompt
+} from "./gemini-image-tasks.js";
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const GEMINI_UPLOAD_BASE = `${GEMINI_API_BASE.replace(
@@ -147,6 +177,66 @@ function requireVideoTask(modelId: string, task: string): void {
   if (!model?.supportedTasks?.includes(task)) {
     throw new Error(`Gemini model ${modelId} does not support ${task}`);
   }
+}
+
+/**
+ * Lyria models, newest first. Only Lyria 4 edits a song: it takes one purely
+ * instrumental WAV or MP3 per call and rejects singing, speech or humming.
+ */
+const LYRIA_MODELS: readonly MusicModel[] = [
+  {
+    id: "lyria-4",
+    name: "Lyria 4",
+    provider: "gemini",
+    supportedTasks: [
+      "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint"
+    ],
+    inpaintModes: ["replace", "layer", "extract"]
+  },
+  {
+    id: "lyria-3.5",
+    name: "Lyria 3.5",
+    provider: "gemini",
+    supportedTasks: ["text_to_music"]
+  },
+  {
+    id: "lyria-3-clip-preview",
+    name: "Lyria 3 Clip Preview",
+    provider: "gemini",
+    supportedTasks: ["text_to_music"]
+  }
+];
+
+/** Upload formats Lyria 4 accepts for a source song. */
+const LYRIA_SOURCE_MIME_TYPES = new Set(["audio/wav", "audio/mpeg", "audio/mp3"]);
+
+function requireMusicTask(modelId: string, task: MusicTask): void {
+  const model = LYRIA_MODELS.find((entry) => entry.id === modelId);
+  if (!model?.supportedTasks?.includes(task)) {
+    throw new Error(`Gemini model ${modelId} does not support ${task}`);
+  }
+}
+
+/** Seconds as `m:ss`, the form Lyria's editing prompts use. */
+function songTime(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Tempo, key and meter as prompt lines. Lyria has no fields for them. */
+function musicConditioningLines(params: MusicConditioning): string[] {
+  const lines: string[] = [];
+  if (params.bpm) lines.push(`Tempo: ${params.bpm} BPM.`);
+  if (params.key) lines.push(`Key: ${params.key}.`);
+  if (params.timeSignature) lines.push(`Time signature: ${params.timeSignature} beats per bar.`);
+  return lines;
 }
 
 function combineSignals(
@@ -254,6 +344,8 @@ export interface GeminiPart {
   thought?: boolean;
   inlineData?: { mimeType: string; data: string };
   fileData?: { mimeType: string; fileUri: string };
+  /** Role of an image in a mask edit (Nano Banana 3). */
+  imageMetadata?: { referenceType: "BASE_IMAGE" | "MASK" };
   functionCall?: {
     id?: string;
     name: string;
@@ -838,11 +930,44 @@ async function* decodeGeminiSse(
   }
 }
 
+/** An image as an `inlineData` part, typed by its bytes. */
+function inlineImagePart(bytes: Uint8Array): GeminiPart {
+  return {
+    inlineData: {
+      mimeType: detectImageMime(bytes),
+      data: Buffer.from(bytes).toString("base64")
+    }
+  };
+}
+
+/** The first non-thought image of a response. */
+function firstImage(parts: readonly GeminiPart[]): Uint8Array {
+  const media = geminiOutputMedia(parts)[0];
+  if (!media) throw new Error("No image data returned in response");
+  return media.data;
+}
+
+/** Tasks only Nano Banana 3 serves through `generateContent`. */
+function requireNanoBanana3(modelId: string, task: string): void {
+  if (modelId !== NANO_BANANA_3_MODEL_ID) {
+    throw new Error(
+      `Gemini model ${modelId} does not support ${task}. Use ${NANO_BANANA_3_MODEL_ID}.`
+    );
+  }
+}
+
 export class GeminiProvider extends BaseProvider {
   protected override declaredCapabilities(): readonly ProviderCapability[] {
     return [
       "text_to_image",
       "image_to_image",
+      "inpainting",
+      "upscale_image",
+      "svg_layering",
+      "video_to_image",
+      "layer_decomposition",
+      "segment_image",
+      "dense_perception",
       "text_to_video",
       "image_to_video",
       "reference_to_video",
@@ -850,6 +975,9 @@ export class GeminiProvider extends BaseProvider {
       "extend_video",
       "text_to_speech",
       "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint",
       "automatic_speech_recognition",
       "generate_embedding"
     ];
@@ -1938,8 +2066,8 @@ export class GeminiProvider extends BaseProvider {
     return this.liveModels(
       this.knownImageModels(),
       (entry, id) =>
-        /image/i.test(id) &&
-        hasMethod(entry, "generateContent", "predict"),
+        (/image/i.test(id) && hasMethod(entry, "generateContent", "predict")) ||
+        (/^(?:gemini-)?nano-banana-/i.test(id) && hasMethod(entry, "generateContent")),
       (id, name) => ({
         id,
         name,
@@ -1970,6 +2098,24 @@ export class GeminiProvider extends BaseProvider {
 
   private knownImageModels(): ImageModel[] {
     return [
+      {
+        id: NANO_BANANA_3_MODEL_ID,
+        name: "Nano Banana 3",
+        provider: "gemini",
+        supportedTasks: [
+          "text_to_image",
+          "image_to_image",
+          "inpainting",
+          "upscale",
+          "svg_layering",
+          "video_to_image",
+          "layer_decomposition",
+          "segment",
+          "dense_perception"
+        ],
+        aspectRatios: NANO_BANANA_3_ASPECT_RATIOS,
+        resolutions: NANO_BANANA_3_RESOLUTIONS
+      },
       {
         id: "gemini-3.1-flash-image",
         name: "Gemini 3.1 Flash Image",
@@ -2149,20 +2295,11 @@ export class GeminiProvider extends BaseProvider {
   }
 
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return [
-      {
-        id: "lyria-3.5",
-        name: "Lyria 3.5",
-        provider: "gemini",
-        supportedTasks: ["text_to_music"]
-      },
-      {
-        id: "lyria-3-clip-preview",
-        name: "Lyria 3 Clip Preview",
-        provider: "gemini",
-        supportedTasks: ["text_to_music"]
-      }
-    ];
+    return LYRIA_MODELS.map((model) => ({
+      ...model,
+      supportedTasks: [...(model.supportedTasks ?? [])],
+      ...(model.inpaintModes && { inpaintModes: [...model.inpaintModes] })
+    }));
   }
 
   private knownEmbeddingModels(): EmbeddingModel[] {
@@ -2251,60 +2388,20 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-
-    if (modelId.startsWith("gemini-")) {
-      // Use generateContent with IMAGE response modality
-      const imageConfig: Record<string, unknown> = {};
-      if (params.aspectRatio) imageConfig.aspectRatio = params.aspectRatio;
-      if (params.resolution) imageConfig.imageSize = params.resolution;
-      type GenerationConfigFields = {
-        responseModalities: string[];
-        imageConfig?: typeof imageConfig;
-      };
-      const generationConfig: GenerationConfigFields = {
-        responseModalities: ["IMAGE", "TEXT"]
-      };
-      if (Object.keys(imageConfig).length > 0) {
-        generationConfig.imageConfig = imageConfig;
-      }
-      const body = {
-        contents: [{ role: "user" as const, parts: [{ text: params.prompt }] }],
-        generationConfig
-      };
-
-      const url = this.modelUrl(modelId, "generateContent");
-      const response = await this._fetch(url, {
-        method: "POST",
-        headers: {
-        "Content-Type": "application/json",
-        ...(await this.authHeaders())
-      },
-        body: JSON.stringify(body)
-      });
-
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(
-          `Gemini text-to-image failed ${response.status}: ${errText}`
-        );
-      }
-
-      const data = parseGeminiResponse(await response.json());
-      const parts = data.candidates?.[0]?.content?.parts;
-      if (!parts) throw new Error("No candidates in response");
-
-      for (const part of parts) {
-        if (part.inlineData?.data) {
-          return Uint8Array.from(Buffer.from(part.inlineData.data, "base64"));
-        }
-      }
-      throw new Error("No image data returned in response");
+    if (!modelId.startsWith("gemini-") && !modelId.startsWith("nano-banana-")) {
+      // Google shut down Imagen in the Gemini API; `predict` now answers 404.
+      throw new Error(
+        `Model ${modelId} is not available. Use a gemini-*-image model for text-to-image.`
+      );
     }
-
-    // Google shut down Imagen in the Gemini API; `predict` now answers 404.
-    throw new Error(
-      `Model ${modelId} is not available. Use a gemini-*-image model for text-to-image.`
+    const parts = await this.runImageRequest(
+      modelId,
+      [{ text: params.prompt }],
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "text-to-image"
     );
+    return firstImage(parts);
   }
 
   // ---------------------------------------------------------------------------
@@ -2320,7 +2417,7 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-    if (!modelId.startsWith("gemini-")) {
+    if (!modelId.startsWith("gemini-") && !modelId.startsWith("nano-banana-")) {
       throw new Error(
         `Model ${modelId} does not support image-to-image. Only gemini-* models supported.`
       );
@@ -2328,66 +2425,279 @@ export class GeminiProvider extends BaseProvider {
 
     const imageParts = images
       .filter((b) => b && b.length > 0)
-      .map((b) => ({
-        inlineData: {
-          mimeType: "image/png",
-          data: Buffer.from(b).toString("base64")
-        }
-      }));
+      .map((b) => inlineImagePart(b));
     if (imageParts.length === 0) {
       throw new Error("At least one input image is required");
     }
 
-    const imageConfig: Record<string, unknown> = {};
-    if (params.aspectRatio) imageConfig.aspectRatio = params.aspectRatio;
-    if (params.resolution) imageConfig.imageSize = params.resolution;
-    type GenerationConfigFields2 = {
-      responseModalities: string[];
-      imageConfig?: typeof imageConfig;
-    };
-    const generationConfig: GenerationConfigFields2 = {
-      responseModalities: ["IMAGE", "TEXT"]
-    };
-    if (Object.keys(imageConfig).length > 0) {
-      generationConfig.imageConfig = imageConfig;
-    }
-    const body = {
-      contents: [
+    const parts = await this.runImageRequest(
+      modelId,
+      [{ text: params.prompt }, ...imageParts],
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "image-to-image"
+    );
+    return firstImage(parts);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Nano Banana 3 image tasks (see gemini-image-tasks.ts)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Edit inside a binary mask: white pixels change, black ones stay. The base
+   * image and the mask are tagged with `imageMetadata.referenceType`.
+   */
+  override async inpaint(
+    images: Uint8Array[],
+    params: InpaintingParams
+  ): Promise<Uint8Array> {
+    requireNanoBanana3(params.model.id, "inpainting");
+    if (!params.prompt) throw new Error("The input prompt cannot be empty.");
+    const [base, ...references] = images.filter((b) => b && b.length > 0);
+    if (!base) throw new Error("inpainting needs a base image");
+    if (!params.mask?.length) throw new Error("inpainting needs a mask");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [
         {
-          role: "user" as const,
-          parts: [{ text: params.prompt }, ...imageParts]
-        }
+          ...inlineImagePart(base),
+          imageMetadata: { referenceType: "BASE_IMAGE" }
+        },
+        {
+          inlineData: {
+            mimeType: "image/png",
+            data: Buffer.from(params.mask).toString("base64")
+          },
+          imageMetadata: { referenceType: "MASK" }
+        },
+        ...references.map((b) => inlineImagePart(b)),
+        { text: params.prompt }
       ],
-      generationConfig
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "inpainting"
+    );
+    return firstImage(parts);
+  }
+
+  /** `imageConfig.task: UPSCALE`. The request carries the image and no text. */
+  override async upscaleImage(
+    image: Uint8Array,
+    params: UpscaleImageParams
+  ): Promise<Uint8Array> {
+    requireNanoBanana3(params.model.id, "upscale_image");
+    if (!image.length) throw new Error("upscale_image needs an image");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [inlineImagePart(image)],
+      geminiImageGenerationConfig({
+        task: "UPSCALE",
+        resolution: params.resolution ?? "2K",
+        imageOnly: true
+      }),
+      params.signal,
+      "upscale"
+    );
+    return firstImage(parts);
+  }
+
+  /** `imageConfig.task: SVG_LAYERING`: an SVG document plus a PNG preview. */
+  override async svgLayering(
+    params: SvgLayeringParams
+  ): Promise<SvgLayeringResult> {
+    requireNanoBanana3(params.model.id, "svg_layering");
+    if (!params.prompt) throw new Error("The input prompt cannot be empty.");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [
+        { text: params.prompt },
+        ...(params.images ?? [])
+          .filter((b) => b.length > 0)
+          .map((b) => inlineImagePart(b))
+      ],
+      geminiImageGenerationConfig({ ...params, task: "SVG_LAYERING" }),
+      params.signal,
+      "SVG layering"
+    );
+    const svg = geminiSvgOutput(parts);
+    if (!svg) throw new Error("Gemini SVG layering returned no SVG");
+    const preview = geminiOutputMedia(parts).find(
+      (m) => m.mimeType !== "image/svg+xml"
+    );
+    return {
+      data: svg,
+      mimeType: "image/svg+xml",
+      preview: preview?.data ?? null,
+      previewMimeType: preview?.mimeType ?? null,
+      description: geminiOutputText(parts)
     };
+  }
 
-    const url = this.modelUrl(modelId, "generateContent");
-    const response = await this._fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(await this.authHeaders())
-      },
-      body: JSON.stringify(body)
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
+  /** An image from a video's content. Large videos go through the Files API. */
+  override async videoToImage(
+    video: Uint8Array,
+    params: VideoToImageParams
+  ): Promise<Uint8Array> {
+    if (!params.model.id.startsWith("gemini-")) {
       throw new Error(
-        `Gemini image-to-image failed ${response.status}: ${errText}`
+        `Model ${params.model.id} does not support video_to_image. Use a gemini-*-image model.`
       );
     }
+    if (!params.prompt) throw new Error("The input prompt cannot be empty.");
+    if (!video?.length) throw new Error("video_to_image needs a video");
+    const mimeType = params.videoMimeType || sniffVideoMime(video);
+    const videoPart: GeminiPart =
+      video.length > GEMINI_INLINE_VIDEO_MAX_BYTES
+        ? {
+            fileData: {
+              mimeType,
+              fileUri: await this.uploadFileToGemini(video, mimeType)
+            }
+          }
+        : {
+            inlineData: { mimeType, data: Buffer.from(video).toString("base64") }
+          };
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [
+        videoPart,
+        ...(params.images ?? [])
+          .filter((b) => b.length > 0)
+          .map((b) => inlineImagePart(b)),
+        { text: params.prompt }
+      ],
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "video-to-image"
+    );
+    return firstImage(parts);
+  }
 
-    const data = parseGeminiResponse(await response.json());
-    const parts = data.candidates?.[0]?.content?.parts;
-    if (!parts) throw new Error("No candidates in response");
-
-    for (const part of parts) {
-      if (part.inlineData?.data) {
-        return Uint8Array.from(Buffer.from(part.inlineData.data, "base64"));
-      }
+  /** Prompt-driven: every image the response returns is one layer, in order. */
+  override async decomposeLayers(
+    image: Uint8Array,
+    params: LayerDecompositionParams
+  ): Promise<Uint8Array[]> {
+    requireNanoBanana3(params.model.id, "layer_decomposition");
+    if (!image.length) throw new Error("layer_decomposition needs an image");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [inlineImagePart(image), { text: layerDecompositionPrompt(params) }],
+      geminiImageGenerationConfig({
+        ...params,
+        thinkingLevel: params.thinkingLevel ?? "high"
+      }),
+      params.signal,
+      "layer decomposition"
+    );
+    const layers = geminiOutputMedia(parts).map((m) => m.data);
+    if (layers.length === 0) {
+      throw new Error("Gemini layer decomposition returned no layers");
     }
-    throw new Error("No image data returned in response");
+    return layers;
+  }
+
+  /**
+   * Prompt-driven cutouts: one request per object, each returning the object
+   * on a transparent background. `mask` is the cutout's alpha channel.
+   */
+  override async segmentImage(
+    image: Uint8Array,
+    params: SegmentImageParams
+  ): Promise<ImageSegmentationMask[]> {
+    requireNanoBanana3(params.model.id, "segment_image");
+    if (!image.length) throw new Error("segment_image needs an image");
+    params = await nanoBanana3SegmentParams(image, params);
+    const marked = params.markedImage?.length ? params.markedImage : null;
+    const objects: Array<string | null> = params.objects?.length
+      ? params.objects
+      : [marked ? null : params.prompt?.trim() || null];
+    const sourceSize =
+      params.placement === "centered" ? null : await imageSizeOf(image);
+    const results: ImageSegmentationMask[] = [];
+    for (const object of objects) {
+      const parts = await this.runImageRequest(
+        params.model.id,
+        [
+          inlineImagePart(image),
+          ...(marked ? [inlineImagePart(marked)] : []),
+          {
+            text: segmentObjectPrompt({
+              object,
+              placement: params.placement,
+              marked: marked !== null,
+              prompt: params.objects?.length || marked ? params.prompt : null
+            })
+          }
+        ],
+        geminiImageGenerationConfig({
+          background: "transparent",
+          resolution: params.resolution,
+          thinkingLevel: params.thinkingLevel
+        }),
+        params.signal,
+        "segmentation"
+      );
+      const cutout = firstImage(parts);
+      results.push({
+        ...(await alphaMaskOf(cutout, sourceSize)),
+        mimeType: "image/png",
+        cutout,
+        label: object
+      });
+    }
+    return results;
+  }
+
+  /** Prompt-driven perception map, requested as a lossless PNG. */
+  override async densePerception(
+    image: Uint8Array,
+    params: DensePerceptionParams
+  ): Promise<DensePerceptionResult> {
+    requireNanoBanana3(params.model.id, "dense_perception");
+    if (!image.length) throw new Error("dense_perception needs an image");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [inlineImagePart(image), { text: densePerceptionPrompt(params) }],
+      geminiImageGenerationConfig({
+        aspectRatio: params.aspectRatio,
+        resolution: params.resolution,
+        seed: params.seed,
+        thinkingLevel: params.thinkingLevel ?? "high"
+      }),
+      params.signal,
+      "dense perception"
+    );
+    const media = geminiOutputMedia(parts)[0];
+    if (!media) throw new Error("Gemini dense perception returned no map");
+    return {
+      data: media.data,
+      mimeType: media.mimeType,
+      task: params.task,
+      description: geminiOutputText(parts)
+    };
+  }
+
+  /** POST one image `generateContent` request and return the candidate's parts. */
+  private async runImageRequest(
+    modelId: string,
+    parts: GeminiPart[],
+    generationConfig: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    label: string
+  ): Promise<GeminiPart[]> {
+    const body = { contents: [{ role: "user" as const, parts }], generationConfig };
+    this.recordRequestPayload(body);
+    const response = await this.postModel(modelId, "generateContent", body, signal);
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Gemini ${label} failed ${response.status}: ${errText}`);
+    }
+    const data = parseGeminiResponse(await response.json());
+    const candidateParts = data.candidates?.[0]?.content?.parts;
+    if (!candidateParts) throw new Error("No candidates in response");
+    return candidateParts;
   }
 
   // ---------------------------------------------------------------------------
@@ -3069,29 +3379,190 @@ export class GeminiProvider extends BaseProvider {
       );
     }
 
-    // Lyria takes length and lyrics from the prompt; it has no fields for them.
+    // Lyria takes length, lyrics and tempo from the prompt; it has no fields for them.
     const input = [
       params.prompt,
       params.durationSeconds
         ? `Length: about ${Math.round(params.durationSeconds)} seconds.`
         : undefined,
+      ...musicConditioningLines(params),
       params.lyrics ? `Lyrics:\n${params.lyrics}` : undefined
     ]
       .filter((part): part is string => part !== undefined)
       .join("\n\n");
+    return this.runLyria(modelId, input, params, "music generation");
+  }
+
+  /** Re-render an instrumental song in a new style with Lyria 4. */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    requireMusicTask(modelId, "music_cover");
+    if (params.styleReference?.length) {
+      throw new Error(
+        "Lyria 4 takes one audio file per call. Describe the target style in the prompt instead of a style reference."
+      );
+    }
+    const style = params.prompt?.trim();
+    const instruction = [
+      `Make a cover of this track${style ? ` in this style: ${style}` : " in a new style"}.`,
+      "Keep its melody and song structure.",
+      params.instrumental ? "Instrumental only, no vocals." : undefined
+    ];
+    return this.editLyriaSong(source, params, instruction, "music cover");
+  }
+
+  /** Continue an instrumental song, add an intro, or branch off inside it. */
+  override async musicExtend(
+    source: Uint8Array,
+    params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    requireMusicTask(modelId, "music_extend");
+    const after = params.extendAfterSeconds ?? 0;
+    const before = params.extendBeforeSeconds ?? 0;
+    const continueAt = params.continueAtSeconds;
+    if (after <= 0 && before <= 0 && continueAt == null) {
+      throw new Error(
+        "Set extendAfterSeconds, extendBeforeSeconds or continueAtSeconds to extend a song."
+      );
+    }
+    const instruction: Array<string | undefined> = [];
+    if (continueAt != null) {
+      instruction.push(
+        `Keep everything before ${songTime(continueAt)} identical and replace the rest with a new continuation${after > 0 ? ` of about ${Math.round(after)} seconds` : ""}.`
+      );
+    } else if (after > 0) {
+      instruction.push(
+        `Extend this track by about ${Math.round(after)} seconds after its end, continuing it naturally.`
+      );
+    }
+    if (before > 0) {
+      instruction.push(
+        `Add an intro of about ${Math.round(before)} seconds before its start that leads into it.`
+      );
+    }
+    instruction.push(
+      params.prompt?.trim() ? `New section: ${params.prompt.trim()}` : undefined,
+      continueAt == null ? "Keep the existing audio unchanged." : undefined
+    );
+    return this.editLyriaSong(source, params, instruction, "music extension");
+  }
+
+  /** Regenerate a window, add one part, or isolate one stem with Lyria 4. */
+  override async musicInpaint(
+    source: Uint8Array,
+    params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    requireMusicTask(modelId, "music_inpaint");
+    const mode = params.mode ?? "replace";
+    const track = params.track?.trim();
+    if (mode !== "replace" && !track) {
+      throw new Error(`Inpaint mode ${mode} needs a track, e.g. drums or bass.`);
+    }
+    const { startSeconds: start, endSeconds: end } = params;
+    const window =
+      start != null && end != null
+        ? `between ${songTime(start)} and ${songTime(end)}`
+        : start != null
+          ? `from ${songTime(start)} to the end`
+          : end != null
+            ? `from the start to ${songTime(end)}`
+            : undefined;
+    const prompt = params.prompt?.trim();
+    const instruction: Array<string | undefined> = [];
+    if (mode === "replace") {
+      instruction.push(
+        `${window ? capitalize(window) : "Across the whole track"}, regenerate the music${prompt ? `: ${prompt}` : "."}`,
+        window
+          ? "Keep everything outside that section identical."
+          : "Keep its tempo and key."
+      );
+    } else if (mode === "layer") {
+      instruction.push(
+        `Add a ${track} part ${window ?? "across the whole track"}${prompt ? `: ${prompt}` : "."}`,
+        "Keep every other part unchanged."
+      );
+    } else {
+      instruction.push(
+        `Isolate the ${track} stem ${window ?? "across the whole track"} and remove every other part.`
+      );
+    }
+    return this.editLyriaSong(source, params, instruction, "music inpainting");
+  }
+
+  /** Send one source song and an editing instruction to Lyria 4. */
+  private async editLyriaSong(
+    source: Uint8Array,
+    params: MusicSourceParams,
+    instruction: Array<string | undefined>,
+    label: string
+  ): Promise<EncodedAudioResult> {
+    const text = [
+      ...instruction,
+      ...musicConditioningLines(params),
+      params.lyrics ? `Lyrics:\n${params.lyrics}` : undefined
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join("\n\n");
+    const input: GeminiInteractionContent[] = [
+      await this.lyriaSourceInput(source, params.sourceMimeType),
+      { type: "text", text }
+    ];
+    return this.runLyria(params.model.id, input, params, label);
+  }
+
+  /** A source song as an Interactions API audio block: WAV or MP3 only. */
+  private async lyriaSourceInput(
+    source: Uint8Array,
+    declaredMime?: string | null
+  ): Promise<GeminiInteractionContent> {
+    if (source.length === 0) {
+      throw new Error("The source audio is empty.");
+    }
+    const mimeType = sniffAudioMimeOrNull(source) ?? declaredMime ?? null;
+    if (!mimeType || !LYRIA_SOURCE_MIME_TYPES.has(mimeType)) {
+      throw new Error(
+        `Lyria 4 edits WAV or MP3 audio, and this file is ${mimeType ?? "an unknown format"}. Convert it first.`
+      );
+    }
+    if (source.length > GEMINI_INLINE_VIDEO_MAX_BYTES) {
+      const uri = await this.uploadFileToGemini(source, mimeType);
+      return { type: "audio", uri, mime_type: mimeType };
+    }
+    return {
+      type: "audio",
+      data: Buffer.from(source).toString("base64"),
+      mime_type: mimeType
+    };
+  }
+
+  /** Run one Lyria interaction and return its audio. */
+  private async runLyria(
+    modelId: string,
+    input: string | GeminiInteractionContent[],
+    params: {
+      audioFormat?: string | null;
+      signal?: AbortSignal;
+      timeoutSeconds?: number | null;
+    },
+    label: string
+  ): Promise<EncodedAudioResult> {
     const body: Record<string, unknown> = { model: modelId, input };
-    // Lyria answers MP3 by default. Only Lyria 3.5 returns WAV, on request.
-    if (params.audioFormat === "wav" && modelId === "lyria-3.5") {
-      body.response_format = { type: "audio" };
+    // Lyria answers MP3 by default. Lyria 4 and 3.5 return WAV on request.
+    if (params.audioFormat === "wav") {
+      if (modelId === "lyria-4") {
+        body.response_format = { type: "audio", mime_type: "audio/wav" };
+      } else if (modelId === "lyria-3.5") {
+        body.response_format = { type: "audio" };
+      }
     }
 
-    const signal = combineSignals(undefined, params.timeoutSeconds);
-    const interaction = await this.createInteraction(
-      body,
-      "music generation",
-      modelId,
-      signal
-    );
+    const signal = combineSignals(params.signal, params.timeoutSeconds);
+    const interaction = await this.createInteraction(body, label, modelId, signal);
     const audio = await this.interactionMedia(interaction, "audio", signal);
     return {
       data: audio.data,

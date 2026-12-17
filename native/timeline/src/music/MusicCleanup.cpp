@@ -2,7 +2,7 @@
 
 #include "app/EditRegistry.h"
 #include "music/MusicJobs.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 
 #include <QThread>
@@ -136,7 +136,7 @@ bool MusicCleanup::scan() {
     m_worker.reset(QThread::create([self, sequenceId, takeAssets, target = *m_target] {
         ScanResult result;
         const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         QString cursor;
         QSet<QString> cursors;
@@ -272,7 +272,7 @@ void MusicCleanup::autosaveChanged() {
     const QPointer<MusicCleanup> self(this);
     m_worker.reset(QThread::create([self, targets, target = *m_target] {
         DeleteResult result;
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         for (const auto& id : targets) {
             if (QThread::currentThread()->isInterruptionRequested()) {

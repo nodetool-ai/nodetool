@@ -74,6 +74,32 @@ describe("buildCreateFeed", () => {
     expect(feed).toEqual([]);
   });
 
+  it("lists uploads by file name when asked to, with no retake request", () => {
+    const feed = buildCreateFeed(
+      [],
+      [
+        { ...asset("upload", "2026-01-01T00:00:00Z"), name: "photo.jpg" },
+        { ...asset("doc", "2026-01-02T00:00:00Z"), content_type: "text/plain" },
+        {
+          ...asset("preset-1", "2026-01-03T00:00:00Z", {
+            nodetool_entity: {
+              kind: "style",
+              name: "Dark Anime",
+              descriptor: "high-contrast anime",
+              system: true,
+              thumbnail: "package://styles/dark-anime.jpg"
+            }
+          }),
+          name: "Dark Anime"
+        }
+      ],
+      { includeUploads: true }
+    );
+    expect(feed.map((item) => [item.key, item.prompt, item.request])).toEqual([
+      ["upload", "photo.jpg", null]
+    ]);
+  });
+
   it("lists speech and music takes next to pictures and clips", () => {
     const feed = buildCreateFeed(
       [generation("speech", { kind: "audio", assetIds: ["s"], startedAt: Date.parse("2026-01-03") })],
@@ -120,6 +146,55 @@ describe("buildCreateFeed", () => {
     );
     expect(item.presetIds).toEqual(["camera.arc"]);
     expect(canRetake(item)).toBe(true);
+  });
+
+  it("scopes tracked generations to a named project when projectId is set", () => {
+    const feed = buildCreateFeed(
+      [
+        generation("in-project", {
+          startedAt: 300,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "proj-a" }
+        }),
+        generation("other-project", {
+          startedAt: 400,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "proj-b" }
+        }),
+        generation("loose", {
+          startedAt: 500,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "default" }
+        }),
+        generation("untagged", { startedAt: 600 })
+      ],
+      [asset("server-asset", "2026-01-01T00:00:00Z", rendered("from server"))],
+      { includeUploads: true, projectId: "proj-a" }
+    );
+    expect(feed.map((item) => item.key)).toEqual(["server-asset", "in-project:asset-in-project"]);
+  });
+
+  it("includes personal and loose tracked generations for the Personal project", () => {
+    const feed = buildCreateFeed(
+      [
+        generation("personal", {
+          startedAt: 300,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "personal:u1" }
+        }),
+        generation("loose", {
+          startedAt: 200,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "default" }
+        }),
+        generation("named", {
+          startedAt: 400,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "proj-a" }
+        }),
+        generation("untagged", { startedAt: 500 })
+      ],
+      [],
+      { includeUploads: true, projectId: "personal:u1" }
+    );
+    expect(feed.map((item) => item.key)).toEqual([
+      "personal:asset-personal",
+      "loose:asset-loose"
+    ]);
   });
 });
 

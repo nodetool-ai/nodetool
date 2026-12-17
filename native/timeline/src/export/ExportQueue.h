@@ -8,6 +8,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <vector>
 
+Q_MOC_INCLUDE("model/TimelineModel.h")
+
 class ExportQueue : public nt::server::TimelineCacheConsumer<QAbstractListModel> {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)
@@ -53,7 +55,7 @@ private:
         QString error;
         nt::exporting::Settings settings;
         QJsonObject snapshot;
-        std::vector<nt::server::AssetCache::Lease> leases;
+        std::vector<nt::server::AssetCacheRoot::Lease> leases;
         bool cancelRequested = false;
     };
     int findJob(const QString& id) const;

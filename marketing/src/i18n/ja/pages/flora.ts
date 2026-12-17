@@ -10,9 +10,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const flora: LocalizedPageContent = {
   route: "/alternatives/flora",
   name: "Floraとの比較",
-  title: "Floraの代替：オープンソースのAIキャンバスを自分のキーで | NodeTool",
+  title: "Floraの代替：オープンソースのAIキャンバス | NodeTool",
   description:
-    "Floraはクローズドでクレジット課金のホスト型キャンバスです。NodeToolは、画像、動画、音声、テキストを扱えるオープンソースのキャンバスで、自分のキーでセルフホストできます。",
+    "Floraはクレジット課金のクローズドなホスト型キャンバスです。NodeToolは画像、動画、音声、テキストを扱うオープンソースのキャンバスで、自分のAPIキーでセルフホストできます。",
   hero: {
     kicker: "Floraの代替",
     h1: "プロンプトも、レイヤーも、ワークフローも残る。",

@@ -241,6 +241,86 @@ describe("AssetViewer", () => {
     expect(screen.getByTestId("media")).toHaveTextContent("a0");
   });
 
+  describe("swipe", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const swipe = (path: Array<[number, number]>) => {
+      const media = screen.getByTestId("media");
+      const [first, ...rest] = path;
+      fireEvent.touchStart(media, {
+        touches: [{ clientX: first[0], clientY: first[1] }]
+      });
+      rest.forEach(([x, y]) => {
+        // A finger takes time to travel; speed is read from these gaps.
+        act(() => {
+          jest.advanceTimersByTime(16);
+        });
+        fireEvent.touchMove(media, { touches: [{ clientX: x, clientY: y }] });
+      });
+      const end = path[path.length - 1];
+      fireEvent.touchEnd(media, {
+        changedTouches: [{ clientX: end[0], clientY: end[1] }]
+      });
+    };
+    const settle = () => {
+      act(() => {
+        jest.advanceTimersByTime(1500);
+      });
+    };
+
+    it("steps through the gallery after the page settles", () => {
+      renderViewer();
+      swipe([[300, 100], [220, 100], [100, 100]]);
+      settle();
+      expect(screen.getByTestId("media")).toHaveTextContent("a2");
+      swipe([[100, 100], [200, 100], [320, 100]]);
+      settle();
+      expect(screen.getByTestId("media")).toHaveTextContent("a1");
+    });
+
+    it("moves the asset with the finger while dragging", () => {
+      renderViewer();
+      const media = screen.getByTestId("media");
+      fireEvent.touchStart(media, { touches: [{ clientX: 300, clientY: 100 }] });
+      fireEvent.touchMove(media, { touches: [{ clientX: 240, clientY: 100 }] });
+      const el = media.closest(".asset-swipe-area")!.firstElementChild as HTMLElement;
+      expect(el.style.transform).toBe("translate3d(-60px, 0, 0)");
+    });
+
+    it("settles back after a short slow drag and a vertical drag", () => {
+      renderViewer();
+      swipe([[300, 100], [297, 100], [294, 100], [291, 100], [288, 100], [285, 100], [282, 100]]);
+      settle();
+      swipe([[300, 100], [296, 200], [290, 400]]);
+      settle();
+      expect(screen.getByTestId("media")).toHaveTextContent("a1");
+    });
+
+    it("stays put at the last asset and springs back", () => {
+      renderViewer();
+      swipe([[300, 100], [200, 100], [60, 100]]);
+      settle();
+      expect(screen.getByTestId("media")).toHaveTextContent("a2");
+      swipe([[300, 100], [200, 100], [60, 100]]);
+      settle();
+      expect(screen.getByTestId("media")).toHaveTextContent("a2");
+    });
+
+    it("leaves a drag on a zoomed image to the image", () => {
+      renderViewer();
+      const media = screen.getByTestId("media");
+      media.setAttribute("data-zoomed", "true");
+      swipe([[300, 100], [200, 100], [100, 100]]);
+      settle();
+      expect(screen.getByTestId("media")).toHaveTextContent("a1");
+    });
+  });
+
   it("jumps to a thumbnail", () => {
     renderViewer();
     const thumbs = screen.getAllByTestId("thumb");

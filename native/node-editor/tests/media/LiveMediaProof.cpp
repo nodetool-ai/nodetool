@@ -1,4 +1,5 @@
 #include "../../src/media/MediaResolver.h"
+#include "../../src/host/EditorHost.h"
 #include <QGuiApplication>
 #include <QImage>
 #include <QMediaPlayer>
@@ -11,8 +12,10 @@ int main(int argc, char **argv) {
  QGuiApplication app(argc, argv);
  const auto args = app.arguments();
  if (args.size() < 4) { qCritical("Usage: proof <server> <image-id> <audio-id> [video-id]"); return 2; }
+ auto host = EditorHost::open({QUrl(args[1]), {}, QStringLiteral("1")});
+ if (!host) { qCritical("%s", host.error().message.c_str()); return 2; }
  MediaResolver resolver;
- resolver.configure(QUrl(args[1]), {});
+ resolver.setHost(host.value());
  QSignalSpy resolved(&resolver, &MediaResolver::resolved), failed(&resolver, &MediaResolver::failed);
  auto load = [&](const QString &key, const QVariant &source) {
   resolved.clear(); failed.clear();

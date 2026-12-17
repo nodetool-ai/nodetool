@@ -1,10 +1,10 @@
 ---
 layout: page
-title: "Chat API"
-description: "NodeTool's chat endpoints — OpenAI-compatible HTTP plus WebSocket chat for local and remote clients."
+title: "OpenAI-Compatible Chat API for Local and Self-Hosted Models"
+description: "Point any OpenAI client at NodeTool's /v1/chat/completions to reach OpenAI, Anthropic or local Ollama models, with streaming and tool calls."
 ---
 
-Chat runs over two interfaces on the full server started by `nodetool server serve` (port **7777** by default, see [API Server Overview](api-server.md)):
+NodeTool's server speaks the OpenAI Chat Completions protocol at `/v1/chat/completions`, so the OpenAI SDKs and other OpenAI-compatible clients work by changing the base URL to `http://localhost:7777/v1`. Model names starting with `gpt-`, `o1` or `o3` go to OpenAI, names starting with `claude-` go to Anthropic, both with your stored keys. Any other name goes to a local Ollama model. The server is the full server started by `nodetool server serve` (port **7777** by default, see [API Server Overview](api-server.md)):
 
 ```bash
 curl http://localhost:7777/v1/chat/completions \
@@ -86,6 +86,27 @@ response = client.chat.completions.create(
 for chunk in response:
     if chunk.choices[0].delta.content is not None:
         print(chunk.choices[0].delta.content, end="")
+```
+
+**Example using the OpenAI JavaScript client:**
+
+```javascript
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: "YOUR_TOKEN",
+  baseURL: "http://localhost:7777/v1"
+});
+
+const stream = await client.chat.completions.create({
+  model: "llama3.2:latest", // any name that is not gpt-, o1, o3 or claude- goes to Ollama
+  messages: [{ role: "user", content: "Hello, how are you?" }],
+  stream: true
+});
+
+for await (const chunk of stream) {
+  process.stdout.write(chunk.choices[0]?.delta?.content ?? "");
+}
 ```
 
 ### Models: `GET /v1/models`

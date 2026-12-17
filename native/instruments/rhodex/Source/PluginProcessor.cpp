@@ -54,7 +54,32 @@ RhodexAudioProcessor::RhodexAudioProcessor()
         scopeR[static_cast<size_t>(i)].store(0.0f, std::memory_order_relaxed);
     }
 
+    keyboardState.addListener(this);
     loadFactoryPreset(0);
+}
+
+RhodexAudioProcessor::~RhodexAudioProcessor() {
+    keyboardState.removeListener(this);
+}
+
+void RhodexAudioProcessor::handleNoteOn(juce::MidiKeyboardState*, int /*midiChannel*/,
+                                        int midiNoteNumber, float velocity) {
+    const uint32_t w = uiMidiWrite.load(std::memory_order_relaxed);
+    const uint32_t r = uiMidiRead.load(std::memory_order_acquire);
+    if ((w - r) < kUiMidiQueueSize) {
+        uiMidiQueue[w & (kUiMidiQueueSize - 1u)] = { true, midiNoteNumber, velocity };
+        uiMidiWrite.store(w + 1u, std::memory_order_release);
+    }
+}
+
+void RhodexAudioProcessor::handleNoteOff(juce::MidiKeyboardState*, int /*midiChannel*/,
+                                         int midiNoteNumber, float /*velocity*/) {
+    const uint32_t w = uiMidiWrite.load(std::memory_order_relaxed);
+    const uint32_t r = uiMidiRead.load(std::memory_order_acquire);
+    if ((w - r) < kUiMidiQueueSize) {
+        uiMidiQueue[w & (kUiMidiQueueSize - 1u)] = { false, midiNoteNumber, 0.0f };
+        uiMidiWrite.store(w + 1u, std::memory_order_release);
+    }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout RhodexAudioProcessor::createParameterLayout() {
@@ -121,51 +146,56 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhodexAudioProcessor::create
 
 rhodex::RhodesParams RhodexAudioProcessor::readParamsFromAPVTS() const noexcept {
     rhodex::RhodesParams p;
-    p.model          = static_cast<rhodex::RhodesModel>(static_cast<int>(std::round(pModel->load())));
-    p.voicing        = pVoicing->load();
-    p.bark           = pBark->load();
-    p.bell           = pBell->load();
-    p.hammerHardness = pHammerHardness->load();
-    p.decay          = pDecay->load();
-    p.release        = pRelease->load();
-    p.mechNoise      = pMechNoise->load();
-    p.age            = pAge->load();
-    p.stereoWidth    = pStereoWidth->load();
-    p.velocityCurve  = pVelocityCurve->load();
+    p.model          = static_cast<rhodex::RhodesModel>(static_cast<int>(std::round(pModel->load(std::memory_order_relaxed))));
+    p.voicing        = pVoicing->load(std::memory_order_relaxed);
+    p.bark           = pBark->load(std::memory_order_relaxed);
+    p.bell           = pBell->load(std::memory_order_relaxed);
+    p.hammerHardness = pHammerHardness->load(std::memory_order_relaxed);
+    p.decay          = pDecay->load(std::memory_order_relaxed);
+    p.release        = pRelease->load(std::memory_order_relaxed);
+    p.mechNoise      = pMechNoise->load(std::memory_order_relaxed);
+    p.age            = pAge->load(std::memory_order_relaxed);
+    p.stereoWidth    = pStereoWidth->load(std::memory_order_relaxed);
+    p.velocityCurve  = pVelocityCurve->load(std::memory_order_relaxed);
 
-    p.bass           = pBass->load();
-    p.mid            = pMid->load();
-    p.treble         = pTreble->load();
-    p.tubeDrive      = pTubeDrive->load();
-    p.cabType        = static_cast<rhodex::CabType>(static_cast<int>(std::round(pCabType->load())));
+    p.bass           = pBass->load(std::memory_order_relaxed);
+    p.mid            = pMid->load(std::memory_order_relaxed);
+    p.treble         = pTreble->load(std::memory_order_relaxed);
+    p.tubeDrive      = pTubeDrive->load(std::memory_order_relaxed);
+    p.cabType        = static_cast<rhodex::CabType>(static_cast<int>(std::round(pCabType->load(std::memory_order_relaxed))));
 
-    p.tremoloOn      = pTremoloOn->load() >= 0.5f;
-    p.tremoloRate    = pTremoloRate->load();
-    p.tremoloDepth   = pTremoloDepth->load();
-    p.tremoloStereo  = pTremoloStereo->load();
+    p.tremoloOn      = pTremoloOn->load(std::memory_order_relaxed) >= 0.5f;
+    p.tremoloRate    = pTremoloRate->load(std::memory_order_relaxed);
+    p.tremoloDepth   = pTremoloDepth->load(std::memory_order_relaxed);
+    p.tremoloStereo  = pTremoloStereo->load(std::memory_order_relaxed);
 
-    p.phaserOn       = pPhaserOn->load() >= 0.5f;
-    p.phaserRate     = pPhaserRate->load();
-    p.phaserDepth    = pPhaserDepth->load();
-    p.phaserFeedback = pPhaserFeedback->load();
-    p.phaserMix      = pPhaserMix->load();
+    p.phaserOn       = pPhaserOn->load(std::memory_order_relaxed) >= 0.5f;
+    p.phaserRate     = pPhaserRate->load(std::memory_order_relaxed);
+    p.phaserDepth    = pPhaserDepth->load(std::memory_order_relaxed);
+    p.phaserFeedback = pPhaserFeedback->load(std::memory_order_relaxed);
+    p.phaserMix      = pPhaserMix->load(std::memory_order_relaxed);
 
-    p.chorusOn       = pChorusOn->load() >= 0.5f;
-    p.chorusRate     = pChorusRate->load();
-    p.chorusDepth    = pChorusDepth->load();
-    p.chorusMix      = pChorusMix->load();
+    p.chorusOn       = pChorusOn->load(std::memory_order_relaxed) >= 0.5f;
+    p.chorusRate     = pChorusRate->load(std::memory_order_relaxed);
+    p.chorusDepth    = pChorusDepth->load(std::memory_order_relaxed);
+    p.chorusMix      = pChorusMix->load(std::memory_order_relaxed);
 
-    p.reverbOn       = pReverbOn->load() >= 0.5f;
-    p.reverbMix      = pReverbMix->load();
-    p.reverbSize     = pReverbSize->load();
-    p.reverbDamping  = pReverbDamping->load();
+    p.reverbOn       = pReverbOn->load(std::memory_order_relaxed) >= 0.5f;
+    p.reverbMix      = pReverbMix->load(std::memory_order_relaxed);
+    p.reverbSize     = pReverbSize->load(std::memory_order_relaxed);
+    p.reverbDamping  = pReverbDamping->load(std::memory_order_relaxed);
 
-    p.volume         = pVolume->load();
+    p.volume         = pVolume->load(std::memory_order_relaxed);
     return p;
 }
 
 void RhodexAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/) {
-    engine.prepare(sampleRate);
+    currentSampleRate = std::max(8000.0, sampleRate);
+    for (auto& n : hostHeldNotes) n.store(false, std::memory_order_relaxed);
+    engine.prepare(currentSampleRate);
+    // Report total PDC (dual 4x oversamplers + 1.5 ms lookahead limiter)
+    setLatencySamples(engine.getLatencySamples());
+    uiMidiRead.store(uiMidiWrite.load(std::memory_order_acquire), std::memory_order_release);
 }
 
 void RhodexAudioProcessor::releaseResources() {
@@ -182,15 +212,24 @@ void RhodexAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    if (numChannels <= 0) return;
+
     buffer.clear();
 
-    // Merge on-screen / computer keyboard events with incoming MIDI
-#if !NT_JUCE_IN_PROCESS
-    keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
-#endif
-
     const auto params = readParamsFromAPVTS();
-    engine.beginBlock(params);
+
+    // Lock-free drain of UI keyboard events (zero mutexes in processBlock!)
+    {
+        uint32_t r = uiMidiRead.load(std::memory_order_relaxed);
+        const uint32_t w = uiMidiWrite.load(std::memory_order_acquire);
+        while (r != w) {
+            const auto& ev = uiMidiQueue[r & (kUiMidiQueueSize - 1u)];
+            if (ev.isNoteOn) engine.noteOn(ev.note, ev.velocity, params);
+            else             engine.noteOff(ev.note, params);
+            ++r;
+        }
+        uiMidiRead.store(r, std::memory_order_release);
+    }
 
     auto* outL = buffer.getWritePointer(0);
     auto* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
@@ -198,27 +237,38 @@ void RhodexAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     auto midiIt = midiMessages.cbegin();
     const auto midiEnd = midiMessages.cend();
 
+    // Applies one MIDI message. Also runs for a 0-sample block, so a note-off there is not lost.
+    auto handleMsg = [&](const juce::MidiMessage& msg) {
+        if (msg.isNoteOn()) {
+            hostHeldNotes[static_cast<size_t>(msg.getNoteNumber())].store(true, std::memory_order_relaxed);
+            engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity(), params);
+        } else if (msg.isNoteOff()) {
+            hostHeldNotes[static_cast<size_t>(msg.getNoteNumber())].store(false, std::memory_order_relaxed);
+            engine.noteOff(msg.getNoteNumber(), params);
+        } else if (msg.isSustainPedalOn()) {
+            engine.setSustainPedal(true, params);
+        } else if (msg.isSustainPedalOff()) {
+            engine.setSustainPedal(false, params);
+        } else if (msg.isPitchWheel()) {
+            float norm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
+            engine.setPitchBend(norm * 2.0f);
+        } else if (msg.isAllSoundOff()) {
+            // CC120: silence voices and tails (reverb, cab, limiter) at once.
+            for (auto& n : hostHeldNotes) n.store(false, std::memory_order_relaxed);
+            engine.reset();
+        } else if (msg.isAllNotesOff()) {
+            for (auto& n : hostHeldNotes) n.store(false, std::memory_order_relaxed);
+            engine.allNotesOff(params);
+        }
+    };
+
     float blockPeakL = 0.0f;
     float blockPeakR = 0.0f;
     int wPos = scopeWritePos.load(std::memory_order_relaxed);
 
     for (int i = 0; i < numSamples; ++i) {
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i) {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn()) {
-                engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity(), params);
-            } else if (msg.isNoteOff()) {
-                engine.noteOff(msg.getNoteNumber(), params);
-            } else if (msg.isSustainPedalOn()) {
-                engine.setSustainPedal(true, params);
-            } else if (msg.isSustainPedalOff()) {
-                engine.setSustainPedal(false, params);
-            } else if (msg.isPitchWheel()) {
-                float norm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
-                engine.setPitchBend(norm * 2.0f);
-            } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
-                engine.allNotesOff(params);
-            }
+            handleMsg((*midiIt).getMessage());
             ++midiIt;
         }
 
@@ -236,7 +286,6 @@ void RhodexAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         blockPeakL = std::max(blockPeakL, std::abs(sL));
         blockPeakR = std::max(blockPeakR, std::abs(sR));
 
-        // Decimate slightly into scope ring buffer (every 2nd sample -> ~11ms window at 48kHz)
         if ((i & 1) == 0) {
             scopeL[static_cast<size_t>(wPos)].store(sL, std::memory_order_relaxed);
             scopeR[static_cast<size_t>(wPos)].store(sR, std::memory_order_relaxed);
@@ -244,13 +293,20 @@ void RhodexAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         }
     }
 
+    // Events left over (all of them in a 0-sample block, or positioned past the end).
+    while (midiIt != midiEnd) {
+        handleMsg((*midiIt).getMessage());
+        ++midiIt;
+    }
+
     scopeWritePos.store(wPos, std::memory_order_relaxed);
 
-    // Smooth peak release for UI meter
+    // Exact SR-invariant peak meter decay (~80 ms)
+    const float decay = static_cast<float>(std::exp(-static_cast<double>(numSamples) / (0.08 * currentSampleRate)));
     float prevL = meterPeakL.load(std::memory_order_relaxed);
     float prevR = meterPeakR.load(std::memory_order_relaxed);
-    meterPeakL.store(std::max(blockPeakL, prevL * 0.88f), std::memory_order_relaxed);
-    meterPeakR.store(std::max(blockPeakR, prevR * 0.88f), std::memory_order_relaxed);
+    meterPeakL.store(std::max(blockPeakL, prevL * decay), std::memory_order_relaxed);
+    meterPeakR.store(std::max(blockPeakR, prevR * decay), std::memory_order_relaxed);
 
     lampL.store(engine.getLampL(), std::memory_order_relaxed);
     lampR.store(engine.getLampR(), std::memory_order_relaxed);
@@ -354,8 +410,10 @@ void RhodexAudioProcessor::loadFactoryPreset(int index) {
 
 void RhodexAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", kStateSchemaVersion, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml) {
+        xml->setAttribute("schemaVersion", kStateSchemaVersion);
         xml->setAttribute("presetIndex", currentPresetIndex);
         copyXmlToBinary(*xml, destData);
     }

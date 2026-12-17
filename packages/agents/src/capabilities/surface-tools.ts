@@ -71,8 +71,76 @@ const TIMELINE_ASSISTANT_SERVER_TOOLS: ReadonlySet<string> = new Set([
   "cancel_generation"
 ]);
 
+/**
+ * The reference editor (`entity_assistant`) edits reusable production
+ * references (characters, locations, styles, props), inspects their pixels,
+ * generates or edits variations, and locates existing project imagery without
+ * pulling unrelated workflow/timeline/game/browser tools into its belt.
+ */
+const ENTITY_ASSISTANT_SERVER_TOOLS: ReadonlySet<string> = new Set([
+  // Reference (entity) CRUD and prompt seasoning.
+  "list_entities",
+  "get_entity",
+  "apply_entities",
+  "create_entity",
+  "update_entity",
+  "delete_entity",
+  // Asset inspection, pixel viewing, search, and saving.
+  "view_image",
+  "list_assets",
+  "get_asset",
+  "asset_search",
+  "asset_list",
+  "list_images",
+  "read_asset",
+  "save_asset",
+  // Image generation, editing, segmentation, critique, and voice previews.
+  "generate_image",
+  "edit_image",
+  "segment_image",
+  "critique_image",
+  "compare_images",
+  "score_image_adherence",
+  "generate_speech",
+  "generate_text",
+  "media_probe",
+  // Generation tracking.
+  "list_generations",
+  "get_generation",
+  "await_generation",
+  "cancel_generation",
+  // Providers and models (image, edit, voice).
+  "list_providers",
+  "find_model",
+  "list_models",
+  "list_provider_models",
+  // Project and library search.
+  "search",
+  "search_read",
+  "list_projects",
+  "get_project",
+  "search_projects",
+  // Planning, checklist, memory, skills, and thread context.
+  "todo_write",
+  "create_plan",
+  "execute_plan",
+  "run_search",
+  "memory_save",
+  "memory_get",
+  "memory_list",
+  "memory_search",
+  "memory_update",
+  "memory_delete",
+  "list_skills",
+  "load_skill",
+  "list_threads",
+  "get_thread",
+  "get_message"
+]);
+
 const SURFACE_SERVER_TOOLS: Readonly<Record<string, ReadonlySet<string>>> = {
-  timeline_assistant: TIMELINE_ASSISTANT_SERVER_TOOLS
+  timeline_assistant: TIMELINE_ASSISTANT_SERVER_TOOLS,
+  entity_assistant: ENTITY_ASSISTANT_SERVER_TOOLS
 };
 
 /**

@@ -14,6 +14,7 @@
  */
 
 import type { CapabilityExport, CapabilityModule } from "./types.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import { getCostSummarySpec } from "./costs.specs.js";
 
@@ -27,8 +28,17 @@ function bounded(value: unknown, fallback: number, max: number): number {
 const getCostSummary: CapabilityExport = {
   spec: getCostSummarySpec,
   impl: async (run, params) => {
-    const { Prediction } = await import("@nodetool-ai/models");
-    return Prediction.aggregateDashboard(userIdOf(run.context), {
+    const getCostSummaryFn = await resolveCapabilityMethod(
+      run,
+      "getCostSummary"
+    );
+    if (!getCostSummaryFn) {
+      return {
+        error: "get_cost_summary is not available on this store."
+      };
+    }
+    return getCostSummaryFn({
+      userId: userIdOf(run.context),
       days: bounded(params["days"], 14, 365),
       executionsLimit: bounded(params["executions_limit"], 50, 1000)
     });

@@ -4,7 +4,7 @@
 
 import { eq, asc } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { triggerInputs } from "./schema/trigger-inputs.js";
 
 export class TriggerInput extends DBModel {

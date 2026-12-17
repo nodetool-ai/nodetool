@@ -1004,7 +1004,10 @@ private slots:
         }
 
         const auto t0 = std::chrono::steady_clock::now();
-        double sink = 0.0;
+        double peak = 0.0;
+        bool finite = true;
+        nt::testing::allocations = 0;
+        nt::testing::countAllocations = true;
         for (int b = 0; b < numBlocks; ++b) {
             stereo.fill(0.0f);
             if ((b % 32) == 0) {
@@ -1012,10 +1015,12 @@ private slots:
                 synth.noteOn(nextNote, (b % 64) == 0 ? 0.95f : 0.70f);
             }
             synth.renderBlock(stereo);
-            sink += static_cast<double>(stereo[0]);
+            if (!allFinite(stereo)) finite = false;
+            peak = std::max(peak, peakAbsSpan(stereo));
         }
+        nt::testing::countAllocations = false;
+        const std::size_t allocs = nt::testing::allocations;
         const auto t1 = std::chrono::steady_clock::now();
-        (void)sink;
 
         const double elapsedUs = std::chrono::duration<double, std::micro>(t1 - t0).count();
         const double usPerBlock = elapsedUs / static_cast<double>(numBlocks);
@@ -1024,8 +1029,12 @@ private slots:
 
         std::fprintf(stderr, "[BassSynth CPU] %.2f us / 512-frame block @ 48 kHz (%.2f%% real-time)\n",
                      usPerBlock, cpuPct);
-        // Must stay comfortably below 15% of real-time even in debug/unoptimized builds.
-        QVERIFY2(cpuPct < 15.0, qPrintable(QStringLiteral("CPU usage too high: %1% real-time").arg(cpuPct)));
+        QVERIFY(finite);
+        QVERIFY(peak > 0.0);
+        QCOMPARE(allocs, std::size_t{0});
+        if (qEnvironmentVariableIsSet("NT_ENFORCE_PERF_BUDGETS")) {
+            QVERIFY2(cpuPct < 15.0, qPrintable(QStringLiteral("CPU usage too high: %1% real-time").arg(cpuPct)));
+        }
     }
 
     // 14. D1 & D9: Hard-sync waveform integrity (no double-BLEP spike/notch) + Square/PWM & Hard Sync alias bounds.

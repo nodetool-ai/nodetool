@@ -5,7 +5,10 @@ import Folder from "@mui/icons-material/FolderOutlined";
 import { registerTypeToFocus } from "../../stores/KeyPressedStore";
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
-import { useAssetSearch } from "../../serverState/useAssetSearch";
+import {
+  GLOBAL_SEARCH_PAGE_SIZE,
+  useAssetSearch
+} from "../../serverState/useAssetSearch";
 import {
   FieldDensityContext,
   SearchInput,
@@ -53,33 +56,40 @@ const AssetSearchInput: React.FC<AssetSearchInputProps> = ({
     (state) => state.setGlobalSearchQuery
   );
 
-  const { searchAssets, isSearching } = useAssetSearch();
+  const {
+    searchAssets,
+    isSearching,
+    setGlobalSearchPagination,
+    setGlobalSearchSearching,
+    clearGlobalSearchPagination
+  } = useAssetSearch();
 
   // Keep track of current search abort controller
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Debounced search implementation for both local and global search
-  const debouncedSetSearchTerm = useDebouncedCallback(async (value: string) => {
-    if (isGlobalSearchMode) {
+  const runGlobalSearch = useCallback(
+    async (value: string) => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
 
-      if (value.length < 2) {
+      if (value.trim().length < 2) {
         setIsGlobalSearchActive(false);
         setGlobalSearchResults([]);
         setGlobalSearchQuery(value);
+        clearGlobalSearchPagination?.();
         return;
       }
 
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
+      setGlobalSearchSearching?.(true);
 
       try {
         const result = await searchAssets(
           value,
           undefined,
-          100,
+          GLOBAL_SEARCH_PAGE_SIZE,
           undefined,
           abortController.signal
         );
@@ -89,6 +99,14 @@ const AssetSearchInput: React.FC<AssetSearchInputProps> = ({
           setGlobalSearchResults(result.assets);
           setIsGlobalSearchActive(true);
           setGlobalSearchQuery(value);
+          setGlobalSearchPagination?.({
+            query: value,
+            nextCursor: result.next_cursor ?? null,
+            totalCount:
+              typeof result.total_count === "number"
+                ? result.total_count
+                : null
+          });
         }
       } catch (error) {
         // Don't log errors for aborted requests
@@ -96,8 +114,29 @@ const AssetSearchInput: React.FC<AssetSearchInputProps> = ({
           console.error("Global search error:", error);
           setIsGlobalSearchActive(false);
           setGlobalSearchResults([]);
+          clearGlobalSearchPagination?.();
+        }
+      } finally {
+        if (abortControllerRef.current === abortController) {
+          setGlobalSearchSearching?.(false);
         }
       }
+    },
+    [
+      clearGlobalSearchPagination,
+      searchAssets,
+      setGlobalSearchPagination,
+      setGlobalSearchQuery,
+      setGlobalSearchResults,
+      setGlobalSearchSearching,
+      setIsGlobalSearchActive
+    ]
+  );
+
+  // Debounced search implementation for both local and global search
+  const debouncedSetSearchTerm = useDebouncedCallback(async (value: string) => {
+    if (isGlobalSearchMode) {
+      await runGlobalSearch(value);
     } else {
       // Handle local search
       onLocalSearchChange(value);
@@ -118,6 +157,7 @@ const AssetSearchInput: React.FC<AssetSearchInputProps> = ({
       setIsGlobalSearchActive(false);
       setGlobalSearchResults([]);
       setGlobalSearchQuery("");
+      clearGlobalSearchPagination?.();
     } else {
       onLocalSearchChange("");
     }
@@ -129,7 +169,8 @@ const AssetSearchInput: React.FC<AssetSearchInputProps> = ({
     isGlobalSearchMode,
     setIsGlobalSearchActive,
     setGlobalSearchResults,
-    setGlobalSearchQuery
+    setGlobalSearchQuery,
+    clearGlobalSearchPagination
   ]);
 
   // Toggle between local and global search modes without clearing the input
@@ -139,48 +180,22 @@ const AssetSearchInput: React.FC<AssetSearchInputProps> = ({
 
     if (newMode) {
       // Switching to global: run global search with current term
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      if (localSearchTerm.length < 2) {
-        setIsGlobalSearchActive(false);
-        setGlobalSearchResults([]);
-        setGlobalSearchQuery(localSearchTerm);
-        return;
-      }
-      const ac = new AbortController();
-      abortControllerRef.current = ac;
-      try {
-        const result = await searchAssets(
-          localSearchTerm,
-          undefined,
-          100,
-          undefined,
-          ac.signal
-        );
-        if (!ac.signal.aborted && result) {
-          setGlobalSearchResults(result.assets);
-          setIsGlobalSearchActive(true);
-          setGlobalSearchQuery(localSearchTerm);
-        }
-      } catch {
-        if (!ac.signal.aborted) {
-          setIsGlobalSearchActive(false);
-          setGlobalSearchResults([]);
-        }
-      }
+      await runGlobalSearch(localSearchTerm);
     } else {
       // Switching to local: apply filter with current term
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      clearGlobalSearchPagination?.();
       onLocalSearchChange(localSearchTerm);
     }
   }, [
     isGlobalSearchMode,
     setIsGlobalSearchMode,
     localSearchTerm,
-    searchAssets,
-    setIsGlobalSearchActive,
-    setGlobalSearchResults,
-    setGlobalSearchQuery,
+    runGlobalSearch,
+    clearGlobalSearchPagination,
     onLocalSearchChange
   ]);
 

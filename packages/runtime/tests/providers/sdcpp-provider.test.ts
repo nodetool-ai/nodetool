@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   StableDiffusionCppProvider,
@@ -324,4 +324,123 @@ describe("StableDiffusionCppProvider model folders", () => {
     },
     30000
   );
+});
+
+describe("StableDiffusionCppProvider.generateImage", () => {
+  const PNG_B64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const PNG_BYTES = new Uint8Array(Buffer.from(PNG_B64, "base64"));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("submits to sd-server, polls until completed, and returns decoded Uint8Array images", async () => {
+    const responses = [
+      { id: "job/1" },
+      { status: "queued" },
+      {
+        status: "completed",
+        result: {
+          output_format: "png",
+          images: [{ b64_json: PNG_B64 }, { b64_json: PNG_B64 }]
+        }
+      }
+    ];
+    const fetchMock = vi.fn(async () => Response.json(responses.shift()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = new StableDiffusionCppProvider();
+    const result = await provider.generateImage({
+      endpoint: "http://127.0.0.1:1234",
+      prompt: "a fox",
+      negativePrompt: "blurry",
+      width: 512,
+      height: 512,
+      steps: 10,
+      cfgScale: 5,
+      seed: 42,
+      count: 2,
+      sampler: "euler",
+      scheduler: "discrete",
+      initImage: new Uint8Array([1, 2, 3]),
+      maskImage: new Uint8Array([4, 5, 6]),
+      referenceImages: [new Uint8Array([7, 8, 9])],
+      strength: 0.7,
+      parameters: {
+        init_image: "ignored",
+        lora: [{ path: "style.safetensors", multiplier: 0.5 }]
+      }
+    });
+
+    expect(result.jobId).toBe("job/1");
+    expect(result.outputFormat).toBe("png");
+    expect(result.images).toHaveLength(2);
+    expect(result.images[0]).toEqual({ bytes: PNG_BYTES, mimeType: "image/png" });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://127.0.0.1:1234/sdcpp/v1/img_gen"
+    );
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "http://127.0.0.1:1234/sdcpp/v1/jobs/job%2F1"
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body).toMatchObject({
+      prompt: "a fox",
+      negative_prompt: "blurry",
+      batch_count: 2,
+      seed: 42,
+      init_image: "AQID",
+      mask_image: "BAUG",
+      ref_images: ["BwgJ"],
+      lora: [{ path: "style.safetensors", multiplier: 0.5 }],
+      sample_params: {
+        sample_steps: 10,
+        sample_method: "euler",
+        scheduler: "discrete",
+        guidance: { txt_cfg: 5 }
+      }
+    });
+  });
+
+  it("cancels the server job when aborted and surfaces AggregateError if cancel fails", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async (_url: URL, options: RequestInit) => {
+      if (fetchMock.mock.calls.length === 1) return Response.json({ id: "job-c" });
+      if (fetchMock.mock.calls.length === 2) {
+        controller.abort();
+        options.signal?.throwIfAborted();
+      }
+      return new Response("cannot interrupt", { status: 409 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = new StableDiffusionCppProvider();
+    await expect(
+      provider.generateImage({
+        endpoint: "http://127.0.0.1:1234",
+        prompt: "cat",
+        signal: controller.signal
+      })
+    ).rejects.toMatchObject({
+      name: "AggregateError",
+      message: "stable-diffusion.cpp generation stopped but job cancellation failed"
+    });
+    expect(String(fetchMock.mock.calls[2]?.[0])).toBe(
+      "http://127.0.0.1:1234/sdcpp/v1/jobs/job-c/cancel"
+    );
+  });
+
+  it("rejects invalid endpoints and blank prompts before making HTTP calls", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new StableDiffusionCppProvider();
+
+    await expect(
+      provider.generateImage({ endpoint: "file:///tmp", prompt: "cat" })
+    ).rejects.toThrow(/HTTP or HTTPS/);
+    await expect(
+      provider.generateImage({ endpoint: "http://127.0.0.1:1234", prompt: "  " })
+    ).rejects.toThrow(/Prompt is required/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

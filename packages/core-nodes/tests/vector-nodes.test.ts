@@ -52,8 +52,12 @@ vi.mock("@nodetool-ai/vectorstore", () => ({
     getOrCreateCollection: h.getOrCreateCollection
   }),
   OllamaEmbeddingFunction: class {
-    constructor(model: string) {
-      h.ollamaConstruct(model);
+    constructor(model: string, opts?: unknown) {
+      if (opts !== undefined) {
+        h.ollamaConstruct(model, opts);
+      } else {
+        h.ollamaConstruct(model);
+      }
     }
     generate(texts: string[]): Promise<number[][]> {
       return h.ollamaGenerate(texts);
@@ -226,5 +230,36 @@ describe("IndexAggregatedTextNode", () => {
     // mean of [0.1,0.2],[0.2,0.4],[0.3,0.6] = [0.2,0.4]
     expect(records[0].embedding[0]).toBeCloseTo(0.2);
     expect(records[0].embedding[1]).toBeCloseTo(0.4);
+  });
+
+  it("forwards context secret/setting resolution to OllamaEmbeddingFunction", async () => {
+    h.upsert.mockResolvedValue(undefined);
+    const node = new IndexAggregatedTextNode();
+    node.assign({
+      collection: { name: "c" },
+      document: "the full document",
+      document_id: "doc-2",
+      text_chunks: ["chunk one"],
+      aggregation: "mean"
+    });
+    const getSecret = vi.fn(async () => null);
+    const getSetting = vi.fn(async (key: string) =>
+      key === "OLLAMA_API_URL" ? "http://ctx-ollama:11434" : null
+    );
+
+    await node.process({ getSecret, getSetting } as never);
+
+    expect(h.ollamaConstruct).toHaveBeenCalledTimes(1);
+    const [modelArg, optsArg] = h.ollamaConstruct.mock.calls[0] as [
+      string,
+      { secretResolver: (key: string) => Promise<string | null> }
+    ];
+    expect(modelArg).toBe("test-model");
+    expect(typeof optsArg?.secretResolver).toBe("function");
+    expect(await optsArg.secretResolver("OLLAMA_API_URL")).toBe(
+      "http://ctx-ollama:11434"
+    );
+    expect(getSecret).toHaveBeenCalledWith("OLLAMA_API_URL");
+    expect(getSetting).toHaveBeenCalledWith("OLLAMA_API_URL");
   });
 });

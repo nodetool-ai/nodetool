@@ -5,6 +5,7 @@
 #include "ui/DreadLookAndFeel.h"
 #include "ui/DreadControls.h"
 #include "ui/DreadKeyboard.h"
+#include "nt/BackgroundCache.h"
 
 #include <array>
 #include <memory>
@@ -64,6 +65,11 @@ private:
 
     // Bottom Playable 5-Octave Keyboard (C1-C6)
     std::unique_ptr<dreadx::ui::DreadKeyboard> keyboard;
+    nt::BackgroundCache bgCache_;
+    nt::NoteMask lastKeyMask_;
+    bool lastHoldOn_ = false;
+    bool lastFreezeOn_ = false;
+    bool toggleInit_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DreadXAudioProcessorEditor)
 };

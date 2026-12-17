@@ -5,9 +5,9 @@ import { LOCAL_RUNTIMES } from "../shared";
 export const models: LocalizedPageContent = {
   route: "/models",
   name: "対応モデル",
-  title: "対応しているAIモデル | すべてのトップモデルが、ノードになる · NodeTool",
+  title: "対応AIモデル一覧：画像・動画生成モデル | NodeTool",
   description:
-    "Veo 3、Sora、Kling、FLUX、Seedream、Imagenなど、画像と動画のトップモデルのすべてが、ビジュアルAIワークフローで実行、連結、比較できるノードになります。自分のキーでプロバイダーの価格どおりに使えます。",
+    "Veo 3、Sora、Kling、FLUX、Seedream、ImagenなどのAI画像・動画モデルを、ワークフローのノードとして実行、連結、比較できます。自分のAPIキーで、プロバイダーの公開価格どおりに使えます。",
   hero: {
     kicker: "モデルディレクトリ",
     h1: "すべてのトップモデルが、ノードになる。",

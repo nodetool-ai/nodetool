@@ -1,35 +1,40 @@
 /**
  * One generation in the Create grid: its result (or a fill while it runs), the
- * prompt, and the actions a result can take. The tile opens the result; the
- * buttons beneath it carry the rest, so no action hides behind a gesture. The
- * actions that start a new take from this one (edit, animate, extend, …) sit
- * in its More menu, so a narrow tile keeps one row of buttons.
+ * prompt, and the actions a result can take. The tile opens the result; Use,
+ * Edit, Download, and More sit up front, and secondary actions (retake, send
+ * to timeline, edit, animate, extend, …) sit in its More menu so a narrow tile
+ * keeps one compact row of buttons.
  *
  * An audio take plays in place: there is no picture to open.
  */
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMediaQuery } from "@mui/material";
+import { useTheme, type Theme } from "@mui/material/styles";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import ReplayIcon from "@mui/icons-material/Replay";
 import StopIcon from "@mui/icons-material/Stop";
-import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 
 import {
   BORDER_RADIUS,
   Box,
   Caption,
   ContextMenu,
+  EditorButton,
   FlexColumn,
   FlexRow,
   MagicGenerationFill,
   MediaThumbnail,
   MenuItemPrimitive,
+  MOTION,
+  reducedMotion,
   SPACING,
   StatusPill,
   Text,
@@ -39,8 +44,41 @@ import {
   type StatusPillTone
 } from "../ui_primitives";
 import type { GenerationActivityStatus } from "../../stores/GenerationActivityStore";
-import { canOpenAsWorkflow } from "./createActions";
+import {
+  isChromeExtensionError,
+  openBrowserExtensionSettings
+} from "../../lib/chromeExtensionProvider";
+import {
+  canEditFeedItem,
+  canOpenAsWorkflow,
+  canUseFeedItem
+} from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
+
+/**
+ * The pill behind a compact tile's prompt and buttons, so they read on a
+ * white picture as on a dark one.
+ */
+const overlayPillSx = (theme: Theme) => ({
+  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+  color: theme.vars.palette.text.primary,
+  borderRadius: BORDER_RADIUS.pill,
+  px: SPACING.xs,
+  "& .MuiIconButton-root, & .MuiTypography-root": { color: theme.vars.palette.text.primary }
+});
+
+/**
+ * A touch screen keeps a compact tile's buttons in view on every tile, so
+ * only More sits on the picture there, as a 32px disc inside its 44px touch
+ * target. More then also carries Use and Edit.
+ */
+const touchMorePillSx = (theme: Theme) => ({
+  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+  color: theme.vars.palette.text.primary,
+  borderRadius: BORDER_RADIUS.circle,
+  backgroundClip: "content-box",
+  p: SPACING.sm
+});
 
 const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
   generating: "rendering",
@@ -51,6 +89,8 @@ const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
 
 export interface CreateGridItemActions {
   onOpen: (item: CreateFeedItem) => void;
+  onUse: (item: CreateFeedItem) => void;
+  onEdit: (item: CreateFeedItem) => void;
   onDownload: (item: CreateFeedItem) => void;
   onRetake: (item: CreateFeedItem) => void;
   onSendToTimeline: (item: CreateFeedItem) => void;
@@ -76,15 +116,24 @@ const FOLLOW_UPS: Record<"image" | "video", readonly CreateFollowUpMode[]> = {
 interface CreateGridItemProps {
   item: CreateFeedItem;
   actions: CreateGridItemActions;
+  /**
+   * Home feed: the picture is the tile. No caption or
+   * button row; Edit and More sit on the picture, revealed on hover or focus
+   * (always shown on touch screens), and More carries every other action.
+   */
+  compact?: boolean;
 }
 
 const CreateGridItem = memo(function CreateGridItem({
   item,
-  actions
+  actions,
+  compact = false
 }: CreateGridItemProps) {
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const theme = useTheme();
+  const touch = useMediaQuery("(hover: none)");
   const running = item.status === "generating";
   const done = item.assetId !== null && item.status === "generated";
   const audio = item.kind === "audio";
@@ -94,6 +143,8 @@ const CreateGridItem = memo(function CreateGridItem({
     item.prompt ||
     t("generations.untitled", { kind: t(`generations.kind.${item.kind}`) });
   const canStop = running && item.generation?.channel === "rpc";
+  const isExtensionFailure =
+    item.status === "failed" && isChromeExtensionError(item.error);
 
   const handleOpen = useCallback(() => {
     if (opens) {
@@ -144,7 +195,29 @@ const CreateGridItem = memo(function CreateGridItem({
     <FlexColumn
       gap={SPACING.xs}
       data-testid="create-grid-item"
-      sx={(theme) => ({ ...selectableTileStyles(theme), p: SPACING.xs, minWidth: 0 })}
+      sx={(tileTheme) =>
+        compact
+          ? {
+              minWidth: 0,
+              // Audio tiles keep their title visible at rest so generated and
+              // uploaded clips are identifiable without hovering; images and
+              // videos reveal theirs on hover or focus.
+              "& .media-thumbnail-label": {
+                opacity: item.status === "generated" && !audio ? 0 : 1,
+                transition: MOTION.opacity,
+                ...reducedMotion({ transition: MOTION.none })
+              },
+              "&:hover .media-thumbnail-label, &:focus-within .media-thumbnail-label": { opacity: 1 },
+              ...(isExtensionFailure && {
+                "& .media-thumbnail-actions": { opacity: 1 }
+              }),
+              // Touch screens have no hover: keep Edit and More in view.
+              "@media (hover: none)": {
+                "& .media-thumbnail-actions": { opacity: 1 }
+              }
+            }
+          : { ...selectableTileStyles(tileTheme), p: SPACING.xs, minWidth: 0 }
+      }
     >
       <Box
         role={opens ? "button" : undefined}
@@ -165,9 +238,16 @@ const CreateGridItem = memo(function CreateGridItem({
           aspectRatio="16/10"
           borderRadius={BORDER_RADIUS.md}
           interactive={audio && done}
+          playVideoOnHover={done && !item.asset?.offline}
           icon={fallbackIcon}
           label={
-            item.status === "generated" ? undefined : (
+            item.status === "generated" ? (
+              compact ? (
+                <Box sx={[overlayPillSx, { display: "inline-flex", maxWidth: "100%" }]}>
+                  <Caption noWrap>{title}</Caption>
+                </Box>
+              ) : undefined
+            ) : (
               <StatusPill tone={PILL_TONE[item.status]}>
                 {t(`generations.status.${item.status}`)}
               </StatusPill>
@@ -182,23 +262,124 @@ const CreateGridItem = memo(function CreateGridItem({
                 loading={stopping}
                 onClick={handleStop}
               />
+            ) : compact && done && touch ? (
+              <ToolbarIconButton
+                icon={<MoreHorizIcon fontSize="inherit" />}
+                tooltip={t("create_view.item.more")}
+                ariaLabel={t("create_view.item.moreLabel", { title })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMoreAnchor(event.currentTarget);
+                }}
+                sx={touchMorePillSx(theme)}
+              />
+            ) : compact && done ? (
+              <FlexRow gap={SPACING.micro} align="center" sx={overlayPillSx}>
+                {canUseFeedItem(item) && (
+                  <EditorButton
+                    size="small"
+                    variant="text"
+                    color="inherit"
+                    density="compact"
+                    aria-label={t("simple_entry.take.useLabel", {
+                      title,
+                      defaultValue: `Use ${title}`
+                    })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      actions.onUse(item);
+                    }}
+                  >
+                    {t("simple_entry.modes.use")}
+                  </EditorButton>
+                )}
+                {canEditFeedItem(item) && (
+                  <EditorButton
+                    size="small"
+                    variant="text"
+                    color="inherit"
+                    density="compact"
+                    aria-label={
+                      canOpenAsWorkflow(item)
+                        ? t("create_view.item.openAsWorkflowLabel", { title })
+                        : t("simple_entry.take.editLabel", {
+                            title,
+                            defaultValue: `Edit ${title}`
+                          })
+                    }
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      actions.onEdit(item);
+                    }}
+                  >
+                    {t("simple_entry.modes.edit")}
+                  </EditorButton>
+                )}
+                <ToolbarIconButton
+                  icon={<DownloadOutlinedIcon fontSize="inherit" />}
+                  tooltip={t("create_view.item.download")}
+                  ariaLabel={t("create_view.item.downloadLabel", { title })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    actions.onDownload(item);
+                  }}
+                />
+                <ToolbarIconButton
+                  icon={<MoreHorizIcon fontSize="inherit" />}
+                  tooltip={t("create_view.item.more")}
+                  ariaLabel={t("create_view.item.moreLabel", { title })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setMoreAnchor(event.currentTarget);
+                  }}
+                />
+              </FlexRow>
+            ) : compact && isExtensionFailure ? (
+              <FlexRow gap={SPACING.micro} sx={overlayPillSx}>
+                <EditorButton
+                  size="small"
+                  variant="text"
+                  color="inherit"
+                  startIcon={<ExtensionOutlinedIcon />}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openBrowserExtensionSettings();
+                  }}
+                >
+                  {t("screens4_6.settings.sidebar.items.browserExtension")}
+                </EditorButton>
+              </FlexRow>
             ) : undefined
           }
         />
         {running && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
       </Box>
+      {!compact && (
       <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
         <Text size="small" weight={500} truncate>
           {title}
         </Text>
         {item.status === "failed" && item.error ? (
-          <Tooltip title={item.error}>
-            <Caption color="error" noWrap>
-              {isRejectedKeyError(item.error)
-                ? t("create_view.item.keyRejected")
-                : item.error}
-            </Caption>
-          </Tooltip>
+          <FlexColumn gap={SPACING.micro} align="flex-start">
+            <Tooltip title={item.error}>
+              <Caption color="error" noWrap sx={{ maxWidth: "100%" }}>
+                {isRejectedKeyError(item.error)
+                  ? t("create_view.item.keyRejected")
+                  : item.error}
+              </Caption>
+            </Tooltip>
+            {isExtensionFailure && (
+              <EditorButton
+                size="small"
+                variant="text"
+                color="inherit"
+                startIcon={<ExtensionOutlinedIcon />}
+                onClick={openBrowserExtensionSettings}
+              >
+                {t("screens4_6.settings.sidebar.items.browserExtension")}
+              </EditorButton>
+            )}
+          </FlexColumn>
         ) : (
           <Caption color="secondary" noWrap>
             {[item.model, new Date(item.createdAt).toLocaleString()]
@@ -207,8 +388,44 @@ const CreateGridItem = memo(function CreateGridItem({
           </Caption>
         )}
       </FlexColumn>
-      {(done || canRetake(item)) && (
-        <FlexRow gap={SPACING.xs} sx={{ px: SPACING.micro }}>
+      )}
+      {!compact && (done || canRetake(item) || canUseFeedItem(item)) && (
+        <FlexRow gap={SPACING.xs} align="center" sx={{ px: SPACING.micro }}>
+          {canUseFeedItem(item) && (
+            <EditorButton
+              size="small"
+              variant="outlined"
+              color="inherit"
+              density="compact"
+              aria-label={t("simple_entry.take.useLabel", {
+                title,
+                defaultValue: `Use ${title}`
+              })}
+              onClick={() => actions.onUse(item)}
+            >
+              {t("simple_entry.modes.use")}
+            </EditorButton>
+          )}
+          {done && canEditFeedItem(item) && (
+            <EditorButton
+              size="small"
+              variant="outlined"
+              color="inherit"
+              density="compact"
+              startIcon={<AccountTreeOutlinedIcon fontSize="inherit" />}
+              aria-label={
+                canOpenAsWorkflow(item)
+                  ? t("create_view.item.openAsWorkflowLabel", { title })
+                  : t("simple_entry.take.editLabel", {
+                      title,
+                      defaultValue: `Edit ${title}`
+                    })
+              }
+              onClick={() => actions.onEdit(item)}
+            >
+              {t("simple_entry.modes.edit")}
+            </EditorButton>
+          )}
           {done && (
             <ToolbarIconButton
               icon={<DownloadOutlinedIcon fontSize="inherit" />}
@@ -217,28 +434,12 @@ const CreateGridItem = memo(function CreateGridItem({
               onClick={() => actions.onDownload(item)}
             />
           )}
-          {canRetake(item) && (
+          {!done && canRetake(item) && (
             <ToolbarIconButton
               icon={<ReplayIcon fontSize="inherit" />}
               tooltip={t("create_view.item.retake")}
               ariaLabel={t("create_view.item.retakeLabel", { title })}
               onClick={() => actions.onRetake(item)}
-            />
-          )}
-          {done && item.kind === "video" && (
-            <ToolbarIconButton
-              icon={<VideoLibraryOutlinedIcon fontSize="inherit" />}
-              tooltip={t("create_view.item.sendToTimeline")}
-              ariaLabel={t("create_view.item.sendToTimelineLabel", { title })}
-              onClick={() => actions.onSendToTimeline(item)}
-            />
-          )}
-          {done && canOpenAsWorkflow(item) && (
-            <ToolbarIconButton
-              icon={<AccountTreeOutlinedIcon fontSize="inherit" />}
-              tooltip={t("create_view.item.openAsWorkflow")}
-              ariaLabel={t("create_view.item.openAsWorkflowLabel", { title })}
-              onClick={() => actions.onOpenAsWorkflow(item)}
             />
           )}
           {done && (
@@ -253,6 +454,38 @@ const CreateGridItem = memo(function CreateGridItem({
       )}
       {done && (
         <ContextMenu open={moreAnchor !== null} anchorEl={moreAnchor} onClose={closeMore}>
+          {/* A touch screen shows only More on a Home tile, so its menu
+              also carries the tile's Use, Edit and Download. */}
+          {compact && touch && canUseFeedItem(item) && (
+            <MenuItemPrimitive
+              label={t("simple_entry.modes.use")}
+              onClick={runMore(() => actions.onUse(item))}
+            />
+          )}
+          {compact && touch && canEditFeedItem(item) && (
+            <MenuItemPrimitive
+              label={t("simple_entry.modes.edit")}
+              onClick={runMore(() => actions.onEdit(item))}
+            />
+          )}
+          {compact && touch && (
+            <MenuItemPrimitive
+              label={t("create_view.item.download")}
+              onClick={runMore(() => actions.onDownload(item))}
+            />
+          )}
+          {canRetake(item) && (
+            <MenuItemPrimitive
+              label={t("create_view.item.retake")}
+              onClick={runMore(() => actions.onRetake(item))}
+            />
+          )}
+          {item.kind === "video" && (
+            <MenuItemPrimitive
+              label={t("create_view.item.sendToTimeline")}
+              onClick={runMore(() => actions.onSendToTimeline(item))}
+            />
+          )}
           {!audio && (
             <MenuItemPrimitive
               label={t("create_view.item.useAsReference")}

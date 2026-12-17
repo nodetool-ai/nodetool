@@ -20,7 +20,11 @@ jest.mock("../../../trpc/client", () => ({
     }
   },
   trpcClient: {
-    assets: { search: { query: (input: unknown) => mockSearch(input) } }
+    assets: {
+      search: {
+        query: (input: unknown, opts?: unknown) => mockSearch(input, opts)
+      }
+    }
   }
 }));
 jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
@@ -103,7 +107,8 @@ describe("DocumentEmbedDialog", () => {
     expect(screen.getByRole("button", { name: /voice\.mp3/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /brief\.pdf/ })).not.toBeInTheDocument();
     expect(mockSearch).toHaveBeenCalledWith(
-      expect.objectContaining({ project_id: "p1" })
+      expect.objectContaining({ project_id: "p1", page_size: 200 }),
+      { signal: expect.any(AbortSignal) }
     );
 
     await user.click(cover);
@@ -172,5 +177,87 @@ describe("DocumentEmbedDialog", () => {
 
     await user.click(screen.getByRole("tab", { name: /^timeline$/i }));
     expect(await screen.findByText("No timelines in this project")).toBeInTheDocument();
+  });
+
+  it("walks past non-embeddable pages and loads more embeddable media via cursor", async () => {
+    const batch = Array.from({ length: 60 }, (_, idx) => ({
+      id: `img-${idx}`,
+      name: `shot-${idx}.png`,
+      content_type: "image/png",
+      project_id: "p1"
+    }));
+    mockSearch
+      .mockResolvedValueOnce({
+        assets: [
+          {
+            id: "pdf-1",
+            name: "spec.pdf",
+            content_type: "application/pdf",
+            project_id: "p1"
+          }
+        ],
+        next_cursor: "cursor-1"
+      })
+      .mockResolvedValueOnce({
+        assets: batch,
+        next_cursor: "cursor-2"
+      })
+      .mockResolvedValueOnce({
+        assets: [
+          {
+            id: "older-video",
+            name: "archive.mp4",
+            content_type: "video/mp4",
+            project_id: "p1"
+          }
+        ],
+        next_cursor: null
+      });
+
+    const user = userEvent.setup();
+    renderDialog(jest.fn());
+
+    expect(
+      await screen.findByRole("button", { name: /shot-0\.png/ })
+    ).toBeInTheDocument();
+    expect(mockSearch).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ cursor: "cursor-1", project_id: "p1" }),
+      { signal: expect.any(AbortSignal) }
+    );
+
+    await user.click(screen.getByTestId("document-embed-load-more"));
+    expect(
+      await screen.findByRole("button", { name: /archive\.mp4/ })
+    ).toBeInTheDocument();
+  });
+
+  it("sends the selected content_type prefix to the server", async () => {
+    const user = userEvent.setup();
+    renderDialog(jest.fn());
+    await screen.findByRole("button", { name: /cover\.png/ });
+
+    mockSearch.mockClear();
+    mockSearch.mockResolvedValueOnce({
+      assets: [
+        { id: "v1", name: "clip.mp4", content_type: "video/mp4", project_id: "p1" }
+      ],
+      next_cursor: null
+    });
+
+    await user.click(screen.getByRole("combobox", { name: /type/i }));
+    await user.click(screen.getByRole("option", { name: /video/i }));
+
+    expect(
+      await screen.findByRole("button", { name: /clip\.mp4/ })
+    ).toBeInTheDocument();
+    expect(mockSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content_type: "video/",
+        project_id: "p1",
+        page_size: 200
+      }),
+      { signal: expect.any(AbortSignal) }
+    );
   });
 });

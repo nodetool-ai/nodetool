@@ -34,6 +34,11 @@ export function editorBinary(build, configuration = "Release") {
     join(build, "nodetool-node-editor.app/Contents/MacOS/nodetool-node-editor")].find(existsSync);
 }
 
+export function relayBinary(build, configuration = "Release") {
+  const exe = process.platform === "win32" ? "nodetool-mcp-relay.exe" : "nodetool-mcp-relay";
+  return [join(build, exe), join(build, configuration, exe)].find(existsSync);
+}
+
 export function windowsRuntimeDirectories(cache) {
   const prefixes = (cache.CMAKE_PREFIX_PATH ?? "").split(";").filter(Boolean);
   const media = (cache.GR_MEDIA_LIBRARY_DIRS ?? "").split(";").filter(Boolean);

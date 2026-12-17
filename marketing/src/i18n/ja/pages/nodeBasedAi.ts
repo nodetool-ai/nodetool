@@ -5,9 +5,9 @@ import { OPEN_SOURCE_LINE } from "../shared";
 export const nodeBasedAi: LocalizedPageContent = {
   route: "/node-based-ai",
   name: "ノードベースAI",
-  title: "ノードベースAI：プロンプトではなくノードでAIワークフローを作る · NodeTool",
+  title: "ノードベースAIとは？ノードでAIワークフローを作る | NodeTool",
   description:
-    "ノードベースAIとは何か、ノードは何をするのか、ビジュアルキャンバスで画像、動画、音声、テキストのワークフローをどう作るのかを説明します。NodeToolは、自分のキーで使えるオープンソースのノードベースAIエディターです。",
+    "ノードベースAIの仕組みと、画像、動画、音声、テキストのワークフローをビジュアルキャンバスで組む方法を解説します。NodeToolは自分のAPIキーで使えるオープンソースのノードエディターです。",
   hero: {
     kicker: "ノードベースAI",
     h1: "ノードベースAI：プロンプトではなく、ノードでワークフローを作る。",

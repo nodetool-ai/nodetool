@@ -51,6 +51,7 @@
 #include "host/file_jobs.h"
 #include "host/files.h"
 #include "host/paths.h"
+#include "host/root_cache.h"
 #include "host/unique_fd.h"
 #include "kernel/async_jobs.h"
 #include "kernel/job_inputs.h"
@@ -384,11 +385,14 @@ void writeAll(int fd, const uint8_t* data, size_t size, const std::string& path)
 // What the embedder granted: the confined roots and the working directory.
 // Every operation is a const function of them.
 //
-// Thread affinity: thread-safe, because it is immutable after
-// installFiles() built it. The synchronous host functions use it on the
-// worker, and the jobs of the asynchronous ones on the I/O lane.
+// Thread affinity: thread-safe. It is immutable after installFiles() built
+// it, except for the roots, which RootCache guards. The synchronous host
+// functions use it on the worker, and the jobs of the asynchronous ones on
+// the I/O lane.
 struct FileGrants {
-  std::vector<Root> roots;
+  // The one accessor of the roots: the fixed ones plus the embedder's dynamic
+  // folders as they are now (D13). An operation takes them once.
+  std::unique_ptr<RootCache> rootCache;
   std::string cwd;
   // Test seams. Production has none.
   FileJobHooks hooks;
@@ -397,8 +401,10 @@ struct FileGrants {
     if (hooks.at) hooks.at(point, value);
   }
 
+  RootCache::Roots roots() const { return rootCache->current(); }
+
   Resolved resolve(const std::string& path, Access access, const std::string& syscall) const {
-    return confine(roots, cwd, path, access, syscall);
+    return confine(*roots(), cwd, path, access, syscall);
   }
 
   OpenedFile openRead(const std::string& path) const {
@@ -623,7 +629,8 @@ struct FileGrants {
 
   // Whether `real` lies in a root that reserves `.nodetool/`.
   bool guarded(const std::string& real) const {
-    return std::any_of(roots.begin(), roots.end(),
+    const RootCache::Roots current = roots();
+    return std::any_of(current->begin(), current->end(),
                        [&](const Root& root) { return root.reservesNodetool && isWithin(root.dir, real); });
   }
 
@@ -660,7 +667,7 @@ struct FileGrants {
   bool rm(const std::string& path, bool recursive, bool force, const std::stop_token& stop = {}) const {
     ResolvedEntry entry;
     try {
-      entry = confineEntry(roots, cwd, path, "rm");
+      entry = confineEntry(*roots(), cwd, path, "rm");
     } catch (const FsError& e) {
       if (force && e.code == "ENOENT") return true;
       throw;
@@ -680,13 +687,13 @@ struct FileGrants {
 
   // A symlink to a directory is not a directory: ENOTDIR, as rmdir(2).
   void rmdir(const std::string& path) const {
-    const ResolvedEntry entry = confineEntry(roots, cwd, path, "rmdir");
+    const ResolvedEntry entry = confineEntry(*roots(), cwd, path, "rmdir");
     UniqueFd parent = openParent(entry, path, "rmdir");
     if (fsapi::unlinkat(parent.get(), entry.leaf.c_str(), AT_REMOVEDIR) != 0) throwErrno(errno, "rmdir", path);
   }
 
   void unlink(const std::string& path) const {
-    const ResolvedEntry entry = confineEntry(roots, cwd, path, "unlink");
+    const ResolvedEntry entry = confineEntry(*roots(), cwd, path, "unlink");
     UniqueFd parent = openParent(entry, path, "unlink");
     if (fsapi::unlinkat(parent.get(), entry.leaf.c_str(), 0) != 0) throwErrno(errno, "unlink", path);
   }
@@ -694,8 +701,9 @@ struct FileGrants {
   // Neither side may be a granted root (confineEntry). A symlink at `to` is
   // replaced, not followed.
   void rename(const std::string& from, const std::string& to) const {
-    const ResolvedEntry a = confineEntry(roots, cwd, from, "rename");
-    const ResolvedEntry b = confineEntry(roots, cwd, to, "rename");
+    const RootCache::Roots current = roots();
+    const ResolvedEntry a = confineEntry(*current, cwd, from, "rename");
+    const ResolvedEntry b = confineEntry(*current, cwd, to, "rename");
     UniqueFd fromParent = openParent(a, from, "rename");
     fsapi::FileStat st {};
     if (fsapi::fstatat(fromParent.get(), a.leaf.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
@@ -967,12 +975,20 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
   {
     auto grants = std::make_shared<FileGrants>();
     if (auto state = std::dynamic_pointer_cast<HooksState>(e.hostState(kHooksState))) grants->hooks = state->hooks;
-    std::vector<std::pair<std::string, bool>> dirs;
-    if (!options.workspaceDir.empty()) dirs.emplace_back(options.workspaceDir, true);
-    if (!options.sqliteDirectory.empty()) dirs.emplace_back(options.sqliteDirectory, true);
-    for (const auto& d : options.readRoots) dirs.emplace_back(d, false);
-    grants->roots = canonicalRoots(dirs);
-    reserveWorkspace(grants->roots, options.workspaceDir);
+    RootCache::Dirs fixed;
+    if (!options.workspaceDir.empty()) fixed.emplace_back(options.workspaceDir, true);
+    if (!options.sqliteDirectory.empty()) fixed.emplace_back(options.sqliteDirectory, true);
+    for (const auto& d : options.readRoots) fixed.emplace_back(d, false);
+    for (const auto& d : options.writeRoots) fixed.emplace_back(d, true);
+    grants->rootCache = std::make_unique<RootCache>(
+        [fixed = std::move(fixed), workspaceDir = options.workspaceDir](const RootCache::Dirs& dynamic) {
+          RootCache::Dirs dirs = fixed;
+          dirs.insert(dirs.end(), dynamic.begin(), dynamic.end());
+          std::vector<Root> roots = canonicalRoots(dirs);
+          reserveWorkspace(roots, workspaceDir);
+          return roots;
+        },
+        options.dynamicReadRoots, options.dynamicWriteRoots);
     if (!options.workspaceDir.empty()) {
       const auto workspaceRoots = canonicalRoots({{options.workspaceDir, true}});
       if (!workspaceRoots.empty()) grants->cwd = workspaceRoots.front().dir;

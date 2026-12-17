@@ -296,11 +296,6 @@ export async function getMediaBackend(): Promise<MediaBackend> {
   return backendPromise;
 }
 
-/** Test seam: force a backend (or clear it with `null`). */
-export function setMediaBackend(backend: MediaBackend | null): void {
-  backendPromise = backend ? Promise.resolve(backend) : null;
-}
-
 // ---------------------------------------------------------------------------
 // Shared validation
 // ---------------------------------------------------------------------------

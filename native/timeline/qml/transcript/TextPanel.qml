@@ -36,53 +36,66 @@ Ui.Surface {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Ui.Metrics.md
-        spacing: Ui.Metrics.md
-        Row {
+        spacing: 0
+        // Underline tabs, as the other side panels use. The Captions tab shows how many cues there are.
+        Ui.TabBar {
             objectName: "textTabs"
-            spacing: Ui.Metrics.xs
-            Repeater {
-                model: [{id: "transcript", name: "Transcript"}, {id: "captions", name: "Captions"}]
-                delegate: Ui.EditorButton {
-                    required property var modelData
-                    objectName: "textTab_" + modelData.id
-                    density: Ui.EditorButton.Compact
-                    variant: Ui.EditorButton.Flat
-                    text: modelData.name
-                    active: panel.tab === modelData.id
-                    Accessible.role: Accessible.PageTab
-                    Accessible.selected: active
-                    onClicked: panel.tab = modelData.id
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.topMargin: Ui.Metrics.xs
+            accessibleName: "Text"
+            tabs: [{label: "Transcript", value: "transcript", objectName: "textTab_transcript"},
+                   {label: "Captions", value: "captions", objectName: "textTab_captions", count: textSession.cueCount}]
+            value: panel.tab
+            onValueCommitted: next => panel.tab = next
+        }
+        Ui.Separator { Layout.fillWidth: true }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: Ui.Metrics.md
+            spacing: Ui.Metrics.md
+            TranscriptTab {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: panel.tab === "transcript"
+                session: textSession
+                clock: panel.clock
+                timeline: panel.timeline
+                fps: panel.fps
+            }
+            CaptionsTab {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: panel.tab === "captions"
+                session: textSession
+                clock: panel.clock
+                fps: panel.fps
+            }
+            // The reason the last edit did not apply, beside a warning icon.
+            RowLayout {
+                Layout.fillWidth: true
+                visible: textStatus.text !== ""
+                spacing: Ui.Metrics.sm
+                Ui.Icon {
+                    Layout.alignment: Qt.AlignTop
+                    name: "warning"
+                    size: Ui.Metrics.iconXs
+                    tone: Ui.Text.Warning
+                }
+                Ui.Text {
+                    id: textStatus
+                    objectName: "textStatus"
+                    Layout.fillWidth: true
+                    text: textSession.status
+                    role: Ui.Typography.SansCaption
+                    tone: Ui.Text.Warning
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.AlertMessage
+                    Accessible.name: text
                 }
             }
-        }
-        TranscriptTab {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: panel.tab === "transcript"
-            session: textSession
-            clock: panel.clock
-            timeline: panel.timeline
-            fps: panel.fps
-        }
-        CaptionsTab {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: panel.tab === "captions"
-            session: textSession
-            clock: panel.clock
-            fps: panel.fps
-        }
-        Ui.Text {
-            objectName: "textStatus"
-            Layout.fillWidth: true
-            visible: text !== ""
-            text: textSession.status
-            role: Ui.Typography.SansCaption
-            tone: Ui.Text.Warning
-            wrapMode: Text.Wrap
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
     }
 }

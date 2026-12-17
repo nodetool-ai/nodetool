@@ -25,161 +25,41 @@
           }
         },
         {
-          "type": "Text",
+          "type": "Stepper",
           "props": {
-            "id": "phase-brief",
-            "text": "Stage: Ready. Add one product image and the agent will write the brief and three directions.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "brief"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-autofilling",
-            "text": "Stage: Reading the product and writing the campaign brief.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "autofilling"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-directions-ready",
-            "text": "Stage: Directions ready. Choose A, B, or C.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "directions_ready"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-rendering-hero",
-            "text": "Stage: Rendering the selected hero.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "rendering_hero"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-hero-ready",
-            "text": "Stage: Hero ready. Compare it with the product reference.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "hero_ready"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-composing-original",
-            "text": "Stage: Building the accepted campaign formats.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "composing_original"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-campaign-ready",
-            "text": "Stage: Campaign ready. Direct one revision or keep the original.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "campaign_ready"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-revising-hero",
-            "text": "Stage: Rendering Revision 1.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "revising_hero"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-revision-review",
-            "text": "Stage: Revision 1 ready. Compare it with the original.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "revision_review"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-composing-revision",
-            "text": "Stage: Building formats for Revision 1.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "composing_revision"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-restoring",
-            "text": "Stage: Reopening the campaign record.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "restoring"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "phase-complete",
-            "text": "Stage: Campaign complete. The accepted files are ready to download.",
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "complete"
-            }
-          }
-        },
-        {
-          "type": "Columns",
-          "props": {
-            "id": "brief-and-direction",
-            "gap": 24,
-            "left": [
+            "id": "steps",
+            "binding": "var:step",
+            "steps": [
               {
-                "type": "Heading",
+                "value": "brief",
+                "title": "Brief"
+              },
+              {
+                "value": "hero",
+                "title": "Hero"
+              },
+              {
+                "value": "campaign",
+                "title": "Campaign"
+              },
+              {
+                "value": "revision",
+                "title": "Revision"
+              }
+            ],
+            "allowBack": false
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "brief-step",
+            "content": [
+              {
+                "type": "Text",
                 "props": {
-                  "id": "brief-heading",
-                  "text": "Brief",
-                  "level": "2",
+                  "id": "phase-brief",
+                  "text": "Stage: Ready. Add one product image and the agent will write the brief and three directions.",
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
@@ -190,77 +70,51 @@
               {
                 "type": "Text",
                 "props": {
-                  "id": "brief-automation-note",
-                  "text": "The product image is the only required input. Add an optional steer first, then upload the image to start automatically.",
+                  "id": "phase-autofilling",
+                  "text": "Stage: Reading the product and writing the campaign brief.",
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
-                    "value": "brief"
+                    "value": "autofilling"
                   }
                 }
               },
               {
-                "type": "TextInput",
+                "type": "Text",
                 "props": {
-                  "id": "campaign-prompt",
-                  "binding": "var:campaignPrompt",
-                  "label": "Campaign prompt (optional)",
-                  "events": [],
+                  "id": "phase-directions-ready",
+                  "text": "Stage: Directions ready. Choose A, B, or C.",
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
-                    "value": "brief"
-                  },
-                  "multiline": true,
-                  "placeholder": "For example: premium but outdoorsy, aimed at design-conscious commuters"
-                }
-              },
-              {
-                "type": "ImageInput",
-                "props": {
-                  "id": "product-image",
-                  "binding": "var:productImage",
-                  "label": "Product image (required)",
-                  "events": [
-                    {
-                      "trigger": "change",
-                      "kind": "run",
-                      "operationId": "autofill"
-                    },
-                    {
-                      "trigger": "change",
-                      "kind": "setVariable",
-                      "key": "var:phase",
-                      "value": "autofilling"
-                    },
-                    {
-                      "trigger": "change",
-                      "kind": "setVariable",
-                      "key": "var:restoreGate",
-                      "value": "closed"
-                    }
-                  ],
-                  "visibleWhen": {
-                    "binding": "var:phase",
-                    "op": "eq",
-                    "value": "brief"
+                    "value": "directions_ready"
                   }
                 }
               },
               {
-                "type": "Accordion",
+                "type": "Columns",
                 "props": {
-                  "id": "manual-brief",
-                  "title": "Optional brief overrides",
-                  "defaultOpen": false,
-                  "content": [
+                  "id": "brief-and-direction",
+                  "gap": 24,
+                  "left": [
                     {
-                      "type": "TextInput",
+                      "type": "Heading",
                       "props": {
-                        "id": "product-name",
-                        "binding": "var:productName",
-                        "label": "Product name",
-                        "events": [],
+                        "id": "brief-heading",
+                        "text": "Brief",
+                        "level": "2",
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "eq",
+                          "value": "brief"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Text",
+                      "props": {
+                        "id": "brief-automation-note",
+                        "text": "The product image is the only required input. Add an optional steer first, then upload the image to start automatically.",
                         "visibleWhen": {
                           "binding": "var:phase",
                           "op": "eq",
@@ -271,78 +125,44 @@
                     {
                       "type": "TextInput",
                       "props": {
-                        "id": "campaign-message",
-                        "binding": "var:campaignMessage",
-                        "label": "Campaign message",
+                        "id": "campaign-prompt",
+                        "binding": "var:campaignPrompt",
+                        "label": "Campaign prompt (optional)",
                         "events": [],
                         "visibleWhen": {
                           "binding": "var:phase",
                           "op": "eq",
                           "value": "brief"
                         },
-                        "multiline": true
+                        "multiline": true,
+                        "placeholder": "For example: premium but outdoorsy, aimed at design-conscious commuters"
                       }
                     },
-                    {
-                      "type": "TextInput",
-                      "props": {
-                        "id": "audience",
-                        "binding": "var:audience",
-                        "label": "Audience",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "multiline": true
-                      }
-                    },
-                    {
-                      "type": "TextInput",
-                      "props": {
-                        "id": "headline",
-                        "binding": "var:headline",
-                        "label": "Exact headline",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        }
-                      }
-                    },
-                    {
-                      "type": "TextInput",
-                      "props": {
-                        "id": "cta",
-                        "binding": "var:cta",
-                        "label": "Exact CTA",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        }
-                      }
-                    }
-                  ]
-                }
-              },
-              {
-                "type": "Accordion",
-                "props": {
-                  "id": "reference-and-models",
-                  "title": "Optional steering and models",
-                  "defaultOpen": false,
-                  "content": [
                     {
                       "type": "ImageInput",
                       "props": {
-                        "id": "reference-image",
-                        "binding": "var:referenceImage",
-                        "label": "Optional visual reference",
-                        "events": [],
+                        "id": "product-image",
+                        "binding": "var:productImage",
+                        "label": "Product image (required)",
+                        "events": [
+                          {
+                            "trigger": "change",
+                            "kind": "run",
+                            "operationId": "autofill"
+                          },
+                          {
+                            "trigger": "change",
+                            "kind": "setVariable",
+                            "key": "var:phase",
+                            "value": "autofilling"
+                          },
+                          {
+                            "trigger": "change",
+                            "kind": "setVariable",
+                            "key": "var:restoreGate",
+                            "value": "closed"
+                          }
+                        ],
                         "visibleWhen": {
                           "binding": "var:phase",
                           "op": "eq",
@@ -351,337 +171,430 @@
                       }
                     },
                     {
-                      "type": "Select",
+                      "type": "Accordion",
                       "props": {
-                        "id": "reference-role",
-                        "binding": "var:referenceRole",
-                        "label": "Reference role",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "options": [
+                        "id": "manual-brief",
+                        "title": "Optional brief overrides",
+                        "defaultOpen": false,
+                        "content": [
                           {
-                            "value": "none"
+                            "type": "TextInput",
+                            "props": {
+                              "id": "product-name",
+                              "binding": "var:productName",
+                              "label": "Product name",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              }
+                            }
                           },
                           {
-                            "value": "composition"
+                            "type": "TextInput",
+                            "props": {
+                              "id": "campaign-message",
+                              "binding": "var:campaignMessage",
+                              "label": "Campaign message",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "multiline": true
+                            }
                           },
                           {
-                            "value": "palette"
+                            "type": "TextInput",
+                            "props": {
+                              "id": "audience",
+                              "binding": "var:audience",
+                              "label": "Audience",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "multiline": true
+                            }
                           },
                           {
-                            "value": "material"
+                            "type": "TextInput",
+                            "props": {
+                              "id": "headline",
+                              "binding": "var:headline",
+                              "label": "Exact headline",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              }
+                            }
                           },
                           {
-                            "value": "lighting"
+                            "type": "TextInput",
+                            "props": {
+                              "id": "cta",
+                              "binding": "var:cta",
+                              "label": "Exact CTA",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              }
+                            }
                           }
                         ]
                       }
                     },
                     {
-                      "type": "TextInput",
+                      "type": "Accordion",
                       "props": {
-                        "id": "reference-use",
-                        "binding": "var:referenceUse",
-                        "label": "What this reference contributes",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "multiline": true
-                      }
-                    },
-                    {
-                      "type": "TextInput",
-                      "props": {
-                        "id": "reference-ignore",
-                        "binding": "var:referenceIgnore",
-                        "label": "What to ignore",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "multiline": true
-                      }
-                    },
-                    {
-                      "type": "ModelSelect",
-                      "props": {
-                        "id": "autofill-model",
-                        "binding": "var:autofillModel",
-                        "label": "Writing model",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "modelKind": "language_model"
-                      }
-                    },
-                    {
-                      "type": "ModelSelect",
-                      "props": {
-                        "id": "hero-model",
-                        "binding": "op:renderHero/prop:hero-edit#model",
-                        "label": "Hero model",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "modelKind": "image_model",
-                        "task": "image_to_image"
-                      }
-                    },
-                    {
-                      "type": "ModelSelect",
-                      "props": {
-                        "id": "revision-model",
-                        "binding": "op:reviseHero/prop:revision-edit#model",
-                        "label": "Revision model",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:phase",
-                          "op": "eq",
-                          "value": "brief"
-                        },
-                        "modelKind": "image_model",
-                        "task": "image_to_image"
-                      }
-                    }
-                  ]
-                }
-              },
-              {
-                "type": "Button",
-                "props": {
-                  "id": "autofill-run",
-                  "label": "Analyze image and write campaign",
-                  "variant": "contained",
-                  "color": "primary",
-                  "events": [
-                    {
-                      "trigger": "click",
-                      "kind": "run",
-                      "operationId": "autofill"
-                    },
-                    {
-                      "trigger": "click",
-                      "kind": "setVariable",
-                      "key": "var:phase",
-                      "value": "autofilling"
-                    },
-                    {
-                      "trigger": "click",
-                      "kind": "setVariable",
-                      "key": "var:restoreGate",
-                      "value": "closed"
-                    }
-                  ],
-                  "visibleWhen": {
-                    "binding": "var:phase",
-                    "op": "eq",
-                    "value": "brief"
-                  },
-                  "disabledWhen": {
-                    "binding": "var:productImage",
-                    "op": "empty"
-                  }
-                }
-              },
-              {
-                "type": "Progress",
-                "props": {
-                  "id": "autofill-progress",
-                  "binding": "op:autofill/exec#progress",
-                  "label": "Reading the product and writing the campaign…",
-                  "visibleWhen": {
-                    "binding": "op:autofill/exec#running",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Text",
-                "props": {
-                  "id": "autofill-stage",
-                  "text": "Reading the product and writing the campaign…",
-                  "visibleWhen": {
-                    "binding": "op:autofill/exec#running",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Text",
-                "props": {
-                  "id": "autofill-activity",
-                  "binding": "op:autofill/exec#activity",
-                  "format": "Activity: {op:autofill/exec#activity}",
-                  "visibleWhen": {
-                    "binding": "op:autofill/exec#activity",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "AgentActivity",
-                "props": {
-                  "id": "autofill-agent",
-                  "binding": "op:autofill/exec#transcript",
-                  "label": "Agent activity",
-                  "height": 320,
-                  "placeholder": ""
-                }
-              },
-              {
-                "type": "Alert",
-                "props": {
-                  "id": "autofill-error",
-                  "binding": "op:autofill/exec#error",
-                  "title": "Reading the product and writing the campaign… failed",
-                  "text": "",
-                  "severity": "error",
-                  "visibleWhen": {
-                    "binding": "op:autofill/exec#error",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Button",
-                "props": {
-                  "id": "autofill-cancel",
-                  "label": "Cancel campaign analysis",
-                  "variant": "outlined",
-                  "color": "warning",
-                  "events": [
-                    {
-                      "trigger": "click",
-                      "kind": "cancel",
-                      "operationId": "autofill"
-                    }
-                  ],
-                  "visibleWhen": {
-                    "binding": "op:autofill/exec#running",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Button",
-                "props": {
-                  "id": "autofill-retry",
-                  "label": "Retry campaign analysis",
-                  "variant": "outlined",
-                  "color": "primary",
-                  "events": [
-                    {
-                      "trigger": "click",
-                      "kind": "run",
-                      "operationId": "autofill"
-                    }
-                  ],
-                  "visibleWhen": {
-                    "binding": "var:phase",
-                    "op": "eq",
-                    "value": "autofilling"
-                  },
-                  "disabledWhen": {
-                    "binding": "op:autofill/exec#running",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Button",
-                "props": {
-                  "id": "autofill-return",
-                  "label": "Return to brief",
-                  "variant": "text",
-                  "color": "secondary",
-                  "events": [
-                    {
-                      "trigger": "click",
-                      "kind": "setVariable",
-                      "key": "var:phase",
-                      "value": "brief"
-                    }
-                  ],
-                  "visibleWhen": {
-                    "binding": "var:phase",
-                    "op": "eq",
-                    "value": "autofilling"
-                  },
-                  "disabledWhen": {
-                    "binding": "op:autofill/exec#running",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Accordion",
-                "props": {
-                  "id": "reopen-campaign",
-                  "title": "Reopen a campaign",
-                  "defaultOpen": false,
-                  "content": [
-                    {
-                      "type": "DocumentInput",
-                      "props": {
-                        "id": "campaign-record-input",
-                        "binding": "op:restore/in:in-record_file",
-                        "label": "Campaign record",
-                        "events": [],
-                        "visibleWhen": {
-                          "binding": "var:restoreGate",
-                          "op": "eq",
-                          "value": "open"
-                        }
+                        "id": "reference-and-models",
+                        "title": "Optional steering and models",
+                        "defaultOpen": false,
+                        "content": [
+                          {
+                            "type": "ImageInput",
+                            "props": {
+                              "id": "reference-image",
+                              "binding": "var:referenceImage",
+                              "label": "Optional visual reference",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              }
+                            }
+                          },
+                          {
+                            "type": "Select",
+                            "props": {
+                              "id": "reference-role",
+                              "binding": "var:referenceRole",
+                              "label": "Reference role",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "options": [
+                                {
+                                  "value": "none"
+                                },
+                                {
+                                  "value": "composition"
+                                },
+                                {
+                                  "value": "palette"
+                                },
+                                {
+                                  "value": "material"
+                                },
+                                {
+                                  "value": "lighting"
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "type": "TextInput",
+                            "props": {
+                              "id": "reference-use",
+                              "binding": "var:referenceUse",
+                              "label": "What this reference contributes",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "multiline": true
+                            }
+                          },
+                          {
+                            "type": "TextInput",
+                            "props": {
+                              "id": "reference-ignore",
+                              "binding": "var:referenceIgnore",
+                              "label": "What to ignore",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "multiline": true
+                            }
+                          },
+                          {
+                            "type": "ModelSelect",
+                            "props": {
+                              "id": "autofill-model",
+                              "binding": "var:autofillModel",
+                              "label": "Writing model",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "modelKind": "language_model"
+                            }
+                          },
+                          {
+                            "type": "ModelSelect",
+                            "props": {
+                              "id": "hero-model",
+                              "binding": "op:renderHero/prop:hero-edit#model",
+                              "label": "Hero model",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "modelKind": "image_model",
+                              "task": "image_to_image"
+                            }
+                          },
+                          {
+                            "type": "ModelSelect",
+                            "props": {
+                              "id": "revision-model",
+                              "binding": "op:reviseHero/prop:revision-edit#model",
+                              "label": "Revision model",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:phase",
+                                "op": "eq",
+                                "value": "brief"
+                              },
+                              "modelKind": "image_model",
+                              "task": "image_to_image"
+                            }
+                          }
+                        ]
                       }
                     },
                     {
                       "type": "Button",
                       "props": {
-                        "id": "restore-run",
-                        "label": "Reopen campaign",
+                        "id": "autofill-run",
+                        "label": "Analyze image and write campaign",
                         "variant": "contained",
                         "color": "primary",
                         "events": [
                           {
                             "trigger": "click",
                             "kind": "run",
-                            "operationId": "restore"
+                            "operationId": "autofill"
                           },
                           {
                             "trigger": "click",
                             "kind": "setVariable",
                             "key": "var:phase",
-                            "value": "restoring"
+                            "value": "autofilling"
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:step",
+                            "value": "brief"
                           },
                           {
                             "trigger": "click",
                             "kind": "setVariable",
                             "key": "var:restoreGate",
-                            "value": "running"
+                            "value": "closed"
                           }
                         ],
                         "visibleWhen": {
-                          "binding": "var:restoreGate",
+                          "binding": "var:phase",
                           "op": "eq",
-                          "value": "open"
+                          "value": "brief"
                         },
                         "disabledWhen": {
-                          "binding": "op:restore/exec#running",
+                          "binding": "var:productImage",
+                          "op": "empty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Progress",
+                      "props": {
+                        "id": "autofill-progress",
+                        "binding": "op:autofill/exec#progress",
+                        "label": "Reading the product and writing the campaign…",
+                        "visibleWhen": {
+                          "binding": "op:autofill/exec#running",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Text",
+                      "props": {
+                        "id": "autofill-stage",
+                        "text": "Reading the product and writing the campaign…",
+                        "visibleWhen": {
+                          "binding": "op:autofill/exec#running",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Text",
+                      "props": {
+                        "id": "autofill-activity",
+                        "binding": "op:autofill/exec#activity",
+                        "format": "Activity: {op:autofill/exec#activity}",
+                        "visibleWhen": {
+                          "binding": "op:autofill/exec#activity",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "AgentActivity",
+                      "props": {
+                        "id": "autofill-agent",
+                        "binding": "op:autofill/exec#transcript",
+                        "label": "Agent activity",
+                        "height": 320,
+                        "placeholder": ""
+                      }
+                    },
+                    {
+                      "type": "Alert",
+                      "props": {
+                        "id": "autofill-error",
+                        "binding": "op:autofill/exec#error",
+                        "title": "Reading the product and writing the campaign… failed",
+                        "text": "",
+                        "severity": "error",
+                        "visibleWhen": {
+                          "binding": "op:autofill/exec#error",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "autofill-cancel",
+                        "label": "Cancel campaign analysis",
+                        "variant": "outlined",
+                        "color": "warning",
+                        "events": [
+                          {
+                            "trigger": "click",
+                            "kind": "cancel",
+                            "operationId": "autofill"
+                          }
+                        ],
+                        "visibleWhen": {
+                          "binding": "op:autofill/exec#running",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "autofill-retry",
+                        "label": "Retry campaign analysis",
+                        "variant": "outlined",
+                        "color": "primary",
+                        "events": [
+                          {
+                            "trigger": "click",
+                            "kind": "run",
+                            "operationId": "autofill"
+                          }
+                        ],
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "eq",
+                          "value": "autofilling"
+                        },
+                        "disabledWhen": {
+                          "binding": "op:autofill/exec#running",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "autofill-return",
+                        "label": "Return to brief",
+                        "variant": "text",
+                        "color": "secondary",
+                        "events": [
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:phase",
+                            "value": "brief"
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:step",
+                            "value": "brief"
+                          }
+                        ],
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "eq",
+                          "value": "autofilling"
+                        },
+                        "disabledWhen": {
+                          "binding": "op:autofill/exec#running",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "structure-run",
+                        "label": "Rewrite directions from the draft",
+                        "variant": "outlined",
+                        "color": "primary",
+                        "events": [
+                          {
+                            "trigger": "click",
+                            "kind": "run",
+                            "operationId": "structure"
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:phase",
+                            "value": "autofilling"
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:step",
+                            "value": "brief"
+                          }
+                        ],
+                        "visibleWhen": {
+                          "binding": "var:draft",
+                          "op": "notEmpty"
+                        },
+                        "disabledWhen": {
+                          "binding": "op:structure/exec#running",
                           "op": "notEmpty"
                         }
                       }
@@ -689,11 +602,11 @@
                     {
                       "type": "Progress",
                       "props": {
-                        "id": "restore-progress",
-                        "binding": "op:restore/exec#progress",
-                        "label": "Checking and reopening the campaign record…",
+                        "id": "structure-progress",
+                        "binding": "op:structure/exec#progress",
+                        "label": "Writing the brief and directions…",
                         "visibleWhen": {
-                          "binding": "op:restore/exec#running",
+                          "binding": "op:structure/exec#running",
                           "op": "notEmpty"
                         }
                       }
@@ -701,10 +614,10 @@
                     {
                       "type": "Text",
                       "props": {
-                        "id": "restore-stage",
-                        "text": "Checking and reopening the campaign record…",
+                        "id": "structure-stage",
+                        "text": "Writing the brief and directions…",
                         "visibleWhen": {
-                          "binding": "op:restore/exec#running",
+                          "binding": "op:structure/exec#running",
                           "op": "notEmpty"
                         }
                       }
@@ -712,11 +625,11 @@
                     {
                       "type": "Text",
                       "props": {
-                        "id": "restore-activity",
-                        "binding": "op:restore/exec#activity",
-                        "format": "Activity: {op:restore/exec#activity}",
+                        "id": "structure-activity",
+                        "binding": "op:structure/exec#activity",
+                        "format": "Activity: {op:structure/exec#activity}",
                         "visibleWhen": {
-                          "binding": "op:restore/exec#activity",
+                          "binding": "op:structure/exec#activity",
                           "op": "notEmpty"
                         }
                       }
@@ -724,13 +637,13 @@
                     {
                       "type": "Alert",
                       "props": {
-                        "id": "restore-error",
-                        "binding": "op:restore/exec#error",
-                        "title": "Checking and reopening the campaign record… failed",
+                        "id": "structure-error",
+                        "binding": "op:structure/exec#error",
+                        "title": "Writing the brief and directions… failed",
                         "text": "",
                         "severity": "error",
                         "visibleWhen": {
-                          "binding": "op:restore/exec#error",
+                          "binding": "op:structure/exec#error",
                           "op": "notEmpty"
                         }
                       }
@@ -738,19 +651,174 @@
                     {
                       "type": "Button",
                       "props": {
-                        "id": "restore-cancel",
-                        "label": "Cancel campaign reopening",
+                        "id": "structure-cancel",
+                        "label": "Cancel writing the brief",
                         "variant": "outlined",
                         "color": "warning",
                         "events": [
                           {
                             "trigger": "click",
                             "kind": "cancel",
-                            "operationId": "restore"
+                            "operationId": "structure"
                           }
                         ],
                         "visibleWhen": {
-                          "binding": "op:restore/exec#running",
+                          "binding": "op:structure/exec#running",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Accordion",
+                      "props": {
+                        "id": "reopen-campaign",
+                        "title": "Reopen a campaign",
+                        "defaultOpen": false,
+                        "content": [
+                          {
+                            "type": "DocumentInput",
+                            "props": {
+                              "id": "campaign-record-input",
+                              "binding": "op:restore/in:in-record_file",
+                              "label": "Campaign record",
+                              "events": [],
+                              "visibleWhen": {
+                                "binding": "var:restoreGate",
+                                "op": "eq",
+                                "value": "open"
+                              }
+                            }
+                          },
+                          {
+                            "type": "Button",
+                            "props": {
+                              "id": "restore-run",
+                              "label": "Reopen campaign",
+                              "variant": "contained",
+                              "color": "primary",
+                              "events": [
+                                {
+                                  "trigger": "click",
+                                  "kind": "run",
+                                  "operationId": "restore"
+                                },
+                                {
+                                  "trigger": "click",
+                                  "kind": "setVariable",
+                                  "key": "var:phase",
+                                  "value": "restoring"
+                                },
+                                {
+                                  "trigger": "click",
+                                  "kind": "setVariable",
+                                  "key": "var:step",
+                                  "value": "campaign"
+                                },
+                                {
+                                  "trigger": "click",
+                                  "kind": "setVariable",
+                                  "key": "var:restoreGate",
+                                  "value": "running"
+                                }
+                              ],
+                              "visibleWhen": {
+                                "binding": "var:restoreGate",
+                                "op": "eq",
+                                "value": "open"
+                              },
+                              "disabledWhen": {
+                                "binding": "op:restore/exec#running",
+                                "op": "notEmpty"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "direction-placeholder-heading",
+                        "text": "Direction",
+                        "level": "2",
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "eq",
+                          "value": "brief"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Text",
+                      "props": {
+                        "id": "direction-placeholder",
+                        "text": "The AI-written brief and three directions will appear here before any image is generated.",
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "eq",
+                          "value": "brief"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "direction-heading",
+                        "text": "Direction",
+                        "level": "2",
+                        "visibleWhen": {
+                          "binding": "var:directions",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Markdown",
+                      "props": {
+                        "id": "directions",
+                        "binding": "var:directions",
+                        "text": "",
+                        "visibleWhen": {
+                          "binding": "var:directions",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Select",
+                      "props": {
+                        "id": "direction-choice",
+                        "binding": "var:choice",
+                        "label": "Direction",
+                        "events": [],
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "eq",
+                          "value": "directions_ready"
+                        },
+                        "options": [
+                          {
+                            "value": "A"
+                          },
+                          {
+                            "value": "B"
+                          },
+                          {
+                            "value": "C"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "Text",
+                      "props": {
+                        "id": "selected-direction",
+                        "binding": "var:choice",
+                        "format": "Selected direction: {var:choice}",
+                        "visibleWhen": {
+                          "binding": "var:directions",
                           "op": "notEmpty"
                         }
                       }
@@ -758,24 +826,36 @@
                     {
                       "type": "Button",
                       "props": {
-                        "id": "restore-retry",
-                        "label": "Retry reopening",
-                        "variant": "outlined",
+                        "id": "render-hero-run",
+                        "label": "Generate this hero",
+                        "variant": "contained",
                         "color": "primary",
                         "events": [
                           {
                             "trigger": "click",
                             "kind": "run",
-                            "operationId": "restore"
+                            "operationId": "renderHero"
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:phase",
+                            "value": "rendering_hero"
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:step",
+                            "value": "hero"
                           }
                         ],
                         "visibleWhen": {
                           "binding": "var:phase",
                           "op": "eq",
-                          "value": "restoring"
+                          "value": "directions_ready"
                         },
                         "disabledWhen": {
-                          "binding": "op:restore/exec#running",
+                          "binding": "op:renderHero/exec#running",
                           "op": "notEmpty"
                         }
                       }
@@ -783,16 +863,22 @@
                     {
                       "type": "Button",
                       "props": {
-                        "id": "restore-return",
-                        "label": "Return to campaign upload",
+                        "id": "edit-brief",
+                        "label": "Edit brief",
                         "variant": "text",
                         "color": "secondary",
                         "events": [
                           {
                             "trigger": "click",
                             "kind": "setVariable",
-                            "key": "var:restoreGate",
-                            "value": "open"
+                            "key": "var:plan",
+                            "value": ""
+                          },
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:directions",
+                            "value": ""
                           },
                           {
                             "trigger": "click",
@@ -804,11 +890,20 @@
                         "visibleWhen": {
                           "binding": "var:phase",
                           "op": "eq",
-                          "value": "restoring"
-                        },
-                        "disabledWhen": {
-                          "binding": "op:restore/exec#running",
-                          "op": "notEmpty"
+                          "value": "directions_ready"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Markdown",
+                      "props": {
+                        "id": "captured-brief",
+                        "text": "",
+                        "format": "**Captured brief**\n\n**Product:** {var:productName}\n\n**Campaign message:** {var:campaignMessage}\n\n**Audience:** {var:audience}\n\n**Headline:** {var:headline}\n\n**CTA:** {var:cta}",
+                        "visibleWhen": {
+                          "binding": "var:phase",
+                          "op": "neq",
+                          "value": "brief"
                         }
                       }
                     }
@@ -816,89 +911,87 @@
                 }
               }
             ],
-            "right": [
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "brief"
+            }
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "hero-step",
+            "content": [
               {
-                "type": "Heading",
+                "type": "Text",
                 "props": {
-                  "id": "direction-placeholder-heading",
-                  "text": "Direction",
-                  "level": "2",
+                  "id": "phase-rendering-hero",
+                  "text": "Stage: Rendering the selected hero.",
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
-                    "value": "brief"
+                    "value": "rendering_hero"
                   }
                 }
               },
               {
                 "type": "Text",
                 "props": {
-                  "id": "direction-placeholder",
-                  "text": "The AI-written brief and three directions will appear here before any image is generated.",
+                  "id": "phase-hero-ready",
+                  "text": "Stage: Hero ready. Compare it with the product reference.",
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
-                    "value": "brief"
+                    "value": "hero_ready"
                   }
                 }
               },
               {
-                "type": "Heading",
+                "type": "Progress",
                 "props": {
-                  "id": "direction-heading",
-                  "text": "Direction",
-                  "level": "2",
+                  "id": "renderHero-progress",
+                  "binding": "op:renderHero/exec#progress",
+                  "label": "Rendering the selected hero…",
                   "visibleWhen": {
-                    "binding": "var:directions",
+                    "binding": "op:renderHero/exec#running",
                     "op": "notEmpty"
                   }
                 }
               },
               {
-                "type": "Markdown",
+                "type": "Text",
                 "props": {
-                  "id": "directions",
-                  "binding": "var:directions",
+                  "id": "renderHero-stage",
+                  "text": "Rendering the selected hero…",
+                  "visibleWhen": {
+                    "binding": "op:renderHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "renderHero-activity",
+                  "binding": "op:renderHero/exec#activity",
+                  "format": "Activity: {op:renderHero/exec#activity}",
+                  "visibleWhen": {
+                    "binding": "op:renderHero/exec#activity",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Alert",
+                "props": {
+                  "id": "renderHero-error",
+                  "binding": "op:renderHero/exec#error",
+                  "title": "Rendering the selected hero… failed",
                   "text": "",
+                  "severity": "error",
                   "visibleWhen": {
-                    "binding": "var:directions",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Select",
-                "props": {
-                  "id": "direction-choice",
-                  "binding": "var:choice",
-                  "label": "Direction",
-                  "events": [],
-                  "visibleWhen": {
-                    "binding": "var:phase",
-                    "op": "eq",
-                    "value": "directions_ready"
-                  },
-                  "options": [
-                    {
-                      "value": "A"
-                    },
-                    {
-                      "value": "B"
-                    },
-                    {
-                      "value": "C"
-                    }
-                  ]
-                }
-              },
-              {
-                "type": "Text",
-                "props": {
-                  "id": "selected-direction",
-                  "binding": "var:choice",
-                  "format": "Selected direction: {var:choice}",
-                  "visibleWhen": {
-                    "binding": "var:directions",
+                    "binding": "op:renderHero/exec#error",
                     "op": "notEmpty"
                   }
                 }
@@ -906,9 +999,135 @@
               {
                 "type": "Button",
                 "props": {
-                  "id": "render-hero-run",
-                  "label": "Generate this hero",
-                  "variant": "contained",
+                  "id": "renderHero-cancel",
+                  "label": "Cancel hero render",
+                  "variant": "outlined",
+                  "color": "warning",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "cancel",
+                      "operationId": "renderHero"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "op:renderHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "renderHero-retry",
+                  "label": "Retry hero",
+                  "variant": "outlined",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "renderHero"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "rendering_hero"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:renderHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "renderHero-return",
+                  "label": "Return to directions",
+                  "variant": "text",
+                  "color": "secondary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "directions_ready"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "brief"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "rendering_hero"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:renderHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Heading",
+                "props": {
+                  "id": "hero-review-heading",
+                  "text": "Review the hero",
+                  "level": "2",
+                  "visibleWhen": {
+                    "binding": "var:candidateHero",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Image",
+                "props": {
+                  "id": "candidate-hero",
+                  "binding": "var:candidateHero",
+                  "fit": "contain",
+                  "height": 520,
+                  "placeholder": "The candidate hero appears here",
+                  "visibleWhen": {
+                    "binding": "var:candidateHero",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "candidate-review-note",
+                  "text": "Compare shape, lid, logo, color, camera, and surface with the product reference.",
+                  "visibleWhen": {
+                    "binding": "var:candidateHero",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "candidate-contract",
+                  "binding": "var:candidateContract",
+                  "format": "Selected direction and preservation instructions: {var:candidateContract}",
+                  "visibleWhen": {
+                    "binding": "var:candidateContract",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "render-hero-retry",
+                  "label": "Try the hero again",
+                  "variant": "outlined",
                   "color": "primary",
                   "events": [
                     {
@@ -921,12 +1140,18 @@
                       "kind": "setVariable",
                       "key": "var:phase",
                       "value": "rendering_hero"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "hero"
                     }
                   ],
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
-                    "value": "directions_ready"
+                    "value": "hero_ready"
                   },
                   "disabledWhen": {
                     "binding": "op:renderHero/exec#running",
@@ -937,824 +1162,367 @@
               {
                 "type": "Button",
                 "props": {
-                  "id": "edit-brief",
-                  "label": "Edit brief",
+                  "id": "accept-hero-run",
+                  "label": "Approve hero and build formats",
+                  "variant": "contained",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "acceptHero"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "composing_original"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "campaign"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "hero_ready"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:acceptHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              }
+            ],
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "hero"
+            }
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "campaign-step",
+            "content": [
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-composing-original",
+                  "text": "Stage: Building the accepted campaign formats.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "composing_original"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-campaign-ready",
+                  "text": "Stage: Campaign ready. Direct one revision or keep the original.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "campaign_ready"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-restoring",
+                  "text": "Stage: Reopening the campaign record.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "restoring"
+                  }
+                }
+              },
+              {
+                "type": "Progress",
+                "props": {
+                  "id": "restore-progress",
+                  "binding": "op:restore/exec#progress",
+                  "label": "Checking and reopening the campaign record…",
+                  "visibleWhen": {
+                    "binding": "op:restore/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "restore-stage",
+                  "text": "Checking and reopening the campaign record…",
+                  "visibleWhen": {
+                    "binding": "op:restore/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "restore-activity",
+                  "binding": "op:restore/exec#activity",
+                  "format": "Activity: {op:restore/exec#activity}",
+                  "visibleWhen": {
+                    "binding": "op:restore/exec#activity",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Alert",
+                "props": {
+                  "id": "restore-error",
+                  "binding": "op:restore/exec#error",
+                  "title": "Checking and reopening the campaign record… failed",
+                  "text": "",
+                  "severity": "error",
+                  "visibleWhen": {
+                    "binding": "op:restore/exec#error",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "restore-cancel",
+                  "label": "Cancel campaign reopening",
+                  "variant": "outlined",
+                  "color": "warning",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "cancel",
+                      "operationId": "restore"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "op:restore/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "restore-retry",
+                  "label": "Retry reopening",
+                  "variant": "outlined",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "restore"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "restoring"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:restore/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "restore-return",
+                  "label": "Return to campaign upload",
                   "variant": "text",
                   "color": "secondary",
                   "events": [
                     {
                       "trigger": "click",
                       "kind": "setVariable",
-                      "key": "var:plan",
-                      "value": ""
-                    },
-                    {
-                      "trigger": "click",
-                      "kind": "setVariable",
-                      "key": "var:directions",
-                      "value": ""
+                      "key": "var:restoreGate",
+                      "value": "open"
                     },
                     {
                       "trigger": "click",
                       "kind": "setVariable",
                       "key": "var:phase",
                       "value": "brief"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "brief"
                     }
                   ],
                   "visibleWhen": {
                     "binding": "var:phase",
                     "op": "eq",
-                    "value": "directions_ready"
+                    "value": "restoring"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:restore/exec#running",
+                    "op": "notEmpty"
                   }
                 }
               },
               {
-                "type": "Markdown",
+                "type": "Progress",
                 "props": {
-                  "id": "captured-brief",
+                  "id": "acceptHero-progress",
+                  "binding": "op:acceptHero/exec#progress",
+                  "label": "Building the original campaign formats…",
+                  "visibleWhen": {
+                    "binding": "op:acceptHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "acceptHero-stage",
+                  "text": "Building the original campaign formats…",
+                  "visibleWhen": {
+                    "binding": "op:acceptHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "acceptHero-activity",
+                  "binding": "op:acceptHero/exec#activity",
+                  "format": "Activity: {op:acceptHero/exec#activity}",
+                  "visibleWhen": {
+                    "binding": "op:acceptHero/exec#activity",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Alert",
+                "props": {
+                  "id": "acceptHero-error",
+                  "binding": "op:acceptHero/exec#error",
+                  "title": "Building the original campaign formats… failed",
                   "text": "",
-                  "format": "**Captured brief**\n\n**Product:** {var:productName}\n\n**Campaign message:** {var:campaignMessage}\n\n**Audience:** {var:audience}\n\n**Headline:** {var:headline}\n\n**CTA:** {var:cta}",
+                  "severity": "error",
+                  "visibleWhen": {
+                    "binding": "op:acceptHero/exec#error",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "acceptHero-cancel",
+                  "label": "Cancel original format build",
+                  "variant": "outlined",
+                  "color": "warning",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "cancel",
+                      "operationId": "acceptHero"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "op:acceptHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "acceptHero-retry",
+                  "label": "Retry original formats",
+                  "variant": "outlined",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "acceptHero"
+                    }
+                  ],
                   "visibleWhen": {
                     "binding": "var:phase",
-                    "op": "neq",
-                    "value": "brief"
+                    "op": "eq",
+                    "value": "composing_original"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:acceptHero/exec#running",
+                    "op": "notEmpty"
                   }
                 }
-              }
-            ]
-          }
-        },
-        {
-          "type": "Progress",
-          "props": {
-            "id": "renderHero-progress",
-            "binding": "op:renderHero/exec#progress",
-            "label": "Rendering the selected hero…",
-            "visibleWhen": {
-              "binding": "op:renderHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "renderHero-stage",
-            "text": "Rendering the selected hero…",
-            "visibleWhen": {
-              "binding": "op:renderHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "renderHero-activity",
-            "binding": "op:renderHero/exec#activity",
-            "format": "Activity: {op:renderHero/exec#activity}",
-            "visibleWhen": {
-              "binding": "op:renderHero/exec#activity",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Alert",
-          "props": {
-            "id": "renderHero-error",
-            "binding": "op:renderHero/exec#error",
-            "title": "Rendering the selected hero… failed",
-            "text": "",
-            "severity": "error",
-            "visibleWhen": {
-              "binding": "op:renderHero/exec#error",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "renderHero-cancel",
-            "label": "Cancel hero render",
-            "variant": "outlined",
-            "color": "warning",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "cancel",
-                "operationId": "renderHero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "op:renderHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "renderHero-retry",
-            "label": "Retry hero",
-            "variant": "outlined",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "renderHero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "rendering_hero"
-            },
-            "disabledWhen": {
-              "binding": "op:renderHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "renderHero-return",
-            "label": "Return to directions",
-            "variant": "text",
-            "color": "secondary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "directions_ready"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "rendering_hero"
-            },
-            "disabledWhen": {
-              "binding": "op:renderHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Heading",
-          "props": {
-            "id": "hero-review-heading",
-            "text": "Review the hero",
-            "level": "2",
-            "visibleWhen": {
-              "binding": "var:candidateHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Image",
-          "props": {
-            "id": "candidate-hero",
-            "binding": "var:candidateHero",
-            "fit": "contain",
-            "height": 520,
-            "placeholder": "The candidate hero appears here",
-            "visibleWhen": {
-              "binding": "var:candidateHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "candidate-review-note",
-            "text": "Compare shape, lid, logo, color, camera, and surface with the product reference.",
-            "visibleWhen": {
-              "binding": "var:candidateHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "candidate-contract",
-            "binding": "var:candidateContract",
-            "format": "Selected direction and preservation instructions: {var:candidateContract}",
-            "visibleWhen": {
-              "binding": "var:candidateContract",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "render-hero-retry",
-            "label": "Try the hero again",
-            "variant": "outlined",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "renderHero"
               },
               {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "rendering_hero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "hero_ready"
-            },
-            "disabledWhen": {
-              "binding": "op:renderHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "accept-hero-run",
-            "label": "Approve hero and build formats",
-            "variant": "contained",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "acceptHero"
+                "type": "Button",
+                "props": {
+                  "id": "acceptHero-return",
+                  "label": "Return to hero review",
+                  "variant": "text",
+                  "color": "secondary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "hero_ready"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "hero"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "composing_original"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:acceptHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
               },
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "composing_original"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "hero_ready"
-            },
-            "disabledWhen": {
-              "binding": "op:acceptHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Progress",
-          "props": {
-            "id": "acceptHero-progress",
-            "binding": "op:acceptHero/exec#progress",
-            "label": "Building the original campaign formats…",
-            "visibleWhen": {
-              "binding": "op:acceptHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "acceptHero-stage",
-            "text": "Building the original campaign formats…",
-            "visibleWhen": {
-              "binding": "op:acceptHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "acceptHero-activity",
-            "binding": "op:acceptHero/exec#activity",
-            "format": "Activity: {op:acceptHero/exec#activity}",
-            "visibleWhen": {
-              "binding": "op:acceptHero/exec#activity",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Alert",
-          "props": {
-            "id": "acceptHero-error",
-            "binding": "op:acceptHero/exec#error",
-            "title": "Building the original campaign formats… failed",
-            "text": "",
-            "severity": "error",
-            "visibleWhen": {
-              "binding": "op:acceptHero/exec#error",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "acceptHero-cancel",
-            "label": "Cancel original format build",
-            "variant": "outlined",
-            "color": "warning",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "cancel",
-                "operationId": "acceptHero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "op:acceptHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "acceptHero-retry",
-            "label": "Retry original formats",
-            "variant": "outlined",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "acceptHero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "composing_original"
-            },
-            "disabledWhen": {
-              "binding": "op:acceptHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "acceptHero-return",
-            "label": "Return to hero review",
-            "variant": "text",
-            "color": "secondary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "hero_ready"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "composing_original"
-            },
-            "disabledWhen": {
-              "binding": "op:acceptHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Heading",
-          "props": {
-            "id": "accepted-campaign-heading",
-            "text": "Accepted campaign",
-            "level": "2",
-            "visibleWhen": {
-              "binding": "var:acceptedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Heading",
-          "props": {
-            "id": "accepted-original-heading",
-            "text": "Original",
-            "level": "3",
-            "visibleWhen": {
-              "binding": "var:acceptedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Image",
-          "props": {
-            "id": "accepted-original",
-            "binding": "var:acceptedHero",
-            "fit": "contain",
-            "height": 560,
-            "placeholder": "The accepted original hero appears here",
-            "visibleWhen": {
-              "binding": "var:acceptedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Download",
-          "props": {
-            "id": "accepted-original-download",
-            "binding": "var:acceptedHero",
-            "label": "Download accepted original hero",
-            "filename": "directed-campaign-original-hero.png",
-            "placeholder": "Approve a hero first",
-            "visibleWhen": {
-              "binding": "var:acceptedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Columns",
-          "props": {
-            "id": "original-formats",
-            "gap": 24,
-            "left": [
               {
                 "type": "Heading",
                 "props": {
-                  "id": "original-portrait-heading",
-                  "text": "Original 4:5",
-                  "level": "3",
+                  "id": "accepted-campaign-heading",
+                  "text": "Accepted campaign",
+                  "level": "2",
                   "visibleWhen": {
-                    "binding": "var:originalPortrait",
+                    "binding": "var:acceptedHero",
                     "op": "notEmpty"
                   }
                 }
               },
-              {
-                "type": "Image",
-                "props": {
-                  "id": "original-portrait",
-                  "binding": "var:originalPortrait",
-                  "fit": "contain",
-                  "height": 480,
-                  "placeholder": "The accepted 4:5 composition appears here",
-                  "visibleWhen": {
-                    "binding": "var:originalPortrait",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Download",
-                "props": {
-                  "id": "original-portrait-png",
-                  "binding": "var:originalPortrait",
-                  "label": "Download original 4:5 PNG",
-                  "filename": "directed-campaign-original-4x5.png",
-                  "placeholder": "Build the original formats first",
-                  "visibleWhen": {
-                    "binding": "var:originalPortrait",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Download",
-                "props": {
-                  "id": "original-portrait-svg",
-                  "binding": "var:originalPortraitSvg",
-                  "label": "Download editable original 4:5 SVG",
-                  "filename": "directed-campaign-original-4x5.svg",
-                  "placeholder": "Build the original formats first",
-                  "visibleWhen": {
-                    "binding": "var:originalPortraitSvg",
-                    "op": "notEmpty"
-                  }
-                }
-              }
-            ],
-            "right": [
               {
                 "type": "Heading",
                 "props": {
-                  "id": "original-story-heading",
-                  "text": "Original 9:16",
-                  "level": "3",
-                  "visibleWhen": {
-                    "binding": "var:originalStory",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Image",
-                "props": {
-                  "id": "original-story",
-                  "binding": "var:originalStory",
-                  "fit": "contain",
-                  "height": 480,
-                  "placeholder": "The accepted 9:16 composition appears here",
-                  "visibleWhen": {
-                    "binding": "var:originalStory",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Download",
-                "props": {
-                  "id": "original-story-png",
-                  "binding": "var:originalStory",
-                  "label": "Download original 9:16 PNG",
-                  "filename": "directed-campaign-original-9x16.png",
-                  "placeholder": "Build the original formats first",
-                  "visibleWhen": {
-                    "binding": "var:originalStory",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Download",
-                "props": {
-                  "id": "original-story-svg",
-                  "binding": "var:originalStorySvg",
-                  "label": "Download editable original 9:16 SVG",
-                  "filename": "directed-campaign-original-9x16.svg",
-                  "placeholder": "Build the original formats first",
-                  "visibleWhen": {
-                    "binding": "var:originalStorySvg",
-                    "op": "notEmpty"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "type": "Heading",
-          "props": {
-            "id": "revision-heading",
-            "text": "Direct one revision",
-            "level": "2",
-            "visibleWhen": {
-              "binding": "var:acceptedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "TextInput",
-          "props": {
-            "id": "revision-change",
-            "binding": "var:revisionChange",
-            "label": "Change",
-            "events": [],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "campaign_ready"
-            },
-            "multiline": true
-          }
-        },
-        {
-          "type": "TextInput",
-          "props": {
-            "id": "revision-preserve",
-            "binding": "var:revisionPreserve",
-            "label": "Preserve",
-            "events": [],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "campaign_ready"
-            },
-            "multiline": true
-          }
-        },
-        {
-          "type": "TextInput",
-          "props": {
-            "id": "revision-allow",
-            "binding": "var:revisionAllow",
-            "label": "Allow to respond",
-            "events": [],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "campaign_ready"
-            },
-            "multiline": true
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "revise-hero-run",
-            "label": "Make this revision",
-            "variant": "contained",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "reviseHero"
-              },
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "revising_hero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "campaign_ready"
-            },
-            "disabledWhen": {
-              "binding": "op:reviseHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Progress",
-          "props": {
-            "id": "reviseHero-progress",
-            "binding": "op:reviseHero/exec#progress",
-            "label": "Rendering Revision 1…",
-            "visibleWhen": {
-              "binding": "op:reviseHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "reviseHero-stage",
-            "text": "Rendering Revision 1…",
-            "visibleWhen": {
-              "binding": "op:reviseHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "reviseHero-activity",
-            "binding": "op:reviseHero/exec#activity",
-            "format": "Activity: {op:reviseHero/exec#activity}",
-            "visibleWhen": {
-              "binding": "op:reviseHero/exec#activity",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Alert",
-          "props": {
-            "id": "reviseHero-error",
-            "binding": "op:reviseHero/exec#error",
-            "title": "Rendering Revision 1… failed",
-            "text": "",
-            "severity": "error",
-            "visibleWhen": {
-              "binding": "op:reviseHero/exec#error",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "reviseHero-cancel",
-            "label": "Cancel Revision 1 render",
-            "variant": "outlined",
-            "color": "warning",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "cancel",
-                "operationId": "reviseHero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "op:reviseHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "reviseHero-retry",
-            "label": "Retry Revision 1",
-            "variant": "outlined",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "reviseHero"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "revising_hero"
-            },
-            "disabledWhen": {
-              "binding": "op:reviseHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "reviseHero-return",
-            "label": "Return to accepted campaign",
-            "variant": "text",
-            "color": "secondary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "campaign_ready"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "revising_hero"
-            },
-            "disabledWhen": {
-              "binding": "op:reviseHero/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "ImageCompare",
-          "props": {
-            "id": "revision-comparison",
-            "binding": "var:acceptedHero",
-            "compareBinding": "var:revisedHero",
-            "label": "Original and Revision 1",
-            "height": 560,
-            "placeholder": "Revision 1 appears here for comparison",
-            "visibleWhen": {
-              "binding": "var:revisedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "revision-request",
-            "binding": "var:revisionChange",
-            "format": "Original and Revision 1. Requested change: {var:revisionChange}",
-            "visibleWhen": {
-              "binding": "var:revisedHero",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Columns",
-          "props": {
-            "id": "revision-fallback",
-            "gap": 24,
-            "left": [
-              {
-                "type": "Heading",
-                "props": {
-                  "id": "comparison-original-heading",
+                  "id": "accepted-original-heading",
                   "text": "Original",
                   "level": "3",
                   "visibleWhen": {
-                    "binding": "var:revisedHero",
+                    "binding": "var:acceptedHero",
                     "op": "notEmpty"
                   }
                 }
@@ -1762,13 +1530,13 @@
               {
                 "type": "Image",
                 "props": {
-                  "id": "comparison-original",
+                  "id": "accepted-original",
                   "binding": "var:acceptedHero",
                   "fit": "contain",
-                  "height": 400,
-                  "placeholder": "Accepted original",
+                  "height": 560,
+                  "placeholder": "The accepted original hero appears here",
                   "visibleWhen": {
-                    "binding": "var:revisedHero",
+                    "binding": "var:acceptedHero",
                     "op": "notEmpty"
                   }
                 }
@@ -1776,277 +1544,766 @@
               {
                 "type": "Download",
                 "props": {
-                  "id": "comparison-original-download",
+                  "id": "accepted-original-download",
                   "binding": "var:acceptedHero",
-                  "label": "Download Original",
+                  "label": "Download accepted original hero",
                   "filename": "directed-campaign-original-hero.png",
                   "placeholder": "Approve a hero first",
                   "visibleWhen": {
-                    "binding": "var:revisedHero",
+                    "binding": "var:acceptedHero",
                     "op": "notEmpty"
                   }
                 }
-              }
-            ],
-            "right": [
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "original-formats",
+                  "gap": 24,
+                  "left": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "original-portrait-heading",
+                        "text": "Original 4:5",
+                        "level": "3",
+                        "visibleWhen": {
+                          "binding": "var:originalPortrait",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "original-portrait",
+                        "binding": "var:originalPortrait",
+                        "fit": "contain",
+                        "height": 480,
+                        "placeholder": "The accepted 4:5 composition appears here",
+                        "visibleWhen": {
+                          "binding": "var:originalPortrait",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "original-portrait-png",
+                        "binding": "var:originalPortrait",
+                        "label": "Download original 4:5 PNG",
+                        "filename": "directed-campaign-original-4x5.png",
+                        "placeholder": "Build the original formats first",
+                        "visibleWhen": {
+                          "binding": "var:originalPortrait",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "original-portrait-svg",
+                        "binding": "var:originalPortraitSvg",
+                        "label": "Download editable original 4:5 SVG",
+                        "filename": "directed-campaign-original-4x5.svg",
+                        "placeholder": "Build the original formats first",
+                        "visibleWhen": {
+                          "binding": "var:originalPortraitSvg",
+                          "op": "notEmpty"
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "original-story-heading",
+                        "text": "Original 9:16",
+                        "level": "3",
+                        "visibleWhen": {
+                          "binding": "var:originalStory",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "original-story",
+                        "binding": "var:originalStory",
+                        "fit": "contain",
+                        "height": 480,
+                        "placeholder": "The accepted 9:16 composition appears here",
+                        "visibleWhen": {
+                          "binding": "var:originalStory",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "original-story-png",
+                        "binding": "var:originalStory",
+                        "label": "Download original 9:16 PNG",
+                        "filename": "directed-campaign-original-9x16.png",
+                        "placeholder": "Build the original formats first",
+                        "visibleWhen": {
+                          "binding": "var:originalStory",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "original-story-svg",
+                        "binding": "var:originalStorySvg",
+                        "label": "Download editable original 9:16 SVG",
+                        "filename": "directed-campaign-original-9x16.svg",
+                        "placeholder": "Build the original formats first",
+                        "visibleWhen": {
+                          "binding": "var:originalStorySvg",
+                          "op": "notEmpty"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
               {
                 "type": "Heading",
                 "props": {
-                  "id": "comparison-revision-heading",
-                  "text": "Revision 1",
-                  "level": "3",
+                  "id": "revision-heading",
+                  "text": "Direct one revision",
+                  "level": "2",
                   "visibleWhen": {
-                    "binding": "var:revisedHero",
+                    "binding": "var:acceptedHero",
                     "op": "notEmpty"
                   }
                 }
               },
               {
-                "type": "Image",
+                "type": "TextInput",
                 "props": {
-                  "id": "comparison-revision",
-                  "binding": "var:revisedHero",
-                  "fit": "contain",
-                  "height": 400,
-                  "placeholder": "Revision 1",
+                  "id": "revision-change",
+                  "binding": "var:revisionChange",
+                  "label": "Change",
+                  "events": [],
                   "visibleWhen": {
-                    "binding": "var:revisedHero",
-                    "op": "notEmpty"
-                  }
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "campaign_ready"
+                  },
+                  "multiline": true
                 }
               },
               {
-                "type": "Download",
+                "type": "TextInput",
                 "props": {
-                  "id": "comparison-revision-download",
-                  "binding": "var:revisedHero",
-                  "label": "Download Revision 1",
-                  "filename": "directed-campaign-revision-1-hero.png",
-                  "placeholder": "Make a revision first",
+                  "id": "revision-preserve",
+                  "binding": "var:revisionPreserve",
+                  "label": "Preserve",
+                  "events": [],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "campaign_ready"
+                  },
+                  "multiline": true
+                }
+              },
+              {
+                "type": "TextInput",
+                "props": {
+                  "id": "revision-allow",
+                  "binding": "var:revisionAllow",
+                  "label": "Allow to respond",
+                  "events": [],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "campaign_ready"
+                  },
+                  "multiline": true
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "revise-hero-run",
+                  "label": "Make this revision",
+                  "variant": "contained",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "reviseHero"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "revising_hero"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "revision"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "campaign_ready"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:reviseHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "show-revision",
+                  "label": "Show the revision and downloads",
+                  "variant": "outlined",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "revision"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "complete"
+                  }
+                }
+              }
+            ],
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "campaign"
+            }
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "revision-step",
+            "content": [
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-revising-hero",
+                  "text": "Stage: Rendering Revision 1.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "revising_hero"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-revision-review",
+                  "text": "Stage: Revision 1 ready. Compare it with the original.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "revision_review"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-composing-revision",
+                  "text": "Stage: Building formats for Revision 1.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "composing_revision"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "phase-complete",
+                  "text": "Stage: Campaign complete. The accepted files are ready to download.",
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "complete"
+                  }
+                }
+              },
+              {
+                "type": "Progress",
+                "props": {
+                  "id": "reviseHero-progress",
+                  "binding": "op:reviseHero/exec#progress",
+                  "label": "Rendering Revision 1…",
+                  "visibleWhen": {
+                    "binding": "op:reviseHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "reviseHero-stage",
+                  "text": "Rendering Revision 1…",
+                  "visibleWhen": {
+                    "binding": "op:reviseHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "reviseHero-activity",
+                  "binding": "op:reviseHero/exec#activity",
+                  "format": "Activity: {op:reviseHero/exec#activity}",
+                  "visibleWhen": {
+                    "binding": "op:reviseHero/exec#activity",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Alert",
+                "props": {
+                  "id": "reviseHero-error",
+                  "binding": "op:reviseHero/exec#error",
+                  "title": "Rendering Revision 1… failed",
+                  "text": "",
+                  "severity": "error",
+                  "visibleWhen": {
+                    "binding": "op:reviseHero/exec#error",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "reviseHero-cancel",
+                  "label": "Cancel Revision 1 render",
+                  "variant": "outlined",
+                  "color": "warning",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "cancel",
+                      "operationId": "reviseHero"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "op:reviseHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "reviseHero-retry",
+                  "label": "Retry Revision 1",
+                  "variant": "outlined",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "reviseHero"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "revising_hero"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:reviseHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "reviseHero-return",
+                  "label": "Return to accepted campaign",
+                  "variant": "text",
+                  "color": "secondary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "campaign_ready"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "campaign"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "revising_hero"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:reviseHero/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "ImageCompare",
+                "props": {
+                  "id": "revision-comparison",
+                  "binding": "var:acceptedHero",
+                  "compareBinding": "var:revisedHero",
+                  "label": "Original and Revision 1",
+                  "height": 560,
+                  "placeholder": "Revision 1 appears here for comparison",
                   "visibleWhen": {
                     "binding": "var:revisedHero",
                     "op": "notEmpty"
                   }
                 }
-              }
-            ]
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "accept-revision-run",
-            "label": "Accept revision and build formats",
-            "variant": "contained",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "acceptRevision"
               },
               {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "composing_revision"
+                "type": "Text",
+                "props": {
+                  "id": "revision-request",
+                  "binding": "var:revisionChange",
+                  "format": "Original and Revision 1. Requested change: {var:revisionChange}",
+                  "visibleWhen": {
+                    "binding": "var:revisedHero",
+                    "op": "notEmpty"
+                  }
+                }
               },
               {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:chosenVersion",
-                "value": "revision"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "revision_review"
-            },
-            "disabledWhen": {
-              "binding": "op:acceptRevision/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "keep-original",
-            "label": "Keep original",
-            "variant": "outlined",
-            "color": "secondary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:chosenVersion",
-                "value": "original"
+                "type": "Columns",
+                "props": {
+                  "id": "revision-fallback",
+                  "gap": 24,
+                  "left": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "comparison-original-heading",
+                        "text": "Original",
+                        "level": "3",
+                        "visibleWhen": {
+                          "binding": "var:revisedHero",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "comparison-original",
+                        "binding": "var:acceptedHero",
+                        "fit": "contain",
+                        "height": 400,
+                        "placeholder": "Accepted original",
+                        "visibleWhen": {
+                          "binding": "var:revisedHero",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "comparison-original-download",
+                        "binding": "var:acceptedHero",
+                        "label": "Download Original",
+                        "filename": "directed-campaign-original-hero.png",
+                        "placeholder": "Approve a hero first",
+                        "visibleWhen": {
+                          "binding": "var:revisedHero",
+                          "op": "notEmpty"
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "comparison-revision-heading",
+                        "text": "Revision 1",
+                        "level": "3",
+                        "visibleWhen": {
+                          "binding": "var:revisedHero",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "comparison-revision",
+                        "binding": "var:revisedHero",
+                        "fit": "contain",
+                        "height": 400,
+                        "placeholder": "Revision 1",
+                        "visibleWhen": {
+                          "binding": "var:revisedHero",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "comparison-revision-download",
+                        "binding": "var:revisedHero",
+                        "label": "Download Revision 1",
+                        "filename": "directed-campaign-revision-1-hero.png",
+                        "placeholder": "Make a revision first",
+                        "visibleWhen": {
+                          "binding": "var:revisedHero",
+                          "op": "notEmpty"
+                        }
+                      }
+                    }
+                  ]
+                }
               },
               {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "complete"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "revision_review"
-            }
-          }
-        },
-        {
-          "type": "Progress",
-          "props": {
-            "id": "acceptRevision-progress",
-            "binding": "op:acceptRevision/exec#progress",
-            "label": "Building formats for Revision 1…",
-            "visibleWhen": {
-              "binding": "op:acceptRevision/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "acceptRevision-stage",
-            "text": "Building formats for Revision 1…",
-            "visibleWhen": {
-              "binding": "op:acceptRevision/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "acceptRevision-activity",
-            "binding": "op:acceptRevision/exec#activity",
-            "format": "Activity: {op:acceptRevision/exec#activity}",
-            "visibleWhen": {
-              "binding": "op:acceptRevision/exec#activity",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Alert",
-          "props": {
-            "id": "acceptRevision-error",
-            "binding": "op:acceptRevision/exec#error",
-            "title": "Building formats for Revision 1… failed",
-            "text": "",
-            "severity": "error",
-            "visibleWhen": {
-              "binding": "op:acceptRevision/exec#error",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "acceptRevision-cancel",
-            "label": "Cancel Revision 1 format build",
-            "variant": "outlined",
-            "color": "warning",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "cancel",
-                "operationId": "acceptRevision"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "op:acceptRevision/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "acceptRevision-retry",
-            "label": "Retry Revision 1 formats",
-            "variant": "outlined",
-            "color": "primary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "run",
-                "operationId": "acceptRevision"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "composing_revision"
-            },
-            "disabledWhen": {
-              "binding": "op:acceptRevision/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Button",
-          "props": {
-            "id": "acceptRevision-return",
-            "label": "Return to revision review",
-            "variant": "text",
-            "color": "secondary",
-            "events": [
-              {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:chosenVersion",
-                "value": "original"
+                "type": "Button",
+                "props": {
+                  "id": "accept-revision-run",
+                  "label": "Accept revision and build formats",
+                  "variant": "contained",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "acceptRevision"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "composing_revision"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "revision"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:chosenVersion",
+                      "value": "revision"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "revision_review"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:acceptRevision/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
               },
               {
-                "trigger": "click",
-                "kind": "setVariable",
-                "key": "var:phase",
-                "value": "revision_review"
-              }
-            ],
-            "visibleWhen": {
-              "binding": "var:phase",
-              "op": "eq",
-              "value": "composing_revision"
-            },
-            "disabledWhen": {
-              "binding": "op:acceptRevision/exec#running",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Heading",
-          "props": {
-            "id": "revision-formats-heading",
-            "text": "Revision formats",
-            "level": "2",
-            "visibleWhen": {
-              "binding": "var:revisedPortrait",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Columns",
-          "props": {
-            "id": "revised-formats",
-            "gap": 24,
-            "left": [
+                "type": "Button",
+                "props": {
+                  "id": "keep-original",
+                  "label": "Keep original",
+                  "variant": "outlined",
+                  "color": "secondary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:chosenVersion",
+                      "value": "original"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "complete"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "revision_review"
+                  }
+                }
+              },
+              {
+                "type": "Progress",
+                "props": {
+                  "id": "acceptRevision-progress",
+                  "binding": "op:acceptRevision/exec#progress",
+                  "label": "Building formats for Revision 1…",
+                  "visibleWhen": {
+                    "binding": "op:acceptRevision/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "acceptRevision-stage",
+                  "text": "Building formats for Revision 1…",
+                  "visibleWhen": {
+                    "binding": "op:acceptRevision/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "id": "acceptRevision-activity",
+                  "binding": "op:acceptRevision/exec#activity",
+                  "format": "Activity: {op:acceptRevision/exec#activity}",
+                  "visibleWhen": {
+                    "binding": "op:acceptRevision/exec#activity",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Alert",
+                "props": {
+                  "id": "acceptRevision-error",
+                  "binding": "op:acceptRevision/exec#error",
+                  "title": "Building formats for Revision 1… failed",
+                  "text": "",
+                  "severity": "error",
+                  "visibleWhen": {
+                    "binding": "op:acceptRevision/exec#error",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "acceptRevision-cancel",
+                  "label": "Cancel Revision 1 format build",
+                  "variant": "outlined",
+                  "color": "warning",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "cancel",
+                      "operationId": "acceptRevision"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "op:acceptRevision/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "acceptRevision-retry",
+                  "label": "Retry Revision 1 formats",
+                  "variant": "outlined",
+                  "color": "primary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "run",
+                      "operationId": "acceptRevision"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "composing_revision"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:acceptRevision/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "id": "acceptRevision-return",
+                  "label": "Return to revision review",
+                  "variant": "text",
+                  "color": "secondary",
+                  "events": [
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:chosenVersion",
+                      "value": "original"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:phase",
+                      "value": "revision_review"
+                    },
+                    {
+                      "trigger": "click",
+                      "kind": "setVariable",
+                      "key": "var:step",
+                      "value": "revision"
+                    }
+                  ],
+                  "visibleWhen": {
+                    "binding": "var:phase",
+                    "op": "eq",
+                    "value": "composing_revision"
+                  },
+                  "disabledWhen": {
+                    "binding": "op:acceptRevision/exec#running",
+                    "op": "notEmpty"
+                  }
+                }
+              },
               {
                 "type": "Heading",
                 "props": {
-                  "id": "revised-portrait-heading",
-                  "text": "Revision 1 · 4:5",
-                  "level": "3",
+                  "id": "revision-formats-heading",
+                  "text": "Revision formats",
+                  "level": "2",
                   "visibleWhen": {
                     "binding": "var:revisedPortrait",
                     "op": "notEmpty"
@@ -2054,134 +2311,161 @@
                 }
               },
               {
-                "type": "Image",
+                "type": "Columns",
                 "props": {
-                  "id": "revised-portrait",
-                  "binding": "var:revisedPortrait",
-                  "fit": "contain",
-                  "height": 480,
-                  "placeholder": "The revised 4:5 composition appears here",
-                  "visibleWhen": {
-                    "binding": "var:revisedPortrait",
-                    "op": "notEmpty"
-                  }
+                  "id": "revised-formats",
+                  "gap": 24,
+                  "left": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "revised-portrait-heading",
+                        "text": "Revision 1 · 4:5",
+                        "level": "3",
+                        "visibleWhen": {
+                          "binding": "var:revisedPortrait",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "revised-portrait",
+                        "binding": "var:revisedPortrait",
+                        "fit": "contain",
+                        "height": 480,
+                        "placeholder": "The revised 4:5 composition appears here",
+                        "visibleWhen": {
+                          "binding": "var:revisedPortrait",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "revised-portrait-png",
+                        "binding": "var:revisedPortrait",
+                        "label": "Download Revision 1 · 4:5 PNG",
+                        "filename": "directed-campaign-revision-1-4x5.png",
+                        "placeholder": "Accept Revision 1 to build this file",
+                        "visibleWhen": {
+                          "binding": "var:revisedPortrait",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "revised-portrait-svg",
+                        "binding": "var:revisedPortraitSvg",
+                        "label": "Download editable Revision 1 · 4:5 SVG",
+                        "filename": "directed-campaign-revision-1-4x5.svg",
+                        "placeholder": "Accept Revision 1 to build this file",
+                        "visibleWhen": {
+                          "binding": "var:revisedPortraitSvg",
+                          "op": "notEmpty"
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "revised-story-heading",
+                        "text": "Revision 1 · 9:16",
+                        "level": "3",
+                        "visibleWhen": {
+                          "binding": "var:revisedStory",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "revised-story",
+                        "binding": "var:revisedStory",
+                        "fit": "contain",
+                        "height": 480,
+                        "placeholder": "The revised 9:16 composition appears here",
+                        "visibleWhen": {
+                          "binding": "var:revisedStory",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "revised-story-png",
+                        "binding": "var:revisedStory",
+                        "label": "Download Revision 1 · 9:16 PNG",
+                        "filename": "directed-campaign-revision-1-9x16.png",
+                        "placeholder": "Accept Revision 1 to build this file",
+                        "visibleWhen": {
+                          "binding": "var:revisedStory",
+                          "op": "notEmpty"
+                        }
+                      }
+                    },
+                    {
+                      "type": "Download",
+                      "props": {
+                        "id": "revised-story-svg",
+                        "binding": "var:revisedStorySvg",
+                        "label": "Download editable Revision 1 · 9:16 SVG",
+                        "filename": "directed-campaign-revision-1-9x16.svg",
+                        "placeholder": "Accept Revision 1 to build this file",
+                        "visibleWhen": {
+                          "binding": "var:revisedStorySvg",
+                          "op": "notEmpty"
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               {
                 "type": "Download",
                 "props": {
-                  "id": "revised-portrait-png",
-                  "binding": "var:revisedPortrait",
-                  "label": "Download Revision 1 · 4:5 PNG",
-                  "filename": "directed-campaign-revision-1-4x5.png",
-                  "placeholder": "Accept Revision 1 to build this file",
+                  "id": "campaign-record-download",
+                  "binding": "var:recordFile",
+                  "label": "Download campaign record",
+                  "filename": "directed-campaign.json",
+                  "placeholder": "Approve the original campaign first",
                   "visibleWhen": {
-                    "binding": "var:revisedPortrait",
+                    "binding": "var:recordFile",
                     "op": "notEmpty"
                   }
                 }
               },
               {
-                "type": "Download",
+                "type": "Text",
                 "props": {
-                  "id": "revised-portrait-svg",
-                  "binding": "var:revisedPortraitSvg",
-                  "label": "Download editable Revision 1 · 4:5 SVG",
-                  "filename": "directed-campaign-revision-1-4x5.svg",
-                  "placeholder": "Accept Revision 1 to build this file",
+                  "id": "studio-note",
+                  "text": "App and linked workflows remain editable in Studio.",
                   "visibleWhen": {
-                    "binding": "var:revisedPortraitSvg",
+                    "binding": "var:recordFile",
                     "op": "notEmpty"
                   }
                 }
               }
             ],
-            "right": [
-              {
-                "type": "Heading",
-                "props": {
-                  "id": "revised-story-heading",
-                  "text": "Revision 1 · 9:16",
-                  "level": "3",
-                  "visibleWhen": {
-                    "binding": "var:revisedStory",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Image",
-                "props": {
-                  "id": "revised-story",
-                  "binding": "var:revisedStory",
-                  "fit": "contain",
-                  "height": 480,
-                  "placeholder": "The revised 9:16 composition appears here",
-                  "visibleWhen": {
-                    "binding": "var:revisedStory",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Download",
-                "props": {
-                  "id": "revised-story-png",
-                  "binding": "var:revisedStory",
-                  "label": "Download Revision 1 · 9:16 PNG",
-                  "filename": "directed-campaign-revision-1-9x16.png",
-                  "placeholder": "Accept Revision 1 to build this file",
-                  "visibleWhen": {
-                    "binding": "var:revisedStory",
-                    "op": "notEmpty"
-                  }
-                }
-              },
-              {
-                "type": "Download",
-                "props": {
-                  "id": "revised-story-svg",
-                  "binding": "var:revisedStorySvg",
-                  "label": "Download editable Revision 1 · 9:16 SVG",
-                  "filename": "directed-campaign-revision-1-9x16.svg",
-                  "placeholder": "Accept Revision 1 to build this file",
-                  "visibleWhen": {
-                    "binding": "var:revisedStorySvg",
-                    "op": "notEmpty"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "type": "Download",
-          "props": {
-            "id": "campaign-record-download",
-            "binding": "var:recordFile",
-            "label": "Download campaign record",
-            "filename": "directed-campaign.json",
-            "placeholder": "Approve the original campaign first",
             "visibleWhen": {
-              "binding": "var:recordFile",
-              "op": "notEmpty"
-            }
-          }
-        },
-        {
-          "type": "Text",
-          "props": {
-            "id": "studio-note",
-            "text": "App and linked workflows remain editable in Studio.",
-            "visibleWhen": {
-              "binding": "var:recordFile",
-              "op": "notEmpty"
+              "binding": "var:step",
+              "op": "eq",
+              "value": "revision"
             }
           }
         }
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "autofill",
@@ -2235,6 +2519,119 @@
           "model": {
             "from": "variable",
             "variableId": "autofillModel"
+          }
+        },
+        "outputs": {
+          "product_name": {
+            "to": "variable",
+            "variableId": "productName"
+          },
+          "campaign_message": {
+            "to": "variable",
+            "variableId": "campaignMessage"
+          },
+          "audience": {
+            "to": "variable",
+            "variableId": "audience"
+          },
+          "headline": {
+            "to": "variable",
+            "variableId": "headline"
+          },
+          "cta": {
+            "to": "variable",
+            "variableId": "cta"
+          },
+          "reference_role": {
+            "to": "variable",
+            "variableId": "referenceRole"
+          },
+          "reference_use": {
+            "to": "variable",
+            "variableId": "referenceUse"
+          },
+          "reference_ignore": {
+            "to": "variable",
+            "variableId": "referenceIgnore"
+          },
+          "directions": {
+            "to": "variable",
+            "variableId": "directions"
+          },
+          "plan": {
+            "to": "variable",
+            "variableId": "plan"
+          },
+          "choice": {
+            "to": "variable",
+            "variableId": "choice"
+          },
+          "phase": {
+            "to": "variable",
+            "variableId": "phase"
+          }
+        },
+        "policy": "replace",
+        "timeoutMs": 120000,
+        "agentTask": "Look at the product image (`productImage`). Use the visual reference (`referenceImage`) only as `referenceRole`, `referenceUse` and `referenceIgnore` say. If the image shows a readable brand or product name, search the web once to confirm the name and what the product is.\n\nWrite `draft` with ui_app_run_set_inputs: a JSON object with productName, campaignMessage, audience, headline (under 9 words), cta (under 5 words), referenceRole (none, composition, palette, material or lighting), referenceUse, referenceIgnore, and directions, exactly three objects with title, setting, composition, lighting, palette and preservationInstructions. A is direct and iconic, B atmospheric and editorial, C graphic or unexpected.\n\n`campaignPrompt` steers the whole brief. Keep every brief value the user already set. Ground every claim in the image and the search, and never invent certifications, specifications, ingredients or performance claims.\n\nThen run the operation `structure`. It fills the brief, the plan and the three directions from `draft` and moves to directions_ready. Show the `brief` step so the directions appear in the chat.",
+        "target": {
+          "kind": "script",
+          "scriptId": "autofill",
+          "scriptVersion": 1
+        }
+      },
+      {
+        "id": "structure",
+        "name": "Structure the campaign draft",
+        "workflowId": "",
+        "inputs": {
+          "product_image": {
+            "from": "variable",
+            "variableId": "productImage"
+          },
+          "campaign_prompt": {
+            "from": "variable",
+            "variableId": "campaignPrompt"
+          },
+          "product_name": {
+            "from": "variable",
+            "variableId": "productName"
+          },
+          "campaign_message": {
+            "from": "variable",
+            "variableId": "campaignMessage"
+          },
+          "audience": {
+            "from": "variable",
+            "variableId": "audience"
+          },
+          "headline": {
+            "from": "variable",
+            "variableId": "headline"
+          },
+          "cta": {
+            "from": "variable",
+            "variableId": "cta"
+          },
+          "reference_image": {
+            "from": "variable",
+            "variableId": "referenceImage"
+          },
+          "reference_role": {
+            "from": "variable",
+            "variableId": "referenceRole"
+          },
+          "reference_use": {
+            "from": "variable",
+            "variableId": "referenceUse"
+          },
+          "reference_ignore": {
+            "from": "variable",
+            "variableId": "referenceIgnore"
+          },
+          "draft_json": {
+            "from": "variable",
+            "variableId": "draft"
           }
         },
         "outputs": {
@@ -2557,6 +2954,17 @@
     "resources": [],
     "variables": [
       {
+        "id": "step",
+        "name": "Step",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "default": "brief",
+        "scope": "instance",
+        "persist": false
+      },
+      {
         "id": "phase",
         "name": "Stage",
         "type": {
@@ -2721,6 +3129,17 @@
       {
         "id": "plan",
         "name": "Captured direction plan",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "default": "",
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "draft",
+        "name": "Campaign draft",
         "type": {
           "type": "str",
           "optional": true

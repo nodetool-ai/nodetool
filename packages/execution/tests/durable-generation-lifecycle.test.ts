@@ -11,8 +11,67 @@ import {
 } from "@nodetool-ai/runtime";
 import {
   createDurableGenerationLifecycle,
-  createFalGenerationLifecycleHooks
+  createFalGenerationLifecycleHooks,
+  type DurableGenerationLifecycle
 } from "../src/generation-lifecycle.js";
+import { drizzleGenerationRecords } from "../src/generation-store.js";
+import type { GenerationStore } from "@nodetool-ai/generation-services";
+
+/**
+ * The Drizzle records with the lease writes routed through a lease helper,
+ * so a test can script and observe each claim, renewal and transition.
+ */
+function storeOverLifecycle(
+  lifecycle: DurableGenerationLifecycle
+): GenerationStore {
+  const rowWrite = <T>(row: T | null) =>
+    row
+      ? { ok: true as const, row: row as never }
+      : { ok: false as const, error: "conflict" as const };
+  const write = (done: boolean) =>
+    done
+      ? { ok: true as const }
+      : { ok: false as const, error: "conflict" as const };
+  return {
+    ...drizzleGenerationRecords(),
+    claimGenerationLease: async ({ id, workerId, now, expiresAt }) =>
+      rowWrite(await lifecycle.claim(id, workerId, { now, expiresAt })),
+    claimAttemptLease: async ({ id, workerId, now, expiresAt }) =>
+      rowWrite(await lifecycle.claimAttempt(id, workerId, { now, expiresAt })),
+    renewGenerationLease: async ({ id, workerId, leaseVersion, expiresAt }) =>
+      write(await lifecycle.renew(id, workerId, leaseVersion, expiresAt)),
+    renewAttemptLease: async ({ id, workerId, leaseVersion, expiresAt }) =>
+      write(await lifecycle.renewAttempt(id, workerId, leaseVersion, expiresAt)),
+    bindGenerationRequest: async ({ id, workerId, leaseVersion, providerRequestId }) =>
+      write(
+        Boolean(
+          await lifecycle.bindProviderRequest(
+            id,
+            workerId,
+            leaseVersion,
+            providerRequestId
+          )
+        )
+      ),
+    bindAttemptRequest: async ({ id, workerId, leaseVersion, providerRequestId }) =>
+      write(
+        Boolean(
+          await lifecycle.bindAttemptProviderRequest(
+            id,
+            workerId,
+            leaseVersion,
+            providerRequestId
+          )
+        )
+      ),
+    transitionGeneration: async ({ id, workerId, leaseVersion, set }) =>
+      rowWrite(await lifecycle.transition(id, workerId, leaseVersion, set)),
+    transitionAttempt: async ({ id, workerId, leaseVersion, set }) =>
+      rowWrite(await lifecycle.transitionAttempt(id, workerId, leaseVersion, set)),
+    saveGenerationOutput: async ({ id, state, fence }) =>
+      rowWrite(await lifecycle.saveOutput(id, state, fence))
+  };
+}
 
 describe("DurableGenerationLifecycle", () => {
   beforeEach(() => initTestDb({ strictProjects: true }));
@@ -187,7 +246,7 @@ describe("DurableGenerationLifecycle", () => {
     const hooks = createFalGenerationLifecycleHooks({
       userId: "u1",
       callbacks: false,
-      lifecycle
+      store: storeOverLifecycle(lifecycle)
     });
     await hooks.onGenerationAccepted?.({
       generationId: "live-recovery-generation",
@@ -277,7 +336,7 @@ describe("DurableGenerationLifecycle", () => {
     const hooks = createFalGenerationLifecycleHooks({
       userId: "u1",
       callbacks: false,
-      lifecycle
+      store: storeOverLifecycle(lifecycle)
     });
     const request = {
       provider: "fal_ai",
@@ -342,7 +401,7 @@ describe("DurableGenerationLifecycle", () => {
       const hooks = createFalGenerationLifecycleHooks({
         userId: "u1",
         callbacks: false,
-        lifecycle
+        store: storeOverLifecycle(lifecycle)
       });
       await hooks.onGenerationAccepted?.({
         generationId: "live-heartbeat-generation",
@@ -398,7 +457,7 @@ describe("DurableGenerationLifecycle", () => {
       const hooks = createFalGenerationLifecycleHooks({
         userId: "u1",
         callbacks: false,
-        lifecycle
+        store: storeOverLifecycle(lifecycle)
       });
       const request = {
         provider: "fal_ai",

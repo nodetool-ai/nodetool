@@ -64,12 +64,16 @@ const MediaCostEstimateInternal: React.FC<MediaCostEstimateProps> = ({
 
   return (
     <Tooltip title={detail} placement="top">
-      <span
+      <Text
+        component="span"
+        size="smaller"
+        color="secondary"
         className="media-cost-estimate"
         aria-label={t("i18n-next18.chat.composer.mediaCost.estimatedCostLabel", { amount: estimate.label })}
+        sx={{ whiteSpace: "nowrap", cursor: "default" }}
       >
         ≈&nbsp;{estimate.label}
-      </span>
+      </Text>
     </Tooltip>
   );
 };

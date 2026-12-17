@@ -67,7 +67,7 @@ function(nt_music_ui_tests)
     # The mounted editor with synthetic pointer events (MM2 exits 1, 2, 3 and 5, and the loop control).
     qt_add_executable(tst_musicui src/music/tst_musicui.cpp ${NT_app})
     set_target_properties(tst_musicui PROPERTIES MACOSX_BUNDLE FALSE)
-    target_include_directories(tst_musicui PRIVATE src/wiring qml/dock tests)
+    target_include_directories(tst_musicui PRIVATE src/wiring src/dock tests)
     target_link_libraries(tst_musicui PRIVATE timeline_core timeline_decode timeline_audio timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_musicui OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_musicui_qml/NodeTool/Timeline)
@@ -143,7 +143,7 @@ nt_tests(nt_music_jobs_tests)
 function(nt_music_wire_tests)
     qt_add_executable(tst_musicwire src/music/tst_musicwire.cpp ${NT_app})
     set_target_properties(tst_musicwire PROPERTIES MACOSX_BUNDLE FALSE)
-    target_include_directories(tst_musicwire PRIVATE src/wiring qml/dock tests)
+    target_include_directories(tst_musicwire PRIVATE src/wiring src/dock tests)
     target_link_libraries(tst_musicwire PRIVATE timeline_core timeline_decode timeline_audio timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::WebSockets Qt6::Test PkgConfig::FFMPEG
         ${NT_APP_PLATFORM_LIBS})
@@ -213,7 +213,7 @@ nt_tests(nt_music_assist_tests)
 function(nt_music_chrome_tests)
     qt_add_executable(tst_musicchrome src/music/tst_musicchrome.cpp ${NT_app})
     set_target_properties(tst_musicchrome PROPERTIES MACOSX_BUNDLE FALSE)
-    target_include_directories(tst_musicchrome PRIVATE src/wiring qml/dock tests)
+    target_include_directories(tst_musicchrome PRIVATE src/wiring src/dock tests)
     target_link_libraries(tst_musicchrome PRIVATE timeline_core timeline_decode timeline_audio timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::WebSockets Qt6::Test PkgConfig::FFMPEG
         ${NT_APP_PLATFORM_LIBS})

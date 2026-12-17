@@ -59,13 +59,4 @@ Row {
         description: "Show the whole timeline, or return to the previous zoom and scroll"
         onClicked: controls.viewState.toggleFit()
     }
-    Ui.ToolbarIconButton {
-        objectName: "zoomSelection"
-        anchors.verticalCenter: parent.verticalCenter
-        iconName: "myLocation"
-        accessibleName: "Zoom to selection"
-        enabled: !!controls.gestures && controls.gestures.selection.length > 0
-        disabledReason: "Select a clip to frame it in the timeline"
-        onClicked: controls.gestures.runAction("zoomSelection")
-    }
 }

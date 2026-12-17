@@ -347,7 +347,9 @@ private slots:
         document.insert("tracks", QJsonArray{QJsonObject{{"id", "target"}, {"type", "video"}, {"locked", true}}});
         QCOMPARE(dropTyped(document, onto), document);
         document.insert("tracks", QJsonArray{QJsonObject{{"id", "target"}, {"type", "overlay"}}});
-        QCOMPARE(dropTyped(document, onto).value("clips").toArray().size(), 1);
+        const auto overlayDrop = dropTyped(document, onto);
+        QCOMPARE(overlayDrop.value("clips").toArray().size(), 2);
+        QCOMPARE(overlayDrop.value("clips").toArray()[1].toObject().value("mediaType").toString(), QString("audio"));
     }
     void largeOccupiedAudioTrackList() {
         QJsonArray tracks{QJsonObject{{"id", "v"}, {"type", "video"}, {"index", 0}}};

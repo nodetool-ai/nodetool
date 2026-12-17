@@ -3,11 +3,12 @@ import type { MenuItemConstructorOptions } from "electron";
 import { IpcChannels } from "./types.d";
 import { getMainWindow } from "./state";
 import { createLogViewerWindow, openSettingsInMainWindow } from "./window";
-import { createChatWindow } from "./workflowWindow";
 import { getSystemInfo } from "./systemInfo";
 import { openPerformanceMonitorWindow } from "./perfMonitor";
 import { logMessage } from "./logger";
 import { listVaults, getActiveVaultId } from "./vaults";
+
+const DISCORD_INVITE_URL = "https://discord.gg/WmQTWZRcYE";
 
 /**
  * Builds the "Vaults" menu: a radio list of vaults (active one checked) for
@@ -96,12 +97,28 @@ const sendMenuEvent = (event: { type: string }) => {
   mainWindow.webContents.send(IpcChannels.MENU_EVENT, event);
 };
 
+const triggerCheckForUpdates = (): Promise<void> =>
+  import("./updater")
+    .then(({ checkForUpdatesManually }) => checkForUpdatesManually())
+    .then(() => undefined)
+    .catch((error) => {
+      logMessage(`Failed to check for updates from menu: ${String(error)}`, "warn");
+    });
+
 const buildMenu = () => {
   const menu = Menu.buildFromTemplate([
     {
       label: process.platform === "darwin" ? "NodeTool" : "",
       submenu: [
         { role: "about" },
+        ...(process.platform === "darwin"
+          ? [
+              {
+                label: "Check for Updates…",
+                click: triggerCheckForUpdates,
+              },
+            ]
+          : []),
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -273,10 +290,6 @@ const buildMenu = () => {
       label: "Tools",
       submenu: [
         {
-          label: "Chat",
-          click: () => createChatWindow(),
-        },
-        {
           label: "Log Viewer",
           click: () => createLogViewerWindow(),
         },
@@ -336,6 +349,18 @@ const buildMenu = () => {
           },
         },
         {
+          label: "Documentation",
+          click: async () => {
+            await shell.openExternal("https://docs.nodetool.ai");
+          },
+        },
+        {
+          label: "Join the Discord",
+          click: async () => {
+            await shell.openExternal(DISCORD_INVITE_URL);
+          },
+        },
+        {
           label: "Keyboard Shortcuts",
           accelerator: "CmdOrCtrl+/",
           click: () => {
@@ -345,6 +370,14 @@ const buildMenu = () => {
           },
         },
         { type: "separator" },
+        ...(process.platform !== "darwin"
+          ? [
+              {
+                label: "Check for Updates…",
+                click: triggerCheckForUpdates,
+              },
+            ]
+          : []),
         {
           label: "System Information",
           click: async () => {

@@ -14,6 +14,7 @@
 #include "preview/layers/TestStill.h"
 #include <QElapsedTimer>
 #include <QFile>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
@@ -24,6 +25,7 @@
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <QScopeGuard>
 #include <rhi/qrhi.h>
 #include <QTemporaryDir>
@@ -31,6 +33,7 @@
 #include <QTimer>
 #include <QtTest>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <map>
 
@@ -752,6 +755,52 @@ Item {
         const auto again = render(*qobject_cast<QQuickItem*>(item.get()));
         QVERIFY(!again.isNull());
         QCOMPARE(again.pixelColor(50, 50), rendered.pixelColor(50, 50));
+    }
+    // The headless agent driver runs the app on the offscreen platform. Qt Quick
+    // uses the software scene graph there, which shows and grabs windows
+    // (ui_screenshot) but cannot drive a QQuickRenderControl. capture_frame and
+    // read_scopes capture through the frame server child, which must still
+    // render real frames, and the window must still grab after a capture.
+    void offscreenPlatformWindowAndCapture() {
+        if (QGuiApplication::platformName() != u"offscreen") {
+            QSKIP("Runs on the offscreen platform only (tst_framecapture_offscreen)");
+        }
+        const QColor windowColor(40, 160, 90);
+        QQuickWindow window;
+        window.setColor(windowColor);
+        window.resize(64, 48);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.rendererInterface()->graphicsApi(), QSGRendererInterface::Software);
+        const auto grabbed = window.grabWindow();
+        QVERIFY(!grabbed.isNull());
+        QCOMPARE(grabbed.pixelColor(grabbed.width() / 2, grabbed.height() / 2).rgb(), windowColor.rgb());
+
+        const QColor fill(17, 90, 210);
+        QImage source(80, 60, QImage::Format_RGBA8888);
+        source.fill(fill);
+        const auto imagePath = m_dir.filePath("offscreen-platform.png");
+        QVERIFY(source.save(imagePath));
+        TimelineModel model;
+        QVERIFY(load(model, document(imagePath, 80, 60, 30, 0, "image")));
+        FrameCapture capture(m_testCache.root());
+        configure(capture, &model);
+        FrameCaptureResult result;
+        bool done = false;
+        capture.captureSequence(500, [&](const auto& r) { result = r; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 65000);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.image.size(), source.size());
+        const QColor center = result.image.pixelColor(40, 30);
+        qInfo() << "offscreen platform capture" << center << "expected" << fill;
+        QVERIFY(std::abs(center.red() - fill.red()) <= 2);
+        QVERIFY(std::abs(center.green() - fill.green()) <= 2);
+        QVERIFY(std::abs(center.blue() - fill.blue()) <= 2);
+        QCOMPARE(center.alpha(), 255);
+
+        const auto after = window.grabWindow();
+        QVERIFY(!after.isNull());
+        QCOMPARE(after.pixelColor(after.width() / 2, after.height() / 2).rgb(), windowColor.rgb());
     }
 };
 QTEST_MAIN(FrameCaptureTest)

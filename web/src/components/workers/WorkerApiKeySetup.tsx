@@ -1,6 +1,6 @@
-import React, { memo, useCallback } from "react";
+import React, { memo, useCallback, useId } from "react";
 import { useTranslation } from "react-i18next";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import {
   AlertBanner,
@@ -9,6 +9,7 @@ import {
   EditorButton,
   FlexColumn,
   FlexRow,
+  Label,
   Text,
   TextInput,
   SPACING
@@ -57,6 +58,7 @@ interface WorkerApiKeySetupProps {
  */
 const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
   const { t } = useTranslation();
+  const inputId = useId();
   const addNotification = useNotificationStore((s) => s.addNotification);
 
   const provider = WORKER_PROVIDER_LABEL[target];
@@ -75,7 +77,7 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
     },
     [addNotification, provider, t]
   );
-  const entry = useProviderKeyEntry(keyTarget?.secretKey, handleSaved);
+  const entry = useProviderKeyEntry(keyTarget?.secretKey, handleSaved, "worker_setup");
 
   if (!keyTarget) {
     return (
@@ -91,6 +93,7 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
           <EditorButton
             density="compact"
             variant="outlined"
+            color="inherit"
             size="small"
             startIcon={<SettingsOutlinedIcon />}
             onClick={() => openSettingsTab("providers")}
@@ -113,48 +116,52 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
             {t("screens4_8.workers.apiKey.description", { provider })}
           </Caption>
         </FlexColumn>
-        <FlexRow gap={SPACING.xs} align="flex-start">
-          <TextInput
-            size="small"
-            type="password"
-            label={t("i18n-next33.provider.apiKeyLabel", { provider })}
-            placeholder={t("i18n-next33.provider.apiKeyPlaceholder", { provider })}
-            value={entry.value}
-            onChange={(e) => entry.setValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                void entry.save();
-              }
-            }}
-            errorMessage={
-              entry.rejected
-                ? t("i18n-next33.provider.keyRejected")
-                : undefined
-            }
-            slotProps={
-              entry.rejected
-                ? { formHelperText: { role: "alert" } }
-                : undefined
-            }
-            fullWidth
-          />
-          <EditorButton
-            variant="contained"
-            density="compact"
-            size="small"
-            onClick={() => void entry.save()}
-            disabled={!entry.value.trim()}
-            loading={entry.saving}
-          >
-            {t("i18n-next33.provider.connect")}
-          </EditorButton>
-        </FlexRow>
+        <FlexColumn gap={SPACING.xs}>
+          <Label htmlFor={inputId}>
+            {t("i18n-next33.provider.apiKeyLabel", { provider })}
+          </Label>
+          <FlexRow gap={SPACING.sm} align="center">
+            <TextInput
+              id={inputId}
+              size="small"
+              type="password"
+              label={t("i18n-next33.provider.apiKeyLabel", { provider })}
+              hideLabel
+              placeholder={t("i18n-next33.provider.apiKeyPlaceholder", { provider })}
+              value={entry.value}
+              onChange={(e) => entry.setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  void entry.save();
+                }
+              }}
+              error={entry.rejected}
+              fullWidth
+            />
+            <EditorButton
+              variant="contained"
+              size="small"
+              onClick={() => void entry.save()}
+              disabled={!entry.value.trim()}
+              loading={entry.saving}
+              sx={{ flexShrink: 0 }}
+            >
+              {t("i18n-next33.provider.connect")}
+            </EditorButton>
+          </FlexRow>
+          {entry.rejected && (
+            <AlertBanner severity="error">
+              {t("i18n-next33.provider.keyRejected")}
+            </AlertBanner>
+          )}
+        </FlexColumn>
         <FlexRow gap={SPACING.xs} align="center" wrap>
           <EditorButton
             density="compact"
             variant="text"
+            color="inherit"
             size="small"
-            endIcon={<OpenInNewIcon />}
+            endIcon={<OpenInNewOutlinedIcon />}
             onClick={() =>
               window.open(keyTarget.keyUrl, "_blank", "noopener,noreferrer")
             }
@@ -165,6 +172,7 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
             <EditorButton
               density="compact"
               variant="text"
+              color="inherit"
               size="small"
               onClick={() => void entry.saveAnyway()}
               disabled={entry.saving}

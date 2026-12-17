@@ -1,6 +1,7 @@
 #pragma once
 
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
+#include "server/TimelineHostContext.h"
 
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -24,6 +25,7 @@ public:
         }
         // The engine's root context owns the object.
         context->setContextProperty(QStringLiteral("timelineAssetCache"), new TimelineAssetCacheContext(root, context));
+        installMediaHost(engine, serverMediaHost(root.path()));
     }
 
     static const AssetCacheRoot& require(QQmlEngine* engine) {

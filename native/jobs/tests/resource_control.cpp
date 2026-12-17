@@ -441,6 +441,31 @@ void laneShutdownCancelsQueuedOperations(Suite& t) {
   CHECK(probe->destroyed.load() == 1 && probe->entries() == std::vector<std::string>{"body destroyed"});
 }
 
+// NET-4: A pre-stopped terminal operation on an idle open resource must retire
+// the resource immediately instead of leaving it stuck in Retiring.
+void cancelledTerminalRetiresIdleResource(Suite& t) {
+  TestExecutor lane(1);
+  auto log = std::make_shared<Probe>();
+  auto dependency = ResourceControl::create("staging", std::make_unique<TestBody>(log, "staging"), lane);
+  ResourceControl::Options options;
+  options.dependencies.push_back(*dependency->lease());
+  auto control = ResourceControl::create("encoder", std::make_unique<TestBody>(log, "encoder"), lane, std::move(options));
+  dependency->close();
+  CHECK(dependency->state() == State::Retiring && dependency->leases() == 1);
+
+  TestRun run;
+  run.stop().request_stop();
+  (void)run.submit(control->terminal(), record(control, "cancelled-terminal"));
+  CHECK(control->state() == State::Retired);
+  lane.quiesce();
+  CHECK(lane.disposedUnrun() == 1);
+  CHECK(dependency->leases() == 0 && dependency->state() == State::Retired);
+  CHECK((log->entries() == std::vector<std::string>{"encoder destroyed", "staging destroyed"}));
+  control.reset();
+  dependency.reset();
+  CHECK(lane.attached() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -455,6 +480,7 @@ int main() {
       {"portsForwardToTheLane", portsForwardToTheLane},
       {"destroyOnExactCounts", destroyOnExactCounts},
       {"laneShutdownCancelsQueuedOperations", laneShutdownCancelsQueuedOperations},
+      {"cancelledTerminalRetiresIdleResource", cancelledTerminalRetiresIdleResource},
   };
   const char* only = std::getenv("JOBS_TEST_ONLY");
   for (const auto& [name, fn] : tests) {

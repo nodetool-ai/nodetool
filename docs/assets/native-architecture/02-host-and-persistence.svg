@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820" role="img" aria-labelledby="t d">
+  <title id="t">AppHost &amp; Persistence Modes</title>
+  <desc id="d">How native apps access local SQLite, the multi-app daemon, remote servers, and local AI providers through one AppHost interface.</desc>
+  <defs>
+            <linearGradient id="canvas-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0b0d11"/>
+              <stop offset="100%" stop-color="#08090c"/>
+            </linearGradient>
+            <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="14" cy="14" r="0.9" fill="#232732" fill-opacity="0.45"/>
+            </pattern>
+            
+                <marker id="arr-neutral" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#8a92a0"/>
+                </marker>
+                
+                <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#5b8ee6"/>
+                </marker>
+                
+                <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#22d3ee"/>
+                </marker>
+                
+                <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#34d399"/>
+                </marker>
+                
+                <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#d07bf2"/>
+                </marker>
+                
+                <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f59e0b"/>
+                </marker>
+                
+                <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f87171"/>
+                </marker>
+                </defs>
+<rect width="1440" height="820" rx="18" fill="url(#canvas-bg)"/><rect width="1440" height="820" rx="18" fill="url(#dots)"/><rect x="0.75" y="0.75" width="1438.5" height="818.5" rx="17.5" fill="none" stroke="#1f232c" stroke-width="1.5"/>
+<g><rect x="56" y="446" width="308" height="326" rx="14" fill="#0e1d17" fill-opacity="0.7" stroke="#1e523d" stroke-width="1.25"/><rect x="56" y="464" width="4" height="22" rx="2" fill="#34d399"/><text x="76" y="480" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#7ee8bf">Mode A · Local</text><text x="76" y="500" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">In-process SQLite</text></g>
+<g><rect x="396" y="446" width="308" height="326" rx="14" fill="#1d160c" fill-opacity="0.7" stroke="#5c4218" stroke-width="1.25" stroke-dasharray="7 5"/><rect x="396" y="464" width="4" height="22" rx="2" fill="#f59e0b"/><text x="416" y="480" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#fcd36a">Mode B · Daemon</text><text x="416" y="500" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">NODETOOL_DAEMON=1</text></g>
+<g><rect x="736" y="446" width="308" height="326" rx="14" fill="#111926" fill-opacity="0.7" stroke="#284166" stroke-width="1.25"/><rect x="736" y="464" width="4" height="22" rx="2" fill="#5b8ee6"/><text x="756" y="480" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#9bc0ff">Mode C · Remote</text><text x="756" y="500" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Cloud or self-hosted</text></g>
+<g><rect x="1076" y="446" width="308" height="326" rx="14" fill="#1a1221" fill-opacity="0.7" stroke="#4c2b5e" stroke-width="1.25" stroke-dasharray="7 5"/><rect x="1076" y="464" width="4" height="22" rx="2" fill="#d07bf2"/><text x="1096" y="480" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#e4aef9">Local AI Sidecar</text><text x="1096" y="500" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">No-server chat &amp; tools</text></g>
+<path d="M 720 244 L 720 290" fill="none" stroke="#5b8ee6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-blue)"/>
+<path d="M 210.0 380 L 210.0 442" fill="none" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-green)"/>
+<path d="M 210.0 620 L 210.0 649" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-green)"/>
+<path d="M 550.0 380 L 550.0 442" fill="none" stroke="#f59e0b" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+<path d="M 550.0 620 L 550.0 649" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+<path d="M 890.0 380 L 890.0 442" fill="none" stroke="#5b8ee6" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-blue)"/>
+<path d="M 890.0 620 L 890.0 649" fill="none" stroke="#5b8ee6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)"/>
+<path d="M 1230.0 380 L 1230.0 442" fill="none" stroke="#d07bf2" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-purple)"/>
+<path d="M 1230.0 620 L 1230.0 649" fill="none" stroke="#d07bf2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
+<g><rect x="220" y="168" width="1000" height="76" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><rect x="234" y="168" width="972" height="3" rx="1.5" fill="#5b8ee6"/><text x="720.0" y="202.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Native Apps (Qt Quick UI Thread)</text><text x="720.0" y="223.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">timeline  ·  node-editor  ·  document-editor  ·  chat</text></g>
+<g><rect x="160" y="294" width="1120" height="86" rx="10" fill="#0e1c1f" stroke="#1d4e59" stroke-width="1.4"/><rect x="174" y="294" width="1092" height="3" rx="1.5" fill="#22d3ee"/><text x="720.0" y="323.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">AppHost + qt-bridge</text><text x="720.0" y="344.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">documents  ·  rows  ·  media-store  ·  settings  ·  secrets  ·  providers</text><text x="720.0" y="363.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7de8f7">Async Op&lt;T&gt;  ·  Receiver::post() onto Qt loop</text></g>
+<g><rect x="74" y="522" width="272" height="98" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="210.0" y="557.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">nodetool_datastore</text><text x="210.0" y="578.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">writer.lock + ChangeBus</text><text x="210.0" y="597.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7ee8bf">QuickJS Read / Write lanes</text></g>
+<g><rect x="74" y="652" width="272" height="98" rx="10" fill="#12141a" stroke="#262a34" stroke-width="1.4"/><text x="210.0" y="687.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Local Disk &amp; Keychain</text><text x="210.0" y="708.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">nodetool.sqlite3</text><text x="210.0" y="727.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e6e9ef">OS keychain secrets</text></g>
+<g><rect x="414" y="522" width="272" height="98" rx="10" fill="#1d160c" stroke="#5c4218" stroke-width="1.4"/><text x="550.0" y="557.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">nodetool-daemon</text><text x="550.0" y="578.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">C++ store · zero QuickJS</text><text x="550.0" y="597.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#fcd36a">Unix socket / named pipe</text></g>
+<g><rect x="414" y="652" width="272" height="98" rx="10" fill="#12141a" stroke="#262a34" stroke-width="1.4"/><text x="550.0" y="687.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Shared Folder + Migrate</text><text x="550.0" y="708.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Serves multiple apps</text><text x="550.0" y="727.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e6e9ef">Child nodetool-migrate</text></g>
+<g><rect x="754" y="522" width="272" height="98" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><text x="890.0" y="557.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">server-session</text><text x="890.0" y="578.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">HTTP/2 + WebSocket feed</text><text x="890.0" y="597.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#9bc0ff">MediaStore 256 KiB cache</text></g>
+<g><rect x="754" y="652" width="272" height="98" rx="10" fill="#12141a" stroke="#262a34" stroke-width="1.4" stroke-dasharray="6 4"/><text x="890.0" y="687.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">NodeTool Server</text><text x="890.0" y="708.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">REST · tRPC · MsgPack WS</text><text x="890.0" y="727.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e6e9ef">Keys stay on server</text></g>
+<g><rect x="1094" y="522" width="272" height="98" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><text x="1230.0" y="557.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">nodetool_providers</text><text x="1230.0" y="578.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Work lane key isolation</text><text x="1230.0" y="597.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">JSONL stdin / stdout</text></g>
+<g><rect x="1094" y="652" width="272" height="98" rx="10" fill="#12141a" stroke="#262a34" stroke-width="1.4"/><text x="1230.0" y="687.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Node 22 Sidecar</text><text x="1230.0" y="708.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">OpenAI · Anthropic · Gemini</text><text x="1230.0" y="727.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e6e9ef">Zero retained API keys</text></g>
+
+            <g>
+              <text x="56" y="54" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600"
+                    letter-spacing="1.6" fill="#5b8ee6">02 / 05 · DATA &amp; PROCESSES</text>
+              <text x="56" y="88" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="700"
+                    fill="#f7f8f8">AppHost &amp; Persistence Modes</text>
+              <text x="56" y="114" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400"
+                    fill="#8f97a6">Every native app talks through one C++20 facade — switching cleanly between local, multi-app daemon, and remote server</text>
+              <line x1="56" y1="136" x2="1384" y2="136" stroke="#1c2029" stroke-width="1"/>
+            </g>
+            
+</svg>

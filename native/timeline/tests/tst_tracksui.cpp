@@ -36,7 +36,7 @@
 #include "ui/BenchMedia.h"
 #include "ui/MediaPreviews.h"
 #include "server/AutosaveController.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "TestHttpServer.h"
 #include "ui/RulerCanvas.h"
 #include "ui/TimelineGestureArea.h"
@@ -1561,12 +1561,8 @@ private slots:
         load({8, 80}, 10, 3000);
         seed(10, 3000);
         controller()->setSelection({"c-0-2", "c-0-5"});
-        auto* button = region->findChild<QQuickItem*>("zoomSelection");
-        QVERIFY(button);
         const auto before = model->documentJson();
-        const auto point = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
-        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
-        frame();
+        triggerMenuItem(QStringLiteral("timelineOptionsButton"), QStringLiteral("timelineOptionsMenu"), QStringLiteral("zoomSelection"));
         QVERIFY(vs->msPerPx() < 10);
         QVERIFY(vs->timeAtViewportX(0) <= 2000);
         QVERIFY(vs->timeAtViewportX(vs->viewportWidthPx()) >= 5800);
@@ -3438,6 +3434,46 @@ private slots:
         json.insert("clips", clips);
         return json;
     }
+    QQuickItem* menuItemNamed(QObject* menu, const QString& name) const {
+        if (menu) {
+            if (auto* direct = menu->findChild<QQuickItem*>(name)) return direct;
+            if (auto* content = menu->property("contentItem").value<QQuickItem*>()) {
+                QQuickItem* found = nullptr;
+                collect(content, [&](QQuickItem* it) {
+                    if (!found && it->objectName() == name) found = it;
+                });
+                if (found) return found;
+            }
+        }
+        QQuickItem* found = nullptr;
+        collect(view->contentItem(), [&](QQuickItem* it) {
+            if (!found && it->objectName() == name) found = it;
+        });
+        return found;
+    }
+    void openMenuAndWaitForItem(const QString& buttonName, const QString& menuName, const QString& itemId,
+                                QObject*& menuOut, QQuickItem*& itemOut, bool firstRow = false) {
+        click(itemCenter(buttonName));
+        menuOut = region->findChild<QObject*>(menuName);
+        QVERIFY2(menuOut, qPrintable(menuName));
+        QTRY_VERIFY(menuOut->property("opened").toBool());
+        const QString itemName = QStringLiteral("menu-item-") + itemId;
+        QQuickItem* found = nullptr;
+        QTRY_VERIFY2((found = menuItemNamed(menuOut, itemName))
+                     && found->isVisible()
+                     && found->width() > 0 && found->height() > 0
+                     && (firstRow || found->y() > 0),
+                     qPrintable(itemName));
+        itemOut = found;
+    }
+    void triggerMenuItem(const QString& buttonName, const QString& menuName, const QString& itemId, bool firstRow = false) {
+        QObject* menu = nullptr;
+        QQuickItem* menuItem = nullptr;
+        openMenuAndWaitForItem(buttonName, menuName, itemId, menu, menuItem, firstRow);
+        if (QTest::currentTestFailed()) return;
+        click(menuItem->mapToScene(QPointF(menuItem->width() / 2, menuItem->height() / 2)).toPoint());
+        QTRY_VERIFY(!menu->property("visible").toBool());
+    }
     void click(QPoint at, Qt::KeyboardModifiers mods = {}) {
         QTest::mouseClick(view.get(), Qt::LeftButton, mods, at);
         frame();
@@ -3627,54 +3663,122 @@ private slots:
     void toolbarDropsItsLabelsWhenNarrow() {
         load({2, 4});
         QQuickItem* select = itemNamed("tool_select");
+        QQuickItem* moreTools = itemNamed("moreToolsButton");
+        QQuickItem* dropMode = itemNamed("dropModeButton");
         auto* toolbar = itemNamed("timelineToolbar");
+        QVERIFY(select && moreTools && dropMode && toolbar);
         view->resize(2000, kRegionHeight);
         frame();
         QVERIFY2(!select->property("compact").toBool(), qPrintable(QStringLiteral("toolbar width=%1 available=%2 row=%3 needed=%4")
             .arg(toolbar->width()).arg(toolbar->property("available").toDouble()).arg(toolbar->property("rowWidth").toDouble())
             .arg(toolbar->property("neededWidth").toDouble())));
         QVERIFY(select->width() > 28);
-        QCOMPARE(itemNamed("tool_slip")->width(), 28.0);  // iconOnly in both
-        view->resize(kRegionWidth, kRegionHeight);
+        QVERIFY(!moreTools->property("compact").toBool());
+        QVERIFY(moreTools->width() > 28);
+        QVERIFY(!dropMode->property("compact").toBool());
+        QVERIFY(dropMode->width() > 28);
+        const int narrowWidth = std::max(300, static_cast<int>(std::floor(toolbar->property("rowWidth").toDouble())));
+        view->resize(narrowWidth, kRegionHeight);
         frame();
         QVERIFY(select->property("compact").toBool());
-        QVERIFY(toolbar->property("rowWidth").toDouble() <= toolbar->property("available").toDouble());
-        view->resize(700, kRegionHeight);
-        frame();
-        QVERIFY(select->property("compact").toBool());
+        QVERIFY(moreTools->property("compact").toBool());
+        QVERIFY(dropMode->property("compact").toBool());
         QCOMPARE(select->width(), 28.0);
+        QCOMPARE(moreTools->width(), 28.0);
+        QCOMPARE(dropMode->width(), 28.0);
+        QVERIFY(toolbar->property("rowWidth").toDouble() <= toolbar->property("available").toDouble());
         QVERIFY(!itemNamed("zoomSlider")->isVisible());
-        view->resize(600, kRegionHeight);
+        const int overflowWidth = std::max(220, static_cast<int>(std::floor(toolbar->property("rowWidth").toDouble())) - 12);
+        view->resize(overflowWidth, kRegionHeight);
         frame();
         auto* viewport = itemNamed("timelineToolViewport");
-        auto* help = itemNamed("helpButton");
+        auto* add = itemNamed("timelineAddButton");
+        QVERIFY(viewport && add);
         QVERIFY(viewport->clip());
+        QVERIFY(viewport->width() > 0);
         QVERIFY(viewport->property("contentWidth").toDouble() > viewport->width());
         QVERIFY(viewport->mapToScene(QPointF(viewport->width(), 0)).x()
-                <= help->mapToScene(QPointF()).x());
+                <= add->mapToScene(QPointF()).x());
         view->resize(2000, kRegionHeight);
         frame();
         QVERIFY(!select->property("compact").toBool());
+        QVERIFY(!moreTools->property("compact").toBool());
+        QVERIFY(!dropMode->property("compact").toBool());
+        QVERIFY(moreTools->width() > 28);
+        QVERIFY(dropMode->width() > 28);
+        QVERIFY(itemNamed("zoomSlider")->isVisible());
     }
 
     void dropModesAreOneChoice() {
         load({2, 4});
         auto* g = controller();
-        click(itemCenter("dropMode_insert"));
+        auto* dropModeButton = itemNamed("dropModeButton");
+        QVERIFY(dropModeButton);
+        QCOMPARE(g->dropMode(), QStringLiteral("overwrite"));
+        QCOMPARE(dropModeButton->property("label").toString(), QStringLiteral("Overwrite"));
+        QObject* dropMenu = nullptr;
+        QQuickItem* insertItem = nullptr;
+        openMenuAndWaitForItem(QStringLiteral("dropModeButton"), QStringLiteral("dropModeMenu"),
+                               QStringLiteral("insert"), dropMenu, insertItem);
+        if (QTest::currentTestFailed()) return;
+        auto* overwriteItem = menuItemNamed(dropMenu, QStringLiteral("menu-item-overwrite"));
+        QVERIFY(overwriteItem);
+        QVERIFY(overwriteItem->property("checked").toBool());
+        QVERIFY(!insertItem->property("checked").toBool());
+        click(insertItem->mapToScene(QPointF(insertItem->width() / 2, insertItem->height() / 2)).toPoint());
+        QTRY_VERIFY(!dropMenu->property("visible").toBool());
         QCOMPARE(g->dropMode(), QStringLiteral("insert"));
-        QVERIFY(itemNamed("dropMode_insert")->property("active").toBool());
-        QVERIFY(!itemNamed("dropMode_overwrite")->property("active").toBool());
-        click(itemCenter("dropMode_overlap"));
+        QCOMPARE(dropModeButton->property("label").toString(), QStringLiteral("Insert"));
+        QVERIFY(!dropModeButton->property("active").toBool());
+
+        QQuickItem* overlapItem = nullptr;
+        openMenuAndWaitForItem(QStringLiteral("dropModeButton"), QStringLiteral("dropModeMenu"),
+                               QStringLiteral("overlap"), dropMenu, overlapItem);
+        if (QTest::currentTestFailed()) return;
+        auto* checkedInsertItem = menuItemNamed(dropMenu, QStringLiteral("menu-item-insert"));
+        overwriteItem = menuItemNamed(dropMenu, QStringLiteral("menu-item-overwrite"));
+        QVERIFY(checkedInsertItem && overwriteItem);
+        QVERIFY(checkedInsertItem->property("checked").toBool());
+        QVERIFY(!overwriteItem->property("checked").toBool());
+        click(overlapItem->mapToScene(QPointF(overlapItem->width() / 2, overlapItem->height() / 2)).toPoint());
+        QTRY_VERIFY(!dropMenu->property("visible").toBool());
         QCOMPARE(g->dropMode(), QStringLiteral("overlap"));
+        QCOMPARE(dropModeButton->property("label").toString(), QStringLiteral("Overlap"));
+
         click(itemCenter("snapToggle"));
         QVERIFY(!g->snapEnabled());
-        click(itemCenter("linkedToggle"));
+        triggerMenuItem(QStringLiteral("timelineOptionsButton"), QStringLiteral("timelineOptionsMenu"), QStringLiteral("linked"));
         QVERIFY(!g->linkedSelection());
         QVERIFY(region->property("followPlayhead").toBool());
-        click(itemCenter("followToggle"));
+        triggerMenuItem(QStringLiteral("timelineOptionsButton"), QStringLiteral("timelineOptionsMenu"), QStringLiteral("follow"));
         QVERIFY(!region->property("followPlayhead").toBool());
-        click(itemCenter("rippleToggle"));
+        triggerMenuItem(QStringLiteral("timelineOptionsButton"), QStringLiteral("timelineOptionsMenu"), QStringLiteral("ripple"));
         QVERIFY(g->rippleMode());
+
+        auto* moreTools = itemNamed("moreToolsButton");
+        QVERIFY(moreTools);
+        QVERIFY(!moreTools->property("active").toBool());
+        QCOMPARE(moreTools->property("label").toString(), QStringLiteral("Tools"));
+        triggerMenuItem(QStringLiteral("moreToolsButton"), QStringLiteral("moreToolsMenu"), QStringLiteral("slip"));
+        QCOMPARE(g->activeTool(), QStringLiteral("slip"));
+        QVERIFY(moreTools->property("active").toBool());
+        QCOMPARE(moreTools->property("label").toString(), QStringLiteral("Slip"));
+        click(itemCenter("tool_select"));
+        QCOMPARE(g->activeTool(), QStringLiteral("select"));
+        QVERIFY(!moreTools->property("active").toBool());
+        QCOMPARE(moreTools->property("label").toString(), QStringLiteral("Tools"));
+
+        QObject* addMenu = nullptr;
+        QQuickItem* addTextItem = nullptr;
+        openMenuAndWaitForItem(QStringLiteral("timelineAddButton"), QStringLiteral("timelineAddMenu"),
+                               QStringLiteral("addText"), addMenu, addTextItem, true);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(addTextItem->isEnabled());
+        auto* generateItem = menuItemNamed(addMenu, QStringLiteral("menu-item-generate"));
+        QVERIFY(generateItem);
+        QVERIFY(generateItem->isEnabled());
+        click(addTextItem->mapToScene(QPointF(addTextItem->width() / 2, addTextItem->height() / 2)).toPoint());
+        QTRY_VERIFY(!addMenu->property("visible").toBool());
     }
 
     // ── M2b: markers and the in/out range ──
@@ -3800,7 +3904,7 @@ private slots:
         region->forceActiveFocus();
         key(Qt::Key_Question, Qt::ShiftModifier, "?");
         QCOMPARE(toggled.count(), 1);
-        click(itemCenter("helpButton"));
+        triggerMenuItem(QStringLiteral("timelineOptionsButton"), QStringLiteral("timelineOptionsMenu"), QStringLiteral("shortcuts"));
         QCOMPARE(toggled.count(), 2);
         // The sheet itself: the web's groups, rows and keys under the preset.
         QQmlComponent component(view->engine());
@@ -4050,13 +4154,13 @@ private slots:
 
     // ── M2b: the save state of a server timeline ──
     // A stand-in with the AutosaveController's properties (src/server/
-    // AutosaveController.h: dirty, saving, conflict, stripped, lastError).
+    // AutosaveController.h: dirty, saving, conflict, unknownFields, lastError).
     void saveStateShowsAsTheWebShowsIt() {
         load({2, 2});
         QQmlEngine* engine = view->engine();
         QQmlComponent fake(engine);
         fake.setData("import QtQuick\nQtObject { property bool dirty: false; property bool saving: false;"
-                     " property bool conflict: false; property var stripped: []; property string lastError: \"\";"
+                     " property bool conflict: false; property var unknownFields: []; property string lastError: \"\";"
                      " property string keptCopy: \"\"; property string recoveryError: \"\" }",
                      QUrl());
         std::unique_ptr<QObject> saver(fake.create());
@@ -4122,17 +4226,18 @@ private slots:
         saver->setProperty("conflict", false);
         saver->setProperty("lastError", "");
         QVERIFY(!find("conflictBanner")->isVisible());
-        saver->setProperty("stripped", QStringList{"clips[3].lut", "tempo.swing"});
-        QVERIFY(find("strippedBanner")->isVisible());
+        saver->setProperty("unknownFields", QStringList{"clips[3].lut", "tempo.swing"});
+        QVERIFY(find("unknownFieldsBanner")->isVisible());
         QString title;
-        collect(find("strippedBanner"), [&](QQuickItem* it) { if (it->objectName() == "alertTitle") title = it->property("text").toString(); });
-        QCOMPARE(title, QStringLiteral("The server did not keep 2 fields of the saved timeline."));
-        shot("stripped");
-        // Dismissed until a new strip list arrives.
-        rootItem->property("banners").value<QObject*>()->setProperty("strippedDismissed", true);
-        QVERIFY(!find("strippedBanner")->isVisible());
-        saver->setProperty("stripped", QStringList{"x"});
-        QVERIFY(find("strippedBanner")->isVisible());
+        collect(find("unknownFieldsBanner"), [&](QQuickItem* it) { if (it->objectName() == "alertTitle") title = it->property("text").toString(); });
+        QVERIFY2(title.startsWith(QStringLiteral("The server does not know 2 fields of this timeline, so it did not save it.")), qPrintable(title));
+        QVERIFY2(title.contains(QStringLiteral("Update the app")), qPrintable(title));
+        shot("unknown-fields");
+        // Dismissed until a new refusal arrives.
+        rootItem->property("banners").value<QObject*>()->setProperty("unknownFieldsDismissed", true);
+        QVERIFY(!find("unknownFieldsBanner")->isVisible());
+        saver->setProperty("unknownFields", QStringList{"x"});
+        QVERIFY(find("unknownFieldsBanner")->isVisible());
         // A local file has no saver: no status.
         rootItem->setProperty("saver", QVariant::fromValue<QObject*>(nullptr));
         QVERIFY(!find("saveStatus")->isVisible());
@@ -4679,7 +4784,7 @@ private slots:
 
 
     // Review F3: the banners with the real AutosaveController against a test
-    // server. A strip must not advertise a recovery of an earlier edit.
+    // server.
     void saveBannersFollowTheRealController() {
         load({1, 1});
         TestHttpServer http;
@@ -4719,89 +4824,26 @@ private slots:
         };
         int value = 0;
         const auto docFn = [&]() { QJsonObject d = raw; d.insert("durationMs", 1000 + value); return d; };
-        const QByteArray stripOk = R"({"result":{"data":{"id":"ui","updatedAt":"u1","stripped":["clips.0.lut"]}}})";
+        const QByteArray refusal = R"({"error":{"message":"The document has fields the schema does not declare. Nothing was saved.","data":{"code":"BAD_REQUEST","httpStatus":400,"apiCode":"UNKNOWN_FIELDS","unknownFields":["document.clips[0].lut"]}}})";
         const QByteArray conflictBody = R"({"error":{"message":"Timeline has been modified since last load","data":{"code":"CONFLICT","httpStatus":409,"apiCode":"ALREADY_EXISTS"}}})";
 
-        // A strip whose copy cannot be written: no claim of a copy.
+        // A refusal for undeclared keys: the banner names the fields and the recovery copy.
         {
-            http.setPost([&](const QByteArray&, const QByteArray&) { return stripOk; });
-            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.filePath("blocked/no-such-folder")};
+            http.setPost([&](const QByteArray&, const QByteArray&) { return refusal; });
+            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.path()};
             nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
             saver.setQuitFallbackDirs({dir.filePath("blocked/also-not")});
             saver.setAutosave(false);
             // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
             undo.push(new Bump(&value));
             const nt::server::SaveResult r = saver.saveNow();
-            QVERIFY(!r.ok && r.keptCopy.isEmpty() && !r.recoveryError.isEmpty());  // No complete copy exists, so the save fails.
+            QVERIFY(!r.ok && !r.conflict);
+            QCOMPARE(r.keptCopy, dir.filePath(QStringLiteral("ui.recovery.json")));
             auto root = banners(&saver);
             frame();
-            QVERIFY(visible(root.get(), "strippedBanner"));
-            const QString detail = text(root.get(), "strippedBanner", "alertDetail");
-            QVERIFY2(detail.startsWith(QStringLiteral("clips.0.lut")), qPrintable(detail));
-            QVERIFY2(!detail.contains(QStringLiteral("kept")), qPrintable(detail));
-        }
-        // m2b F3: a stale recovery must not appear in the strip banner.
-        {
-            int calls = 0;
-            const QByteArray unavailable = R"({"error":{"message":"Unavailable","data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":503}}})";
-            http.setPost([&](const QByteArray&, const QByteArray&) { return ++calls == 1 ? unavailable : stripOk; });
-            const QString backup = dir.filePath(QStringLiteral("stale-copy"));
-            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), backup};
-            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
-            saver.setQuitFallbackDirs({dir.filePath("blocked/also-not")});
-            saver.setAutosave(false);
-            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-            undo.push(new Bump(&value));
-            const QJsonObject firstDoc = docFn();
-            const auto failed = saver.saveNow();
-            QVERIFY(!failed.ok && !failed.conflict);
-            const QString recovery = dir.filePath(QStringLiteral("stale-copy/ui.recovery.json"));
-            QCOMPARE(failed.keptCopy, recovery);
-            QFile oldCopy(recovery);
-            QVERIFY(oldCopy.open(QIODevice::ReadOnly));
-            QCOMPARE(QJsonDocument::fromJson(oldCopy.readAll()).object(), firstDoc);
-            oldCopy.close();
-            auto root = banners(&saver);
-            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-            undo.push(new Bump(&value));
-            QVERIFY(docFn() != firstDoc);
-            QVERIFY(QDir(backup).mkpath(QStringLiteral("ui.stripped.json")));
-            QVERIFY(!saver.saveNow().ok);  // The strip copy is blocked, so no complete copy exists.
-            frame();
-            QVERIFY(visible(root.get(), "strippedBanner"));
-            const QString detail = text(root.get(), "strippedBanner", "alertDetail");
-            QVERIFY2(!detail.contains(recovery), qPrintable(detail));
-            QVERIFY2(!detail.contains(QStringLiteral("A copy of your edits is in ")), qPrintable(detail));
-            QVERIFY2(detail.contains(QStringLiteral("could not be written")), qPrintable(detail));
-            QVERIFY(saver.keptCopy().isEmpty());
-            QVERIFY(!saver.recoveryError().isEmpty());
-            QVERIFY(oldCopy.open(QIODevice::ReadOnly));
-            QCOMPARE(QJsonDocument::fromJson(oldCopy.readAll()).object(), firstDoc);
-        }
-        // A fallback copy is named exactly, including its server/account scope.
-        {
-            http.setPost([&](const QByteArray&, const QByteArray&) { return stripOk; });
-            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.filePath("blocked/no-such-folder")};
-            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
-            const QString fallback = dir.filePath(QStringLiteral("fallback"));
-            saver.setQuitFallbackDirs({fallback});
-            saver.setAutosave(false);
-            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
-            undo.push(new Bump(&value));
-            const auto saved = saver.saveNow();
-            QVERIFY(saved.ok);
-            nt::server::ServerClient client(http.base(), QString());
-            const QString expected = QDir(fallback).filePath(nt::server::safePathPart(client.serverKey()) + u'/' +
-                nt::server::safePathPart(client.userKey()) + QStringLiteral("/ui.stripped.json"));
-            QCOMPARE(saved.keptCopy, expected);
-            QFile copy(expected);
-            QVERIFY(copy.open(QIODevice::ReadOnly));
-            QCOMPARE(QJsonDocument::fromJson(copy.readAll()).object(), docFn());
-            auto root = banners(&saver);
-            frame();
-            QVERIFY(visible(root.get(), "strippedBanner"));
-            QCOMPARE(text(root.get(), "strippedBanner", "alertDetail"),
-                     QStringLiteral("clips.0.lut. A copy of your edits is in ") + expected + u'.');
+            QVERIFY(visible(root.get(), "unknownFieldsBanner"));
+            QCOMPARE(text(root.get(), "unknownFieldsBanner", "alertDetail"),
+                     QStringLiteral("document.clips[0].lut. A copy of your edits is in ") + r.keptCopy + u'.');
         }
         // A conflict: the banner shows, with the controller's own error.
         {
@@ -4817,7 +4859,7 @@ private slots:
             auto root = banners(&saver);
             frame();
             QVERIFY(visible(root.get(), "conflictBanner"));
-            QVERIFY(!visible(root.get(), "strippedBanner"));
+            QVERIFY(!visible(root.get(), "unknownFieldsBanner"));
             QCOMPARE(text(root.get(), "conflictBanner", "alertDetail").left(saver.lastError().size()), saver.lastError());
         }
     }

@@ -19,9 +19,11 @@ import {
   Box,
   Caption,
   FlexRow,
+  MOTION,
   SPACING,
   Text,
-  TYPOGRAPHY
+  TYPOGRAPHY,
+  reducedMotion
 } from "../ui_primitives";
 
 export interface SceneHeaderProps {
@@ -38,7 +40,21 @@ const headerSx = {
   pt: SPACING.md,
   pb: SPACING.xs,
   borderBottom: "1px solid",
-  borderColor: "divider"
+  borderColor: "divider",
+  "& .scene-header-hover-action": {
+    opacity: 0,
+    transition: MOTION.opacity,
+    ...reducedMotion({ transition: MOTION.none })
+  },
+  "&:hover .scene-header-hover-action, &:focus-within .scene-header-hover-action":
+    {
+      opacity: 1
+    },
+  "@media (pointer: coarse)": {
+    "& .scene-header-hover-action": {
+      opacity: 1
+    }
+  }
 } as const;
 
 const numberSx = {
@@ -54,7 +70,7 @@ const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
 }) => {
   const { t, i18n } = useTranslation();
   return (
-    <Box sx={headerSx}>
+    <Box className="scene-header" sx={headerSx}>
       <FlexRow align="baseline" gap={SPACING.md} wrap>
         <Text component="h3" size="small" sx={numberSx}>
           {t("screens4_14.storyboard.sceneHeader.title", {

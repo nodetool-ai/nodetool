@@ -382,11 +382,14 @@ describe("TC6: consent and exchange on different server processes", () => {
 });
 
 describe("TC2 and TC3: each credential only where it belongs", () => {
-  it("TC2: an ntd_ token is refused on /mcp and accepted on the API", async () => {
+  it("TC2: an ntd_ token is accepted on /mcp and on the API", async () => {
     const app = await buildApp();
     const tokens = await signIn(app);
-    expect(await decideOauthBearer(tokens.access_token, "/mcp")).toMatchObject({
-      kind: "deny"
+    expect(await decideOauthBearer(tokens.access_token, "/mcp", "POST")).toEqual({
+      kind: "grant",
+      userId: "user-a",
+      nativeSessionId: tokens.session_id,
+      nativeTokenExpiresAt: expect.any(Number)
     });
     expect(await decideOauthBearer(tokens.access_token, "/api/workflows")).toEqual({
       kind: "grant",

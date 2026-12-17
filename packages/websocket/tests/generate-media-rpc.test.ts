@@ -956,7 +956,7 @@ describe("generate_media RPC (parameter passthrough)", () => {
     await runner.disconnect();
   });
 
-  it("image: still refuses reference images outside image_edit", async () => {
+  it("image: forwards reference_images through imageToImages when the model supports image_to_image", async () => {
     configureAssets(["style-a"]);
     const runner = await makeRunner(ws, makeProvider);
     const out = await runOne(ws, runner, {
@@ -970,8 +970,31 @@ describe("generate_media RPC (parameter passthrough)", () => {
         reference_images: [{ asset_id: "style-a" }]
       }
     });
-    expect(out.error).toBeDefined();
+    expect(out.error).toBeUndefined();
     expect(captured.textToImages).toHaveLength(0);
+    expect(captured.imageToImages).toHaveLength(1);
+    expect(captured.imageToImages[0].images).toEqual([REF_BYTES["style-a"]]);
+    await runner.disconnect();
+  });
+
+  it("inpaint: refuses reference_images outside image, image_edit, and video_edit", async () => {
+    configureAssets(["src-p3", "mask-p3", "style-a"]);
+    const runner = await makeRunner(ws, makeProvider);
+    const out = await runOne(ws, runner, {
+      command: "generate_media",
+      request_id: "p-refs-inpaint",
+      data: {
+        mode: "inpaint",
+        provider: "fake",
+        model: "m",
+        prompt: "fill the sky",
+        source_asset_id: "src-p3",
+        mask_asset_id: "mask-p3",
+        reference_images: [{ asset_id: "style-a" }]
+      }
+    });
+    expect(out.error).toBeDefined();
+    expect(captured.inpaintImages).toHaveLength(0);
     await runner.disconnect();
   });
 

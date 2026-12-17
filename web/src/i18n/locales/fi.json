@@ -1754,7 +1754,7 @@
       "title": "Yhdistä tekoälypalveluntarjoaja",
       "allProviders": "Näytä kaikki palveluntarjoajat asetuksissa",
       "done": "Valmis",
-      "chooseProvider": "Valitse tili tai API-avain käyttääksesi malleja työnkuluissasi.",
+      "chooseProvider": "Valitse tili tai API-avain kuvien, videoiden, äänen tai keskustelujen luomiseen.",
       "capabilityPrompt": "Yhdistä palveluntarjoaja ominaisuudelle {{capability}} jatkaaksesi.",
       "billing": "API-käyttösi laskutetaan suoraan palveluntarjoajasi tililtä.",
       "localTitle": "Haluatko käyttää paikallisia malleja?",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "Määritä Asetuksissa",
       "credentialsRejected": "Ajo pysähtyi, koska {{provider}} hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
       "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
-      "stepPromptNone": "Yhdistä jokin näistä palveluntarjoajista suorittaaksesi tämän vaiheen."
+      "stepPromptNone": "Yhdistä jokin näistä palveluntarjoajista suorittaaksesi tämän vaiheen.",
+      "billingAndSecurity": "API-käyttö laskutetaan suoraan palveluntarjoajaltasi. Avaimet salataan ja hallitaan Asetuksissa."
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "taito",
       "plural": "taidot",
       "panelError": "Taitopaneelin lataus epäonnistui",
-      "emptyDescription": "Luo taito työtilan Uusi-valikosta."
+      "emptyDescription": "Luo taito työtilan Uusi-valikosta.",
+      "yourSkills": "Omat taitosi"
     },
     "login": {
       "cloudAlpha": "Pilvi-alfa",
@@ -2600,7 +2602,15 @@
         "title": "Paikalliset mallit",
         "description": "Lataa ja hallitse malleja, jotka toimivat tällä tietokoneella.",
         "open": "Avaa paikalliset mallit"
-      }
+      },
+      "connectedProvidersHelp": "API-avaimet ja kirjautumiset avaavat palveluntarjoajan mallit chatissa, työnkuluissa ja Createssa. Valitse oletusmalleista, mitkä mallit täytetään uusiin solmuihin.",
+      "onThisComputerHelp": "Aja malleja omalla laitteistollasi tai käytä kirjautuneita Chrome-välilehtiä maksamatta API-avaimista.",
+      "providerCatalogHelp": "Yhdistä pilvipalveluntarjoajat API-avaimella tai tilikirjautumisella. Avaimet salataan eikä niitä tallenneta työnkulkutiedostoihin.",
+      "apiKeyConnected": "API-avain yhdistetty",
+      "signInForCodex": "Kirjaudu sisään Codexia varten",
+      "testConnection": "Testaa yhteys",
+      "removeKey": "Poista avain",
+      "signInWithChatGpt": "Kirjaudu ChatGPT:llä"
     },
     "customProviders": {
       "addEndpoint": "Lisää päätepiste",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} videomallia",
       "videoModels": "Videomallit",
       "videoModelsHelp": "Tunnistettu malliluettelosta. Lisää tunnukset, jotka Testaa ei löydä. Kutsut menevät osoitteeseen /videos.",
-      "videoModelsPlaceholder": "Valinnainen, esim. kling-v2, veo-3"
+      "videoModelsPlaceholder": "Valinnainen, esim. kling-v2, veo-3",
+      "endpointHelper": "Anna koko URL-osoite API-versiopolkuineen (yleensä /v1). Päätepisteet ja API-avaimet salataan ja tallennetaan tilillesi."
     },
     "numberSetting": {
       "rangeHint": "Alue {{min}}–{{max}}, oletus {{defaultValue}}."
@@ -3244,7 +3255,11 @@
         "viewClipFullscreen": "Näytä leike {{number}} koko näytöllä",
         "viewFullscreen": "Näytä koko näytöllä",
         "viewStillFullscreen": "Näytä pysäytyskuva {{number}} koko näytöllä",
-        "viewTakes": "Näytä otot"
+        "viewTakes": "Näytä otot",
+        "takeActions": "Oton toiminnot",
+        "takeActionsNumbered": "Oton {{number}} toiminnot",
+        "setAsCurrent": "Aseta nykyiseksi",
+        "openAsWorkflow": "Avaa työnkulkuna"
       },
       "shotInspector": {
         "appearsIn": "Esiintyy kohteessa",
@@ -3584,8 +3599,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} vain muokkaa kuvia, joten se ei voi piirtää referenssiä kuvauksen perusteella. Valitse malli, joka luo kuvia tekstistä.",
-        "substituteModelHelper": "{{originalModel}} vain muokkaa kuvia, joten referensseihin käytetään mallia {{referenceModel}}. Ilme-vaiheen still-kuvissa käytetään edelleen mallia {{originalModel}}.",
-        "referenceModelHelper": "Käytetään vain puuttuviin referensseihin, jotka päätät luoda. Sama malli siirtyy Look-vaiheeseen.",
+        "substituteModelHelper": "{{originalModel}} vain muokkaa kuvia, joten referensseihin käytetään mallia {{referenceModel}}. Taulun still-kuvissa käytetään edelleen mallia {{originalModel}}.",
+        "referenceModelHelper": "Käytetään vain puuttuviin referensseihin, jotka päätät luoda. Sama malli siirtyy taululle.",
         "priceUnknown": "Hinta tuntematon",
         "aboutPrice": "Noin {{price}}",
         "missingScreenplayOrModel": "Kuvakäsikirjoitus tarvitsee ensin käsikirjoituksen ja ohjaajamallin.",
@@ -6643,7 +6658,9 @@
           "lead": "NodeTool on avointa lähdekoodia.",
           "star": "Anna tähti GitHubissa",
           "discord": "Liity Discordiin"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · Koti",
+        "viewAllDocuments": "Näytä kaikki dokumentit"
       }
     }
   },
@@ -7851,11 +7868,12 @@
       "copyAllSystemInfo": "Kopioi kaikki järjestelmätiedot",
       "links": "Linkit",
       "githubRepository": "GitHub-repositorio",
-      "forum": "NodeTool-foorumi",
       "website": "Verkkosivusto",
       "privacyPolicy": "Tietosuojakäytäntö",
       "termsOfUse": "Käyttöehdot",
-      "copyValue": "Kopioi {{label}}"
+      "copyValue": "Kopioi {{label}}",
+      "discord": "Discord-yhteisö",
+      "copySystemDetails": "Kopioi järjestelmätiedot"
     },
     "agentAccess": {
       "noExpiry": "Ei vanhene",
@@ -7895,10 +7913,12 @@
       "createTokenError": "Tunnusta ei voitu luoda: {{error}}",
       "tokenRevoked": "Tunnus mitätöity",
       "clientDisconnected": "Asiakkaan yhteys katkaistu",
-      "disconnectClientError": "Asiakkaan yhteyttä ei voitu katkaista: {{error}}"
+      "disconnectClientError": "Asiakkaan yhteyttä ei voitu katkaista: {{error}}",
+      "tokenHint": "Anna jokaiselle asiakasohjelmalle tai tietokoneelle oma nimi, jotta voit kumota yhden tunnuksen katkaisematta muita.",
+      "revokeWarning": "Tunnuksen kumoaminen katkaisee välittömästi sitä käyttävien asiakasohjelmien yhteyden."
     },
     "browserExtension": {
-      "description": "Nodetool-selainlaajennuksen avulla Live Browser Agent voi ohjata omaa sisäänkirjautunutta Chromeasi, automatisoida mediageneraatiosivustoja, tallentaa tuloksia aineistoina ja ladata aineistoja sivuille. Chrome ei voi asentaa sitä puolestasi, joten lataa se kerran pakkaamattomana alla olevien ohjeiden mukaan.",
+      "description": "NodeTool-selainlaajennuksen avulla Live Browser Agent voi ohjata omaa kirjautunutta Chromeasi, automatisoida mediagenerointisivustoja, tallentaa tuloksia resursseiksi ja ladata resursseja sivuille. Chrome ei voi asentaa sitä puolestasi, joten lataa se purettuna kerran alla olevien ohjeiden mukaan.",
       "checking": "Tarkistetaan…",
       "connected": "Laajennus yhdistetty",
       "notConnected": "Ei yhdistetty",
@@ -7909,7 +7929,10 @@
         "3": "Avaa chrome://extensions siinä Chromessa, jota käytät kohdesivustoille.",
         "4": "Ota käyttöön ”Developer mode” (oikeassa yläkulmassa).",
         "5": "Napsauta ”Load unpacked” ja valitse laajennuksen kansio.",
-        "6": "Avaa automatisoitava sivusto, napsauta Nodetool-laajennusta ja paina ”Attach to this tab”."
+        "6": "Avaa automatisoitava sivusto, napsauta NodeTool-laajennusta ja paina ”Liitä tähän välilehteen”.",
+        "downloadOrReveal": "Lataa ja pura laajennus, tai käytä alla olevien Kehittäjän tietojen Näytä koontikansio -toimintoa.",
+        "downloadOrCopyPath": "Lataa ja pura laajennus, tai kopioi paikallinen koontipolku alla olevista Kehittäjän tiedoista.",
+        "downloadOnly": "Lataa ja pura laajennus."
       },
       "registrationFailed": "Selainsillan rekisteröinti epäonnistui",
       "connecting": "Yhdistetään…",
@@ -7920,7 +7943,60 @@
       "buildPath": "koontipolku",
       "copyExtensionsUrl": "Kopioi chrome://extensions",
       "copied": "Kopioitu: {{item}}",
-      "copyError": "Kohdetta {{item}} ei voitu kopioida"
+      "copyError": "Kohdetta {{item}} ei voitu kopioida",
+      "connectedDescription": "NodeTool-selainlaajennuksen avulla Live Browser Agent voi ohjata kirjautuneita Chrome-välilehtiäsi, tallentaa tuloksia resursseiksi ja ladata resursseja sivuille.",
+      "connectedHint": "Yhdistetty Chromeen. Liitä mikä tahansa välilehti napsauttamalla NodeTool-laajennusta.",
+      "setupStepsHeading": "Asennus- ja uudelleenasennusohjeet",
+      "developerDetails": "Kehittäjän tiedot",
+      "connectedHintWithVersion": "Yhdistetty Chromeen (v{{version}}). Liitä mikä tahansa välilehti napsauttamalla NodeTool-laajennusta.",
+      "updateAvailable": "Päivitys saatavilla",
+      "updateAvailableHint": "Laajennus v{{current}} yhdistetty · v{{latest}} on saatavilla",
+      "updateAvailableLegacyHint": "Vanhempi laajennus yhdistetty · v{{latest}} on saatavilla",
+      "updateAvailableGenericHint": "NodeTool-laajennuksesta on saatavilla uudempi versio.",
+      "updateSteps": {
+        "downloadOrReveal": "Lataa ja pura päivitetty laajennus, tai käytä alla olevien Kehittäjän tietojen Näytä koontikansio -toimintoa.",
+        "downloadOrCopyPath": "Lataa ja pura päivitetty laajennus, tai kopioi paikallinen koontipolku alla olevista Kehittäjän tiedoista.",
+        "downloadOnly": "Lataa ja pura päivitetty laajennus.",
+        "openExtensions": "Avaa chrome://extensions Chromessa.",
+        "reloadOrReplace": "Napsauta NodeTool-laajennuksen päivityskuvaketta, jos korvasit kansion suoraan, tai poista vanha merkintä ja valitse uusi kansio napsauttamalla ”Load unpacked”."
+      },
+      "versionMismatch": "Versioristiriita",
+      "reconnectRequired": "Uudelleenyhdistäminen vaaditaan",
+      "aheadHint": "Laajennus v{{current}} on uudempi kuin tämä NodeTool-versio (v{{latest}})",
+      "aheadGenericHint": "Yhdistetty laajennus on uudempi kuin tämä NodeTool-versio.",
+      "hostOutdatedHint": "Selainsilta käyttää vanhempaa isäntäprosessia",
+      "hostOutdatedSteps": {
+        "reconnect": "Päivitä NodeToolin selainsillan rekisteröinti napsauttamalla alta ”Yhdistä Chromeen”.",
+        "reload": "Napsauta NodeTool-laajennuksen päivityskuvaketta, jotta Chrome käynnistää päivitetyn sillan uudelleen.",
+        "upgradeOrRepair": "Päivitä mukana toimitettuun laajennukseen (tai käytä alla olevien Kehittäjän tietojen ”Korjaa natiivisilta” -toimintoa).",
+        "reloadAndConnect": "Napsauta NodeTool-laajennuksen päivityskuvaketta ja napsauta sitten alta ”Yhdistä laajennus”."
+      },
+      "aheadSteps": {
+        "choose": "Päivitä NodeTool vastaamaan Chrome-laajennustasi tai lataa alta tämän NodeTool-version mukana tuleva laajennus.",
+        "replace": "Poista uudempi laajennusmerkintä ja valitse vastaava kansio napsauttamalla ”Load unpacked”."
+      },
+      "wsDescription": "NodeTool-selainlaajennuksen avulla Live-selainagentti voi ohjata kirjautuneita Chrome-välilehtiäsi median luomiseen, tulosten tallentamiseen resursseiksi ja resurssien lataamiseen sivuille. Asenna laajennus kerran ja napsauta sitten ”Yhdistä laajennus”.",
+      "wsInstallHint": "Asenna laajennus Chromeen ja napsauta alta ”Yhdistä laajennus”.",
+      "connectExtension": "Yhdistä laajennus",
+      "pairedSuccess": "Chrome-laajennus yhdistetty.",
+      "pairPageOpened": "Chrome avattiin laajennuksen yhdistämisen viimeistelyä varten.",
+      "pairFailed": "Selainlaajennuksen parittaminen epäonnistui",
+      "wsSteps": {
+        "installOrReveal": "Lataa ja pura laajennus (tai avaa mukana toimitettu kansio Kehittäjän tiedoista) ja lataa se purettuna osoitteessa chrome://extensions kehittäjätilan ollessa päällä.",
+        "installOrCopyPath": "Lataa ja pura laajennus (tai kopioi paikallinen koontipolku Kehittäjän tiedoista) ja lataa se purettuna osoitteessa chrome://extensions kehittäjätilan ollessa päällä.",
+        "installOnly": "Lataa ja pura laajennus ja lataa se purettuna osoitteessa chrome://extensions kehittäjätilan ollessa päällä.",
+        "connect": "Napsauta alta ”Yhdistä laajennus” parittaaksesi Chromen tähän NodeTool-palvelimeen yhdellä napsautuksella.",
+        "attach": "Avaa automatisoitava sivusto, napsauta NodeTool-laajennusta ja liitä välilehti tarvittaessa.",
+        "pairAfterUpgrade": "Napsauta uudelleenlatauksen jälkeen alta ”Yhdistä laajennus” parittaaksesi suoran paikallisen sillan kautta."
+      },
+      "manualPairingHeading": "Manuaalinen paritus",
+      "manualPairingHint": "Liitä nämä laajennuksen ponnahdusikkunan Yhteysasetuksiin, jos yhden napsautuksen paritus ei tavoita Chromea.",
+      "serverUrlLabel": "Palvelimen URL",
+      "copyServerUrl": "Kopioi palvelimen URL",
+      "pairingTokenLabel": "Paritustunnus",
+      "copyPairingToken": "Kopioi paritustunnus",
+      "legacyBridgeHint": "Vanha native messaging -silta (tarvitaan vain 3.0:aa vanhemmille laajennuksille).",
+      "repairNativeBridge": "Korjaa natiivisilta"
     },
     "apiKeys": {
       "unavailable": "Ei käytettävissä",
@@ -8278,7 +8354,9 @@
         },
         "playTitle": "Renderöity klippi",
         "playLabel": "Kohtauksen klippi",
-        "downloadClip": "Lataa klippi"
+        "downloadClip": "Lataa klippi",
+        "countSummary_one": "{{count}} kohtausklippi",
+        "countSummary_other": "{{count}} kohtausklippiä"
       }
     }
   },
@@ -8343,7 +8421,10 @@
         "lastFrameFailed": "Otoksen {{number}} viimeistä kuvaa ei voitu käyttää. {{error}}",
         "deleteTitle": "Poistetaanko otos?",
         "delete": "Poista",
-        "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi."
+        "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi.",
+        "generateStill": "Luo still-kuva",
+        "generateStillTooltip": "Luo still-kuva ja valitse sen malli",
+        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}"
       }
     }
   },
@@ -8392,7 +8473,11 @@
         "duplicateShot": "Monista otos",
         "moveEarlier": "Siirrä aiemmaksi",
         "moveLater": "Siirrä myöhemmäksi",
-        "deleteShot": "Poista otos"
+        "deleteShot": "Poista otos",
+        "editShot": "Muokkaa otosta",
+        "play": "Toista",
+        "uploadStill": "Lataa still-kuva",
+        "openAsWorkflow": "Avaa työnkulkuna"
       },
       "shotInsertPoint": {
         "insert": "Lisää otos",
@@ -8769,7 +8854,69 @@
       "backToEntities": "Takaisin referensseihin",
       "entitiesLabel": "Referenssit",
       "librarySubtitle": "Uudelleenkäytettävät hahmot, tapahtumapaikat, tyylit ja rekvisiitat",
-      "retakeImage": "Luo uusi"
+      "retakeImage": "Luo uusi",
+      "projectScopeEyebrow": "{{project}} · Projektin referenssit",
+      "description": "Kuvaus (valinnainen)",
+      "descriptionHelp": "Tuotantomuistiinpanoja tai taustatarinaa tiimillesi. Ei lisätä generointikehotteisiin.",
+      "palette": "Väripaletti",
+      "paletteHelp": "Keskeiset värit, jotka määrittelevät tämän referenssin visuaalisen ilmeen.",
+      "paletteEmpty": "Värejä ei ole vielä lisätty.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "Värin nimi (valinnainen)",
+      "paletteAdd": "Lisää väri",
+      "paletteRemove": "Poista väri {{color}}",
+      "loraAttached": "LoRA liitetty",
+      "menuHeading": "Referenssi",
+      "showAssistant": "Näytä avustaja",
+      "hideAssistant": "Piilota avustaja",
+      "resizeAssistant": "Muuta referenssiavustajan kokoa",
+      "tabReference": "Referenssi",
+      "tabAssistant": "Avustaja",
+      "assistant": {
+        "welcomeTitle": "Referenssiavustaja",
+        "welcomeBody": "Tarkastele tätä referenssikuvaa, tarkenna kehotekuvausta, poimi väripaletti ja tunnisteet tai generoi uusi muunnelma.",
+        "composerPlaceholder": "Pyydä tarkentamaan tätä referenssiä tai luomaan uusi ilme…",
+        "starters": {
+          "describeLabel": "Kuvaile tätä kuvaa",
+          "describePrompt": "Tarkastele tätä referenssikuvaa huolellisesti ja kuvaile sen keskeiset visuaaliset yksityiskohdat yhtenäisiä generointeja varten.",
+          "refineLabel": "Tarkenna kehotekuvausta",
+          "refinePrompt": "Käy läpi tämä referenssikuva ja nykyinen kuvaus, ja päivitä kehotekuvaus eläväksi, tiiviiksi ja otosten välillä yhtenäiseksi.",
+          "variationLabel": "Generoi uusi muunnelma",
+          "variationPrompt": "Generoi tästä referenssikuvasta viimeistelty uusi muunnelma säilyttäen saman ydinidentiteetin, ja päivitä tämä referenssi käyttämään sitä.",
+          "paletteLabel": "Poimi väripaletti ja tunnisteet",
+          "palettePrompt": "Analysoi tämä referenssikuva ja päivitä sen väripaletin näytteet sekä kuvailevat tunnisteet.",
+          "refineDescriptionLabel": "Tarkenna kehotekuvausta",
+          "refineDescriptionPrompt": "Käy läpi tämä referenssikuva ja nykyinen kehotekuvaus, ja ehdota päivitettyä kehotekuvausta, joka on elävä, tiivis ja otosten välillä yhtenäinen.",
+          "replaceImageLabel": "Generoi ja korvaa kuva",
+          "applyPaletteLabel": "Poimi ja ota käyttöön paletti ja tunnisteet"
+        },
+        "welcomeSummary": "Tarkastele tätä referenssikuvaa, tarkenna kehotekuvausta, ota käyttöön paletti ja tunnisteet tai generoi korvaava kuva.",
+        "composerPlaceholderMobile": "Kysy tästä referenssistä…",
+        "welcomePromptFor": "Kysy mitä tahansa kohteesta {{name}}, tai aloita tästä:",
+        "welcomePromptDefault": "Kysy mitä tahansa tästä referenssistä, tai aloita tästä:"
+      },
+      "imageActionLibrary": "Kirjasto",
+      "imageActionLibraryTooltip": "Valitse kuva kirjastostasi",
+      "imageActionUpload": "Lataa",
+      "imageActionUploadTooltip": "Lataa kuva tietokoneeltasi",
+      "imageActionGenerate": "Generoi",
+      "imageActionGenerateTooltip": "Generoi uusi referenssikuva",
+      "promptDescription": "Kehotekuvaus",
+      "productionNotes": "Tuotantomuistiinpanot",
+      "productionNotesHelp": "Sisäisiä muistiinpanoja tai taustatarinaa tiimillesi. Ei lähetetä generointikehotteisiin.",
+      "addProductionNotes": "Lisää tuotantomuistiinpanoja",
+      "voice": "Ääni (valinnainen)",
+      "voicePlaceholder": "Valitse ääni tai syötä mukautettu tunnus",
+      "tagsLabel": "Tunnisteet",
+      "tagsPlaceholder": "Lisää tunniste ja paina Enter…",
+      "tagsAddMore": "Lisää tunniste…",
+      "palettePickColor": "Valitse väri",
+      "namePlaceholder": "Referenssin nimi",
+      "renameReference": "Nimeä {{name}} uudelleen",
+      "changeKind": "Referenssin tyyppi",
+      "nameRequired": "Nimi on pakollinen",
+      "voiceCustomTag": "mukautettu",
+      "addTag": "Lisää tunniste"
     }
   },
   "screens4_23": {
@@ -9028,7 +9175,9 @@
       },
       "placeholders": {
         "useChatModel": "Käytä keskustelumallia"
-      }
+      },
+      "sectionDescription": "Valitse, mikä malli täytetään valmiiksi uusiin solmuihin kullekin tehtävälle. Tyhjennä oletus milloin tahansa palataksesi sovelluksen varamalliin.",
+      "configureLabel": "Valitse oletusmallit"
     },
     "externalMcp": {
       "disabled": "Pois käytöstä",
@@ -9095,7 +9244,20 @@
       "ollamaModels": "Ollama-mallit",
       "customGroup": "Mukautettu {{groupName}}",
       "saveButton": "TALLENNA KANSIOASETUKSET",
-      "empty": "Kansioasetuksia ei ole saatavilla tai määritetty Folders-ryhmässä."
+      "empty": "Kansioasetuksia ei ole saatavilla tai määritetty Folders-ryhmässä.",
+      "intro": "Valitse, mihin NodeTool tallentaa projektit, paikalliset mallit, fontit ja aputyökalut tällä tietokoneella.",
+      "customPaths": "Mukautetut polut ja rajat",
+      "saveLabel": "Tallenna kansioasetukset",
+      "fields": {
+        "fontPath": "Fonttikansio",
+        "blenderPath": "Blender-ohjelmatiedoston polku",
+        "modelFolders": "Paikallisten mallien lisäkansiot",
+        "projectsDir": "Projektikansio",
+        "vectorstoreDbPath": "Vektoritietokannan polku",
+        "usersFile": "Käyttäjärekisteritiedosto",
+        "externalAssetThreshold": "Suurten tuontien linkityskynnys (tavua)",
+        "videoProxyMinSize": "Videon esikatseluproxyn vähimmäiskoko (px)"
+      }
     }
   },
   "screens4_4": {
@@ -9154,7 +9316,8 @@
         "video": "Uusi video",
         "audio": "Lue ääneen",
         "music": "Luo musiikkia"
-      }
+      },
+      "joinDiscord": "Liity Discordiin"
     },
     "googleWorkspace": {
       "fetchFailed": "Google-yhteyden haku epäonnistui",
@@ -9440,7 +9603,29 @@
       "discard": "Hylkää",
       "saving": "Tallennetaan…",
       "saveChanges": "Tallenna muutokset",
-      "empty": "Asetuksia ei ole saatavilla"
+      "empty": "Asetuksia ei ole saatavilla",
+      "enumOn": "Käytössä",
+      "enumOff": "Pois käytöstä",
+      "defaultOption": "Oletus (automaattinen)",
+      "sectionIntros": {
+        "local-model-servers": "Määritä osoitteet ja ajonaikaiset asetukset tällä tietokoneella tai lähiverkossa toimiville mallipalvelimille.",
+        "library-search": "Hae omia tallennettuja resursseja, kehotteita ja projektidokumentteja merkityksen sekä tiedostonimen perusteella.",
+        "provider-options": "Valinnaiset aluepäätepisteet ja reititysasetukset tietyille pilvimallipalveluntarjoajille.",
+        "observability": "Lähetä työnkulkujen ajojen jäljitystiedot ulkoisiin valvontatyökaluihin virheenkorjausta ja auditointia varten.",
+        "data-and-storage": "Määritä valinnaiset ulkoiset tietokanta- ja taustatallennusyhteydet.",
+        "other": "Asennettujen pakettien rekisteröimät palvelimen lisämääritysasetukset."
+      },
+      "fields": {
+        "searchSemantic": "Semanttinen haku",
+        "searchEmbeddingProvider": "Upotuspalveluntarjoaja",
+        "searchEmbeddingModel": "Upotusmalli",
+        "searchExcludedProjects": "Pois jätetyt projektit",
+        "searchDailySpendLimit": "Päivittäinen kulutusraja (USD)",
+        "searchCaptionModel": "Kuvien tekstitysmalli",
+        "searchTranscriptModel": "Äänen ja videon litterointimalli",
+        "searchImageEmbeddingModel": "Kuvien upotusmalli"
+      },
+      "advancedModelSettings": "Mallien lisäasetukset"
     }
   },
   "screens4_6": {
@@ -9498,7 +9683,13 @@
           "description": "Hakee verkosta tämän koneen Claude Code -komentorivityökalulla Claude-tilauksellasi. Avainta ei tarvita: kirjaudu sisään ajamalla claude kerran.",
           "keyLink": "Ota Claude Code käyttöön"
         }
-      }
+      },
+      "webSearchTitle": "Verkkohaku",
+      "intro": "Valitse verkkohakupalvelu, jolla agentit ja verkkohakusolmut hakevat ajantasaista tietoa verkosta. Tämä on erillinen alla olevasta kirjastohausta.",
+      "noKeyNeeded": "Valmis, API-avainta ei tarvita",
+      "ready": "Tunnistetiedot määritetty",
+      "notConfigured": "Ei määritetty",
+      "optionalHint": "Valinnainen. Lisää tunnistetiedot alle, jotta voit käyttää reaaliaikaista verkkohakua tällä palveluntarjoajalla."
     },
     "serverNumberSetting": {
       "saveError": "Asetusta {{label}} ei voitu tallentaa: {{error}}",
@@ -9514,7 +9705,11 @@
         "providers": "Mallit ja palveluntarjoajat",
         "integrations": "Integraatiot",
         "privacy": "Yksityisyys",
-        "about": "Tietoja"
+        "about": "Tietoja",
+        "agents": "Agentit ja työkalut",
+        "connections": "Yhteydet ja palvelut",
+        "account": "Tili ja käyttöoikeudet",
+        "aboutUpdates": "Tietoja ja päivitykset"
       },
       "docs": {
         "modelsAndProviders": "Mallit ja palveluntarjoajat",
@@ -9532,7 +9727,9 @@
         "canvasNavigation": "Kangas ja navigointi",
         "autosave": "Automaattitallennus ja versiohistoria",
         "notifications": "Ilmoitukset",
-        "advanced": "Lisäasetukset"
+        "advanced": "Lisäasetukset",
+        "windowBehavior": "Ikkunan toiminta",
+        "storageHistory": "Tallennustila ja historia"
       },
       "options": {
         "stable": "Vakaa",
@@ -9586,7 +9783,25 @@
           "whatIsCollected": "Mitä kerätään",
           "diagnostics": "Diagnostiikka",
           "recentEvents": "Viimeisimmät tapahtumat",
-          "rentedGpus": "Vuokratut GPU:t"
+          "rentedGpus": "Vuokratut GPU:t",
+          "connectedProviders": "Yhdistetyt palveluntarjoajat",
+          "onThisComputer": "Tällä tietokoneella",
+          "providerCatalog": "Palveluntarjoajaluettelo",
+          "customProviders": "Omat päätepisteet",
+          "toolPermissions": "Työkalujen oikeudet",
+          "agentAccess": "Agenttien käyttöoikeus",
+          "externalMcpServers": "Ulkoiset MCP-palvelimet",
+          "librarySearch": "Kirjastohaku",
+          "cloudAccount": "Pilvitili",
+          "signedInDevices": "Kirjautuneet laitteet",
+          "windowBehavior": "Ikkunan toiminta",
+          "storageHistory": "Tallennustila ja historia",
+          "application": "Sovellus",
+          "operatingSystem": "Käyttöjärjestelmä",
+          "installationPaths": "Asennuspolut",
+          "features": "Ominaisuudet ja versiot",
+          "links": "Linkit",
+          "marketingEmails": "Tuotesähköpostit"
         }
       },
       "editor": {
@@ -9610,7 +9825,56 @@
         },
         "channel": {
           "label": "Päivityskanava",
-          "description": "Vakaa seuraa täysiä julkaisuja. Nightly seuraa esijulkaisujen öisiä koontiversioita. Nightly-koontiversiot käyttävät oletuksena Nightly-kanavaa."
+          "description": "Stable asentaa testattuja vakaita julkaisuja. Nightly asentaa päivittäisiä esijulkaisuversioita, jotka tuovat uudet muutokset aiemmin mutta voivat olla vähemmän vakaita."
+        },
+        "check": {
+          "label": "Ohjelmistopäivitys",
+          "description": "Tarkista GitHub Releasesistä uudempi työpöytäversio.",
+          "currentVersion": "Nykyinen versio {{version}}.",
+          "checking": "Tarkistetaan päivityksiä",
+          "available": "Versio {{version}} on saatavilla. Lataus aloitetaan.",
+          "availableNoDownload": "Versio {{version}} on saatavilla. Lataa se GitHubista tai ota automaattiset päivitykset käyttöön.",
+          "downloading": "Ladataan versiota {{version}}",
+          "downloaded": "Versio {{version}} on valmis asennettavaksi.",
+          "installing": "Asennetaan versiota {{version}}…",
+          "installingGeneric": "Asennetaan päivitystä…",
+          "upToDate": "NodeTool {{version}} on ajan tasalla.",
+          "unsupported": "Sovelluksen sisäiset päivitykset eivät ole käytettävissä tässä koontiversiossa. Päivitä paketinhallinnan tai GitHub Releasesin kautta.",
+          "errorFallback": "Päivitystä ei voitu suorittaa loppuun. Yritä tarkistaa uudelleen tai lataa uusin julkaisu GitHubista."
+        },
+        "errors": {
+          "missingConfig": "Tätä koontiversiota ei ole määritetty automaattisille päivityksille. Lataa sen sijaan uusin julkaisu GitHubista.",
+          "network": "GitHubiin ei saatu yhteyttä päivitysten tarkistamiseksi. Tarkista internetyhteytesi ja yritä uudelleen, tai lataa julkaisu GitHubista.",
+          "signature": "Päivityspakettia ei voitu varmentaa. Yritä myöhemmin uudelleen tai lataa uusin julkaisu suoraan GitHubista.",
+          "download": "Päivityksen latausta ei voitu viimeistellä. Tarkista yhteytesi ja yritä uudelleen, tai lataa se GitHubista.",
+          "install": "Päivityksen asennusohjelmaa ei voitu käynnistää. Sulje muut NodeTool-ikkunat ja yritä uudelleen, tai lataa uusin julkaisu GitHubista.",
+          "ipc": "Yhteys työpöydän päivittäjään epäonnistui. Käynnistä NodeTool uudelleen ja yritä uudelleen, tai lataa uusin julkaisu GitHubista.",
+          "unknown": "Päivitystä ei voitu suorittaa loppuun. Yritä tarkistaa uudelleen tai lataa uusin julkaisu GitHubista."
+        },
+        "actions": {
+          "checkNow": "Tarkista päivitykset",
+          "checkAgain": "Tarkista uudelleen",
+          "restartToUpdate": "Käynnistä uudelleen päivittääksesi",
+          "installing": "Asennetaan…",
+          "later": "Myöhemmin",
+          "dismiss": "Sulje",
+          "releaseNotes": "Julkaisutiedot",
+          "downloadFromGitHub": "Lataa GitHubista"
+        },
+        "banner": {
+          "regionLabel": "Sovelluspäivitys",
+          "availableTitle": "NodeTool {{version}} saatavilla",
+          "availableTitleGeneric": "Päivitys saatavilla",
+          "availableBody": "Ladataan taustalla.",
+          "availableNoDownloadBody": "Automaattiset lataukset ovat pois käytöstä. Voit ladata tämän julkaisun GitHubista.",
+          "downloadingTitle": "Ladataan NodeTool {{version}}",
+          "downloadingTitleGeneric": "Ladataan päivitystä",
+          "downloadedTitle": "Päivitys valmis asennettavaksi",
+          "downloadedBody": "NodeTool {{version}} on valmis. Viimeistele asennus käynnistämällä uudelleen.",
+          "installingTitle": "Asennetaan päivitystä",
+          "installingBody": "NodeTool suljetaan version {{version}} asentamista varten.",
+          "installingBodyGeneric": "NodeTool suljetaan päivityksen asentamista varten.",
+          "errorTitle": "Päivitystä ei voitu suorittaa loppuun"
         },
         "closeBehavior": {
           "label": "Toiminta suljettaessa",
@@ -9620,7 +9884,7 @@
       "appearance": {
         "theme": {
           "label": "Teema",
-          "description": "Tummat tai vaaleat värit koko sovellukseen. Sivupalkin aurinko- ja kuupainike vaihtaa myös teemaa. Napsauta painiketta hiiren oikealla avataksesi nämä asetukset."
+          "description": "Valitse tummat tai vaaleat värit koko sovellukselle."
         },
         "contrast": {
           "label": "Kontrasti",
@@ -9642,11 +9906,11 @@
         },
         "largeRunThreshold": {
           "label": "Suuren ajon raja",
-          "description": "Varoita, kun ajo suorittaisi enemmän kuin näin monta malli- tai palveluntarjoajasolmua (LLM, kuva, ääni, API jne.)."
+          "description": "Näyttää vahvistusikkunan ennen ajon käynnistämistä, jos siinä on yli tämän määrän tekoäly- tai API-solmuja."
         },
         "audioBuffer": {
           "label": "Äänipuskuri (ms)",
-          "description": "Toistopuskuri reaaliaikaiselle äänelle (modulaarisyntetisaattorin patchit). Pienemmät arvot vähentävät viivettä säätimestä korvaan. Suuremmat arvot estävät katkoksia, kun editori on kuormitettu."
+          "description": "Toistopuskuri millisekunteina reaaliaikaiselle äänelle (kuten syntetisaattoripatcheille). Pienemmät arvot pienentävät viivettä. Suuremmat arvot estävät äänen katkeilun, kun editori on kuormitettuna."
         },
         "webCodecs": {
           "label": "Pura aikajanan esikatselu WebCodecsilla",
@@ -9675,12 +9939,12 @@
           "description": "Kohdista solmut kankaan ruudukkoon vedettäessä. Löytyy myös työpöytäsovelluksen Näytä-valikosta."
         },
         "gridSnapPrecision": {
-          "label": "Ruudukkokohdistuksen tarkkuus",
-          "description": "Ruudukon koko, kun Kohdista ruudukkoon on päällä. Kankaan ruudukko piirretään 25 yksikön välein."
+          "label": "Ruudukkoon tarttumisen tarkkuus (px)",
+          "description": "Tarttumispisteiden väli pikseleinä, kun Tartunta ruudukkoon on käytössä. Näkyvä ruudukko piirretään 25 px välein."
         },
         "connectionSnapRange": {
-          "label": "Yhteyden tarttumaetäisyys",
-          "description": "Tarttumaetäisyys solmuja yhdistettäessä."
+          "label": "Yhteyden tartuntaetäisyys (px)",
+          "description": "Etäisyys pikseleinä, jolla vedetty johto tarttuu läheiseen liittimeen. Suuremmat arvot helpottavat yhdistämistä."
         }
       },
       "autosave": {
@@ -9715,6 +9979,16 @@
         "saveAutoUpdates": "Automaattisten päivitysten asetuksen tallennus epäonnistui.",
         "saveUpdateChannel": "Päivityskanavan asetuksen tallennus epäonnistui.",
         "copyToken": "Tunnuksen kopiointi leikepöydälle epäonnistui"
+      },
+      "intros": {
+        "providers": "Yhdistä palveluntarjoaja tai käytä paikallista mallia tällä tietokoneella. Valitse NodeToolin oletusmallit.",
+        "general": "Valitse, miltä NodeTool näyttää, miten se ilmoittaa tapahtumista ja miten se tallentaa työsi.",
+        "agents": "Valitse, mitä agentit saavat tehdä, ja yhdistä NodeToolin kanssa toimivat työkalut.",
+        "integrations": "Yhdistä tilejä, määritä haku ja valitse, missä työ suoritetaan.",
+        "account": "Hallinnoi NodeTool-tiliäsi, holveja ja kirjautuneita laitteita.",
+        "privacy": "Valitse, mitä jaat NodeToolin kanssa, ja tarkastele viimeaikaisia tapahtumia.",
+        "about": "Tarkista versiosi, päivitä työpöytäsovellus tai hae järjestelmätiedot tukea varten.",
+        "aboutBrowser": "Tarkista versiosi, kopioi järjestelmätiedot tukea varten tai avaa NodeTool-linkit."
       }
     }
   },
@@ -9739,7 +10013,8 @@
       "removeDialogTitle": "Poistetaanko holvi?",
       "removeDialogContent": "\"{{name}}\" poistetaan luettelosta. Sen tietokantatiedostot jäävät levylle, ja ne voi lisätä uudelleen tai poistaa käsin.",
       "remove": "Poista",
-      "cancel": "Peruuta"
+      "cancel": "Peruuta",
+      "switchImpact": "Jokainen holvi tallentaa omat työnkulkunsa, kirjaston resurssit ja asetukset levylle. Holvin vaihtaminen jättää muiden holvien tiedostot ennalleen, käynnistää paikallisen palvelimen uudelleen ja lataa ikkunan uudelleen."
     }
   },
   "screens4_8": {
@@ -9854,7 +10129,8 @@
         "manageProfiles": "Hallitse profiileja",
         "startWorker": "Käynnistä työkone",
         "reconcile": "Täsmäytä",
-        "stopAll": "Pysäytä kaikki"
+        "stopAll": "Pysäytä kaikki",
+        "moreWorkerActions": "Lisää worker-toimintoja"
       },
       "orphanWarning": {
         "title_one": "{{count}} orpo työkone saattaa yhä laskuttaa. Pysäytä se palveluntarjoajan konsolissa",
@@ -10011,7 +10287,8 @@
         "bundleTooLarge": "Liitetyt tiedot ylittävät {{size}}. Poista tiedosto ja yritä uudelleen.",
         "sendAction": "lähettää",
         "saveAction": "tallentaa",
-        "saveFailed": "Raporttia ei voitu {{action}}: {{error}}"
+        "saveFailed": "Raporttia ei voitu {{action}}: {{error}}",
+        "discordHelp": "Haluatko jutella asiasta? Kysy NodeToolin Discordissa."
       }
     }
   },
@@ -10308,7 +10585,13 @@
         "takes": "Otot"
       },
       "title": "Kohtaus {{scene}}, otos {{shot}}",
-      "untitledEntity": "Nimetön referenssi"
+      "untitledEntity": "Nimetön referenssi",
+      "closeEditor": "Sulje otoseditori",
+      "generateStill": "Luo still-kuva",
+      "editStill": "Muokkaa still-kuvaa",
+      "closeEditStill": "Sulje still-editori",
+      "iterate": "Tee versio klipistä…",
+      "deleteShot": "Poista otos"
     },
     "shotEditTable": {
       "camera": {
@@ -10414,7 +10697,9 @@
       "sound": {
         "label": "Ääni",
         "placeholder": "Kuvaile ääntä tai äänimaisemaa"
-      }
+      },
+      "moreDirection": "+ Lisää ohjausta",
+      "cameraDetails": "Kameran tiedot"
     },
     "shotEditViewer": {
       "clip": "Leike",
@@ -10448,7 +10733,10 @@
       "still": "Pysäytyskuva",
       "stillAlt": "Pysäytyskuva otokselle {{shot}}",
       "stillName": "Otos {{shot}}",
-      "versionPosition": "Versio {{current}}/{{total}}"
+      "versionPosition": "Versio {{current}}/{{total}}",
+      "noClip": "Klippiä ei ole vielä renderöity.",
+      "zoomMenu": "Zoomaus",
+      "stageActions": "Näkymän toiminnot"
     }
   },
   "i18n-cont-game-06": {
@@ -10769,7 +11057,8 @@
         "sendStartCommand": "aloittaaksesi linkityksen.",
         "copyLinkCode": "Kopioi linkityskoodi",
         "waitingForConfirmation": "Odotetaan, että {{provider}} vahvistaa linkityksen…",
-        "cancel": "Peruuta"
+        "cancel": "Peruuta",
+        "intro": "Yhdistä viestintätilejä, jotta voit keskustella NodeTool-agenttien kanssa ja käynnistää ajoja sovelluksen ulkopuolelta."
       },
       "integrationLink": {
         "checkingLink": "Tarkistetaan linkkiä…",
@@ -10840,7 +11129,8 @@
         "confirmCleanupDescription": "Poistetaanko {{cleanupCount}} vanhentunutta tietuetta ja tyhjennetäänkö tallennetut sisällöt {{redactionCount}} ennusteesta?",
         "compact": "Tiivistä",
         "clean": "Siivoa",
-        "cancel": "Peruuta"
+        "cancel": "Peruuta",
+        "intro": "Automaattinen tallennus määrää, kuinka usein tilannevedoksia luodaan. Alla olevat rajat määräävät, kuinka kauan vanhoja vedoksia, ajoja ja generointitietoja säilytetään ennen siivousta."
       }
     }
   },
@@ -10935,7 +11225,34 @@
       "shotCountOption_6": "6 otosta",
       "shotCountOption_8": "8 otosta",
       "shotCountOption_10": "10 otosta",
-      "shotCountOption_12": "12 otosta"
+      "shotCountOption_12": "12 otosta",
+      "briefAndStyle": "Kuvaus ja tyyli",
+      "closeBriefAndStyle": "Sulje kuvaus ja tyyli",
+      "closeSearch": "Sulje haku",
+      "renderStillsCount_one": "Renderöi {{count}} still-kuva",
+      "renderStillsCount_other": "Renderöi {{count}} still-kuvaa",
+      "renderClipsCount_one": "Renderöi {{count}} klippi",
+      "renderClipsCount_other": "Renderöi {{count}} klippiä"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "Valitse malli",
+        "connectProviderAction": "Yhdistä palveluntarjoaja",
+        "rememberedClipModelUnavailable": "Muistettu leikemalli {{model}} ei ole enää saatavilla. Valitse toinen malli.",
+        "missingKeyframe": "Otoksella ei ole avainkuvaa animoitavaksi. Luo ensin pysäytyskuva tai aseta sen renderöintitilaksi suora.",
+        "missingStillAsset": "Otoksen pysäytyskuvalla ei ole tallennettua resurssia animoitavaksi. Luo ensin pysäytyskuva.",
+        "missingReferenceImage": "Referenssitila vaatii vähintään yhden ratkaistun referenssikuvan.",
+        "unsupportedClipTask": "Valitse tälle otokselle leikemalli, joka tukee tehtävää {{task}}.",
+        "missingClipToRevise": "Otoksella ei ole muokattavaa leikettä — luo ensin yksi.",
+        "missingRevisionInstruction": "Muokkausohje on pakollinen.",
+        "missingClipAsset": "Otoksen leikkeellä ei ole tallennettua resurssia muokattavaksi. Renderöi se uudelleen.",
+        "missingVideoModelToRevise": "Valitse videomalli ennen tämän otoksen muokkaamista.",
+        "unsupportedVideoToVideo": "Valitse tälle otokselle leikemalli, joka tukee video-video-muunnosta.",
+        "invalidShotDuration": "Videon muokkaus vaatii positiivisen toistettavan otoksen keston.",
+        "firstShotAlreadyRendering": "Ensimmäistä otosta renderöidään jo. Odota sen valmistumista.",
+        "failedRecordUnavailable": "Epäonnistuneen renderöinnin merkintä ei ole enää saatavilla.",
+        "failedShotMissing": "Tämän epäonnistuneen renderöinnin otosta ei enää ole."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11003,11 +11320,24 @@
         "examples": "Avaa mukana tulevia esimerkkejä tai vedä 3D-malleja, luonnoksia ja aikajanoja työhösi.",
         "timelines": "Järjestä mediaa ja tapahtumia ajan mukaan.",
         "jsScripts": "Luo ja hallitse uudelleenkäytettävää JavaScript-koodia.",
-        "skills": "Agentin taidot — tavoitteeseen sovitettuja markdown-ohjeita.",
+        "skills": "Uudelleenkäytettäviä ohjeita, jotka ohjaavat avustajaa.",
         "assets": "Selaa nykyisessä kontekstissa käytettävissä olevia aineistoja.",
         "library": "Selaa nykyisen projektin aineistoja.",
         "more": "Avaa lisää työnkulku-, editori- ja kehittäjäpaneeleja.",
         "files": "Selaa projektikansion tiedostoja."
+      },
+      "workspaceNavigation": "Työtilan navigointi",
+      "thisProject": "Tämä projekti",
+      "libraryScope": "Kirjaston laajuus",
+      "backToMore": "Takaisin kohtaan Lisää",
+      "backToBrowse": "Takaisin selaamiseen",
+      "mobile": {
+        "projectSection": "Projekti",
+        "activeProject": "Aktiivinen",
+        "inProject": "Projektissa {{name}}",
+        "currentProject": "Nykyinen projekti",
+        "home": "Koti",
+        "switchProject": "Vaihda"
       }
     },
     "queue": {
@@ -12124,7 +12454,11 @@
         "revert": "Palauta",
         "applySvg": "Käytä SVG:tä",
         "rasterizeLayer": "Rasteroi taso",
-        "downloadSvg": "Lataa SVG"
+        "downloadSvg": "Lataa SVG",
+        "methodChat": "Keskustelumalli",
+        "methodLayered": "Tasoitettu SVG",
+        "generationMethod": "Luontitapa",
+        "layeredDescription": "Luo SVG:n erillisistä osista ja lisää jokaisen osan omaksi tasokseen."
       },
       "imageEditor": "Kuvaeditori",
       "tool": {
@@ -13182,7 +13516,24 @@
       "step3": "Avaa chrome://extensions, ota Kehittäjätila käyttöön, napsauta Lataa pakkaamaton laajennus ja valitse kyseinen kansio.",
       "copyAddress": "Kopioi osoite",
       "extensionAddressHelp": "Chrome ei avaa tätä osoitetta linkistä, joten liitä se osoiteriville. Jos NodeTool on jo luettelossa, napsauta sen uudelleenlatauspainiketta.",
-      "step4": "Kirjaudu ChatGPT:hen ja Geminiin Chromessa ja pidä nämä välilehdet auki."
+      "step4": "Kirjaudu ChatGPT:hen ja Geminiin Chromessa ja pidä nämä välilehdet auki.",
+      "updateExtension": "Päivitä laajennus",
+      "updateAvailable": "Laajennuksen päivitys saatavilla",
+      "updateAvailableWithVersions": "Laajennuksen päivitys saatavilla (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Laajennuksen päivitys saatavilla (v{{latest}})",
+      "reconnectExtension": "Yhdistä laajennus uudelleen",
+      "aheadWithVersions": "Laajennus v{{current}} on uudempi kuin tämä NodeTool-versio (v{{latest}})",
+      "aheadGeneric": "Yhdistetty laajennus on uudempi kuin tämä NodeTool-versio",
+      "hostOutdated": "Selainsilta on yhdistettävä uudelleen NodeTool-päivityksen jälkeen",
+      "notice": {
+        "outdatedWithVersions": "Chrome-laajennuksen päivitys saatavilla (v{{current}} → v{{latest}}). Lataa laajennus uudelleen Chromessa, jotta selainpalvelut pysyvät synkronoituina.",
+        "outdatedGeneric": "NodeToolin Chrome-laajennuksesta on saatavilla uudempi versio.",
+        "legacyWithVersion": "Yhdistetty Chrome-laajennuksesi on vanhempi versio (v{{latest}} on saatavilla). Päivitä se kohdassa Asetukset → Selainlaajennus.",
+        "legacyGeneric": "Yhdistetty Chrome-laajennuksesi on vanhempi versio. Päivitä se kohdassa Asetukset → Selainlaajennus.",
+        "aheadWithVersions": "Chrome-laajennus v{{current}} on uudempi kuin tämä NodeTool-versio (v{{latest}}). Päivitä NodeTool tai lataa vastaava mukana toimitettu laajennus.",
+        "aheadGeneric": "Yhdistetty Chrome-laajennuksesi on uudempi kuin tämä NodeTool-versio.",
+        "hostOutdated": "NodeToolin selainsilta käyttää vanhempaa isäntäprosessia. Napsauta ”Yhdistä Chromeen” Selainlaajennus-asetuksissa ja lataa laajennus uudelleen."
+      }
     },
     "groupNode": {
       "defaultTitle": "Ryhmä",
@@ -13428,7 +13779,8 @@
       "video": "Video",
       "data": "Data",
       "utility": "Apuvälineet"
-    }
+    },
+    "viewModeLabel": "Solmunäkymät"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} solmu tarvitsee API-avaimen, jota et ole lisännyt.",
@@ -14373,7 +14725,8 @@
       "description": "Hae ja avaa lisäpaneeleja.",
       "group": {
         "workflow-tools": "Työnkulkutyökalut",
-        "agent-tools": "Agenttityökalut"
+        "agent-tools": "Agenttityökalut",
+        "project": "Projekti"
       },
       "category": {
         "favorites": {
@@ -14391,6 +14744,14 @@
         "skills": {
           "label": "Taidot",
           "description": "Agenttitaidot — tavoitteeseen sovitettuja markdown-ohjeita."
+        },
+        "chats": {
+          "label": "Keskustelut",
+          "description": "Keskustele avustajan kanssa ja avaa aiempia keskusteluja."
+        },
+        "library": {
+          "label": "Kirjasto",
+          "description": "Selaa, järjestä ja vedä projektin aineistoja."
         }
       }
     },
@@ -15453,11 +15814,6 @@
       "newFolderName": "Uuden kansion nimi",
       "newFolder": "Uusi kansio…",
       "createError": "Kansion luominen epäonnistui: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Työnkulut",
-      "searchPlaceholder": "Hae työnkulkuja",
-      "noWorkflows": "Ei työnkulkuja"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15469,7 +15825,8 @@
       "retry": "Yritä uudelleen",
       "clearSelection": "Tyhjennä valinta",
       "resizeFolderPane": "Muuta kansioruudun kokoa",
-      "showAllTypes": "Näytä kaikki tyypit"
+      "showAllTypes": "Näytä kaikki tyypit",
+      "moreOptions": "Lisää kirjastoasetuksia"
     },
     "selection": {
       "selected_one": "{{count}} kohde valittu",
@@ -15478,6 +15835,7 @@
     },
     "states": {
       "loading": "Ladataan aineistoja",
+      "loadingMore": "Ladataan lisää aineistoja",
       "loadError": {
         "title": "Aineistojen lataaminen epäonnistui",
         "description": "Tapahtui virhe. Yritä uudelleen."
@@ -15493,10 +15851,6 @@
         "favorites": {
           "title": "Ei vielä suosikkeja",
           "description": "Merkitse aineisto tähdellä löytääksesi sen täältä mistä tahansa kansiosta."
-        },
-        "workflow": {
-          "title": "Tällä työnkululla ei ole vielä tulosteita",
-          "description": "Suorita työnkulku generoidaksesi aineistoja, tai pudota tiedostoja tähän lisätäksesi syötteitä."
         },
         "folder": {
           "title": "Tämä kansio on tyhjä",
@@ -15544,13 +15898,18 @@
       "allAssets": "Hae kaikista aineistoista",
       "currentFolder": "Hae nykyisestä kansiosta",
       "switchToLocal": "Vaihda paikalliseen hakuun",
-      "switchToGlobal": "Vaihda yleiseen hakuun"
+      "switchToGlobal": "Vaihda yleiseen hakuun",
+      "compactPlaceholder": "Hae"
     },
     "filters": {
       "ariaLabel": "Suodata tiedostotyypin mukaan",
       "allTypes": "Kaikki tyypit",
       "collapseAll": "Tiivistä kaikki",
-      "expandAll": "Laajenna kaikki"
+      "expandAll": "Laajenna kaikki",
+      "typeAll": "Tyyppi: Kaikki ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "Tyhjennä",
+      "typeTrigger": "Tyyppi"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16448,7 +16807,11 @@
         "settings": "Asetukset",
         "effects": "Tehosteet",
         "lipsync": "Huulisynkronointi",
-        "admin": "Hallinta"
+        "admin": "Hallinta",
+        "scenes": "Kohtaukset",
+        "apps": "Sovellukset",
+        "workflows": "Työnkulut",
+        "documents": "Dokumentit"
       }
     },
     "script": {
@@ -16932,7 +17295,8 @@
       "openLeftPanel": "Avaa vasen paneeli",
       "inspector": "Tarkastelija",
       "inspectorPanel": "Tarkastelijapaneeli",
-      "resizeInspectorPanel": "Muuta tarkastelijapaneelin kokoa"
+      "resizeInspectorPanel": "Muuta tarkastelijapaneelin kokoa",
+      "browse": "Selaa"
     },
     "jobs": {
       "duration": {
@@ -18823,7 +19187,8 @@
       "extendStartDescription": "Johdanto ennen ensimmäistä ruutua",
       "extendDuration": "Lisättävät sekunnit",
       "extendSeconds_one": "+{{count}} s",
-      "extendSeconds_other": "+{{count}} s"
+      "extendSeconds_other": "+{{count}} s",
+      "attachFilesAndReferences": "Liitä tiedostoja tai referenssejä…"
     },
     "message": {
       "addToCanvas": "Lisää kankaalle",
@@ -20654,7 +21019,8 @@
     "signInChatGpt": "Kirjaudu ChatGPT:llä",
     "signingIn": "Odotetaan kirjautumista…",
     "signInFirst": "Kirjaudu palveluun {{agent}} tällä tietokoneella, niin voit keskustella sen kanssa täällä.",
-    "connectHint": "Antaa niiden rakentaa työnkulkuja, luoda mediaa ja muokata projektejasi NodeToolissa omasta päätteestään."
+    "connectHint": "Antaa niiden rakentaa työnkulkuja, luoda mediaa ja muokata projektejasi NodeToolissa omasta päätteestään.",
+    "menuLabel": "Käytä NodeToolia Claude Codesta tai Codexista"
   },
   "timelineClipPanels": {
     "noClip": "Leikettä ei ole valittu",
@@ -20692,7 +21058,14 @@
     "ask": "Kysy",
     "saveFailed": "Käyttöoikeuden tallennus epäonnistui.",
     "loadFailed": "Työkaluluettelon lataus epäonnistui.",
-    "noMatches": "Yksikään työkalu ei vastaa hakuasi."
+    "noMatches": "Yksikään työkalu ei vastaa hakuasi.",
+    "expandAll": "Laajenna kaikki",
+    "collapseAll": "Tiivistä kaikki",
+    "toolCount_one": "{{count}} työkalu",
+    "toolCount_other": "{{count}} työkalua",
+    "allAsk": "kysy joka kerta",
+    "allAllowed": "kaikki sallittu",
+    "allowedCount": "{{count}} sallittu"
   },
   "projectFolder": {
     "name": "Projektikansio",
@@ -20827,7 +21200,8 @@
       "nodeEditor": "Solmueditori",
       "timeline": "Aikajana",
       "desktop": "Työpöytäsovellus"
-    }
+    },
+    "currentDeviceNote": "Tämä luettelo näyttää työpöytäsovelluksen istunnot, ei selainkirjautumisia. Tämän tietokoneen istunnon lopettaminen kirjaa ulos kaikki siinä käynnissä olevat NodeTool-työpöytäsovellukset."
   },
   "storyboardText": {
     "mode": "Teksti",
@@ -21688,7 +22062,16 @@
       "turnOff": "Poista merkityshaku käytöstä",
       "embedAgain": "Upota uudelleen",
       "rebuild": "Rakenna indeksi uudelleen",
-      "providerHint": "Jos haluat käyttää palveluntarjoajan mallia, aseta palveluntarjoaja ja malli yllä. Sille lähetettävät katkelmat: {{count}}"
+      "providerHint": "Jos haluat käyttää palveluntarjoajan mallia, aseta palveluntarjoaja ja malli yllä. Sille lähetettävät katkelmat: {{count}}",
+      "builtInLocalModel": "Sisäänrakennettu paikallinen malli",
+      "builtInLocalImageModel": "Sisäänrakennettu paikallinen kuvamalli",
+      "indexedPassages": "{{count}} katkelmaa indeksissä.",
+      "passagesSentToProvider": "Tälle palveluntarjoajalle lähetetyt katkelmat: {{count}}",
+      "providerSetupHint": "Jos haluat käyttää palveluntarjoajan mallia, määritä palveluntarjoaja ja malli yllä.",
+      "summaryKeyword": "Avainsanahaku käytössä · {{total}} kohdetta indeksoitu",
+      "summaryKeywordPartial": "Avainsanahaku käytössä · {{ready}}/{{total}} kohdetta indeksoitu",
+      "summarySemantic": "Merkityshaku käytössä ({{model}}) · {{total}} kohdetta indeksoitu",
+      "summarySemanticPartial": "Merkityshaku käytössä ({{model}}) · {{ready}}/{{total}} kohdetta indeksoitu"
     }
   },
   "blockout3d": {
@@ -21989,7 +22372,7 @@
       "directing": "Ohjataan {{shots}}",
       "writingShots": "Kirjoitetaan {{shots}}",
       "rewritingShots": "Kirjoitetaan uudelleen {{shots}}",
-      "next": "Tarkista ja muokkaa kohtaukset ja otokset seuraavaksi. Still-kuvia ei renderöidä ennen Ulkoasu-vaihetta.",
+      "next": "Tarkista ja muokkaa kohtaukset ja otokset seuraavaksi. Voit renderöidä still-kuvat taululla.",
       "chooseGenre": "Valitse ensin lajityyppi",
       "directorNoScreenplay": "Ohjaaja ei palauttanut käsikirjoitusta.",
       "story": "Tarina",
@@ -22012,7 +22395,8 @@
       "cameraResult_one": "Lisää kamera-ohjeet {{count}} otoksen käsikirjoitukseesi",
       "cameraResult_other": "Lisää kamera-ohjeet {{count}} otoksen käsikirjoitukseesi",
       "creatingReferences_one": "Luodaan viitettä",
-      "creatingReferences_other": "Luodaan {{count}} viitettä"
+      "creatingReferences_other": "Luodaan {{count}} viitettä",
+      "openStoryboard": "Avaa kuvakäsikirjoitus"
     },
     "video": {
       "draft": "Luonnostele tahdit",
@@ -22227,6 +22611,238 @@
     "elevenlabs": {
       "tagline": "Laadukkaita, luonnollisia tekstistä puheeksi -ääniä.",
       "costHint": "Maksu luodun puheen merkkimäärän mukaan."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Kohtaukset",
+      "tools": "Työkalut",
+      "files": "Tiedostot"
+    },
+    "newMenu": {
+      "imageLabel": "Kuva tai video",
+      "imageSecondary": "Kuvaile se. Se päätyy mediaasi.",
+      "referenceLabel": "Viite",
+      "referenceSecondary": "Hahmo, paikka, tyyli tai rekvisiitta uudelleenkäyttöön.",
+      "toolLabel": "Työkalu",
+      "toolSecondary": "Lomake, jota kuka tahansa voi käyttää. Muokkaa näyttää työnkulun.",
+      "blankLabel": "Tyhjä dokumentti",
+      "blankSecondary": "Dokumentti, teksti, luonnos, SVG, käsikirjoitus, 3D ja muuta",
+      "timelineLabel": "Uusi aikajana",
+      "timelineSecondary": "Järjestä ja leikkaa klippejä ja ääntä peräkkäin.",
+      "storyboardLabel": "Uusi kuvakäsikirjoitus",
+      "storyboardSecondary": "Suunnittele otokset taululla ennen leikkausta.",
+      "workflowLabel": "Työnkulku",
+      "workflowSecondary": "Yhdistä tekoäly- ja mediasolmuja kankaalla.",
+      "chatLabel": "Chat",
+      "chatSecondary": "Kysy kysymyksiä tai rakenna avustajan kanssa.",
+      "mediaLabel": "Kuva, video tai ääni",
+      "mediaSecondary": "Luo tai muokkaa mediaa suoraan",
+      "timelineTitle": "Aikajana",
+      "storyboardTitle": "Kuvakäsikirjoitus",
+      "appLabel": "Sovellus",
+      "appSecondary": "Yksinkertainen näkymä, jota kuka tahansa voi käyttää.",
+      "startFromExample": "Aloita esimerkistä",
+      "newGame": "Uusi peli",
+      "gameLabel": "Peli",
+      "gameSecondary": "Rakenna ja testaa 2D- tai 3D-peli."
+    },
+    "modes": {
+      "use": "Käytä",
+      "edit": "Muokkaa",
+      "toolMode": "Työkalutila"
+    },
+    "storyboard": {
+      "cut": "Leikkaus"
+    },
+    "scenes": {
+      "title": "Kohtaukset",
+      "subtitle": "Tämän projektin kuvakäsikirjoitukset ja aikajanat.",
+      "newTimeline": "Uusi aikajana",
+      "newStoryboard": "Uusi kuvakäsikirjoitus",
+      "emptyTitle": "Ei vielä kuvakäsikirjoituksia tai aikajanoja",
+      "emptyDescription": "Aloita kuvakäsikirjoitus otosten suunnitteluun tai aikajana klippien järjestämiseen ja leikkaamiseen."
+    },
+    "filter": {
+      "label": "Näytä",
+      "all": "Kaikki",
+      "image": "Kuvat",
+      "video": "Videot",
+      "audio": "Ääni"
+    },
+    "starters": {
+      "title": "Mitä haluat tehdä?",
+      "subtitle": "Valitse lähtökohta tai kirjoita oma alle.",
+      "label": "Lähtökohdat",
+      "lighthouse": "Majakka kalliolla hämärässä, aallot alla, elokuvan still-kuva",
+      "portrait": "Lähikuva vanhasta kalastajasta, pehmeä ikkunavalo",
+      "product": "Lasinen hajuvesipullo märällä mustalla kivellä, studion tuotekuva",
+      "drone": "Drooni nousee sumuisen mäntymetsän yllä auringonnousussa",
+      "rain": "Sadetta neonvalaistulla kadulla yöllä, hidas kameran ajo",
+      "theme": "Rauhallinen pianoteema pehmein jousin, 30 sekuntia",
+      "openExample": "Tai avaa valmis esimerkki"
+    },
+    "take": {
+      "edit": "Muokkaa"
+    },
+    "referenceKinds": {
+      "character": "Hahmot",
+      "location": "Paikat",
+      "style": "Tyylit",
+      "prop": "Rekvisiitta"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "Sovellukset",
+      "subtitle": "Avaa omat sovelluksesi tai aloita valmiista esimerkkisovelluksesta.",
+      "scopeLabel": "Suodata sovelluksia",
+      "scopeAll": "Kaikki",
+      "scopeMine": "Omat sovellukset",
+      "scopeExamples": "Esimerkit",
+      "myAppsTitle": "Omat sovellukset",
+      "examplesTitle": "Esimerkkisovellukset",
+      "emptyMineTitle": "Ei vielä sovelluksia",
+      "emptyMineDescription": "Luo sovellus muuntaaksesi työnkulut kohdennetuksi työkaluksi tiimillesi.",
+      "operationCount_one": "{{count}} toiminto",
+      "operationCount_other": "{{count}} toimintoa",
+      "createFailed": "Sovelluksen luonti epäonnistui.",
+      "exampleBadge": "Esimerkki"
+    },
+    "workflowsPage": {
+      "title": "Työnkulut",
+      "subtitle": "Avaa omat työnkulkusi tai aloita valmiista esimerkistä.",
+      "searchPlaceholder": "Hae työnkulkuja nimellä tai tunnisteella",
+      "searchLabel": "Hae työnkulkuja",
+      "scopeLabel": "Suodata työnkulkuja",
+      "scopeAll": "Kaikki",
+      "scopeMine": "Omat työnkulut",
+      "scopeExamples": "Esimerkit",
+      "myWorkflowsTitle": "Omat työnkulut",
+      "examplesTitle": "Esimerkkityönkulut",
+      "count_one": "{{count}} työnkulku",
+      "count_other": "{{count}} työnkulkua",
+      "nodeCount_one": "{{count}} solmu",
+      "nodeCount_other": "{{count}} solmua",
+      "loading": "Ladataan työnkulkuja",
+      "loadErrorTitle": "Työnkulkujen lataus epäonnistui",
+      "emptyMineTitle": "Ei vielä työnkulkuja",
+      "emptyMineDescription": "Luo työnkulku yhdistääksesi malleja, kehotteita ja työkaluja kankaalla.",
+      "noSearchResultsTitle": "Yksikään työnkulku ei vastaa hakuasi",
+      "createFailed": "Työnkulun luonti epäonnistui.",
+      "untitled": "Nimetön työnkulku",
+      "exampleBadge": "Esimerkki"
+    },
+    "documentsPage": {
+      "eyebrow": "{{project}} · Projektin dokumentit",
+      "title": "Dokumentit",
+      "subtitle": "Kuvakäsikirjoitukset, aikajanat, työnkulut, sovellukset, skriptit, luonnokset, 3D-mallit ja pelit projektissa {{project}}.",
+      "startFromExample": "Aloita esimerkistä",
+      "newDocument": "Uusi",
+      "searchPlaceholder": "Hae dokumentteja",
+      "filterLabel": "Dokumenttityypin suodattimet",
+      "filters": {
+        "all": "Kaikki",
+        "storyboards": "Kuvakäsikirjoitukset",
+        "timelines": "Aikajanat",
+        "workflows": "Työnkulut",
+        "apps": "Sovellukset",
+        "sketches": "Luonnokset",
+        "text": "Teksti",
+        "model3d": "3D",
+        "games": "Pelit",
+        "scripts": "Skriptit"
+      },
+      "types": {
+        "storyboard": "Kuvakäsikirjoitus",
+        "timeline": "Aikajana",
+        "workflow": "Työnkulku",
+        "application": "Sovellus",
+        "sketch": "Luonnos",
+        "svg": "SVG",
+        "text": "Teksti",
+        "script": "Käsikirjoitus",
+        "jsscript": "JS-skripti",
+        "model3d": "3D-malli",
+        "game": "Peli"
+      },
+      "summaries": {
+        "storyboard": "Kohtausten kuvakäsikirjoitus",
+        "timeline": "Videon aikajana",
+        "workflow": "Solmutyönkulku",
+        "application": "Minisovellus",
+        "sketch": "Tasopohjainen luonnos",
+        "svg": "Vektorigrafiikka",
+        "text": "Tekstidokumentti",
+        "script": "Kertojatekstikäsikirjoitus",
+        "jsscript": "JavaScript-skripti",
+        "model3d": "3D-malli",
+        "game": "Pelattava peli"
+      },
+      "loadFailed": "Projektin dokumentteja ei voitu ladata",
+      "loading": "Ladataan dokumentteja…",
+      "emptyTitle": "Projektissa {{project}} ei ole vielä dokumentteja",
+      "emptyDescription": "Luo uusi dokumentti tai aloita valmiista esimerkistä.",
+      "noMatchesTitle": "Ei vastaavia dokumentteja projektissa {{project}}",
+      "noMatchesDescription": "Kokeile toista hakua tai tyhjennä aktiiviset suodattimet.",
+      "clearFilters": "Tyhjennä suodattimet",
+      "listLabel": "Projektin dokumentit",
+      "updated": "Päivitetty {{time}}",
+      "open": "Avaa",
+      "sortedByUpdated": "Järjestetty viimeksi päivitetyn mukaan",
+      "sort": {
+        "updated": "Viimeksi päivitetty",
+        "name": "Nimi A–Ö",
+        "type": "Tyyppi",
+        "ariaLabel": "Lajittele dokumentit: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "Näkymätila",
+        "grid": "Ruudukkonäkymä",
+        "list": "Luettelonäkymä"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Yksinkertainen",
+      "edit": "Muokkaus",
+      "script": "Käsikirjoitus",
+      "audio": "Ääni",
+      "custom": "Mukautettu",
+      "customDockable": "Mukautettu (telakoitava)",
+      "saveLayoutAs": "Tallenna asettelu nimellä…",
+      "resetLayout": "Palauta asettelu",
+      "resizeLeftPane": "Muuta vasemman paneelin kokoa",
+      "resizeRightPane": "Muuta oikean paneelin kokoa",
+      "closePanel": "Sulje paneeli",
+      "versionHistory": "Versiohistoria"
+    },
+    "preview": {
+      "moreOptions": "Esikatselun asetukset",
+      "stepFrameHint": "←/→ ruutu kerrallaan",
+      "volume": "Äänenvoimakkuus"
+    },
+    "toolbar": {
+      "moreTools": "Lisää työkaluja",
+      "view": "Näkymä",
+      "barsRuler": "Tahtiasteikko",
+      "trackHeight": "Raidan korkeus"
+    },
+    "trackHeader": {
+      "moreActions": "Raidan toiminnot",
+      "targetTrack": "Kohderaita",
+      "syncLock": "Synkronointilukitus",
+      "effectsChain": "Tehosteketju",
+      "automation": "Automaatio"
+    },
+    "inspector": {
+      "effectControls": "Tehosteiden hallinta",
+      "motion": "Liike",
+      "color": "Väri",
+      "ai": "Tekoäly",
+      "shot": "Otos"
     }
   }
 }

@@ -17,6 +17,8 @@ import {
 } from "../../src/providers/acestep-server.js";
 import type { TextToMusicParams } from "../../src/providers/types.js";
 
+const ACESTEP_XL_TURBO = "acestep-v15-xl-turbo-Q8_0.gguf";
+
 const BIN = fileURLToPath(new URL("./acestep-fake-server-bin.mjs", import.meta.url));
 
 const task: TextToMusicParams = {
@@ -252,19 +254,61 @@ describe.skipIf(process.platform === "win32")("ace-server supervision", () => {
   it("restarts the idle process when a model file arrives, so the new model is found (F1)", async () => {
     // ace-server scans --models once at startup (ace-server.cpp:1706-1711).
     const { provider } = setup();
+    await provider.textToMusic(task);
     const source = floatWav(9600);
     const lego = { ...task, mode: "layer" as const, track: "bass" };
     const missing = await provider.musicInpaint(source, lego).then(
       () => null,
       (reason: unknown) => reason as Error
     );
-    expect(missing?.message).toContain(`DiT not found: ${ACESTEP_BASE_DIT}`);
+    expect(missing?.message).toContain(`The ACE-Step model ${ACESTEP_BASE_DIT} is not downloaded`);
 
     // The base DiT is downloaded while the process runs (first Add instrument).
     writeFileSync(join(dir, "models", ACESTEP_BASE_DIT), "gguf");
     const result = await provider.musicInpaint(source, lego);
     expect(result.data.length).toBeGreaterThan(0);
     expect(launches()).toHaveLength(2);
+  });
+
+  it("runs an XL DiT from the models folder and refuses one that is not downloaded", async () => {
+    const { provider } = setup();
+    const xl = { ...task, model: { id: ACESTEP_XL_TURBO, name: "XL Turbo", provider: "acestep" } };
+    const missing = await provider.textToMusic(xl).then(
+      () => null,
+      (reason: unknown) => reason as Error
+    );
+    expect(missing?.message).toContain(`The ACE-Step model ${ACESTEP_XL_TURBO} is not downloaded`);
+
+    writeFileSync(join(dir, "models", ACESTEP_XL_TURBO), "gguf");
+    const result = await provider.textToMusic(xl);
+    expect(result.data.length).toBeGreaterThan(0);
+  });
+
+  it("adds an instrument with the 2B base when an XL turbo is chosen and the XL base is missing", async () => {
+    const { provider } = setup();
+    writeFileSync(join(dir, "models", ACESTEP_XL_TURBO), "gguf");
+    writeFileSync(join(dir, "models", ACESTEP_BASE_DIT), "gguf");
+    const lego = {
+      ...task,
+      model: { id: ACESTEP_XL_TURBO, name: "XL Turbo", provider: "acestep" },
+      mode: "layer" as const,
+      track: "bass"
+    };
+    const result = await provider.musicInpaint(floatWav(9600), lego);
+    expect(result.data.length).toBeGreaterThan(0);
+  });
+
+  it("marks each catalog DiT as on disk or to download for the model picker", async () => {
+    const { provider } = setup();
+    const models = await provider.getAvailableMusicModels();
+    const turbo = models.find((model) => model.id === ACESTEP_TURBO_DIT);
+    const xl = models.find((model) => model.id === ACESTEP_XL_TURBO);
+    expect(turbo?.adapter).toMatchObject({ state: "installed", filesPresent: true });
+    expect(xl?.adapter).toMatchObject({
+      state: "installed",
+      filesPresent: false,
+      artifactRef: { source: "huggingface", repoId: "Serveurperso/ACE-Step-1.5-GGUF", path: ACESTEP_XL_TURBO }
+    });
   });
 
   it("kills a process that is still finishing a job after the stop timeout (item 5)", async () => {

@@ -182,6 +182,8 @@ describe("CLI telemetry payloads", () => {
     expect(commandCategory("workflows")).toBe("workflows");
     expect(commandCategory("generate")).toBe("run");
     expect(commandCategory("/home/alice/script.ts")).toBe("other");
+    expect(commandCategory("constructor")).toBe("other");
+    expect(commandCategory("toString")).toBe("other");
     expect(commandCategory(undefined)).toBe("other");
     for (const name of ["workflows", "zzz", "apps", "../../etc/passwd"]) {
       expect(COMMAND_CATEGORIES).toContain(commandCategory(name));

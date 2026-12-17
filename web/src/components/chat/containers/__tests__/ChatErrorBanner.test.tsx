@@ -103,4 +103,26 @@ describe("ChatErrorBanner", () => {
     expect(screen.getByText("The connection closed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Use / })).not.toBeInTheDocument();
   });
+
+  it("links to Browser extension settings on Chrome extension errors", async () => {
+    const { useSettingsPageStore } = jest.requireActual(
+      "../../../../stores/SettingsPageStore"
+    ) as typeof import("../../../../stores/SettingsPageStore");
+    useSettingsPageStore.setState({
+      section: "general",
+      anchor: null,
+      anchorRequestId: 0
+    });
+
+    renderBanner({
+      error: "The NodeTool browser extension is not connected."
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Browser extension" })
+    );
+    expect(useSettingsPageStore.getState()).toMatchObject({
+      section: "integrations",
+      anchor: "browser-extension"
+    });
+  });
 });

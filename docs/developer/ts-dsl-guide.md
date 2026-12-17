@@ -1,6 +1,6 @@
 ---
 layout: page
-title: "TypeScript DSL: Build Workflows in Code"
+title: "TypeScript DSL for AI Workflows: Build Graphs in Code"
 description: "Write NodeTool workflows in TypeScript with @nodetool-ai/dsl: typed node factories, IDE autocompletion, and the same JSON graph the visual editor opens."
 ---
 
@@ -16,6 +16,8 @@ const joined = text.collect({ input_item: x.output(), separator: y.output() });
 const wf = workflow(joined);   // 3 nodes, 2 edges
 const result = await run(wf);  // runs locally through the kernel
 ```
+
+To start a project with the DSL, a type-checked workflow file and an `AGENTS.md` for coding agents already set up, run `nodetool workflows init "<name>"` (see [Running from the CLI](#running-from-the-cli)).
 
 ## Installation
 

@@ -1,5 +1,5 @@
 #include "app/CliModes.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -25,7 +25,7 @@ int uploadAsset(int argc, char** argv) {
     const QString file = parser.value("file");
     const QString contentType = parser.isSet("content-type") ? parser.value("content-type")
         : QMimeDatabase().mimeTypeForFile(file).name();
-    nt::server::ServerClient client(server);
+    nt::server::SessionRpcClient client(server);
     client.setExpectedInstance(qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"));
     const auto uploaded = client.upload({{"name", QFileInfo(file).fileName()}, {"content_type", contentType}}, file, contentType);
     if (!uploaded.ok()) {

@@ -2,6 +2,20 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "hyper3d/rigging/animations": {
+      className: "Hyper3dRiggingAnimations",
+      docstring:
+        "Lists available animation presets for Hyper3D Rigging, returning animation IDs and metadata for use in rigging requests.",
+      tags: [
+        "json",
+        "hyper3d",
+        "3d",
+        "rigging",
+        "animations",
+        "animation-presets"
+      ]
+    },
+
     "fal-ai/workflow-utilities/interleave-video": {
       className: "WorkflowUtilitiesInterleaveVideo",
       docstring: "ffmpeg utility to interleave videos",

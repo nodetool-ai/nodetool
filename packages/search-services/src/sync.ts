@@ -321,29 +321,61 @@ async function drainPending(): Promise<void> {
   }
 }
 
+/** Page size when walking folder children for descendant re-indexing. */
+const DESCENDANT_PAGE_SIZE = 1000;
+
 /**
  * Re-extract every asset under a folder. A rename or move of the folder
  * changes the folder path of each of them without touching their own rows.
  */
 async function resyncFolderDescendants(userId: string, folderId: string): Promise<void> {
-  const { assets } = await Asset.getAssetsRecursive(userId, folderId);
-  const ids: string[] = [];
-  const walk = (rows: ReadonlyArray<Record<string, unknown>>): void => {
-    for (const row of rows) {
-      if (typeof row.id === "string" && row.content_type !== "folder") ids.push(row.id);
-      if (Array.isArray(row.children)) walk(row.children as Array<Record<string, unknown>>);
-    }
-  };
-  walk(assets);
+  const folder = await Asset.find(userId, folderId);
+  if (!folder) return;
+  const visited = new Set<string>();
+  const queue: string[] = [folderId];
+  const pendingIds: string[] = [];
   const counts = emptyResult();
-  for (let start = 0; start < ids.length; start += 200) {
+
+  const flushBatch = async (): Promise<void> => {
+    if (pendingIds.length === 0) return;
+    const batch = pendingIds.splice(0, pendingIds.length);
     await syncRows(
       "asset",
       userId,
-      ids.slice(start, start + 200).map((id) => ({ id })),
+      batch.map((id) => ({ id })),
       counts
     );
+  };
+
+  while (queue.length > 0) {
+    const currentFolderId = queue.shift()!;
+    if (visited.has(currentFolderId)) continue;
+    visited.add(currentFolderId);
+    const seenCursors = new Set<string>();
+    let startKey: string | undefined;
+    for (;;) {
+      const [children, nextCursor] = await Asset.paginate(userId, {
+        parentId: currentFolderId,
+        limit: DESCENDANT_PAGE_SIZE,
+        startKey
+      });
+      for (const child of children) {
+        if (child.content_type === "folder") {
+          if (!visited.has(child.id)) queue.push(child.id);
+        } else {
+          pendingIds.push(child.id);
+          if (pendingIds.length >= 200) {
+            await flushBatch();
+          }
+        }
+      }
+      if (!nextCursor || seenCursors.has(nextCursor)) break;
+      seenCursors.add(nextCursor);
+      startKey = nextCursor;
+    }
   }
+  await flushBatch();
+  if (counts.pending > 0) wakeIndexer?.();
 }
 
 /** Wait until the inline writes queued so far are in the index. */

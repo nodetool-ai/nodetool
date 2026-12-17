@@ -5,9 +5,9 @@ import { HOSTED_PROVIDERS, LOCAL_RUNTIMES, OPEN_SOURCE_LINE } from "../shared";
 export const nodeBasedWorkflows: LocalizedPageContent = {
   route: "/node-based-workflows",
   name: "ノードワークフロー",
-  title: "ノードワークフロー | 確認でき、実行でき、何度でも再実行できるAIワークフロー · NodeTool",
+  title: "ノードベースのAIワークフロー | NodeTool",
   description:
-    "NodeToolは、オープンソースのノードベースAIワークフローキャンバスです。画像、動画、音声、テキストのモデルを一つのグラフにつなぎ、各ステップが動く様子を見て、同じグラフを新しい入力でもう一度実行できます。",
+    "画像、動画、音声、テキストのAIモデルを一つのノードグラフにつなぐ、オープンソースのワークフローエディター。各ステップの動きを確認し、新しい入力で何度でも再実行できます。",
   hero: {
     kicker: "ノードワークフロー",
     h1: "確認でき、実行でき、何度でも再実行できるノードワークフロー。",

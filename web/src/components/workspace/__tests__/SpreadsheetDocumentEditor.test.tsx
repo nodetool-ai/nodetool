@@ -78,6 +78,11 @@ const xlsxAsset = stub<Asset>({
   get_url: "http://localhost/budget.xlsx"
 });
 
+// Parsing the workbook with ExcelJS takes longer than findBy's default second
+// on a loaded CI runner, so the first cell gets the test's own time budget.
+const findFirstCell = () =>
+  screen.findByTestId("first-cell", undefined, { timeout: 8000 });
+
 const renderEditor = (readOnly = false) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } }
@@ -110,7 +115,7 @@ beforeEach(async () => {
 describe("SpreadsheetDocumentEditor", () => {
   it("saves an edited sheet back to the asset as xlsx", async () => {
     renderEditor();
-    expect(await screen.findByTestId("first-cell")).toHaveTextContent(
+    expect(await findFirstCell()).toHaveTextContent(
       "original"
     );
     const save = screen.getByRole("button", { name: /save/i });
@@ -130,7 +135,7 @@ describe("SpreadsheetDocumentEditor", () => {
 
   it("shows the sheet without editing or saving in read-only mode", async () => {
     renderEditor(true);
-    expect(await screen.findByTestId("first-cell")).toHaveTextContent(
+    expect(await findFirstCell()).toHaveTextContent(
       "original"
     );
     expect(
@@ -159,7 +164,7 @@ describe("spreadsheet save boundaries", () => {
   it("retries from persisted cells after a failed upload and a reverted edit", async () => {
     mockUpdate.mockRejectedValueOnce(new Error("upload failed"));
     renderEditor();
-    await screen.findByTestId("first-cell");
+    await findFirstCell();
     await editRow(0, "first-edit");
     await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
     await waitFor(() =>
@@ -186,7 +191,7 @@ describe("spreadsheet save boundaries", () => {
           })
       );
       renderEditor();
-      await screen.findByTestId("first-cell");
+      await findFirstCell();
       await editRow(0, "first-edit");
       await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));

@@ -6,7 +6,7 @@
  */
 import { and, asc, eq } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase, getPortableDb } from "./db.js";
+import { getDatabase, getPortableDb } from "./db-runtime.js";
 import { cloudTransferAttempts, cloudTransfers } from "./schema/cloud-transfers.js";
 
 export type CloudTransferRow = typeof cloudTransfers.$inferSelect;

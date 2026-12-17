@@ -166,6 +166,32 @@ QString findPanelSourceRegion(const DockLayoutState &layout, const QString &pane
     return {};
 }
 
+DockGroupState *mutableGroupOfPanel(DockLayoutState &layout, const QString &panelId) {
+    for (const QString &region : dockRegions()) {
+        for (DockGroupState &group : layout.regions[region]) {
+            if (group.panels.contains(panelId)) {
+                return &group;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void placeBesideNeighbours(DockLayoutState &layout, const DockHostPolicy &policy) {
+    for (const auto &[panelId, neighbour] : policy.panelNeighbours) {
+        DockGroupState *group = mutableGroupOfPanel(layout, panelId);
+        if (group == nullptr || group != mutableGroupOfPanel(layout, neighbour)) {
+            continue;
+        }
+        group->panels.removeAll(panelId);
+        group->panels.insert(group->panels.indexOf(neighbour) + 1, panelId);
+    }
+}
+
+QStringList presetHiddenPanelsOf(const QString &name, const DockHostPolicy &policy) {
+    return policy.presetHiddenPanels && !name.isEmpty() ? policy.presetHiddenPanels(name) : QStringList();
+}
+
 DockLayoutState createGamePresetLayout(const QString &name) {
     DockLayoutState layout;
     layout.version = 1;
@@ -324,6 +350,10 @@ bool sameDockLayout(const DockLayoutState &a, const DockLayoutState &b) {
     return a == b;
 }
 
+std::optional<DockLayoutState> parseDockLayoutJson(const QJsonValue &value) {
+    return parseStrictLayoutJson(value);
+}
+
 DockLayoutState hydrateFromJson(const QJsonValue &value, const DockHostPolicy &policy) {
     const auto parsed = parseStrictLayoutJson(value);
     if (parsed.has_value() && isValid(*parsed, policy)) {
@@ -440,7 +470,9 @@ QString uniqueDockGroupId(const DockLayoutState &layout, const QString &region) 
 DockLayoutState registerMissingPanels(
     const DockLayoutState &layout,
     const std::vector<DockPanelMeta> &panels,
-    const DockHostPolicy &policy) {
+    const DockHostPolicy &policy,
+    const QString &presetName) {
+    const QStringList presetHidden = presetHiddenPanelsOf(presetName, policy);
     QSet<QString> placed;
     QSet<QString> groupIds;
     for (const QString &region : dockRegions()) {
@@ -473,12 +505,25 @@ DockLayoutState registerMissingPanels(
             groupId = panel.defaultRegion + QStringLiteral("-extension-") + QString::number(nextGroup);
         }
         groupIds.insert(groupId);
-        if (!entries.empty()) {
+        const auto neighbourIt = std::find_if(
+            policy.panelNeighbours.begin(),
+            policy.panelNeighbours.end(),
+            [&panel](const auto &pair) { return pair.first == panel.id; });
+        DockGroupState *neighbourGroup = neighbourIt != policy.panelNeighbours.end()
+            ? mutableGroupOfPanel(next, neighbourIt->second)
+            : nullptr;
+        if (neighbourGroup != nullptr) {
+            neighbourGroup->panels.insert(neighbourGroup->panels.indexOf(neighbourIt->second) + 1, panel.id);
+        } else if (!entries.empty()) {
             entries.front().panels.append(panel.id);
         } else {
             entries.push_back(DockGroupState{groupId, {panel.id}, panel.id, std::nullopt});
         }
         placed.insert(panel.id);
+        // A saved workspace gets the same answer its preset would give.
+        if (presetHidden.contains(panel.id) && !next.hidden.contains(panel.id)) {
+            next.hidden.append(panel.id);
+        }
         changed = true;
     }
 
@@ -774,8 +819,15 @@ DockLayoutState applyPreset(
         }
     }
 
+    placeBesideNeighbours(preset, policy);
+
     for (const QString &hiddenId : layout.hidden) {
         if (!builtInIds.contains(hiddenId) && !preset.hidden.contains(hiddenId)) {
+            preset.hidden.append(hiddenId);
+        }
+    }
+    for (const QString &hiddenId : presetHiddenPanelsOf(name, policy)) {
+        if (dockGroupOfPanel(preset, hiddenId) != nullptr && !preset.hidden.contains(hiddenId)) {
             preset.hidden.append(hiddenId);
         }
     }
@@ -785,6 +837,89 @@ DockLayoutState applyPreset(
         return layout;
     }
     return sameDockLayout(layout, preset) ? layout : preset;
+}
+
+QStringList presetOwnedHidden(const QString &name, const DockHostPolicy &policy) {
+    QStringList owned = createDockLayout(policy, name).hidden;
+    for (const QString &id : presetHiddenPanelsOf(name, policy)) {
+        if (!owned.contains(id)) {
+            owned.append(id);
+        }
+    }
+    return owned;
+}
+
+DockLayoutState leavePreset(const DockLayoutState &layout, const QString &name, const DockHostPolicy &policy) {
+    const QStringList owned = presetOwnedHidden(name, policy);
+    DockLayoutState next = layout;
+    next.hidden.removeIf([&owned](const QString &id) { return owned.contains(id); });
+    return next;
+}
+
+DockLayoutState applyDockAction(
+    const DockLayoutState &layout,
+    const QJsonObject &action,
+    const DockHostPolicy &policy,
+    QString *error) {
+    const QString type = action.value(QStringLiteral("type")).toString();
+    const QString panelId = action.value(QStringLiteral("panelId")).toString();
+    const QString region = action.value(QStringLiteral("region")).toString();
+    if (type == QStringLiteral("preset")) {
+        return applyPreset(layout, action.value(QStringLiteral("name")).toString(), policy, error);
+    }
+    if (type == QStringLiteral("resize")) {
+        const QJsonValue size = action.value(QStringLiteral("size"));
+        if (!size.isDouble()) {
+            setError(error, QStringLiteral("Invalid dock region size"));
+            return layout;
+        }
+        return resizeRegion(layout, region, size.toDouble(), policy, error);
+    }
+    if (type == QStringLiteral("resizeGroups")) {
+        std::map<QString, double> weights;
+        const QJsonObject weightsObj = action.value(QStringLiteral("weights")).toObject();
+        for (auto it = weightsObj.constBegin(); it != weightsObj.constEnd(); ++it) {
+            weights.emplace(it.key(), it.value().toDouble(-1.0));
+        }
+        return resizeGroups(layout, region, weights, policy, error);
+    }
+    if (type == QStringLiteral("hide")) {
+        return hidePanel(layout, panelId, policy, error);
+    }
+    if (type == QStringLiteral("activate")) {
+        return activatePanel(layout, panelId, policy, error);
+    }
+    if (type == QStringLiteral("reveal")) {
+        return revealPanel(layout, panelId, policy, error);
+    }
+    if (type == QStringLiteral("move")) {
+        const QJsonValue indexVal = action.value(QStringLiteral("index"));
+        const double indexDouble = indexVal.toDouble(-1.0);
+        if (!indexVal.isDouble() || std::floor(indexDouble) != indexDouble || indexDouble < 0.0
+            || indexDouble > 1.0e6) {
+            setError(error, QStringLiteral("Invalid panel insertion index"));
+            return layout;
+        }
+        std::optional<DockMoveAnchor> anchor;
+        const QJsonValue anchorVal = action.value(QStringLiteral("anchor"));
+        if (anchorVal.isObject()) {
+            const QJsonObject anchorObj = anchorVal.toObject();
+            anchor = DockMoveAnchor{
+                anchorObj.value(QStringLiteral("groupId")).toString(),
+                anchorObj.value(QStringLiteral("side")).toString()};
+        }
+        return movePanel(
+            layout,
+            panelId,
+            region,
+            action.value(QStringLiteral("groupId")).toString(),
+            static_cast<int>(indexDouble),
+            policy,
+            anchor,
+            error);
+    }
+    setError(error, QStringLiteral("Unknown dock action type: ") + type);
+    return layout;
 }
 
 std::optional<DockDropMove> computeDockDropMove(

@@ -34,18 +34,31 @@ bool near(const fui::Parameter& p, double a, double b) {
     return std::abs(a - b) <= tol;
 }
 
-// Every control in the editor, for every drum pad.
-std::vector<fui::BoundControl*> allControls(FableDeviceWindow& window, std::set<std::string>& seen) {
-    std::vector<fui::BoundControl*> out;
+// Every control in the editor, for every drum pad, as the pad that shows it
+// and its parameter id. Selecting a pad rebuilds the drum strip and deletes
+// the previous pad's controls, so callers look a control up again with
+// controlOn() instead of keeping its pointer.
+std::vector<std::pair<int, std::string>> allControls(FableDeviceWindow& window, std::set<std::string>& seen) {
+    std::vector<std::pair<int, std::string>> out;
     auto* drum = dynamic_cast<fui::DrumEditor*>(&window.editor());
     const int pages = drum ? 16 : 1;
     for (int page = 0; page < pages; ++page) {
         if (drum) { drum->selectPad(page); }
         for (auto* c : window.editor().controls()) {
-            if (seen.insert(c->parameterId().toStdString()).second) { out.push_back(c); }
+            auto pid = c->parameterId().toStdString();
+            if (seen.insert(pid).second) { out.emplace_back(page, std::move(pid)); }
         }
     }
     return out;
+}
+
+// The live control for `pid` after showing `page`, or null.
+fui::BoundControl* controlOn(FableDeviceWindow& window, int page, const std::string& pid) {
+    if (auto* drum = dynamic_cast<fui::DrumEditor*>(&window.editor())) { drum->selectPad(page); }
+    for (auto* c : window.editor().controls()) {
+        if (c->parameterId().toStdString() == pid) { return c; }
+    }
+    return nullptr;
 }
 } // namespace
 
@@ -93,15 +106,17 @@ private slots:
         std::set<std::string> seen;
         const auto controls = allControls(*window, seen);
         QVERIFY(!controls.empty());
-        for (auto* control : controls) {
-            const auto pid = control->parameterId().toStdString();
+        for (const auto& [page, pid] : controls) {
+            auto* control = controlOn(*window, page, pid);
+            QVERIFY2(control != nullptr, pid.c_str());
             QVERIFY2(control->boundParameter() != nullptr, pid.c_str());
             QVERIFY2(device.find(pid) != nullptr, pid.c_str());
         }
         int gestures = 0;
-        for (auto* control : controls) {
-            const auto pid = control->parameterId().toStdString();
+        for (const auto& [page, pid] : controls) {
             if (pid == "kit") { continue; } // resets the kit; checked below
+            auto* control = controlOn(*window, page, pid);
+            QVERIFY2(control != nullptr, pid.c_str());
             auto& p = *control->boundParameter();
             auto* undo = model.undoStack();
             const int before = undo->index();

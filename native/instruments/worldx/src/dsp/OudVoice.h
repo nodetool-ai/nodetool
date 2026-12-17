@@ -48,6 +48,8 @@ public:
 
         rishaBp.setBandpass(2350.0f, 1.5f, sampleRate);
         pluckLp.setLowpass(2600.0f, 0.707f, sampleRate);
+        // SR-invariant exponential energy decay (matches 0.99993^n at 48 kHz -> ~1.85s to 0.002)
+        energyDecayCoeff = std::exp(-1.0f / (0.2976f * sampleRate));
         noise.seed(0x00D77219u);
         reset();
     }
@@ -67,6 +69,7 @@ public:
         rishaBp.reset();
         pluckLp.reset();
         env.reset();
+        noise.reset();
         active = false;
         baseFreq = 220.0f;
         vibPhase = 0.0f;
@@ -122,7 +125,7 @@ public:
             return 0.0f;
 
         const float ampEnv = env.process();
-        energyDecay *= 0.99993f;
+        energyDecay = flushDenormal(energyDecay * energyDecayCoeff);
         if ((!env.isActive() && std::abs(lastOut) < 1.0e-4f) || energyDecay < 0.002f)
         {
             active = false;
@@ -213,6 +216,7 @@ private:
     float lastOut = 0.0f;
     float lastMeter = 0.0f;
     float energyDecay = 0.0f;
+    float energyDecayCoeff = 0.99993f;
 };
 
 } // namespace worldx::dsp

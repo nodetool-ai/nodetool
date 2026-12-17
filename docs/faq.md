@@ -91,3 +91,6 @@ Release notes are on GitHub, and the [Changelog](changelog.md) page summarizes r
 
 ### Something broke. Where do I look?
 Check the logs in **Tools → Log Viewer**, then the [Troubleshooting](troubleshooting.md) guide.
+
+### Where can I ask a question?
+Ask in the [NodeTool Discord](https://discord.gg/WmQTWZRcYE). The people who build NodeTool answer there, and other users share workflows. Report bugs on [GitHub Issues](https://github.com/nodetool-ai/nodetool/issues) so they are tracked.

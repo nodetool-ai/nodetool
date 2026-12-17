@@ -458,12 +458,12 @@ export function tryDecodeWav(audio: unknown): WavData | null {
  *
  * Decode order:
  *   1. WAV is parsed directly — no subprocess, no native addon.
- *   2. Otherwise WebAudio's `decodeAudioData` (`node-web-audio-api` on Node,
- *      the global in Chromium Web Workers). Handles mp3/flac/ogg-vorbis, but
- *      its Symphonia backend has no Opus/AAC/ALAC decoder.
- *   3. On Node, when WebAudio can't decode the input — notably the WebM/Opus a
- *      browser `MediaRecorder` produces — fall back to libav, in process (the
- *      same decoder the ASR nodes use).
+ *   2. On Node, non-WAV formats decode in process through libav (the same
+ *      decoder the ASR nodes use), handling MP3, FLAC, OGG, Opus, AAC, WebM,
+ *      and other container/codec combinations directly.
+ *   3. On browsers/workers (and the native graph runner, which swaps
+ *      `audio-context.js` for its host decoder), use WebAudio's
+ *      `decodeAudioData` when `OfflineAudioContext` is available.
  *
  * When nothing can decode the bytes we throw an actionable error rather than
  * the opaque "Invalid WAV file" from `decodeWav`. Effect/DSP nodes use this
@@ -474,54 +474,39 @@ export async function decodeAudioToWav(bytes: Uint8Array): Promise<WavData> {
   const wav = parseWavBytes(bytes);
   if (wav) return wav;
 
-  // WebAudio first: always present on Node (node-web-audio-api) and in
-  // Chromium workers, and avoids a subprocess for the formats it supports.
-  const Ctor = await loadOfflineAudioContext();
-  let webAudioError: unknown;
-  if (Ctor) {
-    try {
-      return await decodeViaWebAudio(Ctor, bytes);
-    } catch (error) {
-      webAudioError = error;
-    }
-  }
-
-  // libav fallback (Node only): decodes what WebAudio's Symphonia backend
-  // can't — notably the WebM/Opus a browser MediaRecorder emits.
-  const viaLibav = await tryLibavDecode(bytes);
-  if (viaLibav) return viaLibav;
-
-  // Nothing decoded it. Throw a reason that fits the runtime — every branch
-  // keeps the "Could not decode audio" prefix that callers/tests match on.
   const WAV_FORMATS = "WAV (8/16/24/32-bit PCM or 32-bit float)";
+
+  // On Node, decode non-WAV formats directly through libav.
   if (IS_NODE) {
-    const reason = Ctor
-      ? `WebAudio can't read it (${
-          webAudioError instanceof Error
-            ? webAudioError.message
-            : String(webAudioError)
-        }) and libav could not decode it either`
-      : "WebAudio (node-web-audio-api) could not be loaded and libav could not decode it";
+    const viaLibav = await tryLibavDecode(bytes);
+    if (viaLibav) return viaLibav;
     throw new Error(
-      `Could not decode audio: input is not ${WAV_FORMATS} — ${reason}. ` +
+      `Could not decode audio: input is not ${WAV_FORMATS} and libav could not decode it. ` +
         `The file may be damaged or in a format this build does not read; ` +
         `convert the audio to WAV upstream.`
     );
   }
 
+  // On browsers/workers where globalThis.OfflineAudioContext exists (or in the
+  // native graph runner via its audio-context swap), decode through WebAudio.
+  const Ctor = await loadOfflineAudioContext();
   if (Ctor) {
-    throw new Error(
-      `Could not decode audio: the bytes are neither WAV nor a format WebAudio ` +
-        `can read (${
-          webAudioError instanceof Error
-            ? webAudioError.message
-            : String(webAudioError)
-        }).`
-    );
+    try {
+      return await decodeViaWebAudio(Ctor, bytes);
+    } catch (webAudioError) {
+      throw new Error(
+        `Could not decode audio: the bytes are neither WAV nor a format WebAudio ` +
+          `can read (${
+            webAudioError instanceof Error
+              ? webAudioError.message
+              : String(webAudioError)
+          }).`
+      );
+    }
   }
 
   // Browser worker without WebAudio (Firefox/Safari), or an Edge/Workers
-  // runtime with no WebAudio and no subprocess — only the pure-JS WAV path
+  // runtime with no WebAudio and no libav — only the pure-JS WAV path
   // is available here.
   throw new Error(
     `Could not decode audio: this runtime can only decode ${WAV_FORMATS} directly. ` +

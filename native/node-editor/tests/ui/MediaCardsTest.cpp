@@ -1,9 +1,10 @@
+#include "../host/TestEditorHost.h"
 #include "../support/OverlayProbe.h"
 #include "graph/CanvasDropController.h"
 #include "canvas/CanvasStyle.h"
 #include "graph/WorkflowGraphModel.h"
-#include "media/AudioWaveform.h"
-#include "media/VideoFrameView.h"
+#include "AudioWaveform.h"
+#include "VideoFrameView.h"
 #include "ui/EditorWindow.h"
 #include <QBuffer>
 #include <QClipboard>
@@ -114,7 +115,7 @@ private:
             return;
         }
         if (path == "/trpc/assets.get") {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(QUrl("http://fixture" + target)).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(QUrl("http://fixture" + target)).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             const QJsonObject asset{{"id", input["id"]}, {"content_type", "image/png"}, {"get_url", "/api/storage/1/" + input["id"].toString() + ".png"}};
             send(socket, "application/json", QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact));
             return;
@@ -193,6 +194,7 @@ class MediaCardsTest final : public QObject {
     struct Host {
         MediaServer server;
         EditorWindow window;
+        std::shared_ptr<nodetool::node_editor::EditorHost> host;
         nodetool::CanvasSurface *view = nullptr;
 
         explicit Host(const QJsonArray &nodes, bool dark = true) {
@@ -204,7 +206,11 @@ class MediaCardsTest final : public QObject {
             const auto loaded = window.document()->load(QJsonObject{{"id", "media-cards"}, {"name", "Media cards"},
                                                                     {"graph", QJsonObject{{"nodes", nodes}, {"edges", QJsonArray{}}}}});
             Q_ASSERT(loaded.ok);
-            emit window.session()->credentialsChanged(server.url(), QStringLiteral("media-token"), QStringLiteral("1"));
+            emit window.session()->serverChanged();
+            // The resolver reads through the host, which the session would open on a Connect.
+            host = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("media-token"));
+            Q_ASSERT(host);
+            emit window.session()->hostChanged(host);
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
             }
@@ -490,7 +496,7 @@ private slots:
         for (const auto *resource : {"movie", "clip"}) {
             const QString id = QString::fromLatin1(resource);
             QTRY_VERIFY(host.overlay(id));
-            auto *frame = host.inOverlay<nodetool::node_editor::VideoFrameView>(id, "card-media-video");
+            auto *frame = host.inOverlay<nodetool::outputviews::VideoFrameView>(id, "card-media-video");
             QVERIFY(frame);
             QTRY_VERIFY2(frame->hasFrame(), "the poster frame is decoded without playing");
             auto *player = host.inOverlay<QMediaPlayer>(id, "card-media-player");
@@ -524,7 +530,7 @@ private slots:
         for (const auto *resource : {"tone", "voice"}) {
             const QString id = QString::fromLatin1(resource);
             QTRY_VERIFY(host.overlay(id));
-            auto *wave = host.inOverlay<nodetool::node_editor::AudioWaveform>(id, "card-media-waveform");
+            auto *wave = host.inOverlay<nodetool::outputviews::AudioWaveform>(id, "card-media-waveform");
             QVERIFY(wave);
             QTRY_VERIFY(!wave->peaks().isEmpty());
             const auto widget = host.overlay(id);
@@ -561,7 +567,7 @@ private slots:
         QTRY_VERIFY(near(host.render("images").pixelColor(QPoint(140, 114)), QColor(30, 60, 220)));
         QVERIFY(!near(host.render("images").pixelColor(QPoint(230, 114)), QColor(30, 60, 220)));
         QTRY_VERIFY(host.overlay("videos"));
-        auto *frame = host.inOverlay<nodetool::node_editor::VideoFrameView>("videos", "card-media-video");
+        auto *frame = host.inOverlay<nodetool::outputviews::VideoFrameView>("videos", "card-media-video");
         QVERIFY(frame);
         QTRY_VERIFY(frame->hasFrame());
         QTRY_VERIFY(host.overlay("sounds"));
@@ -625,16 +631,13 @@ private slots:
                 node("missing", "input.ImageInput", 4, 1, named("missing", ref("image", server.url().toString() + "/media/missing.png"))),
                 node("slow", "input.ImageInput", 5, 1, named("slow", ref("image", server.url().toString() + "/hold/slow.png"))),
             }}, {"edges", QJsonArray{}}}}}).ok);
-            if (host.window.chatVisible()) {
-                host.window.toggleChat();
-            }
             settle();
             host.view->setView(0.72, host.view->center());
             settle();
             host.view->centerOn(QPointF(940, 330));
             QTRY_VERIFY(host.overlay("video") && host.overlay("voice") && host.overlay("videos"));
-            QTRY_VERIFY(host.inOverlay<nodetool::node_editor::VideoFrameView>("clip", "card-media-video")
-                        && host.inOverlay<nodetool::node_editor::VideoFrameView>("clip", "card-media-video")->hasFrame());
+            QTRY_VERIFY(host.inOverlay<nodetool::outputviews::VideoFrameView>("clip", "card-media-video")
+                        && host.inOverlay<nodetool::outputviews::VideoFrameView>("clip", "card-media-video")->hasFrame());
             QTest::qWait(1500);
             const auto theme = dark ? QStringLiteral("dark") : QStringLiteral("light");
             QVERIFY(host.window.grab().save(QStringLiteral("%1/media-cards-%2.png").arg(directory, theme)));
@@ -676,12 +679,9 @@ private slots:
             QVERIFY(QTest::qWaitForWindowExposed(&window));
             window.setCatalog(metadata);
             QVERIFY(window.document()->load(workflow).ok);
-            emit window.session()->credentialsChanged(server, QString(), QStringLiteral("1"));
+            emit window.session()->serverChanged();
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
-            }
-            if (window.chatVisible()) {
-                window.toggleChat();
             }
             settle();
             auto *view = &window.canvas();

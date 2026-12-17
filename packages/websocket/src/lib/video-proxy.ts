@@ -40,7 +40,7 @@ import { createHash } from "node:crypto";
 import { promises as fsp } from "node:fs";
 import nodePath from "node:path";
 import { createLogger } from "@nodetool-ai/config";
-import { Asset } from "@nodetool-ai/models";
+import { Asset, ModelChangeEvent } from "@nodetool-ai/models";
 import {
   assetObjectKey,
   FileStorageAdapter,
@@ -56,6 +56,7 @@ import {
 import { externalAssetsAvailable } from "./external-assets.js";
 import { verifiedExternalPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { resourceChangeBus, serializeModelChange } from "./resource-change-bus.js";
 import { isObjectLike } from "./wire-values.js";
 import type { VideoEncoderSpec } from "@nodetool-ai/runtime/media";
 import { loadMediaModule } from "@nodetool-ai/runtime";
@@ -539,7 +540,8 @@ export async function runVideoProxyJob(
     tmp = null;
 
     // Deleted or relinked while encoding: take the proxy away with it.
-    if (signal.aborted || !(await Asset.find(job.userId, job.assetId))) {
+    const current = await Asset.find(job.userId, job.assetId);
+    if (signal.aborted || !current) {
       await removeProxyFiles(adapter, asset);
       return result("gone");
     }
@@ -563,6 +565,10 @@ export async function runVideoProxyJob(
       height: manifest.height,
       ms: Date.now() - startedAt
     });
+    // The row is unchanged, so no model observer reports the proxy.
+    resourceChangeBus.publish(
+      serializeModelChange(current, ModelChangeEvent.UPDATED)
+    );
     return result("created");
   } catch (err) {
     if (signal.aborted) return result("gone");

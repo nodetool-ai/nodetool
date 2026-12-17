@@ -94,12 +94,12 @@ export function timelinePreviewRenderer(
 }
 
 async function storyboardLoader(): Promise<(id: string) => Promise<StoryboardRecord | null>> {
-  const { initDb, Storyboard } = await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
+  const { Storyboard } = await import("@nodetool-ai/models");
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
   let ready = false;
   return async (id: string) => {
     if (!ready) {
-      initDb(getDefaultDbPath());
+      await setupLocalDb({ unlockSecrets: false });
       ready = true;
     }
     const row = await Storyboard.findById(id);

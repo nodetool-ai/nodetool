@@ -102,7 +102,7 @@ Ui.Dialog {
             ScrollBar.vertical: Ui.ScrollBar {}
             ColumnLayout {
                 id: body
-                width: notesScroll.width - (notesScroll.height + 2 < body.implicitHeight ? Ui.Metrics.md : 0)
+                width: notesScroll.width - (notesScroll.height + Ui.Metrics.micro < body.implicitHeight ? Ui.Metrics.md : 0)
                 spacing: Ui.Metrics.lg
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -148,20 +148,18 @@ Ui.Dialog {
                         id: swatches
                         objectName: "markerColors"
                         Layout.fillWidth: true
-                        spacing: Ui.Metrics.sm
+                        spacing: Ui.Metrics.micro
                         Repeater {
                             model: [{id: "none", name: "Default", css: ""}].concat(MarkerSession.colors())
-                            delegate: Rectangle {
+                            // A ring marks the chosen colour outside the dot, so it reads on every fill.
+                            // The focus ring takes the same place.
+                            delegate: Item {
                                 id: swatch
                                 required property var modelData
                                 readonly property bool chosen: dialog.colorCss.toLowerCase() === modelData.css.toLowerCase()
                                 objectName: "markerColor_" + modelData.id
-                                width: Ui.Metrics.xxl
-                                height: Ui.Metrics.xxl
-                                radius: Ui.Metrics.radiusPill
-                                color: modelData.css === "" ? "transparent" : modelData.css
-                                border.width: chosen ? Ui.Metrics.focus : Ui.Metrics.border
-                                border.color: chosen ? Ui.Theme.borderFocus : modelData.css === "" ? Ui.Theme.borderStrong : Ui.Theme.borderControl
+                                width: Ui.Metrics.compact
+                                height: Ui.Metrics.compact
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.name: modelData.name
@@ -169,21 +167,29 @@ Ui.Dialog {
                                 Accessible.onPressAction: dialog.colorCss = modelData.css
                                 Keys.onSpacePressed: dialog.colorCss = modelData.css
                                 Keys.onReturnPressed: dialog.colorCss = modelData.css
-                                Ui.Icon {
-                                    anchors.centerIn: parent
-                                    visible: swatch.modelData.css === ""
-                                    name: "close"
-                                    size: Ui.Metrics.iconXs
-                                    tone: Ui.Text.Secondary
-                                }
                                 Rectangle {
                                     anchors.fill: parent
-                                    anchors.margins: -Ui.Metrics.micro
                                     radius: Ui.Metrics.radiusPill
-                                    color: "transparent"
-                                    visible: swatch.activeFocus
-                                    border.width: Ui.Metrics.focus
-                                    border.color: Ui.Theme.borderFocus
+                                    color: hover.hovered ? Ui.Theme.actionHover : "transparent"
+                                    border.width: swatch.activeFocus || swatch.chosen ? Ui.Metrics.focus : 0
+                                    border.color: swatch.activeFocus ? Ui.Theme.borderFocus : Ui.Theme.textPrimary
+                                }
+                                // Default is a hollow dot with a cross: the marker has no colour of its own.
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: Ui.Metrics.iconLg
+                                    height: Ui.Metrics.iconLg
+                                    radius: Ui.Metrics.radiusPill
+                                    color: swatch.modelData.css === "" ? "transparent" : swatch.modelData.css
+                                    border.width: Ui.Metrics.border
+                                    border.color: swatch.modelData.css === "" ? Ui.Theme.borderStrong : Ui.Theme.borderControl
+                                    Ui.Icon {
+                                        anchors.centerIn: parent
+                                        visible: swatch.modelData.css === ""
+                                        name: "close"
+                                        size: Ui.Metrics.iconXs
+                                        tone: Ui.Text.Secondary
+                                    }
                                 }
                                 MouseArea {
                                     anchors.fill: parent
@@ -236,9 +242,10 @@ Ui.Dialog {
                 }
             }
         }
+        Ui.Separator { Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true
-            spacing: Ui.Metrics.md
+            spacing: Ui.Metrics.sm
             Ui.EditorButton {
                 objectName: "markerEditDelete"
                 density: Ui.EditorButton.Compact

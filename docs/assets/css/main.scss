@@ -2481,7 +2481,7 @@ pre:hover .copy-button,
   font-size: 0.875rem;
 }
 
-.edit-on-github {
+.page-meta-link {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -2493,7 +2493,7 @@ pre:hover .copy-button,
   transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
 }
 
-.edit-on-github:hover {
+.page-meta-link:hover {
   color: var(--color-accent-cyan);
   border-color: var(--color-accent-cyan);
   background: rgba(102, 144, 212, 0.05);
@@ -2620,7 +2620,7 @@ pre:hover .copy-button,
   .skip-link,
   .copy-button,
   .copy-page-button,
-  .edit-on-github,
+  .page-meta-link,
   .page-meta {
     display: none !important;
   }

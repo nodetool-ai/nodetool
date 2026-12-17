@@ -77,6 +77,8 @@ async function main(): Promise<void> {
   initTestDb();
   await initMasterKey();
   fakeAllProviders();
+  // Model discovery lists the `fake` test provider only where a process asks for it.
+  process.env["NODETOOL_ENABLE_FAKE_PROVIDER"] ??= "1";
 
   // The shipped sandbox packs, so a Code node in an example workflow can
   // import one. `createTestUiServer` registers built-in nodes without loading

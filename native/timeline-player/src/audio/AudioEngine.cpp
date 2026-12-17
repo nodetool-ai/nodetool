@@ -1,4 +1,5 @@
 #include "audio/AudioEngine.h"
+#include "media/ScopedThreadRole.h"
 #include "audio/NodeJson.h"
 #include "audio/DenormalGuard.h"
 #include "audio/MasterLimiter.h"
@@ -367,6 +368,7 @@ struct AudioEngine::Impl {
 
     // ---- worker ----
     std::jthread worker;
+    std::stop_token readStop;  // decode worker only
     std::mutex mutex;  // guards plan, controlTimeline, planVersion, stopWorker
     std::condition_variable wake;
     bool stopWorker = false;
@@ -751,6 +753,7 @@ struct AudioEngine::Impl {
     }
 
     static void dataCallback(void* user, float* output, std::uint32_t frames) {
+        const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Realtime);
         static_cast<Impl*>(user)->render(output, frames, steadyNowNs());
     }
 
@@ -871,7 +874,7 @@ struct AudioEngine::Impl {
         auto it = sources.find(key);
         if (it != sources.end()) return it->second.get();
         std::string error;
-        auto src = AudioSource::open(v.mediaPath, static_cast<int>(sampleRate), &error);
+        auto src = AudioSource::open(v.mediaLease ? MediaInput(LeasedInput(v.mediaLease->clone())) : MediaInput(v.mediaPath), static_cast<int>(sampleRate), &error, {}, readStop);
         AudioSource* raw = src.get();
         if (raw) {
             sourcesOpened.fetch_add(1);
@@ -1016,7 +1019,14 @@ struct AudioEngine::Impl {
             const auto primeFrames = static_cast<std::int64_t>(std::ceil(minPrimeSpan)) + 1024;
             const std::int64_t limit = playing ? s.endFrame[i] : std::min(s.endFrame[i], ring.firstFrame() + primeFrames);
             const double needFrames = std::min(minPrimeSpan, static_cast<double>(s.endFrame[i] - ring.firstFrame()));
-            if (ring.writeEnd() < limit && src->position() != ring.writeEnd()) src->seek(ring.writeEnd());
+            if (ring.writeEnd() < limit && src->position() != ring.writeEnd()) {
+                if (!src->seek(ring.writeEnd())) {
+                    ring.markEnd(ring.writeEnd());
+                    s.failed[i].store(true, std::memory_order_relaxed);
+                    s.live[i].store(s.rings[i].get(), std::memory_order_release);
+                    continue;
+                }
+            }
             while (ring.writeEnd() < limit && ring.endFrame() == INT64_MAX) {
                 const std::int64_t want = std::min({ring.freeFrames(), kChunkFrames, limit - ring.writeEnd()});
                 if (want <= 0) break;
@@ -1599,7 +1609,10 @@ bool AudioEngine::start(const Options& options, std::string* error) {
             impl.planBuildWake.notify_all();
         }
     });
-    d.worker = std::jthread([&d]() { d.workerLoop(); });
+    d.worker = std::jthread([&d](std::stop_token stop) {
+        d.readStop = stop;
+        d.workerLoop();
+    });
     if (!manual && !d.device->start()) return fail("cannot start the audio device");
     return true;
 }
@@ -1630,6 +1643,7 @@ void AudioEngine::stop() {
             d.stopWorker = true;
         }
         d.wake.notify_all();
+        d.worker.request_stop();
         d.worker.join();
     }
     // The worker may query latency, so keep the device alive until it joins.
@@ -1770,7 +1784,7 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
         const double to = std::min(v.startMs + v.durationMs, startMs + durationMs + latencyMs);
         if (v.silent || to <= from) { continue; }
         std::string error;
-        auto src = AudioSource::open(v.mediaPath, sampleRate, &error, cancelled);
+        auto src = AudioSource::open(v.mediaLease ? MediaInput(LeasedInput(v.mediaLease->clone())) : MediaInput(v.mediaPath), sampleRate, &error, cancelled);
         if (!src) {
             if (report) report->push_back(v.clipId + ": " + error);
             continue;
@@ -1779,7 +1793,10 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
         const auto first = std::max<std::int64_t>(0, static_cast<std::int64_t>(std::floor(v.sourceFrameAt(from, sr))) - margin);
         const auto last = static_cast<std::int64_t>(std::ceil(v.sourceFrameAt(to, sr))) + margin;
         spans[i].resize(static_cast<std::size_t>(std::max<std::int64_t>(0, last - first)) * 2);
-        src->seek(first);
+        if (!src->seek(first)) {
+            if (report) report->push_back(v.clipId + ": cannot seek audio source");
+            continue;
+        }
         const std::int64_t got = src->read(spans[i].data(), last - first);
         pcm[i].linear = spans[i].data();
         pcm[i].linearFirst = first;

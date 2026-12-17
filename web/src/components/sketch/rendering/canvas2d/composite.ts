@@ -19,7 +19,8 @@ import {
   getAncestorGroupOpacityProduct,
   isLayerCompositeVisible
 } from "../../types";
-import { blendModeToComposite, drawCheckerboard } from "../../drawingUtils";
+import { blendModeToCanvasOp } from "@nodetool-ai/gpu";
+import { drawCheckerboard } from "../../drawingUtils";
 import {
   computeCompositeOffset,
   getRasterBounds
@@ -83,7 +84,7 @@ export function drawLayerToContext(
       null
     );
     ctx.globalAlpha = layer.opacity * opacityScale;
-    ctx.globalCompositeOperation = blendModeToComposite(
+    ctx.globalCompositeOperation = blendModeToCanvasOp(
       layer.blendMode || "normal"
     );
   }
@@ -254,7 +255,7 @@ export function renderDocumentComposite(
 
         ctx.save();
         ctx.globalAlpha = layer.opacity * opacityScale;
-        ctx.globalCompositeOperation = blendModeToComposite(
+        ctx.globalCompositeOperation = blendModeToCanvasOp(
           layer.blendMode || "normal"
         );
         drawWithTransform(ctx, tempCanvas, compositeOffset, layer);
@@ -263,7 +264,7 @@ export function renderDocumentComposite(
     } else {
       ctx.save();
       ctx.globalAlpha = layer.opacity * opacityScale;
-      ctx.globalCompositeOperation = blendModeToComposite(
+      ctx.globalCompositeOperation = blendModeToCanvasOp(
         layer.blendMode || "normal"
       );
       drawWithTransform(ctx, drawCanvas, compositeOffset, layer);

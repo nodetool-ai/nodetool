@@ -13,7 +13,7 @@ import {
   getCanvasRasterBounds,
   setCanvasRasterBounds
 } from "../../transform/geometry/layerGeometry";
-import { blendModeToComposite } from "../../drawingUtils";
+import { blendModeToCanvasOp } from "@nodetool-ai/gpu";
 import { serializeLayerData } from "./layerIO";
 import type { ActiveStrokeInfo } from "../types";
 
@@ -520,7 +520,7 @@ export function mergeLayerDown(
   if (upperLayer) {
     mergedCtx.save();
     mergedCtx.globalAlpha = upperLayer.opacity;
-    mergedCtx.globalCompositeOperation = blendModeToComposite(
+    mergedCtx.globalCompositeOperation = blendModeToCanvasOp(
       upperLayer.blendMode || "normal"
     );
     drawLayerToContext(mergedCtx, doc, upperLayerId, false);

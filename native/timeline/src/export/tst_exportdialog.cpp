@@ -19,7 +19,7 @@ extern "C" {
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "preview/SceneEval.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>

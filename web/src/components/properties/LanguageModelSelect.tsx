@@ -6,7 +6,7 @@ import type {
   ModelPack,
   UnifiedModel
 } from "../../stores/ApiTypes";
-import { useLanguageModelsByProvider } from "../../hooks/useModelsByProvider";
+import { useProviderModelLookup } from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import useModelSelectMenu from "./shared/useModelSelectMenu";
 import { getProviderDisplayName } from "../../utils/providerDisplay";
@@ -45,18 +45,12 @@ const LanguageModelSelect: React.FC<LanguageModelSelectProps> = ({
   const { anchorEl, buttonRef, handleClick, handleClose, handleSelect } =
     useModelSelectMenu("language_model", onChange);
 
-  const { models: fetchedModels } = useLanguageModelsByProvider({
-    allowedProviders
-  });
-
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!fetchedModels || !value) {
-      return null;
-    }
-    return fetchedModels.find(
-      (m) => m.id === value && (!provider || m.provider === provider)
-    ) ?? null;
-  }, [fetchedModels, value, provider]);
+  // Only the selected model's provider is fetched, to show its name.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "language",
+    provider,
+    value
+  );
 
   // A model whose provider is not set up is missing from the fetched list,
   // so the field falls back to the provider stored with the value.

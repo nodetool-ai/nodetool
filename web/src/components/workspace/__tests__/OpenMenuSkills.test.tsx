@@ -19,6 +19,8 @@ describe("OpenMenu skills", () => {
   it("creates a skill and opens it as a tab", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
+    await user.click(screen.getByText("More formats"));
+    await user.click(screen.getByText("Blank document"));
     await user.click(screen.getByText("New skill"));
 
     await waitFor(() =>
@@ -42,6 +44,8 @@ describe("OpenMenu skills", () => {
     mockOpenMenu.createSkill.mockRejectedValueOnce(new Error("store down"));
     const user = userEvent.setup();
     renderOpenMenu();
+    await user.click(screen.getByText("More formats"));
+    await user.click(screen.getByText("Blank document"));
     await user.click(screen.getByText("New skill"));
 
     await waitFor(() => expect(mockOpenMenu.addNotification).toHaveBeenCalled());

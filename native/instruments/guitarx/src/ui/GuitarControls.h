@@ -54,6 +54,7 @@ private:
     juce::Colour accent;
     juce::AudioProcessorValueTreeState* state = nullptr;
     juce::String attachedParamId;
+    int selectedIdx = -1;
 };
 
 // Stompbox Bypass Switch + Glowing LED header component
@@ -92,6 +93,7 @@ private:
     std::array<float, GuitarTelemetry::kScopeSize> scopeCopy{};
     float peakL = 0.0f;
     float peakR = 0.0f;
+    bool wasSilent = false;
 };
 
 } // namespace guitarx

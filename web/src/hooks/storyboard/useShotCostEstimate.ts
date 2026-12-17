@@ -58,7 +58,9 @@ export function useShotCostEstimate(
   const videoModel = useBoardVideoModel(boardId);
   const duration = useShotDuration(boardId, shot);
   const seconds = duration.seconds ?? shot.duration_seconds;
-  const rendersStill = shotRenderMode(shot) === "keyframe";
+  // Every shot but a direct one gets a still to review, whether or not its
+  // clip reads it.
+  const rendersStill = shotRenderMode(shot) !== "direct";
 
   return useMemo(() => {
     const notes: string[] = [];

@@ -40,6 +40,9 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
         refreshVisualState();
     };
 
+    prevPresetBtn.setWantsKeyboardFocus(false);
+    presetBox.setWantsKeyboardFocus(false);
+    nextPresetBtn.setWantsKeyboardFocus(false);
     addAndMakeVisible(prevPresetBtn);
     addAndMakeVisible(presetBox);
     addAndMakeVisible(nextPresetBtn);
@@ -57,6 +60,9 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
     rootBox.addItemList({"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}, 1);
     spaceBox.addItemList({"Chamber", "Temple", "Canyon"}, 1);
 
+    scaleBox.setWantsKeyboardFocus(false);
+    rootBox.setWantsKeyboardFocus(false);
+    spaceBox.setWantsKeyboardFocus(false);
     addAndMakeVisible(scaleBox);
     addAndMakeVisible(rootBox);
     addAndMakeVisible(spaceBox);
@@ -91,6 +97,7 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
     glideKnob        = std::make_unique<ui::WorldKnob>(apvts, param::glideSec,     "GLIDE", ui::WorldKnob::Format::Milliseconds);
 
     legatoBtn.setClickingTogglesState(true);
+    legatoBtn.setWantsKeyboardFocus(false);
     legatoAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, param::legatoMode, legatoBtn);
 
     addAndMakeVisible(*expressionKnob);
@@ -122,20 +129,68 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
     addAndMakeVisible(*echoTimeKnob);
     addAndMakeVisible(*echoFeedbackKnob);
 
-    // Bottom 5-Octave Keyboard
+    // Bottom 5-Octave Keyboard (mouse + computer QWERTY musical typing)
     keyboard.onNoteOn = [this](int note, float vel) { processor.triggerUiNoteOn(note, vel); };
     keyboard.onNoteOff = [this](int note) { processor.triggerUiNoteOff(note); };
+    keyboard.setShowKeyHints(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone);
     addAndMakeVisible(keyboard);
 
+    // Computer-keyboard (QWERTY) playing exists only in the standalone wrapper.
+    // In a plug-in host the editor must not take focus or swallow letter keys.
+    if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+    {
+        setWantsKeyboardFocus(true);
+        setMouseClickGrabsKeyboardFocus(true);
+        addKeyListener(&keyboard);
+    }
+
+    setOpaque(true);
     setSize(1200, 720);
     refreshVisualState();
     startTimerHz(30);
+    requestStandaloneKeyboardFocus();
 }
 
 WorldXAudioProcessorEditor::~WorldXAudioProcessorEditor()
 {
     stopTimer();
+    removeKeyListener(&keyboard);
+    keyboard.releaseAllComputerKeys();
     setLookAndFeel(nullptr);
+}
+
+void WorldXAudioProcessorEditor::mouseDown(const juce::MouseEvent&)
+{
+    if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+        grabKeyboardFocus();
+}
+
+void WorldXAudioProcessorEditor::visibilityChanged()
+{
+    requestStandaloneKeyboardFocus();
+}
+
+void WorldXAudioProcessorEditor::parentHierarchyChanged()
+{
+    requestStandaloneKeyboardFocus();
+}
+
+void WorldXAudioProcessorEditor::focusLost(FocusChangeType)
+{
+    keyboard.releaseAllComputerKeys();
+}
+
+void WorldXAudioProcessorEditor::requestStandaloneKeyboardFocus()
+{
+    if (processor.wrapperType != juce::AudioProcessor::wrapperType_Standalone || !isShowing())
+        return;
+
+    juce::Component::SafePointer<WorldXAudioProcessorEditor> safeThis(this);
+    juce::MessageManager::callAsync([safeThis]
+    {
+        if (safeThis != nullptr && safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+    });
 }
 
 void WorldXAudioProcessorEditor::updateInstrumentSpecificLabels(InstrumentType inst)
@@ -210,8 +265,10 @@ void WorldXAudioProcessorEditor::refreshVisualState()
         spaceBox.setSelectedId(spaceId, juce::dontSendNotification);
 
     if (legatoBtn.getToggleState() != params.legatoMode)
+    {
         legatoBtn.setToggleState(params.legatoMode, juce::dontSendNotification);
-    legatoBtn.setButtonText(params.legatoMode ? "MONO LEGATO" : "POLY 8-VOICE");
+        legatoBtn.setButtonText(params.legatoMode ? "MONO LEGATO" : "POLY 8-VOICE");
+    }
 
     if (masterKnob)       masterKnob->syncValue(params.masterGainDb);
     if (expressionKnob)   expressionKnob->syncValue(params.expression);
@@ -238,11 +295,22 @@ void WorldXAudioProcessorEditor::refreshVisualState()
     if (presetBox.getSelectedId() != curPreset + 1)
         presetBox.setSelectedId(curPreset + 1, juce::dontSendNotification);
 
-    repaint();
+    const uint64_t bgKey = (static_cast<uint64_t>(params.rootNote) << 1)
+                         | (params.droneLevel > 0.02f ? 1ULL : 0ULL);
+    if (bgKey != lastBgStateKey_)
+    {
+        lastBgStateKey_ = bgKey;
+        repaint(rightTopCard);
+    }
 }
 
 void WorldXAudioProcessorEditor::timerCallback()
 {
+    if (keyboard.hasHeldComputerKeys() && (!isShowing() || !hasKeyboardFocus(true)))
+        keyboard.releaseAllComputerKeys();
+    if (!isShowing())
+        return;
+
     refreshVisualState();
 }
 
@@ -340,70 +408,74 @@ void WorldXAudioProcessorEditor::resized()
 void WorldXAudioProcessorEditor::paint(juce::Graphics& g)
 {
     using namespace ui::palette;
+    const auto curParams = processor.readCurrentParams();
+    const uint64_t bgKey = (static_cast<uint64_t>(curParams.rootNote) << 1)
+                         | (curParams.droneLevel > 0.02f ? 1ULL : 0ULL);
 
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bgG)
+    {
     // Deep ink-ebony warm sandstone vignette background
     juce::ColourGradient bg(juce::Colour(0xff1b1512), 0.0f, 0.0f,
                             ebonyDeep, 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(bg);
-    g.fillAll();
+    bgG.setGradientFill(bg);
+    bgG.fillAll();
 
     // Subtle artisanal bronze frame border
-    g.setColour(bronzeBorder.withAlpha(0.55f));
-    g.drawRoundedRectangle(4.0f, 4.0f, static_cast<float>(getWidth() - 8),
+    bgG.setColour(bronzeBorder.withAlpha(0.55f));
+    bgG.drawRoundedRectangle(4.0f, 4.0f, static_cast<float>(getWidth() - 8),
                            static_cast<float>(getHeight() - 8), 8.0f, 1.0f);
 
     // Top Header Wordmark: WORLDX (cohesive custom kerning)
     const juce::Font wordmarkFont(juce::FontOptions(26.0f, juce::Font::bold));
-    g.setFont(wordmarkFont);
+    bgG.setFont(wordmarkFont);
     const int worldW = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(wordmarkFont, "WORLD")));
-    g.setColour(goldAccent);
-    g.drawText("WORLD", 18, 14, worldW + 4, 32, juce::Justification::centredLeft, false);
-    g.setColour(terracotta);
-    g.drawText("X", 18 + worldW + 1, 14, 30, 32, juce::Justification::centredLeft, false);
+    bgG.setColour(goldAccent);
+    bgG.drawText("WORLD", 18, 14, worldW + 4, 32, juce::Justification::centredLeft, false);
+    bgG.setColour(terracotta);
+    bgG.drawText("X", 18 + worldW + 1, 14, 30, 32, juce::Justification::centredLeft, false);
 
-    g.setColour(sandMuted);
-    g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("PURE-DSP WORLD CINEMA SUITE", 19, 46, 186, 14, juce::Justification::centredLeft, false);
+    bgG.setColour(sandMuted);
+    bgG.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    bgG.drawText("PURE-DSP WORLD CINEMA SUITE", 19, 46, 186, 14, juce::Justification::centredLeft, false);
 
     // Header field micro-labels (above comboboxes, zero overlap)
-    g.setColour(sandMuted);
-    g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("CINEMA PRESET", 216, 17, 200, 14, juce::Justification::centredLeft, false);
-    g.drawText("WORLD SCALE / MAQAM", 518, 17, 198, 14, juce::Justification::centredLeft, false);
-    g.drawText("ROOT", 722, 17, 64, 14, juce::Justification::centredLeft, false);
-    g.drawText("ACOUSTIC SPACE", 804, 17, 128, 14, juce::Justification::centredLeft, false);
-    g.drawText("STEREO OUTPUT", 1034, 17, 152, 14, juce::Justification::centredLeft, false);
+    bgG.setColour(sandMuted);
+    bgG.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    bgG.drawText("CINEMA PRESET", 216, 17, 200, 14, juce::Justification::centredLeft, false);
+    bgG.drawText("WORLD SCALE / MAQAM", 518, 17, 198, 14, juce::Justification::centredLeft, false);
+    bgG.drawText("ROOT", 722, 17, 64, 14, juce::Justification::centredLeft, false);
+    bgG.drawText("ACOUSTIC SPACE", 804, 17, 128, 14, juce::Justification::centredLeft, false);
+    bgG.drawText("STEREO OUTPUT", 1034, 17, 152, 14, juce::Justification::centredLeft, false);
 
     // Helper to draw sculpted ebony-bronze section cards
-    auto drawCard = [&g](const juce::Rectangle<int>& r, const juce::String& title, const juce::String& rightTag = {})
+    auto drawCard = [&bgG](const juce::Rectangle<int>& r, const juce::String& title, const juce::String& rightTag = {})
     {
         const auto rf = r.toFloat();
         juce::ColourGradient cardGrad(panelCardHi, rf.getX(), rf.getY(),
                                       panelCard, rf.getX(), rf.getBottom(), false);
-        g.setGradientFill(cardGrad);
-        g.fillRoundedRectangle(rf, 7.0f);
+        bgG.setGradientFill(cardGrad);
+        bgG.fillRoundedRectangle(rf, 7.0f);
 
-        g.setColour(bronzeBorder);
-        g.drawRoundedRectangle(rf.reduced(0.5f), 7.0f, 1.0f);
+        bgG.setColour(bronzeBorder);
+        bgG.drawRoundedRectangle(rf.reduced(0.5f), 7.0f, 1.0f);
 
         // Header line inside card
         auto hdr = r.reduced(12, 8).removeFromTop(16);
-        g.setColour(goldAccent);
-        g.setFont(juce::FontOptions(10.5f, juce::Font::bold));
-        g.drawText(title, hdr, juce::Justification::centredLeft, false);
+        bgG.setColour(goldAccent);
+        bgG.setFont(juce::FontOptions(10.5f, juce::Font::bold));
+        bgG.drawText(title, hdr, juce::Justification::centredLeft, false);
 
         if (rightTag.isNotEmpty())
         {
-            g.setColour(terracotta);
-            g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-            g.drawText(rightTag, hdr, juce::Justification::centredRight, false);
+            bgG.setColour(terracotta);
+            bgG.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+            bgG.drawText(rightTag, hdr, juce::Justification::centredRight, false);
         }
 
-        g.setColour(bronzeMuted);
-        g.fillRect(r.getX() + 12, r.getY() + 27, r.getWidth() - 24, 1);
+        bgG.setColour(bronzeMuted);
+        bgG.fillRect(r.getX() + 12, r.getY() + 27, r.getWidth() - 24, 1);
     };
 
-    const auto curParams = processor.readCurrentParams();
     const juce::String rootName = getRootNoteName(curParams.rootNote);
     const juce::String fifthName = getRootNoteName((curParams.rootNote + 7) % 12);
 
@@ -414,14 +486,13 @@ void WorldXAudioProcessorEditor::paint(juce::Graphics& g)
 
     // Subtle legend inside Right Top Card bottom for Tanpura Drone status
     auto droneLegend = rightTopCard.reduced(14, 10).removeFromBottom(20);
-    g.setColour(curParams.droneLevel > 0.02f ? sageGlow : sandMuted);
-    g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+    bgG.setColour(curParams.droneLevel > 0.02f ? sageGlow : sandMuted);
+    bgG.setFont(juce::FontOptions(10.0f, juce::Font::bold));
     const juce::String droneText = (curParams.droneLevel > 0.02f)
         ? ("TANPURA ACTIVE  |  " + rootName + "2 / " + fifthName + "2 / " + rootName + "3")
         : "TANPURA DRONE OFF  |  RAISE KNOB FOR BED";
-    g.drawFittedText(droneText, droneLegend, juce::Justification::centred, 1);
-
-    // Subtle scale legend bar above keyboard? No, keep 12px clean breathing gap between deck and keyboard!
+    bgG.drawFittedText(droneText, droneLegend, juce::Justification::centred, 1);
+    }, bgKey);
 }
 
 } // namespace worldx

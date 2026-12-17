@@ -13,7 +13,6 @@ import {
   creationProjectId,
   useWorkspaceTabsStore
 } from "../stores/WorkspaceTabsStore";
-import type { Workflow } from "../stores/ApiTypes";
 import { queryClient } from "../queryClient";
 import {
   comfyStarterGraph,
@@ -71,7 +70,7 @@ export const useStartComfyWorkflow = (onStarted?: () => void): StartComfyWorkflo
           run_mode: COMFY_RUN_MODE,
           graph: comfyStarterGraph({
             checkpoint: checkpoint ?? (await starterCheckpointForTarget())
-          }) as Workflow["graph"]
+          })
         });
         openTab({
           type: "workflow",

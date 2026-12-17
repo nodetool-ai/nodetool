@@ -161,6 +161,14 @@ describe("CostCalculator.calculate – local non-token modalities (USD)", () => 
     expect(cost).toBeCloseTo(PRICING_TIERS.meshy4TextTexturedTier.perTask!);
   });
 
+  it.each([
+    ["latest-preview", 0.4],
+    ["latest", 0.6],
+    ["latest-image", 0.6]
+  ] as const)("prices Meshy %s separately from retired models", (model, cost) => {
+    expect(calculateModel3DCost(model, "meshy")).toBeCloseTo(cost);
+  });
+
   it("calculates video-based cost via a custom tier", () => {
     const tierName = "__test_video__";
     (PRICING_TIERS as Record<string, unknown>)[tierName] = {

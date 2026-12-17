@@ -2,6 +2,96 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "bytedance/seed-audio-1.5/stem-separation": {
+      className: "SeedAudio15StemSeparation",
+      docstring:
+        "Seed Audio 1.5 separates an audio recording into stems such as vocals, sound effects, and background music, guided by a text prompt.",
+      tags: [
+        "audio-to-audio",
+        "bytedance",
+        "audio",
+        "stem-separation",
+        "vocals",
+        "sound-effects"
+      ]
+    },
+
+    "mureka/api/song/edit": {
+      className: "MurekaApiSongEdit",
+      docstring:
+        "Rewrites a selected time region of a generated song or uploaded audio using replacement lyrics.",
+      tags: ["audio-to-audio", "mureka", "music", "audioediting", "lyrics"]
+    },
+
+    "mureka/api/song/stem": {
+      className: "MurekaApiSongStem",
+      docstring:
+        "Separates a song into downloadable audio stems, with available stem types and optional MIDI output determined by the selected separation model.",
+      tags: ["audio-to-audio", "mureka", "music", "stemseparation", "midi"]
+    },
+
+    "mureka/api/voice/clone": {
+      className: "MurekaApiVoiceClone",
+      docstring:
+        "Creates a reusable custom voice from a short vocal recording and returns a voice identifier for supported generation workflows.",
+      tags: [
+        "audio-to-audio",
+        "mureka",
+        "voicecloning",
+        "vocals",
+        "customvoice"
+      ]
+    },
+
+    "mureka/v8/generate/track": {
+      className: "MurekaV8GenerateTrack",
+      docstring:
+        "Generates vocal or instrumental tracks for an existing song or uploaded audio, with controls for track type, musical style, generation region, and optional vocal lyrics.",
+      tags: [
+        "audio-to-audio",
+        "mureka",
+        "music",
+        "trackgeneration",
+        "vocals",
+        "instruments"
+      ]
+    },
+
+    "mureka/v8/song/extend": {
+      className: "MurekaV8SongExtend",
+      docstring:
+        "Extends a generated song or uploaded audio from a specified timestamp using supplied lyrics, with head or tail extension depending on the selected model.",
+      tags: ["audio-to-audio", "mureka", "music", "audioextension", "lyrics"]
+    },
+
+    "mureka/v8/song/remix": {
+      className: "MurekaV8SongRemix",
+      docstring:
+        "Remixes a generated song or uploaded audio with Mureka 8, using complete lyrics and a prompt that controls genre, mood, instrumentation, and arrangement.",
+      tags: ["audio-to-audio", "mureka", "music", "remix", "audiotoaudio"]
+    },
+
+    "mureka/v9.5/song/remix": {
+      className: "MurekaV95SongRemix",
+      docstring:
+        "Remixes a generated song or uploaded audio with Mureka 9.5, using complete lyrics and a prompt that controls genre, mood, instrumentation, arrangement, and vocal gender.",
+      tags: ["audio-to-audio", "mureka", "music", "remix", "audiotoaudio"]
+    },
+
+    "mureka/v9/generate/soundtrack": {
+      className: "MurekaV9GenerateSoundtrack",
+      docstring:
+        "Generates soundtracks from an uploaded image or video, with optional style and mood guidance, audio-range selection, and multiple variations.",
+      tags: [
+        "audio-to-audio",
+        "mureka",
+        "music",
+        "soundtrack",
+        "imagetoaudio",
+        "videotoaudio"
+      ]
+    },
+
     "veed/clean-audio": {
       className: "VeedCleanAudio",
       docstring:

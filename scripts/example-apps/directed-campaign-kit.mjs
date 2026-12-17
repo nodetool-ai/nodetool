@@ -85,9 +85,38 @@ const changeSetVariableEvent = (variableId, value) => ({
   value
 });
 
+// The app runs as four chat steps. Every phase belongs to one step, and a
+// control that moves the phase moves the step with it. An operation sets only
+// the phase, so each one ends on a phase of the step its control entered.
+const STEPS = [
+  ["brief", "Brief"],
+  ["hero", "Hero"],
+  ["campaign", "Campaign"],
+  ["revision", "Revision"]
+];
+const STEP_OF_PHASE = {
+  brief: "brief",
+  autofilling: "brief",
+  directions_ready: "brief",
+  rendering_hero: "hero",
+  hero_ready: "hero",
+  restoring: "campaign",
+  composing_original: "campaign",
+  campaign_ready: "campaign",
+  revising_hero: "revision",
+  revision_review: "revision",
+  composing_revision: "revision",
+  complete: "revision"
+};
+const stepIs = (step) => condition(variableBinding("step"), "eq", step);
+const enterPhase = (phase) => [
+  setVariableEvent("phase", phase),
+  setVariableEvent("step", STEP_OF_PHASE[phase])
+];
+
 const runAndEnter = (operationId, phase, extras = []) => [
   runEvent(operationId),
-  setVariableEvent("phase", phase),
+  ...enterPhase(phase),
   ...extras
 ];
 
@@ -159,26 +188,31 @@ const operationFeedback = ({
     "outlined",
     "warning"
   ),
-  button(
-    `${operationId}-retry`,
-    retryLabel,
-    [runEvent(operationId)],
-    phaseIs(busyPhase),
-    isRunning(operationId),
-    "outlined"
-  ),
-  button(
-    `${operationId}-return`,
-    returnLabel,
-    [...returnEvents, setVariableEvent("phase", returnPhase)],
-    phaseIs(busyPhase),
-    isRunning(operationId),
-    "text",
-    "secondary"
-  )
+  // An operation that another one's controls already recover has none.
+  ...(retryLabel
+    ? [
+        button(
+          `${operationId}-retry`,
+          retryLabel,
+          [runEvent(operationId)],
+          phaseIs(busyPhase),
+          isRunning(operationId),
+          "outlined"
+        ),
+        button(
+          `${operationId}-return`,
+          returnLabel,
+          [...returnEvents, ...enterPhase(returnPhase)],
+          phaseIs(busyPhase),
+          isRunning(operationId),
+          "text",
+          "secondary"
+        )
+      ]
+    : [])
 ];
 
-const phaseMessages = [
+const PHASE_MESSAGES = [
   [
     "brief",
     "Stage: Ready. Add one product image and the agent will write the brief and three directions."
@@ -200,9 +234,12 @@ const phaseMessages = [
     "complete",
     "Stage: Campaign complete. The accepted files are ready to download."
   ]
-].map(([phase, message]) =>
-  text(`phase-${phase.replaceAll("_", "-")}`, message, phaseIs(phase))
-);
+];
+const phaseMessages = (step) =>
+  PHASE_MESSAGES.filter(([phase]) => STEP_OF_PHASE[phase] === step).map(
+    ([phase, message]) =>
+      text(`phase-${phase.replaceAll("_", "-")}`, message, phaseIs(phase))
+  );
 
 const briefVisibility = phaseIs("brief");
 
@@ -291,18 +328,20 @@ const reopenCampaign = widget("Accordion", "reopen-campaign", {
       ]),
       restoreIs("open"),
       isRunning("restore")
-    ),
-    ...operationFeedback({
-      operationId: "restore",
-      busyPhase: "restoring",
-      stageLabel: "Checking and reopening the campaign record…",
-      cancelLabel: "Cancel campaign reopening",
-      retryLabel: "Retry reopening",
-      returnLabel: "Return to campaign upload",
-      returnPhase: "brief",
-      returnEvents: [setVariableEvent("restoreGate", "open")]
-    })
+    )
   ]
+});
+
+// Reopening lands on the campaign step, so its progress shows there.
+const restoreFeedback = operationFeedback({
+  operationId: "restore",
+  busyPhase: "restoring",
+  stageLabel: "Checking and reopening the campaign record…",
+  cancelLabel: "Cancel campaign reopening",
+  retryLabel: "Retry reopening",
+  returnLabel: "Return to campaign upload",
+  returnPhase: "brief",
+  returnEvents: [setVariableEvent("restoreGate", "open")]
 });
 
 const briefColumn = [
@@ -400,6 +439,20 @@ const briefColumn = [
     returnLabel: "Return to brief",
     returnPhase: "brief",
     agent: true
+  }),
+  // Only the chat agent writes a draft, so the page never shows this.
+  button(
+    "structure-run",
+    "Rewrite directions from the draft",
+    runAndEnter("structure", "autofilling"),
+    hasValue("draft"),
+    isRunning("structure"),
+    "outlined"
+  ),
+  ...operationFeedback({
+    operationId: "structure",
+    stageLabel: "Writing the brief and directions…",
+    cancelLabel: "Cancel writing the brief"
   }),
   reopenCampaign
 ];
@@ -583,256 +636,287 @@ const revisedFormats = widget("Columns", "revised-formats", {
   ]
 });
 
+// Each step is a panel the Stepper shows while `step` names it. In chat every
+// panel is a card (packages/app-runtime/src/chat-app.ts).
+const stepPanel = (step, items) =>
+  widget("Container", `${step}-step`, {
+    content: [...phaseMessages(step), ...items],
+    visibleWhen: stepIs(step)
+  });
+
 const content = [
   heading("title", "Directed Campaign Kit", "1"),
   text("tagline", "One product. One direction. A campaign you can revise."),
-  ...phaseMessages,
-  widget("Columns", "brief-and-direction", {
-    gap: 24,
-    left: briefColumn,
-    right: directionColumn
+  widget("Stepper", "steps", {
+    binding: variableBinding("step"),
+    steps: STEPS.map(([value, title]) => ({ value, title })),
+    // A step follows the phase, so going back runs through the controls
+    // that reset it.
+    allowBack: false
   }),
-  ...operationFeedback({
-    operationId: "renderHero",
-    busyPhase: "rendering_hero",
-    stageLabel: "Rendering the selected hero…",
-    cancelLabel: "Cancel hero render",
-    retryLabel: "Retry hero",
-    returnLabel: "Return to directions",
-    returnPhase: "directions_ready"
-  }),
-  heading(
-    "hero-review-heading",
-    "Review the hero",
-    "2",
-    hasValue("candidateHero")
-  ),
-  widget("Image", "candidate-hero", {
-    binding: variableBinding("candidateHero"),
-    fit: "contain",
-    height: 520,
-    placeholder: "The candidate hero appears here",
-    visibleWhen: hasValue("candidateHero")
-  }),
-  text(
-    "candidate-review-note",
-    "Compare shape, lid, logo, color, camera, and surface with the product reference.",
-    hasValue("candidateHero")
-  ),
-  boundText(
-    "candidate-contract",
-    variableBinding("candidateContract"),
-    "Selected direction and preservation instructions: {var:candidateContract}",
-    hasValue("candidateContract")
-  ),
-  button(
-    "render-hero-retry",
-    "Try the hero again",
-    runAndEnter("renderHero", "rendering_hero"),
-    phaseIs("hero_ready"),
-    isRunning("renderHero"),
-    "outlined"
-  ),
-  button(
-    "accept-hero-run",
-    "Approve hero and build formats",
-    runAndEnter("acceptHero", "composing_original"),
-    phaseIs("hero_ready"),
-    isRunning("acceptHero")
-  ),
-  ...operationFeedback({
-    operationId: "acceptHero",
-    busyPhase: "composing_original",
-    stageLabel: "Building the original campaign formats…",
-    cancelLabel: "Cancel original format build",
-    retryLabel: "Retry original formats",
-    returnLabel: "Return to hero review",
-    returnPhase: "hero_ready"
-  }),
-  heading(
-    "accepted-campaign-heading",
-    "Accepted campaign",
-    "2",
-    hasValue("acceptedHero")
-  ),
-  heading(
-    "accepted-original-heading",
-    "Original",
-    "3",
-    hasValue("acceptedHero")
-  ),
-  widget("Image", "accepted-original", {
-    binding: variableBinding("acceptedHero"),
-    fit: "contain",
-    height: 560,
-    placeholder: "The accepted original hero appears here",
-    visibleWhen: hasValue("acceptedHero")
-  }),
-  widget("Download", "accepted-original-download", {
-    binding: variableBinding("acceptedHero"),
-    label: "Download accepted original hero",
-    filename: "directed-campaign-original-hero.png",
-    placeholder: "Approve a hero first",
-    visibleWhen: hasValue("acceptedHero")
-  }),
-  originalFormats,
-  heading(
-    "revision-heading",
-    "Direct one revision",
-    "2",
-    hasValue("acceptedHero")
-  ),
-  input(
-    "TextInput",
-    "revision-change",
-    variableBinding("revisionChange"),
-    "Change",
-    phaseIs("campaign_ready"),
-    { multiline: true }
-  ),
-  input(
-    "TextInput",
-    "revision-preserve",
-    variableBinding("revisionPreserve"),
-    "Preserve",
-    phaseIs("campaign_ready"),
-    { multiline: true }
-  ),
-  input(
-    "TextInput",
-    "revision-allow",
-    variableBinding("revisionAllow"),
-    "Allow to respond",
-    phaseIs("campaign_ready"),
-    { multiline: true }
-  ),
-  button(
-    "revise-hero-run",
-    "Make this revision",
-    runAndEnter("reviseHero", "revising_hero"),
-    phaseIs("campaign_ready"),
-    isRunning("reviseHero")
-  ),
-  ...operationFeedback({
-    operationId: "reviseHero",
-    busyPhase: "revising_hero",
-    stageLabel: "Rendering Revision 1…",
-    cancelLabel: "Cancel Revision 1 render",
-    retryLabel: "Retry Revision 1",
-    returnLabel: "Return to accepted campaign",
-    returnPhase: "campaign_ready"
-  }),
-  widget("ImageCompare", "revision-comparison", {
-    binding: variableBinding("acceptedHero"),
-    compareBinding: variableBinding("revisedHero"),
-    label: "Original and Revision 1",
-    height: 560,
-    placeholder: "Revision 1 appears here for comparison",
-    visibleWhen: hasValue("revisedHero")
-  }),
-  boundText(
-    "revision-request",
-    variableBinding("revisionChange"),
-    "Original and Revision 1. Requested change: {var:revisionChange}",
-    hasValue("revisedHero")
-  ),
-  widget("Columns", "revision-fallback", {
-    gap: 24,
-    left: [
-      heading(
-        "comparison-original-heading",
-        "Original",
-        "3",
-        hasValue("revisedHero")
-      ),
-      widget("Image", "comparison-original", {
-        binding: variableBinding("acceptedHero"),
-        fit: "contain",
-        height: 400,
-        placeholder: "Accepted original",
-        visibleWhen: hasValue("revisedHero")
-      }),
-      widget("Download", "comparison-original-download", {
-        binding: variableBinding("acceptedHero"),
-        label: "Download Original",
-        filename: "directed-campaign-original-hero.png",
-        placeholder: "Approve a hero first",
-        visibleWhen: hasValue("revisedHero")
-      })
-    ],
-    right: [
-      heading(
-        "comparison-revision-heading",
-        "Revision 1",
-        "3",
-        hasValue("revisedHero")
-      ),
-      widget("Image", "comparison-revision", {
-        binding: variableBinding("revisedHero"),
-        fit: "contain",
-        height: 400,
-        placeholder: "Revision 1",
-        visibleWhen: hasValue("revisedHero")
-      }),
-      widget("Download", "comparison-revision-download", {
-        binding: variableBinding("revisedHero"),
-        label: "Download Revision 1",
-        filename: "directed-campaign-revision-1-hero.png",
-        placeholder: "Make a revision first",
-        visibleWhen: hasValue("revisedHero")
-      })
-    ]
-  }),
-  button(
-    "accept-revision-run",
-    "Accept revision and build formats",
-    runAndEnter("acceptRevision", "composing_revision", [
-      setVariableEvent("chosenVersion", "revision")
-    ]),
-    phaseIs("revision_review"),
-    isRunning("acceptRevision")
-  ),
-  button(
-    "keep-original",
-    "Keep original",
-    [
-      setVariableEvent("chosenVersion", "original"),
-      setVariableEvent("phase", "complete")
-    ],
-    phaseIs("revision_review"),
-    undefined,
-    "outlined",
-    "secondary"
-  ),
-  ...operationFeedback({
-    operationId: "acceptRevision",
-    busyPhase: "composing_revision",
-    stageLabel: "Building formats for Revision 1…",
-    cancelLabel: "Cancel Revision 1 format build",
-    retryLabel: "Retry Revision 1 formats",
-    returnLabel: "Return to revision review",
-    returnPhase: "revision_review",
-    returnEvents: [setVariableEvent("chosenVersion", "original")]
-  }),
-  heading(
-    "revision-formats-heading",
-    "Revision formats",
-    "2",
-    hasValue("revisedPortrait")
-  ),
-  revisedFormats,
-  widget("Download", "campaign-record-download", {
-    binding: variableBinding("recordFile"),
-    label: "Download campaign record",
-    filename: "directed-campaign.json",
-    placeholder: "Approve the original campaign first",
-    visibleWhen: hasValue("recordFile")
-  }),
-  text(
-    "studio-note",
-    "App and linked workflows remain editable in Studio.",
-    hasValue("recordFile")
-  )
+  stepPanel("brief", [
+    widget("Columns", "brief-and-direction", {
+      gap: 24,
+      left: briefColumn,
+      right: directionColumn
+    })
+  ]),
+  stepPanel("hero", [
+    ...operationFeedback({
+      operationId: "renderHero",
+      busyPhase: "rendering_hero",
+      stageLabel: "Rendering the selected hero…",
+      cancelLabel: "Cancel hero render",
+      retryLabel: "Retry hero",
+      returnLabel: "Return to directions",
+      returnPhase: "directions_ready"
+    }),
+    heading(
+      "hero-review-heading",
+      "Review the hero",
+      "2",
+      hasValue("candidateHero")
+    ),
+    widget("Image", "candidate-hero", {
+      binding: variableBinding("candidateHero"),
+      fit: "contain",
+      height: 520,
+      placeholder: "The candidate hero appears here",
+      visibleWhen: hasValue("candidateHero")
+    }),
+    text(
+      "candidate-review-note",
+      "Compare shape, lid, logo, color, camera, and surface with the product reference.",
+      hasValue("candidateHero")
+    ),
+    boundText(
+      "candidate-contract",
+      variableBinding("candidateContract"),
+      "Selected direction and preservation instructions: {var:candidateContract}",
+      hasValue("candidateContract")
+    ),
+    button(
+      "render-hero-retry",
+      "Try the hero again",
+      runAndEnter("renderHero", "rendering_hero"),
+      phaseIs("hero_ready"),
+      isRunning("renderHero"),
+      "outlined"
+    ),
+    button(
+      "accept-hero-run",
+      "Approve hero and build formats",
+      runAndEnter("acceptHero", "composing_original"),
+      phaseIs("hero_ready"),
+      isRunning("acceptHero")
+    )
+  ]),
+  stepPanel("campaign", [
+    ...restoreFeedback,
+    ...operationFeedback({
+      operationId: "acceptHero",
+      busyPhase: "composing_original",
+      stageLabel: "Building the original campaign formats…",
+      cancelLabel: "Cancel original format build",
+      retryLabel: "Retry original formats",
+      returnLabel: "Return to hero review",
+      returnPhase: "hero_ready"
+    }),
+    heading(
+      "accepted-campaign-heading",
+      "Accepted campaign",
+      "2",
+      hasValue("acceptedHero")
+    ),
+    heading(
+      "accepted-original-heading",
+      "Original",
+      "3",
+      hasValue("acceptedHero")
+    ),
+    widget("Image", "accepted-original", {
+      binding: variableBinding("acceptedHero"),
+      fit: "contain",
+      height: 560,
+      placeholder: "The accepted original hero appears here",
+      visibleWhen: hasValue("acceptedHero")
+    }),
+    widget("Download", "accepted-original-download", {
+      binding: variableBinding("acceptedHero"),
+      label: "Download accepted original hero",
+      filename: "directed-campaign-original-hero.png",
+      placeholder: "Approve a hero first",
+      visibleWhen: hasValue("acceptedHero")
+    }),
+    originalFormats,
+    heading(
+      "revision-heading",
+      "Direct one revision",
+      "2",
+      hasValue("acceptedHero")
+    ),
+    input(
+      "TextInput",
+      "revision-change",
+      variableBinding("revisionChange"),
+      "Change",
+      phaseIs("campaign_ready"),
+      { multiline: true }
+    ),
+    input(
+      "TextInput",
+      "revision-preserve",
+      variableBinding("revisionPreserve"),
+      "Preserve",
+      phaseIs("campaign_ready"),
+      { multiline: true }
+    ),
+    input(
+      "TextInput",
+      "revision-allow",
+      variableBinding("revisionAllow"),
+      "Allow to respond",
+      phaseIs("campaign_ready"),
+      { multiline: true }
+    ),
+    button(
+      "revise-hero-run",
+      "Make this revision",
+      runAndEnter("reviseHero", "revising_hero"),
+      phaseIs("campaign_ready"),
+      isRunning("reviseHero")
+    ),
+    button(
+      "show-revision",
+      "Show the revision and downloads",
+      [setVariableEvent("step", "revision")],
+      phaseIs("complete"),
+      undefined,
+      "outlined"
+    )
+  ]),
+  stepPanel("revision", [
+    ...operationFeedback({
+      operationId: "reviseHero",
+      busyPhase: "revising_hero",
+      stageLabel: "Rendering Revision 1…",
+      cancelLabel: "Cancel Revision 1 render",
+      retryLabel: "Retry Revision 1",
+      returnLabel: "Return to accepted campaign",
+      returnPhase: "campaign_ready"
+    }),
+    widget("ImageCompare", "revision-comparison", {
+      binding: variableBinding("acceptedHero"),
+      compareBinding: variableBinding("revisedHero"),
+      label: "Original and Revision 1",
+      height: 560,
+      placeholder: "Revision 1 appears here for comparison",
+      visibleWhen: hasValue("revisedHero")
+    }),
+    boundText(
+      "revision-request",
+      variableBinding("revisionChange"),
+      "Original and Revision 1. Requested change: {var:revisionChange}",
+      hasValue("revisedHero")
+    ),
+    widget("Columns", "revision-fallback", {
+      gap: 24,
+      left: [
+        heading(
+          "comparison-original-heading",
+          "Original",
+          "3",
+          hasValue("revisedHero")
+        ),
+        widget("Image", "comparison-original", {
+          binding: variableBinding("acceptedHero"),
+          fit: "contain",
+          height: 400,
+          placeholder: "Accepted original",
+          visibleWhen: hasValue("revisedHero")
+        }),
+        widget("Download", "comparison-original-download", {
+          binding: variableBinding("acceptedHero"),
+          label: "Download Original",
+          filename: "directed-campaign-original-hero.png",
+          placeholder: "Approve a hero first",
+          visibleWhen: hasValue("revisedHero")
+        })
+      ],
+      right: [
+        heading(
+          "comparison-revision-heading",
+          "Revision 1",
+          "3",
+          hasValue("revisedHero")
+        ),
+        widget("Image", "comparison-revision", {
+          binding: variableBinding("revisedHero"),
+          fit: "contain",
+          height: 400,
+          placeholder: "Revision 1",
+          visibleWhen: hasValue("revisedHero")
+        }),
+        widget("Download", "comparison-revision-download", {
+          binding: variableBinding("revisedHero"),
+          label: "Download Revision 1",
+          filename: "directed-campaign-revision-1-hero.png",
+          placeholder: "Make a revision first",
+          visibleWhen: hasValue("revisedHero")
+        })
+      ]
+    }),
+    button(
+      "accept-revision-run",
+      "Accept revision and build formats",
+      runAndEnter("acceptRevision", "composing_revision", [
+        setVariableEvent("chosenVersion", "revision")
+      ]),
+      phaseIs("revision_review"),
+      isRunning("acceptRevision")
+    ),
+    button(
+      "keep-original",
+      "Keep original",
+      [
+        setVariableEvent("chosenVersion", "original"),
+        setVariableEvent("phase", "complete")
+      ],
+      phaseIs("revision_review"),
+      undefined,
+      "outlined",
+      "secondary"
+    ),
+    ...operationFeedback({
+      operationId: "acceptRevision",
+      busyPhase: "composing_revision",
+      stageLabel: "Building formats for Revision 1…",
+      cancelLabel: "Cancel Revision 1 format build",
+      retryLabel: "Retry Revision 1 formats",
+      returnLabel: "Return to revision review",
+      returnPhase: "revision_review",
+      returnEvents: [setVariableEvent("chosenVersion", "original")]
+    }),
+    heading(
+      "revision-formats-heading",
+      "Revision formats",
+      "2",
+      hasValue("revisedPortrait")
+    ),
+    revisedFormats,
+    widget("Download", "campaign-record-download", {
+      binding: variableBinding("recordFile"),
+      label: "Download campaign record",
+      filename: "directed-campaign.json",
+      placeholder: "Approve the original campaign first",
+      visibleWhen: hasValue("recordFile")
+    }),
+    text(
+      "studio-note",
+      "App and linked workflows remain editable in Studio.",
+      hasValue("recordFile")
+    )
+  ])
 ];
 
 const variable = (id, name, type, defaultValue) => ({
@@ -1099,10 +1183,18 @@ const AUTOFILL_CAMPAIGN_SCRIPT = {
   }
 };
 
+// In chat the app agent writes the draft itself, so no agent runs inside a
+// card. The page runs the script's own agent instead.
+const AUTOFILL_TASK = [
+  "Look at the product image (`productImage`). Use the visual reference (`referenceImage`) only as `referenceRole`, `referenceUse` and `referenceIgnore` say. If the image shows a readable brand or product name, search the web once to confirm the name and what the product is.",
+  "Write `draft` with ui_app_run_set_inputs: a JSON object with productName, campaignMessage, audience, headline (under 9 words), cta (under 5 words), referenceRole (none, composition, palette, material or lighting), referenceUse, referenceIgnore, and directions, exactly three objects with title, setting, composition, lighting, palette and preservationInstructions. A is direct and iconic, B atmospheric and editorial, C graphic or unexpected.",
+  "`campaignPrompt` steers the whole brief. Keep every brief value the user already set. Ground every claim in the image and the search, and never invent certifications, specifications, ingredients or performance claims.",
+  "Then run the operation `structure`. It fills the brief, the plan and the three directions from `draft` and moves to directions_ready. Show the `brief` step so the directions appear in the chat."
+].join("\n\n");
+
 export const DIRECTED_CAMPAIGN_KIT_APP = {
   slug: "directed-campaign-kit",
-  // Its authored layout switches on `phase`, not on steps, so it is not a chat app yet.
-  presentation: "page",
+  presentation: "chat",
   name: "Directed Campaign Kit",
   emoji: "🎯",
   showEmoji: false,
@@ -1119,6 +1211,7 @@ export const DIRECTED_CAMPAIGN_KIT_APP = {
         value: { type: "image", uri: "asset://debug-product.png" }
       }
     },
+    { set: { key: "draft", value: "{}" } },
     ...[
       "autofilling",
       "directions_ready",
@@ -1130,7 +1223,10 @@ export const DIRECTED_CAMPAIGN_KIT_APP = {
       "revision_review",
       "composing_revision",
       "restoring"
-    ].map((value) => ({ set: { key: "phase", value } }))
+    ].flatMap((value) => [
+      { set: { key: "phase", value } },
+      { set: { key: "step", value: STEP_OF_PHASE[value] } }
+    ])
   ],
   workflows: {
     hero: "Render a Directed Campaign Hero",
@@ -1139,6 +1235,7 @@ export const DIRECTED_CAMPAIGN_KIT_APP = {
     restore: "Reopen a Directed Campaign"
   },
   variables: [
+    variable("step", "Step", "str", "brief"),
     variable("phase", "Stage", "str", "brief"),
     variable("restoreGate", "Restore availability", "str", "open"),
     variable("autofillModel", "Writing model", "language_model"),
@@ -1155,6 +1252,7 @@ export const DIRECTED_CAMPAIGN_KIT_APP = {
     variable("referenceIgnore", "Reference exclusions", "str", ""),
     variable("directions", "Directions", "str", ""),
     variable("plan", "Captured direction plan", "str", ""),
+    variable("draft", "Campaign draft", "str", ""),
     variable("choice", "Selected direction", "str", "A"),
     variable("candidateHero", "Candidate hero", "image"),
     variable("candidateContract", "Candidate contract", "str", ""),
@@ -1198,6 +1296,7 @@ export const DIRECTED_CAMPAIGN_KIT_APP = {
       name: "Analyze product and write campaign",
       script: "autofill",
       timeoutMs: 120000,
+      agentTask: AUTOFILL_TASK,
       inputs: {
         product_image: { from: "variable", variableId: "productImage" },
         campaign_prompt: { from: "variable", variableId: "campaignPrompt" },
@@ -1211,6 +1310,40 @@ export const DIRECTED_CAMPAIGN_KIT_APP = {
         reference_use: { from: "variable", variableId: "referenceUse" },
         reference_ignore: { from: "variable", variableId: "referenceIgnore" },
         model: { from: "variable", variableId: "autofillModel" }
+      },
+      outputs: {
+        product_name: { to: "variable", variableId: "productName" },
+        campaign_message: { to: "variable", variableId: "campaignMessage" },
+        audience: { to: "variable", variableId: "audience" },
+        headline: { to: "variable", variableId: "headline" },
+        cta: { to: "variable", variableId: "cta" },
+        reference_role: { to: "variable", variableId: "referenceRole" },
+        reference_use: { to: "variable", variableId: "referenceUse" },
+        reference_ignore: { to: "variable", variableId: "referenceIgnore" },
+        directions: { to: "variable", variableId: "directions" },
+        plan: { to: "variable", variableId: "plan" },
+        choice: { to: "variable", variableId: "choice" },
+        phase: { to: "variable", variableId: "phase" }
+      }
+    },
+    {
+      id: "structure",
+      name: "Structure the campaign draft",
+      script: "autofill",
+      timeoutMs: 120000,
+      inputs: {
+        product_image: { from: "variable", variableId: "productImage" },
+        campaign_prompt: { from: "variable", variableId: "campaignPrompt" },
+        product_name: { from: "variable", variableId: "productName" },
+        campaign_message: { from: "variable", variableId: "campaignMessage" },
+        audience: { from: "variable", variableId: "audience" },
+        headline: { from: "variable", variableId: "headline" },
+        cta: { from: "variable", variableId: "cta" },
+        reference_image: { from: "variable", variableId: "referenceImage" },
+        reference_role: { from: "variable", variableId: "referenceRole" },
+        reference_use: { from: "variable", variableId: "referenceUse" },
+        reference_ignore: { from: "variable", variableId: "referenceIgnore" },
+        draft_json: { from: "variable", variableId: "draft" }
       },
       outputs: {
         product_name: { to: "variable", variableId: "productName" },

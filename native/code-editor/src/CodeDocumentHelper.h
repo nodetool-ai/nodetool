@@ -68,6 +68,8 @@ public:
     static Palette syntaxPalette(bool dark);
 
     Q_INVOKABLE int lineStartPosition(int line) const;
+    // The 0-based line of a clamped character offset, O(log N).
+    Q_INVOKABLE int lineOfPosition(int position) const;
     Q_INVOKABLE bool indentSelection(int selStart, int selEnd, bool outdent);
     Q_INVOKABLE bool toggleComments(int selStart, int selEnd);
     Q_INVOKABLE bool autoIndentNewline(int selStart, int selEnd);

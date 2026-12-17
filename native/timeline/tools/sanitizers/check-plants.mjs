@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -80,13 +80,20 @@ if (process.argv.includes('--self-test')) {
   const { dir, target, report } = kinds[mode];
   const build = path.join(root, dir);
   const prefix = process.env.QT_PREFIX ?? path.join(process.env.HOME, 'qt/6.12.0/gcc_64');
-  const args = mode === 'hardened'
-    ? ['-S', '.', '-B', dir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_CXX_COMPILER=/usr/bin/c++', '-DNT_HARDENING=ON', '-DNT_SANITIZE=', '-DNT_FUZZ=OFF']
-    : ['--preset', mode];
-  await command('cmake', [...args, `-DCMAKE_PREFIX_PATH=${prefix}`, '-DCMAKE_C_COMPILER_LAUNCHER=ccache',
-    '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache', '-DNT_SANITIZER_PLANTS=ON']);
+  const launcher = process.env.NT_COMPILER_LAUNCHER || 'ccache';
+  if (existsSync(path.join(build, 'CMakeCache.txt'))) {
+    // Preserve the existing compiler launcher (e.g. sccache) and linker flags (e.g. lld).
+    await command('cmake', ['-S', '.', '-B', dir, '-DNT_SANITIZER_PLANTS=ON']);
+  } else {
+    const args = mode === 'hardened'
+      ? ['-S', '.', '-B', dir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_CXX_COMPILER=/usr/bin/c++', '-DNT_HARDENING=ON', '-DNT_SANITIZE=', '-DNT_FUZZ=OFF']
+      : ['--preset', mode];
+    await command('cmake', [...args, `-DCMAKE_PREFIX_PATH=${prefix}`, `-DCMAKE_C_COMPILER_LAUNCHER=${launcher}`,
+      `-DCMAKE_CXX_COMPILER_LAUNCHER=${launcher}`, '-DNT_SANITIZER_PLANTS=ON']);
+  }
+  const jobs = String(Math.max(1, availableParallelism()));
   try {
-    await command('nice', ['-n', '10', 'cmake', '--build', dir, '-j', '3', '--target', `nt_plant_${target}`,
+    await command('nice', ['-n', '10', 'cmake', '--build', dir, '-j', jobs, '--target', `nt_plant_${target}`,
       ...(mode === 'sanitize' ? ['nt_plant_ubsan', 'nt_plant_leak'] : [])]);
     // Read the same runtime options as the matching CTest preset.
     const presets = JSON.parse(readFileSync(path.join(root, 'CMakePresets.json'), 'utf8'));

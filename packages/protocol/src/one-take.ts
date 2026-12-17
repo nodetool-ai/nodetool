@@ -41,9 +41,13 @@ import { isNonBlankString, isRecord, isString } from "./predicates.js";
 /** Which images a one take sends as `[Image N]`. */
 export type OneTakeReferenceSource = "stills" | "entities";
 
-/** The reference source when a direction sets none. */
+/**
+ * The reference source when a direction sets none. Entity images, because a
+ * still sent to the video model pins the take to the board's compositions and
+ * yields a near-static clip. Stills are the board's picture, for review.
+ */
 export const ONE_TAKE_DEFAULT_REFERENCE_SOURCE: OneTakeReferenceSource =
-  "stills";
+  "entities";
 
 /**
  * A board's one-take direction, stored on the storyboard document. Every
@@ -63,7 +67,7 @@ export interface OneTakeDirection {
   resolution?: string | null;
   /** The video model. Absent: the board's video model. */
   model?: ShotModelRef | null;
-  /** The images sent as `[Image N]`. Absent: `stills`. */
+  /** The images sent as `[Image N]`. Absent: `entities`. */
   reference_source?: OneTakeReferenceSource | null;
   /**
    * The shots whose stills to send, chosen one by one. Absent: the choice

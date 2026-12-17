@@ -163,4 +163,46 @@ describe("runBrowserWorkflow", () => {
     expect(result.status).toBe("failed");
     expect(result.error).toMatch(/browser/);
   });
+
+  it("forwards triggerEvent to a trigger node's emitTriggerEvent", async () => {
+    class TestTriggerNode extends BaseNode {
+      static readonly nodeType = "browsertest.Trigger";
+      static readonly title = "Test Trigger";
+      static readonly description = "Trigger for browser test";
+      static readonly isTrigger = true;
+      static readonly platforms = ["browser", "node"] as const;
+      static readonly outputTypes = { data: "any" };
+
+      async process(): Promise<Record<string, unknown>> {
+        return {};
+      }
+    }
+
+    const registry = createBrowserRegistry([TestTriggerNode], "browser");
+    const gen = runBrowserWorkflow({
+      graph: {
+        nodes: [{ id: "t1", type: TestTriggerNode.nodeType, name: "fired" }],
+        edges: []
+      },
+      registry,
+      workflowId: "wf-trig",
+      jobId: "job-trig",
+      triggerEvent: {
+        node_id: "t1",
+        payload: { data: { ok: true } },
+        input_id: "in-1"
+      }
+    });
+
+    let result;
+    while (true) {
+      const next = await gen.next();
+      if (next.done) {
+        result = next.value;
+        break;
+      }
+    }
+    expect(result.status).toBe("completed");
+    expect(result.outputs.fired).toEqual([{ ok: true }]);
+  });
 });

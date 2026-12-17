@@ -9,7 +9,6 @@
 #include <memory>
 #include <mutex>
 #include <utility>
-#include <vector>
 
 namespace nt::server {
 namespace {
@@ -41,8 +40,8 @@ void ServerLoaderWorkers::shutdown() {
     for (auto* worker : workers) {
         worker->requestInterruption();
     }
-    // ServerClient and AssetCache poll interruption every 25 ms and abort
-    // an in-flight reply. A missed deadline must fail before Qt teardown.
+    // Documents and MediaStore observe stop_token and thread interruption and
+    // abort in-flight requests. A missed deadline must fail before Qt teardown.
     const QDeadlineTimer deadline(5000);
     for (auto* worker : workers) {
         if (!worker->wait(deadline)) {
@@ -58,9 +57,22 @@ QThread* ServerLoaderWorkers::makeWorker(std::function<void()> run) {
 }
 
 ServerTimelineLoader::ServerTimelineLoader(ServerLoaderWorkers& workers, QUrl origin, QString token,
-                                           AssetCacheRoot cache, QObject* parent)
-    : TimelineDocumentLoader(parent), m_workers(&workers), m_origin(std::move(origin)), m_token(std::move(token)),
-      m_cache(std::move(cache)) {}
+                                           QString cacheDir, QObject* parent)
+    : TimelineDocumentLoader(parent),
+      m_workers(&workers),
+      m_origin(std::move(origin)),
+      m_token(std::move(token)),
+      m_cacheDir(std::move(cacheDir)) {}
+
+ServerTimelineLoader::ServerTimelineLoader(ServerLoaderWorkers& workers,
+                                           std::shared_ptr<nodetool::documents::Documents> documents,
+                                           std::shared_ptr<nodetool::MediaStore> media, QString cacheDir,
+                                           QObject* parent)
+    : TimelineDocumentLoader(parent),
+      m_workers(&workers),
+      m_cacheDir(std::move(cacheDir)),
+      m_documents(std::move(documents)),
+      m_media(std::move(media)) {}
 
 ServerTimelineLoader::~ServerTimelineLoader() {
     cancel();
@@ -83,6 +95,7 @@ void ServerTimelineLoader::load(const QString& timelineId, const QUuid& request)
 }
 
 void ServerTimelineLoader::cancel() {
+    m_stop.request_stop();
     m_pending.reset();
     m_discard = true;
     if (m_worker) {
@@ -92,7 +105,16 @@ void ServerTimelineLoader::cancel() {
 
 void ServerTimelineLoader::start(const Request& request) {
     m_discard = false;
-    ServerOpenOptions options{m_origin, request.id, m_cache, m_token, true, {}, {}};
+    m_stop = std::stop_source{};
+    ServerOpenOptions options;
+    options.server = m_origin;
+    options.timelineId = request.id;
+    options.cacheRoot = AssetCacheRoot(m_cacheDir);
+    options.token = m_token;
+    options.probeMedia = true;
+    options.stop = m_stop.get_token();
+    options.documents = m_documents;
+    options.media = m_media;
     // The worker and the queued completion share this storage. Either can
     // outlive the other when the loader is destroyed.
     auto result = std::make_shared<WorkerResult>();
@@ -130,7 +152,6 @@ void ServerTimelineLoader::finish(const Request& request, ServerOpenResult resul
     if (m_pending) {
         const Request next = std::move(*m_pending);
         m_pending.reset();
-        result.mediaLeases.clear();
         start(next);
         return;
     }
@@ -141,10 +162,9 @@ void ServerTimelineLoader::finish(const Request& request, ServerOpenResult resul
         emit failed(request.id, request.token, result.error);
         return;
     }
-    // Consumers can keep the document and the cache pins past signal
-    // delivery. The cache pins have no QObject affinity.
-    emit loaded(request.id, request.token, std::make_shared<const Timeline>(std::move(*result.timeline)),
-                std::make_shared<std::vector<AssetCache::Lease>>(std::move(result.mediaLeases)));
+    // Consumers retain the immutable snapshot; clip media leases live inside
+    // Timeline::pendingMedia (MediaStore).
+    emit loaded(request.id, request.token, std::make_shared<const Timeline>(std::move(*result.timeline)), {});
 }
 
 }  // namespace nt::server

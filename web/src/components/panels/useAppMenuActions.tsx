@@ -30,7 +30,7 @@ export interface AppMenuAction {
   /**
    * Where the entry shows: the rail's More panel and the command palette, or
    * the palette only. Palette-only entries have another door on every screen
-   * (the gear, the rail Examples icon, the Library panel).
+   * (the gear, the Library panel).
    */
   placement: "more" | "palette";
   /** Trailing text, e.g. live download progress. */
@@ -81,18 +81,18 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
   return useMemo(() => {
     const actions: AppMenuAction[] = [
       {
+        key: "examples",
+        label: t("batch2_3.navigation.examples"),
+        icon: <AutoAwesomeOutlinedIcon />,
+        placement: "more",
+        onClick: () => openPage("examples")
+      },
+      {
         key: "tutorials",
         label: t("batch2_3.navigation.tutorials"),
         icon: <SchoolOutlinedIcon />,
         placement: "more",
         onClick: () => openPage("tutorials")
-      },
-      {
-        key: "examples",
-        label: t("batch2_3.navigation.examples"),
-        icon: <AutoAwesomeOutlinedIcon />,
-        placement: "palette",
-        onClick: () => openPage("examples")
       },
       {
         key: "costs",

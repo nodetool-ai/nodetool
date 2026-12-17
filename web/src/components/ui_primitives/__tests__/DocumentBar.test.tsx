@@ -88,6 +88,18 @@ describe("DocumentBar", () => {
     await user.dblClick(screen.getByText("Read only doc"));
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
+
+  it("keeps the save status label visible instead of hiding it behind a compact container rule", () => {
+    renderWithTheme(
+      <DocumentBar
+        title="Konzept B"
+        showTitle={false}
+        status={<SaveStatus state="saved" />}
+      />
+    );
+
+    expect(screen.getByText("Saved")).toBeVisible();
+  });
 });
 
 describe("SaveStatus", () => {

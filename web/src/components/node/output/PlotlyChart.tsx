@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import * as Plotly from "plotly.js";
+import * as Plotly from "plotly.js-basic-dist-min";
 import type { Data, Layout, Config, Frame } from "plotly.js";
 
 interface PlotlyChartProps {
@@ -12,7 +12,8 @@ interface PlotlyChartProps {
 
 /**
  * Thin effect wrapper around `Plotly.react` — replaces the unmaintained
- * `react-plotly.js` package. This module imports `plotly.js` statically and is
+ * `react-plotly.js` package. This module imports Plotly's basic bundle
+ * (scatter, bar and pie traces) statically and is
  * itself only ever loaded via `React.lazy` (see PlotlyRenderer), so Plotly
  * stays out of the main bundle (`vendor-plotly` chunk in vite.config.ts).
  */

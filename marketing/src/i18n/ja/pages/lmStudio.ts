@@ -10,9 +10,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const lmStudio: LocalizedPageContent = {
   route: "/alternatives/lm-studio",
   name: "LM Studioとの比較",
-  title: "LM Studioの代替：ローカルモデルのワークフロー | NodeTool",
+  title: "LM Studioの代替：ローカルLLMをワークフローに | NodeTool",
   description:
-    "Windowsなどで使えるLM Studioの代替を、ローカル型とオープンソースで比較します。NodeToolはローカルモデルをエージェント、ドキュメント検索、メディア生成のワークフローにつなげます。",
+    "LM Studioの代わりになるローカル型・オープンソースのツールを比較します。NodeToolはローカルモデルを、エージェント、ドキュメント検索、メディア生成のワークフローにつなげます。",
   hero: {
     kicker: "LM Studioの代替",
     h1: "ローカルモデルを、チャットの先へ。",

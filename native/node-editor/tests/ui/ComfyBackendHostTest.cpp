@@ -11,6 +11,9 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include "server/ComfyBackend.h"
+#include <nodetool/secrets/secrets.h>
+#include <nodetool/settings/settings.h>
 using namespace nodetool;
 namespace {
 QJsonObject record(const QString &className) {
@@ -89,6 +92,8 @@ private:
             send(socket, workflow());
         } else if (route.startsWith("/api/workflows/w1")) {
             send(socket, workflow());
+        } else if (route.startsWith("/trpc/workflows.get")) {
+            send(socket, trpc(workflow()));
         } else if (route.startsWith("/trpc/settings.list")) {
             send(socket, trpc({{"settings", QJsonArray{
                 QJsonObject{{"env_var", "COMFY_TARGET"}, {"value", target}},
@@ -176,6 +181,37 @@ private slots:
     void initTestCase() {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
+    }
+    // The target reads and writes Settings, and a worker's token goes to Secrets.
+    void targetOnMemorySettingsAndSecrets() {
+        auto store = nodetool::settings::memoryStore();
+        std::shared_ptr<nodetool::Settings> settings = nodetool::settings::memory(store);
+        auto items = nodetool::secrets::memoryItems();
+        std::shared_ptr<nodetool::Secrets> secrets = nodetool::secrets::local(items, {"COMFY_WORKER_TOKEN"});
+        const QJsonArray instances{QJsonObject{{"id", "w1"}, {"profile_name", "Bridge"}, {"ws_url", "wss://bridge.example/ws"}, {"token", "worker-secret"}, {"status", "running"}}};
+        node_editor::ComfyBackend comfy;
+        comfy.setServices(settings, secrets, [instances](const QString &procedure, const QJsonValue &, bool) {
+            nodetool::Completion<QJsonValue> completion;
+            auto op = completion.operation();
+            if (procedure == "worker.instances.list") { completion.complete(QJsonValue(instances)); }
+            else if (procedure == "worker.health") { completion.complete(QJsonValue(QJsonObject{{"healthy", false}})); }
+            else { completion.complete(nodetool::Error{nodetool::Errc::NotFound, "no worker manager", {}}); }
+            return op;
+        }, [](const QByteArray &, const QString &, const QByteArray &) {
+            nodetool::Completion<QByteArray> completion;
+            auto op = completion.operation();
+            completion.complete(QByteArray("{}"));
+            return op;
+        });
+        QTRY_VERIFY(comfy.ready());
+        comfy.selectServer("http://127.0.0.1:8188");
+        QTRY_COMPARE(comfy.serverUrl(), QString("http://127.0.0.1:8188"));
+        QCOMPARE(comfy.target(), QString("server"));
+        QTRY_COMPARE(comfy.workers().size(), 1);
+        comfy.selectWorker("w1");
+        QTRY_COMPARE(comfy.target(), QString("worker"));
+        QCOMPARE(comfy.workerUrl(), QString("wss://bridge.example/ws"));
+        QCOMPARE(items->read("COMFY_WORKER_TOKEN").value_or(""), std::string("worker-secret"));
     }
     void describesTargetsAndServers() {
         using namespace node_editor;

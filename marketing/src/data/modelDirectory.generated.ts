@@ -3047,7 +3047,7 @@ export const canonicalModels: CanonicalModel[] = [
 export const modelDirectory: ModelDirectoryGroup[] = [
   {
     "kind": "language",
-    "total": 234,
+    "total": 235,
     "providers": [
       {
         "provider": "replicate",
@@ -3514,6 +3514,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/x-ailab/nsfw"
           },
           {
+            "id": "mureka/api/lyrics/extend"
+          },
+          {
             "id": "nvidia/nemotron-3-5-super/text"
           },
           {
@@ -3958,19 +3961,46 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1073,
+    "total": 1135,
     "providers": [
       {
         "provider": "fal_ai",
         "models": [
           {
+            "id": "baidu/unlimited-svg"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/edit-image"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/fast/edit-image"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/fast/text-to-image"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/text-to-image"
+          },
+          {
             "id": "blackforestlabs/flux-3/edit-image"
+          },
+          {
+            "id": "blackforestlabs/flux-3/klein/base/edit-image/lora"
+          },
+          {
+            "id": "blackforestlabs/flux-3/klein/base/text-to-image/lora"
           },
           {
             "id": "blackforestlabs/flux-3/klein/edit-image"
           },
           {
+            "id": "blackforestlabs/flux-3/klein/edit-image/lora"
+          },
+          {
             "id": "blackforestlabs/flux-3/klein/text-to-image"
+          },
+          {
+            "id": "blackforestlabs/flux-3/klein/text-to-image/lora"
           },
           {
             "id": "blackforestlabs/flux-3/text-to-image"
@@ -4060,7 +4090,22 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bria/replace-background"
           },
           {
+            "id": "bria/rmbg-3"
+          },
+          {
             "id": "bria/upscale/creative"
+          },
+          {
+            "id": "bria/upscale/image/exact"
+          },
+          {
+            "id": "bytedance/seedream/v5.5/edit"
+          },
+          {
+            "id": "bytedance/seedream/v5.5/layerize"
+          },
+          {
+            "id": "bytedance/seedream/v5.5/text-to-image"
           },
           {
             "id": "bytedance/seedream/v5/flash/edit"
@@ -4073,6 +4118,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "bytedance/seedream/v5/pro/layerize"
+          },
+          {
+            "id": "bytedance/seedream/v5/pro/us/edit"
+          },
+          {
+            "id": "bytedance/seedream/v5/pro/us/text-to-image"
           },
           {
             "id": "clarityai/crystal-upscaler"
@@ -5539,6 +5590,30 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "google/nano-banana-2.1/edit"
           },
           {
+            "id": "google/nano-banana-3"
+          },
+          {
+            "id": "google/nano-banana-3/dense-perception"
+          },
+          {
+            "id": "google/nano-banana-3/edit"
+          },
+          {
+            "id": "google/nano-banana-3/layer-decomposition"
+          },
+          {
+            "id": "google/nano-banana-3/segment"
+          },
+          {
+            "id": "google/nano-banana-3/svg-layering"
+          },
+          {
+            "id": "google/nano-banana-3/upsample"
+          },
+          {
+            "id": "google/nano-banana-3/video-to-image"
+          },
+          {
             "id": "google/nano-banana-lite"
           },
           {
@@ -5555,6 +5630,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "ideogram/v4.5/edit"
+          },
+          {
+            "id": "ideogram/v4.6"
+          },
+          {
+            "id": "ideogram/v4.6/edit"
           },
           {
             "id": "ideogram/v4/image-to-image"
@@ -5590,13 +5671,31 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "imagineart/imagineart-2.0-preview/text-to-image"
           },
           {
+            "id": "kandinsky/image-sr/v2"
+          },
+          {
+            "id": "kling/v4/image-to-image"
+          },
+          {
+            "id": "kling/v4/long-image"
+          },
+          {
+            "id": "kling/v4/text-to-image"
+          },
+          {
             "id": "krea/v3/edit"
+          },
+          {
+            "id": "krea/v3/edit/lora"
           },
           {
             "id": "krea/v3/realtime"
           },
           {
             "id": "krea/v3/text-to-image"
+          },
+          {
+            "id": "krea/v3/text-to-image/lora"
           },
           {
             "id": "luma/agent/uni-1/v1/edit"
@@ -5609,6 +5708,36 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "luma/agent/uni-1/v1/text-to-image"
+          },
+          {
+            "id": "meta/muse-image-2"
+          },
+          {
+            "id": "meta/muse-image-2/edit"
+          },
+          {
+            "id": "microsoft/mai-image-2.7/edit"
+          },
+          {
+            "id": "microsoft/mai-image-2.7/flash/edit"
+          },
+          {
+            "id": "microsoft/mai-image-2.7/flash/text-to-image"
+          },
+          {
+            "id": "microsoft/mai-image-2.7/text-to-image"
+          },
+          {
+            "id": "minimax/h3-image/edit"
+          },
+          {
+            "id": "minimax/h3-image/highspeed/edit"
+          },
+          {
+            "id": "minimax/h3-image/highspeed/text-to-image"
+          },
+          {
+            "id": "minimax/h3-image/text-to-image"
           },
           {
             "id": "nvidia/cosmos-3-super/text-to-image"
@@ -5629,6 +5758,18 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "openai/gpt-image-2.5/sunburst/text-to-image"
           },
           {
+            "id": "openai/gpt-image-2.6/flare/edit"
+          },
+          {
+            "id": "openai/gpt-image-2.6/flare/text-to-image"
+          },
+          {
+            "id": "openai/gpt-image-2.6/sunburst/edit"
+          },
+          {
+            "id": "openai/gpt-image-2.6/sunburst/text-to-image"
+          },
+          {
             "id": "openai/gpt-image-2/edit"
           },
           {
@@ -5636,6 +5777,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "pixelcut/product-photo"
+          },
+          {
+            "id": "recraft/remove-background"
+          },
+          {
+            "id": "recraft/v4.1/flash/v2/text-to-image"
           },
           {
             "id": "recraft/v4/style/pro/text-to-image"
@@ -5648,6 +5795,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "recraft/v4/style/text-to-vector"
+          },
+          {
+            "id": "recraft/vectorize/pro"
           },
           {
             "id": "reve/2.1/edit"
@@ -5684,6 +5834,30 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "smoretalk-ai/rembg-enhance"
+          },
+          {
+            "id": "speridlabs/iris-z"
+          },
+          {
+            "id": "speridlabs/iris-z/depth-to-image"
+          },
+          {
+            "id": "speridlabs/iris-z/small"
+          },
+          {
+            "id": "speridlabs/iris-z/small/depth-to-image"
+          },
+          {
+            "id": "speridlabs/iris-z/small/text-to-image"
+          },
+          {
+            "id": "speridlabs/iris-z/small/text-to-rgbd"
+          },
+          {
+            "id": "speridlabs/iris-z/text-to-image"
+          },
+          {
+            "id": "speridlabs/iris-z/text-to-rgbd"
           },
           {
             "id": "topaz/adjust/image"
@@ -7342,6 +7516,69 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "gemini",
+        "models": [
+          {
+            "id": "gemini-3-pro-image",
+            "name": "Gemini 3 Pro Image"
+          },
+          {
+            "id": "gemini-3.1-flash-image",
+            "name": "Gemini 3.1 Flash Image"
+          },
+          {
+            "id": "gemini-nano-banana-2.1",
+            "name": "Nano Banana 2.1"
+          },
+          {
+            "id": "gemini-nano-banana-3",
+            "name": "Nano Banana 3"
+          }
+        ]
+      },
+      {
+        "provider": "kling",
+        "models": [
+          {
+            "id": "kling-image-4.0",
+            "name": "Kling Image 4.0"
+          },
+          {
+            "id": "kling-image-o1",
+            "name": "Kling Image O1"
+          },
+          {
+            "id": "kling-v3",
+            "name": "Kling Image 3.0"
+          },
+          {
+            "id": "kling-v3-omni",
+            "name": "Kling Image 3.0 Omni"
+          }
+        ]
+      },
+      {
+        "provider": "openrouter",
+        "models": [
+          {
+            "id": "google/gemini-2.5-flash-image",
+            "name": "Gemini 2.5 Flash Image"
+          },
+          {
+            "id": "google/gemini-nano-banana-3",
+            "name": "Nano Banana 3"
+          },
+          {
+            "id": "meta/muse-image-2",
+            "name": "Muse Image 2"
+          },
+          {
+            "id": "stabilityai/stable-diffusion-xl",
+            "name": "Stable Diffusion XL"
+          }
+        ]
+      },
+      {
         "provider": "toapis",
         "models": [
           {
@@ -7380,36 +7617,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "gemini",
+        "provider": "meta",
         "models": [
           {
-            "id": "gemini-3-pro-image",
-            "name": "Gemini 3 Pro Image"
+            "id": "muse-image-1.0",
+            "name": "Muse Image 1.0"
           },
           {
-            "id": "gemini-3.1-flash-image",
-            "name": "Gemini 3.1 Flash Image"
+            "id": "muse-image-2.0",
+            "name": "Muse Image 2.0"
           },
           {
-            "id": "gemini-nano-banana-2.1",
-            "name": "Nano Banana 2.1"
-          }
-        ]
-      },
-      {
-        "provider": "kling",
-        "models": [
-          {
-            "id": "kling-image-o1",
-            "name": "Kling Image O1"
-          },
-          {
-            "id": "kling-v3",
-            "name": "Kling Image 3.0"
-          },
-          {
-            "id": "kling-v3-omni",
-            "name": "Kling Image 3.0 Omni"
+            "id": "sam-3.1",
+            "name": "SAM 3.1"
           }
         ]
       },
@@ -7425,32 +7645,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "image-01",
             "name": "MiniMax Image-01"
-          }
-        ]
-      },
-      {
-        "provider": "meta",
-        "models": [
-          {
-            "id": "muse-image-1.0",
-            "name": "Muse Image 1.0"
-          },
-          {
-            "id": "sam-3.1",
-            "name": "SAM 3.1"
-          }
-        ]
-      },
-      {
-        "provider": "openrouter",
-        "models": [
-          {
-            "id": "google/gemini-2.5-flash-image",
-            "name": "Gemini 2.5 Flash Image"
-          },
-          {
-            "id": "stabilityai/stable-diffusion-xl",
-            "name": "Stable Diffusion XL"
           }
         ]
       },
@@ -7503,7 +7697,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1064,
+    "total": 1133,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7528,6 +7722,48 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "alibaba/happy-horse/video-edit"
+          },
+          {
+            "id": "alibaba/happy-wan/edit-video"
+          },
+          {
+            "id": "alibaba/happy-wan/extend-video"
+          },
+          {
+            "id": "alibaba/happy-wan/image-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/prime/edit-video"
+          },
+          {
+            "id": "alibaba/happy-wan/prime/extend-video"
+          },
+          {
+            "id": "alibaba/happy-wan/prime/image-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/prime/reference-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/prime/text-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/reference-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/text-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/us/prime/extend-video"
+          },
+          {
+            "id": "alibaba/happy-wan/us/prime/image-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/us/prime/reference-to-video"
+          },
+          {
+            "id": "alibaba/happy-wan/us/prime/text-to-video"
           },
           {
             "id": "alibaba/wan-3.0-prime/image-to-video"
@@ -7555,6 +7791,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "blackforestlabs/flux-3-max/text-to-video"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/image-to-video"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/reference-to-video"
+          },
+          {
+            "id": "blackforestlabs/flux-3.1/text-to-video"
           },
           {
             "id": "blackforestlabs/flux-3/draft-enhance"
@@ -7632,6 +7877,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bytedance/omnihuman/v2"
           },
           {
+            "id": "bytedance/seed-audio-1.5/video-translation"
+          },
+          {
             "id": "bytedance/seedance-2.0/fast/image-to-video"
           },
           {
@@ -7668,6 +7916,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bytedance/seedance-2.5/draft/complete"
           },
           {
+            "id": "bytedance/seedance-2.5/flash/image-to-video"
+          },
+          {
+            "id": "bytedance/seedance-2.5/flash/reference-to-video"
+          },
+          {
+            "id": "bytedance/seedance-2.5/flash/text-to-video"
+          },
+          {
             "id": "bytedance/seedance-2.5/image-to-video"
           },
           {
@@ -7675,6 +7932,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "bytedance/seedance-2.5/text-to-video"
+          },
+          {
+            "id": "bytedance/seedance-2.5/us/draft/complete"
           },
           {
             "id": "bytedance/seedance-2.5/us/image-to-video"
@@ -8652,6 +8912,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/mochi-v1"
           },
           {
+            "id": "fal-ai/motion-to-code/glsl"
+          },
+          {
+            "id": "fal-ai/motion-to-code/gsap"
+          },
+          {
             "id": "fal-ai/musetalk"
           },
           {
@@ -8802,7 +9068,13 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/pixverse/v6/transition"
           },
           {
+            "id": "fal-ai/recast-pro"
+          },
+          {
             "id": "fal-ai/rife"
+          },
+          {
+            "id": "fal-ai/rife/exr"
           },
           {
             "id": "fal-ai/rife/video"
@@ -8895,6 +9167,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/topaz/upscale/video"
           },
           {
+            "id": "fal-ai/veo3"
+          },
+          {
             "id": "fal-ai/veo3.1/extend-video"
           },
           {
@@ -8914,6 +9189,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/veo3.1/reference-to-video"
+          },
+          {
+            "id": "fal-ai/veo3/fast"
           },
           {
             "id": "fal-ai/veo3/fast/image-to-video"
@@ -9147,6 +9425,42 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "google/gemini-omni-flash/v1.1/reference-to-video"
           },
           {
+            "id": "google/gemini-omni-flash/v1.2/edit"
+          },
+          {
+            "id": "google/gemini-omni-flash/v1.2/extend"
+          },
+          {
+            "id": "google/gemini-omni-flash/v1.2/image-to-video"
+          },
+          {
+            "id": "google/gemini-omni-flash/v1.2/reference-to-video"
+          },
+          {
+            "id": "google/gemini-omni-flash/v1.2/text-to-video"
+          },
+          {
+            "id": "google/gemini-omni-flash/v1.2/upscale"
+          },
+          {
+            "id": "heygen/avatar-6/identity-to-video"
+          },
+          {
+            "id": "heygen/avatar-6/image-to-video"
+          },
+          {
+            "id": "heygen/avatar-6/ref-video-to-video"
+          },
+          {
+            "id": "heygen/avatar-6/turbo/identity-to-video"
+          },
+          {
+            "id": "heygen/avatar-6/turbo/image-to-video"
+          },
+          {
+            "id": "heygen/avatar-6/turbo/ref-video-to-video"
+          },
+          {
             "id": "heygen/heygen-video/image-to-video"
           },
           {
@@ -9154,6 +9468,21 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "heygen/heygen-video/text-to-video"
+          },
+          {
+            "id": "kandinsky/video-sr/v2"
+          },
+          {
+            "id": "kling/v4/flash/image-to-video"
+          },
+          {
+            "id": "kling/v4/flash/reference-to-video"
+          },
+          {
+            "id": "kling/v4/flash/text-to-video"
+          },
+          {
+            "id": "kling/v4/flash/video-to-video"
           },
           {
             "id": "kling/v4/image-to-video"
@@ -9168,10 +9497,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "kling/v4/video-to-video/edit"
           },
           {
+            "id": "lightricks/ltx-2.5/alpha-gen"
+          },
+          {
             "id": "lightricks/ltx-2.5/audio-to-video/fast"
           },
           {
             "id": "lightricks/ltx-2.5/audio-to-video/pro"
+          },
+          {
+            "id": "lightricks/ltx-2.5/compositing"
+          },
+          {
+            "id": "lightricks/ltx-2.5/hdr"
           },
           {
             "id": "lightricks/ltx-2.5/image-to-video/fast"
@@ -9180,10 +9518,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "lightricks/ltx-2.5/image-to-video/pro"
           },
           {
+            "id": "lightricks/ltx-2.5/reframe"
+          },
+          {
+            "id": "lightricks/ltx-2.5/shot-edit"
+          },
+          {
             "id": "lightricks/ltx-2.5/text-to-video/fast"
           },
           {
             "id": "lightricks/ltx-2.5/text-to-video/pro"
+          },
+          {
+            "id": "lightricks/ltx-2.5/upscale"
           },
           {
             "id": "luma/agent/ray/v3.2/image-to-video"
@@ -9198,10 +9545,28 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "luma/agent/ray/v3.2/video-to-video"
           },
           {
+            "id": "meta/muse-video-2/continue-video"
+          },
+          {
+            "id": "meta/muse-video-2/image-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/reference-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/text-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/video-to-video"
+          },
+          {
             "id": "minimax/h3-max-turbo/extend-video"
           },
           {
             "id": "minimax/h3-max-turbo/image-to-video"
+          },
+          {
+            "id": "minimax/h3-max-turbo/reference-to-video"
           },
           {
             "id": "minimax/h3-max-turbo/text-to-video"
@@ -9312,6 +9677,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "nvidia/cosmos-3-super/image-to-video"
           },
           {
+            "id": "openimaginglab/flashvsr-plus"
+          },
+          {
             "id": "pixelcut/looping-video"
           },
           {
@@ -9321,10 +9689,28 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "pixverse/music-video/vibemv"
           },
           {
+            "id": "pixverse/v6/max/image-to-video"
+          },
+          {
+            "id": "pixverse/v6/max/text-to-video"
+          },
+          {
+            "id": "sand-ai/magi-2/image-to-video"
+          },
+          {
+            "id": "sand-ai/magi-2/reference-to-video"
+          },
+          {
+            "id": "sand-ai/magi-2/text-to-video"
+          },
+          {
             "id": "sonilo/v1.1/video-to-video-music"
           },
           {
             "id": "sonilo/v1.1/video-to-video-sound-effects"
+          },
+          {
+            "id": "tbc/mischief-1/image-to-video"
           },
           {
             "id": "topaz/colorize/video"
@@ -9357,6 +9743,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "veed/avatars/text-to-video"
           },
           {
+            "id": "veed/dubbing"
+          },
+          {
+            "id": "veed/dubbing/pro"
+          },
+          {
             "id": "veed/fabric-1.0"
           },
           {
@@ -9370,6 +9762,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "veed/lipsync/v2"
+          },
+          {
+            "id": "veed/reframe"
           },
           {
             "id": "veed/subtitles"
@@ -11066,6 +11461,24 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "giky",
+        "models": [
+          {
+            "id": "seedance-2-5",
+            "name": "Seedance 2.5"
+          }
+        ]
+      },
+      {
+        "provider": "meta",
+        "models": [
+          {
+            "id": "muse-video-2.0",
+            "name": "Muse Video 2.0"
+          }
+        ]
+      },
+      {
         "provider": "zai",
         "models": [
           {
@@ -11077,19 +11490,24 @@ export const modelDirectory: ModelDirectoryGroup[] = [
     ],
     "liveProviders": [
       "alibaba",
-      "openrouter",
       "xai"
     ]
   },
   {
     "kind": "audio",
-    "total": 252,
+    "total": 277,
     "providers": [
       {
         "provider": "fal_ai",
         "models": [
           {
             "id": "alibaba/qwen-audio-3-tts"
+          },
+          {
+            "id": "alibaba/qwen-audio-3.1-tts/flash"
+          },
+          {
+            "id": "alibaba/qwen-audio-3.1-tts/plus"
           },
           {
             "id": "async/tts-pro/v1.0"
@@ -11104,6 +11522,18 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bytedance/seed-audio-1.0"
           },
           {
+            "id": "bytedance/seed-audio-1.5/stem-separation"
+          },
+          {
+            "id": "bytedance/seed-audio-1.5/text-to-audio"
+          },
+          {
+            "id": "bytedance/seed-audio-1.5/video-dubbing"
+          },
+          {
+            "id": "bytedance/seed-tts/v3"
+          },
+          {
             "id": "cassetteai/music-generator"
           },
           {
@@ -11114,6 +11544,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "elevenlabs/music/v2.5"
+          },
+          {
+            "id": "elevenlabs/sound-effects/v3"
           },
           {
             "id": "fal-ai/ace-step"
@@ -11462,6 +11895,57 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "mureka/api/generate/song"
+          },
+          {
+            "id": "mureka/api/generate/speech"
+          },
+          {
+            "id": "mureka/api/song/edit"
+          },
+          {
+            "id": "mureka/api/song/stem"
+          },
+          {
+            "id": "mureka/api/voice/clone"
+          },
+          {
+            "id": "mureka/v8/generate/instrumental"
+          },
+          {
+            "id": "mureka/v8/generate/song"
+          },
+          {
+            "id": "mureka/v8/generate/soundtrack"
+          },
+          {
+            "id": "mureka/v8/generate/track"
+          },
+          {
+            "id": "mureka/v8/song/extend"
+          },
+          {
+            "id": "mureka/v8/song/remix"
+          },
+          {
+            "id": "mureka/v9.5/generate/instrumental"
+          },
+          {
+            "id": "mureka/v9.5/generate/song"
+          },
+          {
+            "id": "mureka/v9.5/generate/soundtrack"
+          },
+          {
+            "id": "mureka/v9.5/song/remix"
+          },
+          {
+            "id": "mureka/v9/generate/instrumental"
+          },
+          {
+            "id": "mureka/v9/generate/song"
+          },
+          {
+            "id": "mureka/v9/generate/soundtrack"
           },
           {
             "id": "resemble-ai/chatterboxhd/speech-to-speech"
@@ -11909,6 +12393,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "lyria-3.5",
             "name": "Lyria 3.5"
+          },
+          {
+            "id": "lyria-4",
+            "name": "Lyria 4"
           }
         ]
       },
@@ -11985,8 +12473,73 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "transcription",
-    "total": 54,
+    "total": 57,
     "providers": [
+      {
+        "provider": "fal_ai",
+        "models": [
+          {
+            "id": "fal-ai/cohere-transcribe"
+          },
+          {
+            "id": "fal-ai/elevenlabs/forced-alignment"
+          },
+          {
+            "id": "fal-ai/elevenlabs/speech-to-text"
+          },
+          {
+            "id": "fal-ai/elevenlabs/speech-to-text/scribe-v2"
+          },
+          {
+            "id": "fal-ai/nemotron/asr"
+          },
+          {
+            "id": "fal-ai/nemotron/asr/stream"
+          },
+          {
+            "id": "fal-ai/silero-vad"
+          },
+          {
+            "id": "fal-ai/smart-turn"
+          },
+          {
+            "id": "fal-ai/speech-to-text"
+          },
+          {
+            "id": "fal-ai/speech-to-text/stream"
+          },
+          {
+            "id": "fal-ai/speech-to-text/turbo"
+          },
+          {
+            "id": "fal-ai/speech-to-text/turbo/stream"
+          },
+          {
+            "id": "fal-ai/whisper"
+          },
+          {
+            "id": "fal-ai/wizper"
+          },
+          {
+            "id": "kotoba-technologies/kotoba-stt/v1/speech-to-text"
+          },
+          {
+            "id": "mureka/api/song/describe"
+          },
+          {
+            "id": "mureka/api/song/recognize"
+          },
+          {
+            "id": "mureka/api/song/transcribe"
+          },
+          {
+            "id": "nvidia/nemotron-3-nano-omni/audio"
+          },
+          {
+            "id": "nvidia/nemotron-asr-multilingual/asr"
+          }
+        ]
+      },
       {
         "provider": "replicate",
         "models": [
@@ -12057,62 +12610,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "xai/grok-speech-to-text",
             "name": "Grok Speech To Text"
-          }
-        ]
-      },
-      {
-        "provider": "fal_ai",
-        "models": [
-          {
-            "id": "fal-ai/cohere-transcribe"
-          },
-          {
-            "id": "fal-ai/elevenlabs/forced-alignment"
-          },
-          {
-            "id": "fal-ai/elevenlabs/speech-to-text"
-          },
-          {
-            "id": "fal-ai/elevenlabs/speech-to-text/scribe-v2"
-          },
-          {
-            "id": "fal-ai/nemotron/asr"
-          },
-          {
-            "id": "fal-ai/nemotron/asr/stream"
-          },
-          {
-            "id": "fal-ai/silero-vad"
-          },
-          {
-            "id": "fal-ai/smart-turn"
-          },
-          {
-            "id": "fal-ai/speech-to-text"
-          },
-          {
-            "id": "fal-ai/speech-to-text/stream"
-          },
-          {
-            "id": "fal-ai/speech-to-text/turbo"
-          },
-          {
-            "id": "fal-ai/speech-to-text/turbo/stream"
-          },
-          {
-            "id": "fal-ai/whisper"
-          },
-          {
-            "id": "fal-ai/wizper"
-          },
-          {
-            "id": "kotoba-technologies/kotoba-stt/v1/speech-to-text"
-          },
-          {
-            "id": "nvidia/nemotron-3-nano-omni/audio"
-          },
-          {
-            "id": "nvidia/nemotron-asr-multilingual/asr"
           }
         ]
       },
@@ -12239,7 +12736,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "3d",
-    "total": 112,
+    "total": 135,
     "providers": [
       {
         "provider": "fal_ai",
@@ -12413,6 +12910,48 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "hitem3d/hi3d/v3.0/multi-view-to-3d"
           },
           {
+            "id": "hunyuan-3d/v3.6/image-to-3d"
+          },
+          {
+            "id": "hunyuan-3d/v3.6/text-to-3d"
+          },
+          {
+            "id": "hyper3d/lowpoly/image-to-3d"
+          },
+          {
+            "id": "hyper3d/lowpoly/mesh-to-3d"
+          },
+          {
+            "id": "hyper3d/lowpoly/text-to-3d"
+          },
+          {
+            "id": "hyper3d/rigging"
+          },
+          {
+            "id": "meshy/n1/retexture"
+          },
+          {
+            "id": "meshy/relief"
+          },
+          {
+            "id": "meshy/rigging"
+          },
+          {
+            "id": "meshy/rigging/multi-animation"
+          },
+          {
+            "id": "meshy/t2.5/image-to-3d"
+          },
+          {
+            "id": "meshy/t2.5/text-to-3d"
+          },
+          {
+            "id": "meshy/t2/image-to-3d"
+          },
+          {
+            "id": "meshy/t2/text-to-3d"
+          },
+          {
             "id": "meshy/v6-lite/retexture"
           },
           {
@@ -12428,6 +12967,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "meshy/v7.1/text-to-3d"
           },
           {
+            "id": "meshy/v7.5/image-to-3d"
+          },
+          {
+            "id": "meshy/v7.5/multi-image-to-3d"
+          },
+          {
+            "id": "meshy/v7.5/text-to-3d"
+          },
+          {
             "id": "meshy/v7/image-to-3d"
           },
           {
@@ -12440,6 +12988,21 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "meshy/v7/text-to-3d"
           },
           {
+            "id": "microsoft/moge-2"
+          },
+          {
+            "id": "microsoft/moge-3"
+          },
+          {
+            "id": "speridlabs/idol"
+          },
+          {
+            "id": "speridlabs/idol/max"
+          },
+          {
+            "id": "speridlabs/idol/max/turbo"
+          },
+          {
             "id": "tripo3d/h3.1/image-to-3d"
           },
           {
@@ -12447,6 +13010,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "tripo3d/h3.1/text-to-3d"
+          },
+          {
+            "id": "tripo3d/h3.5/image-to-3d"
+          },
+          {
+            "id": "tripo3d/h3.5/multiview-to-3d"
+          },
+          {
+            "id": "tripo3d/h3.5/text-to-3d"
           },
           {
             "id": "tripo3d/p1/image-to-3d"
@@ -12586,27 +13158,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "meshy",
-        "models": [
-          {
-            "id": "meshy-3-turbo",
-            "name": "Meshy-3 Turbo Text-to-3D"
-          },
-          {
-            "id": "meshy-3-turbo-image",
-            "name": "Meshy-3 Turbo Image-to-3D"
-          },
-          {
-            "id": "meshy-4",
-            "name": "Meshy-4 Text-to-3D"
-          },
-          {
-            "id": "meshy-4-image",
-            "name": "Meshy-4 Image-to-3D"
-          }
-        ]
-      },
-      {
         "provider": "rodin",
         "models": [
           {
@@ -12620,6 +13171,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "rodin-sketch",
             "name": "Rodin Sketch Text-to-3D"
+          }
+        ]
+      },
+      {
+        "provider": "meshy",
+        "models": [
+          {
+            "id": "latest",
+            "name": "Meshy Latest Text-to-3D"
+          },
+          {
+            "id": "latest-image",
+            "name": "Meshy Latest Image-to-3D"
           }
         ]
       }
@@ -12848,11 +13412,17 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "other",
-    "total": 82,
+    "total": 87,
     "providers": [
       {
         "provider": "fal_ai",
         "models": [
+          {
+            "id": "blackforestlabs/flux-3/klein/base/trainer"
+          },
+          {
+            "id": "blackforestlabs/flux-3/klein/base/trainer/edit"
+          },
           {
             "id": "fal-ai/ernie-image-trainer"
           },
@@ -13073,7 +13643,16 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/z-image-turbo-trainer-v2"
           },
           {
+            "id": "hyper3d/rigging/animations"
+          },
+          {
             "id": "ideogram/v4/trainer"
+          },
+          {
+            "id": "krea/v3/trainer"
+          },
+          {
+            "id": "krea/v3/trainer/edit"
           },
           {
             "id": "minimax/h3/flf2v/trainer"

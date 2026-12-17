@@ -9,14 +9,13 @@
 namespace nodetool {
 namespace nm = node_metrics;
 
-// NodeErrors.tsx: a failed card offers Report at its bottom left, across from
-// the status label.
+// NodeErrors.tsx: a failed card offers Report inside its error banner.
 QRectF reportErrorRect(const node_editor::NodeRuntimeState &runtime, const NodeLayout &layout) {
   if (layout.collapsed) { return {}; }
-  if (runtime.status != QStringLiteral("error") && runtime.status != QStringLiteral("failed")) { return {}; }
-  const auto inset = double(nm::borderWidth + nm::padding);
-  const auto bottom = 2.0 + (layout.subgraph ? nm::handleRowStep : 0);
-  return {inset, layout.size.height() - bottom - nm::rowHeight, 56, double(nm::rowHeight)};
+  if (runtime.error.isEmpty() && runtime.status != QStringLiteral("error") && runtime.status != QStringLiteral("failed")) {
+    return {};
+  }
+  return layout.errorBanner.reportRect;
 }
 
 // The web bundles Inter at 200, 300, 400, and 600, so its CSS weight of 500
@@ -120,12 +119,18 @@ CanvasTheme CanvasTheme::fromRoles(const QVariantMap &roles) {
   theme.canvas = color("canvas");
   theme.grid = color("grid");
   theme.node = color("node");
+  theme.nodeHeader = color("nodeHeader").isValid() ? color("nodeHeader") : QColor(255, 255, 255, 6);
+  theme.nodeHeaderBorder = color("nodeHeaderBorder").isValid() ? color("nodeHeaderBorder") : QColor(255, 255, 255, 15);
   theme.reroutePaper = color("reroutePaper");
   theme.rerouteBorder = color("rerouteBorder");
   theme.divider = color("divider");
+  theme.recessed = color("recessed").isValid() ? color("recessed") : theme.canvas;
+  theme.recessedBorder = color("recessedBorder").isValid() ? color("recessedBorder") : theme.divider;
   theme.field = color("field");
+  theme.fieldBorder = color("fieldBorder").isValid() ? color("fieldBorder") : theme.divider;
   theme.textPrimary = color("text");
   theme.textSecondary = color("secondary");
+  theme.portLabel = color("portLabel").isValid() ? color("portLabel") : theme.textSecondary;
   theme.checker = color("checker");
   theme.subgraphAccent = color("subgraphAccent");
   theme.primary = color("primary");

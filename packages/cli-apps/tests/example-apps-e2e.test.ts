@@ -575,6 +575,21 @@ const SCENARIOS: Record<string, Scenario> = {
   "directed-campaign-kit": {
     steps: () => [
       { click: "autofill-run" },
+      // In chat the app agent writes the draft and runs `structure` on it.
+      {
+        set: {
+          key: "var:draft",
+          value: JSON.stringify({
+            productName: "House Blend",
+            campaignMessage: "Roasted this week.",
+            audience: "Home brewers",
+            headline: "Brewed this morning",
+            cta: "Order a bag",
+            directions: [{ title: "Icon" }, { title: "World" }, { title: "Twist" }]
+          })
+        }
+      },
+      { click: "structure-run" },
       { click: "render-hero-run" },
       { click: "accept-hero-run" },
       { set: { key: "var:revisionChange", value: "Warmer light, smaller logo" } },

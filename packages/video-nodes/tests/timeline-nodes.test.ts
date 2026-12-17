@@ -384,7 +384,7 @@ describe("RenderTimelineNode", () => {
     expect(mixInputPaths()).toHaveLength(2);
   });
 
-  it("keeps a standalone video clip's embedded audio when it has no linked audio", async () => {
+  it("does not mix embedded audio from a standalone video clip (Premiere model)", async () => {
     const seq = baseSequence();
     seq.clips = [
       {
@@ -406,8 +406,8 @@ describe("RenderTimelineNode", () => {
     node.assign({ timeline: { type: "timeline", id: "seq-1" } });
     await node.process(context as never);
 
-    // The probe reports audio, so the segment keeps the clip's own sound.
-    expect(concatCall()?.segments).toMatchObject([{ kind: "video", withAudio: true }]);
+    // Picture tracks never carry embedded sound; audio only comes from audio tracks.
+    expect(concatCall()?.segments).toMatchObject([{ kind: "video", withAudio: false }]);
   });
 
   it("can skip the audio mix", async () => {

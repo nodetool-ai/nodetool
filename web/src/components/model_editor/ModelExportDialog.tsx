@@ -4,13 +4,13 @@
  */
 import { memo, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import RadioGroup from "@mui/material/RadioGroup";
 
 import {
   Caption,
   Dialog,
   FlexColumn,
   Radio,
+  RadioSet,
   SPACING,
   Text
 } from "../ui_primitives";
@@ -62,7 +62,7 @@ const ModelExportDialog = ({
           <Text weight={500}>
             {t("i18n-cont-model-editor-11.modelEditor.exportDialog.what")}
           </Text>
-          <RadioGroup
+          <RadioSet
             value={onlySelection ? "selection" : "scene"}
             onChange={(event) =>
               setOnlySelection(event.target.value === "selection")
@@ -83,13 +83,13 @@ const ModelExportDialog = ({
                 "i18n-cont-model-editor-11.modelEditor.exportDialog.selection"
               )}
             />
-          </RadioGroup>
+          </RadioSet>
         </FlexColumn>
         <FlexColumn gap={SPACING.xs}>
           <Text weight={500}>
             {t("i18n-cont-model-editor-11.modelEditor.exportDialog.format")}
           </Text>
-          <RadioGroup
+          <RadioSet
             value={format}
             onChange={(event) => setFormat(event.target.value as ExportFormat)}
           >
@@ -106,7 +106,7 @@ const ModelExportDialog = ({
                 }
               />
             ))}
-          </RadioGroup>
+          </RadioSet>
         </FlexColumn>
       </FlexColumn>
     </Dialog>

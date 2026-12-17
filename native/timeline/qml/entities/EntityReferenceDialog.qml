@@ -5,6 +5,7 @@ import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 import NodeTool.Media
 import NodeTool.ModelPicker
+import NodeTool.Entities
 import "../assets/AssetContext.js" as Context
 
 // Draws a reference image for an entity with an image model. One take is the answer.
@@ -170,7 +171,8 @@ Ui.Dialog {
                         Layout.fillWidth: true
                         spacing: Ui.Metrics.xs
                         FieldLabel { text: "View" }
-                        RowLayout {
+                        // The views wrap onto a second line in a narrow window instead of overflowing it.
+                        Flow {
                             Layout.fillWidth: true
                             spacing: Ui.Metrics.xs
                             Repeater {
@@ -188,7 +190,6 @@ Ui.Dialog {
                                     onClicked: { dialog.viewId = modelData.id; dialog.setPrompt() }
                                 }
                             }
-                            Item { Layout.fillWidth: true }
                         }
                     }
                     ColumnLayout {
@@ -222,6 +223,13 @@ Ui.Dialog {
                                 source: dialog.imageUrl
                                 fillMode: Image.PreserveAspectCrop
                                 visible: loaded
+                            }
+                            Ui.Icon {
+                                anchors.centerIn: parent
+                                visible: !current.visible
+                                name: EntityKind.icon(dialog.kind)
+                                size: Ui.Metrics.iconMd
+                                tone: Ui.Text.Secondary
                             }
                             Rectangle {
                                 anchors.fill: parent
@@ -329,7 +337,7 @@ Ui.Dialog {
                         id: takeGrid
                         Layout.fillWidth: true
                         readonly property real gap: Ui.Metrics.md
-                        columns: Math.max(1, Math.floor((width + gap) / (160 * Ui.Theme.uiScale + gap)))
+                        columns: Math.max(1, Math.floor((width + gap) / (Ui.Metrics.xxxl * 5 + gap)))
                         columnSpacing: gap
                         rowSpacing: gap
                         // New takes take their cells without gliding, like the other grids.
@@ -374,12 +382,22 @@ Ui.Dialog {
                                         fillMode: Image.PreserveAspectFit
                                         visible: loaded
                                     }
-                                    Ui.Text {
+                                    Column {
                                         anchors.centerIn: parent
                                         visible: !takeImage.visible && (takeImage.status === Image.Error || takeImage.source == "")
-                                        text: "No image"
-                                        role: Ui.Typography.SansCaption
-                                        tone: Ui.Text.Secondary
+                                        spacing: Ui.Metrics.xs
+                                        Ui.Icon {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            name: "image"
+                                            size: Ui.Metrics.iconLg
+                                            tone: Ui.Text.Secondary
+                                        }
+                                        Ui.Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: "No image"
+                                            role: Ui.Typography.SansCaption
+                                            tone: Ui.Text.Secondary
+                                        }
                                     }
                                     Rectangle {
                                         anchors.fill: parent

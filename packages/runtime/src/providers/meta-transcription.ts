@@ -11,7 +11,7 @@
 import { importNodeBuiltin } from "@nodetool-ai/config";
 import { isNumber, isRecord, isString } from "@nodetool-ai/protocol";
 import type { ASRResult, AudioChunk } from "./types.js";
-import { loadMediaModule } from "../media-loader.js";
+import { loadMediaModule } from "#media-loader";
 
 const TRANSCRIBE_SAMPLE_RATES = new Set([16000, 24000]);
 

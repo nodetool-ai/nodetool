@@ -19,7 +19,7 @@
  * Design: docs/tool-class-retirement-design.md § Migration.
  */
 
-import { compileMediaPresets, mediaPresetSettings } from "@nodetool-ai/presets";
+import { compileMediaPresets, mediaPresetSettings, presetIdsSchema } from "@nodetool-ai/presets";
 import { presetCatalog } from "./presets.js";
 
 
@@ -93,7 +93,7 @@ import {
   extractJSONAllowingTruncation
 } from "../utils/json-parser.js";
 import { isYtDlpEnabled } from "../yt-dlp-gate.js";
-import { modelFromRecord, type ModelArgs } from "./model-args.js";
+import type { ModelArgs } from "./model-args.js";
 import {
   isFunction,
   isNonBlankString,
@@ -108,7 +108,6 @@ import type {
   CapabilityRun
 } from "./types.js";
 import {
-  generateTextSpec,
   generateImageSpec,
   editImageSpec,
   segmentImageSpec,
@@ -117,7 +116,6 @@ import {
   videoFromReferencesSpec,
   generateSpeechSpec,
   generateMusicSpec,
-  transcribeAudioSpec,
   embedTextSpec,
   readMediaBytesSpec,
   critiqueImageSpec,
@@ -133,152 +131,24 @@ import {
   MAX_UNDERSTAND_VIDEO_TOKENS
 } from "./media.specs.js";
 import { assetUriForBareId, ownedStorageReference } from "./storage-reference.js";
+import {
+  parseOptionalDirectoryParam,
+  resolveOwnedProjectIdParam
+} from "./project-scope.js";
+import {
+  generateText,
+  imagePart,
+  messageText,
+  normalizeMediaSource,
+  parseModelArgs,
+  predictionError,
+  readWorkspaceOrAssetFile,
+  textPart,
+  transcribeAudio
+} from "./media-text.js";
 
-const MAX_INLINE_TEXT_PREVIEW = 500;
 const MAX_ADHERENCE_QUESTIONS = 12;
 const JUDGE_MAX_TOKENS = 1500;
-
-
-const generateText: CapabilityExport = {
-  spec: generateTextSpec,
-  impl: async (run, params) => {
-    const m = parseModelArgs(params);
-    if ("error" in m) return m;
-    const prompt = params["prompt"];
-    if (!isNonEmptyString(prompt)) return { error: "prompt is required" };
-    const imageValues = params["images"];
-    if (imageValues !== undefined && !Array.isArray(imageValues)) {
-      return { error: "images must be an array of strings" };
-    }
-    const images = (imageValues ?? []).filter(isNonEmptyString);
-    if (images.length !== (imageValues ?? []).length) {
-      return { error: "images must contain only non-empty strings" };
-    }
-    const content: MessageContent[] = [
-      ...images.map(imagePart),
-      textPart(prompt)
-    ];
-    const messages: Message[] = [];
-    const system = params["system"];
-    if (isNonEmptyString(system)) {
-      messages.push({ role: "system", content: system });
-    }
-    messages.push({ role: "user", content });
-    const maxTokens = Math.max(
-      1,
-      Math.min(16384, Number(params["max_tokens"]) || 2048)
-    );
-    try {
-      const result = (await run.context.runProviderPrediction({
-        provider: m.provider,
-        capability: "generate_message",
-        model: m.model,
-        params: {
-          messages,
-          max_tokens: maxTokens,
-          temperature:
-            typeof params["temperature"] === "number"
-              ? params["temperature"]
-              : 0
-        }
-      })) as Message;
-      return {
-        type: "text",
-        provider: m.provider,
-        model: m.model,
-        text: messageText(result)
-      };
-    } catch (error) {
-      return predictionError("generate_message", m, error);
-    }
-  }
-};
-
-function readModelId(value: unknown): string | undefined {
-  return isNonEmptyString(value) ? value : undefined;
-}
-
-/**
- * A provider rejection, with the model that was called in it.
- *
- * "text_to_video failed: Unprocessable Entity" told a live session nothing:
- * the model it had picked was an image-to-video endpoint, and the message
- * named neither the model nor the way out. `find_model` now filters by
- * direction, and when a provider still refuses, the error says which model to
- * re-pick.
- */
-function predictionError(
-  capability: string,
-  m: ModelArgs,
-  e: unknown
-): { error: string } {
-  const detail = e instanceof Error ? e.message : String(e);
-  return {
-    error:
-      `${capability} failed for ${m.provider}:${m.model} — ${detail}. ` +
-      `If the model does not do ${capability}, pick another with ` +
-      `find_model({capability: "${capability}"}).`
-  };
-}
-
-function parseModelArgs(
-  params: Record<string, unknown>
-): ModelArgs | { error: string } {
-  const fromModel = modelFromRecord(params.model);
-  if (fromModel !== null) return fromModel;
-  if (isRecord(params.model) && isNonEmptyString(params.provider)) {
-    const nested = params.model;
-    const id =
-      readModelId(nested.model_id) ??
-      readModelId(nested.id) ??
-      (isNonEmptyString(nested.model) ? nested.model : undefined);
-    if (id !== undefined) {
-      return { provider: params.provider, model: id };
-    }
-  }
-  const fromParams = modelFromRecord(params);
-  if (fromParams !== null) return fromParams;
-  if (isNonEmptyString(params.model) && params.model.includes("/")) {
-    const slash = params.model.indexOf("/");
-    return {
-      provider: params.model.slice(0, slash),
-      model: params.model.slice(slash + 1)
-    };
-  }
-  if (!isNonEmptyString(params.provider)) {
-    return { error: "provider must be a non-empty string (use find_model)" };
-  }
-  if (!isNonEmptyString(params.model)) {
-    return { error: "model must be a non-empty string (use find_model)" };
-  }
-  return { provider: params.provider, model: params.model };
-}
-
-async function readWorkspaceOrAssetFile(
-  context: ProcessingContext,
-  inputFile: string
-): Promise<Uint8Array> {
-  // asset:// URIs are the primary handle the generate_* capabilities return (an
-  // asset is created with no workspace copy), and the docs advertise asset://
-  // sources. Route them through the asset resolver — the workspace treats them
-  // as literal keys (asset://id.png → key "asset:/id.png") and fails.
-  if (inputFile.startsWith("asset://")) {
-    const { bytes } = await context.resolveAssetBytes(inputFile);
-    if (!bytes) {
-      throw new Error(`Asset not found: ${inputFile}`);
-    }
-    return bytes;
-  }
-  // Read through the workspace so a cloud deployment behaves like a local one.
-  if (!context.workspace) {
-    throw new Error("No workspace configured — cannot read input file.");
-  }
-  const bytes = await context.workspace.read(inputFile);
-  if (!bytes) {
-    throw new Error(`Input file not found in workspace: ${inputFile}`);
-  }
-  return bytes;
-}
 
 /**
  * A generation that produced no handle is a failure, not a success.
@@ -335,11 +205,62 @@ interface MediaGeneration {
   mime?: string;
 }
 
+interface MediaDestination {
+  projectId?: string;
+  directory?: string;
+}
+
+async function resolveMediaDestination(
+  run: CapabilityRun,
+  params: Record<string, unknown>
+): Promise<MediaDestination | { error: string }> {
+  const project = await resolveOwnedProjectIdParam(run, params);
+  if ("error" in project) return project;
+  const dir = parseOptionalDirectoryParam(params);
+  if ("error" in dir) return dir;
+  if (
+    dir.directory !== undefined &&
+    !outputFileOf(params) &&
+    !run.context.hasModelInterface?.("createAsset") &&
+    run.context.hasModelInterface?.("createAssetFromStream")
+  ) {
+    return {
+      error:
+        "Custom directory placement is not supported on a daemon-backed store. Omit directory or pass output_file instead."
+    };
+  }
+  return {
+    ...(project.projectId !== undefined && { projectId: project.projectId }),
+    ...(dir.directory !== undefined && { directory: dir.directory })
+  };
+}
+
+function foregroundSignal(run: CapabilityRun): AbortSignal | undefined {
+  if (run.signal && run.context.signal) {
+    return AbortSignal.any([run.context.signal, run.signal]);
+  }
+  return run.signal ?? run.context.signal;
+}
+
+async function runForegroundPrediction(
+  run: CapabilityRun,
+  req: GenerationRequest
+): Promise<unknown> {
+  run.signal?.throwIfAborted();
+  if (run.signal && isFunction(run.context.runGeneration)) {
+    return (await run.context.runGeneration({ ...req, signal: run.signal }))
+      .output;
+  }
+  return run.context.runProviderPrediction(req);
+}
+
 /** The request every media capability hands `runGeneration`. */
 function generationRequest(
   id: string,
   params: Record<string, unknown>,
-  spec: MediaGeneration
+  spec: MediaGeneration,
+  destination?: MediaDestination,
+  signal?: AbortSignal
 ): GenerationRequest {
   const outputFile = outputFileOf(params);
   const persist: GenerationRequest["persist"] = {};
@@ -349,8 +270,14 @@ function generationRequest(
     persist.name = path.basename(outputFile);
     persist.path = outputFile;
   }
+  if (destination?.projectId !== undefined) {
+    persist.projectId = destination.projectId;
+  }
+  if (destination?.directory !== undefined) {
+    persist.directory = destination.directory;
+  }
   if (spec.mime) persist.mime = spec.mime;
-  return {
+  const request: GenerationRequest = {
     id,
     provider: spec.m.provider,
     capability: spec.capability,
@@ -359,6 +286,10 @@ function generationRequest(
     origin: { surface: "capability", tool_call_id: toolCallIdOf(params) },
     persist
   };
+  if (signal) {
+    request.signal = signal;
+  }
+  return request;
 }
 
 /**
@@ -371,7 +302,13 @@ async function finishOutput(
   context: ProcessingContext,
   bytes: Uint8Array,
   assets: ReadonlyArray<{ asset_id?: string | null; uri: string }>,
-  opts: { namePrefix: string; mime: string; outputFile?: string }
+  opts: {
+    namePrefix: string;
+    mime: string;
+    outputFile?: string;
+    projectId?: string;
+    directory?: string;
+  }
 ): Promise<SavedOutput> {
   const first = assets[0];
   if (!first || !isNonEmptyString(first.asset_id)) {
@@ -386,8 +323,16 @@ async function finishOutput(
   };
   if (opts.outputFile) {
     try {
+      const effectiveContext =
+        opts.projectId !== undefined
+          ? {
+              userId: context.userId,
+              projectId: opts.projectId,
+              workspace: context.workspace
+            }
+          : context;
       const written = await ensureRunFile(
-        context,
+        effectiveContext,
         bytes,
         opts.outputFile,
         opts.mime,
@@ -427,15 +372,24 @@ function startMediaBackgroundGeneration(
   context: ProcessingContext,
   req: GenerationRequest,
   spec: MediaGeneration,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  destination?: MediaDestination
 ): Record<string, unknown> {
   const outputFile = outputFileOf(params);
   const started = startBackgroundGeneration(context, async () => {
     const result = await context.runGeneration(req);
     const bytes = generatedBytes(result.output);
     if (bytes && outputFile) {
+      const effectiveContext =
+        destination?.projectId !== undefined
+          ? {
+              userId: context.userId,
+              projectId: destination.projectId,
+              workspace: context.workspace
+            }
+          : context;
       await ensureRunFile(
-        context,
+        effectiveContext,
         bytes,
         outputFile,
         spec.mime ?? inferImageMime(bytes),
@@ -466,18 +420,28 @@ async function runMediaGeneration(
     try {
       const modes: Record<string, string> = { text_to_image: "image", image_to_image: "image_edit", text_to_video: "video", image_to_video: "image_to_video", video_to_video: "video_edit" };
       const mode = modes[spec.capability] ?? spec.capability;
-      const compiled = compileMediaPresets(params["preset_ids"], spec.m.provider, spec.m.model, mode, String(spec.params["prompt"] ?? ""), presetCatalog());
+      const compiled = compileMediaPresets(presetIdsSchema.parse(params["preset_ids"]), spec.m.provider, spec.m.model, mode, String(spec.params["prompt"] ?? ""), presetCatalog());
       presetWarnings = compiled.warnings;
       spec = { ...spec, params: { ...spec.params, ...mediaPresetSettings(compiled, mode), prompt: compiled.prompt } };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
   }
-  const req = generationRequest(id, params, spec);
-  if (params["background"] === true) {
-    return startMediaBackgroundGeneration(context, req, spec, params);
+  const destination = await resolveMediaDestination(run, params);
+  if ("error" in destination) return destination;
+  const background = params["background"] === true;
+  const req = generationRequest(
+    id,
+    params,
+    spec,
+    destination,
+    background ? undefined : run.signal
+  );
+  if (background) {
+    return startMediaBackgroundGeneration(context, req, spec, params, destination);
   }
   try {
+    req.signal?.throwIfAborted();
     const result = await context.runGeneration(req);
     const bytes = generatedBytes(result.output);
     if (!bytes) {
@@ -493,7 +457,13 @@ async function runMediaGeneration(
     const persisted = await finishOutput(context, bytes, result.assets, {
       namePrefix: spec.namePrefix,
       mime: spec.mime ?? inferImageMime(bytes),
-      outputFile: outputFileOf(params)
+      outputFile: outputFileOf(params),
+      ...(destination.projectId !== undefined && {
+        projectId: destination.projectId
+      }),
+      ...(destination.directory !== undefined && {
+        directory: destination.directory
+      })
     });
     if (!hasOutputHandle(persisted)) {
       return {
@@ -627,6 +597,9 @@ const segmentImage: CapabilityExport = {
     if (!isNonEmptyString(inputFile))
       return { error: "input_file is required" };
 
+    const destination = await resolveMediaDestination(run, params);
+    if ("error" in destination) return destination;
+
     const rawPoints = params["points"];
     const points = Array.isArray(rawPoints)
       ? rawPoints
@@ -636,7 +609,7 @@ const segmentImage: CapabilityExport = {
 
     try {
       const image = await readWorkspaceOrAssetFile(context, inputFile);
-      const masks = (await context.runProviderPrediction({
+      const masks = (await runForegroundPrediction(run, {
         provider: m.provider,
         capability: "segment_image",
         model: m.model,
@@ -649,12 +622,18 @@ const segmentImage: CapabilityExport = {
           min_confidence: params["min_confidence"]
         }
       })) as ImageSegmentationMask[];
-
       const saved = [];
       for (const [index, found] of masks.entries()) {
+        run.signal?.throwIfAborted();
         const persisted = await persistOutput(context, found.mask, {
           namePrefix: `segment-mask-${index + 1}`,
-          mime: found.mimeType || inferImageMime(found.mask)
+          mime: found.mimeType || inferImageMime(found.mask),
+          ...(destination.projectId !== undefined && {
+            projectId: destination.projectId
+          }),
+          ...(destination.directory !== undefined && {
+            directory: destination.directory
+          })
         });
         saved.push({
           label: found.label ?? null,
@@ -841,30 +820,51 @@ const VIDEO_EXTENSIONS = new Set([
   "wmv"
 ]);
 
+/** Audio reference extensions: a voiced take or music the clip follows. */
+const AUDIO_EXTENSIONS: ReadonlySet<string> = new Set([
+  "mp3",
+  "wav",
+  "ogg",
+  "opus",
+  "m4a",
+  "aac",
+  "flac"
+]);
+
 /**
- * Whether a reference is an image or a video. The provider takes the two in
- * separate lists — a video handed over as an image is rejected with an opaque
- * provider error — so the kind has to be settled here.
+ * Whether a reference is an image, a video or audio. The provider takes them
+ * in separate lists — a video handed over as an image is rejected with an
+ * opaque provider error — so the kind has to be settled here.
  *
  * The extension decides when it says anything, because it is what the caller
  * stated. Otherwise the bytes do: the image sniffer first (it owns the
- * `ftyp`-based AVIF/HEIC cases), then the three video containers. A reference
- * neither names nor looks like either is null, and the call refuses it rather
- * than guessing.
+ * `ftyp`-based AVIF/HEIC cases), then the audio headers, then the video
+ * containers. An `ftyp` box with the `M4A ` major brand is audio, and an Ogg
+ * stream whose first packet is a Theora header is video. A reference that
+ * neither names nor looks like any of them is null, and the call refuses it
+ * rather than guessing.
  */
 export function classifyReferenceMedia(
   file: string,
   bytes: Uint8Array
-): "image" | "video" | null {
+): "image" | "video" | "audio" | null {
   const dot = file.lastIndexOf(".");
   const ext = dot > -1 ? file.slice(dot + 1).toLowerCase() : "";
   if (IMAGE_EXTENSIONS.has(ext)) return "image";
   if (VIDEO_EXTENSIONS.has(ext)) return "video";
+  if (AUDIO_EXTENSIONS.has(ext)) return "audio";
   if (sniffImageFormat(bytes) !== "unknown") return "image";
   const at = (i: number): number => bytes[i] ?? -1;
   const tag = (offset: number, text: string): boolean =>
     [...text].every((ch, i) => at(offset + i) === ch.charCodeAt(0));
-  if (tag(4, "ftyp")) return "video";
+  // MP3 (ID3 tag or frame sync), WAV and FLAC headers.
+  if (tag(0, "ID3") || (at(0) === 0xff && (at(1) & 0xe0) === 0xe0)) return "audio";
+  if (tag(0, "RIFF") && tag(8, "WAVE")) return "audio";
+  if (tag(0, "fLaC")) return "audio";
+  // The first Ogg packet follows the 27-byte page header and its segment
+  // table. Theora's identification header is 0x80 followed by "theora".
+  if (tag(0, "OggS")) return tag(28 + at(26), "theora") ? "video" : "audio";
+  if (tag(4, "ftyp")) return tag(8, "M4A ") ? "audio" : "video";
   // Matroska / WebM EBML header.
   if (at(0) === 0x1a && at(1) === 0x45 && at(2) === 0xdf && at(3) === 0xa3) {
     return "video";
@@ -889,6 +889,8 @@ const videoFromReferences: CapabilityExport = {
     }
     const images: Uint8Array[] = [];
     const videos: Uint8Array[] = [];
+    const audios: Uint8Array[] = [];
+    const byKind = { image: images, video: videos, audio: audios };
     for (const file of files) {
       let bytes: Uint8Array;
       try {
@@ -899,10 +901,15 @@ const videoFromReferences: CapabilityExport = {
       const kind = classifyReferenceMedia(file, bytes);
       if (kind === null) {
         return {
-          error: `${file} is neither an image nor a video — reference_to_video takes only those`
+          error: `${file} is neither an image, a video nor audio — reference_to_video takes only those`
         };
       }
-      (kind === "image" ? images : videos).push(bytes);
+      byKind[kind].push(bytes);
+    }
+    if (images.length === 0 && videos.length === 0) {
+      return {
+        error: "reference_to_video needs at least one image or video besides audio references"
+      };
     }
     const useReferenceVideoAudio = aliased(
       params,
@@ -933,6 +940,7 @@ const videoFromReferences: CapabilityExport = {
       params: {
         reference_images: images,
         reference_videos: videos,
+        reference_audios: audios,
         prompt: params["prompt"],
         negative_prompt: aliased(params, "negative_prompt", "negativePrompt"),
         use_reference_video_audio: useReferenceVideoAudio,
@@ -1070,7 +1078,7 @@ async function encodedSpeech(
   context: ProcessingContext,
   m: ModelArgs,
   params: EncodedSpeechParams,
-  generation?: Pick<GenerationRequest, "id" | "origin" | "persist">
+  generation?: Pick<GenerationRequest, "id" | "origin" | "persist" | "signal">
 ): Promise<{ data?: Uint8Array; mimeType?: string } | null> {
   if (isFunction(context.textToSpeechEncoded)) {
     return await context.textToSpeechEncoded({
@@ -1091,16 +1099,20 @@ async function encodedSpeech(
   }
   if (isFunction(context.getProvider)) {
     const provider = await context.getProvider(m.provider);
-    return await provider.textToSpeechEncoded({
+    const ttsParams: Parameters<typeof provider.textToSpeechEncoded>[0] = {
       text: params.text,
       model: m.model,
       voice: isString(params.voice) ? params.voice : undefined,
       speed: typeof params.speed === "number" ? params.speed : undefined,
-      ...(params.instructions !== undefined && {
-        instructions: params.instructions
-      }),
       audioFormat: params.audioFormat
-    });
+    };
+    if (params.instructions !== undefined) {
+      ttsParams.instructions = params.instructions;
+    }
+    if (generation?.signal) {
+      ttsParams.signal = generation.signal;
+    }
+    return await provider.textToSpeechEncoded(ttsParams);
   }
   throw new Error("this runtime's context has no encoded text_to_speech path");
 }
@@ -1135,7 +1147,7 @@ async function speechAudio(
   try {
     const encoded = provider
       ? await provider.textToSpeechEncoded(providerParams)
-      : await encodedSpeech(context, m, params);
+      : await encodedSpeech(context, m, params, { signal });
     signal.throwIfAborted();
     if (encoded?.data && encoded.data.length > 0) {
       return {
@@ -1250,6 +1262,7 @@ function runAudioGeneration(
   ) => Promise<GeneratedAudio>
 ): Promise<Record<string, unknown>> | Record<string, unknown> {
   const work = async (): Promise<Record<string, unknown>> => {
+    req.signal?.throwIfAborted();
     let saved: SavedOutput | undefined;
     const result = await context.runGenerationWith(
       req,
@@ -1296,8 +1309,16 @@ function runAudioGeneration(
             try {
               // The seam already wrote a named file into the project folder,
               // which is the run's workspace on every server host.
+              const effectiveContext =
+                req.persist?.projectId !== undefined
+                  ? {
+                      userId: context.userId,
+                      projectId: req.persist.projectId,
+                      workspace: context.workspace
+                    }
+                  : context;
               await ensureRunFile(
-                context,
+                effectiveContext,
                 output.data,
                 destination,
                 mime,
@@ -1352,6 +1373,8 @@ const generateSpeech: CapabilityExport = {
     if (!isNonEmptyString(text)) {
       return { error: "text is required" };
     }
+    const destination = await resolveMediaDestination(run, params);
+    if ("error" in destination) return destination;
     const outputFile = outputFileOf(params);
     const speechParams: EncodedSpeechParams = {
       text,
@@ -1369,7 +1392,14 @@ const generateSpeech: CapabilityExport = {
       namePrefix: "generated-speech",
       params: { ...speechParams }
     };
-    const req = generationRequest(randomUUID(), params, spec);
+    const background = params.background === true;
+    const req = generationRequest(
+      randomUUID(),
+      params,
+      spec,
+      destination,
+      background ? undefined : run.signal
+    );
     return runAudioGeneration(
       run.context,
       req,
@@ -1392,6 +1422,8 @@ const generateMusic: CapabilityExport = {
     if (!isNonEmptyString(prompt)) {
       return { error: "prompt is required" };
     }
+    const destination = await resolveMediaDestination(run, params);
+    if ("error" in destination) return destination;
     const outputFile = outputFileOf(params);
     const musicParams = {
       prompt,
@@ -1411,7 +1443,14 @@ const generateMusic: CapabilityExport = {
       namePrefix: "generated-music",
       params: musicParams
     };
-    const req = generationRequest(randomUUID(), params, spec);
+    const background = params.background === true;
+    const req = generationRequest(
+      randomUUID(),
+      params,
+      spec,
+      destination,
+      background ? undefined : run.signal
+    );
     return runAudioGeneration(
       run.context,
       req,
@@ -1431,7 +1470,7 @@ const generateMusic: CapabilityExport = {
               audioFormat: musicParams.audioFormat,
               signal
             })
-          : await run.context.textToMusic(req);
+          : await run.context.textToMusic({ ...req, signal });
         signal.throwIfAborted();
         if (!encoded?.data || encoded.data.length === 0) {
           throw new Error("Provider returned no audio data");
@@ -1446,53 +1485,9 @@ const generateMusic: CapabilityExport = {
   }
 };
 
-const transcribeAudio: CapabilityExport = {
-  spec: transcribeAudioSpec,
-  impl: async (run, params) => {
-    const context = run.context;
-    const m = parseModelArgs(params);
-    if ("error" in m) return m;
-    const inputFile = params["input_file"];
-    if (!isNonEmptyString(inputFile))
-      return { error: "input_file is required" };
-
-    try {
-      const audio = await readWorkspaceOrAssetFile(context, inputFile);
-      const result = (await context.runProviderPrediction({
-        provider: m.provider,
-        capability: "automatic_speech_recognition",
-        model: m.model,
-        params: {
-          audio,
-          language: params["language"],
-          prompt: params["prompt"]
-        }
-      })) as { text: string; chunks?: unknown[] };
-      const text = String(result.text ?? "");
-      return {
-        type: "transcription",
-        provider: m.provider,
-        model: m.model,
-        text:
-          text.length > MAX_INLINE_TEXT_PREVIEW
-            ? text.slice(0, MAX_INLINE_TEXT_PREVIEW) +
-              `… [${text.length - MAX_INLINE_TEXT_PREVIEW} chars truncated]`
-            : text,
-        full_length: text.length,
-        chunks: Array.isArray(result.chunks) ? result.chunks.length : 0
-      };
-    } catch (e) {
-      return {
-        error: `transcribe failed: ${e instanceof Error ? e.message : String(e)}`
-      };
-    }
-  }
-};
-
 const embedText: CapabilityExport = {
   spec: embedTextSpec,
   impl: async (run, params) => {
-    const context = run.context;
     const m = parseModelArgs(params);
     if ("error" in m) return m;
     const text = params["text"];
@@ -1500,7 +1495,7 @@ const embedText: CapabilityExport = {
       return { error: "text must be a string or array of strings" };
 
     try {
-      const result = (await context.runProviderPrediction({
+      const result = (await runForegroundPrediction(run, {
         provider: m.provider,
         capability: "generate_embedding",
         model: m.model,
@@ -1554,28 +1549,6 @@ function parseJudgeModelArgs(
   return { provider, model };
 }
 
-/** Normalize a media source so the context media resolver can inline it. */
-function normalizeMediaSource(source: string): string {
-  const trimmed = source.trim();
-  if (
-    trimmed.startsWith("data:") ||
-    trimmed.startsWith("asset://") ||
-    /^https?:\/\//i.test(trimmed)
-  ) {
-    return trimmed;
-  }
-  // Bare asset ids (what list_images and generate_image return) become
-  // asset:// URIs, which resolveMessageMediaUris inlines as data URIs.
-  return `asset://${trimmed}`;
-}
-
-function imagePart(source: string): MessageContent {
-  return {
-    type: "image_url",
-    image: { type: "image", uri: normalizeMediaSource(source) }
-  };
-}
-
 function videoPart(source: string): MessageContent {
   return {
     type: "video",
@@ -1583,31 +1556,14 @@ function videoPart(source: string): MessageContent {
   };
 }
 
-function textPart(text: string): MessageContent {
-  return { type: "text", text };
-}
-
-/** Pull the text out of a provider response message. */
-function messageText(message: Message): string {
-  const content = message.content;
-  if (isString(content)) return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .filter(Boolean)
-      .join("\n");
-  }
-  return "";
-}
-
 async function judgeCall(
-  context: ProcessingContext,
+  run: CapabilityRun,
   m: JudgeModelArgs,
   content: MessageContent[],
   maxTokens: number = JUDGE_MAX_TOKENS,
   requiredImages?: readonly string[]
 ): Promise<string> {
-  const result = (await context.runProviderPrediction({
+  const result = (await runForegroundPrediction(run, {
     provider: m.provider,
     capability: "generate_message",
     model: m.model,
@@ -1696,7 +1652,6 @@ function parseCritique(text: string): CritiqueResult | null {
 const critiqueImage: CapabilityExport = {
   spec: critiqueImageSpec,
   impl: async (run, params) => {
-    const context = run.context;
     const m = parseJudgeModelArgs(params);
     if ("error" in m) return m;
     const image = params["image"];
@@ -1721,7 +1676,7 @@ const critiqueImage: CapabilityExport = {
       ` "fix": "..."}], "strengths": ["..."]}`;
 
     try {
-      const text = await judgeCall(context, m, [
+      const text = await judgeCall(run, m, [
         textPart(prompt),
         imagePart(image)
       ]);
@@ -1774,7 +1729,6 @@ function parsePairVerdict(
 const compareImages: CapabilityExport = {
   spec: compareImagesSpec,
   impl: async (run, params) => {
-    const context = run.context;
     const m = parseJudgeModelArgs(params);
     if ("error" in m) return m;
     const images = params["images"];
@@ -1807,7 +1761,7 @@ const compareImages: CapabilityExport = {
     ): Promise<{ winner: string; reason: string } | { error: string }> => {
       const call = async (first: string, second: string) => {
         const text = await judgeCall(
-          context,
+          run,
           m,
           [textPart(prompt), imagePart(first), imagePart(second)],
           JUDGE_MAX_TOKENS,
@@ -1899,7 +1853,6 @@ interface AdherenceAnswer {
 const scoreImageAdherence: CapabilityExport = {
   spec: scoreImageAdherenceSpec,
   impl: async (run, params) => {
-    const context = run.context;
     const m = parseJudgeModelArgs(params);
     if ("error" in m) return m;
     const image = params["image"];
@@ -1914,7 +1867,7 @@ const scoreImageAdherence: CapabilityExport = {
 
       if (questions.length === 0) {
         const decomposeText = await judgeCall(
-          context,
+          run,
           m,
           [
             textPart(
@@ -1945,7 +1898,7 @@ const scoreImageAdherence: CapabilityExport = {
         id: `q${i + 1}`,
         question
       }));
-      const answerText = await judgeCall(context, m, [
+      const answerText = await judgeCall(run, m, [
         textPart(
           `Answer each question about the image with a strict yes or no. "yes" only if` +
             ` the image clearly satisfies it; when unsure, answer "no" and say why in the note.` +
@@ -2069,7 +2022,7 @@ const understandVideo: CapabilityExport = {
     try {
       const native = await run.context.providerSupportsVideoInput(m.provider, m.model);
       const text = await judgeCall(
-        run.context,
+        run,
         m,
         [textPart(prompt), videoPart(video)],
         maxTokens
@@ -2455,7 +2408,7 @@ const MEDIA_PATH_REMEDY =
   "into the workspace for you.";
 
 /**
- * One typed media operation, run in process on node-av and Mediabunny.
+ * One typed media operation, run through `@nodetool-ai/runtime/media`.
  *
  * This replaced the raw-argv `ffmpeg` capability. There is no argv and no
  * filter string to guard: every input and the output are single paths, each
@@ -2507,7 +2460,8 @@ const mediaEdit: CapabilityExport = {
           ? absolute(request.output)
           : path.dirname(absolute(request.output));
       await mkdir(outputDir, { recursive: true });
-      const { outputs } = await runMediaEdit(confined, absolute, run.context.signal);
+      const signal = foregroundSignal(run);
+      const { outputs } = await runMediaEdit(confined, absolute, signal);
       const report: Record<string, unknown> = {
         success: true,
         operation: request.operation
@@ -2527,13 +2481,17 @@ const mediaEdit: CapabilityExport = {
           report,
           (await persistWorkspaceFile(run.context, workspace, request.output)) ?? {}
         );
-        report["probe"] = await probeFile(absolute(request.output), run.context.signal);
+        report["probe"] = await probeFile(absolute(request.output), signal);
       }
       if (Object.keys(prepared.staged).length > 0) {
         report["staged"] = prepared.staged;
       }
       return report;
     } catch (e) {
+      const missingRuntime = missingRuntimeDetailsOf(e);
+      if (missingRuntime) {
+        return { error: "missing_runtime_package", ...missingRuntime };
+      }
       return {
         error: `media_edit ${request.operation} failed: ${
           e instanceof Error ? e.message : String(e)
@@ -2575,7 +2533,7 @@ const mediaProbe: CapabilityExport = {
         path: requested,
         ...(await probeFile(
           hostMediaPath({ cwd, workspace }, probePath),
-          run.context.signal
+          foregroundSignal(run)
         ))
       };
       if (Object.keys(prepared.staged).length > 0) {
@@ -2583,6 +2541,10 @@ const mediaProbe: CapabilityExport = {
       }
       return report;
     } catch (e) {
+      const missingRuntime = missingRuntimeDetailsOf(e);
+      if (missingRuntime) {
+        return { error: "missing_runtime_package", ...missingRuntime };
+      }
       return {
         error: `media_probe could not read ${requested}: ${
           e instanceof Error ? e.message : String(e)
@@ -2906,21 +2868,24 @@ export {
 };
 
 /**
- * The media edit module. It imports node-av, the optional media-codecs
- * runtime package, so a missing package becomes an error that names the
- * install command.
+ * The media edit module. It delegates decoding and encoding to ffmpeg through
+ * `@nodetool-ai/runtime/media`, so a missing binary or media-codecs runtime
+ * error names how to install it.
  */
 export async function importMediaEdit(): Promise<typeof import("../media-edit.js")> {
   try {
     return await import("../media-edit.js");
   } catch (cause) {
+    if (missingRuntimeDetailsOf(cause)) {
+      throw cause;
+    }
     let message = "";
     for (let e: unknown = cause, depth = 0; depth < 4 && e; depth += 1) {
       message += e instanceof Error ? `${e.message}\n` : String(e);
       e = e instanceof Error ? e.cause : undefined;
     }
-    if (/node-av|@mediabunny\/server/.test(message)) {
-      throw missingRuntimePackageError("node-av", "media-codecs", cause);
+    if (/ffmpeg|media-codecs/i.test(message)) {
+      throw missingRuntimePackageError("ffmpeg", "media-codecs", cause);
     }
     throw cause;
   }

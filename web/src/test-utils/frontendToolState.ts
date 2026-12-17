@@ -3,7 +3,10 @@
  * supply every one of them, so a new member on the interface would otherwise
  * break each test that stands the state up.
  */
-import type { FrontendToolState } from "../lib/tools/frontendTools";
+import {
+  FrontendToolRegistry,
+  type FrontendToolState
+} from "../lib/tools/frontendTools";
 
 export const makeFrontendToolState = (
   overrides: Partial<FrontendToolState> = {}
@@ -25,3 +28,18 @@ export const makeFrontendToolState = (
   copy: jest.fn(),
   ...overrides
 });
+
+/** Runs a registered frontend tool the way the agent does, with an empty tool state. */
+export const runFrontendTool = async (
+  name: string,
+  args: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+  const tool = FrontendToolRegistry.get(name);
+  if (!tool) {
+    throw new Error(`Tool not registered: ${name}`);
+  }
+  return (await tool.execute(args as never, {
+    getState: () => ({}) as FrontendToolState,
+    abortSignal: new AbortController().signal
+  })) as Record<string, unknown>;
+};

@@ -281,7 +281,14 @@ it("reuses the model remembered on a shot when regenerating", async () => {
   });
 });
 
-it("rejects a remembered clip model that is no longer in the catalog", async () => {
+it("rejects a remembered clip model that is no longer in the catalog and offers an actionable fix", async () => {
+  const { useNotificationStore } = await import("../../../stores/NotificationStore");
+  const { useProviderOnboardingStore } = await import(
+    "../../../stores/ProviderOnboardingStore"
+  );
+  useNotificationStore.setState({ notifications: [] });
+  useProviderOnboardingStore.getState().dismiss();
+
   const unavailable: Shot = {
     ...shot,
     render_mode: "direct",
@@ -294,10 +301,42 @@ it("rejects a remembered clip model that is no longer in the catalog", async () 
   useStoryboardStore.getState().upsertShot(BOARD, unavailable);
   const { result } = renderHook(() => useGenerateShot());
 
+  // With zero video models configured, offers "Connect a provider" opening video onboarding.
   await expect(
     act(() => result.current.generateClip(BOARD, unavailable))
   ).rejects.toThrow("is no longer available");
   expect(send).not.toHaveBeenCalled();
+  expect(useNotificationStore.getState().notifications).toHaveLength(1);
+  const connectNotice = useNotificationStore.getState().notifications[0];
+  expect(connectNotice?.action?.label).toBe("Connect a provider");
+  act(() => {
+    connectNotice?.action?.onClick();
+  });
+  expect(useProviderOnboardingStore.getState().open).toBe(true);
+  expect(useProviderOnboardingStore.getState().capability).toBe("text_to_video");
+  useProviderOnboardingStore.getState().dismiss();
+
+  // With other video models available, offers "Choose model" and clears the stale clip_model.
+  mockVideoModels.push({
+    id: "atlas/current",
+    provider: "atlascloud",
+    supported_tasks: ["text_to_video"]
+  });
+  const { result: withModels } = renderHook(() => useGenerateShot());
+  await expect(
+    act(() => withModels.current.generateClip(BOARD, unavailable))
+  ).rejects.toThrow("is no longer available");
+  const chooseNotice = useNotificationStore.getState().notifications.at(-1);
+  expect(chooseNotice?.action?.label).toBe("Choose model");
+  act(() => {
+    chooseNotice?.action?.onClick();
+  });
+  expect(
+    useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((candidate) => candidate.id === unavailable.id)?.clip_model
+  ).toBeUndefined();
 });
 
 it("starts exactly one generation for concurrent generateKeyframe calls", async () => {
@@ -456,6 +495,58 @@ describe("keyframe prompt composition", () => {
     });
     expect(String(data.prompt)).not.toContain("entity://");
   });
+
+  it("preserves entity tokens when the selected still model is not yet in the catalog", async () => {
+    const store = useStoryboardStore.getState();
+    store.setImageModel(BOARD, stillModel);
+    store.setEntityIds(BOARD, ["ent-1"]);
+    const shotToRender: Shot = { ...shot, id: "shot-unloaded-model", entity_ids: ["ent-1"] };
+    store.upsertShot(BOARD, shotToRender);
+    mockEntities.push(location);
+
+    const { result } = renderHook(() => useGenerateShot());
+    await act(async () => {
+      await result.current.generateKeyframe(BOARD, shotToRender);
+    });
+
+    const data = sentData();
+    expect(data.prompt).toBe("a lighthouse\nentity://ent-1");
+    expect(String(data.prompt)).not.toContain("Consistency references");
+  });
+
+  it("resolves entities attached only on shot.entity_ids when absent from board.entityIds", async () => {
+    mockImageModels.push({
+      id: "model-1",
+      provider: "prov",
+      supported_tasks: ["image_to_image"]
+    });
+    const character: Entity = {
+      type: "entity",
+      id: "ent-shot-only",
+      name: "Mara",
+      kind: "character",
+      descriptor: "yellow raincoat",
+      reference_images: [{ type: "image", asset_id: "ref-mara" }]
+    };
+    const store = useStoryboardStore.getState();
+    store.setImageModel(BOARD, stillModel);
+    store.setEntityIds(BOARD, []);
+    const shotToRender: Shot = {
+      ...shot,
+      id: "shot-only-entity",
+      entity_ids: ["ent-shot-only"]
+    };
+    store.upsertShot(BOARD, shotToRender);
+    mockEntities.push(character);
+
+    const { result } = renderHook(() => useGenerateShot());
+    await act(async () => {
+      await result.current.generateKeyframe(BOARD, shotToRender);
+    });
+
+    const data = sentData();
+    expect(data.prompt).toBe("a lighthouse\nentity://ent-shot-only");
+  });
 });
 
 describe("clip generation on a script-linked board", () => {
@@ -469,6 +560,7 @@ describe("clip generation on a script-linked board", () => {
     index: 0,
     action: "a lighthouse",
     status: "keyframe_ready",
+    render_mode: "keyframe",
     keyframe: { type: "image", uri: "asset://still-1", asset_id: "still-1" },
     duration_seconds: 8,
     script_line_ids: ["line-1"]
@@ -563,7 +655,18 @@ describe("clip generation on a script-linked board", () => {
     name: "Clip Model"
   });
 
-  it("sends the keyframe as the image-to-video source with every param", async () => {
+  it("never sends the still of a shot with no mode, and renders it from the prompt", async () => {
+    const { render_mode: _mode, ...defaultShot } = linkedShot;
+    shotToSeed = defaultShot;
+    seedBoard(null);
+    useStoryboardStore.getState().setVideoModel(LINKED, videoModel);
+    const data = await renderClip(defaultShot);
+    expect(data).not.toHaveProperty("source_asset_id");
+    expect(data).not.toHaveProperty("reference_images");
+    expect(data).not.toHaveProperty("capability");
+  });
+
+  it("sends a keyframe-mode shot's still as the image-to-video source with every param", async () => {
     seedBoard(null);
     useStoryboardStore.getState().setVideoModel(LINKED, videoModel);
     const data = await renderClip(linkedShot);
@@ -1170,6 +1273,7 @@ describe("a start that fails", () => {
       ...shot,
       id: "shot-clip-send-fail",
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", asset_id: "still-2" }
     };
     useStoryboardStore.getState().upsertShot(BOARD, clipShot);
@@ -1282,6 +1386,7 @@ describe("prompts come from the shared shot-prompt module", () => {
       ...directed,
       id: "shot-directed-clip",
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://still-3", asset_id: "still-3" }
     };
     seed(withStill);

@@ -30,9 +30,9 @@ import {
   waitForComfyServer,
   WorkerManager
 } from "@nodetool-ai/compute";
-import { initDb, type TokenPolicy } from "@nodetool-ai/models";
+import type { TokenPolicy } from "@nodetool-ai/models";
 import { initMasterKey } from "@nodetool-ai/security";
-import { getDefaultDbPath } from "@nodetool-ai/config";
+import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { registerWorkerModelsCommands } from "./worker-models.js";
 import { printTable, asJson } from "@nodetool-ai/cli-common/commands/output";
 
@@ -65,7 +65,7 @@ function maskToken(token: string | null | undefined): string {
  */
 async function getWorkerManager(): Promise<WorkerManager> {
   try {
-    initDb(getDefaultDbPath());
+    await setupLocalDb({ unlockSecrets: false });
     await initMasterKey();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

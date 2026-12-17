@@ -122,6 +122,9 @@ export type LocaleChrome = {
   download: string;
   tryBrowser: string;
   englishVersion: string;
+  /** Lead-in and link text for the Discord line under the closing buttons. */
+  discordLead: string;
+  discordLink: string;
   englishSuffix: string;
   updated: string;
 };

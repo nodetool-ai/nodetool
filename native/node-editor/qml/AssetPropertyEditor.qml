@@ -3,6 +3,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 
 ColumnLayout {
     id: root
@@ -298,7 +299,7 @@ ColumnLayout {
     }
     RowLayout {
         visible: root.uploading
-        Ui.Text { text: "Uploading " + Math.round(root.uploadProgress * 100) + "%"; role: Ui.Typography.SansCaption }
+        Ui.Text { text: Math.round(root.uploadProgress * 100) >= 1 ? "Uploading " + Math.round(root.uploadProgress * 100) + "%" : "Uploading"; role: Ui.Typography.SansCaption }
         Ui.EditorButton {
             variant: Ui.EditorButton.Outlined
             objectName: "asset-cancel-upload"

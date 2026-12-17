@@ -1,6 +1,6 @@
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
-import React, { memo, useMemo, useCallback } from "react";
+import React, { memo, useMemo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ImageIcon from "@mui/icons-material/Image";
 import VideoFileIcon from "@mui/icons-material/VideoFile";
@@ -14,6 +14,7 @@ import { Asset } from "../../stores/ApiTypes";
 import {
   DeleteButton,
   FavoriteButton,
+  HoverVideoPreview,
   Text,
   MOTION,
   BORDER_RADIUS,
@@ -33,9 +34,13 @@ import { useAssetActions } from "./useAssetActions";
 import AssetFileStatus from "./AssetFileStatus";
 import { useSetAssetFavorite } from "../../serverState/useAssetFavorite";
 import { useActivateOnKey } from "../../hooks/useActivateOnKey";
-import { useVideoThumbnail } from "../../hooks/useVideoThumbnail";
+import {
+  useAudioThumbnail,
+  useVideoThumbnail
+} from "../../hooks/useVideoThumbnail";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
 import { isCoarsePointer } from "../../utils/isCoarsePointer";
+import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
@@ -64,8 +69,11 @@ const styles = (theme: Theme) =>
     ".asset": {
       position: "relative",
       width: "100%",
-      height: "0",
-      paddingBottom: "100%",
+      // A border-box square: with the old zero-height padding square the 1px
+      // border made the tile 2px taller than its cell, which clipped the
+      // bottom border.
+      aspectRatio: "1 / 1",
+      boxSizing: "border-box",
       top: 0,
       bottom: 0,
       background: `linear-gradient(180deg, rgb(${theme.vars.palette.common.whiteChannel} / 0.045) 0%, rgb(${theme.vars.palette.common.blackChannel} / 0.18) 100%), ${theme.vars.palette.background.paper}`,
@@ -78,13 +86,37 @@ const styles = (theme: Theme) =>
       ...reducedMotion({ transition: MOTION.none })
     },
     "&.selected .asset": selectedTileStyles(theme),
-    "&.selected::before": {
-      content: '""',
+    ".asset-top-bar": {
       position: "absolute",
-      top: "0.6em",
-      right: "0.6em",
-      width: "1.4em",
-      height: "1.4em",
+      top: getSpacingPx(SPACING.xs),
+      left: getSpacingPx(SPACING.xs),
+      right: getSpacingPx(SPACING.xs),
+      zIndex: Z_INDEX.raised,
+      display: "flex",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: getSpacingPx(SPACING.xs),
+      pointerEvents: "none"
+    },
+    ".asset-top-left": {
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "flex-start",
+      minWidth: 0,
+      flex: "1 1 auto",
+      pointerEvents: "none"
+    },
+    ".asset-top-right": {
+      display: "flex",
+      alignItems: "center",
+      gap: getSpacingPx(SPACING.xs),
+      flexShrink: 0,
+      pointerEvents: "none"
+    },
+    ".asset-selection-badge": {
+      width: "1.5em",
+      height: "1.5em",
+      flexShrink: 0,
       borderRadius: BORDER_RADIUS.circle,
       backgroundColor: theme.vars.palette.primary.main,
       backgroundImage:
@@ -92,8 +124,9 @@ const styles = (theme: Theme) =>
       backgroundSize: "70% 70%",
       backgroundPosition: "center",
       backgroundRepeat: "no-repeat",
-      zIndex: Z_INDEX.raised,
-      boxShadow: SHADOW(theme).sm
+      border: `1px solid rgb(${theme.vars.palette.common.whiteChannel} / 0.35)`,
+      boxShadow: SHADOW(theme).sm,
+      pointerEvents: "none"
     },
     ".asset::after": {
       content: '""',
@@ -148,24 +181,36 @@ const styles = (theme: Theme) =>
       lineHeight: "0.95em",
       margin: `${getSpacingPx(SPACING.micro)} 0 ${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.micro)}`
     },
-    ".info, .asset-caption, .asset .asset-favorite": {
+    ".asset-file-stats, .asset-caption, .asset .asset-favorite": {
       opacity: 0,
       transition: MOTION.opacity,
       ...reducedMotion({ transition: MOTION.none })
     },
-    "&:hover .info, &:hover .asset-caption, &:hover .asset::after, &:focus-visible .info, &:focus-visible .asset-caption, &:focus-visible .asset::after, &:hover .asset .asset-favorite, &:focus-within .asset .asset-favorite, .asset .asset-favorite.is-favorite":
+    "&.audio .asset-caption, &:hover .asset-file-stats, &:hover .asset-caption, &:hover .asset::after, &:focus-visible .asset-file-stats, &:focus-visible .asset-caption, &:focus-visible .asset::after, &:hover .asset .asset-favorite, &:focus-within .asset .asset-favorite, .asset .asset-favorite.is-favorite":
       {
         opacity: 1
       },
+    ".asset-file-stats": {
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "flex-start",
+      maxWidth: "100%",
+      borderRadius: BORDER_RADIUS.xs,
+      overflow: "hidden",
+      backgroundColor: theme.vars.palette.c_scrim,
+      backdropFilter: "blur(4px)",
+      boxShadow: SHADOW(theme).sm,
+      pointerEvents: "none"
+    },
     ".info": {
-      position: "absolute",
       pointerEvents: "none",
       fontSize: theme.fontSizeSmaller,
       fontWeight: FONT_WEIGHT.normal,
       letterSpacing: "0.02em",
-      color: theme.vars.palette.grey[0],
+      color: theme.vars.palette.common.white,
       margin: "0",
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
+      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
+      lineHeight: 1.25,
       wordBreak: "break-word",
       width: "fit-content"
     },
@@ -220,27 +265,15 @@ const styles = (theme: Theme) =>
       whiteSpace: "nowrap"
     },
     ".filetype": {
-      top: "0.5em",
-      left: "0.5em",
-      borderTopRightRadius: BORDER_RADIUS.xs,
-      borderTopLeftRadius: BORDER_RADIUS.xs,
-      backgroundColor: theme.vars.palette.c_scrim,
-      backdropFilter: "blur(4px)",
       borderTop: "none !important"
     },
     ".filesize": {
-      top: "2em",
-      left: "0.5em",
-      borderBottomRightRadius: BORDER_RADIUS.xs,
-      borderBottomLeftRadius: BORDER_RADIUS.xs,
-      backgroundColor: theme.vars.palette.c_scrim,
-      backdropFilter: "blur(4px)",
       // Fixed light text: the scrim is dark in both schemes.
       color: theme.vars.palette.common.white,
       fontSize: theme.fontSizeSmaller,
       fontWeight: FONT_WEIGHT.normal
     },
-    "img, video": {
+    "img, video:not(.hover-video-preview)": {
       position: "absolute",
       top: "50% !important",
       left: "50% !important",
@@ -271,25 +304,36 @@ const styles = (theme: Theme) =>
       backgroundColor: "transparent"
     },
     ".asset-file-status": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.xs),
-      left: getSpacingPx(SPACING.xs),
-      maxWidth: `calc(100% - ${getSpacingPx(SPACING.xs)} * 2)`,
-      zIndex: Z_INDEX.raised
+      maxWidth: "100%",
+      pointerEvents: "auto"
     },
     ".asset-favorite": {
       position: "absolute",
-      bottom: getSpacingPx(SPACING.micro),
-      right: getSpacingPx(SPACING.micro),
-      zIndex: Z_INDEX.raised
+      bottom: getSpacingPx(SPACING.xs),
+      right: getSpacingPx(SPACING.xs),
+      zIndex: Z_INDEX.raised,
+      borderRadius: BORDER_RADIUS.circle,
+      backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.56)`,
+      backdropFilter: "blur(4px)",
+      "&:not(.is-favorite)": {
+        color: theme.vars.palette.common.white
+      },
+      "&:hover": {
+        backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.78)`
+      }
+    },
+    ".asset-delete-overlay": {
+      display: "inline-flex",
+      alignItems: "center",
+      pointerEvents: "none"
     },
     ".asset-delete": {
       pointerEvents: "none",
       opacity: 0,
-      transition: MOTION.opacity
+      transition: `${MOTION.opacity}, ${MOTION.background}`
     },
-    "&.selected:hover .asset-delete": {
-      pointerEvents: "all",
+    "&.selected:hover .asset-delete, &.selected:focus-within .asset-delete": {
+      pointerEvents: "auto",
       opacity: 1
     },
     // A phone keeps :hover on the tile it last tapped, which would leave the
@@ -322,6 +366,21 @@ const styles = (theme: Theme) =>
     "&.svg .asset .image, &.svg .asset .image-aspect-ratio": {
       backgroundSize: "contain",
       backgroundColor: theme.vars.palette.background.paper
+    },
+    "&.audio .asset .image.audio-waveform": {
+      backgroundSize: "contain",
+      backgroundColor: theme.vars.palette.common.black,
+      "&::after": {
+        content: '""',
+        position: "absolute",
+        top: "50%",
+        left: getSpacingPx(SPACING.md),
+        right: getSpacingPx(SPACING.md),
+        height: "1px",
+        transform: "translateY(-50%)",
+        backgroundColor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.5)`,
+        pointerEvents: "none"
+      }
     },
     // ITEM
     "&:after": {
@@ -371,19 +430,29 @@ export type AssetItemProps = {
   onDoubleClick?: (asset: Asset) => void;
 };
 
-const deleteButtonOverlayStyle = css({
-  position: "absolute",
-  top: 4,
-  right: 4,
-  zIndex: Z_INDEX.raised
-});
-
 const AssetItem: React.FC<AssetItemProps> = (props) => {
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
   const theme = useTheme();
   const assetStyles = useMemo(() => styles(theme), [theme]);
+  const deleteButtonSx = useMemo(
+    () => ({
+      borderRadius: BORDER_RADIUS.circle,
+      backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.72)`,
+      color: theme.vars.palette.common.white,
+      border: `1px solid rgb(${theme.vars.palette.common.whiteChannel} / 0.24)`,
+      boxShadow: SHADOW(theme).sm,
+      backdropFilter: "blur(4px)",
+      "&:hover": {
+        backgroundColor: theme.vars.palette.error.main,
+        color: theme.vars.palette.error.contrastText,
+        borderColor: theme.vars.palette.error.main,
+        transform: "scale(1.06)"
+      }
+    }),
+    [theme]
+  );
   const {
     asset,
     draggable = true,
@@ -450,11 +519,46 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
   }, [asset?.content_type, asset?.name]);
 
   // Videos have no paintable fallback: `get_url` is an MP4, which no browser
-  // renders as a background image. When the server thumbnail is missing the
-  // tile used to come up empty, so decode a poster frame in the browser.
+  // renders as a background image. When the server thumbnail is missing we ask
+  // the server to repair it in the background and decode a poster frame locally.
+  const repairAssetId = asset?.offline ? null : asset?.id;
   const videoThumbUrl = useVideoThumbnail(
     isVideo ? asset?.thumb_url : null,
-    isVideo ? asset?.get_url : null
+    isVideo ? asset?.get_url : null,
+    isVideo ? repairAssetId : null
+  );
+  const [isVideoHovered, setIsVideoHovered] = useState(false);
+  const handleMouseEnter = useCallback(() => {
+    if (isVideo && !asset?.offline && !isCoarsePointer()) {
+      setIsVideoHovered(true);
+    }
+  }, [isVideo, asset?.offline]);
+  const handleMouseLeave = useCallback(() => {
+    setIsVideoHovered(false);
+  }, []);
+  const hoverVideoSrc = useMemo(() => {
+    if (!isVideo || !isVideoHovered || asset?.offline) {
+      return null;
+    }
+    const candidate =
+      asset?.proxy_status === "ready" && asset?.proxy_url
+        ? asset.proxy_url
+        : asset?.get_url;
+    return asResolvedMediaUrl(candidate);
+  }, [
+    isVideo,
+    isVideoHovered,
+    asset?.offline,
+    asset?.proxy_status,
+    asset?.proxy_url,
+    asset?.get_url
+  ]);
+
+  // Audio assets render their server-generated waveform thumbnail when present
+  // (repaired in the background when missing) and fall back to AudioFileIcon.
+  const audioThumbUrl = useAudioThumbnail(
+    isAudio ? asset?.thumb_url : null,
+    isAudio ? repairAssetId : null
   );
 
   // A fresh upload can be listed before its thumbnail is written. The hook
@@ -502,6 +606,18 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
     }
   }, [onDoubleClick, asset]);
 
+  const hasFileStatus = asset.offline === true || asset.linked === true;
+  const showFiletypeStat =
+    !hasFileStatus && showInfo && showFiletype && Boolean(assetFileEnding) && assetItemSize > 3;
+  const showFileSizeStat =
+    !hasFileStatus &&
+    showInfo &&
+    showFileSize &&
+    asset.size !== undefined &&
+    asset.size !== null &&
+    asset.size > 0 &&
+    assetItemSize > 3;
+
   const result = (
     <div
       css={assetStyles}
@@ -513,20 +629,13 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
       onDragEnd={handleDragEnd}
       onDoubleClick={handleDoubleClickWithStop}
       onClick={handleItemClick}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       role="button"
       tabIndex={0}
       aria-label={asset.name}
       onKeyDown={handleItemKeyDown}
     >
-      {showDeleteButton && (
-        <div className="asset-delete-overlay" css={deleteButtonOverlayStyle}>
-          <DeleteButton
-            className="asset-delete"
-            onClick={handleDelete}
-            buttonSize="small"
-          />
-        </div>
-      )}
       <div className={`asset ${isImage ? "alpha-surface" : ""}`}>
         {!asset.get_url && <div className="asset-missing" />}
         {isImage && (
@@ -559,12 +668,21 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
           />
         )}
         {isAudio && (
-          <AudioFileIcon
-            style={{ color: `var(--c_${assetType})` }}
-            onClick={handleAudioClick}
-            className="placeholder"
-            titleAccess={asset.content_type || t("fileTypes.audio")}
-          />
+          audioThumbUrl ? (
+            <div
+              className="image audio-waveform"
+              style={{ backgroundImage: `url(${audioThumbUrl})` }}
+              onClick={handleAudioClick}
+              aria-label={asset.id}
+            />
+          ) : (
+            <AudioFileIcon
+              style={{ color: `var(--c_${assetType})` }}
+              onClick={handleAudioClick}
+              className="placeholder"
+              titleAccess={asset.content_type || t("fileTypes.audio")}
+            />
+          )
         )}
         {isVideo && (
           <>
@@ -579,6 +697,13 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
                 className="placeholder"
                 style={{ color: `var(--c_${assetType})`, zIndex: Z_INDEX.raised }}
                 titleAccess={asset.content_type || t("fileTypes.video")}
+              />
+            )}
+            {hoverVideoSrc && (
+              <HoverVideoPreview
+                src={hoverVideoSrc}
+                poster={asResolvedMediaUrl(videoThumbUrl) ?? ""}
+                label={asset.name}
               />
             )}
           </>
@@ -650,42 +775,63 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
             {metaLine && <Text className="meta">{metaLine}</Text>}
           </div>
         )}
-        <AssetFileStatus
-          asset={asset}
-          showActions={assetItemSize > 1}
-          className="asset-file-status"
-        />
-      </div>
-      {showInfo && (
-        <>
-          {showFiletype && assetFileEnding && assetItemSize > 3 && (
-            <Text
-              className="filetype info"
-              size="smaller"
-              title={asset.content_type || t("fileTypes.unknownContentType")}
-              style={{
-                color: `var(--c_${assetType}, var(--palette-common-white))`,
-                textTransform: "uppercase",
-                zIndex: Z_INDEX.raised
-              }}
-            >
-              {assetFileEnding}
-            </Text>
-          )}
-          {showFileSize &&
-            asset.size !== undefined &&
-            asset.size !== null &&
-            asset.size > 0 &&
-            assetItemSize > 3 && (
-              <Text
-                className="filesize info"
-                title={t("fileSize", { size: formatFileSize(asset.size) })}
-              >
-                {formatFileSize(asset.size)}
-              </Text>
+        <div className="asset-top-bar">
+          <div className="asset-top-left">
+            {hasFileStatus ? (
+              <AssetFileStatus
+                asset={asset}
+                showActions={assetItemSize > 1}
+                className="asset-file-status"
+              />
+            ) : (
+              (showFiletypeStat || showFileSizeStat) && (
+                <div className="asset-file-stats">
+                  {showFiletypeStat && (
+                    <Text
+                      className="filetype info"
+                      size="smaller"
+                      title={asset.content_type || t("fileTypes.unknownContentType")}
+                      style={{
+                        color: `var(--c_${assetType}, var(--palette-common-white))`,
+                        textTransform: "uppercase"
+                      }}
+                    >
+                      {assetFileEnding}
+                    </Text>
+                  )}
+                  {showFileSizeStat && asset.size != null && (
+                    <Text
+                      className="filesize info"
+                      title={t("fileSize", { size: formatFileSize(asset.size) })}
+                    >
+                      {formatFileSize(asset.size)}
+                    </Text>
+                  )}
+                </div>
+              )
             )}
-        </>
-      )}
+          </div>
+          <div className="asset-top-right">
+            {showDeleteButton && (
+              <div className="asset-delete-overlay">
+                <DeleteButton
+                  className="asset-delete"
+                  onClick={handleDelete}
+                  buttonSize="small"
+                  sx={deleteButtonSx}
+                />
+              </div>
+            )}
+            {isSelected && (
+              <span
+                className="asset-selection-badge"
+                data-testid="asset-selection-badge"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 
@@ -699,6 +845,12 @@ export default memo(AssetItem, (prevProps, nextProps) => {
   const selectionChanged = prevProps.isSelected !== nextProps.isSelected;
   const assetChanged =
     prevProps.asset.id !== nextProps.asset.id ||
+    prevProps.asset.name !== nextProps.asset.name ||
+    prevProps.asset.thumb_url !== nextProps.asset.thumb_url ||
+    prevProps.asset.get_url !== nextProps.asset.get_url ||
+    prevProps.asset.proxy_status !== nextProps.asset.proxy_status ||
+    prevProps.asset.proxy_url !== nextProps.asset.proxy_url ||
+    prevProps.asset.updated_at !== nextProps.asset.updated_at ||
     prevProps.asset.offline !== nextProps.asset.offline ||
     prevProps.asset.linked !== nextProps.asset.linked ||
     prevProps.asset.favorite !== nextProps.asset.favorite;

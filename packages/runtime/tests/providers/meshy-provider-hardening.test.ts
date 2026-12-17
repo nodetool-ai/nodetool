@@ -69,10 +69,10 @@ describe("Meshy pure helpers", () => {
   });
 
   it("buildTextTo3DPayload includes only the truthy/valid optional fields", () => {
-    // Bare prompt → just mode + prompt.
     expect(buildTextTo3DPayload({ model: MESHY_3D_MODELS[0]!, prompt: "p" })).toEqual({
       mode: "preview",
-      prompt: "p"
+      prompt: "p",
+      ai_model: "latest"
     });
     // All optionals present and valid.
     expect(
@@ -86,6 +86,7 @@ describe("Meshy pure helpers", () => {
     ).toEqual({
       mode: "preview",
       prompt: "p",
+      ai_model: "latest",
       art_style: "realistic",
       negative_prompt: "blur",
       seed: 0
@@ -99,11 +100,11 @@ describe("Meshy pure helpers", () => {
         negativePrompt: "",
         seed: -1
       })
-    ).toEqual({ mode: "preview", prompt: "p" });
+    ).toEqual({ mode: "preview", prompt: "p", ai_model: "latest" });
     // null seed dropped (!= null).
     expect(
       buildTextTo3DPayload({ model: MESHY_3D_MODELS[0]!, prompt: "p", seed: null as never })
-    ).toEqual({ mode: "preview", prompt: "p" });
+    ).toEqual({ mode: "preview", prompt: "p", ai_model: "latest" });
     // positive seed included.
     expect(
       buildTextTo3DPayload({ model: MESHY_3D_MODELS[0]!, prompt: "p", seed: 9 }).seed
@@ -120,29 +121,15 @@ describe("Meshy metadata", () => {
   it("publishes the exact 3D model catalogue", () => {
     expect(MESHY_3D_MODELS).toEqual([
       {
-        id: "meshy-4",
-        name: "Meshy-4 Text-to-3D",
+        id: "latest",
+        name: "Meshy Latest Text-to-3D",
         provider: "meshy",
         supportedTasks: ["text_to_3d"],
         outputFormats: ["glb", "fbx", "obj", "usdz"]
       },
       {
-        id: "meshy-3-turbo",
-        name: "Meshy-3 Turbo Text-to-3D",
-        provider: "meshy",
-        supportedTasks: ["text_to_3d"],
-        outputFormats: ["glb", "fbx", "obj", "usdz"]
-      },
-      {
-        id: "meshy-4-image",
-        name: "Meshy-4 Image-to-3D",
-        provider: "meshy",
-        supportedTasks: ["image_to_3d"],
-        outputFormats: ["glb", "fbx", "obj", "usdz"]
-      },
-      {
-        id: "meshy-3-turbo-image",
-        name: "Meshy-3 Turbo Image-to-3D",
+        id: "latest-image",
+        name: "Meshy Latest Image-to-3D",
         provider: "meshy",
         supportedTasks: ["image_to_3d"],
         outputFormats: ["glb", "fbx", "obj", "usdz"]
@@ -161,7 +148,7 @@ describe("Meshy HTTP flow", () => {
 
   it("submit POSTs to the text endpoint with Bearer auth + json content type", async () => {
     fetchMock
-      .mockResolvedValueOnce(jsonResponse({ result: "t1" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "t1" }, 202))
       .mockResolvedValueOnce(
         jsonResponse({ status: "SUCCEEDED", model_urls: { glb: "https://m/x.glb" } })
       )
@@ -169,25 +156,28 @@ describe("Meshy HTTP flow", () => {
     await provider().textTo3D(txt({ artStyle: "realistic", negativePrompt: "blur", seed: 0 }));
 
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("https://api.meshy.ai/v2/text-to-3d");
+    expect(url).toBe("https://api.meshy.ai/openapi/v2/text-to-3d");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({
       Authorization: "Bearer test-key",
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "User-Agent": "nodetool-ts-runtime/0.1"
     });
     expect(JSON.parse(init.body)).toEqual({
       mode: "preview",
       prompt: "x",
+      ai_model: "latest",
       art_style: "realistic",
       negative_prompt: "blur",
       seed: 0 // seed >= 0 is included (boundary)
     });
     // poll URL is base + endpoint + "/" + taskId, with auth headers
     const [pollUrl, pollInit] = fetchMock.mock.calls[1]!;
-    expect(pollUrl).toBe("https://api.meshy.ai/v2/text-to-3d/t1");
+    expect(pollUrl).toBe("https://api.meshy.ai/openapi/v2/text-to-3d/t1");
     expect(pollInit.headers).toEqual({
       Authorization: "Bearer test-key",
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "User-Agent": "nodetool-ts-runtime/0.1"
     });
   });
 
@@ -201,7 +191,7 @@ describe("Meshy HTTP flow", () => {
     // Empty-string artStyle/negativePrompt are falsy → must not appear; seed -1 < 0 → dropped.
     await provider().textTo3D(txt({ artStyle: "", negativePrompt: "", seed: -1 }));
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
-    expect(body).toEqual({ mode: "preview", prompt: "x" });
+    expect(body).toEqual({ mode: "preview", prompt: "x", ai_model: "latest" });
   });
 
   it("includes seed 0 (boundary) and a positive seed", async () => {
@@ -401,12 +391,13 @@ describe("Meshy HTTP flow", () => {
         jsonResponse({ status: "SUCCEEDED", model_urls: { glb: "https://m/i.glb" } })
       )
       .mockResolvedValueOnce(binaryResponse(new Uint8Array([2])));
-    await provider().imageTo3D(PNG, { model: MESHY_3D_MODELS[2]! });
-    expect(fetchMock.mock.calls[0]![0]).toBe("https://api.meshy.ai/v1/image-to-3d");
+    await provider().imageTo3D(PNG, { model: MESHY_3D_MODELS[1]! });
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://api.meshy.ai/openapi/v1/image-to-3d");
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
-      image_url: `data:image/png;base64,${bytesToBase64(PNG)}`
+      image_url: `data:image/png;base64,${bytesToBase64(PNG)}`,
+      ai_model: "latest"
     });
-    expect(fetchMock.mock.calls[1]![0]).toBe("https://api.meshy.ai/v1/image-to-3d/img1");
+    expect(fetchMock.mock.calls[1]![0]).toBe("https://api.meshy.ai/openapi/v1/image-to-3d/img1");
   });
 
   it("refine submit POSTs mode=refine to the text endpoint", async () => {
@@ -421,11 +412,11 @@ describe("Meshy HTTP flow", () => {
       )
       .mockResolvedValueOnce(binaryResponse(new Uint8Array([3])));
     await provider().textTo3D(txt({ enableTextures: true }));
-    expect(fetchMock.mock.calls[2]![0]).toBe("https://api.meshy.ai/v2/text-to-3d");
+    expect(fetchMock.mock.calls[2]![0]).toBe("https://api.meshy.ai/openapi/v2/text-to-3d");
     expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
       mode: "refine",
       preview_task_id: "prev"
     });
-    expect(fetchMock.mock.calls[3]![0]).toBe("https://api.meshy.ai/v2/text-to-3d/ref");
+    expect(fetchMock.mock.calls[3]![0]).toBe("https://api.meshy.ai/openapi/v2/text-to-3d/ref");
   });
 });

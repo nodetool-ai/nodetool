@@ -5,7 +5,9 @@ import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.TimelinePlayer
+import NodeTool.Dock
 import "assets/AssetContext.js" as Context
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 
 Controls.Control {
@@ -85,8 +87,20 @@ Controls.Control {
     property QtObject cloudSaver: typeof nativeCloudSaver !== "undefined" ? nativeCloudSaver : null
     property var chatSession: typeof nativeChatSession !== "undefined" ? nativeChatSession : null
     property var chatHost: typeof nativeChatHost !== "undefined" ? nativeChatHost : null
-    readonly property bool chatInitiallyOpen: typeof nativeChatInitiallyOpen !== "undefined" && nativeChatInitiallyOpen
-    readonly property bool chatOpen: chatSession !== null && dockCanvas.visiblePanels.indexOf("assistant") >= 0
+    // The Assistant's staged edits. The Review panel opens when a tool call proposes one.
+    readonly property AssistantReview assistantReview: AssistantReviewRegistry.forTimeline(timeline)
+    Connections {
+        target: root.assistantReview
+        function onProposed() { if (root.chatAvailable) layoutStore.dispatch({type: "reveal", panelId: "assistantReview"}) }
+    }
+    // main sets chatAvailable via initial properties to false while agents edit
+    // through the app's MCP server: the Assistant panel then stays out of the layout.
+    property bool chatAvailable: true
+    readonly property bool chatInitiallyOpen: chatAvailable && typeof nativeChatInitiallyOpen !== "undefined" && nativeChatInitiallyOpen
+    readonly property bool chatOpen: chatAvailable && chatSession !== null && dockCanvas.visiblePanels.indexOf("assistant") >= 0
+    // The app's MCP server (TimelineMcpHost), or null. main sets it after loading
+    // the root item, and its notice shows while an agent call runs.
+    property QtObject mcpHost: null
     readonly property alias dockStore: layoutStore
     readonly property alias dockCanvas: dockCanvas
     // The folder of the open server timeline's project and the timeline's
@@ -110,11 +124,16 @@ Controls.Control {
     // the layout hides it. The job module is the timeline's (MusicJobsRegistry).
     readonly property MusicSetupModel musicSetup: MusicSetupModel {}
     readonly property var dockPanels: {
-        const panels = [{id: "program", title: "Program", defaultRegion: "viewport"},
-                        {id: "tracks", title: "Timeline", defaultRegion: "bottom"}]
+        // The tab icons of the panels that have one.
+        const dockPanelIcons = {assets: "all", script: "subtitles", storyboard: "gridGoldenratio", inspector: "tune",
+            activity: "recent", assistant: "autoAwesome", assistantReview: "autoAwesome", mixer: "graphicEq", trackEffects: "graphicEq", source: "videocam",
+            program: "movieOutlined", tracks: "layers"}
+        const panels = [{id: "program", title: "Program", icon: dockPanelIcons.program, defaultRegion: "viewport"},
+                        {id: "tracks", title: "Timeline", icon: dockPanelIcons.tracks, defaultRegion: "bottom"}]
         for (const slot of ["left", "right", "bottom"]) {
             for (const panel of PanelRegistry.forSlot(slot)) {
-                panels.push({id: panel.id, title: panel.title || panel.id,
+                if ((panel.id === "assistant" || panel.id === "assistantReview") && !root.chatAvailable) continue
+                panels.push({id: panel.id, title: panel.title || panel.id, icon: dockPanelIcons[panel.id] || "",
                     defaultRegion: panel.id === "source" ? "viewport" : slot})
             }
         }
@@ -161,7 +180,7 @@ Controls.Control {
     Binding { target: root.clock; property: "durationMs"; value: root.timeline.contentEndMs }
     // Restart-at-end detection measures one frame of the document's rate (B15).
     Binding { target: root.clock; property: "fps"; value: root.timeline.fps }
-    DockLayoutStore { id: layoutStore; objectName: "dockLayoutStore" }
+    TimelineDockStore { id: layoutStore; objectName: "dockLayoutStore" }
     function toggleChat() {
         layoutStore.dispatch({type: chatOpen ? "hide" : "reveal", panelId: "assistant"})
     }
@@ -287,7 +306,7 @@ Controls.Control {
                 DockLayoutMenu {
                     anchors.verticalCenter: parent.verticalCenter
                     store: layoutStore
-                    panels: root.dockPanels
+                    menuPopupType: Controls.Popup.Item
                 }
             }
             ToolButton {
@@ -304,7 +323,17 @@ Controls.Control {
             }
         }
         SaveBanners { Layout.fillWidth: true; autosave: root.saver; manualError: root.manualSaveError }
-        DocumentFileBanner { Layout.fillWidth: true; folder: root.projectFolder }
+        Folder.DocumentFileBanner {
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            fileState: root.projectFolder.fileState
+            filePath: root.projectFolder.filePath
+            fileError: root.projectFolder.fileError
+            restoreError: root.projectFolder.restoreError
+            busy: root.projectFolder.busy
+            onRestoreRequested: if (!root.projectFolder.busy) root.projectFolder.restoreFile()
+        }
         ProjectLockBanner { Layout.fillWidth: true; Layout.leftMargin: Ui.Metrics.md; Layout.rightMargin: Ui.Metrics.md; lock: root.projectFolder.lock }
         Ui.Banner {
             objectName: "audioOverloadBanner"
@@ -318,13 +347,24 @@ Controls.Control {
             actionText: qsTr("Dismiss")
             onActionTriggered: root.clock.clearAudioOverloadNotice()
         }
+        Ui.Banner {
+            objectName: "agentEditingBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.bottomMargin: visible ? Ui.Metrics.xs : 0
+            visible: !!root.mcpHost && root.mcpHost.callRunning
+            status: Ui.Status.Info
+            message: qsTr("An agent is editing")
+            actionText: qsTr("Stop")
+            onActionTriggered: root.mcpHost.stop()
+        }
         DockCanvas {
             id: dockCanvas
             Layout.fillWidth: true
             Layout.fillHeight: true
             store: layoutStore
-            registry: root.dockPanels
-            availableIds: root.availablePanels
+            menuPopupType: Controls.Popup.Item
             StablePanelHost {
                 id: programHost
                 dock: dockCanvas

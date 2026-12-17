@@ -76,6 +76,8 @@ Rectangle {
             // The viewport's width, not the content item's: that one follows
             // the children and let the rows run past the right margin.
             width: viewport.width - scrollBar.width
+            // The identity card stands apart from the first section divider.
+            spacing: Ui.Metrics.md
             Column {
                 width: parent.width
                 visible: root.selection.length === 0 && !root.transitionClipId

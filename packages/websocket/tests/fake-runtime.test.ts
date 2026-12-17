@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AgentNode, DirectorNode } from "@nodetool-ai/base-nodes";
 import { BaseNode, NodeRegistry, prop } from "@nodetool-ai/node-sdk";
@@ -6,6 +9,7 @@ import {
   generateStructured,
   getRegisteredProvider,
   isProviderConfigured,
+  loadMediaModule,
   registerProvider,
   unregisterProvider
 } from "@nodetool-ai/runtime";
@@ -212,6 +216,26 @@ describe("fake-runtime conformance gate (RELIABILITY_TASKS.md Track E, E3)", () 
       const result = await executor.process({});
       expect(result.text).toBe("deterministic e2e output");
       expect(result.img).toMatchObject({ type: "image" });
+    });
+
+    it("fakes a video output as a clip that decodes", async () => {
+      const executor = fakeExecutor({
+        outputs: [{ name: "output", type: { type: "video" } }]
+      });
+      const result = await executor.process({});
+      const video = result.output as { data: string; mimeType: string };
+      expect(video.mimeType).toBe("video/mp4");
+      const bytes = Buffer.from(video.data, "base64");
+      expect(bytes.subarray(4, 8).toString("ascii")).toBe("ftyp");
+      const dir = mkdtempSync(join(tmpdir(), "fake-video-"));
+      try {
+        const filePath = join(dir, "clip.mp4");
+        writeFileSync(filePath, bytes);
+        const probe = await (await loadMediaModule()).probeMedia(filePath);
+        expect(probe.video).toBeTruthy();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it("returns deterministic word and segment timestamps for Transcribe", async () => {

@@ -293,6 +293,17 @@ private slots:
     const auto &draft = model.timeline().document().clips.back().get();
     QCOMPARE(static_cast<int>(draft.widthOr()), 1024);
     QCOMPARE(draft.trackIdOr(), QString("video"));
+    // F32: text-to-audio generation works without a voice for models with no voice list.
+    result = session.executeTool("ui_timeline_generate_clip",
+                                 {{"timeline_id", sequenceId},
+                                  {"kind", "text-to-audio"},
+                                  {"prompt", "Narration without a voice"},
+                                  {"provider", "replicate"},
+                                  {"model", "minimax/speech-02-turbo"},
+                                  {"autoGenerate", true}});
+    QVERIFY2(result.value("ok").toBool(), qPrintable(QJsonDocument(result).toJson(QJsonDocument::Compact)));
+    QVERIFY(result.value("started").toBool());
+    generator.busy = false;
     const auto state =
         session
             .executeTool("ui_timeline_get_state", {{"timeline_id", sequenceId}})
@@ -323,13 +334,13 @@ private slots:
                                         const QJsonObject &input) {
       if (procedure == "messages.list") {
         ++messageCalls;
-        return nt::server::QueryResult{QJsonObject{{"messages", QJsonArray{}}},
+        return nt::server::RpcResult{QJsonObject{{"messages", QJsonArray{}}},
                                        {}};
       }
       const bool later = !input.value("cursor").toString().isEmpty();
       const QString id = later ? "abcdefabcdef00000000000000000000"
                                : "abcdefabcdef11111111111111111111";
-      return nt::server::QueryResult{
+      return nt::server::RpcResult{
           QJsonObject{
               {"threads", QJsonArray{QJsonObject{{"id", id},
                                                  {"workflow_id", timelineId}}}},
@@ -679,7 +690,7 @@ private slots:
                                const QJsonObject &input) {
       if (procedure == "threads.list") {
         ++lists;
-        return nt::server::QueryResult{
+        return nt::server::RpcResult{
             QJsonObject{{"threads",
                          QJsonArray{QJsonObject{{"id", legacy},
                                                 {"workflow_id", "sequence"}}}},
@@ -687,7 +698,7 @@ private slots:
             {}};
       }
       ++messages;
-      return nt::server::QueryResult{
+      return nt::server::RpcResult{
           QJsonObject{{"messages", QJsonArray{QJsonObject{
                                        {"thread_id", input.value("thread_id")},
                                        {"role", "assistant"},
@@ -715,7 +726,7 @@ private slots:
     std::atomic<int> reads = 0, sends = 0;
     session.setHistoryCall([&](const QString &, const QJsonObject &) {
       ++reads;
-      return nt::server::QueryResult{};
+      return nt::server::RpcResult{};
     });
     session.setPlanningSend(
         [&](const QString &, const QJsonObject &, const QString &) {
@@ -770,13 +781,13 @@ private slots:
         const auto id = input.value("id").toString();
         for (const auto &full : {asset, entity, audio}) {
           if (id == full || id == full.left(12)) {
-            return nt::server::QueryResult{QJsonObject{{"id", full}}, {}};
+            return nt::server::RpcResult{QJsonObject{{"id", full}}, {}};
           }
         }
       }
       if (procedure == "scripts.list" &&
           input.value("timelineId") == "sequence") {
-        return nt::server::QueryResult{QJsonArray{QJsonObject{{"id", script}}},
+        return nt::server::RpcResult{QJsonArray{QJsonObject{{"id", script}}},
                                        {}};
       }
       if (procedure == "scripts.get" && input.value("id") == script) {
@@ -787,10 +798,10 @@ private slots:
                  {"lines", QJsonArray{QJsonObject{{"id", line},
                                                   {"speakerId", speaker},
                                                   {"text", "Hello"}}}}}}}};
-        return nt::server::QueryResult{
+        return nt::server::RpcResult{
             QJsonObject{{"id", script}, {"document", document}}, {}};
       }
-      return nt::server::QueryResult{
+      return nt::server::RpcResult{
           {}, {"Unexpected scoped read", "BAD_REQUEST", {}, 400}};
     });
     const QJsonObject production{
@@ -862,9 +873,9 @@ private slots:
     session.setTimeline(&model);
     session.setHistoryCall([](const QString &procedure, const QJsonObject &) {
       if (procedure == "scripts.list") {
-        return nt::server::QueryResult{QJsonArray{}, {}};
+        return nt::server::RpcResult{QJsonArray{}, {}};
       }
-      return nt::server::QueryResult{
+      return nt::server::RpcResult{
           {}, {"Ambiguous asset prefix", "CONFLICT", {}, 409}};
     });
     for (const auto &production : QJsonArray{
@@ -904,13 +915,13 @@ private slots:
     session.setHistoryCall([=](const QString &procedure,
                                const QJsonObject &input) {
       if (procedure != "assets.get" || input.value("id") != "aaaaaaaaaaaa") {
-        return nt::server::QueryResult{
+        return nt::server::RpcResult{
             {}, {"Unexpected read", "BAD_REQUEST", {}, 400}};
       }
       started->store(true);
       release->acquire();
       finished->store(true);
-      return nt::server::QueryResult{
+      return nt::server::RpcResult{
           QJsonObject{{"id", "aaaaaaaaaaaa00000000000000000000"}}, {}};
     });
     const auto result = session.executeTool(
@@ -973,10 +984,10 @@ private slots:
                                                   const QJsonObject &input) {
       if (procedure == "threads.list") {
         if (input.value("workflow_id").toString() != sequenceId) {
-          return nt::server::QueryResult{
+          return nt::server::RpcResult{
               {}, {"Wrong timeline scope", "BAD_REQUEST", {}, 400}};
         }
-        return nt::server::QueryResult{
+        return nt::server::RpcResult{
             QJsonObject{{"threads",
                          QJsonArray{QJsonObject{{"id", threadId},
                                                 {"title", "This timeline"},
@@ -990,10 +1001,10 @@ private slots:
       if (procedure != "messages.list" ||
           input.value("thread_id").toString() != threadId ||
           !input.value("reverse").toBool()) {
-        return nt::server::QueryResult{
+        return nt::server::RpcResult{
             {}, {"Wrong message request", "BAD_REQUEST", {}, 400}};
       }
-      return nt::server::QueryResult{
+      return nt::server::RpcResult{
           QJsonObject{{"messages",
                        QJsonArray{QJsonObject{{"thread_id", threadId},
                                               {"role", "assistant"},

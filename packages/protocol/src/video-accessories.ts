@@ -185,6 +185,10 @@ interface MarkerRule {
 /** Rules per provider. The first matching rule wins. No match is `plain`. */
 const MARKER_RULES: Readonly<Record<string, readonly MarkerRule[]>> = {
   dreamina: [{ style: "bracket" }],
+  // The kling provider sends references with ids `image_1`, `image_2`, which
+  // Kling's omni prompts cite as `@image_1`
+  // (https://kling.ai/document-api/api/video/4-0/video-omni.md).
+  kling: [{ style: "at_underscore" }],
   // HappyHorse names reference images `character1`, `character2`
   // (kie-codegen/fixtures/docs/market_happyhorse_reference-to-video.md:133).
   // Kie configs: only kling-4.0 documents `@image_1`, only grok-imagine

@@ -708,7 +708,15 @@ private slots:
         click("registryMenu-clip-speedDuration");
         QTRY_VERIFY(object("speedDurationDialog")->property("visible").toBool());
         QTest::keyClick(view.get(), Qt::Key_Escape);
-        click("helpButton");
+        click("timelineOptionsButton");
+        auto* menu = object("timelineOptionsMenu");
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QQuickItem* menuItem = nullptr;
+        QTRY_VERIFY((menuItem = item("menu-item-shortcuts")) && menuItem->isVisible()
+                     && menuItem->width() > 0 && menuItem->height() > 0 && menuItem->y() > 0);
+        click("menu-item-shortcuts");
+        QTRY_VERIFY(!menu->property("visible").toBool());
         QTRY_VERIFY(shortcutRow(view->contentItem()));
         QVERIFY(shortcutRow(view->contentItem())->property("available").toBool());
     }

@@ -6,7 +6,27 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { parseArgs } from "./run.mjs";
+
 const scripts = fileURLToPath(new URL(".", import.meta.url));
+
+test("run.mjs defaults to native daemon mode without starting the dev server", () => {
+  assert.deepEqual(parseArgs([]), { rebuildGuest: false, devServer: false, native: true, editorArgs: [] });
+  assert.deepEqual(parseArgs(["--no-server"]), { rebuildGuest: false, devServer: false, native: true, editorArgs: [] });
+  assert.deepEqual(parseArgs(["--dev-server"]), { rebuildGuest: false, devServer: true, native: false, editorArgs: [] });
+  assert.deepEqual(parseArgs(["--", "--server", "http://127.0.0.1:7777"]), {
+    rebuildGuest: false,
+    devServer: false,
+    native: false,
+    editorArgs: ["--server", "http://127.0.0.1:7777"]
+  });
+  assert.deepEqual(parseArgs(["--dev-server", "--", "--offline"]), {
+    rebuildGuest: false,
+    devServer: false,
+    native: false,
+    editorArgs: ["--offline"]
+  });
+});
 
 // A checkout reached through a symlink gives process.argv[1] the link path
 // while import.meta.url holds the real path. The launchers must still run.

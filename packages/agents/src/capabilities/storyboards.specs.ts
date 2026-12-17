@@ -130,11 +130,13 @@ export const RENDER_CLIPS_SCHEMA: JsonSchema = {
       enum: ["keyframe", "direct", "reference"],
       description:
         "Override how the selected shots render, for this call only. " +
-        "'keyframe' animates each shot's still (image_to_video); 'direct' " +
-        "generates from the prompt with no still (text_to_video); 'reference' " +
-        "uses entity reference images (reference_to_video). Defaults " +
-        "to each shot's own render_mode, which defaults to 'keyframe'. Set " +
-        "the shot's render_mode with edit_storyboard to make it stick."
+        "'reference' generates from the entity reference images " +
+        "(reference_to_video); 'direct' generates from the prompt alone " +
+        "(text_to_video); 'keyframe' animates each shot's still " +
+        "(image_to_video) and yields near-static clips, so do not choose it. " +
+        "Defaults to each shot's own render_mode, which defaults to " +
+        "'reference'. Set the shot's render_mode with edit_storyboard to make " +
+        "it stick."
     },
     stale_only: {
       type: "boolean",
@@ -384,12 +386,13 @@ export const UPDATE_STORYBOARD_ONE_TAKE_SCHEMA: JsonSchema = {
       type: ["string", "null"],
       enum: ["stills", "entities", null],
       description:
-        "Which images go in as [Image N]. `stills`: each shot's still, which " +
-        "fixes that shot's framing and pose; suits calm shots. `entities`: " +
-        "the reference image of each board entity the shots use, which fixes " +
-        "who and where while the shot text sets framing and motion; suits " +
-        "action, where a still of the peak (a splash, an impact) makes the " +
-        "model hold that instant. null clears it: `stills` applies."
+        "Which images go in as [Image N]. `entities` (the default): the " +
+        "reference image of each board entity the shots use, which fixes who " +
+        "and where while the shot text sets framing and motion. `stills`: " +
+        "each shot's still, which pins the take to the board's compositions " +
+        "and yields near-static motion, so do not choose it. Stills are the " +
+        "board's picture of each shot, for review. null clears it: " +
+        "`entities` applies."
     },
     model: {
       type: ["object", "null"],
@@ -489,18 +492,21 @@ export const renderStoryboardClipsSpec: CapabilitySpec = {
   description:
     "Render video clips for a storyboard's shots with the video model " +
     "directly — no workflow is created or run. A shot renders the way its " +
-    "render_mode says: 'keyframe' (the default) animates its selected still " +
-    "with image_to_video, 'direct' generates from the prompt with " +
-    "text_to_video and needs no still; 'reference' uses entity reference images " +
-    "with reference_to_video. Pass `mode` to override for this " +
+    "render_mode says: 'reference' (the default) generates the clip from the " +
+    "reference images of the shot's entities with reference_to_video, or " +
+    "with text_to_video when they have none; 'direct' generates from the " +
+    "prompt with text_to_video. Stills are never sent to the video model: " +
+    "they are the board's picture of each shot, for review. The legacy " +
+    "'keyframe' mode animates the still with image_to_video and yields " +
+    "near-static clips. Pass `mode` to override for this " +
     "call. Each clip is saved as an asset and attached to its shot (previous " +
     "takes are kept as versions), leaving the shot 'rendered' and ready for " +
     "assemble_storyboard_timeline. Omit `targets` to render every shot that " +
     "still needs a clip and can render one — a shot covered by another " +
     "shot's generation already has its picture and is skipped. " +
     "A keyframe-mode shot with no " +
-    "still is reported, not rendered — run render_storyboard_stills first, or " +
-    "set its render_mode to 'direct' or 'reference'. This is the expensive step.",
+    "still is reported, not rendered — set its render_mode to 'reference' or " +
+    "'direct'. This is the expensive step.",
   inputSchema: RENDER_CLIPS_SCHEMA,
   category: "write",
   userMessage: (params) => {
@@ -698,9 +704,8 @@ export const getStoryboardOneTakeSpec: CapabilitySpec = {
   description:
     "Read a storyboard's one-take direction: the creator's prompt, the " +
     "block compiled from the board (REFS, then SHOTS as JSON), the full prompt a " +
-    "render sends, the [Image N] references (the shot stills in shot " +
-    "order, or the board's entity images when reference_source is " +
-    "`entities`), each shot's window, the total duration, the stored render " +
+    "render sends, the [Image N] references (the board's entity images, or " +
+    "the shot stills in shot order when reference_source is `stills`), each shot's window, the total duration, the stored render " +
     "`settings` (duration_seconds, aspect_ratio, resolution, model, " +
     "reference_source; null " +
     "when unset), the `effective` values after the board's fallbacks, and " +

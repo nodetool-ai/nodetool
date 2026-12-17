@@ -17,6 +17,7 @@
 #include <cmath>
 #include <optional>
 
+using namespace nodetool::outputviews;
 namespace nodetool::node_editor {
 namespace {
 constexpr qsizetype MaxRuns = 20;
@@ -1366,14 +1367,14 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) { // json-boundary
       entry["children"] = renderTree(value, budget)["children"];
       renderer = "sequence";
     }
-    QList<schema::WireChunk> audioChunks;
+    QList<outputviews::PcmChunk> audioChunks;
     if (tag == "chunk" && object["content_type"] == "audio") {
-      audioChunks.append(schema::WireChunk::fromJson(object)); // json-boundary: decode wire audio chunk
+      audioChunks.append(outputviews::PcmChunk::fromJson(object)); // json-boundary: decode wire audio chunk
     }
     if (value.isArray()) {
       for (const auto &part : value.toArray()) {
         if (part.toObject()["type"] == "chunk" && part.toObject()["content_type"] == "audio") {
-          audioChunks.append(schema::WireChunk::fromJson(part.toObject())); // json-boundary: decode wire audio chunk
+          audioChunks.append(outputviews::PcmChunk::fromJson(part.toObject())); // json-boundary: decode wire audio chunk
         }
       }
     }

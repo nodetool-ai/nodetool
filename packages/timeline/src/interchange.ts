@@ -1,6 +1,5 @@
 import { activeLoopMs } from "./clipLoop.js";
 import { fadeShapeGain, resolveClipFades } from "./audioFade.js";
-import { extractedAudioLinkIds } from "./clipAudio.js";
 import {
   clipCurves,
   curveAt,
@@ -736,8 +735,6 @@ export function exportInterchange(
 ): InterchangeExport {
   const warnings: InterchangeWarning[] = [];
   const items: ExportItem[] = [];
-  // A video whose sound was detached onto an audio clip plays only that clip.
-  const extractedAudio = extractedAudioLinkIds(sequence.clips, sequence.tracks);
   for (const { track, clip } of sequencedClips(sequence)) {
     if (!track) {
       warnings.push({ clipId: clip.id, message: `${clip.name}: timeline track is missing.` });
@@ -757,16 +754,8 @@ export function exportInterchange(
       continue;
     }
     const item: ExportItem = { track, clip, asset };
-    const soundsHere =
-      clip.mediaType === "video" && (track.type === "video" || track.type === "overlay") &&
-      !(clip.linkId && extractedAudio.has(clip.linkId));
-    if (options.target === "fcpxml" && clip.mediaType === "video" && !soundsHere) item.silent = true;
-    if (options.target === "premiere_xml" && soundsHere) {
-      if (asset.hasAudio === true) item.embeddedAudio = true;
-      else if (asset.hasAudio === undefined) {
-        warnings.push({ clipId: clip.id, message: `${clip.name}: embedded audio could not be checked and was left out.` });
-      }
-    }
+    // Picture tracks never play embedded audio; sound comes exclusively from audio-track clips.
+    if (options.target === "fcpxml" && clip.mediaType === "video") item.silent = true;
     items.push(item);
   }
   const rounded = options.target === "premiere_xml" ? roundedRate(sequence.fps) : undefined;

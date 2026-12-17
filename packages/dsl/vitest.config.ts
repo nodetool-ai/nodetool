@@ -16,6 +16,7 @@ export default defineConfig({
         __dirname,
         "../runtime/src/tracing-helpers.ts"
       ),
+      "@nodetool-ai/runtime/chat": resolve(__dirname, "../runtime/src/chat.ts"),
       "@nodetool-ai/runtime/context": resolve(
         __dirname,
         "../runtime/src/context.ts"
@@ -36,11 +37,35 @@ export default defineConfig({
         __dirname,
         "../runtime/src/providers/provider-transport.ts"
       ),
+      "@nodetool-ai/runtime/provider-registry": resolve(
+        __dirname,
+        "../runtime/src/providers/builtin-registry.ts"
+      ),
+      "@nodetool-ai/runtime/generation": resolve(
+        __dirname,
+        "../runtime/src/generation.ts"
+      ),
+      "@nodetool-ai/runtime/cost-calculator": resolve(
+        __dirname,
+        "../runtime/src/providers/cost-calculator.ts"
+      ),
       "@nodetool-ai/runtime/media/testing": resolve(
         __dirname,
         "../runtime/src/media/testing.ts"
       ),
       "@nodetool-ai/runtime/media": resolve(__dirname, "../runtime/src/media/index.ts"),
+      "@nodetool-ai/runtime/trim-video-window": resolve(
+        __dirname,
+        "../runtime/src/trim-video-window.ts"
+      ),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime": resolve(__dirname, "../runtime/src/index.ts"),
       "@nodetool-ai/node-sdk/cost-estimate": resolve(
         __dirname,
@@ -54,12 +79,17 @@ export default defineConfig({
         __dirname,
         "../node-sdk/src/code-body.ts"
       ),
+      "@nodetool-ai/node-sdk/code-analysis": resolve(
+        __dirname,
+        "../node-sdk/src/code-analysis.ts"
+      ),
       "@nodetool-ai/node-sdk": resolve(__dirname, "../node-sdk/src/index.ts"),
       "@nodetool-ai/base-nodes": resolve(__dirname, "../base-nodes/src/index.ts"),
       "@nodetool-ai/config/app-binary-runtime": resolve(
         __dirname,
         "../config/src/app-binary-runtime.ts"
       ),
+      "@nodetool-ai/config/paths": resolve(__dirname, "../config/src/paths.ts"),
       "@nodetool-ai/config": resolve(__dirname, "../config/src/index.ts"),
       "@nodetool-ai/elevenlabs-nodes": resolve(
         __dirname,

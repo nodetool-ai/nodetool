@@ -16,7 +16,7 @@
  *                              remaining terms.
  */
 
-import type { JsonSchema } from "@nodetool-ai/runtime";
+import type { JsonSchema } from "@nodetool-ai/runtime/chat";
 
 /** A deferred tool the model can load: name, description, and full schema. */
 export interface ToolSearchEntry {

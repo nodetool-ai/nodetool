@@ -43,9 +43,13 @@ export function studioPresetProblem(
   return null;
 }
 
+/** The catalogue file: every row, validated. Parse at the file boundary, then call `createCatalog`. */
+export const catalogRowsSchema = z.array(catalogEntrySchema).min(1);
+export type CatalogInput = z.input<typeof catalogRowsSchema>;
+
 /** Parse catalogue data and reject ambiguous ids, names and aliases, and unfit studios. */
-export function createCatalog(data: unknown): Catalog {
-  const entries: CatalogEntry[] = z.array(catalogEntrySchema).min(1).parse(data);
+export function createCatalog(data: CatalogInput): Catalog {
+  const entries: CatalogEntry[] = catalogRowsSchema.parse(data);
   const presets: Preset[] = [];
   const studios: Studio[] = [];
   const ids = new Map<string, Preset>();
@@ -89,7 +93,7 @@ export function createCatalog(data: unknown): Catalog {
 }
 
 /** Load through a host-supplied reader, such as config's loadPackageAssetJson. */
-export function loadCatalog(loader: () => unknown): Catalog {
+export function loadCatalog(loader: () => CatalogInput): Catalog {
   return createCatalog(loader());
 }
 

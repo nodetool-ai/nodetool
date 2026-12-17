@@ -40,6 +40,8 @@ CommandAudit auditCommands(const QSet<QString>& registered = registeredCommandId
 // Folds the commands pushed since `indexBefore` into one undo entry. A command that pushes
 // more than one would otherwise take several undos to reverse.
 void foldUndoEntries(TimelineModel& model, int indexBefore, const QString& label);
+// The edit a background command applies when its job finishes, or empty.
+QString backgroundEditName(const QString& commandId);
 
 // GUI thread only. Worker jobs receive snapshots and post results through queued invocations.
 class AssistantCommands : public QObject {

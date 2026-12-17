@@ -10,9 +10,15 @@ import {
   openRgbaFrameReader,
   decodeAudioToPcm,
   openFilterComplex,
+  openFilterGraph,
   muxAudioWithVideoCopy,
+  encodeAudioToFile,
+  muxStreamCopy,
+  transformMedia,
   concatSegments,
-  convertAudioToWav
+  convertAudioToWav,
+  pngFrames,
+  lastFramePng
 } from "../guest/host/media-native.mjs";
 const root = globalThis.__timelineRoot;
 let checks = 0;
@@ -214,6 +220,32 @@ assert(
   "concat actual frames"
 );
 await cutFrames.close();
+const sampledPngs = [];
+for await (const png of pngFrames({ filePath: `${root}/concat.mp4`, seekSec: 0.1, limit: 2 })) {
+  sampledPngs.push(png);
+}
+assert(
+  sampledPngs.length === 2 &&
+    sampledPngs[0][0] === 0x89 &&
+    sampledPngs[0][1] === 0x50 &&
+    sampledPngs[0][2] === 0x4e &&
+    sampledPngs[0][3] === 0x47,
+  "pngFrames encodes PNG via host image codec"
+);
+const tailPng = await lastFramePng({
+  filePath: `${root}/concat.mp4`,
+  durationSec: cut.durationSec,
+  tailSec: 1
+});
+assert(
+  tailPng instanceof Uint8Array &&
+    tailPng.byteLength > 8 &&
+    tailPng[0] === 0x89 &&
+    tailPng[1] === 0x50 &&
+    tailPng[2] === 0x4e &&
+    tailPng[3] === 0x47,
+  "lastFramePng encodes last video frame as PNG"
+);
 for (const [name, fn] of [
   ["default deny", () => globalThis.__mediaDenied.hasEncoder("libx264")],
   ["host cancellation", () => globalThis.__mediaCancelled.probe(path)],
@@ -356,6 +388,108 @@ assert(invalidRefused, "invalid codec options release dictionaries");
   for (let i = 0; i < body.length; i++) if (body[i] !== ref.getUint8(i)) { same = false; break; }
   assert(same, "convertAudioToWav matches the float to int16 formula");
   assert(nextCalls <= 130, `audio decode batches frames, got ${nextCalls} next calls`);
+}
+
+// Frame metadata wrapper on openFilterGraph / openFilterComplex frames.
+{
+  const metaRun = await openFilterGraph({
+    filePath: path,
+    kind: "video",
+    filter: "format=rgba"
+  });
+  let sawMetadataMethod = false;
+  try {
+    for await (const frame of metaRun.frames()) {
+      const tags = frame.getMetadata().getAll();
+      assert(tags !== null && typeof tags === "object", "frame.getMetadata().getAll() returns an object");
+      sawMetadataMethod = true;
+      break;
+    }
+  } finally {
+    await metaRun.close();
+  }
+  assert(sawMetadataMethod, "openFilterGraph yielded at least one frame with getMetadata");
+}
+
+// transformMedia with video+audio and shortest (uses runPipeline when host installs it).
+{
+  const out = `${root}/transformed.mp4`;
+  await transformMedia({
+    inputs: [{ filePath: path }, { filePath: `${root}/tone.wav` }],
+    outPath: out,
+    video: { filter: "null", input: 0 },
+    audio: { filter: "anull", input: 1 },
+    audioCodec: "aac",
+    shortest: true
+  });
+  const probed = await probeMedia(out);
+  assert(probed.video && probed.audio, "transformMedia video+audio with shortest produces both streams");
+}
+
+// New C++ media host ops (allowNonRgba/cropdetect, encodeAudio, muxStreamCopy).
+if (typeof globalThis.__host.media.encodeAudio === "function") {
+  const cropRun = await openFilterGraph({
+    filePath: path,
+    kind: "video",
+    filter: "cropdetect=limit=24:round=2:reset=0:skip=0"
+  });
+  let sawCropTag = false;
+  try {
+    for await (const frame of cropRun.frames()) {
+      const tags = frame.getMetadata().getAll();
+      if (tags["lavfi.cropdetect.w"]) sawCropTag = true;
+    }
+  } finally {
+    await cropRun.close();
+  }
+  assert(sawCropTag, "cropdetect non-RGBA filter exposes lavfi.cropdetect metadata");
+
+  const audioMix = await openFilterGraph({
+    filePath: `${root}/tone.wav`,
+    kind: "audio",
+    filter: "anull"
+  });
+  try {
+    await encodeAudioToFile({
+      audio: audioMix.frames(),
+      outPath: `${root}/encoded-audio.m4a`,
+      codec: "aac",
+      sampleRate: 48000,
+      channels: 2
+    });
+  } finally {
+    await audioMix.close();
+  }
+  const encodedAudio = await probeMedia(`${root}/encoded-audio.m4a`);
+  assert(Boolean(encodedAudio.audio), "encodeAudioToFile produces audio file");
+
+  await transformMedia({
+    inputs: [{ filePath: `${root}/tone.wav` }],
+    outPath: `${root}/transform-audio-only.m4a`,
+    video: null,
+    audio: { filter: "anull" },
+    audioCodec: "aac"
+  });
+  const audioOnly = await probeMedia(`${root}/transform-audio-only.m4a`);
+  assert(Boolean(audioOnly.audio) && !audioOnly.video, "transformMedia audio-only produces audio file");
+}
+
+if (typeof globalThis.__host.media.muxStreamCopy === "function") {
+  const copied = await muxStreamCopy({
+    videoPath: path,
+    audioPath: `${root}/audio.mp4`,
+    outStem: `${root}/stream-copied`,
+    container: "mp4"
+  });
+  assert(
+    copied.outPath === `${root}/stream-copied.mp4` &&
+      copied.container === "mp4" &&
+      copied.video === "h264" &&
+      copied.audio === "aac",
+    "muxStreamCopy returns container and stream codecs"
+  );
+  const probedCopy = await probeMedia(copied.outPath);
+  assert(Boolean(probedCopy.video) && Boolean(probedCopy.audio), "muxStreamCopy output probes with both streams");
 }
 globalThis.__timelineChecks = checks;
 globalThis.__timelineResult = JSON.stringify({ checks, probe, mixed });

@@ -50,6 +50,13 @@ import type { Context } from "../src/trpc/context.js";
 import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { createStorageHandler } from "../src/storage-api.js";
 import {
+  resourceChangeBus,
+  startResourceChangeFeeds,
+  stopResourceChangeFeeds,
+  type ResourceBusSignal
+} from "../src/lib/resource-change-bus.js";
+import { subscribeResourceChanges } from "../src/lib/resource-change-fanout.js";
+import {
   encodeVideoProxy,
   probeVideo,
   VIDEO_PROXY_MIN_SIZE_SETTING,
@@ -329,6 +336,50 @@ describe("asset proxies", () => {
       mocks.adapter!.uriForKey(`${USER}/${created.id}.mp4`)
     )).toBe(source);
   }, 60_000);
+
+  it("publishes one change with the owner when a proxy is finished", async () => {
+    startResourceChangeFeeds();
+    const created = await importVideo();
+    const before = await Asset.find(USER, created.id);
+    const signals: ResourceBusSignal[] = [];
+    const unsubscribeBus = resourceChangeBus.subscribe((s) => signals.push(s));
+    const frames: Record<string, unknown>[] = [];
+    const owners: (string | null)[] = [];
+    const unsubscribe = subscribeResourceChanges({
+      accepts: (ownerId) => {
+        owners.push(ownerId);
+        return ownerId === USER;
+      },
+      deliver: (frame) => frames.push(frame)
+    });
+    try {
+      await videoProxyQueue.idle();
+      expect(signals).toEqual([
+        {
+          resource_type: "asset",
+          event: "updated",
+          owner_user_id: USER,
+          resource: expect.objectContaining({
+            id: created.id,
+            updated_at: before!.updated_at
+          })
+        }
+      ]);
+      expect(owners).toEqual([USER]);
+      expect(frames).toHaveLength(1);
+      expect(frames[0]).toMatchObject({ type: "resource_change", event: "updated" });
+      expect((await get(created.id)).proxy_status).toBe("ready");
+
+      // A proxy that is already current publishes nothing.
+      await createCaller(makeCtx()).assets.ensureProxy({ id: created.id });
+      await videoProxyQueue.idle();
+      expect(signals).toHaveLength(1);
+    } finally {
+      unsubscribe();
+      unsubscribeBus();
+      stopResourceChangeFeeds();
+    }
+  });
 
   it("keeps proxies out of the asset listing", async () => {
     const created = await importVideo();

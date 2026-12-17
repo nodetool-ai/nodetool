@@ -355,7 +355,13 @@ export interface ResultMessage {
   readonly failure?: "worker" | "cancelled";
 }
 
+/** Sent once by the worker after attaching its message handler. */
+export interface ReadyMessage {
+  readonly type: "ready";
+}
+
 export type WorkerToHostMessage =
+  | ReadyMessage
   | RpcRequestMessage
   | LogMessage
   | ProgressMessage
@@ -415,6 +421,7 @@ export function isWorkerToHostMessage(
 ): value is WorkerToHostMessage {
   if (!isTagged(value)) return false;
   return (
+    value.type === "ready" ||
     value.type === "rpc" ||
     value.type === "log" ||
     value.type === "progress" ||

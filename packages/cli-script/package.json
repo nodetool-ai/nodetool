@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli-script",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Independent script command feature for NodeTool",
   "type": "module",
   "engines": {
@@ -34,6 +34,7 @@
     "@nodetool-ai/agents": "*",
     "@nodetool-ai/cli-common": "*",
     "@nodetool-ai/cli-execution": "*",
+    "@nodetool-ai/cli-local": "*",
     "@nodetool-ai/config": "*",
     "@nodetool-ai/execution": "*",
     "@nodetool-ai/models": "*",

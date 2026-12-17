@@ -26,6 +26,7 @@ import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
 import { useTimelineHistoryBatch } from "../../stores/timeline/useTimelineHistoryBatch";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { captureFrameAt } from "../../components/storyboard/lastFrame";
+import { toShotModelRef } from "../../lib/storyboard/shotModelRef";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
 
 export interface DeriveShotRequest {
@@ -131,6 +132,8 @@ export const useDeriveShotFromClip = (): UseDeriveShotFromClipResult => {
         render_mode: "reference",
         production,
         clip_model: sourceShot.clip_model
+          ? toShotModelRef(sourceShot.clip_model)
+          : undefined
       });
       const shot = useStoryboardStore
         .getState()

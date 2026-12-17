@@ -18,6 +18,19 @@ export const DEFAULT_VIDEO_PROMPT = "Describe this video in detail.";
 export const DEFAULT_UNDERSTAND_VIDEO_TOKENS = 1500;
 export const MAX_UNDERSTAND_VIDEO_TOKENS = 8192;
 
+const ASSET_DESTINATION_PROPERTIES = {
+  project_id: {
+    type: "string" as const,
+    description:
+      "Optional destination project id (full id, 12-char prefix, or personal:<user_id>). Defaults to the current project or Personal."
+  },
+  directory: {
+    type: "string" as const,
+    description:
+      "Optional project-relative subfolder (e.g. 'renders/ep01', or '.' for the project root). Ignored when output_file is set; defaults to 'Generated'."
+  }
+};
+
 export const GENERATE_IMAGE_SCHEMA: JsonSchema = {
   type: "object" as const,
   properties: {
@@ -44,6 +57,7 @@ export const GENERATE_IMAGE_SCHEMA: JsonSchema = {
       description:
         "Optional workspace-relative path to also write the result. Omit to rely on the asset URI."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     negative_prompt: { type: "string" as const },
     width: { type: "number" as const },
     height: { type: "number" as const },
@@ -100,6 +114,7 @@ export const EDIT_IMAGE_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     negative_prompt: { type: "string" as const },
     target_width: { type: "number" as const },
     target_height: { type: "number" as const },
@@ -173,7 +188,8 @@ export const SEGMENT_IMAGE_SCHEMA: JsonSchema = {
     min_confidence: {
       type: "number" as const,
       description: "Drop masks the model scores below this (0-1)."
-    }
+    },
+    ...ASSET_DESTINATION_PROPERTIES
   },
   required: ["provider", "model", "input_file"]
 };
@@ -203,6 +219,7 @@ export const GENERATE_VIDEO_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     negative_prompt: { type: "string" as const },
     num_frames: { type: "number" as const },
     duration_seconds: {
@@ -242,6 +259,7 @@ export const ANIMATE_IMAGE_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     prompt: { type: "string" as const },
     num_frames: { type: "number" as const },
     duration_seconds: {
@@ -270,12 +288,13 @@ export const VIDEO_FROM_REFERENCES_SCHEMA: JsonSchema = {
       type: "array" as const,
       items: { type: "string" as const },
       description:
-        "The references that condition the clip — workspace-relative paths or asset:// URIs. Images and videos may be mixed; each is routed by its own type. At least one is required."
+        "The references that condition the clip — workspace-relative paths or asset:// URIs. Images, videos and audio (mp3/wav/ogg/m4a/flac: a voiced take or music the clip should follow, for models that take audio references) may be mixed; each is routed by its own type. At least one image or video is required."
     },
     output_file: {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     prompt: {
       type: "string" as const,
       description:
@@ -316,6 +335,7 @@ export const GENERATE_SPEECH_SCHEMA: JsonSchema = {
       description:
         "Optional workspace-relative path to also write the audio file (mp3/wav/pcm depending on provider)."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     voice: {
       type: "string" as const,
       description:
@@ -368,7 +388,8 @@ export const GENERATE_MUSIC_SCHEMA: JsonSchema = {
       type: "string" as const,
       description:
         "Optional workspace-relative path to also write the audio file."
-    }
+    },
+    ...ASSET_DESTINATION_PROPERTIES
   },
   required: ["provider", "model", "prompt"]
 };
@@ -641,7 +662,7 @@ export const generateVideoSpec: CapabilitySpec = {
 export const animateImageSpec: CapabilitySpec = {
   name: "animate_image",
   description:
-    "Animate a source image into a video using a provider+model selected via find_model (capability=image_to_video). Source can be a workspace path or asset URI; result is saved as an asset.",
+    "Animate a source image into a video using a provider+model selected via find_model (capability=image_to_video). Source can be a workspace path or asset URI; result is saved as an asset. The image becomes the first frame, so the clip stays close to it. Do not use it for the shots of a film, trailer or ad: a still rendered for a shot comes back near-static. Generate those with generate_video_from_references from the reference images (characters, product, location, style frame).",
   inputSchema: ANIMATE_IMAGE_SCHEMA,
   category: "write",
   userMessage: (params) =>
@@ -657,7 +678,9 @@ export const videoFromReferencesSpec: CapabilitySpec = {
     "when more than one reference defines the shot — a character sheet plus a " +
     "garment, a product plus a location, a clip whose motion the new shot " +
     "should follow. `prompt` then describes the action and the camera, not the " +
-    "subjects. Result is saved as an asset.",
+    "subjects. This is the tool for the shots of a film, trailer or ad: pass " +
+    "the reference images of the cast, product, location and style, never a " +
+    "still rendered for the shot. Result is saved as an asset.",
   inputSchema: VIDEO_FROM_REFERENCES_SCHEMA,
   category: "write",
   userMessage: (params) =>
@@ -977,6 +1000,7 @@ export const BATCH_GENERATION_TOOLS = [
   "edit_image",
   "generate_video",
   "animate_image",
+  "generate_video_from_references",
   "generate_speech",
   "generate_music"
 ] as const;
@@ -1024,7 +1048,7 @@ export const GENERATE_BATCH_SCHEMA: JsonSchema = {
 export const generateBatchSpec: CapabilitySpec = {
   name: "generate_batch",
   description:
-    "Run a list of media generations in one call: images, edits, videos, animations, speech or music. The user sees one progress bar with a time estimate, which unfolds into each request. Use it instead of many separate generation calls when the requests do not depend on each other. Returns every request's asset URI or error, in request order. A failed request does not stop the others.",
+    "Run a list of media generations in one call: images, edits, videos, animations, videos from references, speech or music. The user sees one progress bar with a time estimate, which unfolds into each request. Use it instead of many separate generation calls when the requests do not depend on each other. Returns every request's asset URI or error, in request order. A failed request does not stop the others.",
   inputSchema: GENERATE_BATCH_SCHEMA,
   // The progress message names the call's own id, so a client puts the bar on this call's row.
   needsToolCallId: true,

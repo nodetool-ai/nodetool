@@ -35,9 +35,12 @@ struct Capability {
   // Optional. Called after a job's last message was delivered, to free what
   // the run held.
   void (*endRun)(js::Engine& engine, const std::string& jobId) = nullptr;
+  // Installed only into a service module whose manifest declares the need,
+  // never into a job guest.
+  bool moduleOnly = false;
 };
 
-// Every capability, installed into each new guest context.
+// Every capability. A job guest context gets each one that is not moduleOnly.
 const std::vector<Capability>& capabilities();
 
 // Applies every capability's boundary rewrite to `message`. Returns nullopt

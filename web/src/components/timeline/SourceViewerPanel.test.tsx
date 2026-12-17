@@ -15,11 +15,11 @@ const mockAsset = {
   duration: null
 };
 
+let mockActiveView = "library";
 jest.mock("@mui/material/styles", () => ({ useTheme: () => ({ vars: { palette: { text: { primary: "#fff" }, background: { default: "#000" } } }, shape: { borderRadius: 4 } }) }));
-jest.mock("../../stores/PanelStore", () => ({ usePanelStore: (selector: (state: unknown) => unknown) => selector({ panel: { activeView: "assets" } }) }));
+jest.mock("../../stores/PanelStore", () => ({ usePanelStore: (selector: (state: unknown) => unknown) => selector({ panel: { activeView: mockActiveView } }) }));
 jest.mock("../../stores/AssetGridStore", () => ({
-  useAssetsSelectedAsset: () => mockAsset,
-  useLibrarySelectedAsset: () => null
+  useLibrarySelectedAsset: () => mockAsset
 }));
 jest.mock("../../stores/timeline/TimelineUIStore", () => ({
   useTimelineUIStore: (selector: (state: unknown) => unknown) => selector({ sourceRange: mockSourceRange, setSourceRange: mockSetSourceRange }),
@@ -58,9 +58,19 @@ jest.mock("./timelineKeymap", () => ({ TIMELINE_KEYMAPS: { premiere: { sourceApp
 
 describe("SourceViewerPanel", () => {
   beforeEach(() => {
+    mockActiveView = "library";
     mockSourceRange = null;
     mockSetSourceRange.mockClear();
     mockPerformSourceEdit.mockClear();
+  });
+
+  it("displays the Library selection for both library and legacy assets views", () => {
+    const view = render(<SourceViewerPanel />);
+    expect(screen.getByText("Beach scene")).toBeInTheDocument();
+
+    mockActiveView = "assets";
+    view.rerender(<SourceViewerPanel />);
+    expect(screen.getByText("Beach scene")).toBeInTheDocument();
   });
 
   it("passes entered seconds to Append as milliseconds", () => {

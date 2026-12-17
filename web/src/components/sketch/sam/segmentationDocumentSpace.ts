@@ -1,7 +1,8 @@
 import type { LayerContentBounds, SegmentationMask, SegmentationSourceMetadata } from "../types";
 import { createDefaultDocument, createDefaultLayer, cloneTransform } from "../types";
 import { setCanvasRasterBounds } from "../transform/geometry/layerGeometry";
-import { dataUrlToCanvas, deserializeLayerData } from "../serialization";
+import { decodeSketchLayerData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
+import { dataUrlToCanvas } from "../serialization";
 import { reconcileLayerToDocumentSpace } from "../rendering/canvas2d/reconcile";
 
 interface DocumentSpaceSegmentationRaster {
@@ -49,7 +50,7 @@ export async function rasterizeSegmentationToDocumentSpace(
     throw new Error("Failed to rasterize segmentation result in document space");
   }
 
-  const decoded = deserializeLayerData(
+  const decoded = decodeSketchLayerData(
     serialized,
     sourceMetadata.canvasSize.width,
     sourceMetadata.canvasSize.height

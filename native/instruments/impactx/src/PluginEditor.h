@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "ui/ImpactComponents.h"
 #include "ui/ImpactLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
@@ -114,6 +115,7 @@ private:
     juce::Rectangle<int> monitorPanelRect_;
     juce::Rectangle<int> masterPanelRect_;
     juce::Rectangle<int> sequencerPanelRect_;
+    nt::BackgroundCache bgCache_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ImpactXAudioProcessorEditor)
 };
