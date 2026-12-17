@@ -15,6 +15,8 @@
 #include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QScopeGuard>
+#include <QSet>
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
@@ -112,10 +114,22 @@ private:
         QPointer<QTcpSocket> guard(socket);
         QObject::connect(socket, &QObject::destroyed, this, [this, socket]() {
             m_buffers.remove(socket);
+            m_handling.remove(socket);
+            m_closed.remove(socket);
         });
         QObject::connect(socket, &QTcpSocket::readyRead, socket, [self, guard]() {
             if (!self || !guard) return;
-            self->m_buffers[guard.data()].append(guard->readAll());
+            // A handler may spin a nested event loop (QTest::qWait flushes deferred
+            // deletes). Deleting the socket there would free it inside its own
+            // readyRead emission, so a disconnect during handling deletes it after.
+            QTcpSocket* const socket = guard.data();
+            self->m_handling.insert(socket);
+            const auto done = qScopeGuard([self, guard, socket] {
+                if (!self) return;
+                self->m_handling.remove(socket);
+                if (guard && self->m_closed.remove(socket)) guard->deleteLater();
+            });
+            self->m_buffers[socket].append(guard->readAll());
             while (self && guard) {
                 auto it = self->m_buffers.find(guard.data());
                 if (it == self->m_buffers.end()) return;
@@ -136,7 +150,14 @@ private:
                 self->handle(guard, head, body);
             }
         });
-        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        QObject::connect(socket, &QTcpSocket::disconnected, this, [this, guard] {
+            if (!guard) return;
+            if (m_handling.contains(guard.data())) {
+                m_closed.insert(guard.data());
+            } else {
+                guard->deleteLater();
+            }
+        });
     }
 
     void writeHead(QTcpSocket* s, int status, const char* reason, const QHash<QByteArray, QByteArray>& headers) {
@@ -266,6 +287,9 @@ private:
 
     mutable QMutex m_mutex;
     QHash<QTcpSocket*, QByteArray> m_buffers;
+    // Sockets inside their readyRead handler, and those that disconnected meanwhile.
+    QSet<QTcpSocket*> m_handling;
+    QSet<QTcpSocket*> m_closed;
     QHash<QByteArray, ServedFile> m_files;
     std::vector<RecordedRequest> m_requests;
     JsonHandler m_json;
