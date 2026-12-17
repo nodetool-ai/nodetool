@@ -80,6 +80,22 @@ export function registerNodeCommands(program: Command): void {
     .option("--json", "Print the full run result as JSON")
     .option("--install-missing", "Authorize missing node pack installation, then re-execute once")
     .action(async (nodeType: string, opts: NodeRunCliOptions) => {
+      let localDbAttempted = false;
+      let localDbReleased = false;
+      let localDbReleasePromise: Promise<void> | null = null;
+      const closeLocalDbIfOpen = async (): Promise<void> => {
+        if (!localDbAttempted || localDbReleased) return;
+        const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+        localDbReleasePromise ??= closeLocalDb()
+          .then(() => {
+            localDbReleased = true;
+          })
+          .finally(() => {
+            localDbReleasePromise = null;
+          });
+        await localDbReleasePromise;
+      };
+      let exitCode: number | null = null;
       try {
         const { runSingleNode } = await import("@nodetool-ai/cli-execution/node/run-node");
 
@@ -97,11 +113,11 @@ export function registerNodeCommands(program: Command): void {
           | ((key: string) => Promise<string | null>)
           | undefined;
         if (useSecrets) {
-          const { initMigratedDb } = await import("@nodetool-ai/models");
+          const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
           const { resolveLocalSecret } = await import("@nodetool-ai/cli-local/local-secrets");
           const { initMasterKey } = await import("@nodetool-ai/security");
-          const { getDefaultDbPath } = await import("@nodetool-ai/config");
-          await initMigratedDb(getDefaultDbPath());
+          localDbAttempted = true;
+          await setupLocalDb({ unlockSecrets: false });
           try {
             await initMasterKey();
           } catch {
@@ -116,34 +132,41 @@ export function registerNodeCommands(program: Command): void {
         }
         const result = await runSingleNode(nodeType, runOptions);
         if (!result.ok && (commandMissingRuntime(result) || commandMissingPack(result))) {
+          await closeLocalDbIfOpen();
           const exit = await installMissingPacksAndReexec(result, { command: "node-run", installMissing: opts.installMissing });
-          if (exit !== null) { process.exit(exit); }
-          process.exit(printCommandError(result, opts.json));
-        }
-
-        const { printRunJson, previewJson } = await import("@nodetool-ai/cli-execution/run-json");
-        if (opts.json) {
-          await printRunJson(result);
+          exitCode = exit !== null ? exit : printCommandError(result, opts.json);
         } else {
-          const mark = result.ok ? "✅" : "❌";
-          console.log(
-            `\n${mark} ${nodeType}${result.title ? ` (${result.title})` : ""} — ${result.durationMs}ms`
-          );
-          if (result.error) console.log(`\nError: ${result.error}`);
-          if (result.chunks.length > 0) {
-            console.log(`\nEmitted ${result.chunks.length} record(s):`);
-            for (const chunk of result.chunks) {
-              console.log(`  ${previewJson(chunk, 500)}`);
+          const { printRunJson, previewJson } = await import("@nodetool-ai/cli-execution/run-json");
+          if (opts.json) {
+            await printRunJson(result);
+          } else {
+            const mark = result.ok ? "✅" : "❌";
+            console.log(
+              `\n${mark} ${nodeType}${result.title ? ` (${result.title})` : ""} — ${result.durationMs}ms`
+            );
+            if (result.error) console.log(`\nError: ${result.error}`);
+            if (result.chunks.length > 0) {
+              console.log(`\nEmitted ${result.chunks.length} record(s):`);
+              for (const chunk of result.chunks) {
+                console.log(`  ${previewJson(chunk, 500)}`);
+              }
+            } else if (result.ok) {
+              console.log("\n(no output emitted)");
             }
-          } else if (result.ok) {
-            console.log("\n(no output emitted)");
           }
+          exitCode = result.ok ? 0 : 1;
         }
-        process.exit(result.ok ? 0 : 1);
       } catch (e) {
-        const exit = await installMissingPacksAndReexec(e, { command: "node-run", installMissing: opts.installMissing });
-        if (exit !== null) { process.exit(exit); }
-        process.exit(printCommandError(e, opts.json));
+        if (commandMissingRuntime(e) || commandMissingPack(e)) {
+          await closeLocalDbIfOpen();
+          const exit = await installMissingPacksAndReexec(e, { command: "node-run", installMissing: opts.installMissing });
+          exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+        } else {
+          exitCode = printCommandError(e, opts.json);
+        }
+      } finally {
+        await closeLocalDbIfOpen();
       }
+      process.exit(exitCode ?? 1);
     });
 }

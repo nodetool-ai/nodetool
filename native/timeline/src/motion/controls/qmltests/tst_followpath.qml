@@ -17,6 +17,7 @@ Item {
             const tracks = findChild(editor, "tracksRegion")
             verify(tracks)
             tracks.gestures.selection = ["c"]
+            editor.focusPanel("motion")
             let picker
             tryVerify(() => { picker = findChild(editor, "followPathShapePicker"); return picker !== null })
             tryCompare(picker, "count", 2)

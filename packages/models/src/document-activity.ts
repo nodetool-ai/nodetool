@@ -7,7 +7,7 @@
  */
 import { and, asc, eq, max } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { documentActivity } from "./schema/document-activity.js";
 
 /** `file_erased` records an erase on each document that referred to the file (FR79). */

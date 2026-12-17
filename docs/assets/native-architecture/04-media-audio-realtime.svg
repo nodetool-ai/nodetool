@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 840" width="1440" height="840" role="img" aria-labelledby="t d">
+  <title id="t">Media, Audio &amp; Realtime Pipelines</title>
+  <desc id="d">Three clean horizontal tracks showing video decode and QRhi compositing, lock-free audio and plugin mixing, and the bounded-stall realtime engine.</desc>
+  <defs>
+            <linearGradient id="canvas-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0b0d11"/>
+              <stop offset="100%" stop-color="#08090c"/>
+            </linearGradient>
+            <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="14" cy="14" r="0.9" fill="#232732" fill-opacity="0.45"/>
+            </pattern>
+            
+                <marker id="arr-neutral" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#8a92a0"/>
+                </marker>
+                
+                <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#5b8ee6"/>
+                </marker>
+                
+                <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#22d3ee"/>
+                </marker>
+                
+                <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#34d399"/>
+                </marker>
+                
+                <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#d07bf2"/>
+                </marker>
+                
+                <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f59e0b"/>
+                </marker>
+                
+                <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f87171"/>
+                </marker>
+                </defs>
+<rect width="1440" height="840" rx="18" fill="url(#canvas-bg)"/><rect width="1440" height="840" rx="18" fill="url(#dots)"/><rect x="0.75" y="0.75" width="1438.5" height="838.5" rx="17.5" fill="none" stroke="#1f232c" stroke-width="1.5"/>
+<g><rect x="56" y="160" width="1328" height="178" rx="14" fill="#1a1221" fill-opacity="0.7" stroke="#4c2b5e" stroke-width="1.25"/><rect x="56" y="178" width="4" height="22" rx="2" fill="#d07bf2"/><text x="76" y="194" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#e4aef9">VIDEO &amp; COMPOSITING  (native/timeline-player)</text><text x="76" y="214" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Shared by timeline and node-editor via NodeTool.TimelinePlayer</text></g>
+<g><rect x="56" y="388" width="1328" height="186" rx="14" fill="#111926" fill-opacity="0.7" stroke="#284166" stroke-width="1.25"/><rect x="56" y="406" width="4" height="22" rx="2" fill="#5b8ee6"/><text x="76" y="422" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#9bc0ff">AUDIO, SYNTHS &amp; PLUGINS  (audio-io · juce-bridge · vst-host)</text><text x="76" y="442" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Zero allocations or locks on the audio callback thread</text></g>
+<g><rect x="56" y="610" width="1328" height="178" rx="14" fill="#0e1c1f" fill-opacity="0.7" stroke="#1d4e59" stroke-width="1.25"/><rect x="56" y="628" width="4" height="22" rx="2" fill="#22d3ee"/><text x="76" y="644" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#7de8f7">REALTIME ENGINE  (native/realtime)</text><text x="76" y="664" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Qt-free live &amp; offline engine — same C++ audio core compiles to wasm32 AudioWorklet</text></g>
+<path d="M 366 271 L 404 271" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-green)"/>
+<path d="M 694 271 L 732 271" fill="none" stroke="#d07bf2" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-purple)"/>
+<path d="M 1022 271 L 1060 271" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-teal)"/>
+<path d="M 420 476 L 472 476 L 472 494 L 520 494" fill="none" stroke="#d07bf2" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-purple)"/>
+<path d="M 420 534 L 472 534 L 472 514 L 520 514" fill="none" stroke="#f59e0b" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr-amber)"/>
+<path d="M 884 504 L 984 504" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-green)"/>
+<path d="M 1168.0 456 L 1168.0 322" fill="none" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr-green)"/>
+<path d="M 366 721 L 404 721" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-teal)"/>
+<path d="M 694 721 L 732 721" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+<path d="M 1022 721 L 1060 721" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-green)"/>
+<g><rect x="80" y="224" width="286" height="94" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="223.0" y="257.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">MediaStore</text><text x="223.0" y="278.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">RAII MediaLease</text><text x="223.0" y="297.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7ee8bf">LeaseIo → AVIO</text></g>
+<g><rect x="408" y="224" width="286" height="94" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><text x="551.0" y="257.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Decode Pool</text><text x="551.0" y="278.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">FFmpeg · HW decode</text><text x="551.0" y="297.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">VideoToolbox / VAAPI</text></g>
+<g><rect x="736" y="224" width="286" height="94" rx="10" fill="#0e1c1f" stroke="#1d4e59" stroke-width="1.4"/><text x="879.0" y="257.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">SceneEval</text><text x="879.0" y="278.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Immutable immer tree</text><text x="879.0" y="297.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7de8f7">Yoga · HarfBuzz · 3D</text></g>
+<g><rect x="1064" y="224" width="286" height="94" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><rect x="1078" y="224" width="258" height="3" rx="1.5" fill="#d07bf2"/><text x="1207.0" y="257.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">PreviewCompositor</text><text x="1207.0" y="278.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">QRhi Render Thread</text><text x="1207.0" y="297.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">Metal / Vulkan shaders</text></g>
+<g><rect x="80" y="452" width="340" height="48" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><text x="250.0" y="472.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Built-In Synths (JUCE 8)</text><text x="250.0" y="493.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">15 in-process synths · juce-bridge</text></g>
+<g><rect x="80" y="510" width="340" height="48" rx="10" fill="#1d160c" stroke="#5c4218" stroke-width="1.4" stroke-dasharray="6 4"/><text x="250.0" y="530.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">VST3 / AU Plugins (vst-host)</text><text x="250.0" y="551.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Isolated child · JSONL + shared mem</text></g>
+<g><rect x="524" y="456" width="360" height="96" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><text x="704.0" y="490.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Audio Mixer</text><text x="704.0" y="511.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Clips · MIDI · DSP · automation</text><text x="704.0" y="530.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#9bc0ff">nodetool_kernels</text></g>
+<g><rect x="988" y="456" width="360" height="96" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><rect x="1002" y="456" width="332" height="3" rx="1.5" fill="#34d399"/><text x="1168.0" y="490.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">audio-io Device</text><text x="1168.0" y="511.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">miniaudio + SPSC ring</text><text x="1168.0" y="530.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7ee8bf">Seqlock master clock</text></g>
+<g><rect x="80" y="674" width="286" height="94" rx="10" fill="#0e1c1f" stroke="#1d4e59" stroke-width="1.4"/><text x="223.0" y="707.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Prepare Thread</text><text x="223.0" y="728.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Loads Plan IR v1 JSON</text><text x="223.0" y="747.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7de8f7">Owns all allocations</text></g>
+<g><rect x="408" y="674" width="286" height="94" rx="10" fill="#1d160c" stroke="#5c4218" stroke-width="1.4"/><text x="551.0" y="707.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Seqlock Handoff</text><text x="551.0" y="728.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">immediate · audio · synced</text><text x="551.0" y="747.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#fcd36a">Zero-lock param table</text></g>
+<g><rect x="736" y="674" width="286" height="94" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><rect x="750" y="674" width="258" height="3" rx="1.5" fill="#34d399"/><text x="879.0" y="707.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Audio RT Thread</text><text x="879.0" y="728.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Fixed-quantum C DSP ABI</text><text x="879.0" y="747.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#7ee8bf">Also targets wasm32</text></g>
+<g><rect x="1064" y="674" width="286" height="94" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><rect x="1078" y="674" width="258" height="3" rx="1.5" fill="#d07bf2"/><text x="1207.0" y="707.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">WebGPU Surface</text><text x="1207.0" y="728.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">wgpu-native + offline export</text><text x="1207.0" y="747.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">Audio-synced swap</text></g>
+
+            <g>
+              <text x="56" y="54" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600"
+                    letter-spacing="1.6" fill="#5b8ee6">04 / 05 · MEDIA, AUDIO &amp; REALTIME</text>
+              <text x="56" y="88" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="700"
+                    fill="#f7f8f8">Media, Audio &amp; Realtime Pipelines</text>
+              <text x="56" y="114" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400"
+                    fill="#8f97a6">Three lock-free, thread-isolated pipelines powering timeline playback, instruments, and live rendering</text>
+              <line x1="56" y1="136" x2="1384" y2="136" stroke="#1c2029" stroke-width="1"/>
+            </g>
+            
+<g><rect x="1064.8" y="350.0" width="206.4" height="26" rx="13" fill="#0b0d12" stroke="#1e523d" stroke-width="1.2"/><text x="1168.0" y="367.2" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#7ee8bf">AudioClockFeed (seqlock)</text></g>
+</svg>

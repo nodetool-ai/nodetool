@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -192,6 +193,11 @@ private:
     struct LatencyTargetRegistry;
 
     bool sendSync(const QJsonObject& request, QJsonObject* reply, QString* error, int timeoutMs, std::stop_token stop = {});
+    [[nodiscard]] bool isWorkerRunning() const;
+    template <typename Fn>
+    bool postToWorker(Fn&& fn);
+    template <typename Fn>
+    bool callOnWorkerBlocking(Fn&& fn);
 
     mutable std::mutex m_configMutex;
     QString m_overrideExecutable;
@@ -202,10 +208,15 @@ private:
     // Shared with HostWorker so m_thread updates latency sinks directly without dereferencing VstHostClient.
     std::shared_ptr<LatencyTargetRegistry> m_latencyRegistry;
 
+    // Guards m_shutDown, m_shutdownDone, m_activeDispatches, and m_worker lifetime transitions.
+    mutable std::mutex m_workerMutex;
+    std::condition_variable m_workerCv;
+    std::size_t m_activeDispatches = 0;
     QThread m_thread;
     std::unique_ptr<HostWorker> m_worker;
     std::atomic<std::uint64_t> m_hostEpoch{1};
     bool m_shutDown = false;
+    bool m_shutdownDone = false;
 };
 
 // Shared process-level client instance, shut down automatically on QCoreApplication::aboutToQuit.

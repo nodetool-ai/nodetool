@@ -10,6 +10,7 @@
  * `estimateWorkflowCost`. Returns null when there is no graph to price.
  */
 
+import { isObjectLike, isString } from "../utils/typePredicates";
 import { useMemo } from "react";
 import {
   estimateWorkflowCost,
@@ -36,14 +37,11 @@ export interface CostEstimateNode {
  * outer object priced every model-picker node as unknown.
  */
 function propertyValues(data: unknown): Record<string, unknown> | undefined {
-  if (!data || typeof data !== "object") {
+  if (!isObjectLike(data)) {
     return undefined;
   }
-  const outer = data as Record<string, unknown>;
-  const nested = outer.properties;
-  return nested && typeof nested === "object" && !Array.isArray(nested)
-    ? (nested as Record<string, unknown>)
-    : outer;
+  const nested = data.properties;
+  return isObjectLike(nested) && !Array.isArray(nested) ? nested : data;
 }
 
 /**
@@ -52,11 +50,11 @@ function propertyValues(data: unknown): Record<string, unknown> | undefined {
  * title.
  */
 function userTitle(data: unknown): string | undefined {
-  if (!data || typeof data !== "object") {
+  if (!isObjectLike(data)) {
     return undefined;
   }
-  const title = (data as { title?: unknown }).title;
-  return typeof title === "string" && title.trim() !== "" ? title : undefined;
+  const title = data.title;
+  return isString(title) && title.trim() !== "" ? title : undefined;
 }
 
 /** Price a graph. Pure but for the metadata lookup the caller supplies. */

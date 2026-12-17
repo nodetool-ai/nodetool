@@ -245,10 +245,18 @@ function emitVariantHeader(out: string[], v: VariantDecl): void {
   out.push("");
 }
 
-function emitVariantCodecHeader(out: string[], v: VariantDecl): void {
+function variantSignatureOf(v: VariantDecl): string {
+  return getUniqueVariantOptions(v)
+    .map((u) => u.cppType)
+    .join(", ");
+}
+
+function emitVariantCodecHeader(out: string[], v: VariantDecl, emitOverload: boolean): void {
   out.push(`${v.name} fromJson_${v.name}(const nlohmann::json& val);`);
   out.push(`nlohmann::json toJson_${v.name}(const ${v.name}& val);`);
-  out.push(`nlohmann::json toJson(const ${v.name}& val);`);
+  if (emitOverload) {
+    out.push(`nlohmann::json toJson(const ${v.name}& val);`);
+  }
 }
 
 function emitEnumSource(out: string[], e: EnumDecl): void {
@@ -387,7 +395,8 @@ function emitToJsonValueExpr(expr: string, t: TypeIR): string {
 function emitVariantSource(
   out: string[],
   v: VariantDecl,
-  structByName: ReadonlyMap<string, StructDecl>
+  structByName: ReadonlyMap<string, StructDecl>,
+  emitOverload: boolean
 ): void {
   out.push(`${v.name} fromJson_${v.name}(const nlohmann::json& val) {`);
   if (v.discriminator) {
@@ -472,7 +481,9 @@ function emitVariantSource(
   out.push("        return nlohmann::json(nullptr);");
   out.push("    }, val);");
   out.push("}", "");
-  out.push(`nlohmann::json toJson(const ${v.name}& val) { return toJson_${v.name}(val); }`, "");
+  if (emitOverload) {
+    out.push(`nlohmann::json toJson(const ${v.name}& val) { return toJson_${v.name}(val); }`, "");
+  }
 }
 
 function emitTypedValueAssign(
@@ -1177,11 +1188,15 @@ export function emitPortableCpp(
     "nlohmann::json toJson(const OpaqueJson& val);",
     ""
   );
+  const seenHeaderVariantSigs = new Set<string>();
   for (const item of walk.decls) {
     if (item.kind === "struct") {
       emitStructCodecHeader(codecH, item.decl);
     } else {
-      emitVariantCodecHeader(codecH, item.decl);
+      const sig = variantSignatureOf(item.decl);
+      const emitOverload = !seenHeaderVariantSigs.has(sig);
+      seenHeaderVariantSigs.add(sig);
+      emitVariantCodecHeader(codecH, item.decl, emitOverload);
     }
   }
   codecH.push("", `}  // namespace ${opts.namespaceName}`, "");
@@ -1250,11 +1265,15 @@ export function emitPortableCpp(
   for (const e of walk.enums) {
     emitEnumSource(cpp, e);
   }
+  const seenSourceVariantSigs = new Set<string>();
   for (const item of walk.decls) {
     if (item.kind === "struct") {
       emitStructSource(cpp, item.decl);
     } else {
-      emitVariantSource(cpp, item.decl, structByName);
+      const sig = variantSignatureOf(item.decl);
+      const emitOverload = !seenSourceVariantSigs.has(sig);
+      seenSourceVariantSigs.add(sig);
+      emitVariantSource(cpp, item.decl, structByName, emitOverload);
     }
   }
 

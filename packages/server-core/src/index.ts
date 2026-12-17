@@ -101,9 +101,19 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
   }
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof WorkflowValidationError) return reply.code(422).send({ error: error.message, code: error.code, validation_issues: error.issues });
-    if (error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) return reply.code(error.statusCode).send({ error: error.message });
+    if (error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) {
+      const payload: Record<string, unknown> = { error: error.message };
+      if ("code" in error && typeof error.code === "string") payload.code = error.code;
+      if ("data" in error && error.data !== undefined) payload.details = error.data;
+      else if ("details" in error && error.details !== undefined) payload.details = error.details;
+      return reply.code(error.statusCode).send(payload);
+    }
     if (error instanceof z.ZodError || isSchemaCheckError(error)) return reply.code(400).send({ error: "Invalid request", issues: error.issues });
     if (error instanceof Error && "code" in error && error.code === "AMBIGUOUS_RESOURCE_ID") return reply.code(409).send({ error: error.message, code: error.code });
+    if (error instanceof Error && "code" in error && error.code === "conflict") {
+      const details = "data" in error && error.data !== undefined ? error.data : undefined;
+      return reply.code(409).send(details !== undefined ? { error: error.message, code: "CONFLICT", details } : { error: error.message, code: "CONFLICT" });
+    }
     app.log.error(error);
     return reply.code(500).send({ error: "Request failed" });
   });
@@ -128,7 +138,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
     return { workflows: page, next: rows.length > limit ? page[page.length - 1]?.id ?? null : null };
   });
   app.post("/api/workflows", { schema: { body: objectBody } }, async request => {
-    const body = workflowBody.parse(request.body);
+    const { created_at: _createdAt, updated_at: _updatedAt, ...body } = workflowBody.parse(request.body);
     return options.repository.put("workflows", user(request), { ...body, graph: body.graph ?? { nodes: [], edges: [] }, run_mode: body.run_mode ?? "workflow" });
   });
   app.get<{ Params: { id: string } }>("/api/workflows/:id", { schema: { params: idParams } }, async (request, reply) => {
@@ -138,7 +148,14 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
   app.put<{ Params: { id: string } }>("/api/workflows/:id", { schema: { params: idParams, body: objectBody } }, async (request, reply) => {
     const existing = await options.repository.get("workflows", user(request), request.params.id);
     if (!existing) return reply.code(404).send({ error: "Workflow not found" });
-    return options.repository.put("workflows", user(request), { ...existing, ...workflowBody.parse(request.body), id: existing.id });
+    const { created_at: _createdAt, updated_at: _updatedAt, ...body } = workflowBody.parse(request.body);
+    return options.repository.put("workflows", user(request), {
+      ...existing,
+      ...body,
+      id: existing.id,
+      created_at: existing.created_at,
+      updated_at: existing.updated_at
+    });
   });
   app.delete<{ Params: { id: string } }>("/api/workflows/:id", { schema: { params: idParams } }, async (request, reply) => {
     if (!await options.repository.delete("workflows", user(request), request.params.id)) return reply.code(404).send({ error: "Workflow not found" });

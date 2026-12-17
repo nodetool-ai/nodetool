@@ -280,7 +280,7 @@ export const sharedRecipeOperations = recipe => {
     const existingScript = scripts.find(script => script.key === scriptId);
     const timeoutSeconds = spec.strategy === "agentic" ? 120 : 60;
     if (existingScript) existingScript.document.timeoutSeconds = Math.max(existingScript.document.timeoutSeconds, timeoutSeconds);
-    else scripts.push({key: scriptId, name: names[spec.intent], version: 1, document: {schemaVersion: 1, code: codes[spec.intent], inputs: Object.entries(contract.inputs).map(([name, port]) => ({name, type: port.type})), outputs: Object.entries(contract.outputs).map(([name, port]) => ({name, type: port.type})), packages: [], secrets: [], timeoutSeconds, tests: []}});
+    else scripts.push({key: scriptId, name: names[spec.intent], version: 1, document: {schemaVersion: 1, code: codes[spec.intent], inputs: Object.entries(contract.inputs).map(([name, port]) => ({name, type: port.type})), outputs: Object.entries(contract.outputs).map(([name, port]) => ({name, type: port.type})), secrets: [], timeoutSeconds, tests: []}});
   }
   return {operations, scripts};
 };

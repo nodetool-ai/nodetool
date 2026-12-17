@@ -84,8 +84,8 @@ Basic.ComboBox {
     indicator: Ui.Icon { x: root.width - width - Metrics.md; y: (root.height - height) / 2; name: "arrowDropDown"; tone: root.enabled ? Ui.Text.Secondary : Ui.Text.Disabled }
     background: Rectangle {
         radius: Metrics.radiusControl; color: root.enabled ? Theme.surfaceInput : Theme.actionDisabled
-        border.width: root.visualFocus ? Metrics.focus : Metrics.border
-        border.color: !root.valid ? Theme.borderError : root.visualFocus ? Theme.borderFocus : Theme.borderControl
+        border.width: root.visualFocus || root.popup.visible ? Metrics.focus : Metrics.border
+        border.color: !root.valid ? Theme.borderError : root.visualFocus || root.popup.visible ? Theme.borderFocus : root.hovered && root.enabled && !root.readOnly ? Qt.tint(Theme.borderControl, Theme.actionPressed) : Theme.borderControl
     }
     delegate: Basic.ItemDelegate {
         id: item

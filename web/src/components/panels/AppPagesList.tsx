@@ -1,40 +1,38 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import React, { useMemo } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import React from "react";
 import { useTranslation } from "react-i18next";
 
 import { useAppMenuActions } from "./useAppMenuActions";
 import {
+  BORDER_RADIUS,
   Caption,
   CONTROL,
-  Divider,
+  FlexColumn,
+  ICON_SIZE,
   ListGroup,
   ListItemRow,
   SectionHeader,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
 
 const PAGE_ROW_SX = {
-  minHeight: CONTROL.height.xl,
+  minHeight: CONTROL.height.lg,
+  borderRadius: BORDER_RADIUS.sm,
   gap: SPACING.md,
-  px: SPACING.xl
+  px: SPACING.md,
+  py: SPACING.xs,
+  color: "text.primary",
+  "& .MuiListItemIcon-root": {
+    minWidth: ICON_SIZE.lg,
+    color: "text.secondary",
+    "& svg": { fontSize: ICON_SIZE.md }
+  }
 } as const;
 
-const styles = (theme: Theme) =>
-  css({
-    paddingBottom: getSpacingPx(SPACING.xl),
-    "& .row-icon": {
-      display: "flex",
-      flexShrink: 0,
-      color: theme.vars.palette.text.secondary,
-      "& svg": {
-        fontSize: "var(--fontSizeBig)"
-      }
-    }
-  });
+const PAGE_ROW_TEXT_SX = {
+  "& .MuiListItemText-primary": {
+    color: "text.primary"
+  }
+} as const;
 
 interface AppPagesListProps {
   /** Dismisses the sheet so the opened destination isn't hidden behind it. */
@@ -44,24 +42,22 @@ interface AppPagesListProps {
 }
 
 /**
- * The app-level destinations (Tutorials, Help, Downloads, …) as rows in the
- * rail's More panel, on desktop and in the mobile browse sheet. Entries with
- * placement "palette" stay out: they have a door on every screen.
+ * The app-level destinations (Examples, Tutorials, Costs, Help, Downloads, …)
+ * as rows in the rail's More panel. Entries with placement "palette" stay out:
+ * they have another door on every screen.
  */
 const AppPagesList: React.FC<AppPagesListProps> = ({
   onAction,
   showSectionTitle = false
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const listStyles = useMemo(() => styles(theme), [theme]);
   const actions = useAppMenuActions(onAction);
   const filteredActions = actions.filter(
     (action) => action.placement === "more"
   );
 
   return (
-    <div css={listStyles}>
+    <FlexColumn sx={{ pb: SPACING.md }}>
       {showSectionTitle && filteredActions.length > 0 && (
         <SectionHeader
           title={t("i18n-next58.panels.application")}
@@ -70,26 +66,21 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
       )}
       <ListGroup compact flush>
         {filteredActions.map((action) => (
-          <React.Fragment key={action.key}>
-            <ListItemRow
-              onClick={action.onClick}
-              buttonSx={PAGE_ROW_SX}
-              icon={
-                <span className="row-icon" aria-hidden>
-                  {action.icon}
-                </span>
-              }
-              primary={action.label}
-            >
-              {action.secondary && (
-                <Caption color="secondary">{action.secondary}</Caption>
-              )}
-            </ListItemRow>
-            {action.dividerAfter && <Divider />}
-          </React.Fragment>
+          <ListItemRow
+            key={action.key}
+            onClick={action.onClick}
+            buttonSx={PAGE_ROW_SX}
+            textSx={PAGE_ROW_TEXT_SX}
+            icon={action.icon}
+            primary={action.label}
+          >
+            {action.secondary && (
+              <Caption color="secondary">{action.secondary}</Caption>
+            )}
+          </ListItemRow>
         ))}
       </ListGroup>
-    </div>
+    </FlexColumn>
   );
 };
 

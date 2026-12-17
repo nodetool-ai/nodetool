@@ -55,7 +55,6 @@
 #include "ai/GenerationTransport.h"
 #include "model/TimelineTypes.h"
 #include "music/MusicBounce.h"
-#include "server/AssetCache.h"
 #include "server/AutosaveController.h"
 
 #include <QAbstractListModel>
@@ -73,6 +72,7 @@
 
 class QThread;
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 class TestMusicJobs;
 class TestMusicWire;
 class TestMusicChrome;

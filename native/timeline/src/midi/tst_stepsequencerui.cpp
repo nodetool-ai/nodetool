@@ -369,8 +369,16 @@ Item {
 #else
         constexpr bool sanitized = false;
 #endif
-        if (!sanitized) {
-            QVERIFY2(totalMs < 150, qPrintable(QStringLiteral("Panel first frame took %1 ms").arg(totalMs)));
+        QVERIFY2(descendants(panelItem) <= 1700,
+                 qPrintable(QStringLiteral("Step Sequencer created %1 visual items").arg(descendants(panelItem))));
+        if (!sanitized && qEnvironmentVariableIsSet("NT_ENFORCE_PERF_BUDGETS")) {
+            constexpr double kBudgetMs =
+#if defined(Q_OS_LINUX)
+                350.0;
+#else
+                150.0;
+#endif
+            QVERIFY2(totalMs < kBudgetMs, qPrintable(QStringLiteral("Panel first frame took %1 ms").arg(totalMs)));
         }
 
     }

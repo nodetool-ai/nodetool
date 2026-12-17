@@ -14,7 +14,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, like, lt, lte } from "drizzle-orm";
 import { createLogger } from "@nodetool-ai/config";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { errorTraces } from "./schema/error-traces.js";
 import {
   type ErrorTraceContext,

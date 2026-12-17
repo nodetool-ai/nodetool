@@ -4,6 +4,7 @@
 #include "js/engine.h"
 #include "kernel/correlation.h"
 #include "kernel/graph.h"
+#include "kernel/guest.h"
 #include "kernel/inbox.h"
 #include "kernel/normalize.h"
 #include "kernel/runner.h"
@@ -820,6 +821,110 @@ void engineInterruptStaysUncatchableInHostCalls() {
   CHECK(escaped);
 }
 
+void engineEmptyAdoptedAndExternalBuffersDoNotLeak() {
+  // F21: adopting empty bytes or creating an empty externalArrayBuffer must
+  // destroy the AdoptedBytes / release the NativePayload owner cleanly.
+  auto e = js::createQuickJsEngine();
+  struct TrackedEmptyBytes final : js::AdoptedBytes {
+    bool* destroyed;
+    explicit TrackedEmptyBytes(bool* flag) : destroyed(flag) {}
+    ~TrackedEmptyBytes() override { *destroyed = true; }
+    uint8_t* data() noexcept override { return nullptr; }
+    size_t size() const noexcept override { return 0; }
+    uint8_t* resize(size_t) noexcept override { return nullptr; }
+  };
+  bool destroyed = false;
+  js::Value adopted = e->adoptBytes(std::make_unique<TrackedEmptyBytes>(&destroyed));
+  CHECK(destroyed);
+  CHECK(e->isBytes(adopted));
+  CHECK(e->byteLength(adopted) == 0);
+  CHECK(e->toBytes(adopted).empty());
+
+  auto owner = std::make_shared<js::NativePayload>();
+  js::Value ext = e->externalArrayBuffer(nullptr, 0, owner);
+  CHECK(owner.use_count() == 1);
+  CHECK(e->isBytes(ext));
+  CHECK(e->byteLength(ext) == 0);
+  e->detachArrayBuffer(ext);
+  CHECK(e->isDetached(ext));
+}
+
+void guestUnregistersIoOnRunFailure() {
+  // F2: GuestExecutor::run must unregister StreamIO even when the guest
+  // streaming run rejects or throws, and Guest::begin() must clear stale entries.
+  struct DummyStreamIO final : gr::StreamIO {
+    Task<std::optional<std::pair<std::string, gr::Envelope>>> next(std::optional<std::string>) override {
+      co_return std::nullopt;
+    }
+    Task<void> emit(std::string, std::optional<Json>, std::optional<gr::Lineage>) override { co_return; }
+    Task<void> emitGroup(Json, std::optional<gr::Lineage>) override { co_return; }
+    Task<void> drop(std::string, gr::Lineage) override { co_return; }
+    void complete(const std::string&) override {}
+    bool hasBuffered(const std::string&) override { return false; }
+    bool hasStream(const std::string&) override { return false; }
+    gr::Scope scopeFor(const std::string&) override { return {}; }
+    gr::Scope invocationScope() override { return {}; }
+  };
+
+  auto e = js::createQuickJsEngine();
+  gr::Guest guest(*e);
+  const std::string moduleSrc = R"JS(
+    globalThis.__lastIoId = 0;
+    globalThis.__nodetool = {
+      begin() {},
+      describe() { return JSON.stringify({ has_run: true }); },
+      create() { return 1; },
+      release() {},
+      run(_id, ioId) {
+        globalThis.__lastIoId = ioId;
+        return Promise.reject(new Error('stream boom'));
+      }
+    };
+  )JS";
+  std::vector<uint8_t> bundle(moduleSrc.begin(), moduleSrc.end());
+  guest.load(bundle, "f2-guest.mjs");
+  guest.begin("job-1", "wf-1");
+  auto exec = guest.create(Json{{"id", "n1"}, {"type", "test.stream"}});
+  CHECK(exec->hasRun());
+
+  bool rejected = false;
+  {
+    DummyStreamIO io;
+    Loop& loop = Loop::current();
+    loop.setPump([&guest] { return guest.pump(); });
+    bool done = false;
+    auto driver = [&]() -> Task<void> {
+      try {
+        (void)co_await exec->run(io);
+      } catch (const std::exception&) {
+        rejected = true;
+      }
+      done = true;
+    };
+    Task<void> t = driver();
+    loop.run([&done] { return done; });
+    loop.setPump(nullptr);
+    CHECK(t.done());
+  }
+  CHECK(rejected);
+  // After run() rejected, the registered IO handle must already be gone.
+  const std::string probe = e->toString(e->evaluateScript(
+      "(() => { try { __host.hasStream(__lastIoId, 'in'); return 'dangling'; } "
+      "catch (err) { return err.message; } })()",
+      "f2-probe.js"));
+  CHECK(probe.find("unknown stream I/O handle") != std::string::npos);
+
+  // Guest::begin() also clears any manually registered IO handles.
+  DummyStreamIO extra;
+  const int staleId = guest.registerIo(&extra);
+  guest.begin("job-2", "wf-1");
+  const std::string probe2 = e->toString(e->evaluateScript(
+      "(() => { try { __host.hasStream(" + std::to_string(staleId) +
+          ", 'in'); return 'dangling'; } catch (err) { return err.message; } })()",
+      "f2-probe2.js"));
+  CHECK(probe2.find("unknown stream I/O handle") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -835,6 +940,8 @@ int main() {
       {"engineHostErrorsKeepMessageAndName", engineHostErrorsKeepMessageAndName},
       {"engineViewBytesLendsWithoutCopy", engineViewBytesLendsWithoutCopy},
       {"engineInterruptStaysUncatchableInHostCalls", engineInterruptStaysUncatchableInHostCalls},
+      {"engineEmptyAdoptedAndExternalBuffersDoNotLeak", engineEmptyAdoptedAndExternalBuffersDoNotLeak},
+      {"guestUnregistersIoOnRunFailure", guestUnregistersIoOnRunFailure},
       {"tasksResumeThroughTheLoop", tasksResumeThroughTheLoop},
       {"abandonDestroysSuspendedFrames", abandonDestroysSuspendedFrames},
       {"finishedTasksLeaveNoFrames", finishedTasksLeaveNoFrames},

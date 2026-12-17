@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   pgTable,
   text,
+  integer,
   index,
   uniqueIndex
 } from "drizzle-orm/pg-core";
@@ -26,7 +27,13 @@ export const generationAttachments = pgTable(
     selected: integerBoolean("selected").notNull().default(sql`0`),
     error: text("error"),
     created_at: text("created_at").notNull(),
-    updated_at: text("updated_at").notNull()
+    updated_at: text("updated_at").notNull(),
+    /**
+     * The write count of the daemon (sidecar-contracts.md, contract B): a
+     * put stores 0 and each patch adds 1, so an `expect` on it fences a
+     * read. The Drizzle store leaves it alone.
+     */
+    row_version: integer("row_version").notNull().default(0)
   },
   (table) => [
     uniqueIndex("idx_generation_attachment_identity").on(

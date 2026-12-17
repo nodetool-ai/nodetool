@@ -689,15 +689,12 @@ bool WorkflowGraphModel::authoredHeightApplies(NodeId id, const schema::GraphNod
 QImage WorkflowGraphModel::runtimePreview(NodeId id) const { return previews_.value(resourceId(id)); }
 bool WorkflowGraphModel::hasRuntimeOutput(NodeId id) const {
     const auto state = runtimeState(id);
-    // Errors show on every node card, matching BaseNode's NodeErrors on the web.
-    if (!state.error.isEmpty()) {
-        return true;
-    }
     const auto *node = typedNode(id);
     const auto type = node ? node->type : QString{};
     const auto body = cardBodyForTyped(type, typedMetadata(id));
     // Match the web editor: only Output, Preview, ContentCard, AudioOut and bespoke
-    // preview bodies display runtime output on the canvas card.
+    // preview bodies display runtime output on the canvas card. Errors render in
+    // NodeLayout::errorBanner below the header rather than the output area.
     if (type.startsWith(QStringLiteral("nodetool.constant."))
         || type.startsWith(QStringLiteral("nodetool.input."))
         || !showsCardOutput(body)) {
@@ -949,6 +946,7 @@ NodeLayout collapsedLayout(NodeLayout layout, const schema::GraphNodeUiPropertie
   layout.size = QSize(width, nm::collapsedHeight);
   layout.minimumSize = layout.size;
   layout.rows.clear();
+  layout.errorBanner = {};
   layout.resultRect = {};
   layout.body = CardBody::Generic;
   layout.subgraph = false;
@@ -1208,6 +1206,90 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     result.size.rheight() += int(std::ceil(shift));
     result.minimumSize.rheight() += int(std::ceil(shift));
   };
+  const auto applyRuntimeErrorBanner = [&](double bandTop) {
+    const auto state = runtimeState(id);
+    const bool failed = !state.error.isEmpty() || state.status == QStringLiteral("error") ||
+                        state.status == QStringLiteral("failed");
+    if (!failed) { return; }
+    const QString displayText = !state.error.isEmpty() ? state.error : tr("Node execution failed");
+    const double inset = double(nm::borderWidth + nm::padding);
+    const double bannerWidth = std::max(80.0, double(result.size.width()) - 2.0 * inset);
+    const double innerWidth = std::max(40.0, bannerWidth - 2.0 * nm::errorBannerPadding);
+
+    QFont textFont(QStringLiteral("Inter"));
+    textFont.setPixelSize(nm::fontValue);
+    textFont.setHintingPreference(QFont::PreferNoHinting);
+    const QFontMetricsF textMetrics(textFont);
+    const auto textBounds =
+        textMetrics.boundingRect(QRectF(0, 0, innerWidth, 1e6), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                                 displayText);
+    const double measuredTextH = std::max(textMetrics.lineSpacing(), std::ceil(textBounds.height() + 2.0));
+    const double textH = std::min(measuredTextH, double(nm::errorBannerMaxTextHeight));
+
+    QFont buttonFont(QStringLiteral("Inter"));
+    buttonFont.setPixelSize(nm::fontValue);
+    buttonFont.setWeight(QFont::Medium);
+    buttonFont.setHintingPreference(QFont::PreferNoHinting);
+    const QFontMetricsF buttonMetrics(buttonFont);
+    const auto labeledWidth = [&](const QString &label) {
+      return double(2 * nm::errorActionPadX + nm::errorActionIcon + nm::errorActionIconGap) +
+             std::ceil(buttonMetrics.horizontalAdvance(label));
+    };
+
+    const double bannerTop = double(nm::headerBandBottom + nm::padding);
+    const double innerLeft = inset + nm::errorBannerPadding;
+    const double actionsTop = bannerTop + nm::errorBannerPadding + textH + nm::errorBannerGap;
+    double curX = innerLeft;
+    double curY = actionsTop;
+    const auto placeAction = [&](double w) {
+      if (curX > innerLeft && curX + w > innerLeft + innerWidth + 0.5) {
+        curX = innerLeft;
+        curY += nm::errorActionHeight + nm::chipGap;
+      }
+      const QRectF r(curX, curY, std::min(w, innerWidth), nm::errorActionHeight);
+      curX = r.right() + nm::chipGap;
+      return r;
+    };
+
+    NodeErrorBanner banner;
+    banner.text = displayText;
+    banner.textRect = QRectF(innerLeft, bannerTop + nm::errorBannerPadding, innerWidth, textH);
+    banner.logsRect = placeAction(labeledWidth(tr("Logs")));
+    banner.reportRect = placeAction(labeledWidth(tr("Report")));
+    banner.copyRect = placeAction(double(nm::errorActionHeight));
+    const double actionsBottom = curY + nm::errorActionHeight;
+    const double bannerH = (actionsBottom - bannerTop) + nm::errorBannerPadding;
+    banner.rect = QRectF(inset, bannerTop, bannerWidth, bannerH);
+
+    const double shift = std::max(0.0, (banner.rect.bottom() + nm::padding) - bandTop);
+    for (auto &row : result.rows) {
+      const double rowTop = row.rect.isEmpty() ? row.y : row.rect.top();
+      if (rowTop < bandTop - 1.0) { continue; }
+      if (!row.rect.isEmpty()) { row.rect.translate(0, shift); }
+      row.y += shift;
+      row.fieldY += shift;
+      for (auto &part : row.parts) { part.translate(0, shift); }
+      if (!row.listZone.isEmpty()) { row.listZone.translate(0, shift); }
+      for (auto &item : row.media) {
+        if (!item.rect.isEmpty()) { item.rect.translate(0, shift); }
+      }
+    }
+    if (!result.resultRect.isEmpty() && result.resultRect.top() >= bandTop - 1.0) {
+      result.resultRect.translate(0, shift);
+    }
+    if (result.mediaTop > 0 && result.mediaTop >= bandTop - 1.0) {
+      result.mediaTop += shift;
+    }
+    for (auto &hy : result.inputY) {
+      if (hy >= bandTop - 1.0) { hy += shift; }
+    }
+    for (auto &hy : result.outputY) {
+      if (hy >= bandTop - 1.0) { hy += shift; }
+    }
+    result.errorBanner = std::move(banner);
+    result.size.rheight() += int(std::ceil(shift));
+    result.minimumSize.rheight() += int(std::ceil(shift));
+  };
   if (!result.unknown && drawsOwnHandles(result.body)) {
       result.outputY.resize(outputs.size());
       for (int i = 0; i < outputs.size(); ++i) {
@@ -1292,12 +1374,28 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
       if (result.progressBand) {
           result.size.rheight() += nm::progressHeight;
       }
+      double portsEnd = 0.0;
+      for (int i = 0; i < inputs.size(); ++i) {
+          if (inputs[i].name != "__control__" && portVisible(id, PortType::In, QtNodes::PortIndex(i))) {
+              portsEnd = std::max(portsEnd, result.inputY[i] + nm::rowHeight / 2.0 + nm::borderWidth);
+          }
+      }
+      for (int i = 0; i < outputs.size(); ++i) {
+          if (outputs[i].name != "__control__" && portVisible(id, PortType::Out, QtNodes::PortIndex(i))) {
+              portsEnd = std::max(portsEnd, result.outputY[i] + nm::rowHeight / 2.0 + nm::borderWidth);
+          }
+      }
+      if (portsEnd > 0.0) {
+          const int minPortHeight = int(std::ceil(portsEnd + nm::padding));
+          if (result.size.height() < minPortHeight) { result.size.setHeight(minPortHeight); }
+      }
       // A Preview card resizes freely above the web's 80 px minimum. Other bodies keep their controls.
       // A body such as Compare Images sets a wider minimum than the 150 px corner limit.
       result.minimumSize = QSize(std::max(150, result.minimumSize.width()),
                                  result.body == CardBody::Preview ? nm::outputPlaceholderHeight : result.size.height() - result.flexHeight);
       if (authored) { result.size.setHeight(std::max(result.size.height(), qRound(ui.heightOr()))); }
       applyValidationState(nm::bodyTop);
+      applyRuntimeErrorBanner(nm::bodyTop);
       addRenameControls();
       if (ui.collapsedOr()) { result = collapsedLayout(result, ui); }
       return *layouts_.insert(id, result);
@@ -1613,6 +1711,7 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     } else if (!connected && name == "code" && (kind == "text" || kind == "multiline")) {
       row.kind = NodeRowKind::Multiline;
       row.code = true;
+      row.codeLanguage = type.contains(QLatin1String("python")) ? QStringLiteral("python") : QStringLiteral("javascript");
       row.value = hasValue ? value.toString() : QString();
       row.fieldY = y;
       row.height = nm::codeMinimumHeight;
@@ -1854,6 +1953,32 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   if (!result.unknown && meta.supports_dynamic_outputsOr() && !result.subgraph && propertyForm) {
       addAction(QStringLiteral("addOutput"), tr("Add output"), true);
   }
+  const bool isTriggerCard = !result.unknown && !result.subgraph && !contentCard
+      && (meta.extras.value(QStringLiteral("is_trigger")).toBool()
+          || type == QLatin1String("nodetool.triggers.ManualTrigger")
+          || type == QLatin1String("nodetool.triggers.WebhookTrigger")
+          || type == QLatin1String("nodetool.triggers.IntervalTrigger")
+          || type == QLatin1String("nodetool.triggers.ScheduleTrigger")
+          || type == QLatin1String("nodetool.triggers.FileWatchTrigger")
+          || type == QLatin1String("lib.mail.EmailTrigger"));
+  if (isTriggerCard) {
+      NodeRow fire;
+      fire.kind = NodeRowKind::Action;
+      fire.action = QStringLiteral("fireTrigger");
+      fire.label = tr("Fire");
+      QFont font(QStringLiteral("Inter"));
+      font.setPixelSize(nm::fontValue);
+      font.setWeight(QFont::Medium);
+      const auto buttonWidth = std::min(cardWidth - 2 * inset,
+                                        std::ceil(QFontMetricsF(font).horizontalAdvance(fire.label))
+                                            + nm::iconSize + nm::runButtonGap + 2 * nm::runButtonPadding);
+      fire.rect = QRectF(inset, y + nm::actionGap, buttonWidth, nm::runButtonHeight);
+      fire.y = fire.rect.y();
+      fire.height = fire.rect.height();
+      result.rows.append(fire);
+      y = fire.rect.bottom();
+      end = y + nm::micro + nm::borderWidth;
+  }
   // The provider footer: a rule and the caption 2 px below the inputs, at the
   // bottom of the shell's 120 px content column.
   if (!provider.label.isEmpty()) {
@@ -1874,15 +1999,19 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   result.outputY.resize(outputs.size());
   // The control handle sits at the bottom center of the card, so it takes no output row.
   int slot = 0;
+  double outputsEnd = 0.0;
   for (int i = 0; i < outputs.size(); ++i) {
     if (outputs[i].name == "__control__") { continue; }
-    result.outputY[i] = nm::contentTop + nm::rowHeight / 2.0 + slot++ * nm::handleRowStep;
-
+    const double handleY = nm::contentTop + nm::rowHeight / 2.0 + slot++ * nm::handleRowStep;
+    result.outputY[i] = handleY;
+    if (portVisible(id, PortType::Out, QtNodes::PortIndex(i))) {
+      outputsEnd = std::max(outputsEnd, handleY + nm::rowHeight / 2.0 + nm::borderWidth);
+    }
   }
   // A card without a body row keeps the header and one empty handle row.
   const auto minimum = nm::contentTop + nm::rowHeight + nm::padding + nm::borderWidth;
   result.size = QSize(width > 0 ? int(width) : nm::defaultWidth,
-                      int(std::ceil(std::max<double>(end, minimum) + nm::padding)));
+                      int(std::ceil(std::max({end, double(minimum), outputsEnd}) + nm::padding)));
   if (canvasMediaNodes_.contains(resourceId(id))) {
     if (!result.resultRect.isEmpty()) {
       if (result.resultRect.height() < nm::playbackHeight) {
@@ -1921,6 +2050,7 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   stretchCodeField(result, result.size.height() - natural);
   stretchCardMedia(result, type);
   applyValidationState(nm::contentTop);
+  applyRuntimeErrorBanner(nm::contentTop);
   addRenameControls();
   if (ui.collapsedOr()) { result = collapsedLayout(result, ui); }
   return *layouts_.insert(id, result);

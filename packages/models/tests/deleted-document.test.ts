@@ -16,10 +16,10 @@ import {
   listDeletedDocuments,
   purgeDeletedDocuments,
   registerDeletedDocumentKind,
-  restoreDeletedDocument,
   retainDeletedProject,
   setDocumentRetentionDays
 } from "../src/deleted-document.js";
+import { restoreDeletedDocument } from "../src/deleted-document-restore.js";
 import { getPortableDb } from "../src/db.js";
 import { workflowVersions } from "../src/schema/workflow-versions.js";
 

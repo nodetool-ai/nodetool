@@ -14,12 +14,22 @@ Item {
         id: frame
         objectName: "viewport-frame"
         anchors.fill: parent
-        color: roles.paper
+        color: roles.dock
         radius: Ui.Metrics.radiusCard
         border.width: Ui.Metrics.border
-        border.color: roles.divider
+        border.color: roles.dockBorder
         implicitWidth: row.implicitWidth + Ui.Metrics.md * 2
         implicitHeight: row.implicitHeight + Ui.Metrics.xs * 2
+        Rectangle {
+            anchors.top: parent.top
+            anchors.topMargin: Ui.Metrics.border
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.Metrics.radiusCard
+            anchors.right: parent.right
+            anchors.rightMargin: Ui.Metrics.radiusCard
+            height: Ui.Metrics.border
+            color: roles.dockHighlight
+        }
         RowLayout {
             id: row
             anchors.centerIn: parent
@@ -45,7 +55,7 @@ Item {
                 }
             }
             Ui.EditorButton { objectName: "zoom-in"; text: ""; display: Basic.AbstractButton.IconOnly; accessibleName: "Zoom in"; iconName: "add"; variant: Ui.EditorButton.Outlined; flat: true; implicitWidth: Ui.Metrics.small; implicitHeight: Ui.Metrics.small; onClicked: root.viewport.run("Zoom in") }
-            Rectangle { width: Ui.Metrics.border; height: Ui.Metrics.iconSm; color: roles.divider }
+            Rectangle { width: Ui.Metrics.border; height: Ui.Metrics.iconXs; color: roles.chromeDivider }
             Ui.EditorButton { objectName: "fit-selection"; text: ""; display: Basic.AbstractButton.IconOnly; accessibleName: "Fit selection"; iconName: "filterCenterFocus"; variant: Ui.EditorButton.Outlined; flat: true; implicitWidth: Ui.Metrics.small; implicitHeight: Ui.Metrics.small; onClicked: root.viewport.run("Fit selection") }
             Ui.EditorButton { objectName: "fit-view"; text: ""; display: Basic.AbstractButton.IconOnly; accessibleName: "Fit view"; iconName: "centerFocusStrong"; variant: Ui.EditorButton.Outlined; flat: true; implicitWidth: Ui.Metrics.small; implicitHeight: Ui.Metrics.small; onClicked: root.viewport.run("Fit") }
         }

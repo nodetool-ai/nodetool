@@ -47,30 +47,70 @@ inline double midiToFreq(double midiNote) noexcept
     return 440.0 * std::pow(2.0, (midiNote - 69.0) / 12.0);
 }
 
-// Smooth rational tanh approximation (C1, exact slope 1 at 0, saturates cleanly to +-1)
+// Smooth rational tanh approximation (C1, exact slope 1 at 0, strictly monotonic, saturates cleanly to +-1 at +-3)
 inline float fastTanh(float x) noexcept
 {
-    if (x < -4.5f) return -1.0f;
-    if (x > 4.5f)  return 1.0f;
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f)  return 1.0f;
     const float x2 = x * x;
-    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    return clampf(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
 }
 
 inline double fastTanh(double x) noexcept
 {
-    if (x < -4.5) return -1.0;
-    if (x > 4.5)  return 1.0;
+    if (x <= -3.0) return -1.0;
+    if (x >= 3.0)  return 1.0;
     const double x2 = x * x;
-    return x * (27.0 + x2) / (27.0 + 9.0 * x2);
+    return clampd(x * (27.0 + x2) / (27.0 + 9.0 * x2), -1.0, 1.0);
 }
+
+// Overflow-proof first antiderivative of tanh(x): F1(x) = ln(cosh(x)) = |x| + ln(1 + exp(-2|x|)) - ln(2)
+inline double adaaTanhF1(double x) noexcept
+{
+    const double ax = std::fabs(x);
+    constexpr double kLn2 = 0.69314718055994530941723212145818;
+    return ax + std::log1p(std::exp(-2.0 * ax)) - kLn2;
+}
+
+// First-order Antiderivative Antialiased (ADAA1) tanh waveshaper
+class Adaa1Tanh
+{
+public:
+    void reset() noexcept { x1 = 0.0; f1_x1 = 0.0; }
+
+    inline double process(double x) noexcept
+    {
+        const double f1 = adaaTanhF1(x);
+        const double dx = x - x1;
+        double y = 0.0;
+        if (std::fabs(dx) < 1.0e-5)
+            y = std::tanh(0.5 * (x + x1));
+        else
+            y = (f1 - f1_x1) / dx;
+        x1 = x;
+        f1_x1 = f1;
+        return flushDenormal(y);
+    }
+
+private:
+    double x1 = 0.0;
+    double f1_x1 = 0.0;
+};
 
 // Fast deterministic PRNG (xorshift32) for zero-allocation real-time noise
 class FastRng
 {
 public:
-    explicit FastRng(uint32_t seed = 0x12345678u) noexcept : state(seed ? seed : 0x9E3779B9u) {}
+    explicit FastRng(uint32_t s = 0x12345678u) noexcept
+        : initialSeed(s ? s : 0x9E3779B9u), state(s ? s : 0x9E3779B9u) {}
 
-    void seed(uint32_t s) noexcept { state = s ? s : 0x9E3779B9u; }
+    void seed(uint32_t s) noexcept
+    {
+        initialSeed = s ? s : 0x9E3779B9u;
+        state = initialSeed;
+    }
+
+    void reset() noexcept { state = initialSeed; }
 
     inline uint32_t nextU32() noexcept
     {
@@ -95,6 +135,7 @@ public:
     }
 
 private:
+    uint32_t initialSeed;
     uint32_t state;
 };
 
@@ -222,6 +263,207 @@ private:
     double a = 0.0;
     double x1 = 0.0;
     double y1 = 0.0;
+};
+
+// Stiff-string dispersion filter: cascade of 2nd-order allpass sections designed so the loop
+// partials follow f_n = n * f0 * sqrt(1 + B n^2) (Fletcher stiff-string law).
+//
+// Design (after Abel & Smith, "Robust design of very high-order allpass dispersion filters",
+// DAFx-06): the target loop phase of the stiff string is Phi(w) = 2*pi*n(w). A delay line of
+// L samples carries the linear part; the allpass carries the excess phase
+// phi_ex(w) = Phi(w) - L*w, where L is the target group delay at the top of the design band.
+// Pole pair k sits where phi_ex crosses (2k-1)*pi; its radius follows the local pole spacing.
+// Placing the poles at half-integer phase crossings makes the conjugate mirror images continue
+// the pole lattice through DC, so the low partials (2..6) land within a fraction of a cent.
+class StiffStringDispersion
+{
+public:
+    static constexpr int kMaxSections = 16;
+
+    struct Design
+    {
+        int numSections = 0;
+        std::array<double, kMaxSections> a1 {};
+        std::array<double, kMaxSections> a2 {};
+        std::array<double, kMaxSections> rho {};
+        std::array<double, kMaxSections> theta {};
+        double lineDelayAtTop = 0.0; // target group delay at the top of the design band (samples)
+    };
+
+    // Number of 2nd-order sections needed so the dispersion is matched up to topHz.
+    static int chooseNumSections(double sampleRate, double f0, double B, double topHz) noexcept
+    {
+        if (B < 1.0e-7)
+            return 0;
+        const double P = periodForFundamental(sampleRate, f0, B);
+        const double wt = clampd(kTwoPi * topHz / sampleRate, 1.0e-4, kPi * 0.95);
+        const double excess = kTwoPi * partialIndex(wt, P, B) - groupDelay(wt, P, B) * wt;
+        const int m = static_cast<int>(std::ceil(excess / kTwoPi - 0.25));
+        return std::max(0, std::min(kMaxSections, m));
+    }
+
+    static Design design(double sampleRate, double f0, double B, int numSections) noexcept
+    {
+        Design d;
+        int M = std::max(0, std::min(kMaxSections, numSections));
+        if (M == 0 || B < 1.0e-9)
+            return d;
+
+        const double P = periodForFundamental(sampleRate, f0, B);
+        auto excessAtOwnTop = [P, B](double w) noexcept
+        {
+            return kTwoPi * partialIndex(w, P, B) - groupDelay(w, P, B) * w;
+        };
+
+        // Top of the design band: the excess phase there must be 2*pi*M
+        const double wCap = kPi * 0.95;
+        double wMax = wCap;
+        const double capExcess = excessAtOwnTop(wCap);
+        if (capExcess < kTwoPi * M)
+        {
+            M = static_cast<int>(std::floor(capExcess / kTwoPi));
+            if (M <= 0)
+                return d;
+        }
+        {
+            double lo = 1.0e-6, hi = wCap;
+            for (int it = 0; it < 48; ++it)
+            {
+                const double mid = 0.5 * (lo + hi);
+                if (excessAtOwnTop(mid) < kTwoPi * M) lo = mid; else hi = mid;
+            }
+            wMax = 0.5 * (lo + hi);
+        }
+
+        const double L = groupDelay(wMax, P, B);
+        d.lineDelayAtTop = L;
+
+        // Pole frequencies at the (2k-1)*pi crossings of the excess phase (safeguarded Newton)
+        std::array<double, kMaxSections> th {};
+        double lo = 0.0;
+        for (int k = 0; k < M; ++k)
+        {
+            const double target = (2.0 * k + 1.0) * kPi;
+            double a = lo, b = wMax;
+            double w = (k == 0) ? target / std::max(1.0, groupDelay(0.0, P, B) - L)
+                                : th[static_cast<size_t>(k - 1)] + (th[static_cast<size_t>(k - 1)] - (k >= 2 ? th[static_cast<size_t>(k - 2)] : -th[0]));
+            w = clampd(w, a, b);
+            for (int it = 0; it < 30; ++it)
+            {
+                const double f = kTwoPi * partialIndex(w, P, B) - L * w - target;
+                if (f < 0.0) a = w; else b = w;
+                if (std::fabs(f) < 1.0e-9 || (b - a) < 1.0e-12)
+                    break;
+                const double slope = groupDelay(w, P, B) - L;
+                double wn = (slope > 1.0e-9) ? (w - f / slope) : 0.5 * (a + b);
+                if (!(wn > a && wn < b))
+                    wn = 0.5 * (a + b);
+                w = wn;
+            }
+            th[static_cast<size_t>(k)] = w;
+            lo = w;
+        }
+
+        // Pole radius from local spacing (beta = 1.3: ripple-free group delay, < 0.3 cent error on low partials)
+        constexpr double kBeta = 1.3;
+        for (int k = 0; k < M; ++k)
+        {
+            const double prev = (k > 0) ? th[static_cast<size_t>(k - 1)] : -th[0];
+            double next = 0.0;
+            if (k < M - 1)
+                next = th[static_cast<size_t>(k) + 1];
+            else
+                next = th[static_cast<size_t>(k)] + (th[static_cast<size_t>(k)] - prev);
+            const double spacing = 0.5 * (next - prev);
+            const double r = clampd(std::exp(-kBeta * spacing), 0.30, 0.9995);
+            const double t = th[static_cast<size_t>(k)];
+            d.rho[static_cast<size_t>(k)] = r;
+            d.theta[static_cast<size_t>(k)] = t;
+            d.a1[static_cast<size_t>(k)] = -2.0 * r * std::cos(t);
+            d.a2[static_cast<size_t>(k)] = r * r;
+        }
+        d.numSections = M;
+        return d;
+    }
+
+    // Unwrapped phase delay (samples) of a design at normalized frequency omega
+    static double phaseDelayAt(const Design& d, double omega) noexcept
+    {
+        if (d.numSections == 0)
+            return 0.0;
+        const double w = std::max(omega, 1.0e-7);
+        double phase = 0.0;
+        for (int k = 0; k < d.numSections; ++k)
+        {
+            const double r = d.rho[static_cast<size_t>(k)];
+            const double t = d.theta[static_cast<size_t>(k)];
+            const double argA = std::atan2(-r * std::sin(t - w), 1.0 - r * std::cos(t - w));
+            const double argB = std::atan2(-r * std::sin(-t - w), 1.0 - r * std::cos(-t - w));
+            phase += -2.0 * w - 2.0 * (argA + argB);
+        }
+        return -phase / w;
+    }
+
+    // Target partial index n(w) of the stiff string (continuous): n^2 + B n^4 = (w P / 2pi)^2
+    static double partialIndex(double w, double P, double B) noexcept
+    {
+        const double x = w * P / kTwoPi;
+        return std::sqrt(2.0 * x * x / (1.0 + std::sqrt(1.0 + 4.0 * B * x * x)));
+    }
+
+    // Target loop group delay (samples) at w: P * sqrt(1 + B n^2) / (1 + 2 B n^2)
+    static double groupDelay(double w, double P, double B) noexcept
+    {
+        const double n = partialIndex(w, P, B);
+        const double bn2 = B * n * n;
+        return P * std::sqrt(1.0 + bn2) / (1.0 + 2.0 * bn2);
+    }
+
+    // Harmonic base period so that partial 1 sits exactly on f0
+    static double periodForFundamental(double sampleRate, double f0, double B) noexcept
+    {
+        return sampleRate / f0 * std::sqrt(1.0 + B);
+    }
+
+    // Runtime filter state (one instance per polarization)
+    void reset() noexcept
+    {
+        x1.fill(0.0); x2.fill(0.0); y1.fill(0.0); y2.fill(0.0);
+    }
+
+    void setDesign(const Design& d) noexcept
+    {
+        // Sections that become active start from a clean state
+        for (int k = numSections; k < d.numSections; ++k)
+        {
+            x1[static_cast<size_t>(k)] = x2[static_cast<size_t>(k)] = 0.0;
+            y1[static_cast<size_t>(k)] = y2[static_cast<size_t>(k)] = 0.0;
+        }
+        numSections = d.numSections;
+        a1 = d.a1;
+        a2 = d.a2;
+    }
+
+    inline double process(double x) noexcept
+    {
+        for (int k = 0; k < numSections; ++k)
+        {
+            const size_t i = static_cast<size_t>(k);
+            // Direct form I (robust under coefficient changes during slides/bends)
+            const double y = a2[i] * x + a1[i] * x1[i] + x2[i] - a1[i] * y1[i] - a2[i] * y2[i];
+            x2[i] = x1[i];
+            x1[i] = x;
+            y2[i] = y1[i];
+            y1[i] = flushDenormal(y);
+            x = y1[i];
+        }
+        return x;
+    }
+
+private:
+    int numSections = 0;
+    std::array<double, kMaxSections> a1 {}, a2 {};
+    std::array<double, kMaxSections> x1 {}, x2 {}, y1 {}, y2 {};
 };
 
 // DC Blocker with very low corner frequency (default 8 Hz so B0=30.87Hz is untouched)
@@ -480,6 +722,26 @@ public:
         const double c1 = x1 - (1.0 / 3.0) * xm1 - 0.5 * x0 - (1.0 / 6.0) * x2;
         const double c2 = 0.5 * (xm1 + x1) - x0;
         const double c3 = (1.0 / 6.0) * (x2 - xm1) + 0.5 * (x0 - x1);
+
+        return ((c3 * f + c2) * f + c1) * f + c0;
+    }
+
+    // 4-point Cubic Hermite (Catmull-Rom) interpolation for modulated delay lines (chorus, vibrato)
+    inline double readHermite(double delaySamples) const noexcept
+    {
+        const double d = std::max(1.0, std::min(delaySamples, static_cast<double>(mask - 4)));
+        const int i = static_cast<int>(std::floor(d));
+        const double f = d - static_cast<double>(i);
+
+        const double xm1 = buffer[static_cast<size_t>(static_cast<unsigned>(writePos - (i - 1)) & static_cast<unsigned>(mask))];
+        const double x0  = buffer[static_cast<size_t>(static_cast<unsigned>(writePos - i) & static_cast<unsigned>(mask))];
+        const double x1  = buffer[static_cast<size_t>(static_cast<unsigned>(writePos - (i + 1)) & static_cast<unsigned>(mask))];
+        const double x2  = buffer[static_cast<size_t>(static_cast<unsigned>(writePos - (i + 2)) & static_cast<unsigned>(mask))];
+
+        const double c0 = x0;
+        const double c1 = 0.5 * (x1 - xm1);
+        const double c2 = xm1 - 2.5 * x0 + 2.0 * x1 - 0.5 * x2;
+        const double c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1);
 
         return ((c3 * f + c2) * f + c1) * f + c0;
     }

@@ -1,5 +1,5 @@
 import { context, trace, type Span } from "@opentelemetry/api";
-import { isTraceContentKey } from "@nodetool-ai/protocol";
+import { isTraceContentKey } from "@nodetool-ai/protocol/guest";
 import { getRunTraceScope, getSpanRunTraceScope, isRunTraceSuppressed } from "./run-trace-scope.js";
 import { sanitizeTraceContentText, stringifyTraceContent } from "./run-trace-serialization.js";
 export * from "./run-trace-scope.js";

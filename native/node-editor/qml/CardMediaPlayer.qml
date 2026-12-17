@@ -1,6 +1,6 @@
 import QtQuick
 import QtMultimedia
-import NodeTool.NodeEditor.Media 1.0
+import NodeTool.OutputViews
 import NodeTool.UiPrimitives as Ui
 
 // The players of a card's video and audio values, over the zone the card

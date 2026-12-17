@@ -90,6 +90,8 @@ export const KO_HEADER = {
   starLabel: "GitHub에서 NodeTool에 별표 누르기",
   discord: "Discord 참여하기",
   discordLabel: "NodeTool Discord 참여하기",
+  x: "X에서 @mgeorgi 팔로우",
+  xLabel: "X에서 @mgeorgi 팔로우",
   openMenu: "메뉴 열기",
   closeMenu: "메뉴 닫기",
   menu: "사이트 메뉴",

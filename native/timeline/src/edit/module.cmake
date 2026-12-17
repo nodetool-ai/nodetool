@@ -15,12 +15,18 @@ nt_sources(core
     src/edit/TimingEdits.cpp
     src/edit/StructureEdits.h
     src/edit/StructureEdits.cpp
+    src/edit/SpeechJoins.h
+    src/edit/SpeechJoins.cpp
     src/edit/TypedEdits.h
     src/edit/TypedEdits.cpp
     src/edit/Keymap.h
     src/edit/Keymap.cpp
     src/edit/KeymapData.h
 )
+if(NOT MSVC)
+    set_source_files_properties(src/edit/MusicTypedClip.cpp src/edit/MusicSectionEdits.cpp
+        PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
 nt_sources(ops
     src/edit/OpCli.h
     src/edit/OpCli.cpp

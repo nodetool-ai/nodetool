@@ -191,7 +191,7 @@ export function assertCoreOnlyInstall(appDir) {
   return packages.length;
 }
 
-/** Decode through the agents bootstrap and the same installed Mediabunny instance. */
+/** Demux through the agents bootstrap and the same installed Mediabunny instance. */
 export function codecProbeSource(fixture) {
   return `
 import assert from 'node:assert/strict';
@@ -202,33 +202,20 @@ import { pathToFileURL } from 'node:url';
 const rootRequire = createRequire(join(process.cwd(), 'package.json'));
 const agentsEntry = rootRequire.resolve('@nodetool-ai/agents');
 const agentsRequire = createRequire(agentsEntry);
-const serverRequire = createRequire(agentsRequire.resolve('@mediabunny/server'));
-assert.equal(realpathSync(agentsRequire.resolve('mediabunny')), realpathSync(serverRequire.resolve('mediabunny')));
 assert.equal(realpathSync(rootRequire.resolve('mediabunny')), realpathSync(agentsRequire.resolve('mediabunny')));
-const { ensureCodecs, inputFrom } = await import(pathToFileURL(join(dirname(agentsEntry), 'analysis', 'mediabunny-runtime.js')).href);
-const { AudioSampleSink, VideoSampleSink } = await import('mediabunny');
-await ensureCodecs();
+const { inputFrom } = await import(pathToFileURL(join(dirname(agentsEntry), 'analysis', 'mediabunny-runtime.js')).href);
 const input = inputFrom(new Uint8Array(readFileSync(${JSON.stringify(fixture)})));
 try {
   const audioTrack = await input.getPrimaryAudioTrack();
   const videoTrack = await input.getPrimaryVideoTrack();
   assert.ok(audioTrack);
   assert.ok(videoTrack);
-  const audio = await new AudioSampleSink(audioTrack).getSample(0);
-  const video = await new VideoSampleSink(videoTrack).getSample(0);
-  assert.ok(audio);
-  assert.ok(video);
-  try {
-    assert.equal(audio.numberOfFrames, 1024);
-    assert.equal(audio.numberOfChannels, 1);
-    assert.equal(video.displayWidth, 64);
-    assert.equal(video.displayHeight, 48);
-    const pixels = new Uint8Array(64 * 48 * 4);
-    await video.copyTo(pixels, { format: 'RGBA' });
-    assert.ok(pixels.some(value => value !== 0));
-  } finally { audio.close(); video.close(); }
+  assert.equal(audioTrack.numberOfChannels, 1);
+  assert.equal(audioTrack.sampleRate, 48000);
+  assert.equal(videoTrack.displayWidth, 64);
+  assert.equal(videoTrack.displayHeight, 48);
 } finally { input.dispose(); }
-console.log('ok  packed Mediabunny decodes 1024 audio samples and a 64x48 video frame');
+console.log('ok  packed Mediabunny demuxes 1-ch 48000 Hz audio and 64x48 video metadata');
 `;
 }
 

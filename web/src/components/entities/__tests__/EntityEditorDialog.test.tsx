@@ -93,7 +93,10 @@ describe("EntityEditorDialog", () => {
     await user.click(screen.getByRole("button", { name: "pick asset-2" }));
 
     await user.type(screen.getByLabelText(/Name/), "Rex");
-    await user.type(screen.getByLabelText(/Descriptor/), "a scruffy terrier");
+    await user.type(
+      screen.getByLabelText(/Prompt description/),
+      "a scruffy terrier"
+    );
     await user.click(screen.getByRole("button", { name: "Create" }));
 
     expect(mockSave).toHaveBeenCalledWith(

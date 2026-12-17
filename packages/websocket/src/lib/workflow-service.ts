@@ -14,11 +14,14 @@
  */
 
 import {
-  Project,
-  Workflow,
-  WorkflowCollaborator,
-  createTimeOrderedUuid
-} from "@nodetool-ai/models";
+  createDocument,
+  removeDocument
+} from "@nodetool-ai/document-services/lifecycle";
+import {
+  type SaveHost,
+  type WorkflowSaveBody
+} from "@nodetool-ai/document-services/save";
+import { DocumentMutations, Workflow } from "@nodetool-ai/models";
 import type { Workflow as WorkflowModel } from "@nodetool-ai/models";
 import { createLogger } from "@nodetool-ai/config";
 import { loadConfiguredProviders } from "../configured-providers.js";
@@ -33,18 +36,9 @@ import {
 type ExampleLoadOptions = NonNullable<Parameters<typeof loadExampleGraph>[2]>;
 
 import { permissionRefusal, permissionsFor } from "./permissions.js";
-import {
-  DocumentSaveRefusal,
-  acceptedSchemaVersion,
-  revisionToKeep,
-  writerOf
-} from "./document-save-rules.js";
-import {
-  publishSave,
-  fileNotReadableMessage,
-  findUnreadableFile,
-  type AttachTarget
-} from "./document-refs.js";
+import { DocumentSaveRefusal } from "./document-save-rules.js";
+import { documentSaver, documentSaveHost } from "./document-save-host.js";
+
 const log = createLogger("nodetool.websocket.workflow-service");
 
 export const WORKFLOW_CONFLICT_MESSAGE =
@@ -55,7 +49,9 @@ export class WorkflowServiceError extends Error {
   constructor(
     readonly code: ApiErrorCode,
     message: string,
-    readonly status: number
+    readonly status: number,
+    /** On a conflict, the revision stored now. */
+    readonly currentUpdatedAt?: string
   ) {
     super(message);
     this.name = "WorkflowServiceError";
@@ -109,6 +105,8 @@ export interface WorkflowWriteInput {
   editing_instance?: string;
   /** The document schema version of `graph`, see document-save-rules.ts. */
   schema_version?: number;
+  /** See `documentMutationId` in the protocol's sync.ts. */
+  mutation_id?: string;
   /** True when the request carried no protocol header, see sync.ts. */
   legacy_client?: boolean;
 }
@@ -157,36 +155,64 @@ function requireGraph(input: WorkflowWriteInput): WorkflowGraphInput {
   return graph;
 }
 
+/** Run a document service call, and answer its refusal as this service's error. */
+async function withServiceError<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof DocumentSaveRefusal) {
+      throw new WorkflowServiceError(
+        error.code,
+        error.message,
+        error.status,
+        error.currentUpdatedAt
+      );
+    }
+    throw error;
+  }
+}
+
+const workflowSaveHost: SaveHost = {
+  ...documentSaveHost,
+  allowPublic: requirePublicSharing,
+  workflowSaved: syncTriggerRegistrations
+};
+
+const saveWorkflowDocument = documentSaver(workflowSaveHost);
+
 async function createRow(
   userId: string,
   input: WorkflowWriteInput,
   graph: WorkflowGraphInput,
-  appDoc: Record<string, unknown> | null,
-  id?: string
-): Promise<unknown> {
-  if (input.access === "public") await requirePublicSharing(userId);
-  const row: Record<string, unknown> = {
-    user_id: userId,
-    name: input.name,
-    tool_name: input.tool_name ?? null,
-    package_name: input.package_name ?? null,
-    path: input.path ?? null,
-    tags: input.tags ?? [],
-    description: input.description ?? "",
-    thumbnail: input.thumbnail ?? null,
-    thumbnail_url: input.thumbnail_url ?? null,
-    access: input.access === "public" ? "public" : "private",
-    graph,
-    settings: input.settings ?? null,
-    run_mode: input.run_mode ?? "workflow",
-    workspace_id: input.workspace_id ?? null,
-    project_id: input.project_id ?? "default",
-    html_app: input.html_app ?? null,
-    app_doc: appDoc
-  };
-  // Upsert-on-PUT names the id; a plain create lets the model mint one.
-  if (id !== undefined) row.id = id;
-  return Workflow.create(row);
+  options: CreateWorkflowOptions & { id?: string } = {}
+): Promise<WorkflowModel> {
+  return withServiceError(() =>
+    createDocument({
+      kind: "workflow",
+      userId,
+      body: {
+        id: options.id,
+        checkAttach: options.checkAttach,
+        name: input.name,
+        tool_name: input.tool_name,
+        package_name: input.package_name,
+        path: input.path,
+        tags: input.tags ?? undefined,
+        description: input.description ?? undefined,
+        thumbnail: input.thumbnail,
+        thumbnail_url: input.thumbnail_url,
+        access: input.access === "public" ? "public" : "private",
+        graph,
+        settings: input.settings,
+        run_mode: input.run_mode,
+        workspace_id: input.workspace_id,
+        project_id: input.project_id,
+        html_app: input.html_app,
+        app_doc: input.app_doc
+      },
+      host: workflowSaveHost
+    })
+  );
 }
 
 /**
@@ -200,9 +226,6 @@ export async function createWorkflow(
   seed?: ExampleSeed,
   options: CreateWorkflowOptions = {}
 ): Promise<WorkflowModel> {
-  if (input.project_id !== undefined && input.project_id !== "default") {
-    await Project.requireOwned(userId, input.project_id);
-  }
   let graph = input.graph ?? null;
   let appDoc = input.app_doc ?? null;
   let runMode = input.run_mode;
@@ -229,27 +252,12 @@ export async function createWorkflow(
   }
 
   const resolved = requireGraph({ ...input, graph });
-  const id = createTimeOrderedUuid();
-  // A new workflow holds no file yet, so every file of another person in
-  // the graph is checked like a file a save adds.
-  const toAdmit =
-    options.checkAttach === false
-      ? []
-      : await requireReadableFiles(
-          { id, user_id: userId, before: null },
-          userId,
-          resolved
-        );
-  const workflow = (await createRow(
+  return createRow(
     userId,
-    { ...input, run_mode: runMode },
+    { ...input, run_mode: runMode, app_doc: appDoc },
     resolved,
-    appDoc,
-    id
-  )) as WorkflowModel;
-  await publishSave("workflow", workflow, toAdmit);
-  await syncTriggerRegistrations(workflow);
-  return workflow;
+    options
+  );
 }
 
 export interface CreateWorkflowOptions {
@@ -261,158 +269,102 @@ export interface CreateWorkflowOptions {
   checkAttach?: boolean;
 }
 
+export interface SavedWorkflow {
+  workflow: WorkflowModel;
+  /** The revision the save wrote. */
+  updatedAt: string;
+  schemaVersion: number;
+  /** The save was committed before, and this call wrote nothing. */
+  replayed: boolean;
+}
+
 /**
  * Update a workflow, or create it under `id` when it does not exist (the
  * upsert-on-PUT both wire formats rely on). Optional columns are written only
  * when the caller sent them, so a partial save does not wipe stored values.
  */
+export async function saveWorkflow(
+  userId: string,
+  id: string,
+  input: WorkflowWriteInput
+): Promise<SavedWorkflow> {
+  const graph = requireGraph(input);
+  if (await Workflow.get(id)) {
+    const body: WorkflowSaveBody = {
+      name: input.name,
+      graph
+    };
+    if (input.tool_name !== undefined) body.tool_name = input.tool_name ?? null;
+    if (input.description !== undefined) body.description = input.description ?? "";
+    if (input.tags !== undefined) body.tags = input.tags ?? [];
+    if (input.package_name !== undefined) body.package_name = input.package_name ?? null;
+    if (input.access !== undefined && input.access !== null) {
+      body.access = input.access === "public" ? "public" : "private";
+    }
+    if (input.thumbnail !== undefined) body.thumbnail = input.thumbnail;
+    if (input.settings !== undefined) body.settings = input.settings ?? null;
+    if (input.run_mode !== undefined && input.run_mode !== null) {
+      body.run_mode = input.run_mode;
+    }
+    if (input.workspace_id !== undefined) {
+      body.workspace_id = input.workspace_id ?? null;
+    }
+    if (input.project_id !== undefined) body.project_id = input.project_id;
+    if (input.html_app !== undefined) body.html_app = input.html_app ?? null;
+    if (input.app_doc !== undefined) body.app_doc = input.app_doc;
+    const saved = await withServiceError(() =>
+      saveWorkflowDocument({
+        kind: "workflow",
+        id,
+        body,
+        baseUpdatedAt: input.expected_updated_at,
+        mutationId: input.mutation_id,
+        editingInstance: input.editing_instance,
+        schemaVersion: input.schema_version,
+        legacyClient: input.legacy_client === true
+      }, { userId })
+    );
+    return {
+      workflow: saved.row,
+      updatedAt: saved.updatedAt,
+      schemaVersion: saved.schemaVersion,
+      replayed: saved.replayed
+    };
+  }
+
+  // An `expected_updated_at` names a row the caller believes it read, so a
+  // missing row is a conflict, not an upsert. The same goes for a save that
+  // was committed before.
+  if (
+    input.expected_updated_at ||
+    (input.mutation_id !== undefined &&
+      (await DocumentMutations.find("workflow", id, input.mutation_id)))
+  ) {
+    notFound();
+  }
+  const workflow = await createRow(userId, input, graph, { id });
+  // A retry of this create then replays instead of saving again.
+  if (input.mutation_id !== undefined) {
+    await DocumentMutations.record("workflow", workflow.id, input.mutation_id, {
+      updatedAt: workflow.updated_at,
+      schemaVersion: workflow.schema_version
+    });
+  }
+  return {
+    workflow,
+    updatedAt: workflow.updated_at,
+    schemaVersion: workflow.schema_version,
+    replayed: false
+  };
+}
+
+/** {@link saveWorkflow} for a caller that names no mutation. */
 export async function updateWorkflow(
   userId: string,
   id: string,
   input: WorkflowWriteInput
 ): Promise<WorkflowModel> {
-  const graph = requireGraph(input);
-  const existing = (await Workflow.get(id)) as WorkflowModel | null;
-
-  if (existing) {
-    const isOwner = existing.user_id === userId;
-    if (!isOwner) {
-      const grant = await WorkflowCollaborator.findFor(id, userId);
-      if (grant?.role !== "editor") notFound();
-    }
-
-    if (
-      input.project_id !== undefined &&
-      input.project_id !== existing.project_id
-    ) {
-      if (!isOwner) notFound();
-      if (input.project_id !== "default") {
-        await Project.requireOwned(userId, input.project_id);
-      }
-    }
-
-    const fields: Parameters<typeof Workflow.updateFieldsIfUnchanged>[2] = {
-      name: input.name,
-      tool_name: input.tool_name ?? null,
-      description: input.description ?? "",
-      tags: input.tags ?? [],
-      package_name: input.package_name ?? null,
-      graph
-    };
-    // Only the owner can change visibility; editors keep it as-is.
-    if (isOwner) {
-      if (input.access === "public" && existing.access !== "public") {
-        await requirePublicSharing(userId);
-      }
-      fields.access = input.access === "public" ? "public" : "private";
-    }
-    if (input.thumbnail !== undefined) fields.thumbnail = input.thumbnail;
-    if (input.settings !== undefined) fields.settings = input.settings ?? null;
-    if (input.run_mode !== undefined && input.run_mode !== null) {
-      fields.run_mode = input.run_mode;
-    }
-    if (input.workspace_id !== undefined) {
-      fields.workspace_id = input.workspace_id ?? null;
-    }
-    if (isOwner && input.project_id !== undefined) {
-      fields.project_id = input.project_id;
-    }
-    if (input.html_app !== undefined) fields.html_app = input.html_app ?? null;
-    if (input.app_doc !== undefined) fields.app_doc = input.app_doc;
-
-    const toAdmit = await requireReadableFiles(
-      { id, user_id: existing.user_id, before: existing.graph ?? null },
-      userId,
-      graph
-    );
-
-    try {
-      fields.schema_version = acceptedSchemaVersion(
-        "workflow",
-        existing.schema_version,
-        input.schema_version,
-        input.legacy_client === true
-      );
-    } catch (error) {
-      if (error instanceof DocumentSaveRefusal) {
-        throw new WorkflowServiceError(error.code, error.message, error.status);
-      }
-      throw error;
-    }
-    const writer = writerOf(userId, input.editing_instance);
-    fields.last_writer_instance = writer;
-
-    const updated = await Workflow.updateFieldsIfUnchanged(
-      id,
-      input.expected_updated_at ?? existing.updated_at,
-      fields,
-      undefined,
-      revisionToKeep("workflow", existing, {
-        writer,
-        base: input.expected_updated_at
-      })
-    );
-    if (!updated) {
-      throw new WorkflowServiceError(
-        ApiErrorCode.ALREADY_EXISTS,
-        WORKFLOW_CONFLICT_MESSAGE,
-        409
-      );
-    }
-    await publishSave("workflow", updated, toAdmit);
-    await syncTriggerRegistrations(updated);
-    return updated;
-  }
-
-  // An `expected_updated_at` names a row the caller believes it read, so a
-  // missing row is a conflict, not an upsert.
-  if (input.expected_updated_at) notFound();
-
-  if (input.project_id !== undefined && input.project_id !== "default") {
-    await Project.requireOwned(userId, input.project_id);
-  }
-
-  const toAdmit = await requireReadableFiles(
-    { id, user_id: userId, before: null },
-    userId,
-    graph
-  );
-  const workflow = (await createRow(
-    userId,
-    input,
-    graph,
-    input.app_doc ?? null,
-    id
-  )) as WorkflowModel;
-  await publishSave("workflow", workflow, toAdmit);
-  await syncTriggerRegistrations(workflow);
-  return workflow;
-}
-
-/**
- * The attach rule for a workflow save: refuse a graph that adds a file the
- * writer may not read (FILE_NOT_READABLE), before anything is written.
- * Returns the files to admit once the save is stored.
- */
-async function requireReadableFiles(
-  target: AttachTarget,
-  writerId: string,
-  graph: unknown
-): Promise<string[]> {
-  const { unreadable, toAdmit } = await findUnreadableFile(
-    "workflow",
-    target,
-    writerId,
-    graph
-  );
-  if (unreadable !== null) {
-    throw new WorkflowServiceError(
-      ApiErrorCode.FILE_NOT_READABLE,
-      fileNotReadableMessage(unreadable),
-      403
-    );
-  }
-  return toAdmit;
+  return (await saveWorkflow(userId, id, input)).workflow;
 }
 
 /**
@@ -425,6 +377,7 @@ export async function deleteWorkflow(
   userId: string,
   id: string
 ): Promise<void> {
-  const deleted = await Workflow.deleteOwned(userId, id);
-  if (!deleted) notFound();
+  await withServiceError(() =>
+    removeDocument({ kind: "workflow", id, userId })
+  );
 }

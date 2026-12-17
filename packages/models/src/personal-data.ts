@@ -34,7 +34,7 @@
 import { and, count, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 
-import { getDatabase, getPortableDb } from "./db.js";
+import { getDatabase, getPortableDb } from "./db-runtime.js";
 import { resourceChangeOutbox } from "./schema/resource-change-outbox.js";
 import {
   PERSONAL_DATA_REGISTRY,

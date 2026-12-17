@@ -188,12 +188,10 @@ private slots:
         const auto redo = bounds(item(header, QStringLiteral("header-redo")));
         QCOMPARE(undo.size(), QSizeF(28, 28));
         QVERIFY2(near(redo.left() - undo.left(), 32), qPrintable(describe(redo.left() - undo.left(), 32)));
-        const auto chat = bounds(item(header, QStringLiteral("header-chat")));
         const auto map = bounds(item(header, QStringLiteral("header-mini-map")));
         const auto inspector = bounds(item(header, QStringLiteral("header-inspector")));
-        // Redo to chat: 8, a 1 px rule and 8.
-        QVERIFY2(near(chat.left() - redo.right(), 17), qPrintable(describe(chat.left() - redo.right(), 17)));
-        QCOMPARE(map.left() - chat.left(), 32.0);
+        // Redo to mini-map: 8, a 1 px rule and 8.
+        QVERIFY2(near(map.left() - redo.right(), 17), qPrintable(describe(map.left() - redo.right(), 17)));
         QCOMPARE(inspector.left() - map.left(), 32.0);
         // The document commands end the bar, 8 px from its right edge.
         const auto commands = bounds(item(header, QStringLiteral("header-command-menu")));
@@ -327,7 +325,6 @@ private slots:
         const auto header = test::overlay(window, QStringLiteral("HeaderRow.qml"), true);
         QVERIFY(header);
         auto *inspector = item(header, QStringLiteral("header-inspector"));
-        auto *chat = item(header, QStringLiteral("header-chat"));
         auto *map = item(header, QStringLiteral("header-mini-map"));
         QVERIFY(!window.inspectorVisible());
         QVERIFY(!inspector->property("active").toBool());
@@ -339,14 +336,6 @@ private slots:
         QTRY_COMPARE(hover(header, QStringLiteral("header-inspector")), QStringLiteral("Hide inspector"));
         click(header, QStringLiteral("header-inspector"));
         QTRY_VERIFY(!window.inspectorVisible());
-
-        QVERIFY(!window.chatVisible());
-        QTRY_COMPARE(hover(header, QStringLiteral("header-chat")), QStringLiteral("Open chat"));
-        click(header, QStringLiteral("header-chat"));
-        QTRY_VERIFY(window.chatVisible());
-        QTRY_VERIFY(chat->property("active").toBool());
-        click(header, QStringLiteral("header-chat"));
-        QTRY_VERIFY(!window.chatVisible());
 
         // The web hides the mini-map until the user turns it on.
         const test::MiniMapProbe miniMap(window);

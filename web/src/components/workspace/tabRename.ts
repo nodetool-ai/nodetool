@@ -25,6 +25,7 @@ const RENAME_STRATEGIES = {
   "project-list": null,
   "guided-flow": null,
   "project-new": null,
+  entity: null,
   create: null
 } as const satisfies Record<WorkspaceTabType, string | null>;
 

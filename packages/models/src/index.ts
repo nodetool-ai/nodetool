@@ -8,13 +8,31 @@
 // ── Database Connection ─────────────────────────────────────────────
 export {
   initDb,
+  initDaemonDb,
+  callDaemon,
+  consumeCommittedDaemonTxEvent,
+  enqueueDaemonTxEvent,
+  initReadOnlyDb,
+  initWritableDb,
+  isDaemonDb,
+  isHeldNotificationCommittedOnDaemon,
+  isSqliteBusyError,
+  isSqliteUniqueError,
+  modelChangeToDaemonWriteEvent,
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,
   initMigratedDb,
+  executeRaw,
+  executeRawQuery,
+  executeRawWrite,
   getPortableDb,
   inTransaction,
+  withHeldEffects,
+  withSavepoint,
   withTransaction,
+  type HeldNotification,
+  type TransactionOptions,
   getDb,
   getDatabase,
   getDbType,
@@ -25,7 +43,20 @@ export {
   closeDb,
   setTestDatabaseConnection
 } from "./db.js";
-export type { DbDialect, DatabaseConnection } from "./db.js";
+export type {
+  DbDialect,
+  DatabaseConnection,
+  DaemonCloseableSqlClient,
+  DaemonSqlClient,
+  DaemonSqlDatabase,
+  DaemonSqlSavepointAction,
+  DaemonSqlValue,
+  DaemonSqliteDatabase,
+  DaemonWriteEvent,
+  DaemonWriteEventRevision,
+  InitDaemonDbOptions,
+  RawWriteResult
+} from "./db.js";
 
 // ── Drizzle Schema (SQLite — default) ──────────────────────────────
 export {
@@ -82,6 +113,7 @@ export {
   createTimeOrderedUuid,
   computeEtag
 } from "./base-model.js";
+export { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 export type {
   ModelObserverCallback,
   ModelChangeMeta,
@@ -157,17 +189,25 @@ export type {
   TableErasureReport
 } from "./personal-data.js";
 
-export { Workflow, setWorkflowFileSync } from "./workflow.js";
-export { DocumentFileMoveError } from "./document-file-sync.js";
+export { Workflow, setWorkflowFileSync, workflowFileLeftBy } from "./workflow.js";
+export {
+  DocumentFileMoveError,
+  getFolderLockOps,
+  setDefaultFolderLockOps,
+  withFolderLockOps
+} from "./document-file-sync.js";
 export type {
   DocumentFileLocation,
   DocumentFileRow,
-  DocumentFileSync
+  DocumentFileSync,
+  FolderLockHandle,
+  FolderLockOps
 } from "./document-file-sync.js";
 export type {
   AccessLevel,
   WorkflowGraph,
-  WorkflowSummary
+  WorkflowSummary,
+  WorkflowUpdateFields
 } from "./workflow.js";
 
 export { WorkflowVersion } from "./workflow-version.js";
@@ -198,6 +238,16 @@ export {
   type DocumentRefSetFiles,
   type DocumentRefSetRow
 } from "./document-refs.js";
+export {
+  DocumentMutations,
+  DOCUMENT_MUTATION_LIMIT,
+  DOCUMENT_MUTATION_MAX_AGE_MS,
+  type DocumentMutationResult
+} from "./document-mutations.js";
+export {
+  lockDocumentRow,
+  syncCommittedDocumentFile
+} from "./committed-document.js";
 export {
   getUserSharing,
   listPublicWorkflows,
@@ -256,6 +306,7 @@ export type { CredentialSource } from "./secret-helper.js";
 export {
   userSettingCatalog,
   refusedHostSettingKeys,
+  isOperatorOnlySetting,
   hostSettingsRefusalMessage
 } from "./host-settings.js";
 export {
@@ -318,7 +369,8 @@ export {
 } from "./timeline-sequence.js";
 export type {
   TimelineDocument,
-  TimelineSequenceMutationResult
+  TimelineSequenceMutationResult,
+  TimelineSequenceSummary
 } from "./timeline-sequence.js";
 
 export { TimelineSequenceVersion } from "./timeline-sequence-version.js";
@@ -398,6 +450,12 @@ export {
 } from "./project.js";
 export type { PersonalMigrationReport, ProjectResponse } from "./project.js";
 export {
+  answeredProjectId,
+  isLooseProjectId,
+  personalProjectId,
+  projectScopeCondition
+} from "./project-scope.js";
+export {
   listProjectDocuments,
   listProjectEntities,
   scriptStatus,
@@ -406,6 +464,7 @@ export {
   storyboardThumbnails,
   summarizeProject,
   summarizeProjectDocumentPage,
+  summarizeProjectList,
   summarizeSpend,
   timelineStatus
 } from "./project-summary.js";
@@ -538,6 +597,7 @@ export type {
   GenerationListFilter,
   AggregateResult,
   ProviderAggregateResult,
+  ProjectSpendGroup,
   ModelAggregateResult,
   PredictionReconciliationPatch
 } from "./prediction.js";
@@ -698,6 +758,8 @@ export {
   MIGRATION_LOCK_TABLE,
   detectDatabaseState,
   SQLiteMigrationAdapter,
+  AbortableSQLiteMigrationAdapter,
+  runGuardedSqliteMigration,
   PostgresMigrationAdapter,
   PostgresJsMigrationAdapter,
   migrations,
@@ -709,7 +771,11 @@ export type {
   MigrationDef,
   Migration,
   AppliedMigration,
-  MigrationStatus
+  MigrationStatus,
+  AbortableSQLiteMigrationAdapterOptions,
+  CloseableSqliteHandle,
+  GuardedMigrationLockHandle,
+  GuardedSqliteMigrationOptions
 } from "./migrations/index.js";
 
 export {
@@ -830,7 +896,6 @@ export {
   setDocumentRetentionDays,
   documentRetentionDays,
   listDeletedDocuments,
-  restoreDeletedDocument,
   endDeletedDocumentRestorePeriod,
   purgeDeletedDocuments,
   deletedDocumentExists,
@@ -848,6 +913,7 @@ export {
   type DeletedDocumentRow,
   type RestoreDeletedOutcome
 } from "./deleted-document.js";
+export { restoreDeletedDocument } from "./deleted-document-restore.js";
 export {
   BLOB_HASH_PATTERN,
   BLOB_LOCK_TIMEOUT_MS,

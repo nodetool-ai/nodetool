@@ -9,10 +9,11 @@
 #include <array>
 #include <atomic>
 
-class RhodexAudioProcessor : public juce::AudioProcessor {
+class RhodexAudioProcessor : public juce::AudioProcessor,
+                             private juce::MidiKeyboardStateListener {
 public:
     RhodexAudioProcessor();
-    ~RhodexAudioProcessor() override = default;
+    ~RhodexAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -42,6 +43,8 @@ public:
 
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
+    // Notes held by host MIDI (written on audio thread, read by the editor for display)
+    const std::array<std::atomic<bool>, 128>& getHostHeldNotes() const noexcept { return hostHeldNotes; }
 
     // Lock-free telemetry for UI oscilloscope & indicators
     static constexpr int kScopeSize = 512;
@@ -55,13 +58,32 @@ public:
     bool  isTremoloEnabled() const noexcept { return tremoloEnabledAtomic.load(std::memory_order_relaxed); }
 
 private:
+    static constexpr int kStateSchemaVersion = 1;
+
+    struct UiMidiEvent {
+        bool isNoteOn = false;
+        int note = 60;
+        float velocity = 0.0f;
+    };
+
+    void handleNoteOn(juce::MidiKeyboardState*, int midiChannel, int midiNoteNumber, float velocity) override;
+    void handleNoteOff(juce::MidiKeyboardState*, int midiChannel, int midiNoteNumber, float velocity) override;
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     rhodex::RhodesParams readParamsFromAPVTS() const noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
+    std::array<std::atomic<bool>, 128> hostHeldNotes{};
     rhodex::dsp::RhodexEngine engine;
+    double currentSampleRate = 44100.0;
     int currentPresetIndex = 0;
+
+    // Lock-free SPSC queue for UI keyboard events
+    static constexpr uint32_t kUiMidiQueueSize = 256;
+    std::array<UiMidiEvent, kUiMidiQueueSize> uiMidiQueue{};
+    std::atomic<uint32_t> uiMidiWrite{ 0 };
+    std::atomic<uint32_t> uiMidiRead{ 0 };
 
     // Raw atomic parameter pointers for zero-allocation audio-thread reads
     std::atomic<float>* pModel = nullptr;

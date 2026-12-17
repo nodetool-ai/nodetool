@@ -5,6 +5,20 @@ PhysixPercussionAudioProcessor::PhysixPercussionAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "PHYSIX_PERCUSSION_PARAMS", createParameterLayout())
 {
+    pGeometry_       = apvts_.getRawParameterValue("geometry");
+    pMalletHardness_ = apvts_.getRawParameterValue("malletHardness");
+    pMalletNonlin_   = apvts_.getRawParameterValue("malletNonlin");
+    pStrikePosition_ = apvts_.getRawParameterValue("strikePosition");
+    pMalletMass_     = apvts_.getRawParameterValue("malletMass");
+    pNonlinTension_  = apvts_.getRawParameterValue("nonlinTension");
+    pInharmonicWarp_ = apvts_.getRawParameterValue("inharmonicWarp");
+    pDamping_        = apvts_.getRawParameterValue("damping");
+    pSnareWireMix_   = apvts_.getRawParameterValue("snareWireMix");
+    pResonatorMix_   = apvts_.getRawParameterValue("resonatorMix");
+    pMotorRate_      = apvts_.getRawParameterValue("motorRate");
+    pRoomMix_        = apvts_.getRawParameterValue("roomMix");
+    pMasterGain_     = apvts_.getRawParameterValue("masterGain");
+
     setCurrentProgram(0);
 
     // Preload a rhythmic Mallet & Timpani Etude showcasing dynamics, rolls, and harmonic resonance
@@ -121,19 +135,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhysixPercussionAudioProcess
 physix_perc::PercParams PhysixPercussionAudioProcessor::readCurrentParams() const
 {
     physix_perc::PercParams p;
-    p.geometry       = static_cast<physix_perc::PercGeometry>(static_cast<int>(apvts_.getRawParameterValue("geometry")->load()));
-    p.malletHardness = static_cast<double>(apvts_.getRawParameterValue("malletHardness")->load());
-    p.malletNonlin   = static_cast<double>(apvts_.getRawParameterValue("malletNonlin")->load());
-    p.strikePosition = static_cast<double>(apvts_.getRawParameterValue("strikePosition")->load());
-    p.malletMass     = static_cast<double>(apvts_.getRawParameterValue("malletMass")->load());
-    p.nonlinTension  = static_cast<double>(apvts_.getRawParameterValue("nonlinTension")->load());
-    p.inharmonicWarp = static_cast<double>(apvts_.getRawParameterValue("inharmonicWarp")->load());
-    p.damping        = static_cast<double>(apvts_.getRawParameterValue("damping")->load());
-    p.snareWireMix   = static_cast<double>(apvts_.getRawParameterValue("snareWireMix")->load());
-    p.resonatorMix   = static_cast<double>(apvts_.getRawParameterValue("resonatorMix")->load());
-    p.motorRate      = static_cast<double>(apvts_.getRawParameterValue("motorRate")->load());
-    p.roomMix        = static_cast<double>(apvts_.getRawParameterValue("roomMix")->load());
-    p.masterGain     = static_cast<double>(apvts_.getRawParameterValue("masterGain")->load());
+    p.geometry       = static_cast<physix_perc::PercGeometry>(static_cast<int>(pGeometry_->load(std::memory_order_relaxed)));
+    p.malletHardness = static_cast<double>(pMalletHardness_->load(std::memory_order_relaxed));
+    p.malletNonlin   = static_cast<double>(pMalletNonlin_->load(std::memory_order_relaxed));
+    p.strikePosition = static_cast<double>(pStrikePosition_->load(std::memory_order_relaxed));
+    p.malletMass     = static_cast<double>(pMalletMass_->load(std::memory_order_relaxed));
+    p.nonlinTension  = static_cast<double>(pNonlinTension_->load(std::memory_order_relaxed));
+    p.inharmonicWarp = static_cast<double>(pInharmonicWarp_->load(std::memory_order_relaxed));
+    p.damping        = static_cast<double>(pDamping_->load(std::memory_order_relaxed));
+    p.snareWireMix   = static_cast<double>(pSnareWireMix_->load(std::memory_order_relaxed));
+    p.resonatorMix   = static_cast<double>(pResonatorMix_->load(std::memory_order_relaxed));
+    p.motorRate      = static_cast<double>(pMotorRate_->load(std::memory_order_relaxed));
+    p.roomMix        = static_cast<double>(pRoomMix_->load(std::memory_order_relaxed));
+    p.masterGain     = static_cast<double>(pMasterGain_->load(std::memory_order_relaxed));
     return p;
 }
 
@@ -160,56 +174,93 @@ void PhysixPercussionAudioProcessor::processBlock(juce::AudioBuffer<float>& buff
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
 
+    synth_.setParameters(readCurrentParams());
+
+    auto handlePlayerEvent = [&](const physix::MidiFilePlayer::BlockEvent& ev)
+    {
+        if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
+            synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
+            synth_.noteOff(ev.noteOrCCVal);
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
+            synth_.allNotesOff();
+    };
+
+    auto handleMidiMessage = [&](const juce::MidiMessage& msg)
+    {
+        if (msg.isNoteOn())
+            synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
+        else if (msg.isNoteOff())
+            synth_.noteOff(msg.getNoteNumber());
+        else if (msg.isAllSoundOff())
+            synth_.reset(); // CC120: silence voices, body and tails immediately.
+        else if (msg.isAllNotesOff())
+            synth_.allNotesOff();
+    };
+
+    if (numSamples <= 0 || numChannels <= 0)
+    {
+        for (const auto meta : midiMessages)
+            handleMidiMessage(meta.getMessage());
+        return;
+    }
+
 #if !NT_JUCE_IN_PROCESS
-    midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+    midiPlayer_.processBlock(midiPlayerEvents_, numSamples, getSampleRate());
 #endif
 #if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
 #endif
-
-    synth_.setParameters(readCurrentParams());
 
     auto* left  = buffer.getWritePointer(0);
     auto* right = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
 
     auto midiIt        = midiMessages.begin();
     const auto midiEnd = midiMessages.end();
+    int playerIdx      = 0;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
+        while (playerIdx < midiPlayerEvents_.count
+               && midiPlayerEvents_.events[static_cast<size_t>(playerIdx)].sampleOffset <= sample)
+        {
+            handlePlayerEvent(midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)]);
+        }
+
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-                synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
-            else if (msg.isNoteOff())
-                synth_.noteOff(msg.getNoteNumber());
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-                synth_.reset();
+            handleMidiMessage((*midiIt).getMessage());
             ++midiIt;
         }
 
         float l = 0.0f;
         float r = 0.0f;
         synth_.renderSample(l, r);
-        left[sample] = l;
         if (right != nullptr)
+        {
+            left[sample]  = l;
             right[sample] = r;
+        }
+        else
+        {
+            left[sample] = 0.5f * (l + r);
+        }
     }
 
-#if !NT_JUCE_IN_PROCESS
-    if (telemetryMutex_.try_lock())
+    while (playerIdx < midiPlayerEvents_.count)
+        handlePlayerEvent(midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)]);
+    while (midiIt != midiEnd)
     {
-        latestTelemetry_ = synth_.captureTelemetry();
-        telemetryMutex_.unlock();
+        handleMidiMessage((*midiIt).getMessage());
+        ++midiIt;
     }
-#endif
+
+    telemetryBuffer_.publish(synth_.captureTelemetry());
 }
 
 physix_perc::PercTelemetry PhysixPercussionAudioProcessor::getTelemetrySnapshot() const
 {
-    std::lock_guard<std::mutex> lock(telemetryMutex_);
-    return latestTelemetry_;
+    return telemetryBuffer_.read();
 }
 
 void PhysixPercussionAudioProcessor::setCurrentProgram(int index)
@@ -259,14 +310,20 @@ juce::AudioProcessorEditor* PhysixPercussionAudioProcessor::createEditor()
 void PhysixPercussionAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     if (auto xml = apvts_.copyState().createXml())
+    {
+        xml->setAttribute("schemaVersion", 1);
         copyXmlToBinary(*xml, destData);
+    }
 }
 
 void PhysixPercussionAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts_.state.getType()))
+    {
+        const int schemaVersion = xml->getIntAttribute("schemaVersion", 1);
+        if (schemaVersion >= 1 && xml->hasTagName(apvts_.state.getType()))
             apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

@@ -49,17 +49,33 @@ export function registerValidateCommand(program: Command): void {
       "Exit non-zero when there are warnings (not just errors)"
     )
     .action(async (ref: string, opts: ValidateCliOptions) => {
+      let dbAttempted = false;
+      let dbReady = false;
+      let dbReleasePromise: Promise<void> | null = null;
+      const closeLocalDbIfOpen = async (): Promise<void> => {
+        if (!dbAttempted) return;
+        const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+        dbReleasePromise ??= closeLocalDb()
+          .then(() => {
+            dbAttempted = false;
+            dbReady = false;
+          })
+          .finally(() => {
+            dbReleasePromise = null;
+          });
+        await dbReleasePromise;
+      };
+      let exitCode: number | null = null;
       try {
         const { runValidate } = await import("@nodetool-ai/cli-execution/validate/index");
 
         // Only a DB-id target needs the database; file/DSL targets validate
         // with no DB at all, so initialize it lazily on first lookup.
-        let dbReady = false;
         const ensureDb = async () => {
           if (!dbReady) {
-            const { initMigratedDb } = await import("@nodetool-ai/models");
-            const { getDefaultDbPath } = await import("@nodetool-ai/config");
-            await initMigratedDb(getDefaultDbPath());
+            const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+            dbAttempted = true;
+            await setupLocalDb({ unlockSecrets: false });
             dbReady = true;
           }
         };
@@ -89,10 +105,13 @@ export function registerValidateCommand(program: Command): void {
         const failed =
           !report.ok ||
           (opts.warningsAsErrors === true && report.counts.warnings > 0);
-        process.exit(failed ? validationFailureExitCode(report, opts.warningsAsErrors) : 0);
+        exitCode = failed ? validationFailureExitCode(report, opts.warningsAsErrors) : 0;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await closeLocalDbIfOpen();
       }
+      process.exit(exitCode ?? 1);
     });
 }
 

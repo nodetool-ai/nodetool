@@ -3,8 +3,12 @@
 #include "ui/MediaVersion.h"
 #include "ui/ThumbnailDiskCache.h"
 #include "ui/TimelineViewState.h"
+#include "media/LeaseIo.h"
+#include "preview/VideoFrameNormalize.h"
 
 #include <QDateTime>
+#include <QTransform>
+#include <QBuffer>
 #include <QImageReader>
 #include <QFile>
 #include <QDir>
@@ -356,6 +360,7 @@ struct AvioCloser {
 
 // Declared before FormatPtr by callers: FFmpeg borrows pb and never frees it.
 struct InputIo {
+    std::unique_ptr<nt::LeaseIo> leased;
 #ifdef Q_OS_UNIX
     std::unique_ptr<InterruptibleFile> file;
     std::unique_ptr<AVIOContext, AvioCloser> context;
@@ -439,8 +444,16 @@ struct InputIo {
 };
 
 // The first stream of `type` and an open decoder for it.
-bool openStream(const QString& path, AVMediaType type, FormatPtr& format, CodecPtr& codec, int& streamIndex,
+// A local path, or a Host lease read through its ByteReader.
+struct StreamInput {
+    QString path;
+    const nodetool::MediaLease* lease = nullptr;
+    std::stop_token stop;
+};
+
+bool openStream(const StreamInput& input, AVMediaType type, FormatPtr& format, CodecPtr& codec, int& streamIndex,
                 ReadGuard& guard, int openTimeoutMs, [[maybe_unused]] InputIo& io) {
+    const QString& path = input.path;
     if (openTimeoutMs > 0) {
         guard.openDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(openTimeoutMs);
     }
@@ -449,6 +462,12 @@ bool openStream(const QString& path, AVMediaType type, FormatPtr& format, CodecP
     if (!f) return false;
     f->interrupt_callback.callback = &ReadGuard::interrupted;
     f->interrupt_callback.opaque = &guard;
+    if (input.lease) {
+        // The lease open takes the context and frees it on failure.
+        if (nt::LeaseIo::openInput(&f, nt::MediaInput{nt::LeasedInput(input.lease->clone())}, input.stop, io.leased) < 0) {
+            return false;
+        }
+    } else {
 #if defined(Q_OS_UNIX) || defined(Q_OS_WIN)
     const QUrl url(path);
     if (url.scheme().isEmpty() || url.isLocalFile() || QDir::isAbsolutePath(path)) {
@@ -465,6 +484,7 @@ bool openStream(const QString& path, AVMediaType type, FormatPtr& format, CodecP
     // On failure the open frees the context.
     if (avformat_open_input(&f, path.toUtf8().constData(), nullptr, nullptr) < 0) return false;
 #endif
+    }
     format.reset(f);
     if (avformat_find_stream_info(f, nullptr) < 0) return false;
     guard.openDeadline.reset();  // the decode itself stops on `cancel` only
@@ -498,8 +518,9 @@ int outstandingLocalIoForTesting() {
 }
 #endif
 
-std::shared_ptr<const AudioPeaks> computeAudioPeaks(const QString& path, int count, const std::atomic<bool>* cancel,
-                                                    int openTimeoutMs) {
+namespace {
+std::shared_ptr<const AudioPeaks> computeAudioPeaksFrom(const StreamInput& path, int count, const std::atomic<bool>* cancel,
+                                                        int openTimeoutMs) {
     ReadGuard guard{cancel, std::nullopt};
     InputIo io;
     FormatPtr format;
@@ -625,8 +646,9 @@ std::shared_ptr<const AudioPeaks> computeAudioPeaks(const QString& path, int cou
     return result;
 }
 
-std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int width, const std::atomic<bool>* cancel,
-                                         int openTimeoutMs) {
+// `singleAtSec`: where the one frame of a count of 1 is taken, clamped to the clip.
+std::vector<Thumbnail> extractThumbnailsFrom(const StreamInput& path, int count, int width, const std::atomic<bool>* cancel,
+                                             int openTimeoutMs, double singleAtSec = 0.0) {
     std::vector<Thumbnail> thumbs;
     ReadGuard guard{cancel, std::nullopt};
     InputIo io;
@@ -639,15 +661,22 @@ std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int wid
     double durationSec = st->duration > 0 ? st->duration * av_q2d(st->time_base) : -1;
     if (durationSec <= 0 && format->duration > 0) durationSec = double(format->duration) / AV_TIME_BASE;
     if (durationSec <= 0 || codec->width <= 0 || codec->height <= 0) return thumbs;
-    // The picture's aspect, as the video element reports it (square pixels).
-    const double aspect = double(codec->height) / double(codec->width);
-    const int height = std::max(1, static_cast<int>(std::lround(width * aspect)));
+    const int cwRot = nt::video::streamCwRotationDeg(st->codecpar);
+    const bool swapDims = cwRot == 90 || cwRot == 270;
+    const int dispW = swapDims ? codec->height : codec->width;
+    const int dispH = swapDims ? codec->width : codec->height;
+    // The picture's upright display aspect (square pixels).
+    const double aspect = double(dispH) / double(dispW);
+    const int dispOutW = width;
+    const int dispOutH = std::max(1, static_cast<int>(std::lround(width * aspect)));
+    const int scaleW = swapDims ? dispOutH : dispOutW;
+    const int scaleH = swapDims ? dispOutW : dispOutH;
 
     PacketPtr packet(av_packet_alloc());
     FramePtr frame(av_frame_alloc());
     FramePtr best(av_frame_alloc());
-    // native-rules #6: raw SwsContext freed by hand with sws_freeContext, no RAII wrapper
-    SwsContext* sws = nullptr;
+    struct SwsFree { void operator()(SwsContext* s) const noexcept { sws_freeContext(s); } };
+    std::unique_ptr<SwsContext, SwsFree> sws;
     const double startSec = st->start_time != AV_NOPTS_VALUE ? st->start_time * av_q2d(st->time_base) : 0.0;
     bool started = false;
     bool draining = false;
@@ -697,18 +726,35 @@ std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int wid
             av_frame_move_ref(best.get(), frame.get());
         }
         if (!best->buf[0] || (cancel && cancel->load())) return {};
-        sws = sws_getCachedContext(sws, best->width, best->height, static_cast<AVPixelFormat>(best->format), width, height,
-                                  AV_PIX_FMT_RGB32, SWS_BILINEAR, nullptr, nullptr, nullptr);
-        if (!sws) return {};
-        QImage image(width, height, QImage::Format_RGB32);
-        uint8_t* dst[4] = {image.bits(), nullptr, nullptr, nullptr};
-        int dstStride[4] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
-        sws_scale(sws, best->data, best->linesize, 0, best->height, dst, dstStride);
+        const auto trc = best->color_trc != AVCOL_TRC_UNSPECIFIED ? best->color_trc : st->codecpar->color_trc;
+        const auto cs = best->colorspace != AVCOL_SPC_UNSPECIFIED ? best->colorspace : st->codecpar->color_space;
+        const auto primaries = best->color_primaries != AVCOL_PRI_UNSPECIFIED ? best->color_primaries : st->codecpar->color_primaries;
+        const auto fmt = static_cast<AVPixelFormat>(best->format);
+        const bool full = best->color_range == AVCOL_RANGE_JPEG || fmt == AV_PIX_FMT_YUVJ420P;
+        QImage image;
+        if (nt::video::isHdrTransfer(trc)) {
+            auto sdr = nt::video::toneMapHdrToRgb0(*best, sws, cs, trc, primaries, full, scaleW, scaleH);
+            if (!sdr) return {};
+            image = QImage(sdr->data[0], scaleW, scaleH, sdr->linesize[0], QImage::Format_RGBX8888)
+                        .convertToFormat(QImage::Format_RGB32);
+        } else {
+            sws.reset(sws_getCachedContext(sws.release(), best->width, best->height, fmt, scaleW, scaleH,
+                                           AV_PIX_FMT_RGB32, SWS_BILINEAR, nullptr, nullptr, nullptr));
+            if (!sws) return {};
+            image = QImage(scaleW, scaleH, QImage::Format_RGB32);
+            uint8_t* dst[4] = {image.bits(), nullptr, nullptr, nullptr};
+            int dstStride[4] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
+            sws_scale(sws.get(), best->data, best->linesize, 0, best->height, dst, dstStride);
+        }
+        if (cwRot == 90 || cwRot == 180 || cwRot == 270) {
+            image = image.transformed(QTransform().rotate(cwRot));
+        }
         return image;
     };
 
     for (int i = 0; i < count; ++i) {
-        const double t = count <= 1 ? 0.0 : double(i) / double(count - 1) * durationSec;
+        const double t = count <= 1 ? (durationSec > singleAtSec ? singleAtSec : 0.0)
+                                    : double(i) / double(count - 1) * durationSec;
         const double clamped = std::max(0.0, std::min(std::max(0.0, durationSec - 0.001), t));
         QImage image = frameAt(clamped);
         if (cancel && cancel->load()) {
@@ -718,8 +764,68 @@ std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int wid
         if (image.isNull()) break;
         thumbs.push_back({clamped, std::move(image)});
     }
-    sws_freeContext(sws);
     return thumbs;
+}
+
+std::vector<Thumbnail> scaledImage(QImageReader& reader, int width, const std::atomic<bool>* cancel) {
+    reader.setAutoTransform(true);
+    const QSize size = reader.size();
+    if (size.isValid() && size.width() > width) {
+        reader.setScaledSize(QSize(width, std::max(1, static_cast<int>(std::lround(double(width) * size.height() / size.width())))));
+    }
+    QImage image = reader.read();
+    if (image.isNull() || (cancel && cancel->load())) return {};
+    return {Thumbnail{0, std::move(image)}};
+}
+}  // namespace
+
+std::shared_ptr<const AudioPeaks> computeAudioPeaks(const QString& path, int count, const std::atomic<bool>* cancel,
+                                                    int openTimeoutMs) {
+    return computeAudioPeaksFrom({path}, count, cancel, openTimeoutMs);
+}
+std::shared_ptr<const AudioPeaks> computeAudioPeaks(const nodetool::MediaLease& lease, int count,
+                                                    const std::atomic<bool>* cancel, int openTimeoutMs,
+                                                    std::stop_token stop) {
+    return computeAudioPeaksFrom({{}, &lease, std::move(stop)}, count, cancel, openTimeoutMs);
+}
+std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int width, const std::atomic<bool>* cancel,
+                                         int openTimeoutMs) {
+    return extractThumbnailsFrom({path}, count, width, cancel, openTimeoutMs);
+}
+std::vector<Thumbnail> extractThumbnails(const nodetool::MediaLease& lease, int count, int width,
+                                         const std::atomic<bool>* cancel, int openTimeoutMs, std::stop_token stop) {
+    return extractThumbnailsFrom({{}, &lease, std::move(stop)}, count, width, cancel, openTimeoutMs);
+}
+QImage extractPosterFrame(const nodetool::MediaLease& lease, int width, const std::atomic<bool>* cancel,
+                          int openTimeoutMs, std::stop_token stop) {
+    auto thumbs = extractThumbnailsFrom({{}, &lease, std::move(stop)}, 1, width, cancel, openTimeoutMs, POSTER_FRAME_SEC);
+    return thumbs.empty() ? QImage{} : std::move(thumbs.front().image);
+}
+QImage extractPosterFrame(const QString& path, int width, const std::atomic<bool>* cancel, int openTimeoutMs) {
+    auto thumbs = extractThumbnailsFrom({path}, 1, width, cancel, openTimeoutMs, POSTER_FRAME_SEC);
+    return thumbs.empty() ? QImage{} : std::move(thumbs.front().image);
+}
+std::vector<Thumbnail> loadImageThumbnail(const nodetool::MediaLease& lease, int width,
+                                          const std::atomic<bool>* cancel, std::stop_token stop) {
+    constexpr std::uint64_t kMaxImageBytes = 256ULL * 1024 * 1024;
+    const auto size = lease.size();
+    if (size == 0 || size > kMaxImageBytes) return {};
+    const auto reader = lease.openReader();
+    QByteArray bytes(static_cast<qsizetype>(size), Qt::Uninitialized);
+    std::uint64_t offset = 0;
+    while (offset < size) {
+        if (cancel && cancel->load()) return {};
+        const auto read = reader->read(offset, std::as_writable_bytes(std::span(bytes.data() + offset, size - offset)), stop);
+        if (!read || read.value() == 0) return {};
+        offset += read.value();
+    }
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader image(&buffer);
+    return scaledImage(image, width, cancel);
+}
+QString leaseMediaKey(const nodetool::MediaLease& lease) {
+    return QStringLiteral("lease:") + QString::fromUtf8(lease.cacheKey().data(), static_cast<qsizetype>(lease.cacheKey().size()));
 }
 
 std::vector<Thumbnail> loadImageThumbnail(const QString& path, int width, const std::atomic<bool>* cancel,
@@ -736,14 +842,7 @@ std::vector<Thumbnail> loadImageThumbnail(const QString& path, int width, const 
 #else
     QImageReader reader(path);
 #endif
-    reader.setAutoTransform(true);
-    const QSize size = reader.size();
-    if (size.isValid() && size.width() > width) {
-        reader.setScaledSize(QSize(width, std::max(1, static_cast<int>(std::lround(double(width) * size.height() / size.width())))));
-    }
-    QImage image = reader.read();
-    if (image.isNull() || (cancel && cancel->load())) return {};
-    return {Thumbnail{0, std::move(image)}};
+    return scaledImage(reader, width, cancel);
 }
 
 float samplePeakAt(const std::vector<float>& fullPeaks, double sourceDurationMs, double inPointMs, double outPointMs,
@@ -908,6 +1007,7 @@ void MediaPreviewCache::unsubscribe(const QObject* subscriber) {
             // Nobody waits for it: a queued job never starts its decode, a
             // running one stops at its next packet.
             job.cancel = true;
+            job.stop.request_stop();
             ++m_cancelled;
             it = m_jobs.erase(it);
         } else {
@@ -917,15 +1017,21 @@ void MediaPreviewCache::unsubscribe(const QObject* subscriber) {
 }
 
 void MediaPreviewCache::start(const QString& key, const QString& path, const QString& kind, const QString& version,
-                              const QObject* subscriber) {
+                              const QObject* subscriber, std::optional<nodetool::MediaLease> lease) {
     auto job = std::make_shared<Job>();
     job->key = key;
     job->path = path;
     job->kind = kind;
     job->version = version;
+    job->lease = std::move(lease);
     job->diskDirectory = m_thumbnailCacheDirectory;
     if (kind != u"peaks" && !job->diskDirectory.isEmpty()) {
-        job->diskKey = ThumbnailDiskCache::keyForMedia(path, kind);
+        // A lease names one revision, so its key needs no file version.
+        job->diskKey = job->lease ? QStringLiteral("v1|%1|%2|%3|%4").arg(kind)
+                                        .arg(kind == u"image" ? 1 : THUMBNAIL_COUNT)
+                                        .arg(kind == u"image" ? 2 * THUMBNAIL_WIDTH_PX : THUMBNAIL_WIDTH_PX)
+                                        .arg(path)
+                                  : ThumbnailDiskCache::keyForMedia(path, kind);
     }
     job->openTimeoutMs = m_openTimeoutMs;
     subscribe(job, subscriber);
@@ -938,12 +1044,20 @@ void MediaPreviewCache::start(const QString& key, const QString& path, const QSt
         if (!job->cancel) {
             if (QThread::currentThread() == qApp->thread() && self) ++self->m_guiThreadDecodes;
             if (job->kind == u"peaks") {
-                peaks = computeAudioPeaks(job->path, AUTO_PEAK_COUNT, &job->cancel, job->openTimeoutMs);
+                peaks = job->lease ? computeAudioPeaks(*job->lease, AUTO_PEAK_COUNT, &job->cancel, job->openTimeoutMs,
+                                                       job->stop.get_token())
+                                   : computeAudioPeaks(job->path, AUTO_PEAK_COUNT, &job->cancel, job->openTimeoutMs);
             } else {
                 const ThumbnailDiskCache disk(job->diskDirectory);
                 thumbs = disk.load(job->diskKey);
                 job->diskHit = thumbs != nullptr;
-                if (!thumbs && !job->cancel) {
+                if (!thumbs && !job->cancel && job->lease) {
+                    thumbs = makeThumbnailSet(job->kind == u"image"
+                        ? loadImageThumbnail(*job->lease, 2 * THUMBNAIL_WIDTH_PX, &job->cancel, job->stop.get_token())
+                        : extractThumbnails(*job->lease, THUMBNAIL_COUNT, THUMBNAIL_WIDTH_PX, &job->cancel,
+                                            job->openTimeoutMs, job->stop.get_token()));
+                    if (!job->cancel && !job->diskKey.isEmpty()) disk.store(job->diskKey, *thumbs);
+                } else if (!thumbs && !job->cancel) {
                     thumbs = makeThumbnailSet(job->kind == u"image"
                                                   ? loadImageThumbnail(job->path, 2 * THUMBNAIL_WIDTH_PX, &job->cancel, job->openTimeoutMs)
                                                   : extractThumbnails(job->path, THUMBNAIL_COUNT, THUMBNAIL_WIDTH_PX,
@@ -955,6 +1069,8 @@ void MediaPreviewCache::start(const QString& key, const QString& path, const QSt
                 }
             }
         }
+        // The pin ends with the decode, not with the queued completion.
+        job->lease.reset();
         QMetaObject::invokeMethod(qApp, [self, job, peaks, thumbs]() {
             if (self) self->finish(job, peaks, thumbs);
         });
@@ -969,7 +1085,7 @@ void MediaPreviewCache::finish(const std::shared_ptr<Job>& job, std::shared_ptr<
     const bool isPeaks = job->kind == u"peaks";
     // The file changed while it decoded: this result is of no version the
     // file has now. The items ask again and get the new one decoded.
-    if (mediaVersionKey(job->path) == job->version) {
+    if (job->path.startsWith(u"lease:") || mediaVersionKey(job->path) == job->version) {
         const bool ok = isPeaks ? peaks != nullptr : thumbs && !thumbs->thumbs.empty();
         if (!ok) {
             m_failedAtMs.insert(job->key, nowMs());
@@ -1025,8 +1141,41 @@ std::shared_ptr<const ThumbnailSet> MediaPreviewCache::thumbnails(const QString&
     return nullptr;
 }
 
+std::shared_ptr<const AudioPeaks> MediaPreviewCache::peaks(const nodetool::MediaLease& lease,
+                                                           const QObject* subscriber) {
+    const QString name = leaseMediaKey(lease);
+    const QString key = QStringLiteral("peaks|") + name;
+    if (const auto it = m_peaks.constFind(key); it != m_peaks.constEnd()) return it.value();
+    if (const auto job = m_jobs.value(key)) {
+        subscribe(job, subscriber);
+        return nullptr;
+    }
+    if (!failedRecently(key)) start(key, name, QStringLiteral("peaks"), {}, subscriber, lease.clone());
+    return nullptr;
+}
+
+std::shared_ptr<const ThumbnailSet> MediaPreviewCache::thumbnails(const nodetool::MediaLease& lease,
+                                                                  const QString& kind, const QObject* subscriber) {
+    const QString name = leaseMediaKey(lease);
+    const QString key = kind + u'|' + name;
+    if (const auto it = m_thumbs.constFind(key); it != m_thumbs.constEnd()) {
+        m_thumbLru.remove(key);
+        m_thumbLru.push_front(key);
+        return it.value();
+    }
+    if (const auto job = m_jobs.value(key)) {
+        subscribe(job, subscriber);
+        return nullptr;
+    }
+    if (!failedRecently(key)) start(key, name, kind, {}, subscriber, lease.clone());
+    return nullptr;
+}
+
 void MediaPreviewCache::clear() {
-    for (const auto& job : std::as_const(m_jobs)) job->cancel = true;
+    for (const auto& job : std::as_const(m_jobs)) {
+        job->cancel = true;
+        job->stop.request_stop();
+    }
     m_jobs.clear();
     waitForIdle();
     QCoreApplication::processEvents();  // the dropped jobs' completions

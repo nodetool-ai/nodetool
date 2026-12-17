@@ -2,7 +2,6 @@
 #include "server/TimelineAssetCacheContext.h"
 #include "model/TimelineModel.h"
 #include "export/ExportSettings.h"
-#include "server/AssetCache.h"
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -46,7 +45,7 @@ public:
     Q_INVOKABLE void open();
     Q_INVOKABLE void start(const QString& output, const QString& format, bool alpha = false);
     bool startSnapshot(const QJsonObject& snapshot, const QString& output, const nt::exporting::Settings& settings,
-                       const QString& label, std::vector<nt::server::AssetCache::Lease> leases);
+                       const QString& label, std::vector<nt::server::AssetCacheRoot::Lease> leases);
     bool wasCancelled() const { return m_cancelled; }
     Q_INVOKABLE void cancel();
 signals:
@@ -63,7 +62,7 @@ private:
     QProcess m_process;
     std::unique_ptr<QTemporaryDir> m_job;
     std::unique_ptr<QTemporaryDir> m_staging;
-    std::vector<nt::server::AssetCache::Lease> m_mediaLeases;
+    std::vector<nt::server::AssetCacheRoot::Lease> m_mediaLeases;
     QString m_activityId;
     QString m_executable;
     QString m_phase;

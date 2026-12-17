@@ -8,9 +8,11 @@
  * `--base <ref>`, or explicit paths. Documentation selects nothing.
  *
  * Every `native/<name>/` directory whose CMake files declare ctest tests is a
- * project. Its build directory is `--build <name>=<dir>`, else
- * `NODETOOL_<NAME>_BUILD_DIR` (NODETOOL_GRAPH_RUNNER_BUILD_DIR for
- * graph-runner), else `native/<name>/build`. A project with changed files
+ * project. Its
+ * build directory is `--build <name>=<dir>`, else
+ * `NODETOOL_<NAME>_BUILD_DIR` with `-` and `/` as `_`
+ * (NODETOOL_GRAPH_RUNNER_BUILD_DIR, NODETOOL_MEDIA_STORE_BUILD_DIR), else
+ * `native/<name>/build`. A project with changed files
  * under it but no finished configure in that directory is reported with the
  * command that configures it, and fails the run. A project with no changed
  * file of its own is checked only against a File API reply an earlier run
@@ -18,10 +20,15 @@
  * editor builds graph-runner). Such a project is never reconfigured. A
  * project that lists another in `dependsOn` treats that project's changed
  * files as its own, since it always builds them: graph-runner and the node
- * editor build native/jobs. A project's `sharedDirs` count as part of it for
+ * editor build native/jobs. `dependsOn` is transitive: every domain library
+ * builds core, providers builds graph-runner, and native/chat-local builds
+ * providers, so a native/jobs change reaches the timeline. A project's
+ * `sharedDirs` count as part of it for
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
- * native/chat, native/model-picker, native/storyboard and native/files and
- * runs their tests, and the node editor build compiles native/files. A
+ * native/chat, native/chat-local, native/model-picker, native/storyboard and native/files and
+ * runs their tests, and the node editor build compiles native/files,
+ * native/workers, native/run-trace, native/project-folder, native/media,
+ * native/output-views and native/code-editor. A
  * directory with `partOf` is never a project of its own, even when it declares
  * tests: it is built only inside the named project, which lists it in
  * `sharedDirs` (native/timeline-player inside the timeline build).
@@ -69,8 +76,13 @@
  * header. A file under one of the project's `untested` directories selects
  * nothing.
  *
+ * `--components` reads no build: it lists the projects the changed files
+ * reach through their directories, shared directories and `dependsOn`, with
+ * `--json` as `[{ name, dir, dependsOn }]`. CI builds and tests each listed
+ * Host component as its own matrix job (native-graph-runner.yml, `host`).
+ *
  * Flags: `--base <ref>`, `--all`, `--dry-run` (print the plan), `--json`
- * (print the plan as JSON), `--build <name>=<dir>`, `--project <name>`,
+ * (print the plan as JSON), `--components`, `--build <name>=<dir>`, `--project <name>`,
  * `--jobs <n>` (build parallelism, default 2), explicit file paths, and
  * arguments after `--`, which go to ctest. `--all` skips projects without a
  * build instead of failing. A run first executes the prepare steps the
@@ -102,6 +114,36 @@ export const GUEST_INPUTS = [
   /^packages\/[^/]+\/(src\/|package\.json$)/
 ];
 
+const DOCUMENTS_GUEST_INPUTS = [
+  "packages/document-services/src",
+  "packages/project-services/src",
+  "packages/models/src",
+  "packages/service-module/src",
+  "packages/runtime/src/workspace.ts",
+  "packages/config/src",
+  "packages/asset-services/src",
+  "packages/storage/src"
+];
+
+const DOCUMENTS_BUNDLE_INPUTS = [
+  /^packages\/(?:document-services|project-services|models|service-module|config|storage)\/src\//,
+  /^packages\/runtime\/src\/workspace\.ts$/,
+  /^packages\/asset-services\/src\/(?:project-asset|folder-lock)/,
+  /^native\/graph-runner\/guest\//
+];
+
+const PROTOCOL_GENERATOR_INPUTS = [
+  "packages/protocol/src",
+  /^packages\/protocol\/scripts\/zod-cpp-[^/]+\.ts$/,
+  "packages/protocol/scripts/generate-protocol-cpp.ts"
+];
+
+const PROTOCOL_BUNDLE_INPUTS = [
+  /^packages\/protocol\/src\//,
+  /^packages\/protocol\/scripts\/zod-cpp-[^/]+\.ts$/,
+  /^packages\/protocol\/scripts\/generate-protocol-cpp\.ts$/
+];
+
 /**
  * Per-project settings beyond the defaults. `prepare` lists build steps that
  * run outside CMake: a test whose arguments contain the path stored in
@@ -115,27 +157,10 @@ export const PROJECTS = {
   "graph-runner": {
     envVar: "NODETOOL_GRAPH_RUNNER_BUILD_DIR",
     configureArgs: ["-DCMAKE_BUILD_TYPE=Release"],
-    dependsOn: ["jobs", "kernels"],
+    dependsOn: ["jobs", "kernels", "net"],
     prepare: [
       { cacheVar: "NODETOOL_GUEST_BUNDLE", label: "guest bundle", script: "native/graph-runner/guest/build.mjs" },
       { cacheVar: "NODETOOL_GPU_CATALOG", label: "GPU catalog", script: "native/graph-runner/guest/host/gpu-catalog.mjs" }
-    ],
-    bundleInputs: GUEST_INPUTS
-  },
-  // NodeTool.Host embeds graph-runner as a subproject and loads the core guest
-  // bundle compiled into host-tests via NODETOOL_HOST_GUEST_BUNDLE.
-  host: {
-    envVar: "NODETOOL_HOST_BUILD_DIR",
-    configureArgs: ["-DCMAKE_BUILD_TYPE=Release"],
-    dependsOn: ["graph-runner", "jobs", "kernels"],
-    prepare: [
-      {
-        cacheVar: "NODETOOL_HOST_GUEST_BUNDLE",
-        label: "host guest bundle",
-        script: "native/graph-runner/guest/build.mjs",
-        args: ["--profile", "core"],
-        linkedTarget: "nodetool_host"
-      }
     ],
     bundleInputs: GUEST_INPUTS
   },
@@ -145,7 +170,11 @@ export const PROJECTS = {
   // (native/node-editor/scripts/run.mjs), so the default follows them there.
   "node-editor": {
     windowsBuildDir: "build-windows",
-    dependsOn: ["jobs", "kernels"],
+    // node_editor_host links app-host, which builds the foundation modules.
+    // The editor does its network I/O through net only (A8), and runs through
+    // native/runs. It builds native/activity and native/chat as subdirectories.
+    dependsOn: ["jobs", "kernels", "app-host", "core", "net", "qt-bridge", "server-session", "datastore",
+      "documents", "rows", "media-store", "settings", "secrets", "protocol", "runs", "activity", "chat"],
     prepare: [
       {
         cacheVar: "NODETOOL_GUEST_BUNDLE",
@@ -155,8 +184,11 @@ export const PROJECTS = {
       }
     ],
     bundleInputs: GUEST_INPUTS,
-    // The editor compiles native/files through add_subdirectory and runs its tests.
-    sharedDirs: ["native/files"]
+    // The editor compiles native/files, native/workers, native/run-trace,
+    // native/project-folder, native/media, native/output-views and
+    // native/code-editor through add_subdirectory, and runs the tests of all
+    // but the last. It registers media-library-tests for native/media.
+    sharedDirs: ["native/files", "native/workers", "native/run-trace", "native/project-folder", "native/media", "native/output-views", "native/code-editor"]
   },
   // The mixer's filters link native/kernels (native/timeline/CMakeLists.txt).
   // The timeline build compiles the shared directories through
@@ -164,18 +196,28 @@ export const PROJECTS = {
   // A file under them that maps to no test input selects every timeline test,
   // as a file under native/timeline/ does.
   timeline: {
-    dependsOn: ["kernels"],
+    // timeline-player builds media-store, documents and legacy-server-client,
+    // native/timeline builds documents, rows, protocol, activity, provider-settings and entities,
+    // native/chat builds net and qt-bridge, native/chat-local builds providers, secrets,
+    // settings, datastore, documents and rows,
+    // media-store/documents/settings bring in server-session and net,
+    // and TimelineHost wraps app-host, which builds the daemon client and ships nodetool-daemon.
+    dependsOn: ["app-host", "daemon", "kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge", "activity", "provider-settings", "entities"],
     sharedDirs: [
       "native/timeline-player",
+      "native/legacy-server-client",
       "native/juce-bridge",
       "native/instruments",
       "native/cmake",
       "native/audio-io",
       "native/ui_primitives",
       "native/chat",
+      "native/chat-local",
       "native/model-picker",
       "native/storyboard",
-      "native/files"
+      "native/files",
+      "native/project-folder",
+      "native/media"
     ],
     // The design checks: no ctest reads them. The native-ui-design selfcheck runs them.
     untested: ["native/ui_primitives/tools"]
@@ -185,13 +227,113 @@ export const PROJECTS = {
   realtime: {
     sharedDirs: ["native/audio-io"]
   },
+  // Built and tested only inside the node editor build.
+  "output-views": {
+    partOf: "node-editor"
+  },
   // Built and tested only inside the timeline build.
   "timeline-player": {
     partOf: "timeline"
   },
   "juce-bridge": {
     partOf: "timeline"
-  }
+  },
+  "legacy-server-client": {
+    partOf: "timeline",
+    dependsOn: ["media-store"]
+  },
+  // ChatClient builds net and qt-bridge (native/chat/CMakeLists.txt).
+  chat: {
+    dependsOn: ["net", "qt-bridge"]
+  },
+  // Local chat: built and tested inside the timeline build, which links it.
+  "chat-local": {
+    partOf: "timeline"
+  },
+  // The Markdown document editor builds ui_primitives and code-editor, and its
+  // host adapter builds documents, rows, media-store, datastore, server-session,
+  // net, qt-bridge, chat and the daemon client (native/document-editor/CMakeLists.txt).
+  "document-editor": {
+    dependsOn: ["daemon", "documents", "rows", "media-store", "datastore", "server-session", "net", "qt-bridge", "chat"],
+    sharedDirs: ["native/ui_primitives", "native/code-editor"]
+  },
+  // The Activity panel builds nodetool_rows and ui_primitives through
+  // add_subdirectory, and its tests load the primitives' QML
+  // (native/activity/CMakeLists.txt).
+  activity: {
+    dependsOn: ["rows"],
+    sharedDirs: ["native/ui_primitives"]
+  },
+  // The provider settings dialog builds settings, secrets and ui_primitives
+  // through add_subdirectory, and its tests load the primitives' QML
+  // (native/provider-settings/CMakeLists.txt).
+  "provider-settings": {
+    dependsOn: ["settings", "secrets"],
+    sharedDirs: ["native/ui_primitives"]
+  },
+  // The entity panel builds ui_primitives and media through add_subdirectory,
+  // and its tests load their QML (native/entities/CMakeLists.txt).
+  entities: {
+    sharedDirs: ["native/ui_primitives", "native/media"]
+  },
+  // Account builds native/net for NetHttpTransport (native/account/CMakeLists.txt).
+  account: { dependsOn: ["net"] },
+  // Flat domain modules under native/: each is an independent CMake project.
+  core: {},
+  protocol: {
+    guestInputs: PROTOCOL_GENERATOR_INPUTS,
+    bundleInputs: PROTOCOL_BUNDLE_INPUTS
+  },
+  net: { dependsOn: ["core"] },
+  "qt-bridge": { dependsOn: ["core"] },
+  // The shared host composition builds the local and server backends of
+  // documents and rows, media-store, settings and secrets, and the daemon client
+  // with the nodetool-daemon its test starts (native/app-host/CMakeLists.txt).
+  "app-host": {
+    dependsOn: ["core", "daemon", "datastore", "documents", "rows", "media-store", "settings", "secrets", "account",
+      "server-session", "net", "protocol", "graph-runner"]
+  },
+  datastore: {
+    dependsOn: ["core", "graph-runner"],
+    guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
+  // The daemon builds the datastore with its guest modules, documents, rows
+  // and the settings and secrets facades (native/daemon/CMakeLists.txt). Its
+  // schema check reads the migration list that scripts/generate-daemon-migrations.mjs
+  // writes from packages/models, which the guest inputs include.
+  daemon: {
+    dependsOn: ["core", "datastore", "documents", "rows", "settings", "secrets", "protocol", "server-session", "net", "graph-runner"],
+    guestInputs: [...DOCUMENTS_GUEST_INPUTS, "scripts/generate-daemon-migrations.mjs"],
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
+  "server-session": { dependsOn: ["core", "net"] },
+  "media-store": { dependsOn: ["core", "server-session", "net"] },
+  documents: {
+    dependsOn: ["core", "datastore", "protocol", "server-session", "net", "graph-runner"],
+    guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
+  rows: {
+    dependsOn: ["core", "datastore", "documents", "protocol", "server-session", "net", "graph-runner"],
+    guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
+  runs: { dependsOn: ["core", "graph-runner", "server-session", "net"] },
+  providers: {
+    dependsOn: ["core", "net", "media-store", "graph-runner"],
+    guestInputs: [
+      "packages/runtime/src",
+      "packages/chat/src",
+      "packages/agents/src"
+    ],
+    bundleInputs: [
+      /^packages\/(?:runtime|chat|agents)\/src\//
+    ]
+  },
+  // Keys build native/account for the OS credential store.
+  secrets: { dependsOn: ["core", "account"] },
+  settings: { dependsOn: ["core", "server-session"] }
 };
 
 export function projectConfig(name) {
@@ -202,6 +344,7 @@ export function projectConfig(name) {
     windowsBuildDir: config.windowsBuildDir ?? "build",
     prepare: config.prepare ?? [],
     bundleInputs: config.bundleInputs ?? [],
+    guestInputs: config.guestInputs ?? [],
     dependsOn: config.dependsOn ?? [],
     sharedDirs: config.sharedDirs ?? [],
     untested: config.untested ?? [],
@@ -219,23 +362,55 @@ export function repoPath(absolute, root = repoRoot) {
 
 const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
 
-/** native/<name>/ directories whose CMake files declare ctest tests. */
+/** The directories of any nested projects under a project. */
+export function nestedDirs(name) {
+  return Object.keys(PROJECTS)
+    .filter((other) => other.startsWith(`${name}/`))
+    .map((other) => `native/${other}`);
+}
+
+/** Every project a project builds, through `dependsOn`, transitively. */
+export function dependencyClosure(name) {
+  const seen = new Set();
+  const visit = (current) => {
+    for (const dep of projectConfig(current).dependsOn) {
+      if (!seen.has(dep)) {
+        seen.add(dep);
+        visit(dep);
+      }
+    }
+  };
+  visit(name);
+  seen.delete(name);
+  return [...seen].sort();
+}
+
+/**
+ * native/<name>/ directories whose CMake files declare ctest tests, and any
+ * nested projects of PROJECTS that do.
+ */
 export function discoverProjects(root = repoRoot) {
   const nativeDir = join(root, "native");
   if (!existsSync(nativeDir)) return [];
+  const nested = Object.keys(PROJECTS).filter((name) => name.includes("/"));
+  const candidates = [
+    ...readdirSync(nativeDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+    ...nested
+  ];
   const projects = [];
-  for (const entry of readdirSync(nativeDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || projectConfig(entry.name).partOf) continue;
-    const dir = join(nativeDir, entry.name);
+  for (const name of candidates) {
+    if (projectConfig(name).partOf) continue;
+    const dir = join(nativeDir, name);
     if (!existsSync(join(dir, "CMakeLists.txt"))) continue;
-    if (cmakeFilesUnder(dir).some((file) => /\b(add_test|enable_testing|include\s*\(\s*CTest\s*\))/.test(readFileSync(file, "utf8")))) {
-      projects.push(entry.name);
+    const skip = new Set(nestedDirs(name).map((d) => join(root, d)));
+    if (cmakeFilesUnder(dir, skip).some((file) => /\b(add_test|enable_testing|include\s*\(\s*CTest\s*\))/.test(readFileSync(file, "utf8")))) {
+      projects.push(name);
     }
   }
   return projects.sort();
 }
 
-function cmakeFilesUnder(dir) {
+function cmakeFilesUnder(dir, skip = new Set()) {
   const found = [];
   const walk = (current) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
@@ -243,7 +418,7 @@ function cmakeFilesUnder(dir) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
         // Build trees hold generated CMake files.
-        if (!existsSync(join(path, "CMakeCache.txt"))) walk(path);
+        if (!existsSync(join(path, "CMakeCache.txt")) && !skip.has(path)) walk(path);
       } else if (entry.name === "CMakeLists.txt" || entry.name.endsWith(".cmake")) {
         found.push(path);
       }
@@ -699,6 +874,7 @@ export function buildModel({
     name,
     projectDir,
     ownDirs: [projectDir, ...(config.sharedDirs ?? [])],
+    nestedDirs: nestedDirs(name),
     untested: config.untested ?? [],
     buildDir,
     config: api.config,
@@ -723,7 +899,8 @@ export function selectTests(model, changed, { all = false } = {}) {
   const untested = model.untested ?? [];
   const files = changed.filter((f) => !DOC_ONLY.test(f) && !untested.some((dir) => under(f, dir)));
   const ownDirs = model.ownDirs ?? [model.projectDir];
-  const inProject = (f) => ownDirs.some((dir) => under(f, dir));
+  const nested = model.nestedDirs ?? [];
+  const inProject = (f) => ownDirs.some((dir) => under(f, dir)) && !nested.some((dir) => under(f, dir));
   const everything = (trigger, why) => ({
     all: true,
     reason: `${trigger}: ${why}`,
@@ -819,9 +996,40 @@ export function ctestRegex(names) {
 
 /** A changed file under the project, a project it depends on, or a shared directory. */
 export function projectHasOwnChanges(name, files) {
-  const { dependsOn, sharedDirs, untested } = projectConfig(name);
-  const dirs = [...[name, ...dependsOn].map((dir) => `native/${dir}`), ...sharedDirs];
-  return files.some((f) => dirs.some((dir) => under(f, dir)) && !untested.some((dir) => under(f, dir)) && !DOC_ONLY.test(f));
+  const { sharedDirs, untested } = projectConfig(name);
+  const projects = [name, ...dependencyClosure(name)];
+  const dirs = [...projects.map((dir) => `native/${dir}`), ...sharedDirs];
+  // A nested project's files belong to its parent only when the parent builds it.
+  const outside = projects.flatMap(nestedDirs).filter((dir) => !projects.some((p) => `native/${p}` === dir));
+  return files.some(
+    (f) =>
+      dirs.some((dir) => under(f, dir)) &&
+      !outside.some((dir) => under(f, dir)) &&
+      !untested.some((dir) => under(f, dir)) &&
+      !DOC_ONLY.test(f)
+  );
+}
+
+/** A changed TypeScript/JS guest or generator source input used by the project or any dependency. */
+export function projectHasGuestChanges(name, files) {
+  const projects = [name, ...dependencyClosure(name)];
+  const guestInputs = projects.flatMap((p) => projectConfig(p).guestInputs);
+  if (guestInputs.length === 0) return false;
+  return files.some(
+    (f) => guestInputs.some((input) => (input instanceof RegExp ? input.test(f) : under(f, input))) && !DOC_ONLY.test(f)
+  );
+}
+
+/**
+ * The projects a change affects, without reading any build: each project with
+ * a changed file under it, under a shared directory, under a guest bundle input
+ * it compiles, or under a project it builds (`dependsOn`, transitively).
+ * CI builds and tests each one.
+ */
+export function affectedComponents(files, names = discoverProjects()) {
+  return names
+    .filter((name) => projectHasOwnChanges(name, files) || projectHasGuestChanges(name, files))
+    .map((name) => ({ name, dir: `native/${name}`, dependsOn: dependencyClosure(name) }));
 }
 
 /** Exit status for a plan: an unconfigured project with changes fails a run. */
@@ -838,6 +1046,7 @@ function parseArgs(argv) {
     passthrough: dash >= 0 ? argv.slice(dash + 1) : [],
     dryRun: false,
     json: false,
+    components: false,
     all: false,
     base: undefined,
     jobs: 2,
@@ -854,6 +1063,7 @@ function parseArgs(argv) {
     };
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--json") opts.json = true;
+    else if (arg === "--components") opts.components = true;
     else if (arg === "--all") opts.all = true;
     else if (arg === "--base") opts.base = value();
     else if (arg === "--jobs") opts.jobs = Number(value());
@@ -1053,7 +1263,7 @@ async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.help) {
     console.log(
-      "Usage: npm run test:affected:native -- [files...] [--base <ref>] [--all] [--dry-run] [--json]\n" +
+      "Usage: npm run test:affected:native -- [files...] [--base <ref>] [--all] [--dry-run] [--json] [--components]\n" +
         "         [--build <name>=<dir>] [--project <name>] [--jobs <n>] [-- <ctest args>]"
     );
     return 0;
@@ -1069,6 +1279,19 @@ async function main(argv) {
       : found.base
         ? `${files.length} changed file(s) vs ${found.base.slice(0, 12)} + working tree`
         : `${files.length} changed file(s) in the working tree`;
+  }
+  if (opts.components) {
+    const names = opts.projects.length ? opts.projects : discoverProjects();
+    const components = opts.all
+      ? names.map((name) => ({ name, dir: `native/${name}`, dependsOn: dependencyClosure(name) }))
+      : affectedComponents(files, names);
+    if (opts.json) console.log(JSON.stringify(components));
+    else {
+      console.log(`Affected native components (${reason}):`);
+      if (components.length === 0) console.log("  nothing: no native project builds the changed files.");
+      for (const c of components) console.log(`  ${c.dir}${c.dependsOn.length ? ` (builds ${c.dependsOn.join(", ")})` : ""}`);
+    }
+    return 0;
   }
   const plans = planProjects({
     names: opts.projects.length ? opts.projects : discoverProjects(),

@@ -9,8 +9,11 @@
 // reduced RGBA frame of at most 256 pixels wide, and two signatures. The
 // result holds 4 bytes per requested frame.
 
+#include <nodetool/media/media.h>
+
 #include <cstddef>
 #include <functional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -22,6 +25,11 @@ struct ScanRequest {
     // these step by one frame period times the clip's speed. A time that goes
     // backwards or jumps forward by more than a second seeks.
     std::vector<double> sourceTimesMs;
+    // When set, the scan reads this Host lease and ignores `path`. The caller
+    // holds the lease until scanShots returns. `stop` wakes a read that waits
+    // for bytes.
+    const nodetool::MediaLease* lease = nullptr;
+    std::stop_token stop;
 };
 
 struct ScanResult {

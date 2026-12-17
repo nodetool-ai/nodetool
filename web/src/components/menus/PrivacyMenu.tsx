@@ -6,7 +6,9 @@ import { grantProductAnalytics, resolveWebClientType } from "../../lib/analytics
 import {
   Box,
   Caption,
+  Card,
   CodeBlock,
+  Divider,
   EditorButton,
   FlexColumn,
   GAP,
@@ -19,7 +21,7 @@ const BulletList: React.FC<{ items: readonly string[] }> = ({ items }) => (
   <Box component="ul" sx={{ margin: 0, paddingLeft: SPACING.xl }}>
     {items.map((item) => (
       <Box component="li" key={item} sx={{ marginBottom: SPACING.xs }}>
-        <Text size="small">{item}</Text>
+        <Text size="small" color="secondary">{item}</Text>
       </Box>
     ))}
   </Box>
@@ -48,8 +50,13 @@ const PrivacyMenu: React.FC = () => {
 
   return (
     <Box>
-      <Text size="big" id="product-analytics">
-        {t("i18n-cont-settings-01.privacy.title")}
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="product-analytics"
+      >
+        {t("screens4_6.settings.sidebar.items.productAnalytics")}
       </Text>
       <div className="settings-section">
         {client ? (
@@ -63,69 +70,99 @@ const PrivacyMenu: React.FC = () => {
               checked={enabled}
               onChange={handleToggle}
             />
-            <Caption>
-            {t("i18n-cont-settings-01.privacy.disableDescription")}
+            <Caption color="secondary">
+              {t("i18n-cont-settings-01.privacy.disableDescription")}
             </Caption>
           </FlexColumn>
         ) : (
-          <Caption>
+          <Caption color="secondary">
             {t("i18n-cont-settings-01.privacy.unavailable")}
           </Caption>
         )}
       </div>
 
-      <Text size="big" id="what-is-collected">
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="what-is-collected"
+      >
         {t("i18n-cont-settings-01.privacy.collectedTitle")}
       </Text>
       <div className="settings-section">
-        <FlexColumn gap={GAP.normal}>
-          <Text size="small" weight={500}>
-            {t("i18n-cont-settings-01.privacy.whenEnabled")}
-          </Text>
-          <BulletList items={t("screens4_5.privacy.collectedItems", { returnObjects: true }) as string[]} />
-          <Text size="small" weight={500}>
-            {t("i18n-cont-settings-01.privacy.never")}
-          </Text>
-          <BulletList items={t("screens4_5.privacy.neverCollectedItems", { returnObjects: true }) as string[]} />
-          <Caption>
-            {t("i18n-cont-settings-01.privacy.retention")}
-          </Caption>
-        </FlexColumn>
+        <Card variant="outlined" padding="normal">
+          <FlexColumn gap={GAP.comfortable}>
+            <FlexColumn gap={GAP.compact}>
+              <Text size="small" weight={600}>
+                {t("i18n-cont-settings-01.privacy.whenEnabled")}
+              </Text>
+              <BulletList items={t("screens4_5.privacy.collectedItems", { returnObjects: true }) as string[]} />
+            </FlexColumn>
+            <Divider />
+            <FlexColumn gap={GAP.compact}>
+              <Text size="small" weight={600}>
+                {t("i18n-cont-settings-01.privacy.never")}
+              </Text>
+              <BulletList items={t("screens4_5.privacy.neverCollectedItems", { returnObjects: true }) as string[]} />
+            </FlexColumn>
+            <Divider />
+            <Caption color="secondary">
+              {t("i18n-cont-settings-01.privacy.retention")}
+            </Caption>
+          </FlexColumn>
+        </Card>
       </div>
 
-      <Text size="big" id="diagnostics">
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="diagnostics"
+      >
         {t("i18n-cont-settings-01.privacy.diagnosticsTitle")}
       </Text>
       <div className="settings-section">
-        <Text size="small">
+        <Text size="small" color="secondary">
           {t("i18n-cont-settings-01.privacy.diagnosticsDescription")}
         </Text>
       </div>
 
-      <Text size="big" id="recent-events">
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="recent-events"
+      >
         {t("i18n-cont-settings-01.privacy.recentEventsTitle")}
       </Text>
       <div className="settings-section">
-        <FlexColumn gap={GAP.normal}>
-          {recentEvents.length > 0 ? (
-            <CodeBlock language="json" copyable maxHeight="24rem">
-              {JSON.stringify(recentEvents, null, 2)}
-            </CodeBlock>
-          ) : (
-            <Caption>
-              {enabled
-                ? t("i18n-cont-settings-01.privacy.noRecentEvents")
-                : t("i18n-cont-settings-01.privacy.analyticsOff")}
-            </Caption>
-          )}
-          {enabled && (
-            <Box>
-              <EditorButton size="small" variant="outlined" onClick={handleResetId}>
-                {t("i18n-cont-settings-01.privacy.resetAnonymousId")}
-              </EditorButton>
-            </Box>
-          )}
-        </FlexColumn>
+        <Card variant="outlined" padding="normal">
+          <FlexColumn gap={GAP.comfortable}>
+            {recentEvents.length > 0 ? (
+              <CodeBlock language="json" copyable maxHeight="24rem">
+                {JSON.stringify(recentEvents, null, 2)}
+              </CodeBlock>
+            ) : (
+              <Caption color="secondary">
+                {enabled
+                  ? t("i18n-cont-settings-01.privacy.noRecentEvents")
+                  : t("i18n-cont-settings-01.privacy.analyticsOff")}
+              </Caption>
+            )}
+            {enabled && (
+              <Box>
+                <EditorButton
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  onClick={handleResetId}
+                >
+                  {t("i18n-cont-settings-01.privacy.resetAnonymousId")}
+                </EditorButton>
+              </Box>
+            )}
+          </FlexColumn>
+        </Card>
       </div>
     </Box>
   );

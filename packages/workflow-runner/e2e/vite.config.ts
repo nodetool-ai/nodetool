@@ -192,7 +192,13 @@ export default defineConfig({
       // Node's HTTP client. The MiniMax provider imports it lazily for H3
       // requests, which never run in the browser, and its `node:util/types`
       // import has no stub, so pre-bundling it fails the whole optimizer.
-      "undici"
+      "undici",
+      // Headless Chrome automation imported lazily by the browser provider.
+      // Never runs in the browser, and chrome-launcher imports `createServer`
+      // from `http`, which stubs/empty.js does not export.
+      "chrome-launcher",
+      "chrome-remote-interface",
+      "@nodetool-ai/browser"
     ],
     // Nothing imports mediabunny statically — the `video.*` bridge behind the
     // Code node reaches it only once a test calls it. Vite would then discover

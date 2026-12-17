@@ -45,7 +45,8 @@ describe("vitest execution aliases", () => {
 
   it("declares each subpath alias before the bare package alias", () => {
     const source = configSource();
-    const bare = source.indexOf(`"${PACKAGE}":`);
+    // The bare alias is an anchored pattern: /^@nodetool-ai\/execution$/.
+    const bare = source.indexOf(`/^${PACKAGE.replace("/", "\\/")}$/`);
     expect(bare).toBeGreaterThan(-1);
 
     const shadowed = executionExports().filter((specifier) => {

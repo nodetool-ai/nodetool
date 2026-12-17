@@ -43,7 +43,8 @@ export function parseDimension(name: string, value: string | undefined): number 
  * since the bytes would not match the extension.
  */
 export function resolveRenderFormat(format: string | undefined, out: string | undefined): "png" | "psd" {
-  const extension = /\.(png|psd)$/i.exec(out ?? "")?.[1]?.toLowerCase() as "png" | "psd" | undefined;
+  const matched = /\.(png|psd)$/i.exec(out ?? "")?.[1]?.toLowerCase();
+  const extension = matched === "png" || matched === "psd" ? matched : undefined;
   if (format === undefined) {
     return extension ?? "png";
   }
@@ -68,11 +69,11 @@ export function defaultOutputPath(ref: string, format: "png" | "psd", label: str
 async function localImageLoader(): Promise<(uri: string) => Promise<Uint8Array>> {
   let context: Promise<import("@nodetool-ai/runtime").ProcessingContext> | undefined;
   const open = async () => {
-    const { initDb } = await import("@nodetool-ai/models");
-    const { getDefaultAssetsPath, getDefaultDbPath } = await import("@nodetool-ai/config");
+    const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+    const { getDefaultAssetsPath } = await import("@nodetool-ai/config");
     const { ProcessingContext } = await import("@nodetool-ai/runtime");
     const { FileStorageAdapter } = await import("@nodetool-ai/storage");
-    initDb(getDefaultDbPath());
+    await setupLocalDb({ unlockSecrets: false });
     return new ProcessingContext({
       jobId: `sketch-render-${Date.now()}`,
       workflowId: null,

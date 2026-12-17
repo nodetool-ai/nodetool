@@ -39,7 +39,13 @@ export const generationAttempts = sqliteTable(
     last_error: text("last_error"),
     cancel_requested_at: text("cancel_requested_at"),
     created_at: text("created_at").notNull(),
-    updated_at: text("updated_at").notNull()
+    updated_at: text("updated_at").notNull(),
+    /**
+     * The write count of the daemon (sidecar-contracts.md, contract B): a
+     * put stores 0 and each patch adds 1, so an `expect` on it fences a
+     * read. The Drizzle store leaves it alone.
+     */
+    row_version: integer("row_version").notNull().default(0)
   },
   (table) => [
     uniqueIndex("idx_generation_attempt_generation_number").on(

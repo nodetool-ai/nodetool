@@ -39,18 +39,29 @@ import {
   type GenerationLookupStatus
 } from "../lib/websocket/lookupGenerations";
 import { rpcRequest } from "../lib/websocket/rpcRequest";
+import { useNotificationStore } from "../stores/NotificationStore";
+import { isChromeExtensionError } from "../lib/chromeExtensionProvider";
 import { isObjectLike, isString } from "../utils/typePredicates";
 
 /** How long before the first lookup of a request whose reply may be lost. */
 const FIRST_LOOKUP_MS = 3_000;
 const MAX_LOOKUP_MS = 15_000;
 
+const MODE_BY_CAPABILITY = new Map([
+  ["text_to_image", "image"],
+  ["image_to_image", "image_edit"],
+  ["text_to_video", "video"],
+  ["image_to_video", "image_to_video"],
+  ["reference_to_video", "reference_to_video"],
+  ["video_to_video", "video_edit"]
+]);
+
 const readString = (value: unknown): string | null =>
   isString(value) && value.length > 0 ? value : null;
 
 const readRecord = (value: unknown): Record<string, unknown> =>
   isObjectLike(value) && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? value
     : {};
 
 const readStrings = (value: unknown): string[] =>
@@ -239,16 +250,7 @@ const handlePrediction = (message: WebSocketMessage): void => {
       channel: "prediction",
       request: {
         provider: readString(message.provider),
-        mode: (
-          {
-            text_to_image: "image",
-            image_to_image: "image_edit",
-            text_to_video: "video",
-            image_to_video: "image_to_video",
-            reference_to_video: "reference_to_video",
-            video_to_video: "video_edit"
-          } as Record<string, string>
-        )[readString(message.capability) ?? ""],
+        mode: MODE_BY_CAPABILITY.get(readString(message.capability) ?? ""),
         params
       },
       ...(presetIds.length > 0 && { preset_ids: presetIds }),
@@ -293,10 +295,19 @@ const handleMessage = (message: WebSocketMessage): void => {
   liveRequests.delete(id);
   const error = readRecord(message.error);
   if (Object.keys(error).length > 0) {
+    const errorMessage = readString(error.message);
     useGenerationActivityStore.getState().settle(id, {
       status: "failed",
-      error: readString(error.message)
+      error: errorMessage
     });
+    if (errorMessage && isChromeExtensionError(errorMessage)) {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        content: errorMessage,
+        alert: true,
+        dedupeKey: "chrome-extension-error"
+      });
+    }
     return;
   }
   const result = readRecord(message.result);

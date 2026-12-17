@@ -1,11 +1,10 @@
-// The one HTTP call this library needs from the app. Each app implements it
-// with its own network stack (QNetworkAccessManager in the Qt apps), so the
-// library needs no HTTP or TLS dependency. Tests use a fake.
+// The one HTTP call this library needs. `NetHttpTransport` (net_http_transport.h)
+// implements it over `nodetool_net`, and tests can plug in a fake.
 #pragma once
 
-#include <atomic>
 #include <chrono>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,14 +15,15 @@ namespace nodetool::account {
 // request layer checks it before it sends, and aborts a request in flight
 // when it turns true.
 //
-// Thread affinity: thread-safe, an atomic flag.
+// Thread affinity: thread-safe, backed by std::stop_source.
 class RequestCancel {
 public:
-  bool cancelled() const { return cancelled_.load(std::memory_order_acquire); }
-  void cancel() { cancelled_.store(true, std::memory_order_release); }
+  bool cancelled() const { return stop_.stop_requested(); }
+  void cancel() { (void)stop_.request_stop(); }
+  std::stop_token stopToken() const noexcept { return stop_.get_token(); }
 
 private:
-  std::atomic<bool> cancelled_{false};
+  std::stop_source stop_;
 };
 
 struct HttpRequest {

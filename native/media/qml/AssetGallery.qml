@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
@@ -58,12 +59,15 @@ Ui.Dialog {
         while (size >= 1024 && unit < units.length - 1) { size /= 1024; ++unit }
         return size.toFixed(unit === 0 ? 0 : 1) + " " + units[unit]
     }
-    function formatDuration(seconds) {
-        const total = Math.floor(Number(seconds) || 0)
-        if (total <= 0) return ""
+    // m:ss, or h:mm:ss from one hour, as on the Library tiles.
+    function formatClock(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0))
+        const minutes = Math.floor(total / 60)
         const pad = n => String(n).padStart(2, "0")
-        return pad(Math.floor(total / 60)) + ":" + pad(total % 60)
+        return minutes >= 60 ? Math.floor(minutes / 60) + ":" + pad(minutes % 60) + ":" + pad(total % 60)
+            : minutes + ":" + pad(total % 60)
     }
+    function formatDuration(seconds) { return Number(seconds) > 0 ? formatClock(seconds) : "" }
 
     x: 0
     y: 0
@@ -120,6 +124,15 @@ Ui.Dialog {
                     }
                 }
                 Ui.ToolbarIconButton {
+                    objectName: "assetGalleryZoom"
+                    variant: Ui.EditorButton.Flat
+                    // First in the group, so hiding it for other media moves no other button.
+                    visible: gallery.mediaType === "image"
+                    iconName: gallery.zoomed ? "fitScreen" : "fullscreen"
+                    text: gallery.zoomed ? "Fit to window" : "Actual size"
+                    onClicked: gallery.zoomed = !gallery.zoomed
+                }
+                Ui.ToolbarIconButton {
                     objectName: "assetGalleryFavorite"
                     variant: Ui.EditorButton.Flat
                     readonly property bool favorite: !!gallery.asset && !!(gallery.asset.metadata || {}).favorite
@@ -129,17 +142,10 @@ Ui.Dialog {
                     onClicked: gallery.browser.setFavorite(gallery.asset.id, !favorite)
                 }
                 Ui.ToolbarIconButton {
-                    objectName: "assetGalleryZoom"
-                    variant: Ui.EditorButton.Flat
-                    visible: gallery.mediaType === "image"
-                    iconName: gallery.zoomed ? "fitScreen" : "fullscreen"
-                    text: gallery.zoomed ? "Fit to window" : "Actual size"
-                    onClicked: gallery.zoomed = !gallery.zoomed
-                }
-                Ui.ToolbarIconButton {
                     objectName: "assetGalleryInfo"
                     variant: Ui.EditorButton.Flat
                     iconName: "info"
+                    active: gallery.showInfo
                     text: gallery.showInfo ? "Hide details (I)" : "Show details (I)"
                     onClicked: gallery.showInfo = !gallery.showInfo
                 }
@@ -157,8 +163,14 @@ Ui.Dialog {
                 Layout.fillHeight: true
                 spacing: Ui.Metrics.none
                 Ui.ToolbarIconButton {
+                    id: previousButton
                     objectName: "assetGalleryPrevious"
                     Layout.leftMargin: Ui.Metrics.md
+                    // A single asset has nowhere to step.
+                    visible: gallery.items.length > 1
+                    density: Ui.EditorButton.Comfortable
+                    circular: true
+                    iconSize: Ui.Metrics.iconLg
                     variant: Ui.EditorButton.Flat
                     iconName: "navigateBefore"
                     text: "Previous (←)"
@@ -187,23 +199,33 @@ Ui.Dialog {
                             else if (!gallery.zoomed && activeScale < 0.75) gallery.close()
                         }
                     }
-                    Repeater {
-                        model: [{row: gallery.previousAsset, side: -1}, {row: gallery.nextAsset, side: 1}]
-                        delegate: Image {
-                            required property var modelData
-                            objectName: modelData.side < 0 ? "assetGalleryPreviousPage" : "assetGalleryNextPage"
-                            x: stage.offset + modelData.side * stage.pageWidth
-                            width: stage.width
-                            height: stage.height
-                            // Neighbours stay loaded off the page, so a swipe never waits for a decode or an upload.
-                            visible: !!modelData.row
-                            source: gallery.opened ? gallery.neighbourUrl(modelData.row) : ""
-                            sourceSize: gallery.stageDecodeSize
-                            retainWhileLoading: true
-                            asynchronous: true
-                            fillMode: Image.PreserveAspectFit
-                            smooth: true
-                        }
+                    // Neighbours stay loaded off the page, so a swipe never waits for a decode or an upload.
+                    // Two fixed images keep their items across steps. Only their sources change.
+                    Image {
+                        objectName: "assetGalleryPreviousPage"
+                        x: stage.offset - stage.pageWidth
+                        width: stage.width
+                        height: stage.height
+                        visible: !!gallery.previousAsset
+                        source: gallery.opened ? gallery.neighbourUrl(gallery.previousAsset) : ""
+                        sourceSize: gallery.stageDecodeSize
+                        retainWhileLoading: true
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                    }
+                    Image {
+                        objectName: "assetGalleryNextPage"
+                        x: stage.offset + stage.pageWidth
+                        width: stage.width
+                        height: stage.height
+                        visible: !!gallery.nextAsset
+                        source: gallery.opened ? gallery.neighbourUrl(gallery.nextAsset) : ""
+                        sourceSize: gallery.stageDecodeSize
+                        retainWhileLoading: true
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
                     }
                     Item {
                         id: page
@@ -274,8 +296,13 @@ Ui.Dialog {
                     }
                 }
                 Ui.ToolbarIconButton {
+                    id: nextButton
                     objectName: "assetGalleryNext"
                     Layout.rightMargin: Ui.Metrics.md
+                    visible: gallery.items.length > 1
+                    density: Ui.EditorButton.Comfortable
+                    circular: true
+                    iconSize: Ui.Metrics.iconLg
                     variant: Ui.EditorButton.Flat
                     iconName: "navigateNext"
                     text: "Next (→)"
@@ -283,6 +310,7 @@ Ui.Dialog {
                     onClicked: gallery.step(1)
                 }
                 Ui.Surface {
+                    id: details
                     objectName: "assetGalleryDetails"
                     visible: gallery.showInfo && !!gallery.asset
                     Layout.preferredWidth: Ui.Metrics.panelWidth
@@ -316,8 +344,10 @@ Ui.Dialog {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: Ui.Metrics.xl
-                Layout.rightMargin: Ui.Metrics.xl
+                // The row lines up with the stage, between the step buttons and beside the details.
+                Layout.leftMargin: Ui.Metrics.md + (previousButton.visible ? previousButton.width + Ui.Metrics.md : 0)
+                Layout.rightMargin: Ui.Metrics.md + (nextButton.visible ? nextButton.width + Ui.Metrics.md : 0) + (details.visible ? details.width : 0)
+                spacing: Ui.Metrics.sm
                 // The row keeps its space while the media loads, so the stage does not resize when it becomes ready.
                 visible: (gallery.mediaType === "video" || gallery.mediaType === "audio") && !!gallery.videoPreview
                 readonly property bool previewReady: !!gallery.previewItem && !!gallery.previewItem.ready
@@ -342,7 +372,8 @@ Ui.Dialog {
                     accessibleName: "Playback position"
                 }
                 Ui.Text {
-                    text: (parent.previewTime / 1000).toFixed(1) + " / " + (parent.previewDurationMs / 1000).toFixed(1) + " s"
+                    objectName: "assetGalleryTime"
+                    text: gallery.formatClock(parent.previewTime / 1000) + " / " + gallery.formatClock(parent.previewDurationMs / 1000)
                     role: Ui.Typography.MonoCaption
                     tone: Ui.Text.Secondary
                 }
@@ -350,8 +381,20 @@ Ui.Dialog {
 
             ListView {
                 objectName: "assetGalleryFilmstrip"
+                clip: true
+                // The current thumbnail stays in view when the strip is wider than the window.
+                readonly property int currentPosition: Math.min(gallery.index, gallery.stripNeighbours)
+                function centerCurrent() {
+                    if (currentPosition < 0) return
+                    // A new strip model is laid out on the next polish. Lay it out now to position it.
+                    forceLayout()
+                    positionViewAtIndex(currentPosition, ListView.Center)
+                }
+                onCurrentPositionChanged: Qt.callLater(centerCurrent)
+                onModelChanged: Qt.callLater(centerCurrent)
+                onWidthChanged: Qt.callLater(centerCurrent)
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(parent.width - 2 * Ui.Metrics.xl, count * (Ui.Metrics.comfortable * 2 + Ui.Metrics.sm))
+                Layout.preferredWidth: Math.min(parent.width - 2 * Ui.Metrics.xl, count * (Ui.Metrics.comfortable * 2 + Ui.Metrics.sm) - Ui.Metrics.sm)
                 Layout.preferredHeight: Ui.Metrics.comfortable * 2
                 Layout.margins: Ui.Metrics.md
                 orientation: ListView.Horizontal
@@ -371,11 +414,9 @@ Ui.Dialog {
                     width: Ui.Metrics.comfortable * 2
                     height: width
                     radius: Ui.Metrics.radiusControl
-                    color: Ui.Theme.surfacePanel
-                    border.width: current ? Ui.Metrics.focus : Ui.Metrics.border
-                    border.color: current ? Ui.Theme.accentPrimary : Ui.Theme.borderSubtle
+                    color: Ui.Theme.surfaceOverlay
+                    // Neighbours recede so the current asset reads first.
                     opacity: current ? 1 : 0.6
-                    clip: true
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.row.name || "Asset"
                     Image {
@@ -391,8 +432,16 @@ Ui.Dialog {
                         anchors.centerIn: parent
                         visible: thumbImage.status !== Image.Ready
                         size: Ui.Metrics.iconMd
-                        name: thumb.type === "audio" ? "audiotrack" : thumb.type === "video" ? "videocam" : "layers"
+                        name: thumb.type === "audio" ? "audiotrack" : thumb.type === "video" ? "videocam" : "image"
                         tone: thumb.type === "audio" ? Ui.Text.Success : Ui.Text.Info
+                    }
+                    // Drawn above the thumbnail, so the current ring is two whole pixels.
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Ui.Metrics.radiusControl
+                        color: "transparent"
+                        border.width: thumb.current ? Ui.Metrics.focus : Ui.Metrics.border
+                        border.color: thumb.current ? Ui.Theme.accentPrimary : Ui.Theme.borderSubtle
                     }
                     TapHandler { onTapped: gallery.show(thumb.modelData.position) }
                 }

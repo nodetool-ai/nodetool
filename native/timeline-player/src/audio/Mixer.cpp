@@ -534,6 +534,7 @@ VoicePlan voiceFor(const Clip& clip) {
     VoicePlan v;
     v.clipId = clip.id;
     v.mediaPath = soundPath(clip);
+    v.mediaLease = clip.media.audio ? clip.media.audio : clip.media.picture;
     v.startMs = clip.startMs;
     v.durationMs = clip.durationMs;
     v.inPointMs = clip.inPointMs;
@@ -683,26 +684,8 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
     bool soloed = false;  // `soundTrackSoloed`
     for (const Track& t : tl.tracks) soloed = soloed || (isSoundTrack(t) && t.solo);
 
-    // `videoClipsWithOwnAudio`: video clips with no extracted-audio partner.
-    if (!soloed) {
-        std::set<std::string> extracted;  // `extractedAudioLinkIds`
-        for (const Clip& c : tl.clips) {
-            const Track* t = tl.findTrack(c.trackId);
-            if (t && t->type == TrackType::Audio && c.mediaType == MediaType::Audio && !c.linkId.empty()) {
-                extracted.insert(c.linkId);
-            }
-        }
-        for (const Clip& c : tl.clips) {
-            const Track* t = tl.findTrack(c.trackId);
-            if (!t || (t->type != TrackType::Video && t->type != TrackType::Overlay) || t->muted) continue;
-            if (c.muted || c.mediaType != MediaType::Video || !hasEffectiveAsset(c) || c.durationMs <= 0.0) continue;
-            if (!c.linkId.empty() && extracted.count(c.linkId)) continue;
-            if (c.startMs + c.durationMs <= 0.0) continue;
-            VoicePlan v = voiceFor(c);
-            v.videoOwnAudio = true;
-            plan.voices.push_back(std::move(v));
-        }
-    }
+    // Picture tracks never play embedded audio directly (Premiere/Resolve model):
+    // sound comes exclusively from clips on audio and MIDI tracks.
 
     // `isPlayableAudioClip` on an audible audio or midi track.
     for (const Clip& c : tl.clips) {
@@ -712,7 +695,7 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
         if (c.mediaType != MediaType::Audio || !hasEffectiveAsset(c)) continue;
         VoicePlan v = voiceFor(c);
         v.trackGain = dbToGain(t->volumeDb);
-        v.pan = std::clamp(t->pan, -1.0, 1.0);
+        v.pan = std::isfinite(t->pan) ? std::clamp(t->pan, -1.0, 1.0) : 0.0;
         plan.voices.push_back(std::move(v));
     }
     std::unordered_map<std::string, std::size_t> trackIndices;
@@ -1014,12 +997,13 @@ void mixVoice(const VoicePlan& v, VoicePcm& src, double masterGain, bool dry,
         // StereoPannerNode on a stereo input (Web Audio spec). Pan 0 is the
         // identity, set exactly so a centred track is sample exact.
         double inLtoL = 1.0, inRtoL = 0.0, inLtoR = 0.0, inRtoR = 1.0;
-        if (!dry && v.pan < 0.0) {
-            const double x = (v.pan + 1.0) * std::numbers::pi / 2.0;
+        const double safePan = std::isfinite(v.pan) ? std::clamp(v.pan, -1.0, 1.0) : 0.0;
+        if (!dry && safePan < 0.0) {
+            const double x = (safePan + 1.0) * std::numbers::pi / 2.0;
             inRtoL = std::cos(x);
             inRtoR = std::sin(x);
-        } else if (!dry && v.pan > 0.0) {
-            const double x = v.pan * std::numbers::pi / 2.0;
+        } else if (!dry && safePan > 0.0) {
+            const double x = safePan * std::numbers::pi / 2.0;
             inLtoL = std::cos(x);
             inLtoR = std::sin(x);
         }
@@ -1136,8 +1120,10 @@ void mixVoice(const VoicePlan& v, VoicePcm& src, double masterGain, bool dry,
                 ? clipFadeGain(v.fades, v.fadeDurationMs, into + v.fadeOffsetMs)
                 : clipFadeGain(v.fades, v.durationMs, into);
             const double g = clipGain * fade * staticGain;
-            const double outL = inL * inLtoL + inR * inRtoL;
-            const double outR = inL * inLtoR + inR * inRtoR;
+            const double safeL = std::isfinite(inL) ? inL : 0.0;
+            const double safeR = std::isfinite(inR) ? inR : 0.0;
+            const double outL = safeL * inLtoL + safeR * inRtoL;
+            const double outR = safeL * inLtoR + safeR * inRtoR;
             out[2 * i] += static_cast<float>(outL * g);
             out[2 * i + 1] += static_cast<float>(outR * g);
         }
@@ -1169,15 +1155,18 @@ const std::array<float, 2049> panSines = [] {
 }();
 
 void panAndAdd(std::span<const float> in, std::span<float> out, double gain, double pan) {
-    const float p = static_cast<float>(pan);
-    const float x = p <= 0 ? p + 1.f : p;
-    const auto index = static_cast<std::size_t>(x * 2048.f);
+    const double safeGain = std::isfinite(gain) ? gain : 0.0;
+    const float p = std::isfinite(pan) ? static_cast<float>(std::clamp(pan, -1.0, 1.0)) : 0.f;
+    const float x = std::clamp(p <= 0 ? p + 1.f : p, 0.f, 1.f);
+    const auto index = std::min<std::size_t>(static_cast<std::size_t>(x * 2048.f), panSines.size() - 1);
     const float sine = panSines[index], cosine = panSines[2048 - index];
     for (std::size_t i = 0; i < in.size(); i += 2) {
-        const float left = p <= 0 ? in[i] + in[i + 1] * cosine : in[i] * cosine;
-        const float right = p <= 0 ? in[i + 1] * sine : in[i + 1] + in[i] * sine;
-        out[i] += static_cast<float>(left * gain);
-        out[i + 1] += static_cast<float>(right * gain);
+        const float inL = std::isfinite(in[i]) ? in[i] : 0.f;
+        const float inR = std::isfinite(in[i + 1]) ? in[i + 1] : 0.f;
+        const float left = p <= 0 ? inL + inR * cosine : inL * cosine;
+        const float right = p <= 0 ? inR * sine : inR + inL * sine;
+        out[i] += static_cast<float>(left * safeGain);
+        out[i + 1] += static_cast<float>(right * safeGain);
     }
 }
 } // namespace
@@ -1402,12 +1391,14 @@ void MixRenderLease::mix(std::span<VoicePcm> pcm, double sampleRate, double time
             if (track.gainSource) { track.gainSource->beginBlock(trackPostContext, n, track.gain); }
             if (track.panSource) { track.panSource->beginBlock(trackPostContext, n, track.pan); }
             if (!track.gainSource && !track.panSource) {
-                panAndAdd(scratch, dest, track.gain, track.pan);
+                const double pan = std::isfinite(track.pan) ? std::clamp(track.pan, -1.0, 1.0) : 0.0;
+                panAndAdd(scratch, dest, track.gain, pan);
             } else {
                 for (int f = 0; f < n; ++f) {
                     const double t = trackPostContext.timelineMs + f * msPerFrame;
                     const double gain = track.gainSource ? track.gainSource->valueAt(t, track.gain) : track.gain;
-                    const double pan = std::clamp(track.panSource ? track.panSource->valueAt(t, track.pan) : track.pan, -1.0, 1.0);
+                    const double rawPan = track.panSource ? track.panSource->valueAt(t, track.pan) : track.pan;
+                    const double pan = std::isfinite(rawPan) ? std::clamp(rawPan, -1.0, 1.0) : 0.0;
                     panAndAdd(scratch.subspan(2 * f, 2), dest.subspan(2 * f, 2), gain, pan);
                 }
             }

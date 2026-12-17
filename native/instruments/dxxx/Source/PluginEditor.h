@@ -6,6 +6,7 @@
 #include "UI/LCDDisplayComponent.h"
 #include "UI/OperatorPanelComponent.h"
 #include "UI/OutputFxPanelComponent.h"
+#include "nt/BackgroundCache.h"
 
 class DXXXAudioProcessorEditor : public juce::AudioProcessorEditor,
                                  private juce::Timer {
@@ -52,13 +53,14 @@ private:
     dxxx::OutputFxPanelComponent outputFxPanel_;
 
     // Authentic 61-Key Yamaha DX7 Keyboard (C2 .. C7)
-    juce::MidiKeyboardComponent keyboard_;
+    LitMidiKeyboard keyboard_;
 
     std::unique_ptr<juce::FileChooser> syxChooser_;
 
     uint32_t lastSeenPatchRev_ = 0;
     float meterL_ = 0.0f;
     float meterR_ = 0.0f;
+    nt::BackgroundCache bgCache_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DXXXAudioProcessorEditor)
 };

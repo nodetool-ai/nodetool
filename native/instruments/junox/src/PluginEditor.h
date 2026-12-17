@@ -4,6 +4,7 @@
 #include "ui/JunoControls.h"
 #include "ui/JunoKeyboard.h"
 #include "ui/JunoLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -28,6 +29,7 @@ public:
 
 private:
     void timerCallback() override;
+    void updateLiveVisuals();
     void syncRadioButtonGroups();
     void loadPresetIndex(int index);
 
@@ -122,6 +124,7 @@ private:
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
 
     float lfoLedBrightness = 0.0f;
+    nt::BackgroundCache bgCache_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JunoXAudioProcessorEditor)
 };

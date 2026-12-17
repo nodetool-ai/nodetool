@@ -20,6 +20,7 @@
 // software for the rest of the session, with kStallFallback in the report.
 
 #include "model/TimelineTypes.h"
+#include "preview/FrameCache.h"
 #include "preview/LayerSource.h"
 
 #include <atomic>
@@ -54,7 +55,8 @@ struct MediaReport {
     std::string fallback;  // why VideoToolbox is not used (--decode auto)
 };
 
-// native-rules #9: shared with a retire thread and read from any thread, no thread affinity comment
+// Render thread owns the entries. The reaper takes decoders through its mutex-protected queue.
+// Other threads read reports under m_reportMutex and decoder counts atomically.
 class SourcePool {
 public:
     // Test probes run on the relevant worker before its first file read.
@@ -64,6 +66,13 @@ public:
     };
 
     SourcePool();
+    explicit SourcePool(std::shared_ptr<FrameCache> cache);
+#if NT_HW_D3D11VA
+    void setDevice(std::shared_ptr<void> device) {
+        m_windowDevice = std::move(device);
+        if (m_cache) m_cache->setDevice(m_windowDevice);
+    }
+#endif
     explicit SourcePool(WorkerReadProbes probes);
     ~SourcePool();
 
@@ -81,7 +90,7 @@ public:
     void clear();
 
     // Decoders open now, including those still being retired. Any thread.
-    int openDecoders() const { return m_open.load() + m_retiring.load(); }
+    int openDecoders() const { return m_open.load() + m_reap->retiring.load(); }
 
     // One entry per media clip opened so far: ok, or the reason it was not.
     std::vector<MediaReport> report() const;
@@ -104,25 +113,39 @@ private:
     // Render thread: drops the textures, hands the decoder to the retire thread.
     // A stalled decoder gets no grace time before it is abandoned.
     void retire(Entry& e, bool stalled = false);
-    void reapLoop();
+    // Render thread: hands a still image's decode thread to the retire thread.
+    void retireStill(Entry& e);
+    struct Reaper;
+    static void reapLoop(Reaper& state);
     std::optional<DecodeMode> modeFor(const std::string& mediaPath) const;
 
+    // A retired decoder can finish after the pool is destroyed.
+    std::shared_ptr<FrameCache> m_cache;
+    // Each decoder retains this device independently of the window and cache.
+    std::shared_ptr<void> m_windowDevice;
     WorkerReadProbes m_readProbes;
     std::map<std::string, Entry> m_entries;
     std::atomic<int> m_open{0};
 
     // Retire thread: joins decoders off the render thread.
-    std::mutex m_reapMutex;
-    std::condition_variable m_reapCv;
     struct Retiring {
         std::unique_ptr<FfmpegDecoder> decoder;
         bool stalled = false;
+        // A still image decode. A test probe or a slow read can hold it, so the
+        // render thread never joins it.
+        std::jthread still;
     };
-    std::deque<Retiring> m_reapQueue;
+    struct Reaper {
+        std::mutex mutex; // guards the retirement queue and shutdown flag
+        std::condition_variable cv;
+        std::deque<Retiring> queue;
+        bool stopping = false;
+        std::atomic<int> retiring{0};
+    };
+    // The pool enqueues decoders while its thread drains them.
+    std::shared_ptr<Reaper> m_reap;
     // Media whose VideoToolbox decoder stalled: software for the session.
     std::set<std::string> m_softwareOnly;
-    bool m_reapStop = false;
-    std::atomic<int> m_retiring{0};
     std::thread m_reaper;
     mutable std::mutex m_reportMutex;
     std::map<std::string, MediaReport> m_report;

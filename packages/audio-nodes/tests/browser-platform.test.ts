@@ -7,8 +7,8 @@
  *
  * Contract: only the realtime/synthesis streaming nodes run in the browser.
  * Everything that decodes audio to PCM (the effects, DSP filters, and the
- * sample/byte transforms) is server-only — decoding compressed input needs
- * Node's `node-web-audio-api`, and stored `/api/storage/<key>` refs resolve
+ * sample/byte transforms) is server-only — decoding compressed input uses
+ * libav on Node, and stored `/api/storage/<key>` refs resolve
  * reliably only against the server's storage. This test pins that in both
  * directions: a browser retag of a decode node would crash in the browser, and
  * a server retag of a streaming node would silently drop it back to the server.

@@ -9,7 +9,8 @@ import { schemaOf, type Target } from "./targets.js";
 /** Mutations per compiled schema. The main schemas of a document kind get more. */
 const MAIN = new Set([
   "timelineDocument", "timelineUpdateInput", "graph", "updateInput", "scriptDocument", "scriptUpdateInput",
-  "storyboardDocument", "storyboardUpdateInput", "imageDocumentData", "imageDocumentUpdateInput"
+  "storyboardDocument", "storyboardUpdateInput", "imageDocumentData", "imageDocumentUpdateInput",
+  "jsScriptDocument", "jsScriptUpdateInput", "applicationDocument", "applicationUpdateInput"
 ]);
 
 export function* casesFor(target: Target): Generator<unknown> {

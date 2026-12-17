@@ -7,7 +7,7 @@
  * transport did not. The fake server below answers the way Comfy Cloud does.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cloudTransport } from "../src/nodes/comfy-sdk.js";
+import { cloudTransport } from "@nodetool-ai/runtime";
 
 const KEY = "comfyui-test-key";
 const JOB_ID = "6b2f4e8a-1c3d-4f5e-9a7b-0c1d2e3f4a5b";

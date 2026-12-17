@@ -1,4 +1,9 @@
 #include "server/BundledServer.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+
+#include <nodetool/net/client.h>
+#include <nodetool/net/egress.h>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -8,18 +13,19 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QHostAddress>
 #include <QLockFile>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include <QMetaObject>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
-#include <QTcpServer>
 #include <QTimer>
 #include <QWindow>
 
+#include <chrono>
 #include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace nt::server {
 namespace {
@@ -34,45 +40,43 @@ constexpr int kUserPollMs = 250;
 const char* const kUsersVariable = "NT_BUNDLED_SERVER_USERS";
 const char* const kUrlVariable = "NT_BUNDLED_SERVER_URL";
 
-QString backendDir() {
-    const QString env = qEnvironmentVariable("NT_BUNDLED_BACKEND_DIR");
-    if (!env.isEmpty()) return env;
-    const QDir appDir(QCoreApplication::applicationDirPath());
-#if defined(Q_OS_MACOS)
-    return appDir.filePath(QStringLiteral("../Resources/backend"));
-#elif defined(Q_OS_WIN)
-    return appDir.filePath(QStringLiteral("backend"));
-#else
-    // The AppImage holds the app in usr/bin.
-    return appDir.filePath(QStringLiteral("../share/nodetool-timeline/backend"));
-#endif
-}
+struct DeleteLater {
+    void operator()(QObject* obj) const noexcept {
+        if (obj) { obj->deleteLater(); }
+    }
+};
 
-QString nodeBinary() {
-#if defined(Q_OS_WIN)
-    return QStringLiteral("runtime/node.exe");
-#else
-    return QStringLiteral("runtime/node");
-#endif
-}
+// Thread-safe post onto the calling Qt thread; anchor freed via deleteLater().
+class HealthReceiver final : public nodetool::Receiver {
+public:
+    HealthReceiver() : m_anchor(std::make_unique<QObject>().release()) {}
+    ~HealthReceiver() override = default;
+    HealthReceiver(const HealthReceiver&) = delete;
+    HealthReceiver& operator=(const HealthReceiver&) = delete;
+    void post(std::function<void()> fn) override {
+        QMetaObject::invokeMethod(m_anchor.get(), std::move(fn), Qt::QueuedConnection);
+    }
 
-int freePort() {
-    QTcpServer probe;
-    if (!probe.listen(QHostAddress::LocalHost, 0)) return 0;
-    return probe.serverPort();
-}
+private:
+    std::unique_ptr<QObject, DeleteLater> m_anchor;
+};
 
-bool healthy(QNetworkAccessManager& network, const QUrl& url) {
-    QNetworkRequest request(url.resolved(QUrl(QStringLiteral("/health"))));
-    request.setTransferTimeout(2000);
-    QNetworkReply* reply = network.get(request);
+bool healthy(nodetool::net::Client& client, const std::shared_ptr<nodetool::Receiver>& receiver, const QUrl& url) {
+    nodetool::net::Request request = nodetool::app::backend::healthRequest(url);
+
+    // Shared between the async completion callback and this stack frame; Task
+    // cancels before this frame exits, so waiting is only touched while alive.
+    auto reply = std::make_shared<std::optional<nodetool::Result<nodetool::net::Response>>>();
     QEventLoop wait;
-    QObject::connect(reply, &QNetworkReply::finished, &wait, &QEventLoop::quit);
-    wait.exec();
-    const bool ok = reply->error() == QNetworkReply::NoError &&
-                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200;
-    reply->deleteLater();
-    return ok;
+    QPointer<QEventLoop> waiting(&wait);
+    auto task = client.send(std::move(request)).then(receiver, [reply, waiting](nodetool::Result<nodetool::net::Response> r) {
+        reply->emplace(std::move(r));
+        if (waiting) { waiting->quit(); }
+    });
+    if (!reply->has_value()) {
+        wait.exec();
+    }
+    return reply->has_value() && reply->value().has_value() && reply->value().value().head.status == 200;
 }
 
 // True while another app process holds its lock in `dir`, or a window that
@@ -102,16 +106,17 @@ bool otherUsers(const QString& dir) {
     return found;
 }
 
-// UI thread only. The server process of a bundled server this process
-// started. Owned by its QCoreApplication parent. stopBundledServer() stops the
-// server after the last save. A process that ends another way kills it
+// UI thread only. The bundled server that this app process started from its
+// backend folder. Owned by its QCoreApplication parent, found by its object name. stopBundledServer()
+// stops it after the last save. A process that ends another way kills it
 // when the application destroys the host.
-class BundledServerHost : public QObject {
+class BundledProcessHost : public QObject {
 public:
-    BundledServerHost(QString usersDir, QObject* parent) : QObject(parent), m_usersDir(std::move(usersDir)) {
-        setObjectName(QStringLiteral("nt-bundled-server-host"));
+    BundledProcessHost(const QString& name, QString usersDir, QObject* parent)
+        : QObject(parent), m_usersDir(std::move(usersDir)) {
+        setObjectName(name);
     }
-    // A member: the host owns the server process and kills it, if still running, when destroyed.
+    // A member: the host owns the process and kills it, if still running, when destroyed.
     QProcess* process() { return &m_process; }
 
     void stop() {
@@ -130,7 +135,8 @@ public:
             m_process.kill();
             m_process.waitForFinished(kStopTimeoutMs);
         }
-        QDir(m_usersDir).removeRecursively();
+        // QDir("") is the working directory: never remove that.
+        if (!m_usersDir.isEmpty()) QDir(m_usersDir).removeRecursively();
     }
 
 private:
@@ -178,13 +184,15 @@ private:
 }  // namespace
 
 QUrl startBundledServer(QString* error) {
+    if (qEnvironmentVariableIntValue("NODETOOL_LOCAL_DATASTORE") != 0) return {};
+    if (const auto host = activeTimelineHost(); host && host->isLocal()) return {};
     if (!qEnvironmentVariableIsEmpty("NODETOOL_SERVER_URL")) return {};
-    const QDir backend(backendDir());
+    const QDir backend(nodetool::app::backend::folder());
     const QString entry = backend.filePath(QStringLiteral("server.mjs"));
-    const QString node = backend.filePath(nodeBinary());
+    const QString node = backend.filePath(nodetool::app::backend::nodeBinary());
     if (!QFileInfo::exists(entry) || !QFileInfo(node).isExecutable()) return {};
 
-    const int port = freePort();
+    const int port = nodetool::app::backend::freeLoopbackPort();
     if (port == 0) {
         *error = QStringLiteral("no free loopback port for the bundled server");
         return {};
@@ -210,20 +218,17 @@ QUrl startBundledServer(QString* error) {
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1").arg(port));
     // Qt parent: the application. It stops the server at quit.
-    auto* host = new BundledServerHost(usersDir, QCoreApplication::instance());
+    auto* host = new BundledProcessHost(QStringLiteral("nt-bundled-server-host"), usersDir,  // NOLINT(cppcoreguidelines-owning-memory): parented to the QCoreApplication
+                                        QCoreApplication::instance());
     QProcess* server = host->process();
-    server->setProcessEnvironment(env);
-    server->setWorkingDirectory(backend.absolutePath());
-    server->setProcessChannelMode(QProcess::MergedChannels);
-    server->setStandardOutputFile(QDir(dataDir).filePath(QStringLiteral("server.log")), QIODevice::Append);
-    server->start(node, {entry});
-    if (!server->waitForStarted()) {
-        *error = QStringLiteral("the bundled server did not start: %1").arg(server->errorString());
+    if (!nodetool::app::backend::launch(*server, node, {entry}, env, backend.absolutePath(), QDir(dataDir).filePath(QStringLiteral("server.log")),
+                QStringLiteral("the bundled server"), error)) {
         host->deleteLater();
         return {};
     }
 
-    QNetworkAccessManager network;
+    const auto network = nodetool::app::backend::healthClient();
+    auto receiver = std::make_shared<HealthReceiver>();
     QElapsedTimer elapsed;
     elapsed.start();
     while (elapsed.elapsed() < kStartTimeoutMs) {
@@ -234,7 +239,7 @@ QUrl startBundledServer(QString* error) {
             host->deleteLater();
             return {};
         }
-        if (healthy(network, url)) {
+        if (healthy(*network, receiver, url)) {
             qputenv("NODETOOL_SERVER_URL", url.toString().toUtf8());
             qputenv(kUrlVariable, url.toString().toUtf8());
             qputenv(kUsersVariable, QFile::encodeName(usersDir));
@@ -268,9 +273,10 @@ void joinBundledServer() {
 void stopBundledServer() {
     auto* app = QCoreApplication::instance();
     if (!app) return;
+    stopSidecar();
     // Only startBundledServer() makes a child with this name.
     if (auto* host = app->findChild<QObject*>(QStringLiteral("nt-bundled-server-host"), Qt::FindDirectChildrenOnly)) {
-        static_cast<BundledServerHost*>(host)->stop();
+        static_cast<BundledProcessHost*>(host)->stop();
     }
 }
 

@@ -72,12 +72,17 @@ export interface ReceiveHost extends Pick<TransferHost, "storage" | "documentRol
   /**
    * The files among those `content` refers to that the caller may read
    * through the document's reference sets, with their hashes and sizes.
+   *
+   * `onlyAssetId` narrows the answer to that one asset. A download asks about
+   * one file, so the host skips the lookup of every other file the document
+   * refers to.
    */
   readableFiles(
     userId: string,
     kind: TransferDocumentKind,
     id: string,
-    content: unknown
+    content: unknown,
+    onlyAssetId?: string
   ): Promise<ReceiveFileInfo[]>;
 }
 
@@ -392,7 +397,7 @@ export async function receiveFile(
     const handler = TRANSFER_DOCUMENT_KINDS[kind];
     const document = await handler.readRevision(entry.revision_id, JSON.parse(entry.fields) as Record<string, unknown>);
     if (!document) continue;
-    const readable = await host.readableFiles(userId, kind, row.document_id, handler.content(document));
+    const readable = await host.readableFiles(userId, kind, row.document_id, handler.content(document), row.asset_id);
     if (readable.some((file) => file.assetId === row.asset_id && file.hash === input.hash)) {
       authorized = true;
       break;

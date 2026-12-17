@@ -21,7 +21,6 @@ import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { colorForType } from "../../config/data_types";
 import {
   useDocumentTreeData,
   type DocumentTreeGroup,
@@ -44,7 +43,6 @@ import {
   useWorkspaceTabsStore,
   type WorkspaceTabType
 } from "../../stores/WorkspaceTabsStore";
-import { EntityEditorDialog } from "../entities/EntityEditorDialog";
 import ShareDocumentDialog, {
   type ShareTarget
 } from "../sharing/ShareDocumentDialog";
@@ -84,26 +82,21 @@ const DOCUMENT_TAB_TYPES = {
   script: "script",
   storyboard: "storyboard",
   timeline: "timeline",
+  entity: "entity",
   jsscript: "jsscript",
   game: "game",
   text: "text"
 } satisfies Record<
-  Exclude<DocumentTreeLeafType, "application" | "entity">,
+  Exclude<DocumentTreeLeafType, "application">,
   WorkspaceTabType
 >;
 
-/** The tab type that opens a leaf, or null for a kind no tab opens. */
-const leafTabType = (type: DocumentTreeLeafType): WorkspaceTabType | null => {
-  if (type === "entity") {
-    return null;
-  }
-  return type === "application" ? "application" : DOCUMENT_TAB_TYPES[type];
-};
+/** The tab type that opens a leaf. */
+const leafTabType = (type: DocumentTreeLeafType): WorkspaceTabType =>
+  type === "application" ? "application" : DOCUMENT_TAB_TYPES[type];
 
-const leafCanRename = (type: DocumentTreeLeafType): boolean => {
-  const tabType = leafTabType(type);
-  return tabType !== null && tabCanRename(tabType);
-};
+const leafCanRename = (type: DocumentTreeLeafType): boolean =>
+  tabCanRename(leafTabType(type));
 
 /** Games have no delete route, so their rows offer no delete action. */
 const leafCanDelete = (type: DocumentTreeLeafType): boolean =>
@@ -147,7 +140,7 @@ const LEAF_ICON_COLORS: Record<DocumentTreeLeafType, string> = {
   script: TYPE_COLOR.script,
   storyboard: TYPE_COLOR.storyboard,
   timeline: TYPE_COLOR.timeline,
-  entity: colorForType("entity"),
+  entity: TYPE_COLOR.entity,
   jsscript: TYPE_COLOR.jsscript,
   game: TYPE_COLOR.game,
   text: TYPE_COLOR.text
@@ -552,8 +545,6 @@ const DocumentsTree = ({ projectId, isMobile = false }: DocumentsTreeProps) => {
     (state) => state.addNotification
   );
   const [documentToDelete, setDocumentToDelete] = useState<DocumentTreeLeaf>();
-  const [entityToEdit, setEntityToEdit] =
-    useState<DocumentTreeLeaf["entity"]>();
   const errorContext = useMemo<BugReportContext>(
     () => ({
       source: "panel-crash",
@@ -587,9 +578,6 @@ const DocumentsTree = ({ projectId, isMobile = false }: DocumentsTreeProps) => {
     (document: DocumentTreeLeaf) => {
       if (document.origin?.kind === "cloud") {
         const type = leafTabType(document.type);
-        if (type === null) {
-          return;
-        }
         void openCloudDocument({
           origin: document.origin,
           type,
@@ -613,9 +601,6 @@ const DocumentsTree = ({ projectId, isMobile = false }: DocumentsTreeProps) => {
       }
       if (document.sharedRole) {
         const type = leafTabType(document.type);
-        if (type === null) {
-          return;
-        }
         openSharedDocument({
           type,
           id: document.id,
@@ -626,12 +611,6 @@ const DocumentsTree = ({ projectId, isMobile = false }: DocumentsTreeProps) => {
           navigate("/workspace");
         }
         setVisibility(false);
-        return;
-      }
-      if (document.type === "entity") {
-        if (document.entity) {
-          setEntityToEdit(document.entity);
-        }
         return;
       }
       if (document.type === "application") {
@@ -845,15 +824,6 @@ const DocumentsTree = ({ projectId, isMobile = false }: DocumentsTreeProps) => {
           open
           onClose={() => setShareTarget(null)}
           target={shareTarget}
-        />
-      )}
-      {entityToEdit && (
-        <EntityEditorDialog
-          open
-          onClose={() => setEntityToEdit(undefined)}
-          assetId={entityToEdit.id}
-          entity={entityToEdit}
-          projectId={projectId}
         />
       )}
     </FlexColumn>

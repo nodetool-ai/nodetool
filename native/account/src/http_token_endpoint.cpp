@@ -74,7 +74,7 @@ TokenResult parseTokenResponse(const HttpResponse& response) {
 HttpTokenEndpoint::HttpTokenEndpoint(HttpTransport& transport, std::string_view serverOrigin)
     : transport_(transport), origin_(canonicalHttpsOrigin(serverOrigin).value_or(std::string())) {}
 
-TokenResult HttpTokenEndpoint::postToken(std::string body) {
+TokenResult HttpTokenEndpoint::postToken(std::string body, std::shared_ptr<const RequestCancel> cancel) {
   if (origin_.empty()) {
     TokenResult refused;
     refused.status = TokenStatus::Refused;
@@ -88,6 +88,7 @@ TokenResult HttpTokenEndpoint::postToken(std::string body) {
   request.headers = {{"Content-Type", "application/x-www-form-urlencoded"}, {"Accept", "application/json"}};
   request.body = std::move(body);
   request.timeout = kTokenTimeout;
+  request.cancel = std::move(cancel);
   return parseTokenResponse(transport_.send(request));
 }
 
@@ -110,6 +111,16 @@ TokenResult HttpTokenEndpoint::refresh(std::string_view refreshToken) {
   appendParam(body, "client_id", kNativeClientId);
   appendParam(body, "refresh_token", refreshToken);
   return postToken(std::move(body));
+}
+
+TokenResult HttpTokenEndpoint::refreshUntilStopped(std::string_view refreshToken, std::stop_token stop) {
+  auto cancel = std::make_shared<RequestCancel>();
+  const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
+  std::string body;
+  appendParam(body, "grant_type", "refresh_token");
+  appendParam(body, "client_id", kNativeClientId);
+  appendParam(body, "refresh_token", refreshToken);
+  return postToken(std::move(body), std::move(cancel));
 }
 
 EndSessionStatus HttpTokenEndpoint::endSession(std::string_view revocationHandle) {

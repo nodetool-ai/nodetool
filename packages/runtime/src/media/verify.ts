@@ -1,12 +1,27 @@
 /**
- * Decode a whole stream with libav's strict error detection and keep nothing:
- * the in-process form of `ffmpeg -xerror -err_detect explode -i in -f null -`.
+ * Decode a whole stream with FFmpeg's strict error detection and keep nothing:
+ * `ffmpeg -xerror -err_detect explode -i in -f null -`.
  */
 
-import { AV_PKT_FLAG_CORRUPT, Decoder, Demuxer, type Packet } from "node-av";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { abortError, quietLibav, throwIfAborted } from "./av.js";
-import type { MediaKind } from "./decode.js";
+import { runFfmpeg, throwIfAborted } from "./ffmpeg.js";
+import type { MediaKind } from "./filter-graph.js";
+
+function hasDecodedOutput(progressOutput: string, kind: MediaKind): boolean {
+  if (kind === "video") {
+    for (const match of progressOutput.matchAll(/^frame=\s*(\d+)/gm)) {
+      if (Number(match[1]) > 0) return true;
+    }
+    return false;
+  }
+  for (const match of progressOutput.matchAll(/^out_time_us=\s*(-?\d+)/gm)) {
+    if (Number(match[1]) > 0) return true;
+  }
+  return false;
+}
 
 /**
  * Decode every frame of `bytes`' first `kind` stream. `format` names the
@@ -19,47 +34,33 @@ export async function verifyDecodes(
   opts: { kind: MediaKind; format?: string; signal?: AbortSignal }
 ): Promise<void> {
   const { signal } = opts;
-  quietLibav();
   throwIfAborted(signal);
-  const demuxer = await Demuxer.open(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
-    format: opts.format,
-    // SAFETY: `err_detect` is a generic AVFormatContext option, which every
-    // demuxer takes; the per-format option types list only private ones.
-    options: { err_detect: "explode" } as Record<string, string>,
-    signal
-  });
-  let decoder: Decoder | null = null;
+  if (bytes.length === 0) {
+    throw new Error(`The ${opts.kind} stream decoded to nothing`);
+  }
+
+  const dir = await mkdtemp(path.join(tmpdir(), "nodetool-verify-"));
   try {
-    const stream = opts.kind === "audio" ? demuxer.audio() : demuxer.video();
-    if (!stream) throw new Error(`The file has no ${opts.kind} stream`);
-    // SAFETY: `err_detect` is a generic AVCodecContext option, which every
-    // decoder takes; the per-codec option types list only private ones.
-    const options = { err_detect: "explode" } as Record<string, string>;
-    decoder = await Decoder.create(stream, { exitOnError: true, options, signal });
-    let decoded = 0;
-    const index = stream.index;
-    // A short read marks the packet corrupt; the CLI's `-xerror` failed on it.
-    async function* checked(): AsyncGenerator<Packet | null> {
-      for await (const packet of demuxer.packets(index)) {
-        if (packet && (packet.flags & AV_PKT_FLAG_CORRUPT) !== 0) {
-          packet.free();
-          throw new Error("A packet is corrupt or cut short");
-        }
-        yield packet;
-      }
+    const inputPath = path.join(dir, "input.bin");
+    await writeFile(inputPath, bytes);
+    const streamType = opts.kind === "audio" ? "a" : "v";
+    const args: string[] = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-xerror",
+      "-err_detect",
+      "explode"
+    ];
+    if (opts.format) {
+      args.push("-f", opts.format);
     }
-    for await (const frame of decoder.frames(checked())) {
-      if (!frame) continue;
-      try {
-        if (signal?.aborted) throw abortError(signal);
-        decoded += opts.kind === "audio" ? frame.nbSamples : frame.width * frame.height;
-      } finally {
-        frame.free();
-      }
+    args.push("-i", inputPath, "-map", `0:${streamType}:0`, "-progress", "pipe:1", "-f", "null", "-");
+    const { stdout } = await runFfmpeg(args, { signal, collectStdout: true });
+    if (!hasDecodedOutput(stdout.toString("utf8"), opts.kind)) {
+      throw new Error(`The ${opts.kind} stream decoded to nothing`);
     }
-    if (decoded === 0) throw new Error(`The ${opts.kind} stream decoded to nothing`);
   } finally {
-    decoder?.close();
-    await demuxer.close();
+    await rm(dir, { recursive: true, force: true });
   }
 }

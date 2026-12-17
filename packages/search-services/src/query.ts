@@ -5,10 +5,12 @@
  * merge by reciprocal rank fusion (`hybrid` mode).
  */
 
+import { Buffer } from "node:buffer";
 import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   getDatabase,
   getPortableDb,
+  projectScopeCondition,
   searchChunks,
   searchItems
 } from "@nodetool-ai/models";
@@ -175,6 +177,45 @@ function parseCursor(cursor: string | null | undefined): number {
   return Number.isFinite(offset) && offset > 0 ? offset : 0;
 }
 
+const CHRONOLOGICAL_CURSOR_PREFIX = "c:";
+
+interface ChronologicalCursor {
+  createdAt: string;
+  id: string;
+}
+
+function encodeChronologicalCursor(createdAt: string, id: string): string {
+  return (
+    CHRONOLOGICAL_CURSOR_PREFIX +
+    Buffer.from(JSON.stringify([createdAt, id]), "utf8").toString("base64url")
+  );
+}
+
+function parseChronologicalCursor(
+  cursor: string | null | undefined
+): ChronologicalCursor | null {
+  if (!cursor || !cursor.startsWith(CHRONOLOGICAL_CURSOR_PREFIX)) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(
+        cursor.slice(CHRONOLOGICAL_CURSOR_PREFIX.length),
+        "base64url"
+      ).toString("utf8")
+    );
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string"
+    ) {
+      return { createdAt: parsed[0], id: parsed[1] };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /** The conditions on `i` (the item table) every query shares. */
 function itemConditions(request: LibrarySearchRequest): SQL {
   const parts: SQL[] = [
@@ -183,7 +224,9 @@ function itemConditions(request: LibrarySearchRequest): SQL {
     // Items of a deleted project stay until the purge removes the rows.
     sql`i.project_id NOT IN (SELECT p.id FROM projects p WHERE p.deleted_at IS NOT NULL)`
   ];
-  if (request.projectId) parts.push(sql`i.project_id = ${request.projectId}`);
+  if (request.projectId) {
+    parts.push(projectScopeCondition(sql.raw("i.project_id"), request.userId, request.projectId));
+  }
   if (request.resourceTypes && request.resourceTypes.length > 0) {
     parts.push(
       sql`i.resource_type IN (${sql.join(request.resourceTypes.map((type) => sql`${type}`), sql`, `)})`
@@ -231,6 +274,36 @@ async function runRows<T>(query: SQL): Promise<T[]> {
   const result: unknown = await connection.db.execute(query);
   if (Array.isArray(result)) return [...(result as T[])];
   return [...((result as { rows: T[] }).rows ?? [])];
+}
+
+interface ChronologicalRow {
+  id: string;
+  created_at: string;
+}
+
+async function rankChronological(
+  request: LibrarySearchRequest,
+  limit: number,
+  cursor: ChronologicalCursor | null,
+  offset: number,
+  includeTotal: boolean
+): Promise<{ rows: ChronologicalRow[]; total: number }> {
+  const where = itemConditions(request);
+  const pageWhere = cursor
+    ? sql`${where} AND (i.created_at < ${cursor.createdAt} OR (i.created_at = ${cursor.createdAt} AND i.id < ${cursor.id}))`
+    : where;
+  const rows = await runRows<ChronologicalRow>(
+    sql`SELECT i.id AS id, i.created_at AS created_at FROM nodetool_search_items i WHERE ${pageWhere}
+        ORDER BY i.created_at DESC, i.id DESC LIMIT ${limit} OFFSET ${cursor ? 0 : offset}`
+  );
+  let total = 0;
+  if (includeTotal) {
+    const [totalRow] = await runRows<{ n: number | string }>(
+      sql`SELECT COUNT(*) AS n FROM nodetool_search_items i WHERE ${where}`
+    );
+    total = Number(totalRow?.n ?? 0);
+  }
+  return { rows, total };
 }
 
 /**
@@ -700,53 +773,173 @@ export async function libraryIndexState(userId: string): Promise<LibrarySearchIn
   return { mode: "keyword", pending: byState.get("pending") ?? 0, failed: byState.get("failed") ?? 0 };
 }
 
+type SearchItemRow = typeof searchItems.$inferSelect;
+
+async function hydrateBatch(
+  userId: string,
+  ids: readonly string[]
+): Promise<{
+  byId: Map<string, SearchItemRow>;
+  gone: Set<string>;
+  removedCount: number;
+}> {
+  if (ids.length === 0) {
+    return { byId: new Map(), gone: new Set(), removedCount: 0 };
+  }
+  const rows = await getPortableDb()
+    .select()
+    .from(searchItems)
+    .where(and(eq(searchItems.user_id, userId), inArray(searchItems.id, [...ids])));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  // Hydrate: drop items whose source row is gone.
+  const goneIds: string[] = [];
+  const idsByType = new Map<SearchResourceType, string[]>();
+  for (const row of rows) {
+    const type = row.resource_type as SearchResourceType;
+    const list = idsByType.get(type);
+    if (list) list.push(row.resource_id);
+    else idsByType.set(type, [row.resource_id]);
+  }
+  const live = new Set<string>();
+  for (const [type, sourceIds] of idsByType) {
+    for (const id of await existingSourceIds(type, userId, sourceIds)) {
+      live.add(`${type}:${id}`);
+    }
+  }
+  for (const row of rows) {
+    if (!live.has(`${row.resource_type}:${row.resource_id}`)) {
+      goneIds.push(row.id);
+    }
+  }
+  if (goneIds.length > 0) {
+    await deleteItemsById(goneIds);
+  }
+  const gone = new Set(goneIds);
+  let missingFromTable = 0;
+  for (const id of ids) {
+    if (!byId.has(id)) missingFromTable += 1;
+  }
+  return { byId, gone, removedCount: goneIds.length + missingFromTable };
+}
+
 /**
  * Search one owner's library. Hits are hydrated against the source rows, so
- * an item whose row was deleted since indexing drops out (and is removed).
+ * an item whose row was deleted since indexing drops out (and is removed), and
+ * the page is refilled so pagination neither skips nor duplicates surviving rows.
  */
 export async function searchLibrary(request: LibrarySearchRequest): Promise<LibrarySearchResult> {
   await ensureLibraryIndexed(request.userId);
   const limit = Math.min(Math.max(Math.trunc(request.limit ?? DEFAULT_LIMIT), 1), MAX_LIMIT);
-  const offset = parseCursor(request.cursor);
-  const ranked = await rankRequest(request, limit + 1, offset);
-  const pageIds = ranked.ids.slice(0, limit);
-  const nextCursor = ranked.ids.length > limit ? String(offset + limit) : null;
+  const isChronological = !request.similarTo && request.query.trim() === "";
 
-  const rows = pageIds.length
-    ? await getPortableDb()
-        .select()
-        .from(searchItems)
-        .where(and(eq(searchItems.user_id, request.userId), inArray(searchItems.id, pageIds)))
-    : [];
-  const byId = new Map(rows.map((row) => [row.id, row]));
+  const survivingIds: string[] = [];
+  const survivingById = new Map<string, SearchItemRow>();
+  const seenRawIds = new Set<string>();
+  let total = 0;
+  let totalRemoved = 0;
+  let mode: LibrarySearchIndexState["mode"] = "keyword";
+  let note: string | undefined;
+  const chunks = new Map<string, string[]>();
+  const images = new Set<string>();
+  let nextCursor: string | null = null;
+  let pageIds: string[] = [];
 
-  // Hydrate: drop items whose source row is gone.
-  const gone: string[] = [];
-  const idsByType = new Map<SearchResourceType, string[]>();
-  for (const row of rows) {
-    const type = row.resource_type as SearchResourceType;
-    idsByType.set(type, [...(idsByType.get(type) ?? []), row.resource_id]);
+  if (isChronological) {
+    let keyCursor = parseChronologicalCursor(request.cursor);
+    let legacyOffset = keyCursor ? 0 : parseCursor(request.cursor);
+    for (let pass = 0; survivingIds.length < limit + 1; pass += 1) {
+      const batchSize = limit + 1 - survivingIds.length;
+      const page = await rankChronological(
+        request,
+        batchSize,
+        keyCursor,
+        legacyOffset,
+        pass === 0
+      );
+      if (pass === 0) total = page.total;
+      if (page.rows.length === 0) break;
+      const rawIds = page.rows.map((row) => row.id);
+      if (rawIds.every((id) => seenRawIds.has(id))) break;
+      for (const id of rawIds) seenRawIds.add(id);
+
+      const { byId, gone, removedCount } = await hydrateBatch(
+        request.userId,
+        rawIds
+      );
+      totalRemoved += removedCount;
+      for (const id of rawIds) {
+        if (gone.has(id) || survivingById.has(id)) continue;
+        const row = byId.get(id);
+        if (!row) continue;
+        survivingById.set(id, row);
+        survivingIds.push(id);
+      }
+      if (page.rows.length < batchSize) break;
+      const last = page.rows[page.rows.length - 1]!;
+      keyCursor = { createdAt: last.created_at, id: last.id };
+      legacyOffset = 0;
+    }
+    pageIds = survivingIds.slice(0, limit);
+    const lastPageRow =
+      pageIds.length > 0
+        ? survivingById.get(pageIds[pageIds.length - 1]!)
+        : undefined;
+    nextCursor =
+      survivingIds.length > limit && lastPageRow
+        ? encodeChronologicalCursor(lastPageRow.created_at, lastPageRow.id)
+        : null;
+  } else {
+    const startOffset = parseCursor(request.cursor);
+    let currentOffset = startOffset;
+    for (let pass = 0; survivingIds.length < limit + 1; pass += 1) {
+      const batchSize = limit + 1 - survivingIds.length;
+      const ranked = await rankRequest(request, batchSize, currentOffset);
+      if (pass === 0) {
+        total = ranked.total;
+        mode = ranked.mode;
+        note = ranked.note;
+      }
+      for (const [itemId, chunkIds] of ranked.chunks) {
+        if (!chunks.has(itemId)) chunks.set(itemId, chunkIds);
+      }
+      if (ranked.images) {
+        for (const itemId of ranked.images) images.add(itemId);
+      }
+      if (ranked.ids.length === 0) break;
+      if (ranked.ids.every((id) => seenRawIds.has(id))) break;
+      for (const id of ranked.ids) seenRawIds.add(id);
+
+      const { byId, gone, removedCount } = await hydrateBatch(
+        request.userId,
+        ranked.ids
+      );
+      totalRemoved += removedCount;
+      let batchSurviving = 0;
+      for (const id of ranked.ids) {
+        if (gone.has(id)) continue;
+        const row = byId.get(id);
+        if (!row) continue;
+        batchSurviving += 1;
+        if (!survivingById.has(id)) {
+          survivingById.set(id, row);
+          survivingIds.push(id);
+        }
+      }
+      currentOffset += batchSurviving;
+      if (ranked.ids.length < batchSize) break;
+    }
+    pageIds = survivingIds.slice(0, limit);
+    nextCursor =
+      survivingIds.length > limit ? String(startOffset + pageIds.length) : null;
   }
-  const live = new Set<string>();
-  for (const [type, ids] of idsByType) {
-    for (const id of await existingSourceIds(type, request.userId, ids)) live.add(`${type}:${id}`);
-  }
-  for (const row of rows) {
-    if (!live.has(`${row.resource_type}:${row.resource_id}`)) gone.push(row.id);
-  }
-  if (gone.length > 0) await deleteItemsById(gone);
 
   const terms = queryTerms(request.query);
-  const matches = await matchesFor(
-    pageIds.filter((id) => !gone.includes(id)),
-    terms,
-    ranked.chunks,
-    ranked.images
-  );
+  const matches = await matchesFor(pageIds, terms, chunks, images);
   const hits: LibrarySearchHit[] = [];
   for (const id of pageIds) {
-    const row = byId.get(id);
-    if (!row || gone.includes(id)) continue;
+    const row = survivingById.get(id);
+    if (!row) continue;
     hits.push({
       itemId: row.id,
       resourceType: row.resource_type as SearchResourceType,
@@ -763,12 +956,12 @@ export async function searchLibrary(request: LibrarySearchRequest): Promise<Libr
     });
   }
 
-  const index: LibrarySearchIndexState = { ...(await libraryIndexState(request.userId)), mode: ranked.mode };
-  if (ranked.note) index.note = ranked.note;
+  const index: LibrarySearchIndexState = { ...(await libraryIndexState(request.userId)), mode };
+  if (note) index.note = note;
   return {
     hits,
     nextCursor,
-    total: Math.max(0, ranked.total - gone.length),
+    total: Math.max(0, total - totalRemoved),
     index
   };
 }

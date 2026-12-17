@@ -31,5 +31,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "JUNO-X 60"
     )
     target_sources(JunoX PRIVATE PluginEntry.cpp)
-    target_link_libraries(JunoX PRIVATE nt_instrument_junox juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(JunoX PRIVATE nt_instrument_junox)
 endif()

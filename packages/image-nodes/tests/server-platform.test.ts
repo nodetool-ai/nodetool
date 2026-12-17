@@ -29,7 +29,11 @@ import {
   RemoveBackgroundNode,
   RelightImageNode,
   VectorizeImageNode,
-  SegmentImageNode
+  SegmentImageNode,
+  GenerateLayeredSvgNode,
+  VideoToImageNode,
+  DecomposeLayersNode,
+  PerceptionMapNode
 } from "@nodetool-ai/image-nodes";
 
 type NodeClassLike = {
@@ -58,7 +62,11 @@ const SERVER_PORTABLE_NODES: NodeClassLike[] = [
   RemoveBackgroundNode,
   RelightImageNode,
   VectorizeImageNode,
-  SegmentImageNode
+  SegmentImageNode,
+  GenerateLayeredSvgNode,
+  VideoToImageNode,
+  DecomposeLayersNode,
+  PerceptionMapNode
 ];
 
 describe("IMAGE_SERVER_NODES platform split", () => {

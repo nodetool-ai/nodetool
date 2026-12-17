@@ -23,7 +23,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { DBModel } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { accessTokens } from "./schema/access-tokens.js";
 
 /** What marks a token as this model's. */

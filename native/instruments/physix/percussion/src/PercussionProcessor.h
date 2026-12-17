@@ -1,10 +1,10 @@
 #pragma once
 
 #include "dsp/PercussionSynth.h"
+#include "../../src/dsp/DspSafety.h"
 #include "../../src/dsp/MidiFilePlayer.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
-#include <mutex>
 
 class PhysixPercussionAudioProcessor final : public juce::AudioProcessor
 {
@@ -51,9 +51,24 @@ private:
     physix::MidiFilePlayer             midiPlayer_;
     physix_perc::PercussionSynth       synth_;
 
-    mutable std::mutex         telemetryMutex_;
-    physix_perc::PercTelemetry latestTelemetry_;
-    int                        currentPresetIndex_ = 0;
+    static_assert(std::atomic<float>::is_always_lock_free, "APVTS atomic<float> must be lock-free");
+    std::atomic<float>* pGeometry_       = nullptr;
+    std::atomic<float>* pMalletHardness_ = nullptr;
+    std::atomic<float>* pMalletNonlin_   = nullptr;
+    std::atomic<float>* pStrikePosition_ = nullptr;
+    std::atomic<float>* pMalletMass_     = nullptr;
+    std::atomic<float>* pNonlinTension_  = nullptr;
+    std::atomic<float>* pInharmonicWarp_ = nullptr;
+    std::atomic<float>* pDamping_        = nullptr;
+    std::atomic<float>* pSnareWireMix_   = nullptr;
+    std::atomic<float>* pResonatorMix_   = nullptr;
+    std::atomic<float>* pMotorRate_      = nullptr;
+    std::atomic<float>* pRoomMix_        = nullptr;
+    std::atomic<float>* pMasterGain_     = nullptr;
+
+    physix::MidiFilePlayer::BlockEvents                midiPlayerEvents_{};
+    physix_rt::TripleBuffer<physix_perc::PercTelemetry> telemetryBuffer_{};
+    int                                                currentPresetIndex_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixPercussionAudioProcessor)
 };

@@ -11,7 +11,7 @@
 
 import { and, eq, inArray, like, ne, notLike, or } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import {
   documentAdmittedFiles,
   documentRefSets,

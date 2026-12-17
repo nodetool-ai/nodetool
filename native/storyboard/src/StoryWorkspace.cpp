@@ -54,7 +54,7 @@ bool StoryWorkspace::retain(const QJsonObject& edited, const QString& error) {
     if (!m_drafts.contains(draftKey)) { m_drafts.insert(draftKey, {current(), edited}); }
     else { m_drafts[draftKey].edited = edited; }
     if (m_drafts.value(draftKey).base == edited) { m_drafts.remove(draftKey); }
-    emit changed(); return true;
+    emit resourceChanged(); emit changed(); return true;
 }
 bool StoryWorkspace::patchShot(const QString& id, const QString& field, const QJsonValue& value) {
     const auto result = nt::storyworkspace::patchShot(QJsonObject::fromVariantMap(resource()), id, field, value);
@@ -82,6 +82,11 @@ bool StoryWorkspace::nudgeShot(const QString& shotId, int direction) {
 }
 bool StoryWorkspace::removeShotVersion(const QString& shotId, const QString& kind, int index) {
     const auto result = nt::storyworkspace::removeShotVersion(QJsonObject::fromVariantMap(resource()), shotId, kind, index);
+    return retain(result.resource, result.error);
+}
+bool StoryWorkspace::assignShotMedia(const QString& shotId, const QString& kind,
+                                     const QString& assetId, const QString& uri) {
+    const auto result = nt::storyworkspace::assignShotMedia(QJsonObject::fromVariantMap(resource()), shotId, kind, assetId, uri);
     return retain(result.resource, result.error);
 }
 QString StoryWorkspace::insertShot(const QString& afterShotId) {

@@ -321,15 +321,15 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
                                        : nm::wireWidth;
       const double painterOpacity = painter->opacity();
       if (selected) {
-        paintSolidWireDirect(*target, state.out, state.in, nm::wireGlowWidth, source, source,
+        paintSolidWireDirect(*target, state.out, state.in, nm::wireGlowWidth, source, targetColor,
                              nm::wireGlowOpacity * painterOpacity, true);
       }
       if (hovered) {
-        paintSolidWireDirect(*target, state.out, state.in, nm::wireHoverWidth + nm::wireHoverGlowSpread, Qt::white,
-                             Qt::white, nm::wireHoverGlowOpacity * painterOpacity, true);
+        paintSolidWireDirect(*target, state.out, state.in, nm::wireHoverWidth + nm::wireHoverGlowSpread, source,
+                             targetColor, nm::wireHoverGlowOpacity * painterOpacity, true);
       }
       paintSolidWireDirect(*target, state.out, state.in, width, sourceStroke, targetStroke, opacity * painterOpacity,
-                           false);
+                           true);
       if (state.counter > 1) {
         painter->setRenderHint(QPainter::Antialiasing);
         paintCounterBadge(painter, theme, wirePath(state), state.counter, selected);
@@ -380,15 +380,13 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
   const auto &target = state.targetColor;
   const bool messageSent = state.messageSent;
   const bool zoomedOut = state.zoom <= zoomedOutThreshold;
-  // CustomEdge draws the selected glow and the hover filter applies for every edge,
-  // bypassed ones included.
-  if (selected) {
+  // Subtle colored halo on selected, hovered, and active flowing edges.
+  if (selected || flowing) {
     painter->setPen(QPen(withOpacity(source, nm::wireGlowOpacity), nm::wireGlowWidth, Qt::SolidLine, Qt::RoundCap));
     painter->drawPath(path);
   }
-  // The web's edge hover: 4 wide at full opacity with a brighter, more saturated stroke.
   if (hovered) {
-    painter->setPen(QPen(withOpacity(Qt::white, nm::wireHoverGlowOpacity), nm::wireHoverWidth + nm::wireHoverGlowSpread,
+    painter->setPen(QPen(withOpacity(source, nm::wireHoverGlowOpacity), nm::wireHoverWidth + nm::wireHoverGlowSpread,
                          Qt::SolidLine, Qt::RoundCap));
     painter->drawPath(path);
   }
@@ -432,8 +430,9 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
   } else if (disabled) {
     dash = {bypassedDash, bypassedDash};
   }
-  // A flowing edge has round caps and scrolls 120 px a second (edgeFlow, MOTION.spin).
-  QPen pen(stroke, width, Qt::SolidLine, flowing ? Qt::RoundCap : Qt::FlatCap);
+  // Round caps terminate solid and flowing strokes cleanly at handle centers;
+  // static dashed strokes (bypassed, streaming) keep flat caps so dash lengths stay exact.
+  QPen pen(stroke, width, Qt::SolidLine, (dash.isEmpty() || flowing) ? Qt::RoundCap : Qt::FlatCap);
   if (!dash.isEmpty()) {
     pen.setStyle(Qt::CustomDashLine);
     QVector<qreal> pattern;
@@ -818,12 +817,12 @@ void WirePainter::buildGeometry(QSGGeometry &geometry, const CanvasTheme &theme,
     const bool flowing = state.flowing;
     const bool messageSent = state.messageSent;
     const bool zoomedOut = state.zoom <= zoomedOutThreshold;
-    if (selected) {
+    if (selected || flowing) {
       const QColor glow = withOpacity(source, nm::wireGlowOpacity);
       mesh.appendRibbon(pts, nm::wireGlowWidth, f, [&](QPointF) { return glow; }, true);
     }
     if (hovered) {
-      const QColor glow = withOpacity(Qt::white, nm::wireHoverGlowOpacity);
+      const QColor glow = withOpacity(source, nm::wireHoverGlowOpacity);
       mesh.appendRibbon(pts, nm::wireHoverWidth + nm::wireHoverGlowSpread, f, [&](QPointF) { return glow; }, true);
     }
     const bool connecting = state.connecting;
@@ -869,7 +868,7 @@ void WirePainter::buildGeometry(QSGGeometry &geometry, const CanvasTheme &theme,
       const double offset = (flowing && state.animationActive) ? -flowSpeed * state.animationPhase : 0.0;
       mesh.appendDashedRibbon(pts, cumLen, width, f, dash, offset, colorAt, flowing);
     } else {
-      mesh.appendRibbon(pts, width, f, colorAt, flowing);
+      mesh.appendRibbon(pts, width, f, colorAt, true);
     }
   }
 

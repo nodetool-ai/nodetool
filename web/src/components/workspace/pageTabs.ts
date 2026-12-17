@@ -3,7 +3,10 @@
 // sync.
 export type PageTabKey =
   | "assets"
+  | "documents"
   | "tutorials"
+  | "apps"
+  | "workflows"
   | "examples"
   | "costs"
   | "models"
@@ -14,11 +17,15 @@ export type PageTabKey =
   | "effects"
   | "memory"
   | "settings"
-  | "admin";
+  | "admin"
+  | "scenes";
 
 export const PAGE_TAB_TITLES = {
-  assets: "Assets",
+  assets: "Library",
+  documents: "Documents",
   tutorials: "Tutorials",
+  apps: "Apps",
+  workflows: "Workflows",
   examples: "Examples",
   costs: "Costs",
   models: "Model manager",
@@ -29,7 +36,8 @@ export const PAGE_TAB_TITLES = {
   effects: "Effects",
   memory: "Memory",
   settings: "Settings",
-  admin: "Admin"
+  admin: "Admin",
+  scenes: "Scenes"
 } satisfies Record<PageTabKey, string>;
 
 export const isPageTabKey = (value: string): value is PageTabKey =>

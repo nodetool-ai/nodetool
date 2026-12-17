@@ -2,12 +2,15 @@
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QHash>
-#include <QNetworkAccessManager>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
+
+#include <functional>
 
 class QJsonArray;
 
@@ -18,11 +21,12 @@ namespace nodetool::files {
 // one directory level per call. Folders load when they first expand. Expand
 // and collapse insert or remove only the child rows. A refresh resets.
 //
-// The host owns one per editor tab, configures it with the server's origin
-// and credentials, and passes a non-owning pointer to FilesPanel.qml.
-// Credentials never leave this object's memory.
+// The host owns one per editor tab, gives it a Backend of injected server
+// calls, and passes a non-owning pointer to FilesPanel.qml. The module has
+// no network client and holds no credentials.
 //
-// UI thread only.
+// UI thread only. Backend replies must arrive on the UI thread. Replies of a
+// replaced backend, a changed folder or a destroyed object are dropped.
 class ProjectFiles : public QAbstractListModel {
   Q_OBJECT
   QML_ELEMENT
@@ -88,9 +92,25 @@ public:
   // DragMime that a host's canvas turns into a constant node.
   static constexpr auto EntryMime = "application/x-nodetool-project-entry";
   static constexpr auto DragMime = "application/x-nodetool-drag";
+  static constexpr auto UriListMime = "text/uri-list";
 
-  // Drops every listing and request. An empty origin stops listing.
-  void configure(const QUrl &origin, const QString &token, const QString &userId);
+  // The server calls of a host. Each reply runs on the UI thread, once.
+  struct Backend {
+    using JsonReply = std::function<void(const QJsonValue &data, const QString &error)>; // json-boundary: tRPC transport reply
+    using BytesReply = std::function<void(const QByteArray &body, const QString &error)>;
+    // A tRPC query or mutation: workspace.listFiles, assets.list, assets.update.
+    std::function<void(const QString &procedure, const QJsonObject &input, bool mutation, JsonReply reply)> trpc; // json-boundary: tRPC transport
+    // A GET of an origin-relative path, such as downloadPath().
+    std::function<void(const QString &path, BytesReply reply)> download;
+    // POST /api/assets: a multipart upload of `localFile` with `json` metadata.
+    std::function<void(const QString &localFile, const QJsonObject &json, BytesReply reply)> upload; // json-boundary: asset upload metadata
+    explicit operator bool() const { return bool(trpc); }
+  };
+
+  // Drops every listing and request. A backend without trpc stops listing.
+  // `origin` builds the preview URLs of downloadUrl().
+  void setBackend(const QUrl &origin, Backend backend);
+  QUrl origin() const { return m_origin; }
   // The folder of the shown project: its workspace id, empty when it has no
   // folder, and its absolute path when it is on this machine. A new id lists
   // its root.
@@ -160,6 +180,8 @@ public:
 
   // Drag and drop (the web WorkspaceTree.tsx).
   // The mime data of a row's drag: { mime: text }. Empty for a placeholder.
+  // A file that is on this machine also carries UriListMime, so a drop
+  // target outside NodeTool (a file manager, another app) can take it.
   Q_INVOKABLE QVariantMap dragData(int row) const;
   // The directory a drop on a row lands in: a folder row is that folder, a
   // file row is the folder it is in, and no row (-1) is the root ".".
@@ -195,6 +217,8 @@ public:
   static QString timelineSummary(const QJsonObject &timeline);
   // /api/workspaces/<id>/download/<path>, each segment encoded, on the origin.
   static QUrl downloadUrl(const QUrl &origin, const QString &workspaceId, const QString &path);
+  // The encoded path of downloadUrl(), without the origin. Empty when unknown.
+  static QString downloadPath(const QString &workspaceId, const QString &path);
 
   // A listing for a request this object made through requestListing().
   // Unknown or stale tickets are ignored. Public so a test can answer.
@@ -215,6 +239,12 @@ signals:
   void changeFailed(const QString &message);
 
 protected:
+  // Whether the request methods below can run: a local-only folder, or a
+  // configured server. A subclass with a transport of its own overrides it.
+  virtual bool connected() const;
+  // Whether a move and an upload can run: a configured server. A subclass
+  // with a transport of its own overrides it.
+  virtual bool canChangeFiles() const;
   // Starts workspace.listFiles for a path ("." is the root). The answer must
   // arrive through receiveListing with the same ticket. A test overrides it.
   virtual void requestListing(quint64 ticket, const QString &path);
@@ -266,14 +296,25 @@ private:
   void updatePreview();
   QString resolveLocalEntry(const QString &relativePath, bool requireDir) const;
   QUrl localFileUrl(const QString &relativePath) const;
+  // The canonical absolute path of a project file on this machine, or empty:
+  // inside the local-only folder, or inside the folder a workspace syncs to.
+  QString localFileOnDisk(const QString &relativePath) const;
+  // The URL an Image loads a picture of the folder from: the file on this
+  // machine when there is one, else the server's download.
+  QUrl pictureUrl(const QString &relativePath) const;
   QJsonArray listLocalDirectory(const QString &relativePath, QString &error) const;
   void stopLocalWatch();
   void syncLocalWatch();
 
-  QNetworkAccessManager m_network;
+  // Runs `reply` only while this object lives and no clearRequests() ran since.
+  template <typename F> auto guarded(F reply);
+
+  Backend m_backend;
   QUrl m_origin;
+  // Rises in clearRequests(), so replies of older requests drop.
+  quint64 m_generation = 0;
   QString m_project, m_projectName;
-  QString m_token, m_user, m_workspace, m_localPath, m_localRootCanonical, m_selected, m_rootError, m_folderError;
+  QString m_workspace, m_localPath, m_localRootCanonical, m_selected, m_rootError, m_folderError;
   bool m_localOnly = false;
   bool m_folderResolving = false;
   bool m_folderUnavailable = false;

@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
+import { documentMutationId, editingInstanceId } from "./sync.js";
 import { superRefineRule } from "./schema-rule.js";
 import { rule } from "../schema-rules/registry.js";
-import { hasAnyField } from "../schema-rules/common.js";
+import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 import { cameraFromSentence, screenplayReferences, shotGraphicsElements } from "../schema-rules/storyboards.js";
 import { cameraPresetIdsSchema } from "../creative.js";
 import type { Screenplay, Shot } from "../creative.js";
@@ -639,7 +641,7 @@ export type CreateStoryboardInput = z.infer<typeof createStoryboardInput>;
 export const patchStoryboardInput = z
   .object({
     name: z.string().min(1).optional(),
-    document: storyboardDocument.optional(),
+    document: strictSchema(storyboardDocument).optional(),
     timelineId: z.string().nullable().optional()
   })
   .refine(rule(hasAnyField), {
@@ -648,13 +650,27 @@ export const patchStoryboardInput = z
 export type PatchStoryboardInput = z.infer<typeof patchStoryboardInput>;
 
 /** The save input of `storyboards.update`. */
-export const storyboardUpdateInput = patchStoryboardInput.and(
-  z.object({
-    id: z.string(),
-    baseUpdatedAt: z.string().optional()
+export const storyboardUpdateInput = z
+  .object({
+    ...patchStoryboardInput.shape,
+  id: z.string(),
+  baseUpdatedAt: z.string().optional(),
+  /** See `editingInstanceId` in sync.ts. */
+  editingInstance: editingInstanceId.optional(),
+  /** See `documentMutationId` in sync.ts. */
+  mutationId: documentMutationId.optional()
   })
-);
+  // An intersection would hide the unknown keys of the strict document.
+  .refine(rule(someFieldSet, Object.keys(patchStoryboardInput.shape)), {
+    message: "At least one field must be provided"
+  });
 export type StoryboardUpdateInput = z.infer<typeof storyboardUpdateInput>;
+
+/** The answer of `storyboards.update`: the stored row, and whether the save was committed before. */
+export const storyboardUpdateOutput = storyboardResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type StoryboardUpdateOutput = z.infer<typeof storyboardUpdateOutput>;
 
 /** The answer of `storyboards.list`. */
 export const storyboardListOutput = z.array(storyboardListItem);

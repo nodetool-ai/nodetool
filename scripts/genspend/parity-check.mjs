@@ -268,13 +268,13 @@ export const PARITY_CASES = [
   {
     // Keeps a second provider in the set, on the entry-level path: no
     // `variants`, so the unit price and class come off the entry itself. It
-    // replaced a Together per-image case GenSpend delisted; `/quote` prices no
-    // Together image offering our catalog carries, so the swap is to video.
+    // replaced `together:minimax/hailuo-02`, which moved onto a single-row
+    // 768p/10s variant grid on GenSpend (2026-12-16).
     name: "per-second on an entry with no variant grid, a second provider",
-    key: "together:minimax/hailuo-02",
-    model: "hailuo-02",
-    provider: "together",
-    params: { seconds: 6, resolution: "720p" }
+    key: "gemini:gemini-omni-1.1-flash",
+    model: "gemini-omni-flash",
+    provider: "google",
+    params: { seconds: 5, resolution: "720p" }
   },
   {
     name: "per-second × duration, no ladder to narrow",

@@ -630,6 +630,12 @@ public:
       }
       const auto* mapped =
           static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(readSize)));
+      if (!mapped) {
+        wgpuBufferUnmap(buffer);
+        wgpuBufferDestroy(buffer);
+        wgpuBufferRelease(buffer);
+        throw std::runtime_error("texture readback failed: mapped range unavailable");
+      }
       std::vector<uint8_t> out(size_t(tex.width) * tex.height * 4);
       for (uint32_t row = 0; row < tex.height; ++row) {
         std::memcpy(out.data() + size_t(row) * tex.width * 4, mapped + size_t(row) * rowStride,
@@ -720,6 +726,12 @@ public:
     }
     const auto* mapped =
         static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(buffer, 0, size_t(readSize)));
+    if (!mapped) {
+      wgpuBufferUnmap(buffer);
+      wgpuBufferDestroy(buffer);
+      wgpuBufferRelease(buffer);
+      throw std::runtime_error("texture readback failed: mapped range unavailable");
+    }
     std::vector<uint8_t> out(size_t(tex.width) * tex.height * 4);
     for (uint32_t row = 0; row < tex.height; ++row) {
       std::memcpy(out.data() + size_t(row) * tex.width * 4, mapped + size_t(row) * rowStride,

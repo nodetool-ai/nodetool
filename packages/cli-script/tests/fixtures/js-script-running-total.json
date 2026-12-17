@@ -9,7 +9,6 @@
       { "name": "running", "type": "int" },
       { "name": "total", "type": "int" }
     ],
-    "packages": [],
     "secrets": [],
     "timeoutSeconds": 10,
     "tests": [

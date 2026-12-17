@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QHostAddress>
 #include <QSemaphore>
@@ -54,18 +55,18 @@ private slots:
         workflow.m_target = nt::server::SaveTarget{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
         std::atomic<int> writes{0}; bool journalBeforeSend = false;
         workflow.setCall([&writes](bool write, const QString& name, const QJsonObject& input) {
-            if (!write && name == "storyboards.get") { return nt::server::QueryResult{board(), {}}; }
-            if (!write && name == "assets.get") { return nt::server::QueryResult{QJsonObject{{"id", input.value("id")}, {"duration", 2}}, {}}; }
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{board(), {}}; }
+            if (!write && name == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}, {"duration", 2}}, {}}; }
             if (write && name == "storyboards.update") {
                 const int version = ++writes;
-                if (input.value("baseUpdatedAt").toString() != (version == 1 ? "v1" : "v2")) { return nt::server::QueryResult{{}, {"Wrong CAS revision", "CONFLICT", {}, 409}}; }
+                if (input.value("baseUpdatedAt").toString() != (version == 1 ? "v1" : "v2")) { return nt::server::RpcResult{{}, {"Wrong CAS revision", "CONFLICT", {}, 409}}; }
                 auto response = board(); response.insert("document", input.value("document")); response.insert("updatedAt", version == 1 ? "v2" : "v3");
-                return nt::server::QueryResult{response, {}};
+                return nt::server::RpcResult{response, {}};
             }
-            return nt::server::QueryResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
         });
         QFile media(folder.filePath("candidate.bin")); QVERIFY(media.open(QIODevice::WriteOnly)); media.write("fixture"); media.close();
-        workflow.setMediaResolver([path = media.fileName()](nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection& protection, quint64 generation) {
+        workflow.setMediaResolver([path = media.fileName()](nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection& protection, quint64 generation) {
             nt::Clip result; result.node = nt::doc::clipNode(raw);
             result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); }
@@ -128,7 +129,7 @@ private slots:
         auto snapshot = board(); auto document = snapshot.value("document").toObject(); auto shotA = document.value("shots").toArray().first().toObject();
         shotA.insert("id", "shot-A"); auto shotB = shotA; shotB.insert("id", "shot-B"); document.insert("shots", QJsonArray{shotA, shotB}); snapshot.insert("document", document);
         workflow.setCall([snapshot](bool, const QString& name, const QJsonObject&) {
-            return name == "storyboards.get" ? nt::server::QueryResult{snapshot, {}} : nt::server::QueryResult{{}, {"Unexpected call", "BAD_REQUEST", {}, 400}};
+            return name == "storyboards.get" ? nt::server::RpcResult{snapshot, {}} : nt::server::RpcResult{{}, {"Unexpected call", "BAD_REQUEST", {}, 400}};
         });
         workflow.m_board = snapshot; workflow.m_shotId = "shot-A"; workflow.m_kind = "video"; workflow.m_requestId = "original-request-A";
         workflow.m_request = nt::aiassist::planShotRender(snapshot, "shot-A", "video", {{"id", "model"}, {"provider", "provider"}}).request;
@@ -172,7 +173,7 @@ private slots:
         QFETCH(QString, input); QFETCH(bool, ambiguous); QFETCH(bool, valid);
         QTemporaryDir folder; QVERIFY(folder.isValid()); TimelineModel model; model.setTimeline(timeline());
         ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model); workflow.m_target = nt::server::SaveTarget{QUrl("http://127.0.0.1:1"), {}, "sequence", folder.path(), {}};
-        workflow.setCall([](bool, const QString&, const QJsonObject&) { return nt::server::QueryResult{}; });
+        workflow.setCall([](bool, const QString&, const QJsonObject&) { return nt::server::RpcResult{}; });
         auto snapshot = board(); auto document = snapshot.value("document").toObject(); auto shot = document.value("shots").toArray().first().toObject();
         const auto fullId = input == "named-shot" ? input : QString("0123456789abcdef0123456789abcdef"); shot.insert("id", fullId); QJsonArray shots{shot};
         if (ambiguous) { auto duplicate = shot; duplicate.insert("id", "0123456789abffffffffffffffffffff"); shots.append(duplicate); }
@@ -205,13 +206,13 @@ private slots:
         const auto initial = stored;
         std::atomic<int> writes{0}; int submissions = 0; int lookups = 0; QStringList ids; bool recovering = false; bool retrying = false; QString failedId;
         const auto call = [&](bool write, const QString& name, const QJsonObject& input) {
-            if (!write && name == "storyboards.get") { return nt::server::QueryResult{stored, {}}; }
-            if (!write && name == "assets.get") { return nt::server::QueryResult{QJsonObject{{"id", input.value("id")}, {"duration", 5.5}}, {}}; }
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{stored, {}}; }
+            if (!write && name == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}, {"duration", 5.5}}, {}}; }
             if (write && name == "storyboards.update") {
-                if (input.value("baseUpdatedAt") != stored.value("updatedAt")) { return nt::server::QueryResult{{}, {"Wrong CAS", "CONFLICT", {}, 409}}; }
-                stored.insert("document", input.value("document")); stored.insert("updatedAt", QString("revision-%1").arg(++writes)); return nt::server::QueryResult{stored, {}};
+                if (input.value("baseUpdatedAt") != stored.value("updatedAt")) { return nt::server::RpcResult{{}, {"Wrong CAS", "CONFLICT", {}, 409}}; }
+                stored.insert("document", input.value("document")); stored.insert("updatedAt", QString("revision-%1").arg(++writes)); return nt::server::RpcResult{stored, {}};
             }
-            return nt::server::QueryResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
         };
         const nt::server::SaveTarget target{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
         auto workflow = std::make_unique<ShotWorkflow>(m_testCache.root()); workflow->setTimeline(&timelineModel); workflow->m_target = target; workflow->setCall(call);
@@ -330,11 +331,16 @@ private slots:
         const QJsonObject line{{"id", "line"}, {"currentTakeId", "take"}, {"takes", QJsonArray{take}}};
         const QJsonObject section{{"lines", QJsonArray{line}}};
         const QJsonObject script{{"document", QJsonObject{{"sections", QJsonArray{section}}}}};
-        workflow.setCall([snapshot, currentAssets, script](bool write, const QString& name, const QJsonObject&) {
-            if (!write && name == "storyboards.get") { return nt::server::QueryResult{snapshot, {}}; }
-            if (!write && name == "assets.search") { return nt::server::QueryResult{QJsonObject{{"assets", currentAssets}}, {}}; }
-            if (!write && name == "scripts.get") { return nt::server::QueryResult{script, {}}; }
-            return nt::server::QueryResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+        workflow.setCall([snapshot, currentAssets, script](bool write, const QString& name, const QJsonObject& input) {
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{snapshot, {}}; }
+            if (!write && name == "assets.get") {
+                for (const auto& entry : currentAssets) {
+                    if (entry.toObject().value("id") == input.value("id")) { return nt::server::RpcResult{entry.toObject(), {}}; }
+                }
+                return nt::server::RpcResult{{}, {"Not found", "NOT_FOUND", {}, 404}};
+            }
+            if (!write && name == "scripts.get") { return nt::server::RpcResult{script, {}}; }
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
         });
         int submissions = 0;
         connect(&server, &QWebSocketServer::newConnection, &workflow, [&] {
@@ -379,16 +385,16 @@ private slots:
         workflow.m_target = nt::server::SaveTarget{QUrl("http://127.0.0.1:1"), {}, "sequence", folder.path(), {}};
         const auto releaseOnExit = qScopeGuard([gate] { gate->proceed.release(); });
         workflow.setCall([gate, delayCas](bool write, const QString& name, const QJsonObject& input) {
-            if (!write && name == "assets.get") { return nt::server::QueryResult{QJsonObject{{"id", input.value("id")}, {"duration", 2}}, {}}; }
+            if (!write && name == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}, {"duration", 2}}, {}}; }
             if (write && name == "storyboards.update") {
                 ++gate->writes;
                 if (delayCas) { gate->entered.release(); gate->proceed.acquire(); }
                 auto response = board(); response.insert("document", input.value("document")); response.insert("updatedAt", "v2");
-                return nt::server::QueryResult{response, {}};
+                return nt::server::RpcResult{response, {}};
             }
-            return nt::server::QueryResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
         });
-        workflow.setMediaResolver([gate, delayCas, path = media.fileName()](nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
+        workflow.setMediaResolver([gate, delayCas, path = media.fileName()](nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
             if (!delayCas && gate->resolutions.fetch_add(1) == 0) { gate->entered.release(); gate->proceed.acquire(); }
             nt::Clip result; result.node = nt::doc::clipNode(raw);
             result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
@@ -419,7 +425,7 @@ private slots:
         QTemporaryDir folder; TimelineModel model; auto source = timeline(); source.clips.at(0).mediaPath = "/no/such/shot-source-video.mp4"; model.setTimeline(source);
         ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model);
         workflow.m_target = nt::server::SaveTarget{QUrl("http://127.0.0.1:1"), {}, "sequence", folder.path(), {}};
-        std::atomic<int> writes{0}; workflow.setCall([&writes](bool write, const QString&, const QJsonObject&) { if (write) { ++writes; } return nt::server::QueryResult{}; });
+        std::atomic<int> writes{0}; workflow.setCall([&writes](bool write, const QString&, const QJsonObject&) { if (write) { ++writes; } return nt::server::RpcResult{}; });
         workflow.m_generation = model.documentGeneration(); workflow.m_state = "rendering"; workflow.m_requestId = "old";
         model.setTimeline(source);
         workflow.receive({{"request_id", "old"}, {"result", QJsonObject{{"asset_ids", QJsonArray{"wrong"}}}}});
@@ -428,6 +434,71 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("failed"), 10000);
         QTRY_VERIFY(!workflow.busy());
         QCOMPARE(writes.load(), 0); QCOMPARE(model.undoStack()->count(), 0);
+    }
+    void directCastFetchAndUnresolvedCastVisibility() {
+        QTemporaryDir folder; QVERIFY(folder.isValid());
+        QWebSocketServer server("cast test", QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        TimelineModel model; model.setTimeline(timeline());
+        ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model);
+        workflow.m_target = nt::server::SaveTarget{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
+
+        auto snapshot = board();
+        auto document = snapshot.value("document").toObject();
+        auto shot = document.value("shots").toArray().first().toObject();
+        shot.insert("entity_ids", QJsonArray{"cast-hero"});
+        document.insert("shots", QJsonArray{shot});
+        document.insert("entityIds", QJsonArray{"cast-hero"});
+        snapshot.insert("document", document);
+
+        bool returnMissing = true;
+        int searchCalls = 0;
+        QStringList fetchedIds;
+        workflow.setCall([&](bool write, const QString& name, const QJsonObject& input) {
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{snapshot, {}}; }
+            if (!write && name == "assets.search") { ++searchCalls; return nt::server::RpcResult{{}, {"search should not be used", "BAD_REQUEST", {}, 400}}; }
+            if (!write && name == "assets.get") {
+                fetchedIds.append(input.value("id").toString());
+                if (returnMissing) { return nt::server::RpcResult{{}, {"Asset not found", "NOT_FOUND", {}, 404}}; }
+                const QJsonObject marker{{"kind", "character"}, {"name", "Mara"}, {"descriptor", "Red coat"}};
+                return nt::server::RpcResult{QJsonObject{{"id", "cast-hero"}, {"metadata", QJsonObject{{"nodetool_entity", marker}}}}, {}};
+            }
+            if (write && name == "storyboards.update") {
+                auto response = snapshot; response.insert("document", input.value("document")); response.insert("updatedAt", "v2");
+                return nt::server::RpcResult{response, {}};
+            }
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+        });
+
+        QString sentPrompt;
+        connect(&server, &QWebSocketServer::newConnection, &workflow, [&] {
+            auto* peer = server.nextPendingConnection(); peer->setParent(&server);
+            connect(peer, &QWebSocket::textMessageReceived, &workflow, [&, peer](const QString& text) {
+                const auto frame = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (frame.value("command") == "set_mode") { peer->sendTextMessage("{\"message\":\"Mode set to text\"}"); }
+                else if (frame.value("command") == "generate_media") {
+                    sentPrompt = frame.value("data").toObject().value("prompt").toString();
+                    peer->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "rpc_response"}, {"request_id", frame.value("request_id")}, {"result", QJsonObject{{"asset_ids", QJsonArray{"rendered-1"}}}}}).toJson(QJsonDocument::Compact)));
+                }
+            });
+        });
+
+        workflow.render(snapshot, "shot", "video", {{"id", "model"}, {"provider", "provider"}});
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("failed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(searchCalls, 0);
+        QCOMPARE(fetchedIds, QStringList{"cast-hero"});
+        QVERIFY2(workflow.error().contains("cast-hero"), qPrintable(workflow.error()));
+        QVERIFY(sentPrompt.isEmpty());
+
+        returnMissing = false;
+        fetchedIds.clear();
+        workflow.render(snapshot, "shot", "video", {{"id", "model"}, {"provider", "provider"}});
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("completed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(searchCalls, 0);
+        QVERIFY(fetchedIds.contains("cast-hero"));
+        QVERIFY2(sentPrompt.contains("entity://cast-hero"), qPrintable(sentPrompt));
     }
 };
 QTEST_GUILESS_MAIN(ShotWorkflowTest)

@@ -29,14 +29,14 @@ Export the workflows you cannot afford to lose as a second copy. The API serves 
 
 ### Turn on automatic updates
 
-**Automatic Updates** is off by default. With it off, the app does not check for updates at all.
+**Automatic updates** is off by default. With it off, the app does not check for updates in the background, though you can still check on demand from **Settings → General → Updates** or **Check for Updates…** in the menu bar.
 
 1. Open **Settings**.
-2. In **General → Workspace**, find **Updates**.
-3. Turn on **Automatic Updates**.
-4. Choose an **Update Channel**.
+2. In **General**, find **Updates**.
+3. Turn on **Automatic updates**.
+4. Choose an **Update channel**.
 
-Auto-update runs only in installed builds, not in a development checkout. The app reads releases from the `nodetool-ai/nodetool` GitHub repository. It checks when it starts and every four hours while it runs. Changes to these two settings apply at once, without a restart.
+Auto-update runs only in installed builds, not in a development checkout. The app reads releases from the `nodetool-ai/nodetool` GitHub repository. When automatic updates are enabled, it checks on start and every four hours while it runs. Changes to these settings apply at once, without a restart.
 
 ### Update channels
 
@@ -45,11 +45,17 @@ Auto-update runs only in installed builds, not in a development checkout. The ap
 | **Stable** | Full releases |
 | **Nightly** | Prerelease nightly builds, published daily |
 
-A build whose version ends in `-nightly.<date>.<n>` starts on **Nightly**. Any other build starts on **Stable**. Your own choice in **Settings** overrides that default. A build on its default channel never downgrades. After you switch channels the updater allows downgrades, so moving from Nightly to Stable can install an older build.
+A build whose version ends in `-nightly.<date>.<n>` starts on **Nightly**. Any other build starts on **Stable**. Your own choice in **Settings** overrides that default. A build on its default channel never downgrades. After you switch channels the updater cancels any pending download from the previous channel, allows downgrades, and checks the selected channel, so moving from Nightly to Stable can install an older build.
 
 ### What you see
 
-The app downloads a newer version in the background and shows a system notification. When the download finishes, a "NodeTool Update Ready" notification appears. Click it to restart into the new version, or the update installs on the next quit. The startup screen shows a card with **Restart to Update**. See [Update Notification](electron-views.md#update-notification).
+When a newer version is found, the app downloads it in the background and shows progress in a persistent update banner at the bottom right of the editor, in **Settings → General → Updates**, and in a system notification. If an update arrives during boot, the startup screen shows a card at its top right.
+
+When the download finishes, the update banner and **Settings → General → Updates** offer **Restart to update**, and a "NodeTool Update Ready" system notification appears. Choosing **Restart to update** or clicking that notification closes open windows, stops local services, and runs the installer.
+
+When **Automatic updates** is on, a downloaded update also installs on your next normal quit if you do not restart first. When **Automatic updates** is off, a manual check downloads the update but does not install it automatically on quit. Choose **Restart to update** from the in-app banner, **Settings → General → Updates**, or the system notification to install it.
+
+Use **Check for Updates…** in the menu bar (**NodeTool** on macOS, **Help** on Windows and Linux) to check on demand or to resurface the update banner if you previously clicked **Later**. If you are already on the latest release, a brief notification confirms it. See [Update Notification](electron-views.md#update-notification).
 
 If the app logs that `app-update.yml` is missing, you have an older installation. Reinstall from [GitHub releases](https://github.com/nodetool-ai/nodetool/releases) to enable auto-updates.
 

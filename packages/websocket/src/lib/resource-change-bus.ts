@@ -21,7 +21,13 @@ export const resourceChangePayloadSchema = z.object({
   owner_user_id: z.string().nullable().optional(),
   // A delete only: the users the row was shared with (ModelChangeMeta.sharedWith).
   // The fanout reads it to pick recipients and never sends it to a client.
-  shared_with: z.array(z.string()).optional()
+  shared_with: z.array(z.string()).optional(),
+  // The editing instance of the write, without its user. Only from the write
+  // itself (ModelChangeMeta.writerInstance): the row keeps the instance of its
+  // last content write.
+  writer_instance: z.string().optional(),
+  // The schema version the stored document has.
+  schema_version: z.number().int().optional()
 });
 export type ResourceChange = z.infer<typeof resourceChangePayloadSchema>;
 export type ResourceBusSignal = ResourceChange | { type: "resource_resync" };
@@ -70,6 +76,13 @@ export function serializeModelChange(
   }
   if (meta?.sharedWith?.length) {
     payload.shared_with = [...meta.sharedWith];
+  }
+  if (meta?.writerInstance !== undefined) {
+    payload.writer_instance = meta.writerInstance;
+  }
+  const schemaVersion = meta?.schemaVersion ?? instance["schema_version"];
+  if (typeof schemaVersion === "number") {
+    payload.schema_version = schemaVersion;
   }
   return payload;
 }

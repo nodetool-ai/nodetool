@@ -32,8 +32,6 @@ export const SEARCH_BACKEND_NAMES = [
   "claude"
 ] as const;
 
-export type SearchBackendName = (typeof SEARCH_BACKEND_NAMES)[number];
-
 export const WEB_SEARCH_SCHEMA: JsonSchema = {
   type: "object",
   properties: {

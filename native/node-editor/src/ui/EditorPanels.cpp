@@ -9,8 +9,18 @@
 #include <QtMath>
 #include <QSettings>
 #include "graph/CanvasDropController.h"
+#include "host/HostCall.h"
+#include "host/WorkerFleetBinding.h"
+#include "ProviderSettingsSource.h"
+#include <nodetool/app_host/services.h>
+#include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QEvent>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QVBoxLayout>
 #include <QGuiApplication>
 #include <QDateTime>
 #include <QDockWidget>
@@ -70,7 +80,7 @@ void EditorWindow::initializePanels() {
   connect(costTimer_, &QTimer::timeout, this, &EditorWindow::requestCostEstimate);
   connect(&session_, &node_editor::WorkflowSession::workflowOpened, costTimer_, qOverload<>(&QTimer::start));
   connect(&session_, &node_editor::WorkflowSession::saved, costTimer_, qOverload<>(&QTimer::start));
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
     costTimer_->stop();
     costEstimate_.clear();
     emit costEstimateChanged();
@@ -122,12 +132,67 @@ void EditorWindow::initializePanels() {
     library_.setProjectWorkspace(projectFolder_.workspaceId());
     // Reveal needs the folder on this machine, as ProjectFolder::revealable says.
     projectFiles_.setProject(projectFolder_.projectId());
-    projectFiles_.setFolder(projectFolder_.workspaceId(), projectFolder_.revealable() ? projectFolder_.folderPath() : QString());
+    projectFiles_.setProjectName(projectFolder_.projectName());
+    const auto host = host_.lock();
+    if (host && host->isLocal() && projectFolder_.revealable()) {
+      projectFiles_.setLocalFolder(projectFolder_.folderPath());
+    } else {
+      projectFiles_.setFolder(projectFolder_.workspaceId(), projectFolder_.revealable() ? projectFolder_.folderPath() : QString());
+    }
     // The project lock decides whether the tab is read-only.
     versions_.setLockReason(projectFolder_.lock()->readOnly() ? projectFolder_.lock()->message() : QString());
     schedulePanelChanged();
   });
   connect(&projectFiles_, &files::ProjectFiles::changeFailed, this, [this](const QString &message) { notify("error", message); });
+  connect(&projectFiles_, &files::ProjectFiles::openFileRequested, this, [this](const QString &relativePath) {
+    if (relativePath.isEmpty()) { return; }
+    const auto host = host_.lock();
+    const auto localPath = projectFiles_.resolveLocalFile(relativePath);
+    const auto fallbackOpen = [this, localPath] {
+      if (localPath.isEmpty()) { return; }
+      if (localPath.endsWith(QStringLiteral(".workflow.json"), Qt::CaseInsensitive) ||
+          localPath.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
+        openFile(localPath);
+      } else {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(localPath));
+      }
+    };
+    const auto projectId = projectFolder_.projectId();
+    if (host && host->isLocal() && node_editor::hasDaemon(host) && !projectId.isEmpty()) {
+      auto op = node_editor::daemonCallJson(host, QStringLiteral("projects.documentByFile"),
+                                            QJsonObject{{"id", projectId}, {"path", relativePath}}); // json-boundary: daemon RPC params
+      std::weak_ptr<EditorWindow> unused;
+      Q_UNUSED(unused);
+      auto *self = this;
+      auto task = std::make_shared<nodetool::Task>();
+      *task = std::move(op).then(localReceiver_, [self = QPointer<EditorWindow>(self), task, fallbackOpen](nodetool::Result<QJsonValue> reply) {
+        Q_UNUSED(task);
+        if (!self) { return; }
+        if (reply && reply.value().isObject()) {
+          const auto doc = reply.value().toObject();
+          const auto type = doc.value(QLatin1String("type")).toString();
+          const auto ref = doc.value(QLatin1String("ref")).toString();
+          if (!ref.isEmpty()) {
+            if (type == QLatin1String("workflow")) {
+              self->openWorkflow(ref);
+              return;
+            }
+            if (type == QLatin1String("script")) {
+              self->openStoryDocument(QStringLiteral("scripts"), ref);
+              return;
+            }
+            if (type == QLatin1String("storyboard")) {
+              self->openStoryDocument(QStringLiteral("storyboards"), ref);
+              return;
+            }
+          }
+        }
+        fallbackOpen();
+      });
+      return;
+    }
+    fallbackOpen();
+  });
   syncOpenProject();
   connect(this, &EditorWindow::documentEpochChanged, this, [this] {
     runsTotal_ = runsCurrent_ = 0;
@@ -164,8 +229,71 @@ void EditorWindow::syncNotifications() {
   notificationList_.setUnread(unreadNotifications());
 }
 
+namespace {
+// Dismisses the frameless notifications popover on outside click, Escape, or
+// focus loss (macOS QQuickWidget popups do not reliably self-dismiss).
+class NotificationPopupFilter final : public QObject {
+public:
+  NotificationPopupFilter(QQuickWidget *popup, std::function<void()> onClosed)
+      : QObject(popup), popup_(popup), onClosed_(std::move(onClosed)) {
+    qApp->installEventFilter(this);
+  }
+  NotificationPopupFilter(const NotificationPopupFilter &) = delete;
+  NotificationPopupFilter &operator=(const NotificationPopupFilter &) = delete;
+  NotificationPopupFilter(NotificationPopupFilter &&) = delete;
+  NotificationPopupFilter &operator=(NotificationPopupFilter &&) = delete;
+  ~NotificationPopupFilter() override {
+    try {
+      if (qApp) { qApp->removeEventFilter(this); }
+      notifyClosed();
+    } catch (...) {
+      qWarning("NotificationPopupFilter::~NotificationPopupFilter caught exception");
+    }
+  }
+protected:
+  bool eventFilter(QObject *object, QEvent *event) override {
+    if (!popup_ || !popup_->isVisible()) { return false; }
+    if (event->type() == QEvent::KeyPress) {
+      if (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+        dismiss();
+        return true;
+      }
+    } else if (event->type() == QEvent::MouseButtonPress) {
+      const auto pos = static_cast<QMouseEvent *>(event)->globalPosition().toPoint();
+      if (!popup_->frameGeometry().contains(pos)) {
+        dismiss();
+      }
+    } else if ((object == popup_ && event->type() == QEvent::WindowDeactivate) ||
+               (event->type() == QEvent::ApplicationStateChange && qApp && qApp->applicationState() != Qt::ApplicationActive)) {
+      dismiss();
+    }
+    return false;
+  }
+private:
+  void notifyClosed() {
+    if (auto cb = std::exchange(onClosed_, {})) { cb(); }
+  }
+  void dismiss() {
+    notifyClosed();
+    if (popup_) { popup_->close(); }
+  }
+  QPointer<QQuickWidget> popup_;
+  std::function<void()> onClosed_;
+};
+} // namespace
+
 void EditorWindow::showNotifications(const QPointF &global) {
   auto *owner = tabOwner_ ? tabOwner_ : this;
+  if (notificationPopup_ && notificationPopup_->isVisible()) {
+    notificationPopup_->close();
+    return;
+  }
+  // Clicking the bell while open dismisses the popup on mouse-press, then
+  // fires onClicked on mouse-release: treat that as toggling closed.
+  if (notificationsClosedAtMs_ > 0 && QDateTime::currentMSecsSinceEpoch() - notificationsClosedAtMs_ < 250) {
+    notificationsClosedAtMs_ = 0;
+    return;
+  }
   owner->notificationsSeen_ = QDateTime::currentDateTime();
   emit owner->notificationsChanged();
   for (auto *tab : owner->tabs_) { emit tab->notificationsChanged(); }
@@ -180,6 +308,12 @@ void EditorWindow::showNotifications(const QPointF &global) {
     popup->setResizeMode(QQuickWidget::SizeRootObjectToView);
     popup->setInitialProperties({{"notifications", QVariant::fromValue(&notificationList_)}});
     popup->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/NotificationsPanel.qml")));
+    if (auto *root = popup->rootObject()) {
+      connect(root, SIGNAL(closeRequested()), popup, SLOT(close()));
+    }
+    new NotificationPopupFilter(popup, [self = QPointer<EditorWindow>(this)] {
+      if (self) { self->notificationsClosedAtMs_ = QDateTime::currentMSecsSinceEpoch(); }
+    });
     notificationPopup_ = popup;
   }
   auto *popup = notificationPopup_.data();
@@ -193,16 +327,84 @@ void EditorWindow::showNotifications(const QPointF &global) {
   popup->setGeometry(QRect(origin, size));
   popup->show();
   popup->raise();
+  popup->activateWindow();
+  popup->setFocus(Qt::PopupFocusReason);
 }
+
+class EditorProviderSettingsSource final : public ProviderSettingsSource {
+public:
+  explicit EditorProviderSettingsSource(std::weak_ptr<node_editor::EditorHost> host, QObject *parent = nullptr)
+      : ProviderSettingsSource(parent), m_host(std::move(host)) {}
+
+  QString contextKey() const override {
+    const auto live = m_host.lock();
+    if (!live) { return {}; }
+    return live->isLocal() ? QStringLiteral("local:") + live->userId()
+                           : live->baseUrl().toString() + QLatin1Char('|') + live->userId();
+  }
+
+  ProviderBackends backends() override {
+    ProviderBackends out;
+    const auto live = m_host.lock();
+    if (!live) { return out; }
+    out.settings = live->settings();
+    out.secrets = live->secrets();
+    out.localMode = live->isLocal();
+    if (const auto services = live->app().services()) {
+      if (const auto providers = services->providers()) {
+        std::weak_ptr<nodetool::app::Providers> weakProviders = providers;
+        out.call = [weakProviders](std::string procedure, std::string input, bool mutation) -> nodetool::Op<std::string> {
+          const auto p = weakProviders.lock();
+          if (!p) {
+            nodetool::Completion<std::string> done;
+            auto op = done.operation();
+            done.complete(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+            return op;
+          }
+          return p->call(std::move(procedure), std::move(input), mutation);
+        };
+      }
+    }
+    return out;
+  }
+
+private:
+  std::weak_ptr<node_editor::EditorHost> m_host;
+};
 
 void EditorWindow::openSettings() {
   if (!tabOwner_) { activeEditor_->openSettings(); return; }
-  if (session_.serverUrl().isEmpty()) {
+  if (!session_.serverUrl().isEmpty()) {
+    QDesktopServices::openUrl(session_.serverUrl().resolved(QUrl(QStringLiteral("/settings"))));
+    return;
+  }
+  const auto host = host_.lock();
+  if (!host || !host->isLocal()) {
     message_ = tr("Connect to a server to open settings.");
     schedulePanelChanged();
     return;
   }
-  QDesktopServices::openUrl(session_.serverUrl().resolved(QUrl(QStringLiteral("/settings"))));
+  EditorProviderSettingsSource source(host_);
+  QDialog dialog(this);
+  dialog.setWindowTitle(tr("Provider Settings"));
+  dialog.setModal(true);
+  dialog.resize(680, 620);
+  auto *layout = new QVBoxLayout(&dialog); // NOLINT(cppcoreguidelines-owning-memory): parented to dialog
+  layout->setContentsMargins(0, 0, 0, 0);
+  auto *view = new QQuickWidget(engine_, &dialog); // NOLINT(cppcoreguidelines-owning-memory): parented to dialog
+  view->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  view->setInitialProperties({{"source", QVariant::fromValue<ProviderSettingsSource *>(&source)}});
+  view->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/ProviderSettingsHost.qml")));
+  layout->addWidget(view);
+  if (auto *root = view->rootObject()) {
+    connect(root, SIGNAL(finished()), &dialog, SLOT(accept()));
+  }
+  dialog.exec();
+  // Refresh local secret badges, model pickers, and Comfy catalog after settings edits.
+  packSetup()->refreshSecrets();
+  if (auto live = host_.lock()) { modelPicker_.setHost(live); }
+  comfyBackend()->refresh();
+  if (comfyWorkflow_ && !comfyCatalogLoading_) { reloadComfyCatalog(); }
 }
 
 void EditorWindow::copyText(const QString &text) {
@@ -357,7 +559,7 @@ void EditorWindow::showQueue() {
   dock->setAttribute(Qt::WA_DeleteOnClose);
   dock->setTitleBarWidget(new QWidget(dock));
   dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"runs", QVariant::fromValue(&runState_)},
@@ -387,7 +589,7 @@ void EditorWindow::showGenerations() {
   dock->setAttribute(Qt::WA_DeleteOnClose);
   dock->setTitleBarWidget(new QWidget(dock));
   dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"activity", QVariant::fromValue(generationActivity())},
@@ -413,22 +615,23 @@ bool EditorWindow::workersVisible() const {
 void EditorWindow::showWorkers() {
   for (auto *existing : findChildren<QDockWidget *>(QStringLiteral("workers-dock"))) { existing->close(); }
   auto *fleet = &tabOwner_->workers_;
-  // The tab's server and credentials. A tab with no server shows the empty state.
-  fleet->setServer(session_.serverUrl(), session_.token());
+  // The tab's host. A tab with no host shows the empty state until one opens.
+  node_editor::bindWorkerFleet(*fleet, session_.host());
   // Parented to the dock host and deleted when it closes.
   auto *dock = new QDockWidget(tr("Workers"), dockHost_);
   dock->setObjectName(QStringLiteral("workers-dock"));
   dock->setAttribute(Qt::WA_DeleteOnClose);
   dock->setTitleBarWidget(new QWidget(dock));
   dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"fleet", QVariant::fromValue(fleet)}});
-  content->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/WorkersPanel.qml")));
+  content->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/Workers/WorkersPanel.qml")));
   dock->setWidget(content);
   if (content->rootObject()) { connect(content->rootObject(), SIGNAL(closeRequested()), dock, SLOT(close())); }
   connect(this, &EditorWindow::credentialsEpochChanged, dock, &QDockWidget::close);
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, dock, [fleet](const std::shared_ptr<node_editor::EditorHost> &host) { node_editor::bindWorkerFleet(*fleet, host); });
   // The status bar Workers tab shows whether the panel is open.
   connect(dock, &QDockWidget::visibilityChanged, this, &EditorWindow::schedulePanelChanged);
   connect(dock, &QObject::destroyed, this, &EditorWindow::schedulePanelChanged);
@@ -448,7 +651,7 @@ void EditorWindow::refreshGenerations() {
   }
   activity->setWorkflowNames(names);
   activity->setLoading(true);
-  const QPointer<node_editor::GenerationActivity> target(activity);
+  const QPointer<nodetool::activity::GenerationActivity> target(activity);
   session_.listGenerations([target](const QJsonArray &records, const QString &error) { // json-boundary: tRPC generations.list wire response
     if (!target) { return; }
     target->setLoading(false, error);
@@ -589,9 +792,35 @@ void EditorWindow::reportJob(const QString &jobId) {
 }
 
 void EditorWindow::openJobOutput(const QString &url) {
+  if (url.isEmpty()) { return; }
+  if (url.startsWith(QStringLiteral("file://"))) {
+    QDesktopServices::openUrl(QUrl(url));
+    return;
+  }
+  const auto host = host_.lock();
+  if (host && host->isLocal() && node_editor::hasDaemon(host)) {
+    QString assetId;
+    if (url.startsWith(QStringLiteral("asset://"))) {
+      assetId = url.mid(8);
+    } else if (url.startsWith(QStringLiteral("/api/content/"))) {
+      assetId = url.mid(13).section('?', 0, 0);
+    }
+    if (!assetId.isEmpty()) {
+      auto task = std::make_shared<nodetool::Task>();
+      *task = node_editor::daemonCallJson(host, QStringLiteral("assets.localPath"), QJsonObject{{"id", assetId}}) // json-boundary: daemon RPC params
+                  .then(localReceiver_, [task](nodetool::Result<QJsonValue> reply) {
+                    Q_UNUSED(task);
+                    if (reply && reply.value().isObject()) {
+                      const auto path = reply.value().toObject().value(QLatin1String("path")).toString();
+                      if (!path.isEmpty()) { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); }
+                    }
+                  });
+      return;
+    }
+  }
   // AssetThumb in JobItem.tsx opens the asset's get_url in a new browser tab.
   const auto target = session_.serverUrl().resolved(QUrl(url));
-  if (url.isEmpty() || (target.scheme() != QLatin1String("http") && target.scheme() != QLatin1String("https"))) { return; }
+  if (target.scheme() != QLatin1String("http") && target.scheme() != QLatin1String("https")) { return; }
   QDesktopServices::openUrl(target);
 }
 

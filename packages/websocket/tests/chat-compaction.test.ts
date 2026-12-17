@@ -17,11 +17,13 @@ import {
 import {
   CONTEXT_WINDOW_FALLBACK,
   estimatePromptTokens,
-  markContextExceeded
+  markContextExceeded,
+  withEstimateMargin
 } from "@nodetool-ai/runtime";
 import {
   chooseCompactionCut,
   COMPACTION_SUMMARY_MAX_TOKENS,
+  compactionPromptTokens,
   compactionThreshold,
   renderTranscriptForSummary
 } from "../src/session/chat-compaction.js";
@@ -654,6 +656,59 @@ describe("compactionThreshold", () => {
   it("uses an explicit setting over the window", () => {
     expect(compactionThreshold({ thresholdTokens: 50_000 }, 1_000_000)).toBe(
       50_000
+    );
+  });
+});
+
+describe("compactionPromptTokens", () => {
+  const history = [
+    { role: "user", content: "x".repeat(4_000) },
+    { role: "assistant", content: "y".repeat(4_000) },
+    { role: "user", content: "z".repeat(400) }
+  ] as const;
+
+  it("prefers the vendor-reported count and estimates only the newer messages", () => {
+    const newer = estimatePromptTokens([history[2]] as never);
+    expect(compactionPromptTokens(history as never, 5_000)).toBe(
+      5_000 + withEstimateMargin(newer)
+    );
+  });
+
+  it("ignores a measurement when no assistant reply is left in the thread", () => {
+    const prompt = [history[0]];
+    expect(compactionPromptTokens(prompt as never, 95_000)).toBe(
+      withEstimateMargin(estimatePromptTokens(prompt as never))
+    );
+  });
+
+  it("never counts less than the estimate of the whole thread", () => {
+    // An unmeasured reply after the measured call, such as an aborted turn.
+    const large = [
+      { role: "user", content: "x".repeat(400_000) },
+      { role: "assistant", content: "partial" },
+      { role: "user", content: "continue" }
+    ];
+    expect(compactionPromptTokens(large as never, 2_000)).toBeGreaterThanOrEqual(
+      estimatePromptTokens(large as never)
+    );
+  });
+
+  it("estimates the whole thread with the margin when nothing was reported", () => {
+    const all = estimatePromptTokens(history as never);
+    expect(compactionPromptTokens(history as never, null)).toBe(
+      withEstimateMargin(all)
+    );
+  });
+
+  it("reaches the threshold 10% earlier than the bare estimate", () => {
+    const all = estimatePromptTokens(history as never);
+    const threshold = Math.ceil(all * 1.05);
+    expect(all).toBeLessThan(threshold);
+    expect(compactionPromptTokens(history as never, null)).toBeGreaterThanOrEqual(
+      threshold
+    );
+    expect(compactionPromptTokens(history as never, null)).toBeLessThan(
+      Math.ceil(all * 1.11)
     );
   });
 });

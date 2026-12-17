@@ -12,7 +12,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { count, lt, sql } from "drizzle-orm";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { analyticsDaily, analyticsEvents } from "./schema/analytics.js";
 
 /** How long a raw event is kept before the retention sweep removes it. */

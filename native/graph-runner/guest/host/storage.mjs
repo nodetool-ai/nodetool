@@ -6,7 +6,7 @@
 // server's FileStorageAdapter. Key rules come from the real package.
 import { compareStorageKeys, normalizeStorageKey } from "guest-real:@nodetool-ai/storage/storage-keys";
 
-export { normalizeStorageKey, joinStorageKey } from "guest-real:@nodetool-ai/storage/storage-keys";
+export { assetKeyCandidates, assetObjectKey, normalizeStorageKey, joinStorageKey } from "guest-real:@nodetool-ai/storage/storage-keys";
 
 function listResult(stored, prefix, opts, uriFor) {
   const delimiter = opts?.delimiter ?? null;

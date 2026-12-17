@@ -7,7 +7,7 @@
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "server/AutosaveController.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "server/sync/DocumentApplier.h"
 #include "TestHttpServer.h"
 
@@ -90,14 +90,14 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(AutosaveController::liveFetchWorkers(), 0, 5000);
         QTest::qWait(50); // dispatch the completed worker while the preview remains uncommitted
         QCOMPARE(save.baseUpdatedAt(), QString("u0"));
-        QDirIterator files(cache.path(), {"*.mp4"}, QDir::Files, QDirIterator::Subdirectories);
-        QVERIFY(files.hasNext());
-        const QString path = files.next();
-        save.assetCache().evict(1, {});
-        QVERIFY(QFile::exists(path));
         QVERIFY(model.replaceClips(base.value("clips").toArray()));
         QTRY_COMPARE_WITH_TIMEOUT(save.baseUpdatedAt(), QString("u1"), 5000);
-        QCOMPARE(QString::fromStdString(model.timeline().clips.front().mediaPath), path);
+        QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty() &&
+                                 !model.timeline().clips.front().mediaPath.starts_with("pending://"), 5000);
+        const QString path = QString::fromStdString(model.timeline().clips.front().mediaPath);
+        QVERIFY(QFile::exists(path));
+        save.assetCache().evict(1, {});
+        QVERIFY(QFile::exists(path));
     }
     void cleanAdoptionRetiresOldConflictCandidates_data() {
         QTest::addColumn<QString>("mode");
@@ -399,13 +399,19 @@ private slots:
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson();
         });
         const AssetCacheRoot root(cache.path());
-        auto fetched = openProbedServerTimeline({http.base(), "seq", root, {}, true, {}, {}});
-        QVERIFY2(fetched.timeline, qPrintable(fetched.error));
-        const auto replacement = fetched.timeline->clips[0];
-        QVERIFY(!replacement.mediaPath.empty());
-        QVERIFY(!replacement.audioPath.empty());
+        auto fetched = runOnTestWorker([&] {
+            return openProbedServerTimeline({http.base(), "seq", root, {}, true, {}, {}});
+        });
+        if (!fetched.timeline) {
+            QFAIL(qPrintable(fetched.error));
+        }
+        TimelineModel probeModel;
+        probeModel.setTimeline(*fetched.timeline);
+        QTRY_VERIFY_WITH_TIMEOUT(!probeModel.timeline().clips[0].mediaPath.empty() &&
+                                 !probeModel.timeline().clips[0].mediaPath.starts_with("pending://") &&
+                                 !probeModel.timeline().clips[0].audioPath.empty(), 5000);
+        const auto replacement = probeModel.timeline().clips[0];
         QVERIFY(QFile::exists(QString::fromStdString(replacement.mediaPath)));
-        fetched.mediaLeases.clear();
         AutosaveController save(root, {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(),
             [&] { return model.root(); }, "u0");
         save.setExternalSync(false);
@@ -421,8 +427,8 @@ private slots:
         QVERIFY(QFile::exists(QString::fromStdString(replacement.mediaPath)));
         QVERIFY(save.acceptExternalConflict("a", &model));
         QCOMPARE(model.timeline().clips[0].node.get().currentAssetIdOr(), clip["currentAssetId"].toString());
-        QCOMPARE(model.timeline().clips[0].mediaPath, replacement.mediaPath);
-        QCOMPARE(model.timeline().clips[0].audioPath, replacement.audioPath);
+        QTRY_COMPARE_WITH_TIMEOUT(model.timeline().clips[0].mediaPath, replacement.mediaPath, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(model.timeline().clips[0].audioPath, replacement.audioPath, 5000);
         QVERIFY(!model.timeline().clips[0].node.get().transitionIn().has_value());
         model.undoStack()->undo();
         QVERIFY(model.timeline().clips[0].node.get().transitionIn().has_value());

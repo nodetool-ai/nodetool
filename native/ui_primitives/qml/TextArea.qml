@@ -28,15 +28,19 @@ Basic.TextArea {
     selectionColor: Theme.accentPrimary
     selectedTextColor: Theme.textOnAccent
     padding: variant === 1 ? 0 : Metrics.md
+    // Compact density, as in an inspector, keeps the side padding and tightens the vertical padding.
+    topPadding: variant === 1 ? 0 : density === Ui.EditorButton.Compact ? Metrics.sm : Metrics.md
+    bottomPadding: topPadding
     wrapMode: TextEdit.Wrap
     text: value
     background: Rectangle {
-        color: root.variant === Ui.TextArea.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : root.activeFocus ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
-            : root.variant === Ui.TextArea.NodeEditing ? Theme.surfaceInput
+        readonly property color hoverBorder: Qt.tint(Theme.borderControl, Theme.actionPressed)
+        color: root.variant === TextArea.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : root.activeFocus ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
+            : root.variant === TextArea.NodeEditing ? Theme.surfaceInput
             : root.variant === 1 || (root.variant === 4 && !root.hovered && !root.activeFocus) ? "transparent" : root.variant === 2 ? Theme.actionSelected : root.enabled ? Theme.surfaceInput : Theme.actionDisabled
         radius: Metrics.radiusControl
-        border.width: root.variant === Ui.TextArea.NodeEditing ? Metrics.focus : root.variant === 1 || root.variant === 2 || (root.variant === 4 && !root.hovered && !root.activeFocus) ? 0 : root.activeFocus ? Metrics.focus : Metrics.border
-        border.color: !root.valid ? Theme.borderError : root.variant === Ui.TextArea.NodeEditing || root.activeFocus ? Theme.borderFocus : root.variant === Ui.TextArea.Node ? "transparent" : Theme.borderControl
+        border.width: root.variant === TextArea.NodeEditing ? Metrics.focus : root.variant === 1 || root.variant === 2 || (root.variant === 4 && !root.hovered && !root.activeFocus) ? 0 : root.activeFocus ? Metrics.focus : Metrics.border
+        border.color: !root.valid ? Theme.borderError : root.variant === TextArea.NodeEditing || root.activeFocus ? Theme.borderFocus : root.variant === TextArea.Node ? "transparent" : root.hovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl
     }
     function cancelEdit() {
         if (!editing) return

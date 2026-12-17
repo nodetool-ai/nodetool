@@ -1,4 +1,5 @@
 import { eq, desc, and } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
   ModelChangeEvent,
@@ -7,7 +8,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { scripts } from "./schema/scripts.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {
@@ -15,6 +16,7 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
+import { DocumentMutations } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -185,6 +187,7 @@ export class Script extends DBModel {
   override async delete(): Promise<void> {
     await scriptFiles.deleting(this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("script", this.id);
       return this;
     });
   }
@@ -325,7 +328,10 @@ export class Script extends DBModel {
       .select()
       .from(scripts)
       .where(
-        and(eq(scripts.project_id, projectId), eq(scripts.user_id, userId))
+        and(
+          projectScopeCondition(scripts.project_id, userId, projectId),
+          eq(scripts.user_id, userId)
+        )
       )
       .orderBy(desc(scripts.updated_at))
       .limit(limit);

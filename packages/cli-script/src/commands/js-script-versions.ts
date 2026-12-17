@@ -98,10 +98,10 @@ async function defaultValidate(document: unknown): Promise<JsScriptValidation> {
 }
 
 async function defaultStore(): Promise<JsScriptVersionStore> {
-  const { initDb, JsScript, JsScriptVersion } =
+  const { JsScript, JsScriptVersion } =
     await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
-  initDb(getDefaultDbPath());
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+  await setupLocalDb({ unlockSecrets: false });
 
   return {
     load: async (id) => await JsScript.findById(id),

@@ -2,6 +2,7 @@
 
 #include "HammondConstants.h"
 #include <array>
+#include <cmath>
 
 namespace hammondx {
 
@@ -20,13 +21,6 @@ struct StereoFrame {
 };
 
 // Physical Leslie 122 / 147 Rotary Speaker & Louvered Wooden Cabinet Simulator
-// Features:
-//  - True 800 Hz Linkwitz-Riley 2nd-order crossover
-//  - Independent dual-inertia Horn (fast) and Bass Drum (heavy slow) physical motors
-//  - Jensen V21 horn & C15L 15" woofer driver voicing
-//  - Physical stereo dual-mic Doppler pitch shift (4-point Hermite cubic delay)
-//  - Directional radiation lobe AM + angle-dependent HF acoustic dispersion filter
-//  - Louvered wooden cabinet early reflections & box resonances
 class LeslieSimulator {
 public:
     LeslieSimulator();
@@ -43,10 +37,15 @@ public:
     float getHornRpm() const noexcept { return static_cast<float>(hornFreq_ * 60.0); }
     float getDrumRpm() const noexcept { return static_cast<float>(drumFreq_ * 60.0); }
 
+    // Verification helper: max cabinet tap delay in samples (must not clamp at 192 kHz!)
+    static constexpr int getCabinetDelayCapacity() noexcept { return kCabDelaySize; }
+    int getMaxCabinetTapSamples() const noexcept { return cabTapR_[3]; }
+
 private:
     static constexpr int kDelaySize = 1024;
     static constexpr int kDelayMask = kDelaySize - 1;
-    static constexpr int kCabDelaySize = 1024;
+    // Sized to 2048 so 6.73 ms @ 192 kHz (1292 samples) fits with generous margin
+    static constexpr int kCabDelaySize = 2048;
     static constexpr int kCabDelayMask = kCabDelaySize - 1;
 
     struct Biquad {
@@ -63,6 +62,8 @@ private:
             const float y = b0 * x + z1;
             z1 = b1 * x - a1 * y + z2;
             z2 = b2 * x - a2 * y;
+            if (std::abs(z1) < 1.0e-20f) z1 = 0.0f;
+            if (std::abs(z2) < 1.0e-20f) z2 = 0.0f;
             return y;
         }
     };
@@ -77,14 +78,14 @@ private:
     Biquad xoverHigh1_, xoverHigh2_;
 
     // Driver acoustic voicing (Jensen V21 horn & C15L 15" woofer)
-    Biquad hornPeak1_;   // ~1.75 kHz horn throat bite
-    Biquad hornPeak2_;   // ~3.5 kHz horn bell sparkle
-    Biquad hornRolloff_; // ~6.4 kHz natural compression driver ceiling
-    Biquad drumThump_;   // ~98 Hz 15" plywood enclosure punch
+    Biquad hornPeak1_;
+    Biquad hornPeak2_;
+    Biquad hornRolloff_;
+    Biquad drumThump_;
 
     // Wooden cabinet box resonances
-    Biquad cabBoxRes1_;  // ~235 Hz lower cabinet cavity
-    Biquad cabBoxRes2_;  // ~540 Hz upper louvered chamber
+    Biquad cabBoxRes1_;
+    Biquad cabBoxRes2_;
 
     // Physical rotor state (Hz and normalized angle 0..1)
     double hornFreq_ = 0.81;
@@ -114,8 +115,12 @@ private:
     std::array<int, 4> cabTapL_{};
     std::array<int, 4> cabTapR_{};
 
-    // Smoothed bypass crossfade
+    // Per-sample smoothed parameters & bypass crossfade
     float wetMix_ = 1.0f;
+    float smHornLevel_ = 0.52f;
+    float smMicDistance_ = 0.35f;
+    float smStereoWidth_ = 0.85f;
+    float smCabinetRes_ = 0.50f;
     float smoothCoeff_ = 0.002f;
 };
 

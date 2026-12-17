@@ -2,6 +2,7 @@
 
 #include "AnalogMath.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace junox::dsp
@@ -29,6 +30,7 @@ public:
     {
         sampleRate = std::max(8000.0, newSampleRate);
         invSampleRate = 1.0 / sampleRate;
+        zeroDelayRampCoeff = 1.0 - std::exp(-1.0 / (0.005 * sampleRate));
         reset();
     }
 
@@ -37,6 +39,8 @@ public:
         phase = 0.0;
         delayElapsed = 0.0;
         delayEnv = 0.0;
+        lastRaw = 0.0;
+        lastOut.store(0.0, std::memory_order_relaxed);
         anyKeyHeld = false;
         manualTriggered = false;
     }
@@ -127,7 +131,7 @@ public:
             if (delaySec <= 0.001)
             {
                 // Zero delay: LFO runs continuously at full depth
-                delayEnv += (1.0 - delayEnv) * (1.0 - std::exp(-1.0 / (0.005 * sampleRate)));
+                delayEnv += (1.0 - delayEnv) * zeroDelayRampCoeff;
             }
             else
             {
@@ -156,21 +160,24 @@ public:
         }
 
         lastRaw = analogTri;
-        lastOut = analogTri * delayEnv;
-        return lastOut;
+        const double outVal = analogTri * delayEnv;
+        lastOut.store(outVal, std::memory_order_relaxed);
+        return outVal;
     }
 
-    inline double getCurrentValue() const noexcept { return lastOut; }
+    inline double getCurrentValue() const noexcept { return lastOut.load(std::memory_order_relaxed); }
     inline double getCurrentPhase() const noexcept { return phase; }
 
 private:
+    static_assert(std::atomic<double>::is_always_lock_free, "JunoLfo::lastOut must be lock-free");
     double sampleRate = 44100.0;
     double invSampleRate = 1.0 / 44100.0;
+    double zeroDelayRampCoeff = 0.004;
     double phase = 0.0;
     double delayElapsed = 0.0;
     double delayEnv = 1.0;
     double lastRaw = 0.0;
-    double lastOut = 0.0;
+    std::atomic<double> lastOut{ 0.0 };
     bool anyKeyHeld = false;
     bool manualTriggered = false;
     TriggerMode trigMode = TriggerMode::Auto;

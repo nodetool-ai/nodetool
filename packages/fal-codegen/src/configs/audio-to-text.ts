@@ -2,6 +2,46 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "mureka/api/song/describe": {
+      className: "MurekaApiSongDescribe",
+      docstring:
+        "Analyzes a song from an audio URL and returns a written description, identified instruments, genres, and descriptive tags.",
+      tags: [
+        "audio-to-text",
+        "mureka",
+        "music",
+        "audioanalysis",
+        "musicdescription"
+      ]
+    },
+
+    "mureka/api/song/recognize": {
+      className: "MurekaApiSongRecognize",
+      docstring:
+        "Analyzes an uploaded song and returns its duration and recognized lyrics with timing information when available.",
+      tags: [
+        "audio-to-text",
+        "mureka",
+        "music",
+        "lyricsrecognition",
+        "timestamps"
+      ]
+    },
+
+    "mureka/api/song/transcribe": {
+      className: "MurekaApiSongTranscribe",
+      docstring:
+        "Transcribes generated or uploaded music into a downloadable archive that can include MusicXML, PDF sheet music, and timestamped lyrics.",
+      tags: [
+        "audio-to-text",
+        "mureka",
+        "music",
+        "transcription",
+        "sheetmusic",
+        "musicxml"
+      ]
+    },
+
     "fal-ai/nemotron/asr/stream": {
       className: "NemotronAsrStream",
       docstring:

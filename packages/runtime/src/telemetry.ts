@@ -33,7 +33,7 @@ import type { StdoutFormat } from "./trace-exporters.js";
 import { ContentFilteringSpanExporter, RunTraceSpanProcessor, installRunTraceLogHook, hasRunTraceStore } from "./run-trace-processor.js";
 import { loadTracingModule } from "./tracing-module.js";
 import { getRunTraceScope } from "./run-trace-context.js";
-import { TRACE_SPAN_EVENT_LIMIT } from "@nodetool-ai/protocol";
+import { TRACE_SPAN_EVENT_LIMIT } from "@nodetool-ai/protocol/guest";
 import { ATTR_SERVICE_NAME } from "./trace-semantic-conventions.js";
 import { NodeTraceContextManager } from "./trace-context-manager.js";
 import { httpClientTracer, installHttpClientSpans } from "./http-client-spans.js";

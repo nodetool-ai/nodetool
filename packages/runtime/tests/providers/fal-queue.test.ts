@@ -107,6 +107,32 @@ describe("FAL explicit queue adapter", () => {
     );
   });
 
+  it("sends every queue call to the origin it is given", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ request_id: "req-o" }))
+      .mockResolvedValueOnce(
+        jsonResponse({ status: "COMPLETED", request_id: "req-o" })
+      )
+      .mockResolvedValueOnce(jsonResponse({ data: { ok: true } }));
+    const operations = createFalQueueOperations({
+      apiKey: "secret",
+      fetchFn,
+      pollIntervalMs: 0,
+      origin: "http://127.0.0.1:8123"
+    });
+
+    await falSubmitAndWait(operations, {
+      endpoint: "fal-ai/flux/dev",
+      input: {}
+    });
+    expect(fetchFn.mock.calls.map((call) => call[0]?.toString())).toEqual([
+      "http://127.0.0.1:8123/fal-ai/flux/dev",
+      "http://127.0.0.1:8123/fal-ai/flux/requests/req-o/status",
+      "http://127.0.0.1:8123/fal-ai/flux/requests/req-o"
+    ]);
+  });
+
   it("does not retry a failed submission POST", async () => {
     const fetchFn = vi
       .fn<typeof fetch>()

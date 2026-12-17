@@ -1,19 +1,34 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import mockTheme from "../../../__mocks__/themeMock";
 import AssetSearchInput from "../AssetSearchInput";
 
+const mockSearchAssets = jest.fn();
+const mockSetGlobalSearchPagination = jest.fn();
+const mockSetGlobalSearchSearching = jest.fn();
+const mockClearGlobalSearchPagination = jest.fn();
+
 jest.mock("../../../serverState/useAssetSearch", () => ({
+  GLOBAL_SEARCH_PAGE_SIZE: 100,
   useAssetSearch: () => ({
-    searchAssets: jest.fn().mockResolvedValue({ assets: [] }),
-    isSearching: false
+    searchAssets: mockSearchAssets,
+    isSearching: false,
+    setGlobalSearchPagination: mockSetGlobalSearchPagination,
+    setGlobalSearchSearching: mockSetGlobalSearchSearching,
+    clearGlobalSearchPagination: mockClearGlobalSearchPagination
   })
 }));
 
 beforeEach(() => {
+  jest.clearAllMocks();
+  mockSearchAssets.mockResolvedValue({
+    assets: [],
+    next_cursor: null,
+    total_count: 0
+  });
   useAssetGridStore.setState(useAssetGridStore.getInitialState());
 });
 
@@ -74,4 +89,30 @@ it("uses the compact label font size to match toolbar controls", () => {
   expect(
     screen.getByRole("textbox", { name: "Search all assets" })
   ).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+});
+
+it("retains next_cursor and total_count when running a global search", async () => {
+  const user = userEvent.setup();
+  mockSearchAssets.mockResolvedValue({
+    assets: [{ id: "a1", name: "fox.png" }],
+    next_cursor: "cursor-2",
+    total_count: 250
+  });
+
+  render(
+    <ThemeProvider theme={mockTheme}>
+      <AssetSearchInput onLocalSearchChange={jest.fn()} debounceTime={0} />
+    </ThemeProvider>
+  );
+
+  await user.click(screen.getByRole("button", { name: "Switch to global search" }));
+  await user.type(screen.getByRole("textbox", { name: "Search all assets" }), "fox");
+
+  await waitFor(() =>
+    expect(mockSetGlobalSearchPagination).toHaveBeenCalledWith({
+      query: "fox",
+      nextCursor: "cursor-2",
+      totalCount: 250
+    })
+  );
 });

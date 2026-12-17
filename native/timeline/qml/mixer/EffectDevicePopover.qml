@@ -54,8 +54,9 @@ Ui.Popover {
             id:params; width:parent.width; spacing:Ui.Metrics.md
             Row {
                 width:parent.width
-                Ui.Text { role: Ui.Typography.SansLabel; width:parent.width-24; elide: Text.ElideRight; text:root.effect?(root.effect.type==="vst"?((root.effect.plugin && root.effect.plugin.name) || "VST3 Plugin"):(root.effect.type==="fable"?TrackEffectsReference.data.strings.labels[root.effect.kind]:(Targets.EFFECT_LABELS[root.effect.type] || root.effect.type))+" device"):"";}
-                Ui.ToolbarIconButton { objectName:"close-effect-popover"; iconName:"close"; accessibleName:qsTr("Close effect"); onClicked:root.close() }
+                spacing:Ui.Metrics.xs
+                Ui.Text { role: Ui.Typography.SansLabel; anchors.verticalCenter:parent.verticalCenter; width:parent.width-closeEffect.width-parent.spacing; elide: Text.ElideRight; text:root.effect?(root.effect.type==="vst"?((root.effect.plugin && root.effect.plugin.name) || "VST3 Plugin"):(root.effect.type==="fable"?TrackEffectsReference.data.strings.labels[root.effect.kind]:(Targets.EFFECT_LABELS[root.effect.type] || root.effect.type))+" device"):"";}
+                Ui.ToolbarIconButton { id:closeEffect; objectName:"close-effect-popover"; iconName:"close"; accessibleName:qsTr("Close effect"); onClicked:root.close() }
             }
             Loader {
                 width:parent.width; active:root.effect!==null && root.effect.type==="eq3"
@@ -74,10 +75,11 @@ Ui.Popover {
                                 id: eqEntry
                                 // JSON record supplied by the delegate model.
                                 required property var modelData
-                                width:(parent.width-4)/3;height:68
-                                Rectangle { width:parent.width;height:2;color:eqEntry.modelData.color }
+                                // Three equal cards. The mid card carries one more line (Q), so all take its height.
+                                width:(parent.width-2*Ui.Metrics.micro)/3;height:2*Ui.Metrics.xxxl+Ui.Metrics.xs
+                                Rectangle { width:parent.width;height:Ui.Metrics.micro;color:eqEntry.modelData.color }
                                 Column {
-                                    x:Ui.Metrics.xs;y:Ui.Metrics.xs;width:parent.width-8
+                                    x:Ui.Metrics.sm;y:Ui.Metrics.sm;width:parent.width-2*Ui.Metrics.sm
                                     Ui.Text { role: Ui.Typography.SansCaption; text:eqEntry.modelData.label;tone: Ui.Text.Secondary;}
                                     Ui.Text { role: Ui.Typography.MonoCaption; text:((root.displayed[eqEntry.modelData.band+"GainDb"] || 0)>=0?"+":"")+(root.displayed[eqEntry.modelData.band+"GainDb"] || 0).toFixed(1)+" dB";}
                                     Ui.Text { role: Ui.Typography.MonoCaption; text:root.formatHz(root.displayed[eqEntry.modelData.band+"Freq"] || 0);}
@@ -99,17 +101,18 @@ Ui.Popover {
                         Connections { target:root; function onCancelGestures() { compressorCurve.cancel() } }
                     }
                     Grid {
-                        width:parent.width-188;columns:2;spacing:Ui.Metrics.micro
+                        width:parent.width-compressorCurve.width-parent.spacing;columns:2;spacing:Ui.Metrics.micro
                         Repeater {
                             model:[{key:"thresholdDb",label:"Threshold",unit:" dB"},{key:"ratio",label:"Ratio",unit:":1"},{key:"kneeDb",label:"Knee",unit:" dB"},{key:"attackMs",label:"Attack",unit:" ms"}]
                             delegate:Ui.Surface {
                                 id: compressorEntry
                                 // JSON record supplied by the delegate model.
                                 required property var modelData
-                                width:(parent.width-2)/2;height:82
-                                Rectangle { width:parent.width;height:2;color:compressorEntry.modelData.key==="thresholdDb"?Ui.Theme.statusInfo:Ui.Theme.statusWarning }
+                                // The 2x2 grid of readouts spans the curve's height.
+                                width:(parent.width-Ui.Metrics.micro)/2;height:(compressorCurve.height-Ui.Metrics.micro)/2
+                                Rectangle { width:parent.width;height:Ui.Metrics.micro;color:compressorEntry.modelData.key==="thresholdDb"?Ui.Theme.statusInfo:Ui.Theme.statusWarning }
                                 Column {
-                                    x:Ui.Metrics.xs;y:Ui.Metrics.md
+                                    x:Ui.Metrics.sm;y:Ui.Metrics.md;width:parent.width-2*Ui.Metrics.sm
                                     Ui.Text { role: Ui.Typography.SansCaption; text:compressorEntry.modelData.label;tone: Ui.Text.Secondary;}
                                     Ui.Text { role: Ui.Typography.MonoCaption; text:(root.displayed[compressorEntry.modelData.key] || 0).toFixed(1)+compressorEntry.modelData.unit;}
                                 }
@@ -128,7 +131,7 @@ Ui.Popover {
                 }
             }
             Column {
-                width:parent.width;visible:root.effect!==null && root.effect.type==="filter";height:visible?48:0
+                width:parent.width;visible:root.effect!==null && root.effect.type==="filter";spacing:Ui.Metrics.xs
                 Ui.Text { role: Ui.Typography.SansCaption; text:"Mode";tone: Ui.Text.Secondary;}
                 Ui.Select {
                     objectName: "filter-mode"

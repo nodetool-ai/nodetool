@@ -194,21 +194,47 @@ EditResult placeShot(const schema::Root& root, const QJsonObject& payload) {
     return replaced(root, payload.value("after").toObject());
 }
 
+namespace {
+// True for an array of nonempty strings.
+bool idArray(const QJsonValue& value) {
+    if (!value.isArray()) { return false; }
+    const auto items = value.toArray();
+    return std::all_of(items.begin(), items.end(), [](const QJsonValue& item) { return !item.toString().isEmpty(); });
+}
+}  // namespace
+
 EditResult generateClip(const schema::Root& root, const QJsonObject& payload) {
     const auto kind = payload.value("kind").toString();
-    const auto media = kind == "text-to-audio" ? QStringLiteral("audio")
-                       : kind == "text-to-image" ? QStringLiteral("image")
-                       : kind == "text-to-video" ? QStringLiteral("video") : QString{};
+    const auto media = kind == "text-to-audio" || kind == "text-to-music"   ? QStringLiteral("audio")
+                       : kind == "text-to-image" || kind == "image-to-image" ? QStringLiteral("image")
+                       : kind == "text-to-video" || kind == "image-to-video" ? QStringLiteral("video") : QString{};
+    const bool fromImage = kind == "image-to-image" || kind == "image-to-video";
     const auto trackType = media == "audio" ? QStringLiteral("audio") : QStringLiteral("video");
-    if (media.isEmpty() || !payload.value("prompt").isString() || payload.value("id").toString().isEmpty()) { return {}; }
-    for (const auto* field : {"provider", "model", "voice", "aspectRatio", "resolution"}) {
+    const auto id = payload.value("id").toString();
+    if (media.isEmpty() || !payload.value("prompt").isString() || id.isEmpty()) { return {}; }
+    for (const auto* field : {"provider", "model", "voice", "aspectRatio", "resolution", "sourceClipId", "sourceAssetId", "sourceId"}) {
         if (payload.contains(field) && !payload.value(field).isString()) { return {}; }
     }
     for (const auto* field : {"startMs", "durationMs", "width", "height"}) {
         if (payload.contains(field) && (!finiteNumber(payload.value(field)) ||
             (QString(field) == "startMs" ? payload.value(field).toDouble() < 0 : payload.value(field).toDouble() <= 0))) { return {}; }
     }
-    const double duration = payload.value("durationMs").toDouble(media == "audio" ? 3000 : 5000);
+    // Only a text-to-video draft takes reference images and entities.
+    for (const auto* field : {"referenceImageIds", "referenceEntityIds"}) {
+        if (payload.contains(field) && (kind != "text-to-video" || !idArray(payload.value(field)))) { return {}; }
+    }
+    // The source image of an image-to-* draft: an image clip of the document, or an image asset
+    // that goes in as its own clip `sourceId`.
+    const auto sourceClipId = payload.value("sourceClipId").toString();
+    const auto sourceAssetId = payload.value("sourceAssetId").toString();
+    const auto sourceId = payload.value("sourceId").toString();
+    if (fromImage == (sourceClipId.isEmpty() && sourceAssetId.isEmpty()) || (!sourceClipId.isEmpty() && !sourceAssetId.isEmpty())) { return {}; }
+    if (!sourceAssetId.isEmpty() && (sourceId.isEmpty() || sourceId == id)) { return {}; }
+    if (!sourceClipId.isEmpty()) {
+        const auto source = std::find_if(root->clips.begin(), root->clips.end(), [&](const auto& box) { return box->idOr() == sourceClipId; });
+        if (source == root->clips.end() || (*source)->mediaTypeOr() != u"image") { return {}; }
+    }
+    const double duration = payload.value("durationMs").toDouble(kind == "text-to-music" ? 30000 : media == "audio" ? 3000 : 5000);
     if (!std::isfinite(duration) || duration <= 0) { return {}; }
     auto tracks = root->tracks;
     QString trackId = payload.value("trackId").toString();
@@ -217,6 +243,8 @@ EditResult generateClip(const schema::Root& root, const QJsonObject& payload) {
         const auto& track = box.get();
         if (!trackId.isEmpty() && track.idOr() != trackId) { continue; }
         if (track.typeOr() != trackType && !(media == "image" && track.typeOr() == u"overlay")) { continue; }
+        // A draft on a hidden track would not show: the default skips them.
+        if (trackId.isEmpty() && !track.visibleOr(true)) { continue; }
         foundType = true;
         if (!track.lockedOr()) { trackId = track.idOr(); found = true; break; }
     }
@@ -229,18 +257,49 @@ EditResult generateClip(const schema::Root& root, const QJsonObject& payload) {
     double start = 0;
     for (const auto& box : root->clips) {
         const auto& clip = box.get();
-        if (QJsonValue(clip.idOr()) == payload.value("id")) { return {}; }
+        if (clip.idOr() == id || (!sourceAssetId.isEmpty() && clip.idOr() == sourceId)) { return {}; }
         if (clip.trackIdOr() == trackId) { start = std::max(start, clip.startMsOr() + clip.durationMsOr()); }
     }
     start = payload.value("startMs").toDouble(start);
     if (!std::isfinite(start) || start < 0) { return {}; }
-    QJsonObject clip{{"id", payload.value("id")}, {"trackId", trackId}, {"name", payload.value("prompt").toString().left(40)},
+    QJsonObject clip{{"id", id}, {"trackId", trackId}, {"name", payload.value("prompt").toString().left(40)},
                      {"mediaType", media}, {"sourceType", "generated"}, {"bindingKind", kind}, {"prompt", payload.value("prompt")},
                      {"startMs", start}, {"durationMs", duration}, {"status", "draft"}, {"locked", false}, {"versions", QJsonArray{}}};
-    for (const auto* field : {"provider", "model", "voice", "width", "height", "aspectRatio", "resolution"}) {
+    for (const auto* field : {"provider", "model", "voice", "width", "height", "aspectRatio", "resolution", "referenceImageIds", "referenceEntityIds"}) {
         if (payload.contains(field)) { clip.insert(field, payload.value(field)); }
     }
-    auto next = withTracksAndClips(*root, tracks, root->clips.push_back(Box<TimelineClip>(newClip(clip))));
+    // New music is Music, so Match loudness and ducking know it at once.
+    if (kind == "text-to-music") { clip.insert("audioRole", "music"); }
+    auto clips = root->clips;
+    if (!sourceClipId.isEmpty()) { clip.insert("sourceClipId", sourceClipId); }
+    if (!sourceAssetId.isEmpty()) {
+        // The source image keeps its own hidden track, so the draft shows on top of nothing. A
+        // free hidden "Sources" track is used again.
+        const auto free = [&](const QString& candidate) {
+            return std::none_of(root->clips.begin(), root->clips.end(), [&](const auto& box) {
+                return box->trackIdOr() == candidate && box->startMsOr() < start + duration && box->startMsOr() + box->durationMsOr() > start;
+            });
+        };
+        QString sourceTrack;
+        for (const auto& box : tracks) {
+            const auto& track = box.get();
+            if (track.typeOr() == u"video" && !track.visibleOr(true) && !track.lockedOr() && track.nameOr() == u"Sources" && free(track.idOr())) {
+                sourceTrack = track.idOr();
+                break;
+            }
+        }
+        if (sourceTrack.isEmpty()) {
+            sourceTrack = nt::edit::newId();
+            tracks = tracks.push_back(newTrack({{"id", sourceTrack}, {"type", "video"}, {"name", "Sources"},
+                                                {"index", static_cast<int>(tracks.size())}, {"visible", false}, {"locked", false}}));
+        }
+        clips = clips.push_back(Box<TimelineClip>(newClip({{"id", sourceId}, {"trackId", sourceTrack}, {"name", "Source image"},
+                                                           {"mediaType", "image"}, {"sourceType", "imported"}, {"currentAssetId", sourceAssetId},
+                                                           {"startMs", start}, {"durationMs", duration}, {"status", "generated"},
+                                                           {"locked", false}, {"versions", QJsonArray{}}})));
+        clip.insert("sourceClipId", sourceId);
+    }
+    auto next = withTracksAndClips(*root, tracks, clips.push_back(Box<TimelineClip>(newClip(clip))));
     return finish(root, next.withDurationMs(std::max(root->durationMsOr(0), start + duration)));
 }
 

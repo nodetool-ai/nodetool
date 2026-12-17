@@ -197,6 +197,36 @@ private slots:
         document.undo();
         QCOMPARE(document.snapshot(), before);
     }
+    void mergeDropsDanglingLinksAndClearsDeletedParentId() {
+        auto groupNode = node("g");
+        groupNode["type"] = "nodetool.workflows.base_node.Group";
+        auto childNode = node("a", {{"v", 1}});
+        childNode["parent_id"] = "g";
+        auto otherNode = node("b");
+        const auto link = [](const QString& id, const QString& s, const QString& t) {
+            return QJsonObject{{"id", id}, {"source", s}, {"target", t}};
+        };
+        auto base = graph({groupNode, childNode, otherNode});
+        base["links"] = QJsonArray{link("l1", "a", "b")};
+        auto local = base;
+        auto editedChild = childNode;
+        editedChild["data"] = QJsonObject{{"v", 2}};
+        local["nodes"] = QJsonArray{groupNode, editedChild, otherNode};
+        local["links"] = QJsonArray{link("l1", "a", "b"), link("l2", "a", "g")};
+        // Remote deletes group "g" and node "b".
+        auto remote = graph({childNode});
+        remote["links"] = QJsonArray{};
+        auto ops = op("ui_delete_node", {{"node_id", "g"}});
+        ops.append(QJsonObject{{"tool", "ui_delete_node"}, {"input", QJsonObject{{"node_id", "b"}}}});
+        const auto result = mergeWorkflowGraphs(base, local, remote, ops);
+        QCOMPARE(ids(result.graph["nodes"].toArray()), (QStringList{"a"}));
+        QVERIFY(!nodeById(result.graph, "a").contains("parent_id"));
+        QVERIFY(result.graph["links"].toArray().isEmpty());
+        // Merged graph must pass WorkflowDocument validation.
+        WorkflowDocument doc;
+        QVERIFY(doc.load(QJsonObject{{"id", "w"}, {"graph", result.graph}}));
+        QVERIFY(!doc.isReadOnly());
+    }
 };
 QTEST_GUILESS_MAIN(WorkflowMergeTest)
 #include "WorkflowMergeTest.moc"

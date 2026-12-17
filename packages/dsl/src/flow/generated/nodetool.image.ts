@@ -3,7 +3,7 @@
 // "@nodetool-ai/sandbox-nodetool/flow" — see ../guest-core.ts.
 
 import { callNode, streamNode } from "../guest-core.js";
-import type { ImageRef, FolderRef, Entity, ModelRef } from "../../types.js";
+import type { ImageRef, VideoRef, FolderRef, Entity, ModelRef } from "../../types.js";
 
 // Paste — nodetool.image.Paste
 export type PasteInputs = {
@@ -701,4 +701,113 @@ export interface SegmentOutputs {
  */
 export function segment(inputs: SegmentInputs): Promise<SegmentOutputs> {
   return callNode<SegmentOutputs>("nodetool.image.Segment", inputs);
+}
+
+// Generate Layered SVG — nodetool.image.GenerateLayeredSvg
+export type GenerateLayeredSvgInputs = {
+  /** The SVG layering model to use */
+  model?: ModelRef<"image_model">;
+  /** What the SVG should show */
+  prompt?: string;
+  /** Optional images the design should follow */
+  images?: ImageRef[];
+  /** Aspect ratio of the SVG canvas */
+  aspect_ratio?: string;
+  /** Size tier of the canvas and the embedded images */
+  resolution?: string;
+};
+
+export interface GenerateLayeredSvgOutputs {
+  output: any;
+  preview: ImageRef;
+  description: string;
+}
+
+/**
+ * Generate an editable SVG with separate layers, live text and embedded images from a prompt, using any model with the SVG layering task.
+ * image, svg, vector, layers, illustration, AI
+ */
+export function generateLayeredSvg(inputs: GenerateLayeredSvgInputs): Promise<GenerateLayeredSvgOutputs> {
+  return callNode<GenerateLayeredSvgOutputs>("nodetool.image.GenerateLayeredSvg", inputs);
+}
+
+// Video To Image — nodetool.image.VideoToImage
+export type VideoToImageInputs = {
+  /** The video-to-image model to use */
+  model?: ModelRef<"image_model">;
+  /** The video to read */
+  video: VideoRef;
+  /** The image to make from the video */
+  prompt?: string;
+  /** Optional images to guide the style or subject */
+  images?: ImageRef[];
+  /** Aspect ratio of the output image */
+  aspect_ratio?: string;
+  /** Output resolution (short edge in pixels) */
+  resolution?: string;
+};
+
+export interface VideoToImageOutputs {
+  output: ImageRef;
+}
+
+/**
+ * Make an image from what happens in a video, such as a key moment, a storyboard or a poster, using any model with the video-to-image task.
+ * image, video, video-to-image, frame, storyboard, thumbnail, AI
+ */
+export function videoToImage(inputs: VideoToImageInputs): Promise<VideoToImageOutputs> {
+  return callNode<VideoToImageOutputs>("nodetool.image.VideoToImage", inputs);
+}
+
+// Decompose Layers — nodetool.image.DecomposeLayers
+export type DecomposeLayersInputs = {
+  /** The layer decomposition model to use */
+  model?: ModelRef<"image_model">;
+  /** The image to split */
+  image: ImageRef;
+  /** Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count. */
+  layers?: string[];
+  /** How many layers to make when no names are given */
+  num_layers?: number;
+  /** Optional extra instructions */
+  prompt?: string;
+};
+
+export interface DecomposeLayersOutputs {
+  layers: ImageRef[];
+}
+
+/**
+ * Split an image into full-canvas layers, background first, each later layer on transparency, using any model with the layer decomposition task.
+ * image, layers, decomposition, separate, psd, AI
+ */
+export function decomposeLayers(inputs: DecomposeLayersInputs): Promise<DecomposeLayersOutputs> {
+  return callNode<DecomposeLayersOutputs>("nodetool.image.DecomposeLayers", inputs);
+}
+
+// Perception Map — nodetool.image.PerceptionMap
+export type PerceptionMapInputs = {
+  /** The dense perception model to use */
+  model?: ModelRef<"image_model">;
+  /** The image to analyse */
+  image: ImageRef;
+  /** Metric depth (distance from the camera), surface normals (RGB = xyz) or instance segmentation (one color per object) */
+  task?: "metric_depth" | "surface_normals" | "instance_segmentation";
+  /** For instance segmentation, the kind of object to label, such as car */
+  target?: string;
+  /** Optional extra instructions */
+  prompt?: string;
+};
+
+export interface PerceptionMapOutputs {
+  output: ImageRef;
+  description: string;
+}
+
+/**
+ * Read a per-pixel map off an image: metric depth, surface normals or an instance segmentation map, using any model with the dense perception task.
+ * image, depth, normals, normal map, instance segmentation, perception, AI
+ */
+export function perceptionMap(inputs: PerceptionMapInputs): Promise<PerceptionMapOutputs> {
+  return callNode<PerceptionMapOutputs>("nodetool.image.PerceptionMap", inputs);
 }

@@ -1,6 +1,7 @@
 /**
- * The storyboard flow config: four stepper entries for five stages, and a
- * last step that writes the terminal stage itself (PRD § 6.2, § 7.3).
+ * The storyboard flow config: three stepper entries (Idea, Story, References)
+ * for four stages, finishing straight onto the board without a Look step or
+ * still rendering (PRD § 6.2).
  */
 import {
   act,
@@ -13,7 +14,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { productionRequirement, type Entity } from "@nodetool-ai/protocol";
 import mockTheme from "../../../../__mocks__/themeMock";
 
 jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
@@ -65,27 +65,15 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
   useImageModelsByProvider: () => ({
     models: [],
     isLoading: false
-  })
-}));
-
-// The look step reaches the entity library, the style presets and the render
-// cost estimate, all TanStack Query and tRPC, which this suite does not stand
-// up. What it writes — stage `done` before the first job is enqueued — is
-// pinned by `LookStep.test.tsx`; here the flow's job is to call it and then
-// tell the host.
-const generate = jest.fn(async () => {});
-let renderPrice: string | undefined;
-jest.mock("../LookStep", () => ({
-  LookStep: ({ blockedReason }: { blockedReason?: string }) =>
-    blockedReason ? (
-      <div data-testid="look-blocker">{blockedReason}</div>
-    ) : null,
-  LookFooterControls: () => null,
-  useLookStep: () => ({
-    canAdvance: true,
-    primaryDetail: renderPrice,
-    generate
-  })
+  }),
+  useProviderModelLookup: (
+    kind: string,
+    provider?: string | null,
+    id?: string | null
+  ) =>
+    kind === "language" && provider === "openai" && id === "catalog-model"
+      ? { id: "catalog-model", provider: "openai", name: "Catalog" }
+      : undefined
 }));
 
 import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
@@ -97,9 +85,13 @@ import {
 import { SetupFlow } from "../../SetupFlow";
 import {
   newStoryboardSetupDocument,
-  useStoryboardSetupFlow
+  useStoryboardSetupFlow,
+  useStoryboardSetupStage
 } from "../useStoryboardSetupFlow";
-import { productionReviewFingerprint } from "../../video/productionAuthoring";
+import {
+  productionReviewFingerprint,
+  reviewFingerprintOf
+} from "../../video/productionAuthoring";
 import { setImportSource } from "../../../../lib/storyboard/importSource";
 import {
   endBoardDirecting,
@@ -137,8 +129,6 @@ const renderFlow = (onFinish?: () => void) =>
 const stageOf = () => useStoryboardStore.getState().boards[BOARD_ID].setupStage;
 
 beforeEach(() => {
-  generate.mockClear();
-  renderPrice = undefined;
   useStoryboardStore.setState({ boards: {} });
   useStoryboardStore.getState().ensureBoard(BOARD_ID);
   direct.mockReset();
@@ -179,131 +169,44 @@ const seedScreenplay = () =>
   });
 
 describe("useStoryboardSetupFlow", () => {
-  it("passes the reason for a disabled Look action into the step body", () => {
+  it("persists the production review fingerprint when leaving review", async () => {
+    seedStepValues();
     seedScreenplay();
     useStoryboardStore.getState().setSetup(BOARD_ID, {
-      stage: "look",
+      stage: "review",
       creative_context: { schema_version: 1, tone: "Direct" }
     });
-
-    renderFlow();
-
-    expect(
-      screen.getByRole("button", { name: "Generate your storyboard" })
-    ).toBeDisabled();
-    expect(screen.getByTestId("look-blocker")).toHaveTextContent(
-      "Production context changed"
+    const hook = renderHook(() =>
+      useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
-  });
-
-  it("does not block still generation for a legacy on-camera requirement", () => {
-    seedScreenplay();
-    const shot = useStoryboardStore.getState().getBoard(BOARD_ID)?.shots[0];
-    if (!shot) {
-      throw new Error("Expected a seeded shot.");
-    }
-    useStoryboardStore.getState().updateShot(BOARD_ID, shot.id, {
-      production: productionRequirement.parse({
-        speech_mode: "on_camera",
-        speech_binding: { text: "Hello" }
-      })
-    });
+    await act(async () => hook.result.current.steps[2].onAdvance?.());
     const board = useStoryboardStore.getState().getBoard(BOARD_ID);
-    useStoryboardStore.getState().setSetup(BOARD_ID, {
-      stage: "look",
-      production_review_fingerprint: productionReviewFingerprint({
-        brief: board?.brief ?? "",
-        genre: board?.genre ?? "",
-        creativeContext: board?.creativeContext,
-        shots: board?.shots ?? []
-      })
+    const expected = productionReviewFingerprint({
+      brief: board?.brief ?? "",
+      genre: board?.genre ?? "",
+      creativeContext: board?.creativeContext,
+      shots: board?.shots ?? []
     });
-
-    const { result } = renderHook(() =>
-      useStoryboardSetupFlow({ boardId: BOARD_ID })
-    );
-
-    expect(result.current.steps[4].canAdvance).toBe(true);
-    expect(result.current.steps[4].blockedReason).toBeUndefined();
+    expect(reviewFingerprintOf(board?.screenplay)).toBe(expected);
   });
 
-  it("persists production review and requires another review after context changes", async () => {
-    seedStepValues();
-    seedScreenplay();
-    useStoryboardStore.getState().setSetup(BOARD_ID, {
-      creative_context: { schema_version: 1, tone: "Direct" }
-    });
-    const hook = renderHook(() =>
-      useStoryboardSetupFlow({ boardId: BOARD_ID })
-    );
-    expect(hook.result.current.steps[4].blockedReason).toContain(
-      "Production context changed"
-    );
-    await act(async () => hook.result.current.steps[2].onAdvance?.());
-    expect(hook.result.current.steps[4].canAdvance).toBe(true);
-    hook.unmount();
-    const resumed = renderHook(() =>
-      useStoryboardSetupFlow({ boardId: BOARD_ID })
-    );
-    expect(resumed.result.current.steps[4].canAdvance).toBe(true);
-    act(() =>
-      useStoryboardStore.getState().setSetup(BOARD_ID, {
-        creative_context: { schema_version: 1, tone: "Playful" }
-      })
-    );
-    expect(resumed.result.current.steps[4].blockedReason).toContain(
-      "Production context changed"
-    );
-    await expect(resumed.result.current.steps[4].onAdvance?.()).rejects.toThrow(
-      "Production context changed"
-    );
-    expect(generate).not.toHaveBeenCalled();
-  });
-  it("keeps a reviewed plan reviewed when entities and a style are picked", async () => {
-    seedStepValues();
-    seedScreenplay();
-    useStoryboardStore.getState().setSetup(BOARD_ID, {
-      creative_context: { schema_version: 1, tone: "Direct" }
-    });
-    const hook = renderHook(() =>
-      useStoryboardSetupFlow({ boardId: BOARD_ID })
-    );
-    await act(async () => hook.result.current.steps[2].onAdvance?.());
-    expect(hook.result.current.steps[4].canAdvance).toBe(true);
-
-    const style: Entity = {
-      type: "entity",
-      id: "e-noir",
-      kind: "style",
-      name: "Noir",
-      descriptor: "high-contrast noir"
-    };
-    act(() => {
-      const store = useStoryboardStore.getState();
-      // What the entities step writes for one pick, and the look step for a
-      // style tile.
-      store.setEntityIds(BOARD_ID, ["e-marta"]);
-      store.updateShot(BOARD_ID, "s1", { entity_ids: ["e-marta"] });
-      store.setStylePreset(BOARD_ID, "e-noir", [style]);
-    });
-
-    expect(
-      useStoryboardStore.getState().getBoard(BOARD_ID)?.shots[0].entity_ids
-    ).toEqual(["e-marta", "e-noir"]);
-    expect(hook.result.current.steps[4].canAdvance).toBe(true);
-    expect(hook.result.current.steps[4].blockedReason).toBeUndefined();
-  });
-
-  // F23: the price is beside the button, not inside its name.
-  it("puts the measured render price beside the spending button", () => {
-    renderPrice = "6 stills · about $0.018";
+  it("normalizes retired look and unknown legacy stages to done", () => {
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "look" });
-    renderFlow();
-    expect(
-      screen.getByRole("button", { name: "Generate your storyboard" })
-    ).toBeEnabled();
-    expect(screen.getByText("6 stills · about $0.018")).toBeInTheDocument();
-    expect(generate).not.toHaveBeenCalled();
+    const lookHook = renderHook(() => useStoryboardSetupStage(BOARD_ID));
+    expect(lookHook.result.current).toBe("done");
+
+    act(() => {
+      useStoryboardStore.setState((state) => ({
+        boards: {
+          ...state.boards,
+          [BOARD_ID]: {
+            ...state.boards[BOARD_ID],
+            setupStage: "render" as never
+          }
+        }
+      }));
+    });
+    expect(lookHook.result.current).toBe("done");
   });
 
   // F23: the model and the cost sit beside the button before the Director runs.
@@ -440,59 +343,73 @@ describe("useStoryboardSetupFlow", () => {
     expect(direct).toHaveBeenCalledWith(BOARD_ID, 10, expect.any(AbortSignal));
   });
 
-  it("shows entities as an optional step", () => {
+  it("shows three stepper entries without a Look step", () => {
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
     renderFlow();
 
     const steps = screen.getByRole("navigation", { name: "Setup steps" });
     expect(
       Array.from(steps.querySelectorAll("li")).map((item) => item.textContent)
-    ).toEqual(["1. Idea", "2. Story", "3. References", "4. Look"]);
+    ).toEqual(["1. Idea", "2. Story", "3. References"]);
   });
 
-  it("walks idea through entities to look", async () => {
+  it("walks idea through story and references straight to the board without rendering stills", async () => {
     const user = userEvent.setup();
+    const onFinish = jest.fn();
     seedStepValues();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
-    renderFlow();
+    direct.mockImplementation(async () => {
+      seedScreenplay();
+      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
+      return true;
+    });
+    renderFlow(onFinish);
 
-    await user.click(
-      screen.getByRole("button", { name: "Choose a genre first" })
-    );
-    expect(stageOf()).toBe("genre");
-
-    await user.click(
-      screen.getByRole("button", { name: "Generate screenplay" })
-    );
+    await user.click(screen.getByRole("button", { name: "Write shots" }));
     expect(direct).toHaveBeenCalledWith(BOARD_ID, 6, expect.any(AbortSignal));
     expect(stageOf()).toBe("review");
 
-    // The mocked run writes no shots; the real one always does, and the review
-    // step will not spend over an empty screenplay.
-    act(() => seedScreenplay());
+    // Back from Review still reaches Genre if the creator wants to pick one.
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(stageOf()).toBe("genre");
+    await user.click(
+      screen.getByRole("button", { name: "Re-direct your screenplay" })
+    );
+    expect(stageOf()).toBe("review");
+
+    await user.click(screen.getByRole("button", { name: "Set up references" }));
+    expect(stageOf()).toBe("entities");
+
+    // Back from References returns to Review cleanly.
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(stageOf()).toBe("review");
     await user.click(screen.getByRole("button", { name: "Set up references" }));
     expect(stageOf()).toBe("entities");
 
     act(() => useStoryboardStore.getState().setEntityIds(BOARD_ID, ["mara"]));
-    await user.click(screen.getByRole("button", { name: "Choose the look" }));
-    expect(stageOf()).toBe("look");
+    await user.click(screen.getByRole("button", { name: "Open storyboard" }));
+    expect(stageOf()).toBe("done");
+    expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
-  it("lets the creator skip entities", async () => {
+  it("keeps Open storyboard enabled with zero references and omits Skip references", async () => {
     const user = userEvent.setup();
+    const onFinish = jest.fn();
     seedScreenplay();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "entities" });
-    renderFlow();
+    renderFlow(onFinish);
 
     expect(
       screen.getByText("Keep people and places consistent")
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Choose the look" })
-    ).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Skip references" }));
+    expect(screen.queryByRole("button", { name: "Skip references" })).toBeNull();
+    const openButton = screen.getByRole("button", { name: "Open storyboard" });
+    expect(openButton).toBeEnabled();
 
-    expect(stageOf()).toBe("look");
+    await user.click(openButton);
+
+    expect(stageOf()).toBe("done");
+    expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
   // PRD D9 / criterion 6: Studio's script comes from the screenplay the creator
@@ -606,43 +523,19 @@ describe("useStoryboardSetupFlow", () => {
     expect(reviewBody().props.error).toBeNull();
   });
 
-  // The agent's `ui_storyboard_set_setup` can write `done` while the guided
-  // tab is up. No step answers for it, so the flow hands over itself.
-  it("hands over when the agent writes done during the flow", () => {
+  // The agent's `ui_storyboard_set_setup` can write `done` (or legacy `look`)
+  // while the guided tab is up. No step answers for it, so the flow hands over itself.
+  it("hands over when the agent writes done or legacy look during the flow", () => {
     const onFinish = jest.fn();
     seedStepValues();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "genre" });
     renderHook(() => useStoryboardSetupFlow({ boardId: BOARD_ID, onFinish }));
 
     act(() => {
-      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "done" });
+      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "look" });
     });
 
     expect(onFinish).toHaveBeenCalledTimes(1);
-  });
-
-  // Generate writes `done` before it sends the stills. The hand-off waits for
-  // them and happens once.
-  it("hands over once, after the stills are sent, when Generate writes done", async () => {
-    const user = userEvent.setup();
-    const onFinish = jest.fn();
-    let sendStills: () => void = () => undefined;
-    generate.mockImplementationOnce(async () => {
-      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "done" });
-      await new Promise<void>((resolve) => {
-        sendStills = resolve;
-      });
-    });
-    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "look" });
-    renderFlow(onFinish);
-
-    await user.click(
-      screen.getByRole("button", { name: /Generate your storyboard/ })
-    );
-    expect(onFinish).not.toHaveBeenCalled();
-
-    await act(async () => sendStills());
-    await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
   });
 
   // A board that loaded as `done` is the host's to finish
@@ -692,17 +585,14 @@ describe("useStoryboardSetupFlow", () => {
   it("writes done on the last step and tells the host", async () => {
     const user = userEvent.setup();
     const onFinish = jest.fn();
-    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "look" });
+    seedScreenplay();
+    useStoryboardStore.getState().setEntityIds(BOARD_ID, ["mara"]);
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "entities" });
     renderFlow(onFinish);
 
-    await user.click(
-      screen.getByRole("button", { name: /Generate your storyboard/ })
-    );
+    await user.click(screen.getByRole("button", { name: "Open storyboard" }));
 
-    // The stage write belongs to `useLookStep` (and its own suite proves it
-    // lands before the first job is enqueued); the flow's part is to run it
-    // and then hand the host its cue.
-    expect(generate).toHaveBeenCalledTimes(1);
+    expect(stageOf()).toBe("done");
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
@@ -931,26 +821,24 @@ describe("useStoryboardSetupFlow", () => {
     expect(idea()?.canAdvance).toBe(true);
   });
 
-  // F12: a shotlist is the plan the creator wrote. Creative context typed
-  // before the import must not hold Look behind a review nobody can reach.
-  it("lands a shotlist import on Look without asking for a review", async () => {
+  // F12: a shotlist is the plan the creator wrote, so importing it opens the
+  // board directly without passing through review or Look.
+  it("lands a shotlist import directly on the board", async () => {
     const user = userEvent.setup();
+    const onFinish = jest.fn();
     useStoryboardStore.getState().setSetup(BOARD_ID, {
       stage: "idea",
       creative_context: { schema_version: 1, tone: "Direct" }
     });
-    renderFlow();
+    renderFlow(onFinish);
     const csv = "scene,description\nINT. HALL,A door opens\n";
     const file = new File([csv], "clean.csv", { type: "text/csv" });
     Object.defineProperty(file, "text", { value: () => Promise.resolve(csv) });
 
     await user.upload(screen.getByLabelText("Import your shotlist"), file);
 
-    await waitFor(() => expect(stageOf()).toBe("look"));
-    expect(screen.queryByTestId("look-blocker")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Generate your storyboard" })
-    ).toBeEnabled();
+    await waitFor(() => expect(stageOf()).toBe("done"));
+    expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
   // F13: a script kept as written gets a camera pass over its own shots,
@@ -1034,12 +922,12 @@ describe("useStoryboardSetupFlow", () => {
 
   // F16: the shell no longer disables the step body in view mode, so each
   // step holds its own fields.
-  it("hands view mode to the idea and review bodies", () => {
+  it("hands view mode to every active step body", () => {
     seedScreenplay();
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
-    for (const stage of ["idea", "genre", "review", "entities", "look"]) {
+    for (const stage of ["idea", "genre", "review", "entities"]) {
       const step = result.current.steps.find((item) => item.stage === stage);
       const body = step?.render({ readOnly: true }) as {
         props: { readOnly?: boolean };
@@ -1048,21 +936,13 @@ describe("useStoryboardSetupFlow", () => {
     }
   });
 
-  it("holds the genre skip until there is a brief to write from", () => {
+  it("omits the confusing Choose a genre first button on the idea step", () => {
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
     useStoryboardStore.getState().setDirectorModel(BOARD_ID, DIRECTOR);
     renderFlow();
-    expect(
-      screen.getByRole("button", { name: "Choose a genre first" })
-    ).toBeDisabled();
 
-    act(() =>
-      useStoryboardStore
-        .getState()
-        .setSetup(BOARD_ID, { brief: "a lamp at night" })
-    );
     expect(
-      screen.getByRole("button", { name: "Choose a genre first" })
-    ).toBeEnabled();
+      screen.queryByRole("button", { name: "Choose a genre first" })
+    ).toBeNull();
   });
 });

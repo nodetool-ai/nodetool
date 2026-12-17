@@ -30,7 +30,7 @@ import {
   Application,
   isApplicationId,
   setApplicationFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   documentFileSync,
   migrateDocumentFiles,
@@ -108,6 +108,8 @@ export const appFileAdapter: DocumentFileAdapter<Application, AppFileFields> = {
   // gets a new ID.
   exists: async (id) =>
     !isApplicationId(id) || (await Application.existsExactly(id)),
+
+  load: (id) => Application.get<Application>(id),
 
   // An edit is no release. See the module comment.
   snapshot: async () => undefined,

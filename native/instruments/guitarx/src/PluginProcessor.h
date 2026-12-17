@@ -70,6 +70,7 @@ private:
     std::atomic<float>* pAmpMid = nullptr;
     std::atomic<float>* pAmpTreble = nullptr;
     std::atomic<float>* pAmpPresence = nullptr;
+    std::atomic<float>* pAmpNoise = nullptr;
     std::atomic<float>* pFeedback = nullptr;
     std::atomic<float>* pCabModel = nullptr;
     std::atomic<float>* pMaster = nullptr;

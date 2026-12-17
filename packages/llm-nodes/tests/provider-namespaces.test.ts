@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  EmbeddingNode as GeminiEmbeddingNode,
   GEMINI_NODES,
   VertexEmbeddingNode,
   VertexImageGenerationNode,
@@ -7,6 +8,13 @@ import {
   VertexGroundedSearchNode,
   VertexTextToSpeechNode
 } from "@nodetool-ai/llm-nodes/gemini";
+import { ChatComplete as MistralChatComplete } from "../src/nodes/mistral.js";
+import {
+  EditImageNode as OpenAIEditImageNode,
+  EmbeddingNode as OpenAIEmbeddingNode,
+  TextToSpeechNode as OpenAITextToSpeechNode
+} from "../src/nodes/openai.js";
+import { ChatComplete as XAIChatComplete } from "../src/nodes/xai.js";
 import {
   ALL_LLM_NODES,
   AnthropicWebSearchNode,
@@ -284,5 +292,110 @@ describe("Claude web search nodes", () => {
     const node = new AnthropicWebSearchNode();
     node.assign({ query: "q" });
     await expect(node.process(context)).rejects.toThrow("no built-in web search");
+  });
+
+  it("delegate through provider.nativeWebSearch when supplied by a bridge", async () => {
+    const nativeWebSearch = vi.fn(async () => ({
+      text: "Bridged answer",
+      sources: [{ title: "Ref", url: "https://ref.example" }]
+    }));
+    const { context, getProvider } = contextWith({ nativeWebSearch });
+    const node = new AnthropicWebSearchNode();
+    node.assign({ query: "q" });
+    const result = await node.process(context);
+    expect(getProvider).toHaveBeenCalledWith("anthropic");
+    expect(nativeWebSearch).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      text: "Bridged answer",
+      sources: [{ title: "Ref", url: "https://ref.example" }]
+    });
+  });
+});
+
+describe("vendor REST nodes delegate through context.getProvider when secrets are absent", () => {
+  it("routes OpenAI JSON, binary TTS, and multipart EditImage through provider.postApi", async () => {
+    const postApi = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: [{ embedding: [0.5, 0.25] }] }), { status: 200 })
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: [{ b64_json: "aGVsbG8=" }] }), { status: 200 })
+      );
+    const { context, getProvider } = contextWith({ postApi });
+
+    const emb = new OpenAIEmbeddingNode();
+    emb.assign({ input: "hello" });
+    const embOut = await emb.process(context);
+    expect(embOut).toEqual({ output: [0.5, 0.25] });
+
+    const tts = new OpenAITextToSpeechNode();
+    tts.assign({ input: "hi" });
+    const ttsOut = await tts.process(context);
+    expect(ttsOut.output.content_type).toBe("audio/mpeg");
+    expect(Buffer.from(ttsOut.output.data, "base64")).toEqual(Buffer.from([1, 2, 3, 4]));
+
+    const edit = new OpenAIEditImageNode();
+    edit.assign({ prompt: "make it blue", image: { type: "image", data: "AQID" } });
+    const editOut = await edit.process(context);
+    expect(editOut.output).toEqual({
+      type: "image",
+      data: "aGVsbG8=",
+      content_type: "image/png"
+    });
+
+    expect(getProvider).toHaveBeenCalledWith("openai");
+    expect(postApi).toHaveBeenNthCalledWith(
+      1,
+      "embeddings",
+      expect.objectContaining({ json: expect.objectContaining({ input: ["hello"] }) }),
+      undefined
+    );
+    expect(postApi).toHaveBeenNthCalledWith(
+      2,
+      "audio/speech",
+      expect.objectContaining({ json: expect.objectContaining({ input: "hi" }) }),
+      undefined
+    );
+    expect(postApi).toHaveBeenNthCalledWith(
+      3,
+      "images/edits",
+      expect.objectContaining({ form: expect.any(Array) }),
+      undefined
+    );
+  });
+
+  it("routes Mistral, xAI, and Gemini nodes through context.getProvider", async () => {
+    const postApi = vi.fn(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 })
+    );
+    const postModel = vi.fn(async () =>
+      new Response(JSON.stringify({ embedding: { values: [1, 2, 3] } }), { status: 200 })
+    );
+    const getVideoOperation = vi.fn();
+    const mediaHeaders = vi.fn(async () => ({}));
+    const getProvider = vi.fn(async (id: string) =>
+      id === "gemini" ? { postModel, getVideoOperation, mediaHeaders } : { postApi }
+    );
+    const context = { getProvider } as unknown as ProcessingContext;
+
+    const mistral = new MistralChatComplete();
+    mistral.assign({ prompt: "hi" });
+    expect(await mistral.process(context)).toEqual({ output: "ok" });
+
+    const xai = new XAIChatComplete();
+    xai.assign({ prompt: "hi" });
+    expect(await xai.process(context)).toEqual({ output: "ok" });
+
+    const gemini = new GeminiEmbeddingNode();
+    gemini.assign({ input: "hi" });
+    expect(await gemini.process(context)).toEqual({
+      output: [1, 2, 3]
+    });
+
+    expect(getProvider).toHaveBeenCalledWith("mistral");
+    expect(getProvider).toHaveBeenCalledWith("xai");
+    expect(getProvider).toHaveBeenCalledWith("gemini");
   });
 });

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { initTestDb, TimelineSequence } from "@nodetool-ai/models";
 import { timelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { cloneTimelineForBoard, retargetSequence, adaptSequenceFormat } from "@nodetool-ai/timeline";
-import { timelineRouter, __resetTimelineAutosaveVersionState } from "../src/trpc/routers/timeline.js";
+import { timelineRouter } from "../src/trpc/routers/timeline.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
 const fixtures: Array<{ name: string; document: Record<string, unknown> }> = JSON.parse(
@@ -20,7 +20,7 @@ function expectVersion(actual: object, expected: Record<string, unknown>): void 
   expect(Reflect.get(actual, "workingColorSpaceVersion")).toBe(expected.workingColorSpaceVersion);
 }
 describe("working color space version round trip", () => {
-  beforeEach(() => { initTestDb(); __resetTimelineAutosaveVersionState(); });
+  beforeEach(() => { initTestDb(); });
   it.each(fixtures)("preserves $name through conversion, copies, saves and history", async ({ document }) => {
     const caller = createCaller(context);
     const created = await caller.create({ name: "Test", projectId: "project" });

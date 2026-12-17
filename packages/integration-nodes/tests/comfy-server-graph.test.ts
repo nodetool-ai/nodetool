@@ -7,7 +7,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  ComfyProvider,
+  clearComfyProviderObjectInfoCache,
+  type ProcessingContext
+} from "@nodetool-ai/runtime";
 import {
   ComfyCloudGraphNode,
   clearComfyObjectInfoCache,
@@ -42,6 +46,7 @@ let fake: Fake;
 
 beforeEach(async () => {
   clearComfyObjectInfoCache();
+  clearComfyProviderObjectInfoCache();
   const sockets = new Set<WebSocket>();
   const send = (type: string, data: Record<string, unknown>): void => {
     for (const socket of sockets) socket.send(JSON.stringify({ type, data }));
@@ -120,10 +125,15 @@ function run(secrets: Record<string, string>) {
   });
   internals.setDynamic("load:image", { type: "image", data: Buffer.from("in").toString("base64") });
   const messages: Array<Record<string, unknown>> = [];
+  const provider = new ComfyProvider();
   const context = {
     postMessage: (m: Record<string, unknown>) => messages.push(m),
     normalizeOutputValue: async (v: unknown) => v,
-    getSecret: async (key: string) => secrets[key] ?? null
+    getSecret: async (key: string) => secrets[key] ?? null,
+    getProvider: async (id: string) => {
+      if (id !== "comfy") throw new Error(`Unexpected provider: ${id}`);
+      return provider;
+    }
   } as unknown as ProcessingContext;
   return { node, context, messages };
 }

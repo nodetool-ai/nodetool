@@ -228,7 +228,8 @@ void JuceInstrument::process(std::span<float> stereo, const audio::BlockContext&
     }
     bool chase = discontinuous_ || expectedMs_ < 0 || std::abs(expectedMs_ - context.timelineMs) > 0.001;
     if (!sounded_ && (blockEnd <= events_.front().timeMs || context.timelineMs >= endMs_)) {
-        discontinuous_ = false;
+        // Keep discontinuous_ set: the processor may still hold voices from before the seek,
+        // and only the chase block delivers All Sound Off to it.
         next_ = context.timelineMs >= endMs_ ? events_.size() : 0;
         expectedMs_ = blockEnd;
         return;
@@ -254,6 +255,7 @@ void JuceInstrument::process(std::span<float> stereo, const audio::BlockContext&
                 }
             }
             chase = false;
+            ++soundOffBlocks_;
             discontinuous_ = false;
         }
         while (next_ < events_.size() && events_[next_].timeMs < end) {

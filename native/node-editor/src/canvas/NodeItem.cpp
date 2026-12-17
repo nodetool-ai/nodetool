@@ -32,6 +32,15 @@ QRectF NodeItem::boundingRect() const {
   return scene ? scene->nodeGeometry().boundingRect(id_) : QRectF{};
 }
 
+QRectF NodeItem::rasterBounds() const {
+  const auto bounds = boundingRect();
+  auto *scene = canvasScene();
+  if (!scene || bounds.isEmpty()) { return bounds; }
+  const auto cardSize = scene->nodeGeometry().size(id_);
+  // Room for the card elevation drop shadow (0 8px 24px) outside the hit box.
+  return bounds.united(QRectF(QPointF(0, 0), QSizeF(cardSize)).adjusted(-14, -8, 14, 24));
+}
+
 QRectF NodeItem::sceneBoundingRect() const { return boundingRect().translated(scenePosition()); }
 
 bool NodeItem::isSelected() const {

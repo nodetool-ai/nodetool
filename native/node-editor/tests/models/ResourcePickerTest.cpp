@@ -1,4 +1,5 @@
 #include "properties/ResourcePickerController.h"
+#include "../host/TestEditorHost.h"
 #include "properties/PropertyFields.h"
 #include "document/WorkflowDocument.h"
 #include <QtTest>
@@ -8,6 +9,7 @@
 #include <QQmlComponent>
 #include <QJsonDocument>
 #include <QJSValue>
+#include <QUrlQuery>
 #include <memory>
 using namespace nodetool::node_editor;
 class ResourcePickerTest final : public QObject {
@@ -36,7 +38,9 @@ private slots:
    });
   });
   ResourcePickerController controller;
-  controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "scope-user");
+  const auto host = testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "scope-user");
+  QVERIFY(host);
+  controller.setHost(host);
   QSignalSpy listed(&controller, &ResourcePickerController::listed);
   QSignalSpy verified(&controller, &ResourcePickerController::verified);
   QSignalSpy failed(&controller, &ResourcePickerController::failed);
@@ -46,7 +50,7 @@ private slots:
   QCOMPARE(listed.last().at(1).toList().first().toMap().value("id").toString(), second);
   controller.verifyWorkflow("verify", "missing"); QTRY_COMPARE(verified.count(), 1);
   QVERIFY(!verified.first().at(2).toBool());
-  for (const auto& request : requests) { QVERIFY(request.contains("Authorization: Bearer secret")); QVERIFY(request.toLower().contains("x-user-id: scope-user")); }
+  for (const auto& request : requests) { QVERIFY(request.toLower().contains("authorization: bearer secret")); QVERIFY(request.toLower().contains("x-user-id: scope-user")); }
   QQmlEngine engine;
   QQmlComponent component(&engine, QUrl("qrc:/editor/WorkflowPropertyEditor.qml"));
   QTRY_VERIFY(component.status() != QQmlComponent::Loading);
@@ -91,7 +95,7 @@ private slots:
   QVERIFY(QMetaObject::invokeMethod(item.get(), "removeAt", Q_ARG(QVariant, 0))); QCOMPARE(commits.count(), 4);
   fail = true; controller.workflows("fail"); QTRY_VERIFY(!failed.isEmpty());
   const auto listedCount = listed.count(); const auto verifiedCount = verified.count();
-  controller.workflows("stale"); controller.verifyWorkflow("stale-verify", first); controller.configure({}, {}, {});
+  controller.workflows("stale"); controller.verifyWorkflow("stale-verify", first); controller.setHost(nullptr);
   QCoreApplication::processEvents(); QCOMPARE(listed.count(), listedCount); QCOMPARE(verified.count(), verifiedCount);
  }
  void collectionNamesAreIdentity() {
@@ -109,7 +113,9 @@ private slots:
    });
   });
   ResourcePickerController controller;
-  controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "collection-owner");
+  const auto host = testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "collection-owner");
+  QVERIFY(host);
+  controller.setHost(host);
   QSignalSpy listed(&controller, &ResourcePickerController::collectionsListed);
   QQmlEngine engine;
   QQmlComponent component(&engine, QUrl("qrc:/editor/CollectionPropertyEditor.qml"));
@@ -119,7 +125,7 @@ private slots:
   QVERIFY2(item, qPrintable(component.errorString()));
   QTRY_COMPARE(listed.count(), 1);
   QVERIFY(requests.first().startsWith("GET /trpc/collections.list?"));
-  QVERIFY(requests.first().contains("Authorization: Bearer secret"));
+  QVERIFY(requests.first().toLower().contains("authorization: bearer secret"));
   QVERIFY(requests.first().toLower().contains("x-user-id: collection-owner"));
   auto* select = item->findChild<QObject*>("collection-select-collection"); QVERIFY(select);
   QSignalSpy commit(item.get(), SIGNAL(valueCommitted(QVariant)));
@@ -147,7 +153,7 @@ private slots:
   QTRY_VERIFY(!item->property("error").toString().isEmpty());
   item->setProperty("nodeId", "different");
   QVERIFY(QMetaObject::invokeMethod(select, "valueCommitted", Q_ARG(QVariant, "project-documents"))); QCOMPARE(commit.count(), 1);
-  controller.configure({}, {}, {});
+  controller.setHost(nullptr);
   item->setProperty("writable", false);
   QVERIFY(QMetaObject::invokeMethod(select, "valueCommitted", Q_ARG(QVariant, "project-documents"))); QCOMPARE(commit.count(), 1);
  }
@@ -170,6 +176,86 @@ private slots:
   QVERIFY(document.node("n").value("data").toObject().value("workflows").toArray().isEmpty());
   document.redo(); WorkflowDocument reopened; QVERIFY(reopened.load(document.snapshot()));
   QCOMPARE(reopened.node("n").value("data").toObject().value("workflows").toArray(), refs);
+ }
+ void localFontsListReturnsBundledAndSystemFonts() {
+  const QJsonObject reply = ResourcePickerController::localFontsReply();
+  const QJsonArray fonts = reply.value("fonts").toArray();
+  QVERIFY(fonts.size() >= 6);
+  const QStringList expectedBundled{"Inter", "Space Grotesk", "Bebas Neue", "Playfair Display", "Lora", "JetBrains Mono"};
+  for (int i = 0; i < expectedBundled.size(); ++i) {
+   const QJsonObject row = fonts.at(i).toObject();
+   QCOMPARE(row.value("name").toString(), expectedBundled.at(i));
+   QCOMPARE(row.value("source").toString(), QStringLiteral("bundled"));
+   QCOMPARE(row.value("portable").toBool(), true);
+  }
+  QSet<QString> seen;
+  for (const auto& entry : fonts) {
+   const QString name = entry.toObject().value("name").toString();
+   QVERIFY(!name.isEmpty());
+   QVERIFY(!name.startsWith(QLatin1Char('.')));
+   QVERIFY(!seen.contains(name));
+   seen.insert(name);
+  }
+ }
+ void remainingEntitiesUsesEntityKindAndPaginates() {
+  QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+  QList<QJsonObject> searchInputs;
+  bool repeatCursor = false;
+  connect(&server, &QTcpServer::newConnection, &server, [&] {
+   auto* socket = server.nextPendingConnection();
+   connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+    const auto request = socket->readAll();
+    const QUrl target(QString::fromUtf8(request.split(' ').value(1)));
+    const auto input = QJsonDocument::fromJson(QUrlQuery(target).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+    searchInputs.append(input);
+    const QString cursor = input.value("cursor").toString();
+    QJsonObject data;
+    if (repeatCursor) {
+     data = QJsonObject{
+         {"assets", QJsonArray{QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}}},
+         {"next_cursor", "loop"}
+     };
+    } else if (cursor.isEmpty()) {
+     data = QJsonObject{
+         {"assets", QJsonArray{QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}}},
+         {"next_cursor", "p2"}
+     };
+    } else {
+     data = QJsonObject{
+         {"assets", QJsonArray{
+             QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}},
+             QJsonObject{{"id", "e2"}, {"name", "Two"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "style"}, {"name", "Two"}, {"descriptor", "Ink"}}}}}}
+         }},
+         {"next_cursor", QJsonValue::Null}
+     };
+    }
+    const auto body = QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson(QJsonDocument::Compact);
+    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+    socket->disconnectFromHost();
+   });
+  });
+  ResourcePickerController controller;
+  const auto host = testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "owner");
+  QVERIFY(host);
+  controller.setHost(host);
+  QSignalSpy listed(&controller, &ResourcePickerController::remainingListed);
+  QSignalSpy failed(&controller, &ResourcePickerController::failed);
+  controller.remaining("ent", "entity", "proj-1");
+  QTRY_COMPARE(listed.count(), 1);
+  const auto rows = listed.first().at(1).toList();
+  QCOMPARE(rows.size(), 2);
+  QCOMPARE(rows.at(0).toMap().value("id").toString(), QString("e1"));
+  QCOMPARE(rows.at(1).toMap().value("id").toString(), QString("e2"));
+  QCOMPARE(searchInputs.size(), 2);
+  QCOMPARE(searchInputs.at(0).value("kind").toString(), QString("entity"));
+  QCOMPARE(searchInputs.at(0).value("page_size").toInt(), 200);
+  QCOMPARE(searchInputs.at(0).value("project_id").toString(), QString("proj-1"));
+  QCOMPARE(searchInputs.at(1).value("cursor").toString(), QString("p2"));
+
+  repeatCursor = true;
+  controller.remaining("ent-loop", "entity", "proj-1");
+  QTRY_COMPARE(failed.count(), 1);
+  QVERIFY(failed.first().at(1).toString().contains("cursor"));
  }
 };
 QTEST_MAIN(ResourcePickerTest)

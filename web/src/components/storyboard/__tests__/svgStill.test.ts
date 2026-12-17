@@ -37,6 +37,7 @@ describe("svgRasterSize", () => {
 
 describe("stillPixelSize", () => {
   const image = (width: number, height: number): HTMLImageElement =>
+    // SAFETY: a plain object with the four size fields stands in for an image element, which stillPixelSize reads only for size.
     ({ naturalWidth: width, naturalHeight: height, width, height }) as HTMLImageElement;
 
   it("keeps a raster still's own pixels", () => {

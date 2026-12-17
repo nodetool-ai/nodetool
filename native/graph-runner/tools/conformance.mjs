@@ -165,7 +165,14 @@ export function diffStreams(expected, actual) {
 
 function listFixtures() {
   return readdirSync(GRAPHS_DIR)
-    .filter((f) => f.endsWith(".json") && !f.endsWith(".params.json"))
+    .filter(
+      (f) =>
+        f.endsWith(".json") &&
+        !f.endsWith(".params.json") &&
+        !f.endsWith(".expected.json") &&
+        // Audio-render graphs use realtime audio nodes verified by unittests/check-audio-render.mjs.
+        !f.startsWith("audio-")
+    )
     .map((f) => f.slice(0, -".json".length))
     .sort();
 }
@@ -203,7 +210,7 @@ function runReference(name) {
 
 function runRunner(opts, name) {
   const { graph, params } = fixtureFiles(name);
-  const args = ["run", "--bundle", resolve(opts.bundle), "--graph", graph];
+  const args = ["run", "--no-daemon", "--bundle", resolve(opts.bundle), "--graph", graph];
   if (params) args.push("--params", params);
   return run(resolve(opts.runner), args);
 }

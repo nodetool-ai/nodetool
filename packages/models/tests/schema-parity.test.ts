@@ -1,4 +1,5 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
+import { sqlitePragma } from "@nodetool-ai/models-core/node-sqlite";
 import { is } from "drizzle-orm";
 import { SQLiteTable, getTableConfig } from "drizzle-orm/sqlite-core";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -77,7 +78,7 @@ function drizzleColumns(
 
 const tables = drizzleTables();
 
-let bootstrapped: Database.Database;
+let bootstrapped: DatabaseSync;
 
 function bootstrapColumns(tableName: string): Map<string, ColumnFacts> {
   const rows = bootstrapped
@@ -128,7 +129,7 @@ function bootstrapIndexes(tableName: string): Map<string, IndexFacts> {
 
 describe("SQLite schema parity", () => {
   beforeAll(async () => {
-    bootstrapped = new Database(":memory:");
+    bootstrapped = new DatabaseSync(":memory:");
     bootstrapped.exec(getCreateSchemaSql());
     await new MigrationRunner(
       new SQLiteMigrationAdapter(bootstrapped)
@@ -233,7 +234,7 @@ describe("SQLite schema parity", () => {
   });
 
   it("derives compatibility columns from every frozen baseline table", () => {
-    const baseline = new Database(":memory:");
+    const baseline = new DatabaseSync(":memory:");
     try {
       baseline.exec(getCreateSchemaSql());
       const names = baseline
@@ -259,7 +260,7 @@ describe("SQLite schema parity", () => {
       const primaryKey = config.columns.find((column) => column.primary);
       if (!primaryKey) continue;
 
-      const legacy = new Database(":memory:");
+      const legacy = new DatabaseSync(":memory:");
       legacy.exec(
         `CREATE TABLE "${tableName}" ("${primaryKey.name}" ${primaryKey.getSQLType()} PRIMARY KEY NOT NULL)`
       );
@@ -287,14 +288,14 @@ describe("SQLite schema parity", () => {
   });
 
   it("derives compatibility types from the frozen baseline", () => {
-    const baseline = new Database(":memory:");
+    const baseline = new DatabaseSync(":memory:");
     try {
       baseline.exec(getCreateSchemaSql());
       for (const [table, columns] of Object.entries(TABLE_COLUMNS)) {
-        const actual = baseline.pragma(`table_info("${table}")`) as Array<{
+        const actual = sqlitePragma<{
           name: string;
           type: string;
-        }>;
+        }>(baseline, `table_info("${table}")`);
         expect(Object.keys(columns)).toEqual(actual.map(({ name }) => name));
         for (const column of actual) {
           expect(columns[column.name].split(/\s+/)[0]).toBe(

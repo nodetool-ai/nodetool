@@ -15,25 +15,25 @@
  * `use_llm` for token work, `generate_media` for media work, and
  * `use_server_keys` for any work the server's key would pay for. Those fail
  * closed, since a permission is an access rule (see `lib/permissions.ts`).
+ *
+ * The limits, flags and key sources are read from a store. A store that is
+ * local has no limits and its owner holds every flag. Any other store that
+ * lacks one of the reads refuses, so a missing read never lifts a limit.
  */
 import { createLogger } from "@nodetool-ai/config";
-import {
-  getEffectiveQuota,
-  providerKeySource,
-  quotaUsage,
-  setProviderCredentialKeyResolver,
-  type EffectiveQuota
-} from "@nodetool-ai/models";
+import { setProviderCredentialKeyResolver } from "@nodetool-ai/models";
 import {
   PROVIDER_MODEL_TYPES,
   type NodeMetadataLike
 } from "@nodetool-ai/node-sdk/cost-estimate";
 import {
   getProviderSecretKey,
-  getRegisteredProvider
+  getRegisteredProvider,
+  type ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime";
 
-import { permissionRefusal, permissionsFor } from "./lib/permissions.js";
+import { permissionRefusal } from "./lib/permissions.js";
+import { serverModelInterfaces } from "./session/model-interfaces.js";
 
 const log = createLogger("nodetool.websocket.quota-gate");
 
@@ -51,10 +51,28 @@ export type QuotaDecision =
   | { allowed: true }
   | { allowed: false; kind: QuotaKind | "permission"; reason: string };
 
+/** The store reads of the quota gate. */
+export const QUOTA_STORE_METHODS = [
+  "getSpendPermissions",
+  "getSpendQuota",
+  "getSpendUsage",
+  "getProviderKeySource"
+] as const;
+
+/** The store the quota gate reads. */
+export type QuotaStore = Pick<
+  ProcessingContextModelInterfaces,
+  "isLocal" | (typeof QUOTA_STORE_METHODS)[number]
+>;
+
+type QuotaReads = Required<Omit<QuotaStore, "isLocal">>;
+
+type SpendQuota = Awaited<ReturnType<QuotaReads["getSpendQuota"]>>;
+
 /** How long a user's limits are reused before they are read again. */
 export const QUOTA_CACHE_TTL_MS = 30_000;
 
-const cache = new Map<string, { quota: EffectiveQuota; at: number }>();
+const cache = new Map<string, { quota: SpendQuota; at: number }>();
 
 /** Drop cached limits, after an admin changes them. */
 export function forgetQuota(userId?: string): void {
@@ -62,12 +80,30 @@ export function forgetQuota(userId?: string): void {
   else cache.delete(userId);
 }
 
-async function limitsFor(userId: string, now: number): Promise<EffectiveQuota> {
+async function limitsFor(
+  store: QuotaReads,
+  userId: string,
+  now: number
+): Promise<SpendQuota> {
   const hit = cache.get(userId);
   if (hit && now - hit.at < QUOTA_CACHE_TTL_MS) return hit.quota;
-  const quota = await getEffectiveQuota(userId);
+  const quota = await store.getSpendQuota({ userId });
   cache.set(userId, { quota, at: now });
   return quota;
+}
+
+/** The reads of a store that is not local, or null when one is missing. */
+function quotaReads(store: QuotaStore): QuotaReads | null {
+  const {
+    getSpendPermissions,
+    getSpendQuota,
+    getSpendUsage,
+    getProviderKeySource
+  } = store;
+  if (!getSpendPermissions || !getSpendQuota || !getSpendUsage || !getProviderKeySource) {
+    return null;
+  }
+  return { getSpendPermissions, getSpendQuota, getSpendUsage, getProviderKeySource };
 }
 
 /**
@@ -98,17 +134,29 @@ const periodWord = (period: string): string =>
 /**
  * Decide whether `userId` may start work that spends through `needs`. Needs
  * paid with the user's own key are left out before any limit is read.
+ * `store` is where the limits and flags are read, by default the server's
+ * tables.
  */
 export async function admitQuota(
   userId: string | null | undefined,
   needs: readonly QuotaNeed[],
-  now = new Date()
+  now = new Date(),
+  store: QuotaStore = serverModelInterfaces()
 ): Promise<QuotaDecision> {
-  if (!userId || needs.length === 0) return { allowed: true };
+  if (!userId || needs.length === 0 || store.isLocal) return { allowed: true };
+  const reads = quotaReads(store);
+  if (!reads) {
+    return {
+      allowed: false,
+      kind: "permission",
+      reason: "This store cannot check your spend limits, so the work cannot start."
+    };
+  }
 
   const sources = new Map<string, Promise<string | null>>();
   const keySource = (provider: string): Promise<string | null> => {
-    const source = sources.get(provider) ?? providerKeySource(userId, provider);
+    const source =
+      sources.get(provider) ?? reads.getProviderKeySource({ userId, provider });
     sources.set(provider, source);
     return source;
   };
@@ -116,7 +164,7 @@ export async function admitQuota(
     (await keySource(provider)) !== "user";
 
   try {
-    const refusal = await spendPermissionRefusal(userId, needs, keySource);
+    const refusal = await spendPermissionRefusal(reads, userId, needs, keySource);
     if (refusal) return { allowed: false, kind: "permission", reason: refusal };
   } catch (error) {
     log.error("Permission check failed (refusing)", {
@@ -131,7 +179,7 @@ export async function admitQuota(
   }
 
   try {
-    const { quota } = await limitsFor(userId, now.getTime());
+    const quota = await limitsFor(reads, userId, now.getTime());
     if (!quota) return { allowed: true };
     if (quota.tokenLimit === null && quota.mediaUsdLimit === null) {
       return { allowed: true };
@@ -154,7 +202,7 @@ export async function admitQuota(
     }
     if (!wantsTokens && !wantsMedia) return { allowed: true };
 
-    const usage = await quotaUsage(userId, quota.period, now);
+    const usage = await reads.getSpendUsage({ userId, period: quota.period, now });
     const when = periodWord(quota.period);
     if (wantsTokens && quota.tokenLimit !== null && usage.tokens >= quota.tokenLimit) {
       return {
@@ -194,11 +242,12 @@ export async function admitQuota(
  * provider with no credential (a local runtime) never uses a server key.
  */
 async function spendPermissionRefusal(
+  reads: QuotaReads,
   userId: string,
   needs: readonly QuotaNeed[],
   keySource: (provider: string) => Promise<string | null>
 ): Promise<string | null> {
-  const flags = await permissionsFor(userId);
+  const flags = await reads.getSpendPermissions({ userId });
   if (!flags.use_llm && needs.some((need) => need.kind === "tokens")) {
     return permissionRefusal("use_llm");
   }

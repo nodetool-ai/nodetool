@@ -29,38 +29,33 @@ namespace strata::dsp
         void prepare(double sr, uint32_t seed = 1337u) noexcept
         {
             sampleRate = std::max(8000.0, sr);
-            rngState = seed;
-            phase = 0.0f;
+            initialSeed = seed;
+            reset();
+        }
+
+        void reset() noexcept
+        {
+            rngState = initialSeed;
+            phase = 0.0;
             prevVal = nextRandom();
             nextVal = nextRandom();
             shVal = nextVal;
         }
 
-        float advanceBlock(int numSamples, float rateHz, LfoShape shape) noexcept
+        float evaluate(LfoShape shape) const noexcept
         {
-            const float inc = std::clamp(rateHz, 0.005f, 20.0f)
-                            * static_cast<float>(numSamples) / static_cast<float>(sampleRate);
-            phase += inc;
-            while (phase >= 1.0f)
-            {
-                phase -= 1.0f;
-                prevVal = nextVal;
-                nextVal = nextRandom();
-                shVal = nextVal;
-            }
-
+            const float ph = static_cast<float>(phase);
             switch (shape)
             {
                 case LfoShape::Sine:
-                    return std::sin(phase * 6.28318530717958647692f);
+                    return std::sin(ph * 6.28318530717958647692f);
 
                 case LfoShape::Triangle:
-                    return 4.0f * std::abs(phase - 0.5f) - 1.0f;
+                    return 4.0f * std::abs(ph - 0.5f) - 1.0f;
 
                 case LfoShape::Drift:
                 {
-                    // Smoothstep Hermite interpolation between random waypoints
-                    const float s = phase * phase * (3.0f - 2.0f * phase);
+                    const float s = ph * ph * (3.0f - 2.0f * ph);
                     return prevVal + (nextVal - prevVal) * s;
                 }
 
@@ -68,6 +63,26 @@ namespace strata::dsp
                     return shVal;
             }
             return 0.0f;
+        }
+
+        float advanceBlock(int numSamples, float rateHz, LfoShape shape) noexcept
+        {
+            const double inc = static_cast<double>(std::clamp(rateHz, 0.005f, 20.0f))
+                             * static_cast<double>(numSamples) / sampleRate;
+            phase += inc;
+            while (phase >= 1.0)
+            {
+                phase -= 1.0;
+                prevVal = nextVal;
+                nextVal = nextRandom();
+                shVal = nextVal;
+            }
+            return evaluate(shape);
+        }
+
+        float advanceSample(float rateHz, LfoShape shape) noexcept
+        {
+            return advanceBlock(1, rateHz, shape);
         }
 
     private:
@@ -79,8 +94,9 @@ namespace strata::dsp
         }
 
         double sampleRate = 48000.0;
+        uint32_t initialSeed = 1337u;
         uint32_t rngState = 1337u;
-        float phase = 0.0f;
+        double phase = 0.0;
         float prevVal = 0.0f;
         float nextVal = 0.0f;
         float shVal = 0.0f;
@@ -95,6 +111,8 @@ namespace strata::dsp
         void prepare(double sr) noexcept
         {
             sampleRate = std::max(8000.0, sr);
+            // SR-invariant sustain smoother (~10.4 ms tau, matching 0.002f @ 48 kHz)
+            sustainAlpha = 1.0f - static_cast<float>(std::exp(-1.0 / (0.0104 * sampleRate)));
             reset();
         }
 
@@ -102,6 +120,7 @@ namespace strata::dsp
         {
             stage = Stage::Idle;
             value = 0.0f;
+            attackPhase = 0.0f;
         }
 
         void setParameters(float attackSec, float decaySec, float sustainLevel, float releaseSec) noexcept
@@ -161,7 +180,7 @@ namespace strata::dsp
                     break;
 
                 case Stage::Sustain:
-                    value += (sustain - value) * 0.002f;
+                    value += (sustain - value) * sustainAlpha;
                     break;
 
                 case Stage::Release:
@@ -173,6 +192,8 @@ namespace strata::dsp
                     }
                     break;
             }
+            if (std::abs(value) < 1.0e-20f || !std::isfinite(value))
+                value = 0.0f;
             return value;
         }
 
@@ -184,6 +205,7 @@ namespace strata::dsp
         float attackRate = 0.001f;
         float decayCoeff = 0.999f;
         float sustain = 0.8f;
+        float sustainAlpha = 0.002f;
         float releaseCoeff = 0.999f;
     };
 }

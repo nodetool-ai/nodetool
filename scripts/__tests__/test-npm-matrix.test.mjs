@@ -32,15 +32,19 @@ test("the workflow schedules all six native platform and actual npm combinations
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.equal(workflow.on.schedule.length, 1);
   const matrix = workflow.jobs["npm-matrix"].strategy.matrix;
-  assert.deepEqual(matrix.os, ["ubuntu-24.04", "macos-15", "windows-2025"]);
-  assert.deepEqual(matrix.node, ["22", "24"]);
-  const combinations = matrix.os.flatMap(os => matrix.node.map(node => Object.assign({ os, node },
-    ...matrix.include.filter(entry => (!entry.os || entry.os === os) && (!entry.node || entry.node === node)))));
+  const match = String(matrix.target).match(/fromJSON\(\(.*\)\s*&&\s*'([^']+)'\s*\|\|\s*'([^']+)'\)/);
+  assert.ok(match, "npm-matrix defines full-matrix and PR target lists");
+  const combinations = JSON.parse(match[1]);
+  const prTargets = JSON.parse(match[2]);
+  assert.deepEqual([...new Set(combinations.map(row => row.os))], ["ubuntu-24.04", "macos-15", "windows-2025"]);
+  assert.deepEqual([...new Set(combinations.map(row => row.node))], ["22", "24"]);
   assert.equal(combinations.length, 6);
   for (const row of combinations) {
     assert.match(row.npm, row.node === "22" ? /^10\.9\./ : /^11\./);
     assert.equal(row.arch, row.os === "macos-15" ? "ARM64" : "X64");
   }
+  assert.equal(prTargets.length, 1);
+  assert.equal(prTargets[0].os, "ubuntu-24.04");
   assert.ok(workflow.on.pull_request.paths.includes("packages/pack-manager/src/npm-runner.ts"));
   assert.ok(workflow.on.pull_request.paths.includes("packages/pack-manager/src/packs/**"));
   assert.ok(workflow.on.pull_request.paths.includes("packages/pack-manager/tests/packs/npm-matrix.test.ts"));

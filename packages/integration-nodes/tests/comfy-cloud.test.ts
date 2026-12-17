@@ -9,6 +9,7 @@ import {
   type ComfyRunEvent,
   type ComfyTransport
 } from "@nodetool-ai/integration-nodes";
+import { ComfyProvider, type ProcessingContext } from "@nodetool-ai/runtime";
 
 const samplePrompt = {
   "3": { class_type: "KSampler", inputs: { seed: 1, steps: 20 } },
@@ -44,12 +45,11 @@ const scriptedJob: ComfyJob = {
   }
 };
 
-/** Records what the node handed the transport. */
-class TestCloudNode extends ComfyCloudWorkflowNode {
+class TestCloudComfyProvider extends ComfyProvider {
   readonly apiKeys: string[] = [];
   readonly submitted: ComfyPrompt[] = [];
 
-  protected createTransport(apiKey: string): ComfyTransport {
+  protected override createCloudTransport(apiKey: string): ComfyTransport {
     this.apiKeys.push(apiKey);
     return {
       submit: async (graph) => {
@@ -61,8 +61,8 @@ class TestCloudNode extends ComfyCloudWorkflowNode {
   }
 }
 
-function makeNode(props: Record<string, unknown> = {}): TestCloudNode {
-  const node = new TestCloudNode();
+function makeNode(props: Record<string, unknown> = {}): ComfyCloudWorkflowNode {
+  const node = new ComfyCloudWorkflowNode();
   (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
     workflow: JSON.stringify(samplePrompt),
     timeout: 600,
@@ -71,6 +71,16 @@ function makeNode(props: Record<string, unknown> = {}): TestCloudNode {
     ...props
   });
   return node;
+}
+
+function makeContext(provider: ComfyProvider): ProcessingContext {
+  return {
+    getProvider: async (id: string) => {
+      if (id !== "comfy") throw new Error(`Unexpected provider: ${id}`);
+      return provider;
+    },
+    postMessage: () => {}
+  } as unknown as ProcessingContext;
 }
 
 describe("ComfyCloudWorkflowNode", () => {
@@ -93,27 +103,37 @@ describe("ComfyCloudWorkflowNode", () => {
   });
 
   it("names COMFY_API_KEY when the secret is missing", async () => {
+    const provider = new TestCloudComfyProvider();
     const node = makeNode({ _secrets: {} });
-    await expect(node.process()).rejects.toThrow(/COMFY_API_KEY is required/);
+    await expect(node.process(makeContext(provider))).rejects.toThrow(
+      /COMFY_API_KEY is required/
+    );
   });
 
   it("throws when the workflow is empty", async () => {
+    const provider = new TestCloudComfyProvider();
     const node = makeNode({ workflow: "" });
-    await expect(node.process()).rejects.toThrow(/workflow is required/i);
+    await expect(node.process(makeContext(provider))).rejects.toThrow(
+      /workflow is required/i
+    );
   });
 
   it("throws a helpful error when the workflow JSON is malformed", async () => {
+    const provider = new TestCloudComfyProvider();
     const node = makeNode({ workflow: "{not json" });
-    await expect(node.process()).rejects.toThrow(/not valid JSON/i);
+    await expect(node.process(makeContext(provider))).rejects.toThrow(
+      /not valid JSON/i
+    );
   });
 
-  it("runs the workflow through the transport and emits per-node media refs", async () => {
+  it("runs the workflow through the comfy provider and emits per-node media refs", async () => {
+    const provider = new TestCloudComfyProvider();
     const node = makeNode({ "3:seed": 99 });
 
-    const result = await node.process();
+    const result = await node.process(makeContext(provider));
 
-    expect(node.apiKeys).toEqual(["ck_test"]);
-    expect(node.submitted[0]["3"].inputs.seed).toBe(99);
+    expect(provider.apiKeys).toEqual(["ck_test"]);
+    expect(provider.submitted[0]["3"].inputs.seed).toBe(99);
     expect(result["9:image"]).toMatchObject({
       type: "image",
       uri: "",

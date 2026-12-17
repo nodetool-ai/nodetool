@@ -74,13 +74,18 @@ PhysixStringsAudioProcessorEditor::PhysixStringsAudioProcessorEditor(PhysixStrin
     loadMidiBtn_.onClick = [this]
     {
         fileChooser_ = std::make_unique<juce::FileChooser>(
-            "Load MIDI File (.mid)", juce::File("/Users/mg/dev/physix/midi"), "*.mid;*.midi");
+            "Load MIDI File (.mid)",
+            juce::File::getSpecialLocation(juce::File::userHomeDirectory),
+            "*.mid;*.midi");
+        juce::Component::SafePointer<PhysixStringsAudioProcessorEditor> safeThis(this);
         fileChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this](const juce::FileChooser& fc)
+            [safeThis](const juce::FileChooser& fc)
             {
+                if (safeThis == nullptr)
+                    return;
                 const auto f = fc.getResult();
-                if (f.existsAsFile() && processor_.getMidiPlayer().loadFile(f))
-                    processor_.getMidiPlayer().play();
+                if (f.existsAsFile() && safeThis->processor_.getMidiPlayer().loadFile(f))
+                    safeThis->processor_.getMidiPlayer().play();
             });
     };
     addAndMakeVisible(loadMidiBtn_);
@@ -129,6 +134,7 @@ PhysixStringsAudioProcessorEditor::PhysixStringsAudioProcessorEditor(PhysixStrin
 
     setResizable(true, true);
     setResizeLimits(920, 650, 1500, 960);
+    setOpaque(true);
     setSize(1060, 720);
     startTimerHz(30);
 }
@@ -267,28 +273,43 @@ void PhysixStringsAudioProcessorEditor::resized()
 
 void PhysixStringsAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
+
     const auto t = processor_.getTelemetrySnapshot();
     phaseVis_.setTelemetry(t);
     scopeVis_.setTelemetry(t);
 
     const juce::String noteName = juce::MidiMessage::getMidiNoteName(t.lastMidiNote, true, true, 4);
-    telemetryLabel_.setText("Strings: " + juce::String(t.activePlayers) + " | " + noteName
-                            + " | F=" + juce::String(t.bowForce, 2) + " N",
-                            juce::dontSendNotification);
+    const juce::String info = "Strings: " + juce::String(t.activePlayers) + " | " + noteName
+                            + " | F=" + juce::String(t.bowForce, 2) + " N";
+    if (telemetryLabel_.getText() != info)
+        telemetryLabel_.setText(info, juce::dontSendNotification);
 
     auto& mp = processor_.getMidiPlayer();
     const bool playing = mp.isPlaying();
-    playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
-    playPauseBtn_.setColour(juce::TextButton::buttonColourId,
-                            playing ? juce::Colour(0xffd97706) : juce::Colour(0xff059669));
+    if (!stateInit_ || playing != lastPlaying_)
+    {
+        lastPlaying_ = playing;
+        stateInit_ = true;
+        playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
+        playPauseBtn_.setColour(juce::TextButton::buttonColourId,
+                                playing ? juce::Colour(0xffd97706) : juce::Colour(0xff059669));
+    }
     const double pos = mp.getPlayheadSec(), total = mp.getTotalLengthSec();
     if (!isSeeking_ && total > 0.001)
-        seekSlider_.setValue(std::clamp(pos / total, 0.0, 1.0), juce::dontSendNotification);
+    {
+        const double norm = std::clamp(pos / total, 0.0, 1.0);
+        if (std::abs(seekSlider_.getValue() - norm) > 1.0e-4)
+            seekSlider_.setValue(norm, juce::dontSendNotification);
+    }
 
     auto fmt = [](double s) -> juce::String
     {
         const int sec = std::max(0, static_cast<int>(std::floor(s)));
         return juce::String(sec / 60) + ":" + juce::String(sec % 60).paddedLeft('0', 2);
     };
-    timeLabel_.setText(fmt(pos) + " / " + fmt(total), juce::dontSendNotification);
+    const juce::String timeStr = fmt(pos) + " / " + fmt(total);
+    if (timeLabel_.getText() != timeStr)
+        timeLabel_.setText(timeStr, juce::dontSendNotification);
 }

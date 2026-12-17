@@ -125,6 +125,7 @@ GuitarXAudioProcessorEditor::GuitarXAudioProcessorEditor(GuitarXAudioProcessor& 
         addAndMakeVisible(c);
     }
 
+    setOpaque(true);
     setSize(1180, 740);
     refreshVisualState();
     startTimerHz(30);
@@ -145,6 +146,8 @@ void GuitarXAudioProcessorEditor::loadSelectedPreset(int idx)
 
 void GuitarXAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
     refreshVisualState();
 }
 
@@ -158,8 +161,12 @@ void GuitarXAudioProcessorEditor::refreshVisualState()
     const int cabModel   = static_cast<int>(std::lround(apvts.getRawParameterValue(ParamIds::cabModel)->load()));
     const int revMode    = static_cast<int>(std::lround(apvts.getRawParameterValue(ParamIds::reverbMode)->load()));
 
-    presetCombo.setSelectedId(processor.getCurrentPresetIndex() + 1, juce::dontSendNotification);
-    bodyCombo.setSelectedId(guitarBody + 1, juce::dontSendNotification);
+    const int presetId = processor.getCurrentPresetIndex() + 1;
+    if (presetCombo.getSelectedId() != presetId)
+        presetCombo.setSelectedId(presetId, juce::dontSendNotification);
+    const int bodyId = guitarBody + 1;
+    if (bodyCombo.getSelectedId() != bodyId)
+        bodyCombo.setSelectedId(bodyId, juce::dontSendNotification);
 
     pickupSwitch.setSelectedIndex(pickupPos);
     playModeSwitch.setSelectedIndex(playMode);
@@ -185,10 +192,29 @@ void GuitarXAudioProcessorEditor::refreshVisualState()
     delayHeader.syncFromParam();
     reverbHeader.syncFromParam();
 
+    const uint64_t stompMask =
+        (tremHeader.isEnabledOn() ? 1ULL : 0ULL)
+        | (chorusHeader.isEnabledOn() ? 2ULL : 0ULL)
+        | (delayHeader.isEnabledOn() ? 4ULL : 0ULL)
+        | (reverbHeader.isEnabledOn() ? 8ULL : 0ULL);
+    if (stompMask != lastStompMask_)
+    {
+        lastStompMask_ = stompMask;
+        repaint(tremPedalBounds.getUnion(reverbPedalBounds));
+    }
+
     fretboardView.refresh(pickupPos, guitarBody);
     scopeAndMeter.refresh();
-    keyboard.repaint();
-    repaint();
+
+    auto& kbState = processor.getKeyboardState();
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return kbState.isNoteOnForChannels(0xFFFF, n);
+    });
+    if (!(keyMask == lastKeyMask_))
+    {
+        lastKeyMask_ = keyMask;
+        keyboard.repaint();
+    }
 }
 
 void GuitarXAudioProcessorEditor::resized()
@@ -369,16 +395,24 @@ void GuitarXAudioProcessorEditor::resized()
 
 void GuitarXAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    const uint64_t stompMask =
+        (tremHeader.isEnabledOn() ? 1ULL : 0ULL)
+        | (chorusHeader.isEnabledOn() ? 2ULL : 0ULL)
+        | (delayHeader.isEnabledOn() ? 4ULL : 0ULL)
+        | (reverbHeader.isEnabledOn() ? 8ULL : 0ULL);
+
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg)
+    {
     // Warm dark tolex charcoal background with subtle vintage vignette
     juce::ColourGradient bgGrad(juce::Colour(0xFF1D1814), 0.0f, 0.0f,
                                 juce::Colour(0xFF0F0C0A), 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(bgGrad);
-    g.fillAll();
+    bg.setGradientFill(bgGrad);
+    bg.fillAll();
 
     // Subtle tolex weave micro-pattern
-    g.setColour(juce::Colours::white.withAlpha(0.014f));
+    bg.setColour(juce::Colours::white.withAlpha(0.014f));
     for (int y = 0; y < getHeight(); y += 6)
-        g.drawHorizontalLine(y, 0.0f, static_cast<float>(getWidth()));
+        bg.drawHorizontalLine(y, 0.0f, static_cast<float>(getWidth()));
 
     // ============================================================
     // Top Header Bar Badge & Micro Labels
@@ -388,25 +422,25 @@ void GuitarXAudioProcessorEditor::paint(juce::Graphics& g)
         const auto badge = juce::Rectangle<float>(12.0f, 12.0f, 144.0f, 46.0f);
         juce::ColourGradient badgeGrad(juce::Colour(0xFF3A2315), badge.getX(), badge.getY(),
                                        juce::Colour(0xFF1A110C), badge.getX(), badge.getBottom(), false);
-        g.setGradientFill(badgeGrad);
-        g.fillRoundedRectangle(badge, 6.0f);
-        g.setColour(Palette::sunburstAmber.withAlpha(0.75f));
-        g.drawRoundedRectangle(badge, 6.0f, 1.2f);
+        bg.setGradientFill(badgeGrad);
+        bg.fillRoundedRectangle(badge, 6.0f);
+        bg.setColour(Palette::sunburstAmber.withAlpha(0.75f));
+        bg.drawRoundedRectangle(badge, 6.0f, 1.2f);
 
-        g.setColour(Palette::creamText);
-        g.setFont(juce::Font(juce::FontOptions(20.0f, juce::Font::bold)));
-        g.drawFittedText("GUITARX", badge.toNearestInt().withTrimmedBottom(14), juce::Justification::centred, 1);
+        bg.setColour(Palette::creamText);
+        bg.setFont(juce::Font(juce::FontOptions(20.0f, juce::Font::bold)));
+        bg.drawFittedText("GUITARX", badge.toNearestInt().withTrimmedBottom(14), juce::Justification::centred, 1);
 
-        g.setColour(Palette::sunburstAmber);
-        g.setFont(juce::Font(juce::FontOptions(8.2f, juce::Font::bold)));
-        g.drawFittedText("PURE-DSP AMP & SWELL RIG", badge.toNearestInt().withTrimmedTop(28), juce::Justification::centred, 1);
+        bg.setColour(Palette::sunburstAmber);
+        bg.setFont(juce::Font(juce::FontOptions(8.2f, juce::Font::bold)));
+        bg.drawFittedText("PURE-DSP AMP & SWELL RIG", badge.toNearestInt().withTrimmedTop(28), juce::Justification::centred, 1);
 
         // Micro labels above header controls (never overlapping controls!)
         auto drawTopMicro = [&](int x, int w, const juce::String& text)
         {
-            g.setColour(Palette::subtleLabel);
-            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-            g.drawFittedText(text, juce::Rectangle<int>(x, 10, w, 13),
+            bg.setColour(Palette::subtleLabel);
+            bg.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+            bg.drawFittedText(text, juce::Rectangle<int>(x, 10, w, 13),
                              juce::Justification::centredLeft, 1);
         };
         drawTopMicro(prevPresetBtn.getX(), 248, "FACTORY PRESET");
@@ -422,21 +456,21 @@ void GuitarXAudioProcessorEditor::paint(juce::Graphics& g)
     {
         const auto r = bounds.toFloat().reduced(0.5f);
         juce::ColourGradient grad(topCol, r.getX(), r.getY(), botCol, r.getX(), r.getBottom(), false);
-        g.setGradientFill(grad);
-        g.fillRoundedRectangle(r, 7.0f);
-        g.setColour(borderCol);
-        g.drawRoundedRectangle(r, 7.0f, 1.2f);
+        bg.setGradientFill(grad);
+        bg.fillRoundedRectangle(r, 7.0f);
+        bg.setColour(borderCol);
+        bg.drawRoundedRectangle(r, 7.0f, 1.2f);
     };
 
     drawPanel(guitarSectionBounds, juce::Colour(0xFF2B231C), juce::Colour(0xFF1D1712), Palette::tweedBorder);
     {
         auto hdr = guitarSectionBounds.reduced(12, 10).removeFromTop(20);
-        g.setColour(Palette::brushedGold);
-        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-        g.drawFittedText("GUITAR & ARTICULATION", hdr, juce::Justification::centredLeft, 1);
+        bg.setColour(Palette::brushedGold);
+        bg.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        bg.drawFittedText("GUITAR & ARTICULATION", hdr, juce::Justification::centredLeft, 1);
 
-        g.setColour(Palette::tweedBorder.withAlpha(0.7f));
-        g.drawHorizontalLine(hdr.getBottom() + 4, static_cast<float>(hdr.getX()), static_cast<float>(hdr.getRight()));
+        bg.setColour(Palette::tweedBorder.withAlpha(0.7f));
+        bg.drawHorizontalLine(hdr.getBottom() + 4, static_cast<float>(hdr.getX()), static_cast<float>(hdr.getRight()));
     }
 
     // ============================================================
@@ -449,20 +483,20 @@ void GuitarXAudioProcessorEditor::paint(juce::Graphics& g)
         // Glowing faceted amber amp jewel pilot lamp!
         const float jx = static_cast<float>(hdr.getX() + 10);
         const float jy = static_cast<float>(hdr.getCentreY());
-        g.setColour(Palette::sunburstAmber.withAlpha(0.28f));
-        g.fillEllipse(jx - 11.0f, jy - 11.0f, 22.0f, 22.0f);
-        g.setColour(Palette::sunburstAmber);
-        g.fillEllipse(jx - 6.0f, jy - 6.0f, 12.0f, 12.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.75f));
-        g.fillEllipse(jx - 2.5f, jy - 3.0f, 3.5f, 3.5f);
+        bg.setColour(Palette::sunburstAmber.withAlpha(0.28f));
+        bg.fillEllipse(jx - 11.0f, jy - 11.0f, 22.0f, 22.0f);
+        bg.setColour(Palette::sunburstAmber);
+        bg.fillEllipse(jx - 6.0f, jy - 6.0f, 12.0f, 12.0f);
+        bg.setColour(juce::Colours::white.withAlpha(0.75f));
+        bg.fillEllipse(jx - 2.5f, jy - 3.0f, 3.5f, 3.5f);
 
-        g.setColour(Palette::creamText);
-        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-        g.drawFittedText("TUBE AMP HEAD", hdr.withTrimmedLeft(24).withWidth(112), juce::Justification::centredLeft, 1);
+        bg.setColour(Palette::creamText);
+        bg.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+        bg.drawFittedText("TUBE AMP HEAD", hdr.withTrimmedLeft(24).withWidth(112), juce::Justification::centredLeft, 1);
 
         // Brushed gold pinstripe divider beneath amp switches
-        g.setColour(Palette::brushedGold.withAlpha(0.32f));
-        g.drawHorizontalLine(hdr.getBottom() + 5,
+        bg.setColour(Palette::brushedGold.withAlpha(0.32f));
+        bg.drawHorizontalLine(hdr.getBottom() + 5,
                              static_cast<float>(ampSectionBounds.getX() + 14),
                              static_cast<float>(ampSectionBounds.getRight() - 14));
     }
@@ -470,34 +504,35 @@ void GuitarXAudioProcessorEditor::paint(juce::Graphics& g)
     // ============================================================
     // 4 Color-Coded Boutique Stompbox Enclosures
     // ============================================================
-    auto drawStompbox = [&](juce::Rectangle<int> bounds, juce::Colour bg, juce::Colour accent, bool enabledOn)
+    auto drawStompbox = [&](juce::Rectangle<int> bounds, juce::Colour bgCol, juce::Colour accent, bool enabledOn)
     {
         const auto r = bounds.toFloat().reduced(0.5f);
-        const auto topCol = enabledOn ? bg.brighter(0.08f) : bg.darker(0.22f);
+        const auto topCol = enabledOn ? bgCol.brighter(0.08f) : bgCol.darker(0.22f);
         juce::ColourGradient grad(topCol, r.getX(), r.getY(),
-                                  bg.darker(0.38f), r.getX(), r.getBottom(), false);
-        g.setGradientFill(grad);
-        g.fillRoundedRectangle(r, 8.0f);
+                                  bgCol.darker(0.38f), r.getX(), r.getBottom(), false);
+        bg.setGradientFill(grad);
+        bg.fillRoundedRectangle(r, 8.0f);
 
         // Subtle metallic stompbox bevel & colored edge
-        g.setColour(enabledOn ? accent.withAlpha(0.75f) : Palette::tweedBorder.withAlpha(0.65f));
-        g.drawRoundedRectangle(r, 8.0f, enabledOn ? 1.5f : 1.0f);
+        bg.setColour(enabledOn ? accent.withAlpha(0.75f) : Palette::tweedBorder.withAlpha(0.65f));
+        bg.drawRoundedRectangle(r, 8.0f, enabledOn ? 1.5f : 1.0f);
 
         // Subtle top enclosure seam line below header
-        g.setColour(accent.withAlpha(enabledOn ? 0.28f : 0.12f));
-        g.drawHorizontalLine(bounds.getY() + 40, r.getX() + 10.0f, r.getRight() - 10.0f);
+        bg.setColour(accent.withAlpha(enabledOn ? 0.28f : 0.12f));
+        bg.drawHorizontalLine(bounds.getY() + 40, r.getX() + 10.0f, r.getRight() - 10.0f);
 
         // Four subtle corner enclosure screws
-        g.setColour(juce::Colour(0xFF0E0C0A).withAlpha(0.6f));
+        bg.setColour(juce::Colour(0xFF0E0C0A).withAlpha(0.6f));
         const float off = 7.0f;
-        g.fillEllipse(r.getX() + off - 2.0f, r.getBottom() - off - 2.0f, 4.0f, 4.0f);
-        g.fillEllipse(r.getRight() - off - 2.0f, r.getBottom() - off - 2.0f, 4.0f, 4.0f);
+        bg.fillEllipse(r.getX() + off - 2.0f, r.getBottom() - off - 2.0f, 4.0f, 4.0f);
+        bg.fillEllipse(r.getRight() - off - 2.0f, r.getBottom() - off - 2.0f, 4.0f, 4.0f);
     };
 
     drawStompbox(tremPedalBounds,   Palette::pedalTremBg,   Palette::pedalTremAccent,   tremHeader.isEnabledOn());
     drawStompbox(chorusPedalBounds, Palette::pedalChorusBg, Palette::pedalChorusAccent, chorusHeader.isEnabledOn());
     drawStompbox(delayPedalBounds,  Palette::pedalDelayBg,  Palette::pedalDelayAccent,  delayHeader.isEnabledOn());
     drawStompbox(reverbPedalBounds, Palette::pedalReverbBg, Palette::pedalReverbAccent, reverbHeader.isEnabledOn());
+    }, stompMask);
 }
 
 } // namespace guitarx

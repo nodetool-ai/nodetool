@@ -192,9 +192,9 @@ void ProphetXAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBl
     synth.prepare(sampleRate);
     synth.setParams(readParamsFromApvts());
     keyboardState.reset();
-    scopeL.fill(0.0f);
-    scopeR.fill(0.0f);
-    scopeWritePos.store(0, std::memory_order_relaxed);
+    for (auto& s : scopeL) s.store(0.0f, std::memory_order_relaxed);
+    for (auto& s : scopeR) s.store(0.0f, std::memory_order_relaxed);
+    scopeWritePos.store(0, std::memory_order_release);
 }
 
 void ProphetXAudioProcessor::releaseResources()
@@ -317,14 +317,14 @@ void ProphetXAudioProcessor::handleMidiMessage(const juce::MidiMessage& msg) noe
         {
             synth.setSustainPedal(msg.getControllerValue() >= 64);
         }
-        else if (cc == 120 || cc == 123) // All Sound/Notes Off
+        else if (cc == 120) // All Sound Off
+        {
+            synth.allSoundOff();
+        }
+        else if (cc == 123) // All Notes Off
         {
             synth.allNotesOff();
         }
-    }
-    else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-    {
-        synth.allNotesOff();
     }
 }
 
@@ -334,6 +334,8 @@ void ProphetXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    if (numChannels <= 0)
+        return;
     buffer.clear();
 
     // Merge on-screen keyboard events
@@ -341,10 +343,10 @@ void ProphetXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
 #endif
 
-    // Sync UI wheel drags into synth
-    if (pitchBendDirty.exchange(false, std::memory_order_relaxed))
+    // Sync UI wheel drags into synth (acquire pairs with release in setPitchBendFromUi/setModWheelFromUi)
+    if (pitchBendDirty.exchange(false, std::memory_order_acquire))
         synth.setPitchBend(uiPitchBend.load(std::memory_order_relaxed));
-    if (modWheelDirty.exchange(false, std::memory_order_relaxed))
+    if (modWheelDirty.exchange(false, std::memory_order_acquire))
         synth.setModWheel(uiModWheel.load(std::memory_order_relaxed));
 
     // Update synth parameters snapshot
@@ -356,6 +358,22 @@ void ProphetXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     int sampleIdx = 0;
     int writePos = scopeWritePos.load(std::memory_order_relaxed);
 
+    auto emitSample = [&](float l, float r) noexcept {
+        if (outR != nullptr)
+        {
+            outL[sampleIdx] = l;
+            outR[sampleIdx] = r;
+        }
+        else
+        {
+            outL[sampleIdx] = 0.5f * (l + r);
+        }
+        scopeL[static_cast<size_t>(writePos)].store(l, std::memory_order_relaxed);
+        scopeR[static_cast<size_t>(writePos)].store(r, std::memory_order_relaxed);
+        writePos = static_cast<int>(static_cast<unsigned>(writePos + 1) & static_cast<unsigned>(kScopeSize - 1));
+        ++sampleIdx;
+    };
+
     for (const auto metadata : midiMessages)
     {
         const int eventPos = std::clamp(metadata.samplePosition, 0, numSamples);
@@ -363,13 +381,7 @@ void ProphetXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         {
             float l = 0.0f, r = 0.0f;
             synth.renderSample(l, r);
-            outL[sampleIdx] = l;
-            if (outR) outR[sampleIdx] = r;
-
-            scopeL[static_cast<size_t>(writePos)] = l;
-            scopeR[static_cast<size_t>(writePos)] = r;
-            writePos = (writePos + 1) & (kScopeSize - 1);
-            ++sampleIdx;
+            emitSample(l, r);
         }
         handleMidiMessage(metadata.getMessage());
     }
@@ -378,16 +390,10 @@ void ProphetXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     {
         float l = 0.0f, r = 0.0f;
         synth.renderSample(l, r);
-        outL[sampleIdx] = l;
-        if (outR) outR[sampleIdx] = r;
-
-        scopeL[static_cast<size_t>(writePos)] = l;
-        scopeR[static_cast<size_t>(writePos)] = r;
-        writePos = (writePos + 1) & (kScopeSize - 1);
-        ++sampleIdx;
+        emitSample(l, r);
     }
 
-    scopeWritePos.store(writePos, std::memory_order_relaxed);
+    scopeWritePos.store(writePos, std::memory_order_release);
 }
 
 void ProphetXAudioProcessor::applyFactoryPreset(int index)
@@ -485,30 +491,31 @@ const juce::String ProphetXAudioProcessor::getProgramName(int index)
 void ProphetXAudioProcessor::setPitchBendFromUi(float normMinus1To1) noexcept
 {
     uiPitchBend.store(dsp::clampf(normMinus1To1, -1.0f, 1.0f), std::memory_order_relaxed);
-    pitchBendDirty.store(true, std::memory_order_relaxed);
+    pitchBendDirty.store(true, std::memory_order_release);
 }
 
 void ProphetXAudioProcessor::setModWheelFromUi(float norm0To1) noexcept
 {
     uiModWheel.store(dsp::clampf(norm0To1, 0.0f, 1.0f), std::memory_order_relaxed);
-    modWheelDirty.store(true, std::memory_order_relaxed);
+    modWheelDirty.store(true, std::memory_order_release);
 }
 
 void ProphetXAudioProcessor::copyScopeData(std::array<float, kScopeSize>& leftOut,
                                            std::array<float, kScopeSize>& rightOut) const noexcept
 {
-    const int pos = scopeWritePos.load(std::memory_order_relaxed);
+    const int pos = scopeWritePos.load(std::memory_order_acquire);
     for (int i = 0; i < kScopeSize; ++i)
     {
         const int idx = (pos + i) & (kScopeSize - 1);
-        leftOut[static_cast<size_t>(i)]  = scopeL[static_cast<size_t>(idx)];
-        rightOut[static_cast<size_t>(i)] = scopeR[static_cast<size_t>(idx)];
+        leftOut[static_cast<size_t>(i)]  = scopeL[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
+        rightOut[static_cast<size_t>(i)] = scopeR[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
     }
 }
 
 void ProphetXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPresetIndex.load(std::memory_order_relaxed), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -516,6 +523,9 @@ void ProphetXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 
 void ProphetXAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
+
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
     {
         if (xml->hasTagName(apvts.state.getType()))

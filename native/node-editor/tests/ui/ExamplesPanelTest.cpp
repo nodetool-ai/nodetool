@@ -3,7 +3,7 @@
 // useExampleGroups.ts), limited to workflow examples. Links the QML module
 // and the media QML types, so it builds in the components-only configuration.
 #include "interfaces/ExampleGallery.h"
-#include "media/VideoFrameView.h"
+#include "../host/TestEditorHost.h"
 
 #include <functional>
 
@@ -21,6 +21,7 @@
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using namespace nodetool::node_editor;
 
@@ -127,7 +128,6 @@ private:
 class ExamplesPanelTest : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() { registerMediaTypes(); }
 
     // matchesSearch in web/src/utils/matchesSearch.ts.
     void searchMatchesEveryWordAndDropsEndings() {
@@ -185,7 +185,9 @@ private slots:
     void serverExampleListsAndOpensAsACopy() {
         FakeServer server;
         ExampleGallery gallery;
-        gallery.configure(server.origin(), {}, "7");
+        const auto host = nodetool::node_editor::testhost::openHost(server.origin(), {}, "7");
+        QVERIFY(host);
+        gallery.setHost(host);
         QVERIFY(gallery.connected());
         server.responses.append({200, QJsonDocument(QJsonObject{{"workflows", serverExamples()}, {"next", QJsonValue()}}).toJson()});
         gallery.refresh();
@@ -239,7 +241,9 @@ private slots:
         server.responses = {{0, "HTTP/1.1 302 Found\r\nLocation: " + elsewhere.toUtf8() + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"},
                             {200, R"({"workflows":[{"id":"x","name":"Moved"}]})"}};
         ExampleGallery gallery;
-        gallery.configure(server.origin(), "secret-token", "1");
+        const auto host = nodetool::node_editor::testhost::openHost(server.origin(), "secret-token", "1");
+        QVERIFY(host);
+        gallery.setHost(host);
         gallery.refresh();
         QTRY_VERIFY(!gallery.loading());
         QCOMPARE(server.requests.size(), 1);

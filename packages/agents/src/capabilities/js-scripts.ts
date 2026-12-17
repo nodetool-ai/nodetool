@@ -35,13 +35,17 @@ import type {
   JsScriptDocument,
   JsScriptTestCase
 } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
-import type { JsScript, JsScriptVersion } from "@nodetool-ai/models";
+import type { JsScriptVersion } from "@nodetool-ai/models";
 import type { JsScriptValidation } from "@nodetool-ai/execution/js-script-debug";
 import type {
   CapabilityExport,
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import {
+  requireCapabilityMethod,
+  resolveCapabilityMethod
+} from "./store-port.js";
 import { gradeCodeCases, type GradedCase } from "./code-grading.js";
 import { runCodeBody } from "./code.js";
 import {
@@ -64,7 +68,7 @@ import {
   deleteJsScriptSpec
 } from "./js-scripts.specs.js";
 import { isNonBlankString, isRecord } from "../utils/type-guards.js";
-import { editWithRename, parseRename, renameOwned } from "./rename.js";
+import { editWithRename, parseRename } from "./rename.js";
 
 export { MAX_JS_SCRIPT_DEPTH } from "./js-scripts.specs.js";
 
@@ -99,6 +103,47 @@ function inputBag(value: unknown): Record<string, unknown> {
   return {};
 }
 
+interface StoredJsScript {
+  id: string;
+  user_id?: string;
+  project_id: string;
+  name: string;
+  updated_at: string;
+  document: JsScriptDocument;
+}
+
+function toStoredJsScript(raw: unknown): StoredJsScript {
+  const rec = (isRecord(raw) ? raw : {}) as Record<string, unknown>;
+  const rawDoc = rec["document"];
+  const doc =
+    typeof rawDoc === "string"
+      ? (JSON.parse(rawDoc) as JsScriptDocument)
+      : (rawDoc as JsScriptDocument);
+  const projectId =
+    typeof rec["project_id"] === "string"
+      ? rec["project_id"]
+      : typeof rec["projectId"] === "string"
+        ? rec["projectId"]
+        : "default";
+  const updatedAt =
+    typeof rec["updated_at"] === "string"
+      ? rec["updated_at"]
+      : typeof rec["updatedAt"] === "string"
+        ? rec["updatedAt"]
+        : "";
+  const stored: StoredJsScript = {
+    id: String(rec["id"] ?? ""),
+    project_id: projectId,
+    name: String(rec["name"] ?? ""),
+    updated_at: updatedAt,
+    document: doc
+  };
+  if (typeof rec["user_id"] === "string") {
+    stored.user_id = rec["user_id"];
+  }
+  return stored;
+}
+
 /**
  * Find the script a call names: by id, else by name among the caller's own
  * scripts. Another user's script reads as missing — the rule the tRPC router's
@@ -107,18 +152,18 @@ function inputBag(value: unknown): Record<string, unknown> {
 async function loadScript(
   run: CapabilityRun,
   params: Record<string, unknown>
-): Promise<JsScript | ToolError> {
+): Promise<StoredJsScript | ToolError> {
   const userId = run.context.userId;
   if (!userId) return { error: "No user is bound to this session." };
-  const { JsScript } = await import("@nodetool-ai/models");
 
   const id = stringParam(params["js_script_id"]);
   if (id) {
-    const script = await JsScript.findById(id);
-    if (!script || script.user_id !== userId) {
+    const getJsScriptFn = await requireCapabilityMethod(run, "getJsScript");
+    const script = await getJsScriptFn({ userId, id });
+    if (!script) {
       return { error: `JS script ${id} was not found.` };
     }
-    return script;
+    return toStoredJsScript(script);
   }
 
   const name = stringParam(params["name"]);
@@ -128,7 +173,10 @@ async function loadScript(
         "js_script_id or name is required (use list_js_scripts to find one)."
     };
   }
-  const rows = await JsScript.listByUser(userId, 200);
+  const listJsScriptsFn = await requireCapabilityMethod(run, "listJsScripts");
+  const rows = (await listJsScriptsFn({ userId, limit: 200 })).map(
+    toStoredJsScript
+  );
   const matching = rows.filter(
     (row) => row.name.trim().toLowerCase() === name.toLowerCase()
   );
@@ -146,10 +194,13 @@ async function loadScript(
 }
 
 /** The secret names this install carries, for the missing-secret warning. */
-async function knownSecretNames(userId: string): Promise<string[]> {
-  const { Secret } = await import("@nodetool-ai/models");
-  const [items] = await Secret.listForUser(userId, 500);
-  return items.map((secret) => secret.key);
+async function knownSecretNames(
+  run: CapabilityRun,
+  userId: string
+): Promise<string[]> {
+  const listSecretKeysFn = await resolveCapabilityMethod(run, "listSecretKeys");
+  if (!listSecretKeysFn) return [];
+  return listSecretKeysFn({ userId });
 }
 
 async function validateDocument(
@@ -162,7 +213,7 @@ async function validateDocument(
   const options: NonNullable<Parameters<typeof validateJsScriptDoc>[1]> = {
     sandboxModuleCatalog: run.context.sandboxModuleCatalog ?? null
   };
-  if (userId) options.knownSecrets = await knownSecretNames(userId);
+  if (userId) options.knownSecrets = await knownSecretNames(run, userId);
   return validateJsScriptDoc(document, options);
 }
 
@@ -310,22 +361,39 @@ const listJsScripts: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { JsScript } = await import("@nodetool-ai/models");
 
     const limit = Math.max(1, Math.min(Number(params["limit"]) || 20, 100));
     const query = (stringParam(params["query"]) ?? "").trim();
-    // A query goes to the library index, which matches the name, the
-    // description and the code.
-    const rows = query
-      ? await ownedRowsInOrder(
-          await libraryMatchIds(userId, "jsscript", query, { limit }),
-          userId,
-          (id) => JsScript.findById(id)
-        )
-      : await JsScript.listByUser(userId, 200);
+    const listJsScriptsFn = await requireCapabilityMethod(run, "listJsScripts");
+    let rows: StoredJsScript[];
+    if (query && run.store === undefined) {
+      const getJsScriptFn = await requireCapabilityMethod(run, "getJsScript");
+      const matched = await ownedRowsInOrder(
+        await libraryMatchIds(userId, "jsscript", query, { limit }),
+        userId,
+        async (id) => {
+          const found = await getJsScriptFn({ userId, id });
+          return found ? { ...toStoredJsScript(found), user_id: userId } : null;
+        }
+      );
+      rows = matched;
+    } else {
+      rows = (await listJsScriptsFn({ userId, limit: 200 })).map(
+        toStoredJsScript
+      );
+      if (query) {
+        const needle = query.toLowerCase();
+        rows = rows.filter(
+          (row) =>
+            row.name.toLowerCase().includes(needle) ||
+            (row.document.description ?? "").toLowerCase().includes(needle) ||
+            (row.document.code ?? "").toLowerCase().includes(needle)
+        );
+      }
+    }
 
     const items = rows.map((row) => {
-      const doc = row.toDocument();
+      const doc = row.document;
       return {
         id: row.id,
         name: row.name,
@@ -350,85 +418,10 @@ const getJsScript: CapabilityExport = {
       name: script.name,
       project_id: script.project_id,
       updated_at: script.updated_at,
-      document: script.toDocument()
+      document: script.document
     };
   }
 };
-
-/** The row a create writes; `id` only when the caller pinned one. */
-type NewJsScriptFields = {
-  id?: string;
-  user_id: string;
-  name: string;
-  document: string;
-};
-
-/** The columns an update writes; `name` only when the caller sent one. */
-type JsScriptChanges = {
-  document: string;
-  name?: string;
-};
-
-
-/**
- * The op names an open editor can attribute a save to. Derived from the diff
- * between the stored document and the incoming one — `save_js_script` takes a
- * whole document, so there is no explicit op list to forward.
- */
-const JS_SCRIPT_DIFF_OPS = [
-  { field: "code", tool: "set_code" },
-  { field: "inputs", tool: "set_ports" },
-  { field: "outputs", tool: "set_ports" },
-  { field: "tests", tool: "set_tests" },
-  { field: "description", tool: "set_meta" },
-  { field: "secrets", tool: "set_meta" },
-  { field: "timeoutSeconds", tool: "set_meta" },
-  { field: "name", tool: "set_meta" }
-] as const;
-
-function diffJsScriptOps(
-  prevDocument: unknown,
-  nextSerialized: string,
-  names?: { prev: string; next?: string }
-): {
-  tool: string;
-  input: unknown;
-}[] {
-  let prev: Record<string, unknown> | null = null;
-  if (typeof prevDocument === "string") {
-    try {
-      prev = JSON.parse(prevDocument) as Record<string, unknown>;
-    } catch {
-      prev = null;
-    }
-  } else if (prevDocument && typeof prevDocument === "object") {
-    prev = prevDocument as Record<string, unknown>;
-  }
-  if (!prev) return [];
-  let next: Record<string, unknown>;
-  try {
-    next = JSON.parse(nextSerialized) as Record<string, unknown>;
-  } catch {
-    return [];
-  }
-
-  if (names?.next !== undefined) {
-    // Copy before stamping the name in: `prevDocument` may be the stored row's
-    // own document object, and writing a `name` field into it would corrupt
-    // the record the caller still holds.
-    prev = { ...prev, name: names.prev };
-    next = { ...next, name: names.next };
-  }
-  const tools = new Set<string>();
-  for (const { field, tool } of JS_SCRIPT_DIFF_OPS) {
-    if (
-      JSON.stringify(prev[field] ?? null) !== JSON.stringify(next[field] ?? null)
-    ) {
-      tools.add(tool);
-    }
-  }
-  return [...tools].map((tool) => ({ tool, input: {} }));
-}
 
 const saveJsScript: CapabilityExport = {
   spec: saveJsScriptSpec,
@@ -453,28 +446,29 @@ const saveJsScript: CapabilityExport = {
       };
     }
 
-    const { JsScript } = await import("@nodetool-ai/models");
     const id = stringParam(params["js_script_id"]);
     const name = stringParam(params["name"]);
-    const serialized = JSON.stringify(document);
 
-    const existing = id ? await JsScript.findById(id) : null;
-    if (existing && existing.user_id !== userId) {
-      return { error: `JS script ${String(id)} was not found.` };
-    }
+    const getJsScriptFn = await requireCapabilityMethod(run, "getJsScript");
+    const existingRaw = id ? await getJsScriptFn({ userId, id }) : null;
+    const existing = existingRaw ? toStoredJsScript(existingRaw) : null;
 
     if (!existing) {
       if (!name) {
         return { error: "name is required when creating a JS script." };
       }
-      const fields: NewJsScriptFields = {
-        user_id: userId,
-        name,
-        document: serialized
-      };
-      if (id) fields.id = id;
-      const created = new JsScript(fields);
-      await created.save();
+      const createJsScriptFn = await requireCapabilityMethod(
+        run,
+        "createJsScript"
+      );
+      const created = toStoredJsScript(
+        await createJsScriptFn({
+          userId,
+          ...(id !== undefined && { id }),
+          name,
+          document
+        })
+      );
       return {
         ok: true,
         saved: true,
@@ -495,22 +489,18 @@ const saveJsScript: CapabilityExport = {
           "with get_js_script and retry."
       };
     }
-    const changes: JsScriptChanges = { document: serialized };
-    if (name) changes.name = name;
-    // The tool takes a whole document, so the ops come from the diff it made:
-    // an open editor uses them to merge per port/test instead of treating the
-    // whole script as replaced.
-    const ops = diffJsScriptOps(existing.document, serialized, {
-      prev: existing.name,
-      next: name ?? existing.name
-    });
-    const updated = await JsScript.updateFieldsIfUnchanged(
-      existing.id,
-      expected ?? existing.updated_at,
-      changes,
-      ops.length > 0 ? { ops } : undefined
+    const updateJsScriptFn = await requireCapabilityMethod(
+      run,
+      "updateJsScript"
     );
-    if (!updated) {
+    const updatedRaw = await updateJsScriptFn({
+      userId,
+      id: existing.id,
+      ...(name !== undefined && { name }),
+      document,
+      baseUpdatedAt: expected ?? existing.updated_at
+    });
+    if (!updatedRaw) {
       return {
         error:
           `JS script ${existing.id} was modified since it was read ` +
@@ -518,6 +508,7 @@ const saveJsScript: CapabilityExport = {
           "with get_js_script and retry."
       };
     }
+    const updated = toStoredJsScript(updatedRaw);
     return {
       ok: true,
       saved: true,
@@ -622,19 +613,43 @@ const editJsScript: CapabilityExport = {
       rename: async (next) => {
         const script = await loadScript(run, target);
         if (isError(script)) return script;
-        const { JsScript } = await import("@nodetool-ai/models");
-        return renameOwned(JsScript, {
+        const userId = run.context.userId;
+        if (!userId) return { error: "No user is bound to this session." };
+        const expectedUpdatedAt =
+          params["ops"] === undefined || params["ops"] === null
+            ? stringParam(params["base_updated_at"])
+            : undefined;
+        if (expectedUpdatedAt && expectedUpdatedAt !== script.updated_at) {
+          return {
+            error:
+              `JS script ${script.id} changed since it was read; ` +
+              "nothing was saved. Re-read it and retry."
+          };
+        }
+        const updateJsScriptFn = await requireCapabilityMethod(
+          run,
+          "updateJsScript"
+        );
+        const renamedRaw = await updateJsScriptFn({
+          userId,
           id: script.id,
-          userId: run.context.userId,
           name: next,
-          label: "JS script",
-          // With ops the edit has already moved updated_at on; the check
-          // belongs to the ops write then, not to the rename after it.
-          expectedUpdatedAt:
-            params["ops"] === undefined || params["ops"] === null
-              ? stringParam(params["base_updated_at"])
-              : undefined
+          baseUpdatedAt: expectedUpdatedAt ?? script.updated_at
         });
+        if (!renamedRaw) {
+          return {
+            error:
+              `JS script ${script.id} changed since it was read; ` +
+              "nothing was saved. Re-read it and retry."
+          };
+        }
+        const renamed = toStoredJsScript(renamedRaw);
+        return {
+          id: renamed.id,
+          user_id: userId,
+          name: renamed.name,
+          updated_at: renamed.updated_at
+        };
       }
     });
   }
@@ -652,7 +667,7 @@ async function applyJsScriptEdit(
   const ops = parseJsScriptEditOps(params["ops"]);
   if (isError(ops)) return ops;
 
-  const document = script.toDocument();
+  const document = script.document;
   const applied = applyJsScriptEditOps(document.code, ops);
   if (isError(applied)) return applied;
 
@@ -669,14 +684,17 @@ async function applyJsScriptEdit(
     };
   }
 
+  const userId = run.context.userId;
+  if (!userId) return { error: "No user is bound to this session." };
   const expected = stringParam(params["base_updated_at"]);
-  const { JsScript } = await import("@nodetool-ai/models");
-  const updated = await JsScript.updateFieldsIfUnchanged(
-    script.id,
-    expected ?? script.updated_at,
-    { document: JSON.stringify(nextDocument) }
-  );
-  if (!updated) {
+  const updateJsScriptFn = await requireCapabilityMethod(run, "updateJsScript");
+  const updatedRaw = await updateJsScriptFn({
+    userId,
+    id: script.id,
+    document: nextDocument as unknown as Record<string, unknown>,
+    baseUpdatedAt: expected ?? script.updated_at
+  });
+  if (!updatedRaw) {
     return {
       error:
         `JS script ${script.id} was modified since it was read ` +
@@ -684,6 +702,7 @@ async function applyJsScriptEdit(
         "with get_js_script and retry."
     };
   }
+  const updated = toStoredJsScript(updatedRaw);
   return {
     ok: true,
     saved: true,
@@ -705,7 +724,7 @@ const validateJsScript: CapabilityExport = {
     if (document === undefined && params["js_script_id"] !== undefined) {
       const script = await loadScript(run, params);
       if (isError(script)) return script;
-      document = script.toDocument();
+      document = script.document;
       scriptId = script.id;
       name = script.name;
     }
@@ -742,7 +761,7 @@ const runJsScript: CapabilityExport = {
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 
-    const document = script.toDocument();
+    const document = script.document;
     const staged = inputStreamBag(params["input_streams"]);
     if (staged) {
       const undeclared = undeclaredStreamHandles(document, staged);
@@ -776,7 +795,7 @@ const testJsScript: CapabilityExport = {
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 
-    const document = script.toDocument();
+    const document = script.document;
     if (document.tests.length === 0) {
       return {
         error:
@@ -811,9 +830,12 @@ const deleteJsScript: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { JsScript } = await import("@nodetool-ai/models");
     const id = String(params["script_id"]);
-    const deleted = await JsScript.deleteOwned(userId, id);
+    const deleteJsScriptFn = await requireCapabilityMethod(
+      run,
+      "deleteJsScript"
+    );
+    const deleted = await deleteJsScriptFn({ userId, id });
     return deleted
       ? { script_id: id, deleted: true }
       : { error: `JS script ${id} was not found, or it is not yours.` };
@@ -863,6 +885,9 @@ function versionNumber(value: unknown): number | ToolError {
 const listJsScriptVersions: CapabilityExport = {
   spec: listJsScriptVersionsSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      return { error: "list_js_script_versions is not available on this store." };
+    }
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 
@@ -886,6 +911,9 @@ const listJsScriptVersions: CapabilityExport = {
 const getJsScriptVersion: CapabilityExport = {
   spec: getJsScriptVersionSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      return { error: "get_js_script_version is not available on this store." };
+    }
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 
@@ -914,11 +942,16 @@ const getJsScriptVersion: CapabilityExport = {
 const createJsScriptVersion: CapabilityExport = {
   spec: createJsScriptVersionSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      return { error: "create_js_script_version is not available on this store." };
+    }
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 
-    const { JsScriptVersion } = await import("@nodetool-ai/models");
-    const version = await JsScriptVersion.snapshot(script, {
+    const { JsScript, JsScriptVersion } = await import("@nodetool-ai/models");
+    const row = await JsScript.findById(script.id);
+    if (!row) return { error: `JS script ${script.id} was not found.` };
+    const version = await JsScriptVersion.snapshot(row, {
       saveType: "manual",
       name: stringParam(params["name"]) ?? null
     });
@@ -933,6 +966,9 @@ const createJsScriptVersion: CapabilityExport = {
 const restoreJsScriptVersion: CapabilityExport = {
   spec: restoreJsScriptVersionSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      return { error: "restore_js_script_version is not available on this store." };
+    }
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 
@@ -940,6 +976,8 @@ const restoreJsScriptVersion: CapabilityExport = {
     if (isError(number)) return number;
 
     const { JsScript, JsScriptVersion } = await import("@nodetool-ai/models");
+    const row = await JsScript.findById(script.id);
+    if (!row) return { error: `JS script ${script.id} was not found.` };
     const version = await JsScriptVersion.findByVersion(script.id, number);
     if (!version) {
       return {
@@ -968,14 +1006,14 @@ const restoreJsScriptVersion: CapabilityExport = {
 
     // Snapshot what is about to be overwritten first, so a restore is itself
     // undoable.
-    const undo = await JsScriptVersion.snapshot(script, {
+    const undo = await JsScriptVersion.snapshot(row, {
       saveType: "restore",
       name: `Before restore to v${number}`
     });
 
     const updated = await JsScript.updateFieldsIfUnchanged(
-      script.id,
-      script.updated_at,
+      row.id,
+      row.updated_at,
       { document: JSON.stringify(document) }
     );
     if (!updated) {
@@ -1001,6 +1039,9 @@ const restoreJsScriptVersion: CapabilityExport = {
 const deleteJsScriptVersion: CapabilityExport = {
   spec: deleteJsScriptVersionSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      return { error: "delete_js_script_version is not available on this store." };
+    }
     const script = await loadScript(run, params);
     if (isError(script)) return script;
 

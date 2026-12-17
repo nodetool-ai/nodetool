@@ -139,6 +139,7 @@ void ResourceControl::accept(SubmittedJob job, bool terminal) {
       queue_.push_back(Entry{std::move(job), terminal});
       if (terminal) state_ = State::Retiring;
       dispatchLocked(after);
+      finalizeLocked(after);
     }
   }
   perform(std::move(after));

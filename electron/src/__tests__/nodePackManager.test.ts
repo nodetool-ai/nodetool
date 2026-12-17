@@ -43,9 +43,9 @@ import {
   listInstalledNodePacks
 } from "../nodePackManager";
 
-const ROOT = "/mock/userData/optional-node";
-const LEDGER = `${ROOT}/nodetool-packs.json`;
-const LOCKFILE = `${ROOT}/package-lock.json`;
+const ROOT = path.join("/mock/userData", "optional-node");
+const LEDGER = path.join(ROOT, "nodetool-packs.json");
+const LOCKFILE = path.join(ROOT, "package-lock.json");
 
 type FakeProc = EventEmitter & {
   stdout: EventEmitter;
@@ -79,7 +79,7 @@ function stubSuccessfulNpmSpawns(): void {
 }
 
 function packageDir(name: string): string {
-  return `${ROOT}/node_modules/${name}`;
+  return path.join(ROOT, "node_modules", name);
 }
 
 function stubInstalledPackage(options: {
@@ -89,7 +89,7 @@ function stubInstalledPackage(options: {
   readonly sandbox?: boolean;
   readonly lockfile?: Record<string, unknown>;
 }): void {
-  files[`${packageDir(options.name)}/package.json`] = JSON.stringify({
+  files[path.join(packageDir(options.name), "package.json")] = JSON.stringify({
     name: options.name,
     version: options.version,
     nodetool: options.nodetool
@@ -112,7 +112,7 @@ function stubInstalledPackage(options: {
 
 /** A package.json for a `node_modules` listing, without the lockfile plumbing. */
 function stubListedPackage(dir: string, contents: unknown): void {
-  files[`${ROOT}/node_modules/${dir}/package.json`] =
+  files[path.join(packageDir(dir), "package.json")] =
     isString(contents) ? contents : JSON.stringify(contents);
 }
 
@@ -145,7 +145,7 @@ describe("nodePackManager", () => {
   describe("getNodePackInstallRoot", () => {
     it("returns the expected path under userData", () => {
       const root = getNodePackInstallRoot();
-      expect(root).toMatch(/\/mock\/userData\/optional-node$/);
+      expect(root).toBe(ROOT);
     });
   });
 
@@ -470,7 +470,7 @@ describe("nodePackManager", () => {
 
     it("refuses when the pack changed mode since install", async () => {
       await installRegisterPack();
-      files[`${packageDir("@scope/pkg")}/package.json`] = JSON.stringify({
+      files[path.join(packageDir("@scope/pkg"), "package.json")] = JSON.stringify({
         name: "@scope/pkg",
         version: "2.0.0",
         nodetool: {}

@@ -10,7 +10,10 @@ QtObject {
     readonly property color canvas: Ui.Theme.graphCanvas
     readonly property color grid: Ui.Theme.graphGrid
     readonly property color node: Ui.Theme.graphNode
-    readonly property color chrome: Ui.Theme.surfaceCanvas
+    readonly property color nodeHeader: Ui.Theme.graphNodeHeader
+    readonly property color nodeHeaderBorder: Ui.Theme.graphNodeHeaderBorder
+    readonly property color chrome: Ui.Theme.graphChrome
+    readonly property color chromeDivider: Ui.Theme.graphChromeDivider
     readonly property color panel: Ui.Theme.surfacePanel
     readonly property color paper: Ui.Theme.graphPaper
     readonly property color reroutePaper: Ui.Theme.graphReroutePaper
@@ -27,10 +30,31 @@ QtObject {
     readonly property color rerouteBorder: Ui.Theme.graphRerouteBorder
     readonly property color overlay: Ui.Theme.surfaceOverlay
     readonly property color divider: Ui.Theme.graphDivider
+    readonly property color recessed: Ui.Theme.graphRecessed
+    readonly property color recessedBorder: Ui.Theme.graphRecessedBorder
     readonly property color field: Ui.Theme.fieldSurface
+    readonly property color fieldBorder: Ui.Theme.graphFieldBorder
     readonly property color fieldFocus: Ui.Theme.fieldSurfaceFocus
     readonly property color fieldDisabled: Ui.Theme.fieldSurfaceDisabled
+    readonly property color portLabel: Ui.Theme.graphPortLabel
     readonly property color shadow: Ui.Theme.graphShadow
+    readonly property color dock: Ui.Theme.graphDock
+    readonly property color dockBorder: Ui.Theme.graphDockBorder
+    readonly property color dockHighlight: Ui.Theme.graphDockHighlight
+    readonly property color tabActive: Ui.Theme.graphTabActive
+    readonly property color tabHighlight: Ui.Theme.graphTabHighlight
+    readonly property color tabModified: Ui.Theme.graphControlWire
+    readonly property color railActive: Ui.Theme.graphRailActive
+    readonly property color toolbarIcon: Ui.Theme.graphToolbarIcon
+    readonly property color toolbarIconHover: Ui.Theme.graphToolbarIconHover
+    readonly property color microButton: Ui.Theme.graphMicroButton
+    readonly property color microButtonHover: Ui.Theme.graphMicroButtonHover
+    readonly property color runCtaTop: Ui.Theme.graphRunCtaTop
+    readonly property color runCtaBottom: Ui.Theme.graphRunCtaBottom
+    readonly property color runCtaHoverTop: Ui.Theme.graphRunCtaHoverTop
+    readonly property color runCtaHoverBottom: Ui.Theme.graphRunCtaHoverBottom
+    readonly property color runCtaHighlight: Ui.Theme.graphRunCtaHighlight
+    readonly property color runCtaHint: Ui.Theme.graphRunCtaHint
     readonly property color checker: Ui.Theme.graphChecker
     // web/src/styles/AlphaSurface.ts: alphaSurfaceBg, fixed dark in both schemes.
     readonly property color alphaBase: Ui.Theme.alphaSurfaceBase

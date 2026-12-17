@@ -451,8 +451,11 @@ export function summaryMarkdown(data, previous, pagesUrl) {
 
 /** Inline the data into the template. `<` is escaped so no value can close the script element. */
 export function renderDashboard(template, data, history) {
-  const json = JSON.stringify({ data, history }).replace(/</g, "\\u003c");
-  return template.replace("/*__CODE_HEALTH_DATA__*/null", json);
+  const json = JSON.stringify({ data, history })
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return template.replace("/*__CODE_HEALTH_DATA__*/null", () => json);
 }
 
 function git(args) {

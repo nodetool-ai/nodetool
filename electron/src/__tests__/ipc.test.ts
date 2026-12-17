@@ -4,7 +4,6 @@ jest.mock('../types.d', () => ({
   IpcChannels: {
     GET_SERVER_STATE: 'get-server-state',
     OPEN_LOG_FILE: 'open-log-file',
-    RUN_APP: 'run-app',
     WINDOW_CLOSE: 'window-close',
     WINDOW_MINIMIZE: 'window-minimize',
     WINDOW_MAXIMIZE: 'window-maximize',
@@ -41,7 +40,6 @@ jest.mock('../types.d', () => ({
 jest.mock('../server', () => ({
   getServerState: jest.fn(),
   openLogFile: jest.fn(),
-  runApp: jest.fn(),
   showItemInFolder: jest.fn(),
   initializeBackendServer: jest.fn(),
   restartServer: jest.fn(),
@@ -59,7 +57,6 @@ jest.mock('../shortcuts', () => ({
 
 jest.mock('../tray', () => ({
   updateTrayMenu: jest.fn(),
-  emitWorkflowsChanged: jest.fn(),
 }));
 
 jest.mock('../window', () => ({
@@ -117,10 +114,9 @@ jest.mock('electron', () => {
 
 import path from 'path';
 import { ipcMain, BrowserWindow, clipboard, shell, dialog } from 'electron';
-import { getServerState, openLogFile, runApp, showItemInFolder, initializeBackendServer, restartServer } from '../server';
+import { getServerState, openLogFile, showItemInFolder, initializeBackendServer, restartServer } from '../server';
 import { logMessage } from '../logger';
 import { registerWorkflowShortcut, unregisterWorkflowShortcut, setupWorkflowShortcuts } from '../shortcuts';
-import { emitWorkflowsChanged } from '../tray';
 import {
   fetchAvailablePackages,
   listInstalledPackages,
@@ -153,7 +149,6 @@ const Channels = {
   CLIPBOARD_AVAILABLE_FORMATS: 'clipboard-available-formats',
   GET_SERVER_STATE: 'get-server-state',
   OPEN_LOG_FILE: 'open-log-file',
-  RUN_APP: 'run-app',
   ON_CREATE_WORKFLOW: 'on-create-workflow',
   ON_UPDATE_WORKFLOW: 'on-update-workflow',
   ON_DELETE_WORKFLOW: 'on-delete-workflow',
@@ -185,7 +180,6 @@ const clipboardMock = jest.mocked(clipboard);
 const serverMock = {
   getServerState: jest.mocked(getServerState),
   openLogFile: jest.mocked(openLogFile),
-  runApp: jest.mocked(runApp),
   showItemInFolder: jest.mocked(showItemInFolder),
   initializeBackendServer: jest.mocked(initializeBackendServer),
   restartServer: jest.mocked(restartServer),
@@ -205,7 +199,6 @@ const packageManagerMock = {
 const loggerMock = jest.mocked(logMessage);
 const registerWorkflowShortcutMock = jest.mocked(registerWorkflowShortcut);
 const setupWorkflowShortcutsMock = jest.mocked(setupWorkflowShortcuts);
-const emitWorkflowsChangedMock = jest.mocked(emitWorkflowsChanged);
 const shellMock = jest.mocked(shell);
 
 /**
@@ -298,21 +291,12 @@ describe('initializeIpcHandlers', () => {
     expect(serverMock.openLogFile).toHaveBeenCalled();
   });
 
-  it('runs app handler and workflow handlers', async () => {
+  it('runs workflow handlers', async () => {
     initializeIpcHandlers();
-
-    const runHandler = invokeHandlerFor(Channels.RUN_APP);
-
-    await runHandler({}, '42');
-    expect(loggerMock).toHaveBeenCalledWith(
-      'Running app with workflow ID: 42'
-    );
-    expect(serverMock.runApp).toHaveBeenCalledWith('42');
 
     const createHandler = invokeHandlerFor(Channels.ON_CREATE_WORKFLOW);
     await createHandler({}, { name: 'wf' });
     expect(registerWorkflowShortcutMock).toHaveBeenCalled();
-    expect(emitWorkflowsChangedMock).toHaveBeenCalled();
 
     const updateHandler = invokeHandlerFor(Channels.ON_UPDATE_WORKFLOW);
     await updateHandler({}, { name: 'wf2' });
@@ -321,7 +305,6 @@ describe('initializeIpcHandlers', () => {
     const deleteHandler = invokeHandlerFor(Channels.ON_DELETE_WORKFLOW);
     await deleteHandler({}, { id: 'wf3-id', name: 'wf3', settings: { shortcut: 's' } });
     expect(unregisterWorkflowShortcut).toHaveBeenCalledWith('wf3-id');
-    expect(emitWorkflowsChangedMock).toHaveBeenCalledTimes(3);
   });
 
   it('handles window events correctly', () => {

@@ -10,7 +10,11 @@ export {
   createFalGenerationLifecycleHooks,
   withGenerationAdmission
 } from "./generation-lifecycle.js";
-export { DurableGenerationRecoveryWorker } from "./generation-recovery-worker.js";
+export {
+  DurableGenerationRecoveryWorker,
+  UNRESOLVED_ATTEMPT_DEADLINE_MS,
+  UNRESOLVED_ATTEMPT_MAX_BACKOFF_MS
+} from "./generation-recovery-worker.js";
 export {
   decodeFalOutputs,
   deterministicFalStorageKey,
@@ -20,7 +24,9 @@ export type {
   DurableGenerationRecoveryOptions,
   DurableRecoveryProvider,
   DurableRecoveryRunResult,
-  DurableRecoverySubmission
+  DurableRecoverySubmission,
+  RecoveryAttempt,
+  RecoveryOutputInput
 } from "./generation-recovery-worker.js";
 export type {
   DurableGenerationAcceptance,
@@ -28,6 +34,16 @@ export type {
   GenerationLeaseWindow,
   FalGenerationLifecycleHooksOptions
 } from "./generation-lifecycle.js";
+export {
+  drizzleGenerationRecords,
+  type DrizzleGenerationRecords
+} from "./generation-store.js";
+export { modelsWebhookInbox } from "./generation-webhook-inbox.js";
+export {
+  attachAppRunGenerationOutputs,
+  attachLegacyAppRunGeneration,
+  modelsAppRunHooks
+} from "./app-run-generation.js";
 export { normalizeGraph, toRawGraphInput } from "./normalize-graph.js";
 export {
   assertPreflight,
@@ -59,7 +75,8 @@ export {
   priceGeneration,
   recordFromMessage,
   recordGenerationSpend,
-  recordNodeProviderCost
+  recordNodeProviderCost,
+  videoMegapixels
 } from "./cost-ledger.js";
 export type {
   CostLedgerSource,
@@ -149,7 +166,9 @@ export {
   registerChatRunTrace, withRegisteredRunTrace, settleRegisteredRunTrace,
   associateTraceMessage, openAppRunTrace
 } from "./service/run-trace-lifecycle.js";
-export type { RegisterTraceInput } from "./service/run-trace-lifecycle.js";
+export type { RegisterTraceInput, RunTraceStore } from "./service/run-trace-lifecycle.js";
+export { runTraceModelInterfaces } from "./service/run-trace-model-interfaces.js";
+export type { RunTraceModelInterfaces } from "./service/run-trace-model-interfaces.js";
 export { listRuns, getRun, getRunTrace, getRunLogs, awaitRun, readRunUpdates, findRunForSource, RunsError } from "./runs.js";
 export { ingestBrowserRunSpans } from "./browser-run-spans.js";
 export { startBrowserAppRun, getBrowserAppRunRoot, finishBrowserAppRunTrace } from "./browser-app-run.js";

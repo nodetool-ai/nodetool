@@ -120,6 +120,7 @@ export const buildRunJobData = (opts: {
   instanceId?: string;
   invocationId?: string;
   traceparent?: string;
+  triggerEvent?: RunJobRequest["trigger_event"];
 }): RunJobRequest & { settings?: Record<string, unknown>; job_id: string; concurrent?: boolean; graph: WorkflowGraph } => {
   const activeNodes: Node<NodeData>[] = [];
   const excludedNodeIds = new Set<string>();
@@ -168,6 +169,7 @@ export const buildRunJobData = (opts: {
     request.instance_id = opts.instanceId;
   }
   if (opts.traceparent) { request.traceparent = opts.traceparent; }
+  if (opts.triggerEvent != null) { request.trigger_event = opts.triggerEvent; }
   return request;
 };
 
@@ -185,6 +187,7 @@ export interface RunOptions {
   instanceId?: string;
   invocationId?: string;
   traceparent?: string;
+  triggerEvent?: RunJobRequest["trigger_event"];
 }
 
 export type WorkflowRunner = {
@@ -587,7 +590,8 @@ export const createWorkflowRunnerStore = (
         operationId: options?.operationId,
         appRunId: options?.appRunId,
         instanceId: options?.instanceId,
-        traceparent: options?.traceparent
+        traceparent: options?.traceparent,
+        triggerEvent: options?.triggerEvent
       });
 
       if (queueRun) {
@@ -675,13 +679,17 @@ export const createWorkflowRunnerStore = (
         // honor.
         const abortController = new AbortController();
         browserRunAbortControllers.set(jobId, abortController);
-        void runBrowserGraphJob({
+        const browserJob: Parameters<typeof runBrowserGraphJob>[0] = {
           graph: req.graph,
           params,
           workflowId,
           jobId,
           signal: abortController.signal
-        })
+        };
+        if (options?.triggerEvent != null) {
+          browserJob.triggerEvent = options.triggerEvent;
+        }
+        void runBrowserGraphJob(browserJob)
           .catch((error) => {
             set({
               state: "error",

@@ -7,6 +7,8 @@
 // down by libswresample. Not thread safe: the audio decode worker or the
 // offline render owns each instance.
 
+#include "media/LeaseIo.h"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -16,11 +18,13 @@
 namespace nt::audio {
 
 class AudioSource {
+    struct ConstructionKey {};
 public:
     // Opens the first audio stream of `path`. Returns null with `error` set
     // when the file cannot be read or has no audio stream.
-    static std::unique_ptr<AudioSource> open(const std::string& path, int sampleRate, std::string* error,
-        std::function<bool()> cancelled = {});
+    static std::unique_ptr<AudioSource> open(MediaInput input, int sampleRate, std::string* error,
+        std::function<bool()> cancelled = {}, std::stop_token stop = {});
+    explicit AudioSource(ConstructionKey);
     ~AudioSource();
     AudioSource(const AudioSource&) = delete;
     AudioSource& operator=(const AudioSource&) = delete;
@@ -47,7 +51,6 @@ public:
     std::vector<float> readAll();
 
 private:
-    AudioSource() = default;
     struct Impl;
     // Decodes the next packet's frames into m_pending; false at the end.
     bool decodeMore();

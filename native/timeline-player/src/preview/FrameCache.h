@@ -3,7 +3,7 @@
 // The scrub cache (DESIGN.md D19): decoded frames kept after they leave a
 // decoder's queue, so a paused scrub back over them shows them without a
 // seek. Frames are keyed by media and pts, evicted least recently used first,
-// and the budget (256 MB by default) is shared by every source.
+// and one window's monitors share its budget (256 MB by default).
 // Windows decoder surfaces are not retained. Their independent GPU copies
 // and software frames are cacheable without pinning decoder slots.
 //
@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include "preview/hw/HwInterop.h"
 #include <vector>
 
 namespace nt {
@@ -38,14 +39,11 @@ public:
 
     explicit FrameCache(size_t budgetBytes = kDefaultBudgetBytes);
 
-    // The cache every decoder shares.
-    static FrameCache& shared();
-
     // Adds a frame decoded from `source` at `ptsSec`. `previousPtsSec` is the
     // frame decoded just before it in the same run (negative when none): the
     // cache records this frame as that frame's successor.
     void insert(const std::string& source, double ptsSec, std::shared_ptr<DecodedFrame> frame, size_t bytes,
-                double previousPtsSec);
+                double previousPtsSec, const bool* insertsStopped = nullptr);
 
     // The proven D17 pick for `targetSec`, or null.
     std::shared_ptr<DecodedFrame> lookup(const std::string& source, double targetSec);
@@ -62,6 +60,12 @@ public:
     long long hits() const;
     long long misses() const;
     void clear();
+    // The cache mutex guards this flag for the lifetime of the decoder.
+    void stopInserts(bool& insertsStopped);
+#if NT_HW_D3D11VA
+    // Render thread binds this window's device before starting decoders.
+    void setDevice(std::shared_ptr<void> device);
+#endif
     // Drops every frame of `source` (its decoder was replaced).
     void eraseSource(const std::string& source);
 
@@ -82,6 +86,10 @@ private:
 
     size_t m_budget;
     mutable std::mutex m_mutex;
+#if NT_HW_D3D11VA
+    // The cache, renderer and open decoders each retain the COM device.
+    std::shared_ptr<void> m_device;
+#endif
     Lru m_lru;  // front: most recently used
     std::map<std::string, std::map<double, Lru::iterator>> m_index;
     size_t m_bytes = 0;

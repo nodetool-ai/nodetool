@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
-import { __resetSketchAutosaveVersionState } from "../src/trpc/routers/sketch.js";
 import type { Context } from "../src/trpc/context.js";
 import type { ImageDocumentData } from "@nodetool-ai/models";
 
@@ -94,6 +93,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       if (!row || row.user_id !== userId) return false;
       await row.delete();
       await StubImageDocumentVersion.deleteForDocument(id);
+      StubImageDocumentVersion.newestAutosave = null;
       return true;
     }
     static listByUser = vi.fn();
@@ -137,6 +137,11 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     static listForDocument = vi.fn();
     static findByVersion = vi.fn();
     static pruneAutosaves = vi.fn();
+    // The cadence reads the newest autosave row.
+    static newestAutosave: string | null = null;
+    static async newestAutosaveAt(): Promise<string | null> {
+      return StubImageDocumentVersion.newestAutosave;
+    }
     static deleteForDocument = vi.fn();
     static snapshotCalls: {
       doc: StubImageDocument;
@@ -149,6 +154,9 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       doc: StubImageDocument,
       opts: { saveType: string; name?: string | null }
     ): Promise<StubImageDocumentVersion> {
+      if (opts.saveType === "autosave") {
+        StubImageDocumentVersion.newestAutosave = new Date().toISOString();
+      }
       StubImageDocumentVersion.snapshotCalls.push({ doc, opts });
       return new StubImageDocumentVersion({
         id: `ver-${StubImageDocumentVersion.snapshotCalls.length}`,
@@ -182,6 +190,7 @@ const ID = ImageDocument as unknown as {
 const IDV = ImageDocumentVersion as unknown as {
   listForDocument: ReturnType<typeof vi.fn>;
   findByVersion: ReturnType<typeof vi.fn>;
+  newestAutosave: string | null;
   pruneAutosaves: ReturnType<typeof vi.fn>;
   deleteForDocument: ReturnType<typeof vi.fn>;
   snapshotCalls: {
@@ -219,7 +228,7 @@ describe("sketch.documentVersions router", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     IDV.snapshotCalls.length = 0;
-    __resetSketchAutosaveVersionState();
+    IDV.newestAutosave = null;
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -482,7 +491,7 @@ describe("sketch autosave snapshots", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     IDV.snapshotCalls.length = 0;
-    __resetSketchAutosaveVersionState();
+    IDV.newestAutosave = null;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -490,7 +499,7 @@ describe("sketch autosave snapshots", () => {
   });
 
   it("snapshots on the first document write and not again within the interval", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T00:00:00Z"));
     ID.findById.mockResolvedValue(makeDoc());
     const caller = createCaller(makeCtx());
@@ -529,8 +538,8 @@ describe("sketch autosave snapshots", () => {
     expect(out.id).toBe("doc-1");
   });
 
-  it("sketch.delete drops the version rows and the cadence entry", async () => {
-    vi.useFakeTimers();
+  it("sketch.delete drops the version rows and with them the cadence", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T00:00:00Z"));
     ID.findById.mockResolvedValue(makeDoc());
     const caller = createCaller(makeCtx());
@@ -541,7 +550,7 @@ describe("sketch autosave snapshots", () => {
     await caller.sketch.delete({ id: "doc-1" });
     expect(IDV.deleteForDocument).toHaveBeenCalledWith("doc-1");
 
-    // The cadence entry went with it, so the next write snapshots immediately.
+    // The version rows went with it, so the next write snapshots immediately.
     await caller.sketch.update({ id: "doc-1", document: emptyDoc });
     expect(IDV.snapshotCalls).toHaveLength(2);
   });

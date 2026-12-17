@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { documentSchemaVersion, editingInstanceId } from "./sync.js";
+import { strictSchema } from "./strict-schema.js";
+import { documentMutationId, documentSchemaVersion, editingInstanceId } from "./sync.js";
 import { superRefineRule } from "./schema-rule.js";
 import { rule } from "../schema-rules/registry.js";
-import { hasAnyField } from "../schema-rules/common.js";
+import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 import {
   clipPatternOrNotes,
   controllerLaneShape,
@@ -15,7 +16,6 @@ import {
   stabilizeSamples,
   stepRowShape,
   uniqueControllerLanes,
-  withRawDocument,
   zoneHasSource,
   zoneKeyOrder,
   zoneLoopOrder,
@@ -3175,42 +3175,41 @@ export const patchTimelineInput = z
     width: z.number().int().min(1).optional(),
     height: z.number().int().min(1).optional(),
     durationMs: z.number().int().nonnegative().optional(),
-    document: timelineDocument.optional()
+    /** Strict: a save with a key the schema does not declare is refused. */
+    document: strictSchema(timelineDocument).optional()
   })
   .refine(rule(hasAnyField), {
     message: "at least one field is required"
   });
 export type PatchTimelineInput = z.infer<typeof patchTimelineInput>;
 
-/**
- * The save input of `timeline.update`. `patchTimelineInput.document` is a
- * stripping schema: a clip field this build does not declare is dropped by
- * the parse and lost on the write. The handler compares the document it is
- * about to store against what the client sent, so `rawDocument` carries the
- * sent value through unparsed.
- */
-export const timelineUpdateInput = z.preprocess(
-  rule(withRawDocument),
-  patchTimelineInput.and(
-    z.object({
-      id: z.string(),
-      baseUpdatedAt: z.string().optional(),
-      /** See `editingInstanceId` in sync.ts. */
-      editingInstance: editingInstanceId.optional(),
-      /** The document schema version of `document`, see sync.ts. */
-      schemaVersion: documentSchemaVersion.optional(),
-      rawDocument: z.unknown().optional()
-    })
-  )
-);
+/** The save input of `timeline.update`. */
+export const timelineUpdateInput = z
+  .object({
+    ...patchTimelineInput.shape,
+    id: z.string(),
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in sync.ts. */
+    editingInstance: editingInstanceId.optional(),
+    /** The document schema version of `document`, see sync.ts. */
+    schemaVersion: documentSchemaVersion.optional(),
+    /** See `documentMutationId` in sync.ts. */
+    mutationId: documentMutationId.optional()
+  })
+  // An intersection would hide the unknown keys of the strict document.
+  .refine(rule(someFieldSet, Object.keys(patchTimelineInput.shape)), {
+    message: "at least one field is required"
+  });
 export type TimelineUpdateInput = z.infer<typeof timelineUpdateInput>;
 
 /**
- * The answer of `timeline.update`: the stored sequence, plus the paths the
- * schema dropped on the way in. The field is absent on a clean save.
+ * The answer of `timeline.update`: the stored sequence. `stripped` is only
+ * sent by older servers, which dropped unknown fields. Clients ignore it.
  */
 export const timelineUpdateOutput = timelineSequenceResponse.extend({
-  stripped: z.array(z.string()).optional()
+  stripped: z.array(z.string()).optional(),
+  /** The save was committed before. Nothing was written again. */
+  replayed: z.literal(true).optional()
 });
 export type TimelineUpdateOutput = z.infer<typeof timelineUpdateOutput>;
 

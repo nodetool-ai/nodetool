@@ -1,3 +1,4 @@
+#include "TimelineDockPolicy.h"
 #include "../../tests/JsonTestEdit.h"
 #include "../../tests/RequireValue.h"
 #include "../../tests/TestAssetCacheRoot.h"
@@ -1994,18 +1995,13 @@ Item {
     }
 
     void stepEditorDocksBesideThePianoRoll() {
-        QFile file(QDir(QFileInfo(QStringLiteral(__FILE__)).absolutePath()).filePath("../../qml/dock/DockLayout.js"));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        auto source = QString::fromUtf8(file.readAll()); source.remove(".pragma library");
-        QJSEngine js; QVERIFY(!js.evaluate(source).isError());
-        const auto result = js.evaluate(R"((function() {
-            var layout = createLayout("Music");
-            layout.regions.right[0].panels.push("pianoRoll");
-            var next = registerMissingPanels(layout,[{id:"stepEditor",defaultRegion:"bottom"}],"Music");
-            return groupOfPanel(next,"stepEditor").id === groupOfPanel(next,"pianoRoll").id;
-        })())");
-        QVERIFY2(!result.isError(), qPrintable(result.toString()));
-        QVERIFY(result.toBool());
+        const auto policy = nt::dock::makeTimelineDockPolicy();
+        auto layout = createDockLayout(policy, "Music");
+        layout.regions["right"].front().panels.append("pianoRoll");
+        const auto next = registerMissingPanels(layout, {DockPanelMeta{"stepEditor", {}, {}, "bottom"}}, policy, "Music");
+        const auto* stepEditor = dockGroupOfPanel(next, "stepEditor");
+        QVERIFY(stepEditor);
+        QCOMPARE(stepEditor, dockGroupOfPanel(next, "pianoRoll"));
     }
 
     void stepEditorLaneModelKeepsUnchangedRows() {

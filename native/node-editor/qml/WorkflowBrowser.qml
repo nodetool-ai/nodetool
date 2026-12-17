@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 
 // The workflow list: web/src/components/workflows/WorkflowList.tsx with its
@@ -18,7 +19,7 @@ Rectangle {
     // null in a host without cloud documents.
     property CloudBrowser cloudBrowser: null
     EditorRoles { id: roles }
-    color: roles.panel
+    color: roles.chrome
     implicitWidth: Ui.Metrics.dialogCompactWidth
     readonly property bool pending: root.browser.loading || root.browser.busy || root.browser.projectsLoading
     // The row whose name is being renamed in place, and the row whose details are open.
@@ -33,7 +34,7 @@ Rectangle {
     }
     function emptyMessage() {
         if (root.browser.favoritesOnly) return "Star a workflow to add it to your favorites."
-        if (root.browser.loadedCount === 0) return "Create your first workflow above."
+        if (root.browser.loadedCount === 0) return "Create a new workflow to get started."
         const searching = root.browser.search !== ""
         const tagged = root.browser.selectedTags.length > 0
         if (searching && tagged) return "Try adjusting your search term or tag filters."
@@ -49,13 +50,36 @@ Rectangle {
         rowMenu.returnFocusTo = item
         rowMenu.popupAt(item, x, y)
     }
+    function openCreateDialog() {
+        newName.text = ""
+        createDialog.open()
+    }
+    function submitCreateWorkflow() {
+        const trimmed = newName.text.trim()
+        if (root.pending || trimmed === "") return
+        root.browser.createWorkflow(trimmed)
+        newName.text = ""
+        createDialog.close()
+    }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Ui.Metrics.lg
         spacing: Ui.Metrics.md
         RowLayout {
             Layout.fillWidth: true
+            spacing: Ui.Metrics.xs
             Ui.Text { text: "Workflows"; role: Ui.Typography.SansLabel; Layout.fillWidth: true }
+            Ui.EditorButton {
+                id: openCreateButton
+                objectName: "open-create-workflow"
+                text: "New"
+                iconName: "add"
+                variant: Ui.EditorButton.Primary
+                density: Ui.EditorButton.Compact
+                enabled: !root.pending
+                accessibleName: "Create new workflow"
+                onClicked: root.openCreateDialog()
+            }
             Ui.EditorButton { objectName: "browser-refresh"; text: "Refresh"; variant: Ui.EditorButton.Flat; density: Ui.EditorButton.Compact; enabled: !root.pending; onClicked: { root.browser.refresh(); root.browser.loadTriggers() } }
             Ui.ToolbarIconButton { objectName: "browser-close"; accessibleName: "Close workflows"; iconName: "close"; onClicked: root.panels.toggleBrowser() }
         }
@@ -63,31 +87,29 @@ Rectangle {
         Loader {
             Layout.fillWidth: true
             active: root.folder !== null && root.status.connected
-            visible: active && (root.folder.folderState !== "" || root.folder.locateError !== "")
-            sourceComponent: ProjectFolderNotice { folder: root.folder }
+            visible: active && item !== null && item.shown
+            sourceComponent: Folder.ProjectFolderNotice {
+                folderState: root.folder.folderState
+                folderPath: root.folder.folderPath
+                projectName: root.folder.projectName
+                revealable: root.folder.revealable
+                revealLabel: root.folder.revealLabel
+                locateError: root.folder.locateError
+                busy: root.folder.busy
+                onRevealRequested: root.folder.reveal()
+                onLocateRequested: folder => root.folder.locate(folder)
+            }
         }
         Ui.TextField {
             objectName: "workflow-search"
             Layout.fillWidth: true
             value: root.browser.search
+            leadingIcon: "search"
+            clearable: true
             accessibleName: "Search workflows"
             placeholderText: "Search workflows"
             onTextEdited: root.browser.search = text
             onEditCanceled: root.browser.search = editBaseline
-        }
-        Ui.Select {
-            objectName: "workflow-project"
-            Layout.fillWidth: true
-            accessibleName: "Workflow project"
-            value: root.browser.projectId
-            options: [{label: "All projects", value: ""}].concat(root.browser.projects.map(project => ({label: project.name, value: project.id})))
-            enabled: !root.browser.busy && !root.browser.projectsLoading
-            onValueCommitted: value => root.browser.projectId = value
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Ui.TextField { id: newName; objectName: "new-workflow-name"; Layout.fillWidth: true; accessibleName: "New workflow name"; placeholderText: "New workflow name"; enabled: !root.pending }
-            Ui.EditorButton { objectName: "create-workflow"; text: "Create"; density: Ui.EditorButton.Compact; enabled: !root.pending && newName.text.trim() !== ""; onClicked: { root.browser.createWorkflow(newName.text); newName.text = "" } }
         }
         // WorkflowToolbar.tsx.
         RowLayout {
@@ -308,6 +330,7 @@ Rectangle {
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    Layout.minimumHeight: Ui.Metrics.compact
                                     spacing: Ui.Metrics.sm
                                     Ui.CheckBox {
                                         objectName: "workflow-select-" + workflow.modelData.id
@@ -358,28 +381,39 @@ Rectangle {
                                     }
                                     Ui.Text {
                                         objectName: "workflow-date-" + workflow.modelData.id
-                                        visible: root.browser.sortBy === "name" && !rowHover.hovered && !row.activeFocus
+                                        visible: root.browser.sortBy === "name"
                                         text: workflow.modelData.updatedLabel
                                         role: Ui.Typography.SansCaption
                                         tone: Ui.Text.Secondary
                                         font.capitalization: Font.AllUppercase
                                     }
-                                    // The favourite star shows on a favourite, and on hover or focus to add one.
-                                    Ui.ToolbarIconButton {
-                                        objectName: "workflow-favorite-" + workflow.modelData.id
-                                        visible: workflow.modelData.favorite || rowHover.hovered || row.activeFocus || activeFocus
-                                        iconName: workflow.modelData.favorite ? "star" : "starBorder"
-                                        iconTone: workflow.modelData.favorite ? Ui.Text.Warning : Ui.Text.Secondary
-                                        accessibleName: workflow.modelData.favorite ? "Remove from favorites" : "Add to favorites"
-                                        onClicked: root.browser.toggleFavorite(workflow.modelData.id)
+                                    // Fixed-size slots keep row height and text width constant on hover.
+                                    Item {
+                                        Layout.preferredWidth: Ui.Metrics.compact
+                                        Layout.preferredHeight: Ui.Metrics.compact
+                                        // The favourite star shows on a favourite, and on hover or focus to add one.
+                                        Ui.ToolbarIconButton {
+                                            anchors.fill: parent
+                                            objectName: "workflow-favorite-" + workflow.modelData.id
+                                            visible: workflow.modelData.favorite || rowHover.hovered || row.activeFocus || activeFocus
+                                            iconName: workflow.modelData.favorite ? "star" : "starBorder"
+                                            iconTone: workflow.modelData.favorite ? Ui.Text.Warning : Ui.Text.Secondary
+                                            accessibleName: workflow.modelData.favorite ? "Remove from favorites" : "Add to favorites"
+                                            onClicked: root.browser.toggleFavorite(workflow.modelData.id)
+                                        }
                                     }
-                                    Ui.ToolbarIconButton {
-                                        id: more
-                                        objectName: "workflow-more-" + workflow.modelData.id
-                                        visible: rowHover.hovered || row.activeFocus || activeFocus || (rowMenu.visible && rowMenu.row && rowMenu.row.id === workflow.modelData.id)
-                                        iconName: "moreVert"
-                                        accessibleName: "Workflow actions for " + workflow.modelData.name
-                                        onClicked: root.openMenu(workflow.modelData, more, 0, more.height)
+                                    Item {
+                                        Layout.preferredWidth: Ui.Metrics.compact
+                                        Layout.preferredHeight: Ui.Metrics.compact
+                                        Ui.ToolbarIconButton {
+                                            id: more
+                                            anchors.fill: parent
+                                            objectName: "workflow-more-" + workflow.modelData.id
+                                            visible: rowHover.hovered || row.activeFocus || activeFocus || (rowMenu.visible && rowMenu.row && rowMenu.row.id === workflow.modelData.id)
+                                            iconName: "moreVert"
+                                            accessibleName: "Workflow actions for " + workflow.modelData.name
+                                            onClicked: root.openMenu(workflow.modelData, more, 0, more.height)
+                                        }
                                     }
                                 }
                             }
@@ -399,6 +433,56 @@ Rectangle {
                         browser: root.cloudBrowser
                         onOpenRequested: (kind, documentId, name, role) => root.cloudBrowser.requestOpen(kind, documentId, name, role)
                     }
+                }
+            }
+        }
+    }
+    // Create workflow dialog.
+    Ui.Dialog {
+        id: createDialog
+        objectName: "create-workflow-dialog"
+        title: "New workflow"
+        returnFocusTo: openCreateButton
+        width: parent ? Math.min(Ui.Metrics.dialogCompactWidth, parent.width - Ui.Metrics.xl * 2) : Ui.Metrics.dialogCompactWidth
+        onOpened: {
+            newName.forceActiveFocus()
+            newName.selectAll()
+        }
+        contentItem: ColumnLayout {
+            spacing: Ui.Metrics.md
+            Ui.Text {
+                text: "Workflow name"
+                role: Ui.Typography.SansCaption
+                tone: Ui.Text.Secondary
+            }
+            Ui.TextField {
+                id: newName
+                objectName: "new-workflow-name"
+                Layout.fillWidth: true
+                accessibleName: "New workflow name"
+                placeholderText: "Untitled workflow"
+                enabled: !root.pending
+                onAccepted: root.submitCreateWorkflow()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Ui.Metrics.xs
+                spacing: Ui.Metrics.sm
+                Item { Layout.fillWidth: true }
+                Ui.EditorButton {
+                    objectName: "cancel-create-workflow"
+                    text: "Cancel"
+                    variant: Ui.EditorButton.Flat
+                    density: Ui.EditorButton.Compact
+                    onClicked: createDialog.close()
+                }
+                Ui.EditorButton {
+                    objectName: "create-workflow"
+                    text: "Create"
+                    variant: Ui.EditorButton.Primary
+                    density: Ui.EditorButton.Compact
+                    enabled: !root.pending && newName.text.trim() !== ""
+                    onClicked: root.submitCreateWorkflow()
                 }
             }
         }

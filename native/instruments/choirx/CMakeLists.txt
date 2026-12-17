@@ -31,5 +31,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "CHOIRX"
     )
     target_sources(ChoirX PRIVATE PluginEntry.cpp)
-    target_link_libraries(ChoirX PRIVATE nt_instrument_choirx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(ChoirX PRIVATE nt_instrument_choirx)
 endif()

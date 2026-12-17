@@ -16,12 +16,19 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import type { Message, Thread } from "@nodetool-ai/models";
+import type {
+  MessageRow,
+  ThreadRow
+} from "@nodetool-ai/protocol/api-schemas/host.js";
 import type {
   CapabilityExport,
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import {
+  requireCapabilityMethod,
+  resolveCapabilityMethod
+} from "./store-port.js";
 import {
   listThreadsSpec,
   getThreadSpec,
@@ -100,36 +107,77 @@ function toolCallNames(
   });
 }
 
+type MessageFields = Partial<MessageRow> & Record<string, unknown>;
+
+function optString(value: unknown): string | undefined {
+  return isString(value) ? value : undefined;
+}
+
+function optNumber(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
 /** One message, summarized: everything but the payloads a caller must ask for. */
-function summarizeMessage(message: Message, maxChars: number) {
+function summarizeMessage(message: MessageFields, maxChars: number) {
   const [text, truncated] = truncate(messageText(message.content), maxChars);
-  const calls = toolCallNames(message.tool_calls);
+  const calls = toolCallNames(
+    Array.isArray(message.tool_calls) ? message.tool_calls : null
+  );
+  const graph = message["graph"];
+  const inputFiles = message["input_files"];
+  const outputFiles = message["output_files"];
   return {
-    id: message.id,
-    role: message.role,
-    name: message.name ?? undefined,
-    created_at: message.created_at,
+    id: String(message.id ?? ""),
+    role: String(message.role ?? ""),
+    name: optString(message.name),
+    created_at: String(message.created_at ?? ""),
     text,
     truncated,
     tool_calls: calls.length > 0 ? calls : undefined,
-    tool_call_id: message.tool_call_id ?? undefined,
-    provider: message.provider ?? undefined,
-    model: message.model ?? undefined,
-    cost: message.cost ?? undefined,
-    workflow_id: message.workflow_id ?? undefined,
-    agent_execution_id: message.agent_execution_id ?? undefined,
-    execution_event_type: message.execution_event_type ?? undefined,
-    has_graph: message.graph !== null && message.graph !== undefined,
-    input_files: Array.isArray(message.input_files)
-      ? message.input_files.length
-      : 0,
-    output_files: Array.isArray(message.output_files)
-      ? message.output_files.length
-      : 0
+    tool_call_id: optString(message.tool_call_id),
+    provider: optString(message.provider),
+    model: optString(message.model),
+    cost: optNumber(message.cost),
+    workflow_id: optString(message.workflow_id),
+    agent_execution_id: optString(message.agent_execution_id),
+    execution_event_type: optString(message.execution_event_type),
+    has_graph: graph !== null && graph !== undefined,
+    input_files: Array.isArray(inputFiles) ? inputFiles.length : 0,
+    output_files: Array.isArray(outputFiles) ? outputFiles.length : 0
   };
 }
 
-function summarizeThread(thread: Thread) {
+async function listThreadMessages(
+  run: CapabilityRun,
+  userId: string,
+  threadId: string,
+  options: { limit: number; reverse: boolean; cursor?: string | null }
+): Promise<{ rows: MessageFields[]; next: string | null }> {
+  const getMessagesFn = await resolveCapabilityMethod(run, "getMessages");
+  if (getMessagesFn) {
+    const page = await getMessagesFn({
+      userId,
+      threadId,
+      limit: options.limit,
+      reverse: options.reverse,
+      startKey: options.cursor ?? null
+    });
+    return { rows: page.messages as MessageFields[], next: page.next };
+  }
+  const listMessagesFn = await requireCapabilityMethod(run, "listMessages");
+  const page = await listMessagesFn({
+    userId,
+    query: {
+      thread_id: threadId,
+      limit: options.limit,
+      reverse: options.reverse
+    },
+    cursor: options.cursor ?? null
+  });
+  return { rows: page.rows as MessageFields[], next: page.next };
+}
+
+function summarizeThread(thread: ThreadRow) {
   return {
     id: thread.id,
     title: thread.title,
@@ -144,23 +192,31 @@ const listThreads: CapabilityExport = {
   impl: async (run, params) => {
     const userId = userOf(run);
     if (isError(userId)) return userId;
-    const { Message, Thread } = await import("@nodetool-ai/models");
+    const listThreadsFn = await requireCapabilityMethod(run, "listThreads");
     const limit = clamp(params["limit"], 20, MAX_THREADS_PER_CALL);
     const workflowId = params["workflow_id"];
-    const [rows, next] = await Thread.paginate(userId, {
+    const listQuery: NonNullable<Parameters<typeof listThreadsFn>[0]["query"]> = {
       limit,
-      reverse: true,
-      workflowId: isString(workflowId) ? workflowId : undefined,
-      startKey: isString(params["cursor"]) ? params["cursor"] : undefined
+      reverse: true
+    };
+    if (isString(workflowId)) {
+      listQuery.workflow_id = workflowId;
+    }
+    const { rows, next } = await listThreadsFn({
+      userId,
+      query: listQuery,
+      cursor: isString(params["cursor"]) ? params["cursor"] : null
     });
 
     const wantPreview = params["preview"] !== false;
     const previews = wantPreview
       ? await mapWithConcurrency(rows, PREVIEW_CONCURRENCY, async (thread) => {
-          const [last] = await Message.paginate(thread.id, {
-            limit: 1,
-            reverse: true
-          });
+          const { rows: last } = await listThreadMessages(
+            run,
+            userId,
+            thread.id,
+            { limit: 1, reverse: true }
+          );
           return last[0]
             ? summarizeMessage(last[0], 300)
             : undefined;
@@ -186,19 +242,18 @@ const getThread: CapabilityExport = {
     if (!isString(threadId) || !threadId) {
       return { error: "thread_id is required (use list_threads to find one)." };
     }
-    const { Message, Thread } = await import("@nodetool-ai/models");
-    const thread = await Thread.find(userId, threadId);
+    const getThreadFn = await requireCapabilityMethod(run, "getThread");
+    const thread = await getThreadFn({ userId, id: threadId });
     if (!thread) return { error: `Thread ${threadId} was not found.` };
 
     const limit = clamp(params["limit"], 50, MAX_MESSAGES_PER_CALL);
     const maxCharsRaw = params["max_chars"];
     const maxChars =
       maxCharsRaw === undefined ? DEFAULT_MAX_CHARS : Number(maxCharsRaw);
-    const [rows, next] = await Message.paginate(thread.id, {
+    const { rows, next } = await listThreadMessages(run, userId, thread.id, {
       limit,
       reverse: params["newest_first"] === true,
-      startKey:
-        isString(params["cursor"]) ? params["cursor"] : undefined
+      cursor: isString(params["cursor"]) ? params["cursor"] : null
     });
 
     return {
@@ -220,36 +275,37 @@ const getMessage: CapabilityExport = {
     if (!isString(messageId) || !messageId) {
       return { error: "message_id is required (use get_thread to find one)." };
     }
-    const { Message } = await import("@nodetool-ai/models");
-    const message = await Message.find(messageId);
+    const getMessageFn = await requireCapabilityMethod(run, "getMessage");
+    const rawMessage = await getMessageFn({ userId, id: messageId });
     // A message owned by someone else reads as missing — the rule every other
     // read capability here applies.
-    if (!message || message.user_id !== userId) {
+    if (!rawMessage || rawMessage.user_id !== userId) {
       return { error: `Message ${messageId} was not found.` };
     }
+    const message = rawMessage as MessageFields;
     return {
-      id: message.id,
-      thread_id: message.thread_id,
-      role: message.role,
-      name: message.name ?? undefined,
-      created_at: message.created_at,
-      text: messageText(message.content),
-      content: message.content,
-      tool_calls: message.tool_calls ?? undefined,
-      tool_call_id: message.tool_call_id ?? undefined,
-      input_files: message.input_files ?? undefined,
-      output_files: message.output_files ?? undefined,
-      provider: message.provider ?? undefined,
-      model: message.model ?? undefined,
-      cost: message.cost ?? undefined,
-      workflow_id: message.workflow_id ?? undefined,
-      graph: message.graph ?? undefined,
-      tools: message.tools ?? undefined,
-      collections: message.collections ?? undefined,
-      agent_execution_id: message.agent_execution_id ?? undefined,
-      execution_event_type: message.execution_event_type ?? undefined,
-      workflow_target: message.workflow_target ?? undefined,
-      media_generation: message.media_generation ?? undefined
+      id: rawMessage.id,
+      thread_id: rawMessage.thread_id,
+      role: rawMessage.role,
+      name: rawMessage.name ?? undefined,
+      created_at: rawMessage.created_at,
+      text: messageText(rawMessage.content),
+      content: rawMessage.content,
+      tool_calls: rawMessage.tool_calls ?? undefined,
+      tool_call_id: rawMessage.tool_call_id ?? undefined,
+      input_files: message["input_files"] ?? undefined,
+      output_files: message["output_files"] ?? undefined,
+      provider: rawMessage.provider ?? undefined,
+      model: rawMessage.model ?? undefined,
+      cost: rawMessage.cost ?? undefined,
+      workflow_id: rawMessage.workflow_id ?? undefined,
+      graph: message["graph"] ?? undefined,
+      tools: message["tools"] ?? undefined,
+      collections: message["collections"] ?? undefined,
+      agent_execution_id: rawMessage.agent_execution_id ?? undefined,
+      execution_event_type: rawMessage.execution_event_type ?? undefined,
+      workflow_target: rawMessage.workflow_target ?? undefined,
+      media_generation: rawMessage.media_generation ?? undefined
     };
   }
 };

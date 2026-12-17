@@ -4,8 +4,8 @@
  * `predev:server` npm hooks, and directly as `npm run bootstrap`.
  *
  * Each step is skipped when its output already exists, so repeat runs cost
- * a few file checks: .env with SECRETS_MASTER_KEY, node_modules, the
- * better-sqlite3 native build, and the backend package build.
+ * a few file checks: .env with SECRETS_MASTER_KEY, node_modules, and the
+ * backend package build.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -51,16 +51,6 @@ if (!existsSync("node_modules")) {
     npm_config_onnxruntime_node_install_cuda: "skip",
   });
   if (!ok) die("npm install failed. See docs/dev-environment.md.");
-}
-
-if (
-  existsSync("node_modules/better-sqlite3") &&
-  !existsSync("node_modules/better-sqlite3/build")
-) {
-  step("Rebuilding better-sqlite3 against Node headers");
-  if (!run("npm", ["run", "rebuild:native"])) {
-    console.warn("warn native rebuild failed, database features may not work");
-  }
 }
 
 if (!existsSync("packages/base-nodes/dist")) {

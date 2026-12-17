@@ -61,7 +61,14 @@ function messageSources(message: Message): NativeWebSource[] {
 }
 
 export async function runNativeWebSearch(
-  provider: Pick<BaseProvider, "supportsNativeWebSearch" | "generateLoop" | "provider">,
+  provider: Pick<BaseProvider, "supportsNativeWebSearch" | "generateLoop" | "provider"> & {
+    nativeWebSearch?: (args: {
+      model: string;
+      query: string;
+      signal?: AbortSignal;
+      systemPrompt?: string;
+    }) => Promise<NativeWebSearchResult>;
+  },
   args: {
     model: string;
     query: string;
@@ -71,6 +78,9 @@ export async function runNativeWebSearch(
 ): Promise<NativeWebSearchResult> {
   if (!args.query.trim()) throw new Error("Search query cannot be empty");
   if (!args.model) throw new Error("Select a model");
+  if (typeof provider.nativeWebSearch === "function") {
+    return provider.nativeWebSearch(args);
+  }
   if (!provider.supportsNativeWebSearch) {
     throw new Error(`${provider.provider} has no built-in web search`);
   }

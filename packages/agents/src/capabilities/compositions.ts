@@ -42,8 +42,8 @@ export const COMPOSITION_METADATA_KEY = "nodetool_composition";
 /** File suffix of a shipped composition. */
 const SHIPPED_SUFFIX = ".composition.json";
 
-/** Assets the library scans for markers. */
-const COMPOSITION_ASSET_LIMIT = 1000;
+/** Application assets scanned per database page when discovering user compositions. */
+const COMPOSITION_ASSET_PAGE_SIZE = 1000;
 
 type ToolError = { error: string };
 
@@ -146,13 +146,34 @@ export async function loadUserCompositions(
   const userId = userIdOf(run.context);
   if (!userId) return { error: "No user is bound to this session." };
   const { Asset } = await import("@nodetool-ai/models");
-  const [assets] = await Asset.paginate(userId, {
-    contentType: "application",
-    limit: COMPOSITION_ASSET_LIMIT
-  });
-  const marked = assets.filter((asset) =>
-    isRecord(asset.metadata?.[COMPOSITION_METADATA_KEY])
-  );
+  const marked: Array<{ id: string }> = [];
+  const seenCursors = new Set<string>();
+  const seenIds = new Set<string>();
+  let startKey: string | undefined;
+
+  for (;;) {
+    const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+      contentType: "application",
+      limit: COMPOSITION_ASSET_PAGE_SIZE
+    };
+    if (startKey) {
+      paginateOptions.startKey = startKey;
+    }
+    const [assets, nextKey] = await Asset.paginate(userId, paginateOptions);
+    for (const asset of assets) {
+      if (seenIds.has(asset.id)) continue;
+      seenIds.add(asset.id);
+      if (isRecord(asset.metadata?.[COMPOSITION_METADATA_KEY])) {
+        marked.push(asset);
+      }
+    }
+    if (!nextKey || seenCursors.has(nextKey)) {
+      break;
+    }
+    seenCursors.add(nextKey);
+    startKey = nextKey;
+  }
+
   const out: TimelineComposition[] = [];
   for (const asset of marked) {
     const composition = await readCompositionAsset(run, asset.id);

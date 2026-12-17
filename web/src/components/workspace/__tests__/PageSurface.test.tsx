@@ -13,6 +13,11 @@ jest.mock("../../assets/AssetExplorer", () => ({
   default: () => <div>assets page</div>
 }));
 
+jest.mock("../../portal/DocumentsPage", () => ({
+  __esModule: true,
+  default: () => <div>documents page</div>
+}));
+
 jest.mock("../../menus/SettingsMenu", () => ({
   __esModule: true,
   default: () => <div>settings page</div>
@@ -22,9 +27,25 @@ jest.mock("../../tutorials/TutorialsPage", () => ({
   __esModule: true,
   default: () => null
 }));
+jest.mock(
+  "../../portal/AppsPage",
+  () => ({
+    __esModule: true,
+    default: () => <div>apps page</div>
+  }),
+  { virtual: true }
+);
+jest.mock(
+  "../../portal/WorkflowsPage",
+  () => ({
+    __esModule: true,
+    default: () => <div>workflows page</div>
+  }),
+  { virtual: true }
+);
 jest.mock("../../portal/ExamplesPage", () => ({
   __esModule: true,
-  default: () => null
+  default: () => <div>examples page</div>
 }));
 jest.mock("../../costs/CostsDashboard", () => ({
   __esModule: true,
@@ -83,5 +104,23 @@ describe("PageSurface", () => {
     render(<PageSurface pageKey="costs" />);
     const pane = await screen.findByLabelText("Costs");
     expect(pane).toHaveStyle({ overflow: "auto" });
+  });
+
+  it("mounts dedicated Documents, Apps, Workflows, and Examples pages", async () => {
+    const { rerender } = render(<PageSurface pageKey="documents" />);
+    expect(await screen.findByText("documents page")).toBeInTheDocument();
+    expect(screen.getByLabelText("Documents")).toHaveStyle({ overflow: "auto" });
+
+    rerender(<PageSurface pageKey="apps" />);
+    expect(await screen.findByText("apps page")).toBeInTheDocument();
+    expect(screen.getByLabelText("Apps")).toHaveStyle({ overflow: "auto" });
+
+    rerender(<PageSurface pageKey="workflows" />);
+    expect(await screen.findByText("workflows page")).toBeInTheDocument();
+    expect(screen.getByLabelText("Workflows")).toHaveStyle({ overflow: "auto" });
+
+    rerender(<PageSurface pageKey="examples" />);
+    expect(await screen.findByText("examples page")).toBeInTheDocument();
+    expect(screen.getByLabelText("Examples")).toHaveStyle({ overflow: "auto" });
   });
 });

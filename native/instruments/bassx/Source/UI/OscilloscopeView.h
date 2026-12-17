@@ -2,6 +2,7 @@
 
 #include "../PluginProcessor.h"
 #include "BassLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <array>
 #include <cmath>
@@ -21,9 +22,17 @@ public:
     void update(const BassXAudioProcessor::TelemetrySnapshot& snap)
     {
         processor.copyScopeBuffer(scopeData);
-        peakL = std::max(snap.outputPeakL, peakL * 0.86f);
-        peakR = std::max(snap.outputPeakR, peakR * 0.86f);
-        compGR = std::max(snap.compGainReductionDb, compGR * 0.85f);
+        const float nextL = std::max(snap.outputPeakL, peakL * 0.86f);
+        const float nextR = std::max(snap.outputPeakR, peakR * 0.86f);
+        const float nextGR = std::max(snap.compGainReductionDb, compGR * 0.85f);
+        peakL = nextL < 1.0e-4f ? 0.0f : nextL;
+        peakR = nextR < 1.0e-4f ? 0.0f : nextR;
+        compGR = nextGR < 0.05f ? 0.0f : nextGR;
+        const bool silent = peakL == 0.0f && peakR == 0.0f && compGR == 0.0f
+            && nt::isAudioSilent(scopeData.data(), static_cast<int>(scopeData.size()));
+        if (silent && wasSilent)
+            return;
+        wasSilent = silent;
         repaint();
     }
 
@@ -124,6 +133,7 @@ private:
     float peakL = 0.0f;
     float peakR = 0.0f;
     float compGR = 0.0f;
+    bool wasSilent = false;
 };
 
 } // namespace bassx::ui

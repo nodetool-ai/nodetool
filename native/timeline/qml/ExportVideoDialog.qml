@@ -257,6 +257,50 @@ Item {
             }
         }
     }
+    // The form: one label column and one control column in every row.
+    component FormRow: RowLayout {
+        property alias label: rowLabel.text
+        Layout.fillWidth: true
+        spacing: Ui.Metrics.lg
+        Ui.Text {
+            id: rowLabel
+            Layout.preferredWidth: Ui.Metrics.xxxl * 4
+            Layout.minimumWidth: Ui.Metrics.xxxl * 4
+            Layout.alignment: Qt.AlignVCenter
+            role: Ui.Typography.SansLabel
+            tone: Ui.Text.Secondary
+            elide: Text.ElideRight
+        }
+    }
+    // A note under the control column.
+    component FormNote: Ui.Text {
+        Layout.fillWidth: true
+        Layout.leftMargin: Ui.Metrics.xxxl * 4 + Ui.Metrics.lg
+        wrapMode: Text.WordWrap
+        role: Ui.Typography.SansCaption
+        tone: Ui.Text.Secondary
+    }
+    component FormHeading: ColumnLayout {
+        property alias text: headingText.text
+        Layout.fillWidth: true
+        Layout.topMargin: Ui.Metrics.sm
+        spacing: Ui.Metrics.sm
+        Ui.Separator { Layout.fillWidth: true }
+        Ui.Text { id: headingText; Layout.fillWidth: true; role: Ui.Typography.SansLabel }
+    }
+    component FormFooter: Item {
+        default property alias buttons: footerRow.data
+        implicitHeight: footerRow.implicitHeight + Ui.Metrics.lg + Ui.Metrics.xl
+        Ui.Separator { width: parent.width }
+        Row {
+            id: footerRow
+            anchors.right: parent.right
+            anchors.rightMargin: Ui.Metrics.xl
+            anchors.top: parent.top
+            anchors.topMargin: Ui.Metrics.lg
+            spacing: Ui.Metrics.md
+        }
+    }
     Ui.Dialog {
         id: exportVideoDialog
         objectName: "exportVideoDialog"
@@ -274,11 +318,9 @@ Item {
             ColumnLayout {
                 id: form
                 width: scroller.width - Ui.Metrics.xl
-                spacing: Ui.Metrics.lg
-                Ui.Text { text: "Preset"; role: Ui.Typography.SansLabel }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Ui.Metrics.md
+                spacing: Ui.Metrics.md
+                FormRow {
+                    label: "Preset"
                     InspectorSelect {
                         id: presetSelect
                         objectName: "presetSelect"
@@ -294,13 +336,14 @@ Item {
                         objectName: "savePresetButton"
                         text: "Save as preset…"
                         density: Ui.EditorButton.Compact
+                        variant: Ui.EditorButton.Flat
                         onClicked: { root.saveError = ""; presetName.text = ""; savePresetDialog.open() }
                     }
-                    Ui.EditorButton {
+                    Ui.ToolbarIconButton {
                         objectName: "deletePresetButton"
-                        text: "Delete preset"
-                        density: Ui.EditorButton.Compact
-                        variant: Ui.EditorButton.Destructive
+                        iconName: "deleteOutline"
+                        accessibleName: "Delete preset"
+                        description: "Removes " + (root.currentPreset.name || "this preset") + " from your presets"
                         visible: !!root.currentPreset.id && !root.currentPreset.builtin
                         onClicked: {
                             exportPresets.removeUserPreset(root.presetId)
@@ -308,98 +351,93 @@ Item {
                         }
                     }
                 }
-                Ui.Text {
-                    Layout.fillWidth: true
-                    text: root.presetId.length > 0 ? (root.currentPreset.description || "") : "Your own settings."
-                    wrapMode: Text.WordWrap
-                    role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Secondary
-                }
-                Ui.Text { text: "Format"; role: Ui.Typography.SansLabel }
-                InspectorSelect {
-                    id: formatSelect
-                    objectName: "formatSelect"
-                    Layout.fillWidth: true
+                FormNote { text: root.presetId.length > 0 ? (root.currentPreset.description || "") : "Your own settings."; visible: text !== "" }
+
+                FormHeading { text: "Output" }
+                FormRow {
                     label: "Format"
-                    value: root.format
-                    options: root.formatOptions.map(option => ({label: option.label, value: option.value, enabled: !option.disabled}))
-                    onChange: value => { if (value !== "mp4" || root.mp4Supported) root.format = value }
+                    InspectorSelect {
+                        id: formatSelect
+                        objectName: "formatSelect"
+                        Layout.fillWidth: true
+                        label: "Format"
+                        value: root.format
+                        options: root.formatOptions.map(option => ({label: option.label, value: option.value, enabled: !option.disabled}))
+                        onChange: value => { if (value !== "mp4" || root.mp4Supported) root.format = value }
+                    }
                 }
-                Ui.Text {
-                    Layout.fillWidth: true
-                    text: root.formatNotes[root.format] + (root.mp4Supported ? "" : " This computer cannot write MP4, so it is turned off.")
-                    wrapMode: Text.WordWrap
-                    role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Secondary
-                }
-                Ui.Text { visible: root.format === "wav"; text: "Bit depth"; role: Ui.Typography.SansLabel }
-                InspectorSelect {
-                    objectName: "audioBitDepthSelect"
-                    Layout.fillWidth: true
-                    visible: root.format === "wav"
+                FormNote { text: root.formatNotes[root.format] + (root.mp4Supported ? "" : " This computer cannot write MP4, so it is turned off.") }
+                FormRow {
                     label: "Bit depth"
-                    value: String(root.audioBitDepth)
-                    options: root.bitDepthOptions
-                    onChange: value => root.audioBitDepth = Number(value)
+                    visible: root.format === "wav"
+                    InspectorSelect {
+                        objectName: "audioBitDepthSelect"
+                        Layout.fillWidth: true
+                        label: "Bit depth"
+                        value: String(root.audioBitDepth)
+                        options: root.bitDepthOptions
+                        onChange: value => root.audioBitDepth = Number(value)
+                    }
                 }
-                Ui.Text { visible: root.format !== "png_sequence"; text: "Sample rate"; role: Ui.Typography.SansLabel }
-                InspectorSelect {
-                    objectName: "audioSampleRateSelect"
-                    Layout.fillWidth: true
-                    visible: root.format !== "png_sequence"
+                FormRow {
                     label: "Sample rate"
-                    value: String(root.audioSampleRate)
-                    options: root.sampleRateOptions
-                    onChange: value => root.audioSampleRate = Number(value)
+                    visible: root.format !== "png_sequence"
+                    InspectorSelect {
+                        objectName: "audioSampleRateSelect"
+                        Layout.fillWidth: true
+                        label: "Sample rate"
+                        value: String(root.audioSampleRate)
+                        options: root.sampleRateOptions
+                        onChange: value => root.audioSampleRate = Number(value)
+                    }
                 }
-                Ui.Text { text: "Range"; role: Ui.Typography.SansLabel }
-                InspectorSelect {
-                    id: rangeSelect
-                    objectName: "rangeSelect"
-                    Layout.fillWidth: true
+
+                FormHeading { text: "Range" }
+                FormRow {
                     label: "Range"
-                    value: root.rangeMode
-                    options: root.rangeOptions
-                    onChange: value => root.rangeMode = value
+                    InspectorSelect {
+                        id: rangeSelect
+                        objectName: "rangeSelect"
+                        Layout.fillWidth: true
+                        label: "Range"
+                        value: root.rangeMode
+                        options: root.rangeOptions
+                        onChange: value => root.rangeMode = value
+                    }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
+                FormRow {
+                    label: "From"
                     visible: root.rangeMode === "custom"
-                    spacing: Ui.Metrics.lg
-                    InspectorRow {
+                    InspectorPillInput {
+                        objectName: "customStart"
                         Layout.fillWidth: true
-                        label: "Start"
-                        InspectorPillInput {
-                            objectName: "customStart"
-                            value: String(root.customStartSec)
-                            unit: "s"
-                            ariaLabel: "Start of the range, in seconds"
-                            scrub: ({step: 1, min: 0, max: root.totalMs / 1000})
-                            onCommit: next => root.customStartSec = Number(next)
-                        }
+                        monospace: true
+                        value: String(root.customStartSec)
+                        unit: "s"
+                        ariaLabel: "Start of the range, in seconds"
+                        scrub: ({step: 1, min: 0, max: root.totalMs / 1000})
+                        onCommit: next => root.customStartSec = Number(next)
                     }
-                    InspectorRow {
+                    Ui.Text { text: "to"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
+                    InspectorPillInput {
+                        objectName: "customEnd"
                         Layout.fillWidth: true
-                        label: "End"
-                        InspectorPillInput {
-                            objectName: "customEnd"
-                            value: String(root.customEndSec)
-                            unit: "s"
-                            ariaLabel: "End of the range, in seconds"
-                            scrub: ({step: 1, min: 0, max: root.totalMs / 1000})
-                            onCommit: next => root.customEndSec = Number(next)
-                        }
+                        monospace: true
+                        value: String(root.customEndSec)
+                        unit: "s"
+                        ariaLabel: "End of the range, in seconds"
+                        scrub: ({step: 1, min: 0, max: root.totalMs / 1000})
+                        onCommit: next => root.customEndSec = Number(next)
                     }
                 }
-                Ui.Text {
+                FormNote {
                     objectName: "rangeSummary"
-                    Layout.fillWidth: true
                     text: root.rangeSummary
-                    wrapMode: Text.WordWrap
-                    role: Ui.Typography.SansCaption
+                    role: Ui.Typography.MonoCaption
                     tone: root.rangeValid ? Ui.Text.Secondary : Ui.Text.Error
                 }
-                Ui.Text { visible: !root.audioOnly; text: "Picture"; role: Ui.Typography.SansLabel }
+
+                FormHeading { text: "Picture"; visible: !root.audioOnly }
                 InspectorToggleRow {
                     objectName: "matchSizeSwitch"
                     Layout.fillWidth: true
@@ -414,44 +452,42 @@ Item {
                         root.matchSize = next
                     }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
+                FormRow {
+                    label: "Size"
                     visible: !root.audioOnly && !root.matchSize
-                    spacing: Ui.Metrics.lg
-                    InspectorRow {
+                    InspectorPillInput {
+                        objectName: "outputWidth"
                         Layout.fillWidth: true
-                        label: "Width"
-                        InspectorPillInput {
-                            objectName: "outputWidth"
-                            value: String(root.outWidth)
-                            unit: "px"
-                            ariaLabel: "Output width"
-                            scrub: ({step: 2, min: 16, max: 8192})
-                            onCommit: next => root.outWidth = Math.round(Number(next))
-                        }
+                        monospace: true
+                        value: String(root.outWidth)
+                        unit: "px"
+                        ariaLabel: "Output width"
+                        scrub: ({step: 2, min: 16, max: 8192})
+                        onCommit: next => root.outWidth = Math.round(Number(next))
                     }
-                    InspectorRow {
+                    Ui.Icon { name: "close"; size: Ui.Metrics.iconXs; tone: Ui.Text.Secondary }
+                    InspectorPillInput {
+                        objectName: "outputHeight"
                         Layout.fillWidth: true
-                        label: "Height"
-                        InspectorPillInput {
-                            objectName: "outputHeight"
-                            value: String(root.outHeight)
-                            unit: "px"
-                            ariaLabel: "Output height"
-                            scrub: ({step: 2, min: 16, max: 8192})
-                            onCommit: next => root.outHeight = Math.round(Number(next))
-                        }
+                        monospace: true
+                        value: String(root.outHeight)
+                        unit: "px"
+                        ariaLabel: "Output height"
+                        scrub: ({step: 2, min: 16, max: 8192})
+                        onCommit: next => root.outHeight = Math.round(Number(next))
                     }
                 }
-                Ui.Text { visible: !root.audioOnly && !root.matchSize; text: "When the shape differs"; role: Ui.Typography.SansLabel }
-                InspectorSelect {
-                    objectName: "scaleModeSelect"
-                    Layout.fillWidth: true
+                FormRow {
+                    label: "Other shapes"
                     visible: !root.audioOnly && !root.matchSize
-                    label: "When the shape differs"
-                    value: root.scaleMode
-                    options: root.scaleOptions
-                    onChange: value => root.scaleMode = value
+                    InspectorSelect {
+                        objectName: "scaleModeSelect"
+                        Layout.fillWidth: true
+                        label: "When the shape differs"
+                        value: root.scaleMode
+                        options: root.scaleOptions
+                        onChange: value => root.scaleMode = value
+                    }
                 }
                 InspectorToggleRow {
                     objectName: "matchRateSwitch"
@@ -464,20 +500,23 @@ Item {
                         root.matchRate = next
                     }
                 }
-                InspectorSelect {
-                    objectName: "frameRateSelect"
-                    Layout.fillWidth: true
-                    visible: !root.audioOnly && !root.matchRate
+                FormRow {
                     label: "Frame rate"
-                    value: String(root.outFps)
-                    options: {
-                        const items = root.fpsOptions.slice()
-                        if (!items.some(option => Number(option.value) === root.outFps)) {
-                            items.push({value: String(root.outFps), label: root.outFps + " fps"})
+                    visible: !root.audioOnly && !root.matchRate
+                    InspectorSelect {
+                        objectName: "frameRateSelect"
+                        Layout.fillWidth: true
+                        label: "Frame rate"
+                        value: String(root.outFps)
+                        options: {
+                            const items = root.fpsOptions.slice()
+                            if (!items.some(option => Number(option.value) === root.outFps)) {
+                                items.push({value: String(root.outFps), label: root.outFps + " fps"})
+                            }
+                            return items
                         }
-                        return items
+                        onChange: value => root.outFps = Number(value)
                     }
-                    onChange: value => root.outFps = Number(value)
                 }
                 InspectorToggleRow {
                     objectName: "autoBitrateSwitch"
@@ -487,12 +526,13 @@ Item {
                     checked: root.autoBitrate
                     onChange: next => root.autoBitrate = next
                 }
-                InspectorRow {
-                    Layout.fillWidth: true
-                    visible: root.encodesVideo && !root.autoBitrate
+                FormRow {
                     label: "Bit rate"
+                    visible: root.encodesVideo && !root.autoBitrate
                     InspectorPillInput {
                         objectName: "bitrateField"
+                        Layout.fillWidth: true
+                        monospace: true
                         value: String(root.bitrateKbps)
                         unit: "kbit/s"
                         ariaLabel: "Video bit rate"
@@ -500,6 +540,8 @@ Item {
                         onCommit: next => root.bitrateKbps = Math.round(Number(next))
                     }
                 }
+
+                FormHeading { text: "Transparency" }
                 InspectorToggleRow {
                     objectName: "alphaSwitch"
                     Layout.fillWidth: true
@@ -517,23 +559,15 @@ Item {
                 }
             }
         }
-        footer: Item {
-            implicitHeight: exportFooter.implicitHeight + exportVideoDialog.padding * 2
-            RowLayout {
-                id: exportFooter
-                anchors.fill: parent
-                anchors.margins: exportVideoDialog.padding
-                spacing: Ui.Metrics.md
-                Item { Layout.fillWidth: true }
-                Ui.EditorButton { text: "Cancel"; onClicked: exportVideoDialog.close() }
-                Ui.EditorButton {
-                    objectName: "exportConfirmButton"
-                    text: "Export"
-                    variant: Ui.EditorButton.Primary
-                    enabled: root.canExport
-                    disabledReason: root.rangeSummary
-                    onClicked: root.confirmExport()
-                }
+        footer: FormFooter {
+            Ui.EditorButton { text: "Cancel"; onClicked: exportVideoDialog.close() }
+            Ui.EditorButton {
+                objectName: "exportConfirmButton"
+                text: "Export"
+                variant: Ui.EditorButton.Primary
+                enabled: root.canExport
+                disabledReason: root.rangeSummary
+                onClicked: root.confirmExport()
             }
         }
     }
@@ -545,12 +579,11 @@ Item {
         width: Math.min(root.width || Ui.Metrics.dialogCompactWidth, Ui.Metrics.dialogCompactWidth)
         onOpened: presetName.forceActiveFocus()
         contentItem: ColumnLayout {
-            spacing: Ui.Metrics.lg
+            spacing: Ui.Metrics.md
             Ui.Text {
                 Layout.fillWidth: true
-                text: "Saves the format, size, frame rate and quality. The range is not part of a preset."
-                wrapMode: Text.WordWrap
-                role: Ui.Typography.SansCaption
+                text: "Name"
+                role: Ui.Typography.SansLabel
                 tone: Ui.Text.Secondary
             }
             Ui.TextField {
@@ -558,6 +591,8 @@ Item {
                 objectName: "presetNameField"
                 Layout.fillWidth: true
                 accessibleName: "Preset name"
+                placeholderText: "Social 1080p"
+                valid: root.saveError.length === 0
                 onValueCommitted: savePresetDialog.save()
             }
             Ui.Text {
@@ -567,6 +602,13 @@ Item {
                 wrapMode: Text.WordWrap
                 role: Ui.Typography.SansCaption
                 tone: Ui.Text.Error
+            }
+            Ui.Text {
+                Layout.fillWidth: true
+                text: "Saves the format, size, frame rate and quality. The range is not part of a preset."
+                wrapMode: Text.WordWrap
+                role: Ui.Typography.SansCaption
+                tone: Ui.Text.Secondary
             }
         }
         function save() {
@@ -578,21 +620,13 @@ Item {
             root.presetId = id
             close()
         }
-        footer: Item {
-            implicitHeight: saveFooter.implicitHeight + savePresetDialog.padding * 2
-            RowLayout {
-                id: saveFooter
-                anchors.fill: parent
-                anchors.margins: savePresetDialog.padding
-                spacing: Ui.Metrics.md
-                Item { Layout.fillWidth: true }
-                Ui.EditorButton { text: "Cancel"; onClicked: savePresetDialog.close() }
-                Ui.EditorButton {
-                    objectName: "savePresetConfirm"
-                    text: "Save"
-                    variant: Ui.EditorButton.Primary
-                    onClicked: savePresetDialog.save()
-                }
+        footer: FormFooter {
+            Ui.EditorButton { text: "Cancel"; onClicked: savePresetDialog.close() }
+            Ui.EditorButton {
+                objectName: "savePresetConfirm"
+                text: "Save"
+                variant: Ui.EditorButton.Primary
+                onClicked: savePresetDialog.save()
             }
         }
     }

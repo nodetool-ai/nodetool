@@ -1,6 +1,7 @@
 #pragma once
 
 #include "NonlinearModalBody.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -106,7 +107,7 @@ public:
             writeIdx_[i] = 0;
             lpState_[i]  = 0.0;
             gain_[i]     = std::pow(10.0, -3.0 * (kDelayMs[i] * 0.001) / targetRt60);
-            lpCoeff_[i]  = 0.22 + 0.032 * static_cast<double>(i);
+            lpCoeff_[i]  = physix_rt::fdnLpFromRef48k(0.22 + 0.032 * static_cast<double>(i), fs_);
         }
         warmAlpha_ = 1.0 - std::exp(-kTwoPi * std::min(7400.0, 0.42 * fs_) / fs_);
         reset();
@@ -133,7 +134,7 @@ public:
             int rIdx = writeIdx_[i] - delays_[i];
             if (rIdx < 0) rIdx += size;
             const double d = buf_[i][static_cast<size_t>(rIdx)];
-            lpState_[i] = (1.0 - lpCoeff_[i]) * d + lpCoeff_[i] * lpState_[i];
+            lpState_[i] = physix_rt::flushDenormal((1.0 - lpCoeff_[i]) * d + lpCoeff_[i] * lpState_[i]);
             x[i] = lpState_[i] * gain_[i];
         }
 
@@ -169,8 +170,8 @@ public:
             else       hallR += mixed * sign;
         }
 
-        warmL_ += warmAlpha_ * (hallL - warmL_);
-        warmR_ += warmAlpha_ * (hallR - warmR_);
+        warmL_ = physix_rt::flushDenormal(warmL_ + warmAlpha_ * (hallL - warmL_));
+        warmR_ = physix_rt::flushDenormal(warmR_ + warmAlpha_ * (hallR - warmR_));
 
         outL = inL + roomMix * warmL_ * 0.62;
         outR = inR + roomMix * warmR_ * 0.62;
@@ -265,7 +266,9 @@ public:
         v.age = 0;
         // Stereophonic percussion stage placement: low bars/kettle left -> high bars/chimes right
         const double normNote = std::clamp((static_cast<double>(midiNote) - 36.0) / 48.0, 0.0, 1.0);
-        v.pan = 0.24 + 0.52 * normNote;
+        v.pan  = 0.24 + 0.52 * normNote;
+        v.panL = std::cos(v.pan * 0.5 * kPi);
+        v.panR = std::sin(v.pan * 0.5 * kPi);
         v.body.trigger(midiNote, velocity01, params_);
 
         lastVoiceIdx_ = idx;
@@ -275,6 +278,12 @@ public:
     void noteOff(int /*midiNote*/) noexcept
     {
         // Struck percussion rings out naturally according to its physical modal damping!
+    }
+
+    void allNotesOff() noexcept
+    {
+        for (auto& v : voices_)
+            v.body.forceDamp();
     }
 
     void renderSample(float& outL, float& outR) noexcept
@@ -297,11 +306,9 @@ public:
                 continue;
             }
 
-            const double panL = std::cos(v.pan * 0.5 * kPi);
-            const double panR = std::sin(v.pan * 0.5 * kPi);
-            // Preserve intra-voice 3D modal width while centering on stage pan
-            dryL += (vL * 0.78 + vR * 0.22) * panL;
-            dryR += (vR * 0.78 + vL * 0.22) * panR;
+            // Preserve intra-voice 3D modal width while centering on cached stage pan
+            dryL += (vL * 0.78 + vR * 0.22) * v.panL;
+            dryR += (vR * 0.78 + vL * 0.22) * v.panR;
         }
 
         double wetL = 0.0;
@@ -391,8 +398,10 @@ public:
 private:
     struct Voice
     {
-        uint64_t           age = 0;
-        double             pan = 0.5;
+        uint64_t           age  = 0;
+        double             pan  = 0.5;
+        double             panL = 0.70710678;
+        double             panR = 0.70710678;
         NonlinearModalBody body;
     };
 

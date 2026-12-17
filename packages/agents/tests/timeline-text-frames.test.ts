@@ -223,7 +223,8 @@ describe("drawText — shadow", () => {
 
   it("casts one shadow, from the outline, when the title is stroked", () => {
     // The pen is the outer edge; a second cast from the fill would darken the
-    // silhouette twice and read as a heavier shadow than was asked for.
+    // silhouette twice and read as a heavier shadow than was asked for. A
+    // half-transparent shadow shows it: two stacked casts raise the alpha.
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext("2d") as unknown as RasterContext2D;
     drawText(
@@ -231,7 +232,7 @@ describe("drawText — shadow", () => {
       title({
         color: "#ffffff",
         stroke: { color: "#ffffff", widthPx: 8 },
-        shadow: { color: "#7f0000", blurPx: 0, offsetX: 40, offsetY: 0 }
+        shadow: { color: "rgba(127, 0, 0, 0.5)", blurPx: 0, offsetX: 40, offsetY: 0 }
       }),
       W,
       H
@@ -241,14 +242,19 @@ describe("drawText — shadow", () => {
       W,
       H
     );
-    // Clear of the glyphs, the cast is exactly the colour asked for — a second
-    // opaque pass over the same pixels would still read 0x7f, so probe the
-    // channel that stacking would raise instead.
     const cast = pixels.bounds(
-      (rgba) => rgba[3] > 200 && rgba[0] > 100 && rgba[0] < 160 && rgba[1] < 40
+      (rgba) => rgba[3] > 24 && rgba[0] > 100 && rgba[0] < 160 && rgba[1] < 40
     );
     expect(cast).not.toBeNull();
-    expect(pixels.at(cast!.right - 2, cast!.centerY)[0]).toBeLessThan(160);
+    let peak = 0;
+    for (let y = cast!.top; y <= cast!.bottom; y++) {
+      for (let x = cast!.left; x <= cast!.right; x++) {
+        const [r, g, , a] = pixels.at(x, y);
+        if (r > 100 && r < 160 && g < 40) peak = Math.max(peak, a);
+      }
+    }
+    expect(peak).toBeGreaterThan(100);
+    expect(peak).toBeLessThan(180);
   });
 });
 

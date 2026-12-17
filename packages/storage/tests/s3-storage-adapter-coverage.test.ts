@@ -380,3 +380,82 @@ describe("S3StorageAdapter lazy client", () => {
     expect(url).toBe("http://localhost:9000/b/k.bin");
   });
 });
+
+describe("S3StorageAdapter retrieveRange", () => {
+  it("passes the inclusive range to the client and returns its body", async () => {
+    const getObject = vi.fn(async () => ({ body: new Uint8Array([7, 8]) }));
+    const adapter = new S3StorageAdapter({ bucket: "b", client: makeClient({ getObject }) });
+    const bytes = await adapter.retrieveRange("s3://b/k.mp4", { start: 2, end: 3 });
+    expect(bytes).toEqual(new Uint8Array([7, 8]));
+    expect(getObject).toHaveBeenCalledWith({
+      bucket: "b",
+      key: "k.mp4",
+      range: { start: 2, end: 3 }
+    });
+  });
+
+  it("is null for a missing object and for another bucket", async () => {
+    const adapter = new S3StorageAdapter({ bucket: "b", client: makeClient() });
+    expect(await adapter.retrieveRange("s3://b/none", { start: 0, end: 1 })).toBeNull();
+    expect(await adapter.retrieveRange("s3://other/k", { start: 0, end: 1 })).toBeNull();
+  });
+});
+
+describe("S3StorageAdapter copy", () => {
+  it("copies inside the bucket under the adapter prefix", async () => {
+    const copyObject = vi.fn(async () => undefined);
+    const adapter = new S3StorageAdapter({
+      bucket: "b",
+      prefix: "ws",
+      client: makeClient({ copyObject })
+    });
+    const uri = await adapter.copy("s3://b/ws/a.mp4", "dir/b.mp4");
+    expect(uri).toBe("s3://b/ws/dir/b.mp4");
+    expect(copyObject).toHaveBeenCalledWith({
+      bucket: "b",
+      key: "ws/dir/b.mp4",
+      sourceBucket: "b",
+      sourceKey: "ws/a.mp4"
+    });
+  });
+
+  it("is null when the source is missing", async () => {
+    const adapter = new S3StorageAdapter({
+      bucket: "b",
+      client: makeClient({
+        copyObject: vi.fn(async () => {
+          throw new S3Error("NoSuchKey", "missing", 404);
+        })
+      })
+    });
+    expect(await adapter.copy("s3://b/a.mp4", "b.mp4")).toBeNull();
+  });
+
+  it("is null when the client has no copy, and throws on another failure", async () => {
+    const plain = new S3StorageAdapter({ bucket: "b", client: makeClient() });
+    expect(await plain.copy("s3://b/a", "b")).toBeNull();
+    const failing = new S3StorageAdapter({
+      bucket: "b",
+      client: makeClient({
+        copyObject: vi.fn(async () => {
+          throw new S3Error("AccessDenied", "no", 403);
+        })
+      })
+    });
+    await expect(failing.copy("s3://b/a", "b")).rejects.toThrow(/copy failed/);
+  });
+});
+
+describe("S3StorageAdapter createUploadUrl", () => {
+  it("tells the client to send the Cache-Control a server upload stores", async () => {
+    const adapter = new S3StorageAdapter({
+      bucket: "b",
+      client: makeClient({ presignPutObject: vi.fn(async () => "https://b.test/put") })
+    });
+    const target = await adapter.createUploadUrl("u/a.png", { contentType: "image/png" });
+    expect(target?.headers).toEqual({
+      "cache-control": "max-age=604800",
+      "content-type": "image/png"
+    });
+  });
+});

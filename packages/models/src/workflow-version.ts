@@ -4,7 +4,7 @@
 
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { workflowVersions } from "./schema/workflow-versions.js";
 import type { WorkflowGraph } from "./workflow.js";
 

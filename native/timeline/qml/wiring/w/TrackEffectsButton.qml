@@ -23,14 +23,6 @@ TrackIconButton {
         }
         return null
     }
-    function regionOfGroup(layout, groupId) {
-        const regions = ["left", "right", "bottom", "viewport"]
-        for (let i = 0; i < regions.length; ++i) {
-            const list = layout && layout.regions ? (layout.regions[regions[i]] || []) : []
-            if (list.some(g => g.id === groupId)) return regions[i]
-        }
-        return "bottom"
-    }
     onClicked: {
         const editor = editorAbove()
         const store = editor ? editor.dockStore : null
@@ -45,9 +37,9 @@ TrackIconButton {
             const fxGroup = canvas.groupIdOfPanel("trackEffects")
             const tracksGroup = canvas.groupIdOfPanel("tracks")
             if (fxGroup && fxGroup === tracksGroup) {
-                const region = regionOfGroup(store.layout, tracksGroup)
+                const region = store.regionOfGroup(tracksGroup)
                 const zone = region === "left" || region === "right" ? "bottom" : "right"
-                canvas.dropPanel("trackEffects", {kind: "zone", region: region, groupId: tracksGroup, zone: zone})
+                store.splitPanelZone("trackEffects", region, tracksGroup, zone)
             }
             canvas.revealPanel("trackEffects")
         } else if (store) {

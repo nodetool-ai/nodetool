@@ -33,12 +33,14 @@ public:
         filter_.prepare(sampleRate_);
         filterEnv_.prepare(sampleRate_);
         ampEnv_.prepare(sampleRate_);
-        glideSmoother_.prepare(sampleRate_, 0.01);
-        cutoffSmoother_.prepare(sampleRate_, 0.004);
+        glideSmoother_.prepare(sampleRate_, 0.0005);
+        cutoffLogSmoother_.prepare(sampleRate_, 0.006);
+        lastGlideOn_ = false;
+        lastGlideTime_ = -1.0f;
         reset();
     }
 
-    void reset() noexcept
+    void reset(double initialCutoffHz = 1200.0) noexcept
     {
         osc1_.reset(0.0);
         osc2_.reset(0.17);
@@ -52,18 +54,28 @@ public:
         lastVcaOut_ = 0.0f;
         activeNote_ = -1;
         held_ = false;
+        sustained_ = false;
         velocity_ = 1.0f;
         targetPitch_ = 60.0;
+        glideSmoother_.setTimeConstant(0.0005);
         glideSmoother_.reset(60.0);
-        cutoffSmoother_.reset(1200.0);
+        lastGlideOn_ = false;
+        lastGlideTime_ = -1.0f;
+        cutoffLogSmoother_.reset(std::log2(dsp::clampd(initialCutoffHz, 20.0, 20000.0)));
         age_ = 0;
         paraNote1_ = paraNote2_ = paraNote3_ = 60.0;
+    }
+
+    void snapCutoff(double cutoffHz) noexcept
+    {
+        cutoffLogSmoother_.reset(std::log2(dsp::clampd(cutoffHz, 20.0, 20000.0)));
     }
 
     void startNote(int midiNote, float velocity, bool retriggerEnvelopes, bool jumpPitchImmediately) noexcept
     {
         activeNote_ = midiNote;
         held_ = true;
+        sustained_ = false;
         // Authentic Minimoog keyboard wasn't velocity-sensitive, so apply a very gentle, musical
         // dynamic range (0.72 .. 1.0) so MIDI controllers still feel expressive without losing Model D punch!
         velocity_ = 0.72f + 0.28f * dsp::clampf(velocity, 0.0f, 1.0f);
@@ -91,6 +103,7 @@ public:
     {
         activeNote_ = midiNote;
         held_ = true;
+        sustained_ = false;
         velocity_ = 0.72f + 0.28f * dsp::clampf(velocity, 0.0f, 1.0f);
         targetPitch_ = static_cast<double>(midiNote);
         if (retriggerEnvelopes)
@@ -100,15 +113,37 @@ public:
         }
     }
 
-    void stopNote() noexcept
+    void stopNote(bool sustainPedalDown = false) noexcept
     {
         held_ = false;
-        filterEnv_.noteOff();
-        ampEnv_.noteOff();
+        if (sustainPedalDown)
+        {
+            sustained_ = true;
+        }
+        else
+        {
+            sustained_ = false;
+            filterEnv_.noteOff();
+            ampEnv_.noteOff();
+        }
     }
 
-    bool isActive() const noexcept { return ampEnv_.isActive() || held_; }
+    void releaseSustain() noexcept
+    {
+        if (sustained_)
+        {
+            sustained_ = false;
+            if (!held_)
+            {
+                filterEnv_.noteOff();
+                ampEnv_.noteOff();
+            }
+        }
+    }
+
+    bool isActive() const noexcept { return ampEnv_.isActive() || held_ || sustained_; }
     bool isHeld() const noexcept { return held_; }
+    bool isSustained() const noexcept { return sustained_; }
     int  getActiveNote() const noexcept { return activeNote_; }
     uint64_t getAge() const noexcept { return age_; }
     void setAge(uint64_t a) noexcept { age_ = a; }
@@ -119,22 +154,27 @@ public:
                                double pitchBendSemitones,
                                bool paraphonicMode) noexcept
     {
-        if (!ampEnv_.isActive() && !held_)
+        if (!ampEnv_.isActive() && !held_ && !sustained_)
         {
             lastVcaOut_ = 0.0f;
             return 0.0f;
         }
 
-        // Exponential RC glide (portamento)
-        if (p.glideOn && p.glideTime > 0.001f)
+        // Exponential RC glide (portamento) — only recompute std::exp when glide params change!
+        const bool glideActive = (p.glideOn && p.glideTime > 0.001f);
+        if (glideActive != lastGlideOn_ || (glideActive && std::fabs(p.glideTime - lastGlideTime_) > 1.0e-6f))
         {
-            // Map 0..1 logarithmically to 4 ms .. 1.8 s
-            const double glideSec = 0.004 * std::pow(450.0, static_cast<double>(p.glideTime));
-            glideSmoother_.setTimeConstant(glideSec);
-        }
-        else
-        {
-            glideSmoother_.setTimeConstant(0.0005); // Crisp instant pitch without zipper click
+            lastGlideOn_ = glideActive;
+            lastGlideTime_ = p.glideTime;
+            if (glideActive)
+            {
+                const double glideSec = 0.004 * std::pow(450.0, static_cast<double>(p.glideTime));
+                glideSmoother_.setTimeConstant(glideSec);
+            }
+            else
+            {
+                glideSmoother_.setTimeConstant(0.0005); // Crisp instant pitch without zipper click
+            }
         }
 
         const double glidedMidi = glideSmoother_.process(targetPitch_);
@@ -220,8 +260,9 @@ public:
         const double fEnv = filterEnv_.process(p.fEnvAttack, p.fEnvDecay, p.fEnvSustain, p.decaySwitchOn);
         const double aEnv = ampEnv_.process(p.aEnvAttack, p.aEnvDecay, p.aEnvSustain, p.decaySwitchOn);
 
-        // Smooth base cutoff to eliminate zipper noise on UI sweeps
-        const double baseCut = cutoffSmoother_.process(static_cast<double>(p.filterCutoff));
+        // Smooth base cutoff in log2/octave space to eliminate zipper noise with perceptually uniform sweeps
+        const double targetLog2Cut = std::log2(dsp::clampd(static_cast<double>(p.filterCutoff), 20.0, 20000.0));
+        const double baseLog2Cut = cutoffLogSmoother_.process(targetLog2Cut);
 
         // Keyboard Tracking: KBD CTRL 1 = 1/3, KBD CTRL 2 = 2/3, both = 1.0 (exact 12-TET pitch tracking!)
         const double kbdTrack = (p.filterKbd1 ? (1.0 / 3.0) : 0.0)
@@ -236,7 +277,7 @@ public:
                                      ? (static_cast<double>(modSource) * modDepth * 3.8)
                                      : 0.0;
 
-        const double modCutoffHz = baseCut * std::pow(2.0, kbdOctaves + envOctaves + fmOctaves);
+        const double modCutoffHz = std::exp2(baseLog2Cut + kbdOctaves + envOctaves + fmOctaves);
 
         // 4x Oversampled ZDF Nonlinear 24 dB/oct Transistor Ladder Filter
         const double bassComp = p.filterBassComp ? 0.32 : 0.0;
@@ -262,12 +303,15 @@ private:
     dsp::MoogContour filterEnv_;
     dsp::MoogContour ampEnv_;
     dsp::OnePoleSmoother glideSmoother_;
-    dsp::OnePoleSmoother cutoffSmoother_;
+    dsp::OnePoleSmoother cutoffLogSmoother_;
+    bool lastGlideOn_ = false;
+    float lastGlideTime_ = -1.0f;
 
     double lfoPhase_ = 0.0;
     float lastVcaOut_ = 0.0f;
     int activeNote_ = -1;
     bool held_ = false;
+    bool sustained_ = false;
     float velocity_ = 1.0f;
     double targetPitch_ = 60.0;
     double paraNote1_ = 60.0, paraNote2_ = 60.0, paraNote3_ = 60.0;

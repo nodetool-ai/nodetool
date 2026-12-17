@@ -19,6 +19,9 @@
     },
     {
       "path": "../runtime"
+    },
+    {
+      "path": "../service-module"
     }
   ]
 }

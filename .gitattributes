@@ -15,6 +15,10 @@ packages/app-export/src/*.generated.ts text eol=lf
 # TypeScript generators compare their output with checked-in source files.
 *.ts text eol=lf
 
+# Generated protocol C++ headers and sources are compared byte-for-byte against LF output.
+native/protocol/include/nodetool/protocol/generated/** text eol=lf
+native/protocol/src/generated/** text eol=lf
+
 # The generated Comfy template source embeds this license verbatim.
 packages/runtime/tests/fixtures/comfy-templates/LICENSE text eol=lf
 # Demo pages built from web/ (`npm run build:*-embed`). Review the source, not the output.

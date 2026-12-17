@@ -21,12 +21,25 @@ const CONTENT_TYPE_TO_EXTENSION: Record<string, string> = {
   "application/zip": "zip",
   "audio/mpeg": "mp3",
   "audio/mp3": "mp3",
+  "audio/x-mpeg": "mp3",
   "audio/wav": "wav",
-  "audio/ogg": "ogg",
-  "audio/aac": "aac",
   "audio/x-wav": "wav",
+  "audio/vnd.wave": "wav",
+  "audio/wave": "wav",
+  "audio/aiff": "aiff",
+  "audio/x-aiff": "aiff",
+  "audio/ogg": "ogg",
+  "audio/opus": "opus",
+  "audio/x-opus+ogg": "opus",
+  "audio/aac": "aac",
+  "audio/x-aac": "aac",
+  "audio/flac": "flac",
   "audio/x-flac": "flac",
+  "audio/mp4": "m4a",
+  "audio/m4a": "m4a",
   "audio/x-m4a": "m4a",
+  "audio/mp4a-latm": "m4a",
+  "audio/webm": "webm",
   "video/mp4": "mp4",
   "video/mpeg": "mpeg",
   "video/quicktime": "mov",
@@ -38,9 +51,15 @@ const CONTENT_TYPE_TO_EXTENSION: Record<string, string> = {
   "font/otf": "otf"
 };
 
+function normalizedMediaType(contentType: string): string {
+  const semi = contentType.indexOf(";");
+  const base = semi === -1 ? contentType : contentType.slice(0, semi);
+  return base.trim().toLowerCase();
+}
+
 /** Whether the content type has its own stored extension (not `bin`). */
 export function hasAssetFileExtension(contentType: string): boolean {
-  return Object.hasOwn(CONTENT_TYPE_TO_EXTENSION, contentType);
+  return Object.hasOwn(CONTENT_TYPE_TO_EXTENSION, normalizedMediaType(contentType));
 }
 
 /** The asset's stored file name, with no owner prefix. */
@@ -48,8 +67,9 @@ export function getAssetFileName(
   assetId: string,
   contentType: string
 ): string {
-  const extension = hasAssetFileExtension(contentType)
-    ? CONTENT_TYPE_TO_EXTENSION[contentType]
+  const key = normalizedMediaType(contentType);
+  const extension = Object.hasOwn(CONTENT_TYPE_TO_EXTENSION, key)
+    ? CONTENT_TYPE_TO_EXTENSION[key]
     : "bin";
   return `${assetId}.${extension}`;
 }

@@ -84,18 +84,6 @@ jest.mock("../../hooks/storyboard/useExtractScriptFromBoard", () => ({
   useExtractScriptFromBoard: () => ({ extract })
 }));
 
-// Resume-by-stage is about which step mounts. The look step's body reaches the
-// generation store, the entity library and the cost estimate; `LookStep.test.tsx`
-// covers what it does, so here it only has to exist.
-jest.mock("../../components/setup/storyboard/LookStep", () => ({
-  LookStep: () => null,
-  LookFooterControls: () => null,
-  useLookStep: () => ({
-    canAdvance: true,
-    primaryDetail: undefined,
-    generate: jest.fn(async () => {})
-  })
-}));
 jest.mock("../../components/setup/storyboard/EntitiesStep", () => ({
   EntitiesStep: () => null
 }));
@@ -164,8 +152,7 @@ describe("StudioStoryboardPage setup stages", () => {
     ["idea", "Write shots"],
     ["genre", "Generate screenplay"],
     ["review", "Set up references"],
-    ["entities", "Choose the look"],
-    ["look", "Generate your storyboard"]
+    ["entities", "Open storyboard"]
   ] as const)("mounts the %s step, not the board", (stage, primary) => {
     useStoryboardStore.getState().ensureBoard(BOARD_ID);
     useStoryboardStore
@@ -175,6 +162,14 @@ describe("StudioStoryboardPage setup stages", () => {
 
     expect(screen.getByRole("button", { name: primary })).toBeInTheDocument();
     expect(screen.queryByTestId("board")).not.toBeInTheDocument();
+  });
+
+  it("mounts the board directly for a retired look stage", () => {
+    useStoryboardStore.getState().ensureBoard(BOARD_ID);
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "look" });
+    renderPage();
+
+    expect(screen.getByTestId("board")).toBeInTheDocument();
   });
 
   it("mounts the board at stage done", () => {

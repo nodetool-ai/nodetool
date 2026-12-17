@@ -1,8 +1,11 @@
 #include "entities/EntityAssist.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QUuid>
+#include <utility>
 
 namespace {
 const QString systemPrompt = QStringLiteral(
@@ -61,13 +64,24 @@ EntityAssist::EntityAssist(QObject* parent) : QObject(parent), m_transport(this)
 EntityAssist::~EntityAssist() { m_transport.disconnect(this); m_transport.close(); }
 void EntityAssist::configure(const QUrl& server, const QString& token) {
     cancelReference(); cancelAssist();
-    m_explicit = true; m_server = server; m_token = token;
+    m_explicit = true; m_server = server; m_token = token; m_localDataDir.clear();
     m_transport.configure(server, token);
 }
 bool EntityAssist::prepare() {
-    const auto target = nt::server::serverSaveTarget().value_or(nt::server::SaveTarget{});
+    const auto target = nt::server::generationTarget({}).value_or(nt::server::SaveTarget{});
+    // A local project: the provider sidecar of its data folder. The transport starts it.
+    if (!m_explicit && nt::server::isLocalTarget(target)) {
+        const auto dataDir = QString::fromStdU16String(target.host->dataDir().u16string());
+        if (m_localDataDir != dataDir) {
+            cancelReference(); cancelAssist();
+            m_server.clear(); m_token.clear(); m_localDataDir = dataDir;
+            m_transport.configure(target);
+        }
+        return true;
+    }
+    const bool wasLocal = !std::exchange(m_localDataDir, QString()).isEmpty();
     if ((!m_explicit || (m_server == target.server && m_token == target.token)) && !target.expectedInstance.isEmpty()) return false;
-    if (!m_explicit && (m_server != target.server || m_token != target.token)) {
+    if (!m_explicit && (wasLocal || m_server != target.server || m_token != target.token)) {
         cancelReference(); cancelAssist();
         m_server = target.server; m_token = target.token;
         m_transport.configure(m_server, m_token);

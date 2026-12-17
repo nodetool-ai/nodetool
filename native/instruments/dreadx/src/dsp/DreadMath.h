@@ -34,10 +34,63 @@ inline float midiToHz(float midiNote) noexcept {
 }
 
 inline float fastTanh(float x) noexcept {
-    if (x < -4.0f) return -1.0f;
-    if (x > 4.0f) return 1.0f;
+    // Padé [3/2] rational approximation: strictly C1-smooth & monotonic on [-3, +3], f(±3)=±1, f'(±3)=0
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f) return 1.0f;
     const float x2 = x * x;
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
+
+// Overflow-safe first antiderivative of tanh(x): F1(x) = ln(cosh(x))
+inline double adaaTanhF1(double x) noexcept {
+    const double ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0 * ax)) - 0.69314718055994530942;
+}
+
+// First-order Antiderivative Antialiasing (ADAA1) hyperbolic tangent saturator
+class AdaaTanh {
+public:
+    void reset() noexcept {
+        xPrev = 0.0;
+        f1Prev = 0.0;
+    }
+
+    float process(float xIn) noexcept {
+        const double x = static_cast<double>(xIn);
+        const double f1 = adaaTanhF1(x);
+        const double dx = x - xPrev;
+        double y = 0.0;
+        if (std::abs(dx) < 1.0e-5) {
+            y = std::tanh(0.5 * (x + xPrev));
+        } else {
+            y = (f1 - f1Prev) / dx;
+        }
+        xPrev = x;
+        f1Prev = f1;
+        return flushDenormal(static_cast<float>(y));
+    }
+
+private:
+    double xPrev = 0.0;
+    double f1Prev = 0.0;
+};
+
+// PolyBLEP band-limiting residual for a discontinuity at phase wrap 0/1
+inline float polyBlep(float phase, float dt) noexcept {
+    if (dt <= 0.0f) return 0.0f;
+    if (phase < dt) {
+        const float t = phase / dt;
+        return t + t - t * t - 1.0f;
+    }
+    if (phase > 1.0f - dt) {
+        const float t = (phase - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+inline float polyBlepSaw(float phase, float dt) noexcept {
+    return (2.0f * phase - 1.0f) - polyBlep(phase, dt);
 }
 
 inline float softLimit(float x) noexcept {
@@ -104,12 +157,13 @@ private:
     float a = 0.1f;
 };
 
-// Simple 5 Hz DC blocker
+// Exact SR-invariant 5 Hz DC blocker
 class DCBlocker {
 public:
     void prepare(float sampleRate) noexcept {
-        r = 1.0f - (kTwoPi * 5.0f / std::max(sampleRate, 8000.0f));
-        r = clampf(r, 0.985f, 0.9999f);
+        const double sr = std::max(static_cast<double>(sampleRate), 8000.0);
+        r = static_cast<float>(std::exp(-6.28318530717958647692 * 5.0 / sr));
+        r = clampf(r, 0.985f, 0.99995f);
         reset();
     }
 
@@ -126,38 +180,42 @@ public:
     }
 
 private:
-    float r = 0.9993f;
+    float r = 0.999345f;
     float x1 = 0.0f;
     float y1 = 0.0f;
 };
 
-// Cytomic TPT State Variable Filter (unconditionally stable under fast cutoff modulation)
+// Double-precision Cytomic TPT State Variable Filter (unconditionally stable across 44.1-192 kHz)
 class TptSvf {
 public:
     void reset() noexcept {
-        ic1eq = 0.0f;
-        ic2eq = 0.0f;
+        ic1eq = 0.0;
+        ic2eq = 0.0;
     }
 
     void setParams(float cutoffHz, float q, float sampleRate) noexcept {
-        const float fc = clampf(cutoffHz, 16.0f, sampleRate * 0.44f);
-        const float safeQ = clampf(q, 0.5f, 35.0f);
-        g = std::tan(kPi * fc / sampleRate);
-        k = 1.0f / safeQ;
-        a1 = 1.0f / (1.0f + g * (g + k));
+        const double sr = std::max(static_cast<double>(sampleRate), 8000.0);
+        const double fc = std::clamp(static_cast<double>(cutoffHz), 16.0, sr * 0.44);
+        const double safeQ = std::clamp(static_cast<double>(q), 0.5, 35.0);
+        g = std::tan(3.14159265358979323846 * fc / sr);
+        k = 1.0 / safeQ;
+        a1 = 1.0 / (1.0 + g * (g + k));
         a2 = g * a1;
         a3 = g * a2;
     }
 
-    void process(float v0, float& lp, float& bp, float& hp) noexcept {
-        const float v3 = v0 - ic2eq;
-        const float v1 = a1 * ic1eq + a2 * v3;
-        const float v2 = ic2eq + a2 * ic1eq + a3 * v3;
-        ic1eq = flushDenormal(2.0f * v1 - ic1eq);
-        ic2eq = flushDenormal(2.0f * v2 - ic2eq);
-        lp = v2;
-        bp = v1;
-        hp = v0 - k * v1 - v2;
+    void process(float v0In, float& lp, float& bp, float& hp) noexcept {
+        const double v0 = static_cast<double>(v0In);
+        const double v3 = v0 - ic2eq;
+        const double v1 = a1 * ic1eq + a2 * v3;
+        const double v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        ic1eq = 2.0 * v1 - ic1eq;
+        ic2eq = 2.0 * v2 - ic2eq;
+        if (std::abs(ic1eq) < 1.0e-24 || !std::isfinite(ic1eq)) ic1eq = 0.0;
+        if (std::abs(ic2eq) < 1.0e-24 || !std::isfinite(ic2eq)) ic2eq = 0.0;
+        lp = static_cast<float>(v2);
+        bp = static_cast<float>(v1);
+        hp = static_cast<float>(v0 - k * v1 - v2);
     }
 
     float processLP(float v0) noexcept {
@@ -179,8 +237,8 @@ public:
     }
 
 private:
-    float g = 0.1f, k = 1.0f, a1 = 1.0f, a2 = 0.0f, a3 = 0.0f;
-    float ic1eq = 0.0f, ic2eq = 0.0f;
+    double g = 0.1, k = 1.0, a1 = 1.0, a2 = 0.0, a3 = 0.0;
+    double ic1eq = 0.0, ic2eq = 0.0;
 };
 
 // Unconditionally-stable Coupled-Form Modal Resonator (ideal for rapidly pitch-warped Waterphone & plates)
@@ -235,22 +293,43 @@ private:
     bool active = true;
 };
 
-// Bounded chaotic 3D oscillator (Rössler/Lorenz hybrid) for organic water sloshing & tape drift
+// Bounded chaotic 3D oscillator (Rössler/Lorenz hybrid) with SR-invariant smoothing
 class ChaosLFO {
 public:
-    void reset(float seedOffset = 0.0f) noexcept {
-        x = 0.35f + 0.17f * std::sin(seedOffset * 1.7f);
-        y = -0.22f + 0.19f * std::cos(seedOffset * 2.3f);
-        z = 0.51f + 0.13f * std::sin(seedOffset * 3.1f);
+    void prepare(float sampleRate, float seedOffset = 0.0f) noexcept {
+        sr = std::max(sampleRate, 8000.0f);
+        initialSeedOffset = seedOffset;
+        lpX.setCutoff(15.3f, sr); // Matches 0.002 coeff @ 48 kHz across all sample rates
+        lpY.setCutoff(15.3f, sr);
+        reset(seedOffset);
+    }
+
+    void reset(float seedOffset) noexcept {
+        initialSeedOffset = seedOffset;
+        reset();
+    }
+
+    void reset() noexcept {
+        x = 0.35f + 0.17f * std::sin(initialSeedOffset * 1.7f);
+        y = -0.22f + 0.19f * std::cos(initialSeedOffset * 2.3f);
+        z = 0.51f + 0.13f * std::sin(initialSeedOffset * 3.1f);
+        outX = 0.0f;
+        outY = 0.0f;
+        outZ = 0.0f;
         lpX.reset(0.0f);
         lpY.reset(0.0f);
-        lpX.setCoeff(0.002f);
-        lpY.setCoeff(0.002f);
+        lpX.setCutoff(15.3f, sr);
+        lpY.setCutoff(15.3f, sr);
     }
 
     void step(float rateHz, float sampleRate) noexcept {
+        if (std::abs(sampleRate - sr) > 1.0f) {
+            sr = std::max(sampleRate, 8000.0f);
+            lpX.setCutoff(15.3f, sr);
+            lpY.setCutoff(15.3f, sr);
+        }
         // Stable Lorenz integration scaled for smooth sub-audio chaos
-        const float dt = clampf(rateHz * 3.2f / std::max(sampleRate, 8000.0f), 1.0e-6f, 0.004f);
+        const float dt = clampf(rateHz * 3.2f / sr, 1.0e-6f, 0.004f);
         constexpr float sigma = 10.0f;
         constexpr float rho = 28.0f;
         constexpr float beta = 8.0f / 3.0f;
@@ -264,7 +343,7 @@ public:
         z = clampf(z + dz * dt, 0.0f, 55.0f);
 
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
-            reset(0.5f);
+            reset();
         }
 
         outX = lpX.process(clampf(x * 0.055f, -1.0f, 1.0f));
@@ -277,6 +356,8 @@ public:
     float getZ() const noexcept { return outZ; }
 
 private:
+    float sr = 48000.0f;
+    float initialSeedOffset = 0.0f;
     float x = 0.35f, y = -0.22f, z = 0.51f;
     float outX = 0.0f, outY = 0.0f, outZ = 0.0f;
     OnePoleLP lpX, lpY;

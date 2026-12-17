@@ -24,6 +24,7 @@ import {
 import {
   useResizeBottomPanel,
   bottomPanelHeight,
+  setBottomStripVisible,
   BOTTOM_PANEL_MIN_DRAG_SIZE,
   BOTTOM_PANEL_MAX_SIZE
 } from "../../hooks/handlers/useResizeBottomPanel";
@@ -40,6 +41,7 @@ import {
   type ActivityStatus
 } from "./activity/useActivityStatus";
 import WorkerStatusIndicator from "../workers/WorkerStatusIndicator";
+import { useActiveWorker } from "../../hooks/useWorkers";
 import {
   VersionHistoryPanel,
   type RestoredWorkflowTokens
@@ -398,6 +400,7 @@ const PanelBottom: React.FC = () => {
   });
   const activityOpen = isVisible && activeView === "activity";
   const activity = useActivityStatus(activityOpen);
+  const activeWorker = useActiveWorker();
 
   const openActivity = useCallback(
     (view?: "logs" | "trace") => {
@@ -416,14 +419,35 @@ const PanelBottom: React.FC = () => {
   });
   useCombo(["l"], () => openActivity("logs"), false, !timelineEditing);
 
+  const onChromeRoute =
+    path.startsWith("/editor") || path.startsWith("/workspace");
+  const hasStripContent = Boolean(
+    notice ||
+      workerLabel ||
+      activeWorker ||
+      activity.visible ||
+      (workflowActive && currentWorkflowId)
+  );
+
+  useEffect(() => {
+    setBottomStripVisible(onChromeRoute && hasStripContent);
+    return () => setBottomStripVisible(false);
+  }, [onChromeRoute, hasStripContent]);
+
   // Shown in the legacy editor (/editor) and the unified workspace (/workspace).
-  if (!path.startsWith("/editor") && !path.startsWith("/workspace")) {
+  // Collapse completely when closed and no status/activity/workflow readout is shown.
+  if (!onChromeRoute || (!isVisible && !hasStripContent)) {
     return null;
   }
 
   const openHeight =
     typeof window !== "undefined"
-      ? bottomPanelHeight(isVisible, panelSize, window.innerHeight)
+      ? bottomPanelHeight(
+          isVisible,
+          panelSize,
+          window.innerHeight,
+          hasStripContent
+        )
       : isVisible
         ? panelSize
         : HEADER_HEIGHT;

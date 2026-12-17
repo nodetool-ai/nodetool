@@ -1,5 +1,6 @@
 #include "TargetingEditAdapter.h"
 #include "edit/MusicTypedClip.h"
+#include "edit/SpeechJoins.h"
 #include "edit/StructureEdits.h"
 #include "edit/targeting/TargetingEdits.h"
 #include <QJsonArray>
@@ -163,6 +164,9 @@ nt::app::EditResult removeRange(const nt::schema::Root& root, const TargetingSta
         doc.editCold([&](auto& cold) { cold.mediaTracks = std::move(list); });
         nt::schema::dropExtrasKey(doc.extras, QStringLiteral("mediaTracks"));
         next = std::make_shared<const nt::schema::Document>(std::move(doc));
+    }
+    if (const auto fade = joinFadeOf(p); fade.active()) {
+        next = std::make_shared<const nt::schema::Document>(fadeSpeechJoins(*next, fade, startMs, ripple ? startMs : endMs));
     }
     return {next, {}};
 }

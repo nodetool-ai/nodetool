@@ -7,7 +7,7 @@ import { BASE_URL } from "./BASE_URL";
 import { trpcClient } from "../trpc/client";
 import { Asset, AssetList, AssetSearchResult } from "./ApiTypes";
 import { QueryClient, QueryKey } from "@tanstack/react-query";
-import { assetIdFromRef } from "@nodetool-ai/protocol";
+import { assetIdFromRef, isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import { AppError, createErrorMessage } from "../utils/errorHandling";
 import {
   prepareUploadFile,
@@ -245,16 +245,16 @@ const uploadAsset = async (
   }
 };
 
-// Note: the tRPC `assets.list` procedure takes no cursor — it returns up to
-// `page_size` (default 10000) assets in one page, so there is no client-side
-// cursor pagination. Recursive listing goes through the separate
-// `assets.recursive` procedure (see `load`).
+// Both `assets.list` and `assets.recursive` page with `page_size` and the
+// `next` cursor of the previous page. Without `page_size`, `assets.list`
+// returns up to 10000 assets and `assets.recursive` the whole tree.
 type AssetQuery = {
-  workflow_id?: string | null;
   parent_id?: string | null;
   content_type?: string | null;
   project_id?: string;
   recursive?: boolean;
+  page_size?: number;
+  cursor?: string;
 };
 
 type AssetSearchQuery = {
@@ -412,22 +412,31 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
       if (query.project_id !== undefined) {
         recursiveInput.project_id = query.project_id;
       }
+      if (query.page_size !== undefined) {
+        recursiveInput.page_size = query.page_size;
+      }
+      if (query.cursor !== undefined) recursiveInput.cursor = query.cursor;
       const data = await trpcClient.assets.recursive.query(recursiveInput);
-      const normalized = normalizeAssetList(data.assets ?? []);
+      const normalized = normalizeAssetList(data.assets ?? []).filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
       for (const asset of normalized) {
         get().add(asset);
       }
-      return { next: null, assets: normalized };
+      return { next: data.next ?? null, assets: normalized };
     }
     const listInput: Parameters<typeof trpcClient.assets.list.query>[0] = {};
     if (query.parent_id !== undefined && query.parent_id !== null) {
       listInput.parent_id = query.parent_id;
     }
     if (query.content_type) listInput.content_type = query.content_type;
-    if (query.workflow_id) listInput.workflow_id = query.workflow_id;
     if (query.project_id !== undefined) listInput.project_id = query.project_id;
+    if (query.page_size !== undefined) listInput.page_size = query.page_size;
+    if (query.cursor !== undefined) listInput.cursor = query.cursor;
     const data = await trpcClient.assets.list.query(listInput);
-    const normalized = normalizeAssetList(data.assets);
+    const normalized = normalizeAssetList(data.assets).filter(
+      (asset) => !isSystemEntityMetadata(asset.metadata)
+    );
     for (const asset of normalized) {
       get().add(asset);
     }
@@ -465,7 +474,22 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
         signal ? { signal } : {}
       );
       const result = data as AssetSearchResult;
-      return { ...result, assets: normalizeAssetList(result.assets) };
+      const normalized = normalizeAssetList(result.assets);
+      const visible = normalized.filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
+      const filteredOut = normalized.length - visible.length;
+      const searchResult: AssetSearchResult = {
+        ...result,
+        assets: visible
+      };
+      if (typeof result.total_count === "number" && filteredOut > 0) {
+        searchResult.total_count = Math.max(
+          visible.length,
+          result.total_count - filteredOut
+        );
+      }
+      return searchResult;
     } catch (error) {
       if (
         error instanceof Error &&

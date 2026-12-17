@@ -7,8 +7,9 @@ Column {
     id: list
     // JSON data from the document, controller, or shared JavaScript API.
     required property var effect
+    readonly property string effectType: effect ? (effect.type ?? "") : ""
     // JSON records consumed by the shared registry, menu, or control API.
-    property var knobs: TrackEffectsReference.data.knobs[effect.type] ?? []
+    property var knobs: TrackEffectsReference.data.knobs[effectType] ?? []
     property bool disabled: false
     signal preview(var patch)
     signal commit(var patch)

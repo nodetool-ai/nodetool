@@ -107,7 +107,11 @@ void EditorWindow::showComfyTargetMenu() {
         return action;
     };
     connect(radio(tr("Comfy Cloud"), tr("Comfy's GPUs, with your COMFY_API_KEY"), kind == QLatin1String("cloud")),
-            &QAction::triggered, comfy, &node_editor::ComfyBackend::selectCloud);
+            &QAction::triggered, this, [this, comfy] {
+                const bool same = comfy->kind() == QLatin1String("cloud");
+                comfy->selectCloud();
+                if (same && comfyWorkflow_ && !comfyCatalogLoaded_ && !comfyCatalogLoading_) { reloadComfyCatalog(); }
+            });
     for (const auto &value : comfy->workers()) {
         const auto worker = value.toMap();
         const auto id = worker["id"].toString();
@@ -120,7 +124,11 @@ void EditorWindow::showComfyTargetMenu() {
     auto *server = radio(serverUrl.isEmpty() ? tr("ComfyUI server") : comfy->label(),
                          serverUrl.isEmpty() ? tr("Enter a URL below") : serverUrl, kind == QLatin1String("server"));
     server->setEnabled(!serverUrl.isEmpty());
-    connect(server, &QAction::triggered, comfy, [comfy, serverUrl] { comfy->selectServer(serverUrl); });
+    connect(server, &QAction::triggered, this, [this, comfy, serverUrl] {
+        const bool same = comfy->kind() == QLatin1String("server") && comfy->serverUrl() == serverUrl;
+        comfy->selectServer(serverUrl);
+        if (same && comfyWorkflow_ && !comfyCatalogLoaded_ && !comfyCatalogLoading_) { reloadComfyCatalog(); }
+    });
     auto *address = menu.addAction(tr("Set ComfyUI server URL…"));
     address->setObjectName(QStringLiteral("comfy-server-url"));
     QPointer<EditorWindow> self(this);

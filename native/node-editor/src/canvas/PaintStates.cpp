@@ -60,15 +60,32 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
   if (zoom > zoomedOutThreshold && (kind == CardKind::Node || kind == CardKind::Reroute)) {
     const auto &hover = scene.hoveredHandle();
     const auto &focus = model.focusedHandle();
+    const bool allowInlinePortLabels = kind == CardKind::Node && !layout.collapsed && layout.body != CardBody::Content;
+    const bool allowOutputLabels = allowInlinePortLabels && layout.body != CardBody::Preview &&
+                                   layout.body != CardBody::Output && layout.body != CardBody::ConstantString;
     for (const auto side : {PortType::In, PortType::Out}) {
       const auto &rows = side == PortType::In ? layout.inputY : layout.outputY;
       for (PortIndex index = 0; index < PortIndex(rows.size()); ++index) {
         if (!model.portVisible(id, side, index)) { continue; }
         const auto type = kind == CardKind::Reroute ? model.rerouteHandleType(id)
                                                     : model.portData<QString>(id, side, index, PortRole::DataType);
+        QString portLabel;
+        if (side == PortType::In && allowInlinePortLabels) {
+          for (const auto &row : layout.rows) {
+            if (row.kind == NodeRowKind::Handle && row.port == int(index) && row.renameLabelRect.isEmpty()) {
+              portLabel = row.label;
+              break;
+            }
+          }
+        } else if (side == PortType::Out && allowOutputLabels &&
+                   model.portName(id, side, index) != QLatin1String("__control__")) {
+          portLabel = model.portData<QString>(id, side, index, PortRole::Caption);
+        }
         state.handles.append(HandlePaintState{
             .position = scene.nodeGeometry().portPosition(id, side, index),
             .color = typeColor(type),
+            .label = std::move(portLabel),
+            .output = side == PortType::Out,
             .collect = side == PortType::In && model.portIsCollect(id, side, index),
             .hovered = hover.node == id && hover.type == side && hover.index == index,
             .focused = state.focused && focus.side == side && model.portName(id, side, index) == focus.name,

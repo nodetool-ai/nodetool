@@ -42,20 +42,48 @@ QString referenceId(const QJsonObject& image) {
     uri.remove(0, 8); const auto extension = uri.lastIndexOf('.');
     return extension > 0 ? uri.left(extension) : uri;
 }
-QJsonArray selectedEntities(const QJsonObject& board, const QJsonObject& shot, const QJsonArray& library) {
+QJsonArray selectedEntities(const QJsonObject& board, const QJsonObject& shot, const QJsonArray& library, QStringList* unresolved = nullptr) {
     QHash<QString, QJsonObject> byId;
     for (const auto& value : library) { const auto entity = value.toObject(); byId.insert(entity.value("id").toString(), entity); }
     QStringList text;
     for (const auto& key : {"action", "motion", "dialogue", "narration", "slug"}) { text.append(shot.value(key).toString()); }
     const auto lower = text.join('\n').toLower();
+    const bool hasExplicit = shot.contains("entity_ids") && shot.value("entity_ids").isArray();
     const auto explicitIds = shot.value("entity_ids").toArray();
     QJsonArray result;
+    QSet<QString> seenSelected;
+    QSet<QString> seenUnresolved;
+    const auto noteUnresolved = [&](const QString& entityId) {
+        if (unresolved && !entityId.isEmpty() && !seenUnresolved.contains(entityId)) {
+            seenUnresolved.insert(entityId);
+            unresolved->append(entityId);
+        }
+    };
+    QSet<QString> boardCast;
     for (const auto& value : board.value("entityIds").toArray()) {
-        const auto entity = byId.value(value.toString()); if (entity.isEmpty()) { continue; }
-        const auto kind = entity.value("kind").toString(); const auto name = entity.value("name").toString().trimmed().toLower();
-        const bool selected = shot.contains("entity_ids") && shot.value("entity_ids").isArray()
-            ? explicitIds.contains(entity.value("id")) : kind == "style" || kind == "location" || (!name.isEmpty() && lower.contains(name));
-        if (selected) { result.append(entity); }
+        const auto entityId = value.toString();
+        if (entityId.isEmpty()) { continue; }
+        boardCast.insert(entityId);
+        if (hasExplicit && !explicitIds.contains(entityId)) { continue; }
+        const auto entity = byId.value(entityId);
+        if (entity.isEmpty()) {
+            noteUnresolved(entityId);
+            continue;
+        }
+        const auto kind = entity.value("kind").toString();
+        const auto name = entity.value("name").toString().trimmed().toLower();
+        const bool selected = hasExplicit || kind == "style" || kind == "location" || (!name.isEmpty() && lower.contains(name));
+        if (selected && !seenSelected.contains(entityId)) {
+            seenSelected.insert(entityId);
+            result.append(entity);
+        }
+    }
+    if (hasExplicit) {
+        for (const auto& value : explicitIds) {
+            const auto entityId = value.toString();
+            if (entityId.isEmpty() || boardCast.contains(entityId)) { continue; }
+            if (!byId.contains(entityId)) { noteUnresolved(entityId); }
+        }
     }
     return result;
 }
@@ -75,6 +103,35 @@ QString conditioningHash(const QJsonArray& entities) {
     return entries.isEmpty() ? QString{} : hash('[' + entries.join(',') + ']');
 }
 
+}
+QStringList storyboardEntityIds(const QJsonObject& board, const QString& shotId) {
+    QStringList ids;
+    QSet<QString> seen;
+    const auto append = [&ids, &seen](const QString& entityId) {
+        if (!entityId.isEmpty() && !seen.contains(entityId)) {
+            seen.insert(entityId);
+            ids.append(entityId);
+        }
+    };
+    const auto document = board.value("document").toObject();
+    for (const auto& value : document.value("entityIds").toArray()) { append(value.toString()); }
+    if (!shotId.isEmpty()) {
+        if (const auto resolved = shotIdOf(board, shotId)) {
+            for (const auto& value : document.value("shots").toArray()) {
+                const auto shot = value.toObject();
+                if (shot.value("id").toString() != *resolved) { continue; }
+                for (const auto& entityId : shot.value("entity_ids").toArray()) { append(entityId.toString()); }
+                break;
+            }
+        }
+    }
+    return ids;
+}
+QString unresolvedCastMessage(const QStringList& unresolvedIds) {
+    if (unresolvedIds.isEmpty()) { return {}; }
+    return QStringLiteral("Unresolved cast %1: %2. Reload or update the storyboard cast before rendering.")
+        .arg(unresolvedIds.size() == 1 ? QStringLiteral("member") : QStringLiteral("members"),
+             unresolvedIds.join(QStringLiteral(", ")));
 }
 QJsonArray shotEntityLibrary(const QJsonArray& assets) {
     QJsonArray library;
@@ -121,7 +178,7 @@ std::optional<double> linkedShotRenderSeconds(const QJsonObject& shot, const QJs
 }
 QString composeShotPrompt(const QJsonObject& board, const QJsonObject& shot, const QString& kind) {
     auto mode = shot.value("render_mode").toString();
-    if (mode != "direct" && mode != "reference") { mode = "keyframe"; }
+    if (mode != "direct" && mode != "keyframe") { mode = "reference"; }
     const auto camera = shot.value("camera").toObject();
     QStringList parts;
     const auto add = [&parts](const QString& text, const QString& suffix = {}) { if (!text.trimmed().isEmpty()) { parts.append(text.trimmed() + suffix); } };
@@ -145,7 +202,7 @@ ShotRenderPlan planShotRender(const QJsonObject& response, const QString& shotId
     const auto board = response.value("document").toObject();
     for (const auto& value : board.value("shots").toArray()) { if (value.toObject().value("id").toString() == *resolved) { plan.shot = value.toObject(); break; } }
     plan.shotId = *resolved;
-    const auto entities = selectedEntities(board, plan.shot, entityLibrary);
+    const auto entities = selectedEntities(board, plan.shot, entityLibrary, &plan.unresolvedEntityIds);
     QJsonArray entityReferences;
     for (const auto& entity : entities) {
         for (const auto& value : entity.toObject().value("reference_images").toArray()) {
@@ -157,7 +214,7 @@ ShotRenderPlan planShotRender(const QJsonObject& response, const QString& shotId
     for (const auto& value : entityLibrary) { const auto entity = value.toObject(); kinds.insert(entity.value("id").toString(), entity.value("kind").toString()); }
     for (const auto& value : board.value("entityIds").toArray()) { if (kinds.value(value.toString()) == "style") { styleEntityId = value; } }
     auto mode = plan.shot.value("render_mode").toString();
-    if (mode != "direct" && mode != "reference") { mode = "keyframe"; }
+    if (mode != "direct" && mode != "keyframe") { mode = "reference"; }
     const auto requirement = plan.shot.value("production").toObject();
     if (!requirement.value("protected_inputs").toArray().isEmpty()) { plan.error = "This generation route cannot prove protected source fidelity. Materialize protected assets and exact values as editable Timeline layers instead."; return plan; }
     const auto strategy = requirement.value("media_strategy").toString();
@@ -216,12 +273,22 @@ ShotRenderPlan planShotRender(const QJsonObject& response, const QString& shotId
         const auto append = [&assetIds, &seen](const QString& asset) { if (!asset.trimmed().isEmpty() && !seen.contains(asset)) { seen.insert(asset); assetIds.append(asset); } };
         if (mode == "reference") { for (const auto& asset : entityReferences) { append(asset.toString()); } }
         for (const auto& value : productionReferences) { append(value.toObject().value("asset_id").toString()); }
-        if (assetIds.isEmpty()) { plan.error = "Reference rendering needs persisted reference images."; return plan; }
-        QJsonArray images; for (const auto& asset : assetIds) { images.append(QJsonObject{{"type", "image"}, {"asset_id", asset}}); }
-        plan.request.insert("reference_images", images); plan.request.insert("capability", "reference_to_video"); plan.request.remove("source_asset_id");
-        task = "reference_to_video";
-        plan.renderInputs.insert("render_mode", "reference"); plan.renderInputs.remove("source_version_id");
-        plan.renderInputs.insert("reference_asset_ids", assetIds);
+        if (assetIds.isEmpty()) {
+            if (plan.shot.contains("render_mode") && plan.shot.value("render_mode").toString() == "reference") {
+                plan.error = "Reference rendering needs persisted reference images.";
+                return plan;
+            }
+            task = "text_to_video";
+            plan.renderInputs.insert("render_mode", "reference");
+            plan.renderInputs.remove("source_version_id");
+            plan.renderInputs.insert("reference_asset_ids", QJsonArray{});
+        } else {
+            QJsonArray images; for (const auto& asset : assetIds) { images.append(QJsonObject{{"type", "image"}, {"asset_id", asset}}); }
+            plan.request.insert("reference_images", images); plan.request.insert("capability", "reference_to_video"); plan.request.remove("source_asset_id");
+            task = "reference_to_video";
+            plan.renderInputs.insert("render_mode", "reference"); plan.renderInputs.remove("source_version_id");
+            plan.renderInputs.insert("reference_asset_ids", assetIds);
+        }
     }
     if (kind == "video") {
         QJsonArray entityIds; for (const auto& value : entities) { entityIds.append(value.toObject().value("id")); }

@@ -2385,6 +2385,33 @@ describe("ProcessingContext – dispatchCapability edge cases", () => {
     })).rejects.toThrow("requires at least one reference image or video");
   });
 
+  it("passes reference audio to reference_to_video only when given", async () => {
+    const received: Array<{ images: Uint8Array[]; videos: Uint8Array[]; audios?: Uint8Array[] }> = [];
+    class RefProvider extends MockProvider {
+      override async referenceToVideo(inputs: { images: Uint8Array[]; videos: Uint8Array[]; audios?: Uint8Array[] }): Promise<Uint8Array> {
+        received.push(inputs);
+        return new Uint8Array([8]);
+      }
+    }
+    const ctx = new ProcessingContext({ jobId: "j1" });
+    ctx.registerProvider("ref", new RefProvider());
+    await ctx.runProviderPrediction({
+      provider: "ref", capability: "reference_to_video", model: "m",
+      params: {
+        reference_images: [new Uint8Array([1])],
+        reference_audios: [new Uint8Array([3])]
+      }
+    });
+    await ctx.runProviderPrediction({
+      provider: "ref", capability: "reference_to_video", model: "m",
+      params: { reference_images: [new Uint8Array([1])], reference_audios: [] }
+    });
+    expect(received).toEqual([
+      { images: [new Uint8Array([1])], videos: [], audios: [new Uint8Array([3])] },
+      { images: [new Uint8Array([1])], videos: [] }
+    ]);
+  });
+
   it("dispatches automatic_speech_recognition", async () => {
     class ASRProvider extends MockProvider {
       override async automaticSpeechRecognition(): Promise<string> {

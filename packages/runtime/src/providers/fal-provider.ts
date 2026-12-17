@@ -70,7 +70,13 @@ import type {
   VectorizeImageParams,
   VideoToVideoParams,
   ExtendVideoParams,
-  LipSyncParams
+  LipSyncParams,
+  SvgLayeringParams,
+  SvgLayeringResult,
+  VideoToImageParams,
+  LayerDecompositionParams,
+  DensePerceptionParams,
+  DensePerceptionResult
 } from "./types.js";
 import type {
   ReferenceToVideoInputs,
@@ -94,12 +100,47 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import { alphaMaskOf, imageSizeOf } from "../image-codec.js";
+import { nanoBanana3SegmentParams } from "./nano-banana-3-segment.js";
+import {
+  FAL_NB3_DENSE_PERCEPTION,
+  FAL_NB3_EDIT,
+  FAL_NB3_LAYER_DECOMPOSITION,
+  FAL_NB3_SEGMENT,
+  FAL_NB3_SVG_LAYERING,
+  FAL_NB3_TEXT_TO_IMAGE,
+  FAL_NB3_UPSAMPLE,
+  FAL_NB3_VIDEO_TO_IMAGE,
+  falFileUrl,
+  falFileUrls,
+  falNanoBanana3Models,
+  falNb3DensePerceptionInput,
+  falNb3EditInput,
+  falNb3LayerDecompositionInput,
+  falNb3SegmentInput,
+  falNb3SvgLayeringInput,
+  falNb3TextToImageInput,
+  falNb3UpsampleInput,
+  falNb3VideoToImageInput,
+  requireFalNanoBanana3
+} from "./fal-nano-banana-3.js";
+import {
+  streamedMediaOf,
+  type StreamedMediaSlot
+} from "../streamed-media.js";
 import { resellerVoiceList, vendorVoice } from "./tts-voice.js";
 import { probeDurationSec } from "../media/probe.js";
+import {
+  CONTINUATION_ONLY_ENDPOINTS,
+  appendContinuation
+} from "./video-continuation.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
-import { safeFetch } from "./safe-url.js";
+import {
+  downloadResultBytes,
+  downloadResultMedia
+} from "./result-download.js";
 import {
   createFalQueueOperations,
   falSubmitAndWait,
@@ -114,6 +155,9 @@ import {
 } from "@nodetool-ai/protocol";
 
 const log = createLogger("nodetool.runtime.providers.fal");
+
+/** The host of the fal storage API, which the SDK's upload calls. */
+const FAL_REST_ORIGIN = "https://rest.fal.ai";
 
 function combineSignals(
   signal: AbortSignal | undefined,
@@ -891,6 +935,7 @@ export class FalProvider extends BaseProvider {
   private _chat: OpenAICompatProvider | null = null;
   private readonly _fetch: typeof fetch;
   private readonly _webhookUrl: string | undefined;
+  private readonly _origin: string | undefined;
   private readonly _onQueueAccepted:
     | ((submission: FalQueueSubmission) => void | Promise<void>)
     | undefined;
@@ -914,6 +959,10 @@ export class FalProvider extends BaseProvider {
       "relight_image",
       "segment_image",
       "vectorize_image",
+      "svg_layering",
+      "video_to_image",
+      "layer_decomposition",
+      "dense_perception",
       "video_to_video",
       "extend_video",
       "upscale_video",
@@ -941,6 +990,13 @@ export class FalProvider extends BaseProvider {
     options: {
       fetchFn?: typeof fetch;
       webhookUrl?: string;
+      /**
+       * A loopback fal for tests: the queue calls and the storage upload go
+       * to this origin in place of queue.fal.run and rest.fal.ai, and a
+       * result file on this origin is read without the public host check.
+       * Unset in production.
+       */
+      origin?: string;
       onQueueAccepted?: (
         submission: FalQueueSubmission
       ) => void | Promise<void>;
@@ -951,8 +1007,24 @@ export class FalProvider extends BaseProvider {
     this.apiKey = (secrets["FAL_API_KEY"] as string) ?? "";
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this._webhookUrl = options.webhookUrl;
+    this._origin = options.origin;
     this._onQueueAccepted = options.onQueueAccepted;
     this._onQueueBound = options.onQueueBound;
+  }
+
+  /**
+   * Download one result file, as {@link downloadBytes} does. With a test
+   * origin, a file on that origin is read by plain fetch: the checked fetch
+   * refuses a loopback address.
+   */
+  private downloadResult(
+    url: string,
+    signal?: AbortSignal,
+    slot?: StreamedMediaSlot
+  ): Promise<Uint8Array> {
+    const origin = this._origin;
+    const onOrigin = origin !== undefined && URL.canParse(url) && new URL(url).origin === origin;
+    return downloadBytes(url, signal, slot, onOrigin ? this._fetch : undefined);
   }
 
   /** Build an onQueueUpdate callback that forwards progress via emitMessage. */
@@ -988,9 +1060,33 @@ export class FalProvider extends BaseProvider {
 
   private async getClient(): Promise<FalClient> {
     if (this._client) return this._client;
-    const { createFalClient } = await import("@fal-ai/client");
+    const falMod = await import("@fal-ai/client");
+    // In esbuild ESM code-splitting, dynamically importing a CommonJS package
+    // exposes its exports on `.default` rather than as top-level named exports.
+    const createFalClient =
+      falMod.createFalClient ??
+      (falMod as unknown as { default?: { createFalClient?: typeof falMod.createFalClient } }).default
+        ?.createFalClient;
+    if (typeof createFalClient !== "function") {
+      throw new Error("Failed to resolve createFalClient from @fal-ai/client");
+    }
+    const origin = this._origin;
     const client = createFalClient({
-      credentials: this.apiKey
+      credentials: this.apiKey,
+      ...(origin && {
+        requestMiddleware: async (request) => {
+          let rewritten = request.url;
+          try {
+            const parsed = new URL(request.url);
+            if (parsed.origin === FAL_REST_ORIGIN) {
+              rewritten = `${origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+            }
+          } catch {
+            // Keep the original URL when it cannot be parsed.
+          }
+          return { ...request, url: rewritten };
+        }
+      })
     });
     // The SDK's subscribe() hides submit/bind/wait and enables automatic POST
     // retries. Use the explicit adapter when this is a queue-capable SDK. The
@@ -1010,7 +1106,8 @@ export class FalProvider extends BaseProvider {
         }
         const operations = createFalQueueOperations({
           apiKey: this.apiKey,
-          fetchFn: this._fetch
+          fetchFn: this._fetch,
+          ...(origin && { origin })
         });
         const request: {
           endpoint: string;
@@ -1177,10 +1274,17 @@ export class FalProvider extends BaseProvider {
     );
   }
 
+  /**
+   * The manifest's image endpoints. Nano Banana 3 comes from its own list,
+   * which declares tasks such as `svg_layering` that the manifest can't infer.
+   */
   override async getAvailableImageModels(): Promise<ImageModel[]> {
-    return expandTopazVariants(
+    const nanoBanana3 = falNanoBanana3Models();
+    const ownList = new Set(nanoBanana3.map((m) => m.id));
+    const manifest = expandTopazVariants(
       loadImageModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai")
-    );
+    ).filter((m) => !ownList.has(m.id));
+    return [...manifest, ...nanoBanana3];
   }
 
   override async getAvailableVideoModels(): Promise<VideoModel[]> {
@@ -1267,8 +1371,8 @@ export class FalProvider extends BaseProvider {
       abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data), signal);
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1386,8 +1490,8 @@ export class FalProvider extends BaseProvider {
       abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data), signal);
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1412,8 +1516,8 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), params.signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data), params.signal);
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1469,8 +1573,8 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data));
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1611,6 +1715,7 @@ export class FalProvider extends BaseProvider {
     modelId: string,
     params: TextToImageParams
   ): Record<string, unknown> {
+    if (modelId === FAL_NB3_TEXT_TO_IMAGE) return falNb3TextToImageInput(params);
     const b = new FalArgsBuilder(modelId);
     b.force("prompt", params.prompt)
       .set("output_format", "png")
@@ -1655,6 +1760,7 @@ export class FalProvider extends BaseProvider {
     params: ImageToImageParams
   ): Promise<Record<string, unknown>> {
     const urls = await this.uploadImages(images);
+    if (modelId === FAL_NB3_EDIT) return falNb3EditInput(urls, params);
     return this.buildEditBuilder(modelId, urls, params).args;
   }
 
@@ -1669,8 +1775,12 @@ export class FalProvider extends BaseProvider {
     params: InpaintingParams
   ): Promise<Record<string, unknown>> {
     const urls = await this.uploadImages(images);
-    const b = this.buildEditBuilder(modelId, urls, params);
     const [maskUrl] = await this.uploadImages([params.mask]);
+    if (modelId === FAL_NB3_EDIT) {
+      if (!maskUrl) throw new Error("inpainting needs a mask");
+      return falNb3EditInput(urls, params, maskUrl);
+    }
+    const b = this.buildEditBuilder(modelId, urls, params);
     if (maskUrl) b.attachMask(maskUrl);
     return b.args;
   }
@@ -1728,7 +1838,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async imageToImage(
@@ -1747,7 +1857,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async inpaint(
@@ -1765,7 +1875,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async inpaintImages(
@@ -1791,7 +1901,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async outpaintImage(
@@ -1824,7 +1938,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractVideoUrl(data));
+    return this.downloadResult(extractVideoUrl(data));
   }
 
   override async imageToImages(
@@ -1851,7 +1965,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async textToImages(
@@ -1877,7 +1995,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async imageToVideo(
@@ -1906,7 +2028,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractVideoUrl(data));
+    return this.downloadResult(extractVideoUrl(data));
   }
 
   override async referenceToVideo(
@@ -1921,6 +2043,11 @@ export class FalProvider extends BaseProvider {
       );
     }
     const modelId = params.model.id;
+    // Only images and videos are uploaded and attached below. Refuse audio
+    // rather than bill a clip that ignores it.
+    if ((inputs.audios ?? []).some((b) => b.length > 0)) {
+      throw new Error(`FAL model ${modelId} does not support reference audio`);
+    }
     const builder = new FalArgsBuilder(modelId);
     if (
       !(
@@ -1980,7 +2107,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler(),
       abortSignal: signal
     });
-    return downloadBytes(
+    return this.downloadResult(
       extractVideoUrl((result.data ?? result) as Record<string, unknown>),
       signal
     );
@@ -2014,7 +2141,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   /** Run an endpoint that returns a video and download the bytes. */
@@ -2033,13 +2160,22 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(videoUrlOf(data), signal);
+    return this.downloadResult(videoUrlOf(data), signal);
   }
 
   override async upscaleImage(
     image: Uint8Array,
     params: UpscaleImageParams
   ): Promise<Uint8Array> {
+    if (params.model.id === FAL_NB3_UPSAMPLE) {
+      const url = await this.upload(image, detectImageMime(image));
+      const data = await this.runNanoBanana3(
+        FAL_NB3_UPSAMPLE,
+        falNb3UpsampleInput(url, params),
+        params.signal
+      );
+      return this.downloadResult(extractImageUrl(data), params.signal);
+    }
     const { endpointId, variant } = splitTopazVariant(params.model.id);
     const url = await this.upload(image, detectImageMime(image));
     const b = new FalArgsBuilder(endpointId);
@@ -2069,6 +2205,7 @@ export class FalProvider extends BaseProvider {
       throw new Error("segmentImage requires a non-empty image");
     }
     const modelId = params.model.id;
+    if (modelId === FAL_NB3_SEGMENT) return this.segmentNanoBanana3(image, params);
     assertSegmentPromptIsUsable(modelId, params);
     const client = await this.getClient();
     const [imageUrl] = await this.uploadImages([image]);
@@ -2100,6 +2237,161 @@ export class FalProvider extends BaseProvider {
       });
     }
     return masks;
+  }
+
+  /**
+   * Nano Banana 3 segment: one RGBA cutout per requested object, in order.
+   * The mask is the cutout's alpha channel.
+   */
+  private async segmentNanoBanana3(
+    image: Uint8Array,
+    params: SegmentImageParams
+  ): Promise<ImageSegmentationMask[]> {
+    params = await nanoBanana3SegmentParams(image, params);
+    const sourceSize =
+      params.placement === "centered" ? null : await imageSizeOf(image);
+    const [imageUrl] = await this.uploadImages([image]);
+    const [markedUrl] = params.markedImage?.length
+      ? await this.uploadImages([params.markedImage])
+      : [];
+    const data = await this.runNanoBanana3(
+      FAL_NB3_SEGMENT,
+      falNb3SegmentInput(imageUrl, markedUrl, params),
+      params.signal
+    );
+    const urls = falFileUrls(data.images);
+    const labels = params.objects ?? [];
+    return Promise.all(
+      urls.map(async (url, index) => {
+        const cutout = await this.downloadResult(url, params.signal, {
+          index,
+          count: urls.length
+        });
+        return {
+          ...(await alphaMaskOf(cutout, sourceSize)),
+          mimeType: "image/png",
+          cutout,
+          label: labels[index] ?? null
+        };
+      })
+    );
+  }
+
+  override async svgLayering(
+    params: SvgLayeringParams
+  ): Promise<SvgLayeringResult> {
+    requireFalNanoBanana3(params.model.id, FAL_NB3_SVG_LAYERING, "svg_layering");
+    const imageUrls = await this.uploadImages(params.images ?? []);
+    const data = await this.runNanoBanana3(
+      FAL_NB3_SVG_LAYERING,
+      falNb3SvgLayeringInput(imageUrls, params),
+      params.signal
+    );
+    const svgUrl = falFileUrl(data.svg);
+    if (!svgUrl) throw new Error(`${FAL_NB3_SVG_LAYERING} returned no svg`);
+    const previewUrl = falFileUrl(data.preview_image);
+    const [svg, preview] = await Promise.all([
+      this.downloadResult(svgUrl, params.signal),
+      previewUrl ? this.downloadResult(previewUrl, params.signal) : null
+    ]);
+    return {
+      data: svg,
+      mimeType: "image/svg+xml",
+      preview,
+      previewMimeType: preview ? detectImageMime(preview) : null,
+      description: isNonEmptyString(data.description) ? data.description : null
+    };
+  }
+
+  override async videoToImage(
+    video: Uint8Array,
+    params: VideoToImageParams
+  ): Promise<Uint8Array> {
+    requireFalNanoBanana3(params.model.id, FAL_NB3_VIDEO_TO_IMAGE, "video_to_image");
+    if (!video?.length) throw new Error("video_to_image needs a video");
+    const videoUrl = await this.upload(
+      video,
+      params.videoMimeType || sniffMediaMime(video) || "video/mp4"
+    );
+    const imageUrls = await this.uploadImages(params.images ?? []);
+    const data = await this.runNanoBanana3(
+      FAL_NB3_VIDEO_TO_IMAGE,
+      falNb3VideoToImageInput(videoUrl, imageUrls, params),
+      params.signal
+    );
+    return this.downloadResult(extractImageUrl(data), params.signal);
+  }
+
+  override async decomposeLayers(
+    image: Uint8Array,
+    params: LayerDecompositionParams
+  ): Promise<Uint8Array[]> {
+    requireFalNanoBanana3(
+      params.model.id,
+      FAL_NB3_LAYER_DECOMPOSITION,
+      "layer_decomposition"
+    );
+    const [imageUrl] = await this.uploadImages([image]);
+    if (!imageUrl) throw new Error("layer_decomposition needs an image");
+    const data = await this.runNanoBanana3(
+      FAL_NB3_LAYER_DECOMPOSITION,
+      falNb3LayerDecompositionInput(imageUrl, params),
+      params.signal
+    );
+    const urls = falFileUrls(data.layers);
+    if (urls.length === 0) {
+      throw new Error(`${FAL_NB3_LAYER_DECOMPOSITION} returned no layers`);
+    }
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, params.signal, { index, count: urls.length })
+      )
+    );
+  }
+
+  override async densePerception(
+    image: Uint8Array,
+    params: DensePerceptionParams
+  ): Promise<DensePerceptionResult> {
+    requireFalNanoBanana3(
+      params.model.id,
+      FAL_NB3_DENSE_PERCEPTION,
+      "dense_perception"
+    );
+    const [imageUrl] = await this.uploadImages([image]);
+    if (!imageUrl) throw new Error("dense_perception needs an image");
+    const data = await this.runNanoBanana3(
+      FAL_NB3_DENSE_PERCEPTION,
+      falNb3DensePerceptionInput(imageUrl, params),
+      params.signal
+    );
+    const url = falFileUrl(data.image);
+    if (!url) throw new Error(`${FAL_NB3_DENSE_PERCEPTION} returned no image`);
+    const map = await this.downloadResult(url, params.signal);
+    return {
+      data: map,
+      mimeType: detectImageMime(map),
+      task: params.task,
+      description: isNonEmptyString(data.description) ? data.description : null
+    };
+  }
+
+  /** Run one Nano Banana 3 endpoint and return its output JSON. */
+  private async runNanoBanana3(
+    endpoint: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal | undefined
+  ): Promise<Record<string, unknown>> {
+    this.recordRequestPayload(input);
+    log.debug("FAL Nano Banana 3", { model: endpoint });
+    const client = await this.getClient();
+    const result = await client.subscribe(endpoint, {
+      input,
+      logs: true,
+      onQueueUpdate: this.makeQueueUpdateHandler(),
+      abortSignal: signal
+    });
+    return (result.data ?? result) as Record<string, unknown>;
   }
 
   override async removeBackground(
@@ -2226,7 +2518,10 @@ export class FalProvider extends BaseProvider {
       .set("prompt", params.prompt)
       .set("mode", params.mode)
       .set("duration", duration);
-    return this.runVideoEndpoint(params.model.id, builder.args);
+    const output = await this.runVideoEndpoint(params.model.id, builder.args);
+    return CONTINUATION_ONLY_ENDPOINTS.has(params.model.id)
+      ? appendContinuation(video, output, params.signal)
+      : output;
   }
 
   override async upscaleVideo(
@@ -2663,7 +2958,7 @@ async function collectSegmentationMasks(
       normalizeFalBox(meta.box, width, height) ??
       (Array.isArray(boxes) ? normalizeFalBox(boxes[i], width, height) : null);
     masks.push({
-      mask: await downloadBytes(url),
+      mask: await downloadInMemory(url),
       mimeType: "image/png",
       width,
       height,
@@ -2718,12 +3013,31 @@ function forwardQueueUpdate(
   for (const entry of update.logs ?? []) onProgress({ message: entry.message });
 }
 
-async function downloadBytes(
+/**
+ * Download one result file the method returns as media. Inside a seam that
+ * streams results (`persist.stream`), the body goes into the asset and the
+ * answer is a marker for it; see `streamed-media.ts`.
+ */
+function downloadBytes(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  slot?: StreamedMediaSlot,
+  fetchFn?: typeof fetch
 ): Promise<Uint8Array> {
-  const res = await safeFetch(url, signal ? { signal } : undefined);
-  if (!res.ok) throw new Error(`Failed to download FAL result: ${res.status}`);
-  const buf = await res.arrayBuffer();
-  return new Uint8Array(buf);
+  return downloadResultMedia(url, {
+    label: "FAL",
+    ...(signal && { signal }),
+    ...(slot && { slot }),
+    ...(fetchFn && { fetch: fetchFn })
+  });
+}
+
+/** Download one result file into memory, never into an asset. */
+function downloadInMemory(url: string): Promise<Uint8Array> {
+  return downloadResultBytes(url, { label: "FAL" });
+}
+
+/** The audio type of a result: the streamed asset's, or a sniff of the bytes. */
+function resultAudioMime(bytes: Uint8Array): string {
+  return streamedMediaOf(bytes)?.mime ?? sniffAudioMime(bytes);
 }

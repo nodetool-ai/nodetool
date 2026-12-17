@@ -733,8 +733,8 @@ QVariant PartModel::data(const QModelIndex &index, int role) const {
       data["timelineHidden"] = m_expanded.contains("timeline");
     }
     const auto childKey = data.value("childKey", data.value("tool_call_id")).toString();
-    if (m_children.contains(childKey)) {
-      data["childModel"] = QVariant::fromValue(m_children.value(childKey));
+    if (auto *childModel = m_children.value(childKey).data()) {
+      data["childModel"] = QVariant::fromValue(childModel);
       data["transcriptCount"] = m_counts.value(childKey);
     }
     if (data.value("tree").toBool()) {
@@ -806,15 +806,28 @@ void PartModel::toggleCall(int row, const QString &id) {
   emit dataChanged(index(row), index(row), {ModelDataRole});
 }
 void PartModel::setChild(const QString &key, QAbstractItemModel *model, int count) {
-  const bool changed = m_children.value(key) != model || m_counts.value(key, -1) != count;
-  m_children[key] = model;
-  m_counts[key] = count;
+  const bool changed = m_children.value(key).data() != model || m_counts.value(key, -1) != count;
+  if (model) {
+    m_children[key] = model;
+    m_counts[key] = count;
+  } else {
+    m_children.remove(key);
+    m_counts.remove(key);
+  }
   if (!changed) { return; }
   for (int row = 0; row < m_parts.size(); ++row) {
     const auto part = m_parts[row].toObject();
     if (part["childKey"].toString(part["tool_call_id"].toString()) == key) {
       emit dataChanged(index(row), index(row), {ModelDataRole});
     }
+  }
+}
+void PartModel::clearChildren() {
+  if (m_children.isEmpty() && m_counts.isEmpty()) { return; }
+  m_children.clear();
+  m_counts.clear();
+  if (!m_parts.isEmpty()) {
+    emit dataChanged(index(0), index(rowCount() - 1), {ModelDataRole});
   }
 }
 void PartModel::setParts(const QJsonArray &parts) {
@@ -1022,7 +1035,9 @@ bool MessageModel::reduceNested(const QJsonObject &event) {
   if (type == "planning_update") {
     // PlanningLog in ExecutionTree.tsx lists every planning phase.
     const auto old = run->m_indices.value("planning", -1);
-    auto log = old >= 0 ? run->m_rows[old]["parts"].toArray().first().toObject()["text"].toString() : QString();
+    auto log = old >= 0 && old < run->m_rows.size()
+        ? run->m_rows[old]["parts"].toArray().first().toObject()["text"].toString()
+        : QString();
     const auto entry = payload["phase"].toString() + (payload["content"].toString().isEmpty() ? QString() : " · " + payload["content"].toString());
     if (!entry.isEmpty() && !log.endsWith(entry)) { log += (log.isEmpty() ? QString() : QStringLiteral("\n")) + entry; }
     run->treeRow("planning", "Planning · " + payload["phase"].toString(), payload["status"].toString(), log, true);
@@ -1035,6 +1050,7 @@ bool MessageModel::reduceNested(const QJsonObject &event) {
     const auto task = payload["task"].toObject();
     const auto taskId = task["id"].toString();
     const auto action = payload["event"].toString();
+    if (taskId.isEmpty()) { return true; }
     if (action == "task_created") {
       if (run->m_indices.contains(taskId)) { return true; }
       auto *steps = run->child(taskId);
@@ -1043,6 +1059,7 @@ bool MessageModel::reduceNested(const QJsonObject &event) {
       for (const auto &value : task["steps"].toArray()) {
         const auto step = value.toObject();
         const auto stepId = step["id"].toString();
+        if (stepId.isEmpty()) { continue; }
         steps->treeRow(stepId, step["instructions"].toString(stepId).left(80), "waiting", step["instructions"].toString());
         run->m_stepTasks.insert(stepId, taskId);
       }
@@ -1052,7 +1069,9 @@ bool MessageModel::reduceNested(const QJsonObject &event) {
       const auto stepId = step["id"].toString();
       if (action.startsWith("step_") && !stepId.isEmpty()) {
         const auto old = steps->m_indices.value(stepId, -1);
-        const auto previous = old >= 0 ? steps->m_rows[old]["parts"].toArray().first().toObject() : QJsonObject{};
+        const auto previous = old >= 0 && old < steps->m_rows.size()
+            ? steps->m_rows[old]["parts"].toArray().first().toObject()
+            : QJsonObject{};
         if (action == "step_started") { run->m_startedAt.insert("step:" + stepId, eventTime); }
         const auto started = run->m_startedAt.value("step:" + stepId);
         const auto duration = action != "step_started" && started.isValid()
@@ -1063,19 +1082,22 @@ bool MessageModel::reduceNested(const QJsonObject &event) {
           duration.isEmpty() ? QJsonObject{} : QJsonObject{{"duration", duration}});
         run->m_stepTasks.insert(stepId, taskId);
       } else if (action == "task_completed" || action == "task_failed") {
-        const auto row = run->m_rows[run->m_indices[taskId]]["parts"].toArray().first().toObject();
-        const auto started = run->m_startedAt.value(taskId);
-        QJsonObject extra;
-        if (started.isValid()) { extra["duration"] = durationLabel(started.msecsTo(eventTime)); }
-        int done = 0, total = 0;
-        if (auto *steps = run->child(taskId)) {
-          for (const auto &stepRow : steps->m_rows) {
-            ++total;
-            if (stepRow["parts"].toArray().first().toObject()["displayStatus"] == "completed") { ++done; }
+        const int taskRow = run->m_indices.value(taskId, -1);
+        if (taskRow >= 0 && taskRow < run->m_rows.size()) {
+          const auto row = run->m_rows[taskRow]["parts"].toArray().first().toObject();
+          const auto started = run->m_startedAt.value(taskId);
+          QJsonObject extra;
+          if (started.isValid()) { extra["duration"] = durationLabel(started.msecsTo(eventTime)); }
+          int done = 0, total = 0;
+          if (auto *taskSteps = run->child(taskId)) {
+            for (const auto &stepRow : taskSteps->m_rows) {
+              ++total;
+              if (stepRow["parts"].toArray().first().toObject()["displayStatus"] == "completed") { ++done; }
+            }
           }
+          if (total > 0) { extra["progress"] = QString("%1/%2 steps").arg(done).arg(total); }
+          run->treeRow(taskId, row["label"].toString(), action == "task_failed" ? "failed" : "completed", {}, false, extra);
         }
-        if (total > 0) { extra["progress"] = QString("%1/%2 steps").arg(done).arg(total); }
-        run->treeRow(taskId, row["label"].toString(), action == "task_failed" ? "failed" : "completed", {}, false, extra);
       }
     }
     summarizeExecution(key, *run);
@@ -1083,16 +1105,19 @@ bool MessageModel::reduceNested(const QJsonObject &event) {
     const auto stepId = type == "step_result" ? payload["step"].toObject()["id"].toString()
       : type == "tool_result_update" ? run->m_callSteps.value(payload["tool_call_id"].toString())
       : payload.value("node_id").toString(payload.value("step_id").toString());
-    if (run->m_stepTasks.contains(stepId)) {
-      auto *steps = run->child(run->m_stepTasks[stepId]);
+    if (!stepId.isEmpty() && run->m_stepTasks.contains(stepId)) {
+      auto *steps = run->child(run->m_stepTasks.value(stepId));
       if (type == "tool_call_update" || type == "tool_result_update") {
-        run->m_callSteps[payload["tool_call_id"].toString()] = stepId;
+        const auto callId = payload["tool_call_id"].toString();
+        if (!callId.isEmpty()) { run->m_callSteps[callId] = stepId; }
         steps->child(stepId)->addPart(payload);
-      }
-      else {
-        const auto previous = steps->m_rows[steps->m_indices[stepId]]["parts"].toArray().first().toObject();
-        steps->treeRow(stepId, previous["label"].toString(), payload["error"].isNull() || !payload.contains("error") ? "completed" : "failed",
-          previous["text"].toString() + "\n" + displayJson(payload["result"]) + displayJson(payload["error"]));
+      } else if (steps->m_indices.contains(stepId)) {
+        const int row = steps->m_indices.value(stepId, -1);
+        if (row >= 0 && row < steps->m_rows.size()) {
+          const auto previous = steps->m_rows[row]["parts"].toArray().first().toObject();
+          steps->treeRow(stepId, previous["label"].toString(), payload["error"].isNull() || !payload.contains("error") ? "completed" : "failed",
+            previous["text"].toString() + "\n" + displayJson(payload["result"]) + displayJson(payload["error"]));
+        }
       }
     }
   }
@@ -1206,10 +1231,21 @@ QString MessageModel::upsert(const QJsonObject &message) {
     beginRemoveRows({}, 0, 0);
     const auto oldKey = m_projectionKeys.takeFirst();
     m_indices.remove(oldKey);
+    for (const auto &source : m_groupSources.take(oldKey)) {
+      const auto sourceId = source["id"].toString();
+      if (!sourceId.isEmpty()) {
+        m_indices.remove(sourceId);
+      }
+    }
     releaseParts(oldKey);
     m_rows.removeFirst();
-    for (auto it = m_indices.begin(); it != m_indices.end(); ++it) {
-      --it.value();
+    for (auto it = m_indices.begin(); it != m_indices.end();) {
+      if (it.value() == 0) {
+        it = m_indices.erase(it);
+      } else {
+        --it.value();
+        ++it;
+      }
     }
     endRemoveRows();
   }
@@ -1491,22 +1527,28 @@ QJsonArray MessageModel::snapshot() const {
   return out;
 }
 void MessageModel::clear() {
-  for (auto *model : m_children) { model->deleteLater(); }
-  m_children.clear();
+  const auto children = std::exchange(m_children, {});
   m_childCounts.clear();
   m_nestedEvents = {};
   m_eventIds.clear();
   m_stepTasks.clear();
   m_callSteps.clear();
+  m_startedAt.clear();
   if (m_frameTimer) {
     m_frameTimer->stop();
   }
   m_dirtyRow = -1;
-  if (m_rows.isEmpty() && m_results.isEmpty() && m_resultMessages.isEmpty()) {
+  if (m_rows.isEmpty() && m_results.isEmpty() && m_resultMessages.isEmpty() &&
+      m_partModels.isEmpty()) {
+    for (auto *model : children) {
+      model->clear();
+      model->deleteLater();
+    }
     return;
   }
   beginResetModel();
   for (auto *model : m_partModels) {
+    model->clearChildren();
     model->deleteLater();
   }
   m_partModels.clear();
@@ -1518,5 +1560,9 @@ void MessageModel::clear() {
   m_partOffsets.clear();
   m_resultMessages.clear();
   endResetModel();
+  for (auto *model : children) {
+    model->clear();
+    model->deleteLater();
+  }
 }
 } // namespace nt::chat

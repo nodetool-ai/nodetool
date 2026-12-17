@@ -112,6 +112,7 @@ public:
 private:
     std::array<float, 512> trace_ {};
     int sampleCount_ = 0;
+    bool wasSilent_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MoogScope)
 };

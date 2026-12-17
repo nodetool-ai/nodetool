@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "references": [
+    { "path": "../config" },
+    { "path": "../model-pricing" },
+    { "path": "../node-sdk" },
+    { "path": "../pack-core" },
+    { "path": "../presets" },
+    { "path": "../protocol" },
+    { "path": "../runtime" },
+    { "path": "../timeline" }
+  ]
+}

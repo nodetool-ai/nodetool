@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.TimelinePlayer
 import NodeTool.Files
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 import "../assets/AssetContext.js" as Context
 
@@ -36,13 +37,22 @@ Item {
         noticeDelegate: Component {
             ColumnLayout {
                 spacing: Ui.Metrics.xs
-                visible: folderNotice.away || folderNotice.shown || projectFiles.openError !== ""
-                ProjectFolderNotice {
+                visible: folderNotice.shown || projectFiles.openError !== ""
+                Folder.ProjectFolderNotice {
                     id: folderNotice
-                    Layout.fillWidth: true
-                    folder: host.editor ? host.editor.projectFolder : null
+                    readonly property ProjectFolderState source: host.editor ? host.editor.projectFolder : null
                     showRevealButton: false
-                    showMissingText: false
+                    showNoFolder: false
+                    Layout.fillWidth: true
+                    folderState: folderNotice.source === null || !folderNotice.source.loaded || folderNotice.source.projectId === "" ? "" : !folderNotice.source.hasFolder ? "none" : folderNotice.source.folderAccessible ? "ok" : "missing"
+                    folderPath: folderNotice.source !== null ? folderNotice.source.folderPath : ""
+                    projectName: folderNotice.source !== null ? folderNotice.source.projectName : ""
+                    revealable: folderNotice.source !== null && folderNotice.source.canReveal
+                    revealLabel: folderNotice.source !== null ? folderNotice.source.revealLabel() : ""
+                    locateError: folderNotice.source !== null ? folderNotice.source.locateError : ""
+                    busy: folderNotice.source !== null && folderNotice.source.busy
+                    onRevealRequested: if (folderNotice.source !== null) folderNotice.source.reveal()
+                    onLocateRequested: folder => { if (folderNotice.source !== null) folderNotice.source.locate(folder) }
                 }
                 Ui.Banner {
                     id: openErrorBanner

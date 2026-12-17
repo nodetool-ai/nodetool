@@ -19,7 +19,7 @@
 #include <QTemporaryDir>
 #include <QWebSocketServer>
 #include <QWebSocket>
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QtTest>
 using namespace nodetool;
 class GroupAuthoringTest final : public QObject {

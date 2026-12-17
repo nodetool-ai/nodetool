@@ -4,7 +4,8 @@
  * Port of Python's `nodetool.models.workflow`.
  */
 
-import { eq, and, desc, or, isNull, lt, inArray, count, max, type SQL } from "drizzle-orm";
+import { eq, and, desc, or, isNull, lt, inArray, count, max, sql, type SQL } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
   ModelChangeEvent,
@@ -14,9 +15,14 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { allowLegacyProjectWritesForTests, getPortableDb } from "./db.js";
+import {
+  allowLegacyProjectWritesForTests,
+  getPortableDb,
+  heldNotifications
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
+import { DocumentMutations } from "./document-mutations.js";
 import { workflows } from "./schema/workflows.js";
 import { workflowVersions } from "./schema/workflow-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -110,6 +116,26 @@ export function setWorkflowFileSync(
   workflowFileSync = sync;
 }
 
+/**
+ * The file a workflow leaves behind when a save moves it to `projectId`, or
+ * null when it stays or has no file. Throws `DocumentFileMoveError` when the
+ * file holds an edit that the move would lose. Call it before the write.
+ */
+export async function workflowFileLeftBy(
+  id: string,
+  projectId: string | undefined
+): Promise<DocumentFileLocation | null> {
+  if (!workflowFileSync || projectId === undefined) return null;
+  const [before] = await getPortableDb()
+    .select()
+    .from(workflows)
+    .where(eq(workflows.id, id))
+    .limit(1);
+  if (!before?.file_path || before.project_id === projectId) return null;
+  await assertDocumentFileMayLeave(workflowFileSync, new Workflow(before));
+  return { project_id: before.project_id, file_path: before.file_path };
+}
+
 export class Workflow extends DBModel {
   static override table = workflows;
 
@@ -158,6 +184,7 @@ export class Workflow extends DBModel {
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
     await deleteWithFile(workflowFileSync, this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("workflow", this.id);
       return this;
     });
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
@@ -218,8 +245,13 @@ export class Workflow extends DBModel {
     await this.syncFile(null);
   }
 
-  private async syncFile(previous: DocumentFileLocation | null): Promise<void> {
-    await workflowFileSync?.saved(this, previous);
+  /**
+   * Write the file of this row, which a caller just wrote without `save()`.
+   * `previous` is the file the row had in the project it left, if it moved.
+   */
+  async syncFile(previous: DocumentFileLocation | null = null): Promise<void> {
+    // The caller of `withHeldEffects` syncs the file after its commit.
+    if (!heldNotifications()) await workflowFileSync?.saved(this, previous);
     this.rememberFileProject();
   }
 
@@ -430,18 +462,11 @@ export class Workflow extends DBModel {
     // A change of project leaves the file in the folder the workflow was in.
     // The row is read first so the file can be taken along, and so that a
     // file edit that would be lost with the file refuses the move.
-    let previous: DocumentFileLocation | null = null;
-    if (workflowFileSync && fields.project_id !== undefined) {
-      const [before] = await db
-        .select()
-        .from(workflows)
-        .where(eq(workflows.id, id))
-        .limit(1);
-      if (before?.file_path && before.project_id !== fields.project_id) {
-        await assertDocumentFileMayLeave(workflowFileSync, new Workflow(before));
-        previous = { project_id: before.project_id, file_path: before.file_path };
-      }
-    }
+    // A caller of `withHeldEffects` asks before its transaction, which must
+    // not wait on a file.
+    const previous = heldNotifications()
+      ? null
+      : await workflowFileLeftBy(id, fields.project_id);
     const unchanged = and(
       eq(workflows.id, id),
       eq(workflows.updated_at, expectedUpdatedAt)
@@ -620,10 +645,11 @@ export class Workflow extends DBModel {
 
     const conditions = [eq(workflows.user_id, userId)];
     if (projectId !== undefined) {
-      conditions.push(eq(workflows.project_id, projectId));
+      conditions.push(
+        projectScopeCondition(workflows.project_id, userId, projectId)
+      );
     }
     if (access) conditions.push(eq(workflows.access, access));
-    if (projectId) conditions.push(eq(workflows.project_id, projectId));
     if (runMode) {
       conditions.push(eq(workflows.run_mode, runMode));
     } else {
@@ -649,27 +675,35 @@ export class Workflow extends DBModel {
       }
     }
 
+    if (tag) {
+      // `tags` is a JSON array stored as text, so the database narrows the
+      // rows to those whose text holds the tag as a whole JSON string. The
+      // exact check below drops the rare row that holds it in another form.
+      const escaped = JSON.stringify(tag).replace(/[\\%_]/g, "\\$&");
+      conditions.push(sql`${workflows.tags} LIKE ${`%${escaped}%`} ESCAPE '\\'`);
+    }
+
     const rows = await db
       .select()
       .from(workflows)
       .where(and(...conditions))
       .orderBy(desc(workflows.updated_at))
-      .limit(tag ? 10_000 : limit + 1);
+      .limit(limit + 1);
 
-    let items = rows.map(
+    const items = rows.map(
       (r: Record<string, unknown>) => new Workflow(r)
     );
 
-    // Filter by tag in-memory (JSON array field)
     if (tag) {
-      items = items.filter(
+      // The cursor is the last row read, kept or not, so the next page
+      // continues after it.
+      const scanned = items.slice(0, limit);
+      const kept = scanned.filter(
         (w: Workflow) => Array.isArray(w.tags) && w.tags.includes(tag)
       );
-      const capped = items.slice(0, limit + 1);
-      if (capped.length <= limit) return [capped, ""];
-      capped.pop();
-      const cursor = capped[capped.length - 1]?.id ?? "";
-      return [capped, cursor];
+      const cursor =
+        items.length > limit ? (scanned[scanned.length - 1]?.id ?? "") : "";
+      return [kept, cursor];
     }
 
     if (items.length <= limit) return [items, ""];
@@ -903,13 +937,13 @@ function workflowDependents(id: string): DependentTable[] {
   ];
 }
 
-registerDeletedDocumentKind("workflow", {
-  *restore(tx, payload) {
+const workflowDeletedDocumentKind = {
+  *restore(tx: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[0], payload: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[1]) {
     const id = String(payload.row["id"]);
     yield insertDocumentRow(tx, workflows, payload.row);
     yield* insertDependents(tx, workflowDependents(id), payload.dependents);
   },
-  async restored(payload) {
+  async restored(payload: Parameters<NonNullable<Parameters<typeof registerDeletedDocumentKind>[1]["restored"]>>[0]) {
     const restored = await Workflow.get<Workflow>(String(payload.row["id"]));
     if (!restored) return;
     ModelObserver.notify(restored, ModelChangeEvent.CREATED);
@@ -917,4 +951,10 @@ registerDeletedDocumentKind("workflow", {
     // gets its file at its next save.
     await restored.writeFile();
   }
-});
+};
+
+export function ensureWorkflowRestoreHandler(): void {
+  registerDeletedDocumentKind("workflow", workflowDeletedDocumentKind);
+}
+
+ensureWorkflowRestoreHandler();

@@ -444,7 +444,13 @@ const nodetoolThemeOptions: ThemeOptions = {
           variants: CHIP_TONES.map((tone) => ({
             props: { variant: "outlined", color: tone },
             style: {
-              color: theme.vars.palette[tone].main,
+              // Dark `primary.main` (#3d68a8) sits below 4.5:1 on tinted dark
+              // surfaces; `c_link` resolves to #93C5FD in dark (>= 8.8:1) and
+              // matches #2F62C4 in light (>= 5.2:1).
+              color:
+                tone === "primary"
+                  ? theme.vars.palette.c_link
+                  : theme.vars.palette[tone].main,
               borderColor: `rgba(${theme.vars.palette[tone].mainChannel} / 0.5)`,
               backgroundColor: `rgba(${theme.vars.palette[tone].mainChannel} / 0.12)`
             }

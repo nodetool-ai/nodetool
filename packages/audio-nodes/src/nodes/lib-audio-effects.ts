@@ -556,9 +556,9 @@ export class PhaserNode extends PhaserProperties {
 
 /**
  * All pedalboard effects run on the server. They decode the input audio to PCM
- * (WAV directly, or mp3/flac/… via WebAudio `decodeAudioData`), which needs
- * Node's `node-web-audio-api`; the rubberband-backed nodes additionally use a
- * native/WASM addon that only loads on Node.
+ * (WAV directly, or compressed formats via libav on Node); the
+ * rubberband-backed nodes additionally use a native/WASM addon that only loads
+ * on Node.
  */
 export const LIB_AUDIO_EFFECTS_NODES = tagAsServer([
   BitcrushNode,

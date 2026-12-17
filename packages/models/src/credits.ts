@@ -18,7 +18,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { NODETOOL_MODELS, NODETOOL_PROVIDER_ID } from "@nodetool-ai/protocol";
 import { isCreditModelAllowed, signupGrantCredits } from "@nodetool-ai/config";
 
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { creditLedger, userSubscriptions } from "./schema/credits.js";
 import { predictions } from "./schema/predictions.js";
 import { createTimeOrderedUuid } from "./base-model.js";

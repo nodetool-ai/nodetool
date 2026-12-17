@@ -17,7 +17,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
-    void refreshDisplay() { timerCallback(); }
+    void refreshDisplay();
 
 private:
     void timerCallback() override;

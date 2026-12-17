@@ -106,7 +106,7 @@ describe("handleChatMessage: system prompt", () => {
         async *generateMessages() {
           yield { type: "chunk" as const, content: "hi" };
         },
-        async *generateMessagesTraced(opts: any) {
+        async *generateMessagesTraced(opts: { messages: unknown[] }) {
           capturedMessages = opts.messages;
           yield { type: "chunk" as const, content: "hi" };
         },
@@ -135,9 +135,12 @@ describe("handleChatMessage: system prompt", () => {
       command: "chat_message",
       data: { thread_id: "t1", content: "Hello", provider: "mock", model: "m" }
     });
-    await new Promise((r) => setTimeout(r, 150));
-
-    expect(capturedMessages.length).toBeGreaterThanOrEqual(2);
+    await vi.waitFor(
+      () => {
+        expect(capturedMessages.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 10_000 }
+    );
     const first = capturedMessages[0] as { role: string; content: string };
     expect(first.role).toBe("system");
     expect(first.content).toContain("NodeTool's chat assistant");
@@ -268,11 +271,12 @@ describe("handleChatMessage: tool call loop", () => {
         model: "m"
       }
     });
-    // The tool loop finishes in the background. A fixed wait failed under CI load.
+    // The tool loop finishes in the background. Wait for the final done chunk
+    // rather than an intermediate tool message so second-turn output is present.
     await vi.waitFor(
       () => {
         expect(
-          sentMsgs(ws).some((m) => m.type === "message" && m.role === "tool")
+          sentMsgs(ws).some((m) => m.type === "chunk" && m.done === true)
         ).toBe(true);
       },
       { timeout: 10_000 }
@@ -698,7 +702,7 @@ describe("dbMessageToProviderMessage filtering", () => {
     const provider = async () =>
       ({
         provider: "mock",
-        async *generateMessagesTraced(opts: any) {
+        async *generateMessagesTraced(opts: { messages: unknown[] }) {
           capturedMessages = opts.messages;
           yield { type: "chunk" as const, content: "hi" };
         },
@@ -782,7 +786,7 @@ describe("tool-call thought signatures survive the database", () => {
     const provider = async () =>
       ({
         provider: "mock",
-        async *generateMessagesTraced(opts: any) {
+        async *generateMessagesTraced(opts: { messages: unknown[] }) {
           capturedMessages = opts.messages;
           yield { type: "chunk" as const, content: "hi" };
         },
@@ -924,14 +928,21 @@ describe("handleChatMessage: request sequence cancellation", () => {
       }
     });
 
-    // Stop after brief delay (should increment seq and prevent second chunk)
-    await new Promise((r) => setTimeout(r, 50));
+    // Wait until the first chunk is emitted before stopping, rather than racing a fixed sleep.
+    await vi.waitFor(
+      () => {
+        expect(
+          sentMsgs(ws).some((m) => m.type === "chunk" && m.content === "first")
+        ).toBe(true);
+      },
+      { timeout: 10_000 }
+    );
     await runner.handleCommand({
       command: "stop",
       data: { thread_id: "t-cancel" }
     });
 
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 300));
 
     const msgs = sentMsgs(ws);
     // Should have "first" chunk but may not have "second" since seq was incremented

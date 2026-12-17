@@ -86,4 +86,31 @@ describe("the folder lock guard", () => {
     await held.release();
     await expect(fsPromises.stat(guard)).rejects.toThrow();
   });
+
+  it("preserves a non-empty stale legacy guard directory even when ops.rmdir is missing at runtime", async () => {
+    await writeFile(lock, `1\n${hostname()}-other\nt\n`);
+    await utimes(lock, old, old);
+    await fsPromises.mkdir(guard);
+    await writeFile(join(guard, "important.txt"), "keep-me", "utf8");
+    await utimes(guard, old, old);
+
+    const opsMissingRmdir = {
+      openExclusive: (p: string) => fsPromises.open(p, "wx"),
+      link: (a: string, b: string) => fsPromises.link(a, b),
+      readlink: (p: string) => fsPromises.readlink(p)
+    };
+
+    const held = await acquireFolderLockFile(lock, {
+      staleMs: 60_000,
+      timeoutMs: 2_000,
+      // Simulate a JS caller omitting rmdir at runtime
+      ops: opsMissingRmdir as unknown as Parameters<typeof acquireFolderLockFile>[1] extends { ops?: infer O } ? O : never
+    });
+    await held.release();
+
+    const entries = await fsPromises.readdir(dir);
+    const preserved = entries.find((name) => name.startsWith("project.lock.guard"));
+    expect(preserved).toBeDefined();
+    expect(await readFile(join(dir, preserved!, "important.txt"), "utf8")).toBe("keep-me");
+  });
 });

@@ -14,7 +14,7 @@ import {
   isNonEmptyString,
   isRecord,
   type Chunk
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import { createLogger } from "@nodetool-ai/config";
 import { OpenAIProvider } from "./openai-provider.js";
 import {
@@ -106,6 +106,14 @@ export class OpenAICompatProvider extends OpenAIProvider {
   /** Chat endpoint root this instance was configured with. */
   protected get compatBaseURL(): string {
     return this._compatConfig.baseURL;
+  }
+
+  protected override apiBaseUrl(): string {
+    return this._compatConfig.baseURL;
+  }
+
+  protected override apiDefaultHeaders(): Record<string, string> {
+    return this._compatConfig.defaultHeaders ?? {};
   }
 
   /**

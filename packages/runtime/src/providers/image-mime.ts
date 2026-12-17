@@ -13,6 +13,7 @@ export const IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/jpg": "jpg",
   "image/webp": "webp",
+  "image/avif": "avif",
   "image/gif": "gif",
   "image/bmp": "bmp",
   "image/tiff": "tiff"
@@ -81,6 +82,32 @@ export function sniffImageMime(bytes: Uint8Array): string | null {
         bytes[3] === 0x2a))
   ) {
     return "image/tiff";
+  }
+  // AVIF: ISOBMFF `ftyp` box whose major or compatible brand is `avif` or `avis`.
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    const boxSize =
+      ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+    const brandEnd = Math.min(boxSize >= 12 ? boxSize : bytes.length, bytes.length, 64);
+    const isAvifBrand = (offset: number): boolean =>
+      offset + 4 <= brandEnd &&
+      bytes[offset] === 0x61 &&
+      bytes[offset + 1] === 0x76 &&
+      bytes[offset + 2] === 0x69 &&
+      (bytes[offset + 3] === 0x66 || bytes[offset + 3] === 0x73);
+    if (isAvifBrand(8)) {
+      return "image/avif";
+    }
+    for (let offset = 16; offset + 4 <= brandEnd; offset += 4) {
+      if (isAvifBrand(offset)) {
+        return "image/avif";
+      }
+    }
   }
   return null;
 }

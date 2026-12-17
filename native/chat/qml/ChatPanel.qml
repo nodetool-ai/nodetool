@@ -33,23 +33,21 @@ Item {
             width: viewport.contentWidth
             height: viewport.height
             spacing: Ui.Metrics.none
-            Ui.EditorButton {
-                Layout.alignment: Qt.AlignRight
-                Layout.margins: Ui.Metrics.md
-                variant: Ui.EditorButton.Flat
-                text: qsTr("Reconnect")
-                visible: !!root.session && root.session.connectionStatus === "disconnected" && root.session.selectedThreadId.length > 0
-                onClicked: root.session.resumeConnection()
-            }
-            Ui.Text {
-                role: Ui.Typography.SansLabel
+            // One strip for a lost connection or a session error, with
+            // Reconnect when the open chat can resume.
+            Ui.Banner {
+                objectName: "chatErrorBanner"
+                readonly property bool canReconnect: !!root.session && root.session.connectionStatus === "disconnected" && root.session.selectedThreadId.length > 0
+                readonly property string error: root.session ? root.session.error : ""
                 Layout.fillWidth: true
                 Layout.margins: Ui.Metrics.md
-                visible: text.length > 0
-                text: root.session ? root.session.error : ""
-                tone: Ui.Text.Error
-                wrapMode: Text.WordWrap
+                visible: error.length > 0 || canReconnect
+                status: error.length > 0 ? Ui.Status.Error : Ui.Status.Warning
+                message: error.length > 0 ? error : qsTr("The connection to NodeTool was lost.")
+                actionText: canReconnect ? qsTr("Reconnect") : ""
+                onActionTriggered: root.session.resumeConnection()
                 Accessible.role: Accessible.AlertMessage
+                Accessible.name: message
             }
             RowLayout {
                 Layout.fillWidth: true

@@ -36,9 +36,13 @@ Ui.Surface {
         }
         return {value: "default", label: qsTr("Default"), description: ""}
     }
-    // Music-mode polish: the composer is an overlay card with a 10 radius.
-    variant: Ui.Surface.Overlay
+    // The composer is the prompt field: an input surface whose border
+    // answers hover and takes the focus colour while the prompt is edited.
+    variant: Ui.Surface.Input
     radius: ChatMetrics.composerRadius
+    border.width: editor.activeFocus ? Ui.Metrics.focus : Ui.Metrics.border
+    border.color: editor.activeFocus ? Ui.Theme.borderFocus : composerHover.hovered ? Qt.tint(Ui.Theme.borderControl, Ui.Theme.actionPressed) : Ui.Theme.borderControl
+    HoverHandler { id: composerHover }
     implicitHeight: composerContent.implicitHeight + Ui.Metrics.md * 2
     objectName: "chatComposer"
     // The host app's provider settings dialog. The standalone chat app has none and opens the web settings.
@@ -411,8 +415,20 @@ Ui.Surface {
                     }
                 }
             }
-            Item {
+            // Takes only the space the chips leave and shows while the prompt
+            // is edited or a reply runs, when its whole text fits.
+            Ui.ShortcutHint {
+                objectName: "composerShortcutHint"
                 Layout.fillWidth: true
+                Layout.minimumWidth: Ui.Metrics.none
+                Layout.preferredWidth: Ui.Metrics.none
+                horizontalAlignment: Text.AlignRight
+                text: root.running ? qsTr("Esc to stop") : qsTr("Enter to send, Shift+Enter for a new line")
+                opacity: !root.compact && (editor.activeFocus || root.running) && width >= implicitWidth ? 1 : 0
+                Behavior on opacity {
+                    enabled: !Ui.Theme.reducedMotion
+                    NumberAnimation { duration: Ui.Metrics.motionQuick }
+                }
             }
             // As in Claude, the chat model and its reasoning level sit beside
             // Send, the button that uses them (MediaChatComposer.tsx).

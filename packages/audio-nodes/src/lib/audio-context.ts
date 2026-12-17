@@ -2,47 +2,21 @@
 /**
  * Environment seam for WebAudio's `OfflineAudioContext`.
  *
- * On Node the constructor comes from `node-web-audio-api`, loaded via a
- * bundler-hidden import so the web bundle never tries to resolve the native
- * addon. In the browser it is the global — when present: the browser workflow
- * runner executes inside a Web Worker, where `OfflineAudioContext` is not
- * guaranteed (absent in Firefox/Safari workers), so callers must handle the
- * `null` case.
+ * Returns `null` on Node, where non-WAV audio decodes through libav instead of
+ * WebAudio. In browsers and Web Workers it returns the global constructor when
+ * present (`OfflineAudioContext` is absent in Firefox/Safari workers, so
+ * callers must handle the `null` case). In the native C++ graph runner, the
+ * guest bundler swaps this module for `offline-audio.mjs`.
  */
-import { IS_NODE, importHidden } from "@nodetool-ai/config";
+import { IS_NODE } from "@nodetool-ai/config";
 
 export type OfflineAudioContextCtor = typeof OfflineAudioContext;
 
-let cached: Promise<OfflineAudioContextCtor | null> | null = null;
-
 /**
  * Resolve the `OfflineAudioContext` constructor for the current environment,
- * or `null` when WebAudio is unavailable (e.g. a Web Worker without it).
+ * or `null` when WebAudio is unavailable (Node, or a Web Worker without it).
  */
 export async function loadOfflineAudioContext(): Promise<OfflineAudioContextCtor | null> {
-  if (!cached) {
-    cached = (async () => {
-      if (IS_NODE) {
-        try {
-          const mod = await importHidden<{
-            OfflineAudioContext: OfflineAudioContextCtor;
-          }>("node-web-audio-api");
-          return mod?.OfflineAudioContext ?? null;
-        } catch {
-          // The native addon can be missing or fail to load on some Node
-          // targets (musl, unbundled serverless like Vercel functions). Treat
-          // that as "WebAudio unavailable" — resolving null, never rejecting —
-          // so callers fall back to libav / pure-JS WAV instead of crashing
-          // with an opaque module-load error. null is cached: the addon won't
-          // appear later in the same process.
-          return null;
-        }
-      }
-      return (
-        globalThis
-          .OfflineAudioContext ?? null
-      );
-    })();
-  }
-  return cached;
+  if (IS_NODE) return null;
+  return globalThis.OfflineAudioContext ?? null;
 }

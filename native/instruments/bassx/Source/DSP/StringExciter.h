@@ -35,6 +35,7 @@ public:
         noiseLP.reset();
         noiseHP.reset();
         thumpBP.reset();
+        rng.reset();
     }
 
     void trigger(double f0,

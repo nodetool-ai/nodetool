@@ -8,6 +8,7 @@
  */
 
 import { Setting } from "@nodetool-ai/models";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
 
 export interface SettingWithValue {
   package_name: string;
@@ -19,10 +20,22 @@ export interface SettingWithValue {
   is_secret: boolean;
 }
 
-/** Get a single setting value from DB, then env var. */
-export async function getSetting(key: string): Promise<string | null> {
-  const setting = await Setting.find("1", key);
-  if (setting && setting.value.length > 0) return setting.value;
+/** The user whose setting rows hold the operator's settings. */
+const OPERATOR_USER_ID = "1";
+
+/**
+ * Get a single operator setting: the stored row, then the environment. With
+ * `store`, the row comes from that store, and a store without `getSetting`
+ * answers from the environment alone.
+ */
+export async function getSetting(
+  key: string,
+  store?: Pick<ProcessingContextModelInterfaces, "getSetting">
+): Promise<string | null> {
+  const stored = store
+    ? ((await store.getSetting?.({ userId: OPERATOR_USER_ID, key })) ?? null)
+    : ((await Setting.find(OPERATOR_USER_ID, key))?.value ?? null);
+  if (stored !== null && stored.length > 0) return stored;
   const envVal = process.env[key];
   if (envVal !== undefined && envVal.length > 0) return envVal;
   return null;

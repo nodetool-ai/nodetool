@@ -37,7 +37,7 @@ import {
 import { createLogger } from "@nodetool-ai/config";
 import type { Entity } from "@nodetool-ai/protocol";
 
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { entityFromAsset } from "./entity.js";
 import { applications } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";

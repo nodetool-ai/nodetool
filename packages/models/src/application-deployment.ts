@@ -18,7 +18,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { applicationDeployments } from "./schema/application-deployments.js";
 
 export class ApplicationDeployment extends DBModel {

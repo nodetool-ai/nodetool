@@ -4,6 +4,7 @@
 #include "graph/WorkflowGraphModel.h"
 #include "document/WorkflowDocument.h"
 #include "properties/ResourcePickerController.h"
+#include "../host/TestEditorHost.h"
 #include "interfaces/PropertyHost.h"
 #include <QJsonDocument>
 #include <QTcpServer>
@@ -155,8 +156,10 @@ struct ResourceServer {
         socket->disconnectFromHost();
       });
     });
-    controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())),"secret","owner");
+    host=node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())),"secret","owner");
+    controller.setHost(host);
   }
+  std::shared_ptr<node_editor::EditorHost> host;
 };
 }
 class InlinePropertyTest final : public QObject {

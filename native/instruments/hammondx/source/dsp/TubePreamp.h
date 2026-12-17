@@ -19,6 +19,7 @@ public:
     void setBodyWarmth(float warmth01);    // 0..1 Low-end transformer iron fatness
 
     float processSample(float input) noexcept;
+    static constexpr int getLatencySamples() noexcept { return 4; }
 
 private:
     // 2x polyphase halfband IIR allpass filter (used twice for clean 4x oversampling!)
@@ -66,7 +67,7 @@ private:
         }
     };
 
-    float processTubeCore4x(float x) noexcept;
+    float processTubeCore4x(float x, float biasShift, float tanhBias) noexcept;
 
     double sampleRate_ = 44100.0;
 

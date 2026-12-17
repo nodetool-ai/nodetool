@@ -47,8 +47,13 @@ namespace strata::dsp
 
     void CinematicEffects::OctaveShimmerShifter::init(double sr)
     {
-        windowSamples = static_cast<float>(std::clamp(sr * 0.055, 512.0, 4096.0));
+        const double safeSr = std::max(8000.0, sr);
+        // 55 ms granular shimmer window, uncapped up to 192 kHz (10560 samples @ 192 kHz)
+        windowSamples = static_cast<float>(std::clamp(safeSr * 0.055, 512.0, 16384.0));
         line.init(static_cast<int>(windowSamples) * 2 + 128);
+        // SR-invariant bandpass input filter (~350 Hz HPF, ~3650 Hz LPF matching 48 kHz original)
+        hpAlpha = 1.0f - static_cast<float>(std::exp(-kTwoPi * 350.0 / safeSr));
+        lpAlpha = 1.0f - static_cast<float>(std::exp(-kTwoPi * 3650.0 / safeSr));
         clear();
     }
 
@@ -63,10 +68,10 @@ namespace strata::dsp
 
     float CinematicEffects::OctaveShimmerShifter::process(float in) noexcept
     {
-        // Band-limit input to shimmer (removes muddy sub & brittle aliasing)
-        hpState += 0.045f * (in - hpState);
+        // SR-invariant band-limited input to shimmer with denormal flushing
+        hpState = flushDenormal(hpState + hpAlpha * (in - hpState));
         const float hpOut = in - hpState;
-        lpState += 0.38f * (hpOut - lpState);
+        lpState = flushDenormal(lpState + lpAlpha * (hpOut - lpState));
 
         line.push(lpState);
 
@@ -87,7 +92,7 @@ namespace strata::dsp
 
         const float tapA = line.readLinear(dA) * (wA * wA);
         const float tapB = line.readLinear(dB) * (wB * wB);
-        return tapA + tapB;
+        return flushDenormal(tapA + tapB);
     }
 
     void CinematicEffects::prepare(double sr, int /*maxBlockSize*/)
@@ -95,7 +100,14 @@ namespace strata::dsp
         sampleRate = std::max(8000.0, sr);
         const double srScale = sampleRate / 48000.0;
 
-        // Tape modulation buffer (~30ms)
+        // Precompute exact SR-invariant 1-pole filter & smoother coefficients
+        delaySmoothAlpha = 1.0f - static_cast<float>(std::exp(-1.0 / (0.014 * sampleRate)));
+        delayLpAlpha     = 1.0f - static_cast<float>(std::exp(-kTwoPi * 3400.0 / sampleRate));
+        delayHpAlpha     = 1.0f - static_cast<float>(std::exp(-kTwoPi * 92.0 / sampleRate));
+        fdnHpAlpha       = 1.0f - static_cast<float>(std::exp(-kTwoPi * 27.0 / sampleRate));
+        shimmerDcAlpha   = 1.0f - static_cast<float>(std::exp(-kTwoPi * 76.0 / sampleRate));
+
+        // Tape modulation buffer (~40ms)
         tapeL.init(static_cast<int>(sampleRate * 0.04) + 64);
         tapeR.init(static_cast<int>(sampleRate * 0.04) + 64);
 
@@ -130,7 +142,7 @@ namespace strata::dsp
         {
             const float d = kPrimes48k[i] * static_cast<float>(srScale);
             fdnBaseDelays[static_cast<size_t>(i)] = d;
-            fdnLines[static_cast<size_t>(i)].init(static_cast<int>(d) + 256);
+            fdnLines[static_cast<size_t>(i)].init(static_cast<int>(d) + static_cast<int>(256.0 * srScale) + 64);
             fdnModRate[static_cast<size_t>(i)] = kModRates[i];
             fdnModPhase[static_cast<size_t>(i)] = static_cast<double>(i) * 0.785398;
         }
@@ -144,12 +156,15 @@ namespace strata::dsp
     {
         tapeL.clear();
         tapeR.clear();
+        tapeWowPhase = 0.0;
+        tapeFlutterPhase = 0.0;
         tapeLpL = tapeLpR = 0.0f;
 
         pingL.clear();
         pingR.clear();
         delayLpL = delayLpR = 0.0f;
         delayHpL = delayHpR = 0.0f;
+        smoothedDelaySamples = static_cast<float>(sampleRate * 0.375);
 
         for (auto& d : diffL) d.clear();
         for (auto& d : diffR) d.clear();
@@ -158,6 +173,7 @@ namespace strata::dsp
             fdnLines[static_cast<size_t>(i)].clear();
             fdnDampState[static_cast<size_t>(i)] = 0.0f;
             fdnHpState[static_cast<size_t>(i)] = 0.0f;
+            fdnModPhase[static_cast<size_t>(i)] = static_cast<double>(i) * 0.785398;
         }
         shimmerL.clear();
         shimmerR.clear();
@@ -166,30 +182,46 @@ namespace strata::dsp
 
     void CinematicEffects::process(juce::AudioBuffer<float>& buffer, const EffectsParams& params)
     {
-        const int numSamples = buffer.getNumSamples();
+        processSlice(buffer, params, 0, buffer.getNumSamples());
+    }
+
+    void CinematicEffects::processSlice(juce::AudioBuffer<float>& buffer, const EffectsParams& params,
+                                        int startSample, int numSamples)
+    {
         if (numSamples <= 0 || buffer.getNumChannels() < 2)
             return;
 
-        auto* L = buffer.getWritePointer(0);
-        auto* R = buffer.getWritePointer(1);
+        auto* L = buffer.getWritePointer(0) + startSample;
+        auto* R = buffer.getWritePointer(1) + startSample;
 
         const float sr = static_cast<float>(sampleRate);
         const double bpm = std::clamp(params.bpm, 40.0, 240.0);
         const float targetDelaySamples = std::clamp(
             static_cast<float>((delayDivToBeats(params.delayTimeDiv) * 60.0 / bpm) * sampleRate),
             64.0f, sr * 2.2f);
+        const float stereoDelayOffset = 0.00025f * sr; // 0.25 ms (~12 samples @ 48 kHz)
 
         const float delayFb = std::clamp(params.delayFeedback, 0.0f, 0.88f);
         const float delayMix = std::clamp(params.delayMix, 0.0f, 1.0f);
         const float warmth = std::clamp(params.tapeWarmth, 0.0f, 1.0f);
 
-        // Reverb FDN parameters
+        // Hoisted SR-invariant Tape Warmth constants
+        const float tapeDrive = 1.0f + warmth * 1.45f;
+        const float invTanhTapeDrive = (warmth > 0.001f) ? (1.0f / std::tanh(tapeDrive)) : 1.0f;
+        const double tapeLpHz = std::min(14500.0 - static_cast<double>(warmth) * 9200.0, sampleRate * 0.44);
+        const float tapeLpAlpha = 1.0f - static_cast<float>(std::exp(-kTwoPi * tapeLpHz / sampleRate));
+
+        // Reverb FDN parameters (SR-invariant damping & hoisted equal-power dry/wet trig)
         const bool freeze = params.reverbFreeze;
         const float revMix = std::clamp(params.reverbMix, 0.0f, 1.0f);
         const float revDecay = freeze ? 0.9992f : std::clamp(params.reverbDecay, 0.15f, 0.985f);
-        // One-pole lowpass damping coefficient (higher damp -> lower cutoff -> darker tail)
-        const float dampCutoff = freeze ? 0.82f : (0.94f - std::clamp(params.reverbDamp, 0.0f, 1.0f) * 0.72f);
+        const double dampHz = freeze
+            ? 13000.0
+            : (18000.0 - static_cast<double>(std::clamp(params.reverbDamp, 0.0f, 1.0f)) * 16100.0);
+        const float dampAlpha = 1.0f - static_cast<float>(std::exp(-kTwoPi * std::min(dampHz, sampleRate * 0.44) / sampleRate));
         const float shimAmt = freeze ? 0.0f : std::clamp(params.shimmerAmount, 0.0f, 1.0f);
+        const float revDryGain = std::cos(revMix * (kPi * 0.42f));
+        const float revWetGain = std::sin(revMix * (kPi * 0.5f)) * 1.15f;
 
         const float width = std::clamp(params.stereoWidth, 0.0f, 1.5f);
         const float masterLin = std::pow(10.0f, std::clamp(params.masterGainDb, -36.0f, 12.0f) / 20.0f);
@@ -220,31 +252,29 @@ namespace strata::dsp
                 const float tL = tapeL.readLinear(modL);
                 const float tR = tapeR.readLinear(modR);
 
-                // Warm tape saturation + gentle high-frequency head bump softening
-                const float drive = 1.0f + warmth * 1.45f;
-                const float satL = std::tanh(tL * drive) / std::tanh(drive);
-                const float satR = std::tanh(tR * drive) / std::tanh(drive);
+                // Warm tape saturation + SR-invariant head-bump lowpass
+                const float satL = std::tanh(tL * tapeDrive) * invTanhTapeDrive;
+                const float satR = std::tanh(tR * tapeDrive) * invTanhTapeDrive;
 
-                const float lpCoeff = 0.85f - warmth * 0.35f;
-                tapeLpL += lpCoeff * (satL - tapeLpL);
-                tapeLpR += lpCoeff * (satR - tapeLpR);
+                tapeLpL = flushDenormal(tapeLpL + tapeLpAlpha * (satL - tapeLpL));
+                tapeLpR = flushDenormal(tapeLpR + tapeLpAlpha * (satR - tapeLpR));
 
                 inL = inL * (1.0f - warmth * 0.65f) + tapeLpL * (warmth * 0.65f);
                 inR = inR * (1.0f - warmth * 0.65f) + tapeLpR * (warmth * 0.65f);
             }
 
             // ---- 2. Tempo-Synced Dark Stereo Ping-Pong Delay ----
-            smoothedDelaySamples += 0.0015f * (targetDelaySamples - smoothedDelaySamples);
+            smoothedDelaySamples += delaySmoothAlpha * (targetDelaySamples - smoothedDelaySamples);
             if (delayMix > 0.001f || delayFb > 0.001f)
             {
                 const float tapL = pingL.readLinear(smoothedDelaySamples);
-                const float tapR = pingR.readLinear(smoothedDelaySamples * 0.75f + 12.0f);
+                const float tapR = pingR.readLinear(smoothedDelaySamples * 0.75f + stereoDelayOffset);
 
-                // Dark tape damping + HPF in feedback loop
-                delayLpL += 0.36f * (tapL - delayLpL);
-                delayLpR += 0.36f * (tapR - delayLpR);
-                delayHpL += 0.012f * (delayLpL - delayHpL);
-                delayHpR += 0.012f * (delayLpR - delayHpR);
+                // SR-invariant dark tape damping + HPF in feedback loop
+                delayLpL = flushDenormal(delayLpL + delayLpAlpha * (tapL - delayLpL));
+                delayLpR = flushDenormal(delayLpR + delayLpAlpha * (tapR - delayLpR));
+                delayHpL = flushDenormal(delayHpL + delayHpAlpha * (delayLpL - delayHpL));
+                delayHpR = flushDenormal(delayHpR + delayHpAlpha * (delayLpR - delayHpR));
 
                 const float fbL = delayLpL - delayHpL;
                 const float fbR = delayLpR - delayHpR;
@@ -283,11 +313,13 @@ namespace strata::dsp
 
                     float v = fdnLines[static_cast<size_t>(i)].readLinear(modDelay);
 
-                    // Air absorption low-pass damping + subtle DC-blocking HPF
-                    fdnDampState[static_cast<size_t>(i)] += dampCutoff * (v - fdnDampState[static_cast<size_t>(i)]);
+                    // SR-invariant air absorption low-pass damping + subtle DC-blocking HPF
+                    fdnDampState[static_cast<size_t>(i)] = flushDenormal(
+                        fdnDampState[static_cast<size_t>(i)] + dampAlpha * (v - fdnDampState[static_cast<size_t>(i)]));
                     float damped = fdnDampState[static_cast<size_t>(i)];
 
-                    fdnHpState[static_cast<size_t>(i)] += 0.0035f * (damped - fdnHpState[static_cast<size_t>(i)]);
+                    fdnHpState[static_cast<size_t>(i)] = flushDenormal(
+                        fdnHpState[static_cast<size_t>(i)] + fdnHpAlpha * (damped - fdnHpState[static_cast<size_t>(i)]));
                     damped -= fdnHpState[static_cast<size_t>(i)];
 
                     tap[i] = damped;
@@ -304,8 +336,8 @@ namespace strata::dsp
                 {
                     const float shL = shimmerL.process(wetL + dInL * 0.25f);
                     const float shR = shimmerR.process(wetR + dInR * 0.25f);
-                    shimmerDcL += 0.01f * (shL - shimmerDcL);
-                    shimmerDcR += 0.01f * (shR - shimmerDcR);
+                    shimmerDcL = flushDenormal(shimmerDcL + shimmerDcAlpha * (shL - shimmerDcL));
+                    shimmerDcR = flushDenormal(shimmerDcR + shimmerDcAlpha * (shR - shimmerDcR));
                     sFeedL = (shL - shimmerDcL) * shimAmt * 0.42f;
                     sFeedR = (shR - shimmerDcR) * shimAmt * 0.42f;
                 }
@@ -320,11 +352,9 @@ namespace strata::dsp
                     fdnLines[static_cast<size_t>(i)].push(std::tanh((mixed + inject * 0.55f) * 0.85f) / 0.85f);
                 }
 
-                // Equal-power dry/wet crossfade
-                const float dryGain = std::cos(revMix * (kPi * 0.42f));
-                const float wetGain = std::sin(revMix * (kPi * 0.5f)) * 1.15f;
-                inL = inL * dryGain + wetL * wetGain;
-                inR = inR * dryGain + wetR * wetGain;
+                // Hoisted equal-power dry/wet crossfade
+                inL = inL * revDryGain + wetL * revWetGain;
+                inR = inR * revDryGain + wetR * revWetGain;
             }
 
             // ---- 4. Mid/Side Stereo Width + Gentle Master Soft Limiter ----
@@ -337,8 +367,8 @@ namespace strata::dsp
             if (std::abs(outL) > 0.72f) outL = 0.72f * (outL > 0 ? 1.0f : -1.0f) + 0.24f * std::tanh((std::abs(outL) - 0.72f) / 0.24f) * (outL > 0 ? 1.0f : -1.0f);
             if (std::abs(outR) > 0.72f) outR = 0.72f * (outR > 0 ? 1.0f : -1.0f) + 0.24f * std::tanh((std::abs(outR) - 0.72f) / 0.24f) * (outR > 0 ? 1.0f : -1.0f);
 
-            L[n] = std::isfinite(outL) ? outL : 0.0f;
-            R[n] = std::isfinite(outR) ? outR : 0.0f;
+            L[n] = flushDenormal(outL);
+            R[n] = flushDenormal(outR);
         }
     }
 }

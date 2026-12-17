@@ -18,9 +18,7 @@ const completed = {
 };
 
 function transport(responses: unknown[]) {
-  const fetchMock = vi.fn(async (_url: URL, _options: RequestInit) =>
-    Response.json(responses.shift())
-  );
+  const fetchMock = vi.fn(async () => Response.json(responses.shift()));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -264,5 +262,80 @@ describe("stable-diffusion.cpp generation", () => {
       new StableDiffusionCppGenerateNode(props).process()
     ).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("delegates execution to the stable_diffusion_cpp provider when available on context", async () => {
+    const pngBytes = new Uint8Array(Buffer.from(PNG, "base64"));
+    const generateImage = vi.fn(async () => ({
+      jobId: "job-provider-1",
+      outputFormat: "png" as const,
+      images: [
+        { bytes: pngBytes, mimeType: "image/png" },
+        { bytes: pngBytes, mimeType: "image/png" }
+      ]
+    }));
+    const fetchMock = transport([]);
+    const controller = new AbortController();
+    const context = {
+      signal: controller.signal,
+      getProvider: vi.fn(async (id: string) => {
+        if (id !== "stable_diffusion_cpp") {
+          throw new Error(`Unexpected provider: ${id}`);
+        }
+        return { generateImage };
+      }),
+      resolveAssetBytes: async () => ({ bytes: new Uint8Array([1, 2, 3]) })
+    } as unknown as ProcessingContext;
+
+    const media = {
+      type: "image",
+      uri: "asset://0123456789abcdef0123456789abcdef"
+    };
+    const result = await new StableDiffusionCppGenerateNode({
+      endpoint: "http://127.0.0.1:4321",
+      prompt: "a fox",
+      negative_prompt: "blurry",
+      width: 640,
+      height: 512,
+      steps: 12,
+      cfg_scale: 4.5,
+      seed: 7,
+      count: 2,
+      sampler: "euler",
+      scheduler: "discrete",
+      image: media,
+      mask: media,
+      reference_images: [media],
+      strength: 0.6,
+      parameters: { lora: [{ path: "style.safetensors", multiplier: 0.5 }] },
+      timeout: 90
+    }).process(context);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(context.getProvider).toHaveBeenCalledWith("stable_diffusion_cpp");
+    expect(generateImage).toHaveBeenCalledWith({
+      endpoint: "http://127.0.0.1:4321",
+      prompt: "a fox",
+      negativePrompt: "blurry",
+      width: 640,
+      height: 512,
+      steps: 12,
+      cfgScale: 4.5,
+      seed: 7,
+      count: 2,
+      sampler: "euler",
+      scheduler: "discrete",
+      initImage: new Uint8Array([1, 2, 3]),
+      maskImage: new Uint8Array([1, 2, 3]),
+      referenceImages: [new Uint8Array([1, 2, 3])],
+      strength: 0.6,
+      parameters: { lora: [{ path: "style.safetensors", multiplier: 0.5 }] },
+      timeoutSeconds: 90,
+      signal: controller.signal
+    });
+    expect(result).toEqual({
+      output: { type: "image", uri: "", data: PNG, mimeType: "image/png" },
+      images: [result.output, result.output]
+    });
   });
 });

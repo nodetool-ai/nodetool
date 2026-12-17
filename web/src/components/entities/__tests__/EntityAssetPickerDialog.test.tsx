@@ -15,12 +15,16 @@ jest.mock("../../node/ImageRefPreview", () => ({
 }));
 
 const mockSearch = jest.fn();
+const mockGet = jest.fn();
 const mockCopy = jest.fn();
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
     assets: {
-      search: { query: (input: unknown) => mockSearch(input) },
+      get: { query: (input: unknown, opts?: unknown) => mockGet(input, opts) },
+      search: {
+        query: (input: unknown, opts?: unknown) => mockSearch(input, opts)
+      },
       copyToProject: { mutate: (input: unknown) => mockCopy(input) }
     }
   }
@@ -51,14 +55,22 @@ const LISTS: Record<string, ReturnType<typeof image>[]> = {
   [PERSONAL]: [image("lib-1", "Library fox")]
 };
 
-function renderPicker(onPick: (id: string) => void) {
+function renderPicker(
+  onPick: (id: string) => void,
+  extraProps: Partial<React.ComponentProps<typeof EntityAssetPickerDialog>> = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } }
   });
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider theme={mockTheme}>
-        <EntityAssetPickerDialog open onClose={() => {}} onPick={onPick} />
+        <EntityAssetPickerDialog
+          open
+          onClose={() => {}}
+          onPick={onPick}
+          {...extraProps}
+        />
       </ThemeProvider>
     </QueryClientProvider>
   );
@@ -110,7 +122,12 @@ describe("EntityAssetPickerDialog in a named project", () => {
       project_id: PROJECT_A
     });
     expect(mockSearch).toHaveBeenCalledWith(
-      expect.objectContaining({ project_id: PERSONAL })
+      expect.objectContaining({
+        project_id: PERSONAL,
+        content_type: "image/",
+        page_size: 200
+      }),
+      { signal: expect.any(AbortSignal) }
     );
   });
 
@@ -193,5 +210,94 @@ describe("EntityAssetPickerDialog upload", () => {
       await screen.findByText("The picture was not uploaded. Try again.")
     ).toBeInTheDocument();
     expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe("EntityAssetPickerDialog pagination and explicit ids", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useWorkspaceTabsStore.setState({
+      activeProjectId: PROJECT_A,
+      personalProjectId: PERSONAL
+    });
+  });
+
+  it("filters images on the server, skips excluded pages, and loads more via cursor", async () => {
+    const page1 = Array.from({ length: 40 }, (_, idx) =>
+      image(`img-${idx}`, `Still ${idx}`)
+    );
+    mockSearch
+      .mockResolvedValueOnce({
+        assets: [image("excluded-1", "Already tagged")],
+        next_cursor: "cursor-1"
+      })
+      .mockResolvedValueOnce({
+        assets: page1,
+        next_cursor: "cursor-2"
+      })
+      .mockResolvedValueOnce({
+        assets: [image("older-1", "Older still")],
+        next_cursor: null
+      });
+
+    renderPicker(jest.fn(), { excludedAssetIds: ["excluded-1"] });
+
+    expect(
+      await screen.findByRole("button", { name: /Still 0/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Already tagged/ })
+    ).not.toBeInTheDocument();
+    expect(mockSearch).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        content_type: "image/",
+        page_size: 200,
+        project_id: PROJECT_A
+      }),
+      { signal: expect.any(AbortSignal) }
+    );
+    expect(mockSearch).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        content_type: "image/",
+        page_size: 200,
+        project_id: PROJECT_A,
+        cursor: "cursor-1"
+      }),
+      { signal: expect.any(AbortSignal) }
+    );
+
+    await userEvent.click(screen.getByTestId("entity-asset-picker-load-more"));
+
+    expect(
+      await screen.findByRole("button", { name: /Older still/ })
+    ).toBeInTheDocument();
+    expect(mockSearch).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        content_type: "image/",
+        cursor: "cursor-2"
+      }),
+      { signal: expect.any(AbortSignal) }
+    );
+  });
+
+  it("fetches explicitly allowed assetIds directly via assets.get", async () => {
+    mockGet.mockResolvedValueOnce(image("explicit-1", "Explicit hero"));
+
+    const onPick = jest.fn();
+    renderPicker(onPick, { assetIds: ["explicit-1"] });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Explicit hero/ })
+    );
+
+    expect(onPick).toHaveBeenCalledWith("explicit-1");
+    expect(mockGet).toHaveBeenCalledWith(
+      { id: "explicit-1" },
+      { signal: expect.any(AbortSignal) }
+    );
+    expect(mockSearch).not.toHaveBeenCalled();
   });
 });

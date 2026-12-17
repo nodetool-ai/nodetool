@@ -379,6 +379,7 @@ describe("music generation: text2music (MM3 exit 2 shape)", () => {
     // The row keeps the takes and timing, and lookup_generations returns them.
     const [row] = await Prediction.byRequestIds(USER, ["music-gen"]);
     expect(row?.status).toBe("completed");
+    expect(row?.id).toMatch(/^[0-9a-f]{32}$/);
     expect(row?.asset_ids).toEqual(result.asset_ids);
     expect(row?.parameters?.music_takes).toEqual(result.music_takes);
     expect(row?.parameters?.timing).toEqual(result.timing);
@@ -781,6 +782,7 @@ describe("music generation: routing and refusals (MD17)", () => {
     expect(scripted.calls).toHaveLength(1);
     expect(scripted.calls[0]?.onRunning).toBeUndefined();
     const [row] = await Prediction.byRequestIds(USER, ["plain-music"]);
+    expect(row?.id).toMatch(/^[0-9a-f]{32}$/);
     expect(row?.parameters?.music_takes).toBeUndefined();
   });
 

@@ -9,7 +9,7 @@ function(nt_activity_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    nodetool_use_ui_primitives(tst_activity)
+    nodetool_use_activity(tst_activity)
     target_compile_definitions(tst_activity PRIVATE NT_ACTIVITY_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_activity PRIVATE timeline_audio timeline_core timeline_server Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test)
     add_test(NAME tst_activity COMMAND tst_activity)

@@ -33,11 +33,14 @@ describe("effectiveAssetId", () => {
 });
 
 describe("videoClipsWithOwnAudio", () => {
-  it("sounds a video with no extracted-audio partner", () => {
-    expect(ids([shot()])).toEqual(["shot"]);
+  it("never sounds video clips directly from picture tracks (Premiere model)", () => {
+    expect(ids([shot()])).toEqual([]);
+    expect(ids([shot({ muted: false })])).toEqual([]);
+    expect(ids([shot({ status: "failed" })])).toEqual([]);
+    expect(ids([shot({ mediaType: "image" })])).toEqual([]);
   });
 
-  it("leaves out a video whose audio sits on an audio track", () => {
+  it("identifies linked audio-track partners via extractedAudioLinkIds", () => {
     const linked = shot({ linkId: "L" });
     const partner = makeClip({
       id: "partner", trackId: "a", mediaType: "audio", linkId: "L",
@@ -45,13 +48,5 @@ describe("videoClipsWithOwnAudio", () => {
     });
     expect(extractedAudioLinkIds([linked, partner], [video, audio])).toEqual(new Set(["L"]));
     expect(ids([linked, partner])).toEqual([]);
-  });
-
-  it("follows mute, solo and the clip status", () => {
-    expect(ids([shot({ muted: true })])).toEqual([]);
-    expect(ids([shot()], [{ ...video, muted: true }, audio])).toEqual([]);
-    expect(ids([shot()], [video, { ...audio, solo: true }])).toEqual([]);
-    expect(ids([shot({ status: "failed" })])).toEqual([]);
-    expect(ids([shot({ mediaType: "image" })])).toEqual([]);
   });
 });

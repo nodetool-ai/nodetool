@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), loadExampleGraph: vi.fn() }));
 vi.mock("@nodetool-ai/models", () => ({
-  Project: {}, WorkflowCollaborator: {}, Workflow: { create: mocks.create },
+  Project: {}, WorkflowCollaborator: {}, Workflow: { insertNew: mocks.create },
   createTimeOrderedUuid: () => "copy"
 }));
 vi.mock("../src/lib/document-refs.js", () => ({

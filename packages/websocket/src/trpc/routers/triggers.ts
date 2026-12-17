@@ -9,6 +9,11 @@ import {
   listTriggersByWorkflowOutput
 } from "@nodetool-ai/protocol/api-schemas/triggers.js";
 import { ApiErrorCode } from "../../error-codes.js";
+import {
+  LOCAL_DAEMON_OWNER_ID,
+  callDaemonTriggersRpc,
+  getDaemonTriggersClient
+} from "../../lib/local-daemon-mode.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
@@ -74,6 +79,16 @@ export const triggersRouter = router({
     .input(listTriggersByWorkflowInput)
     .output(listTriggersByWorkflowOutput)
     .query(async ({ ctx, input }) => {
+      const daemonTriggers =
+        ctx.userId === LOCAL_DAEMON_OWNER_ID ? getDaemonTriggersClient() : null;
+      if (daemonTriggers) {
+        const result = await callDaemonTriggersRpc(
+          daemonTriggers,
+          "triggers.listByWorkflow",
+          { workflowId: input.workflowId }
+        );
+        return listTriggersByWorkflowOutput.parse(result);
+      }
       const registrations = await TriggerRegistration.findByWorkflow(
         input.workflowId
       );
@@ -88,6 +103,27 @@ export const triggersRouter = router({
     .input(fireTriggerInput)
     .output(fireTriggerOutput)
     .mutation(async ({ ctx, input }) => {
+      const daemonTriggers =
+        ctx.userId === LOCAL_DAEMON_OWNER_ID ? getDaemonTriggersClient() : null;
+      if (daemonTriggers) {
+        const params: Record<string, unknown> = {
+          registrationId: input.registrationId,
+          payload: input.payload ?? {}
+        };
+        if (input.idempotencyKey !== undefined) {
+          params.idempotencyKey = input.idempotencyKey;
+        }
+        const result = await callDaemonTriggersRpc(
+          daemonTriggers,
+          "triggers.fire",
+          params,
+          {
+            validationAsInvalidInput: true,
+            conflictAsAlreadyExists: true
+          }
+        );
+        return fireTriggerOutput.parse(result);
+      }
       const reg = await TriggerRegistration.get(input.registrationId);
       if (!reg || reg.user_id !== ctx.userId) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Trigger registration not found");

@@ -10,7 +10,7 @@ import {
   type JsonSchema,
   type ProcessingContext,
   type ProviderTool
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/chat";
 import { z, type ZodType } from "zod";
 import { TOOL_CALL_ID_FIELD } from "./subtask-fields.js";
 import { isFunction, isRecord, isString } from "../utils/type-guards.js";

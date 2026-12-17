@@ -350,7 +350,7 @@ bool CanvasMediaPresenter::openImageViewer(QtNodes::NodeId id) {
   const auto items = source.value("items").toList();
   if (!canOpenImageViewer(id)) { return false; }
   closeImageViewer();
-  QQmlComponent component(engine_, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/ImageViewer.qml"));
+  QQmlComponent component(engine_, QUrl("qrc:/qt/qml/NodeTool/OutputViews/ImageViewer.qml"));
   std::unique_ptr<QObject> object(component.createWithInitialProperties({{"items", items}, {"selected", items.first()},
       {"currentIndex", 0}, {"resolver", QVariant::fromValue<QObject *>(&resolver_)}, {"scopeKey", "canvas-image:" + resource + ':' + QString::number(++serial_)}}));
   auto *viewer = qobject_cast<QQuickWindow *>(object.get());

@@ -162,6 +162,12 @@ export interface RunJobRequest {
   operation_id?: string | null;
   /** Project captured when the run was accepted. */
   project_id?: string | null;
+  /** Wake-up payload for a trigger-driven or test-fired run. */
+  trigger_event?: {
+    node_id: string;
+    payload: unknown;
+    input_id: string;
+  } | null;
 }
 
 export interface RunJobExecutionOptions {
@@ -1890,6 +1896,7 @@ export class JobExecutionManager {
       context,
       params: req.params ?? {},
       projectId,
+      triggerEvent: req.trigger_event ?? null,
       validateNode: this.session.validateNode
     };
     if (supervisor) {

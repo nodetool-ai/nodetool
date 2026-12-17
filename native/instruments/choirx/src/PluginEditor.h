@@ -4,6 +4,7 @@
 #include "ui/ChoirControls.h"
 #include "ui/ChoirKeyboard.h"
 #include "ui/ChoirLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -14,7 +15,8 @@ namespace choirx
 {
 
 class ChoirXAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                   private juce::Timer
+                                   private juce::Timer,
+                                   private juce::KeyListener
 {
 public:
     explicit ChoirXAudioProcessorEditor(ChoirXAudioProcessor& procIn);
@@ -22,13 +24,22 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void parentHierarchyChanged() override;
+    void focusLost(FocusChangeType cause) override;
 
     // Public refresh hook used by both UI Timer and offline 1080p Demo Video renderer
     void refreshVisualState();
 
 private:
+    using juce::Component::keyPressed;
+    using juce::Component::keyStateChanged;
+
     void timerCallback() override;
+    bool keyPressed(const juce::KeyPress& key, juce::Component* originatingComponent) override;
+    bool keyStateChanged(bool isKeyDown, juce::Component* originatingComponent) override;
     void syncPresetCombo();
+    void updateTopLevelKeyListener();
+    void detachTopLevelKeyListener();
 
     ChoirXAudioProcessor& proc;
     ChoirLookAndFeel lnf;
@@ -82,6 +93,12 @@ private:
 
     // Bottom 5-octave SATB keyboard
     std::unique_ptr<ChoirKeyboard> keyboard;
+
+    bool isStandaloneMode = false;
+    juce::Component::SafePointer<juce::Component> topLevelKeyTarget;
+    nt::BackgroundCache bgCache_;
+    nt::NoteMask lastKeyMask_;
+    juce::String lastActiveVowel_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChoirXAudioProcessorEditor)
 };

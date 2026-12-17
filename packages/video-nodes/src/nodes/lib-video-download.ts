@@ -2,11 +2,11 @@ import { BaseNode, prop, isString } from "@nodetool-ai/node-sdk";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
 import {
   createLocalWorkspace,
   DEFAULT_YT_DLP_FORMAT,
   isHostError,
+  runHostBinary,
   selectedYtDlpFormats,
   splitYtDlpFormat,
   type ProcessingContext,
@@ -23,47 +23,33 @@ type ExecResult = {
 async function runCommand(
   cmd: string,
   args: string[],
-  timeoutMs: number
+  cwd: string,
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<ExecResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: "pipe" });
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-
-    let killTimer: NodeJS.Timeout | undefined;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-      // Escalate if the process ignores SIGTERM.
-      killTimer = setTimeout(() => child.kill("SIGKILL"), 5000);
-    }, timeoutMs);
-
-    child.stdout.on("data", (d) => {
-      stdout += String(d);
+  try {
+    const res = await runHostBinary(cmd, args, {
+      cwd,
+      timeoutMs,
+      signal
     });
-    child.stderr.on("data", (d) => {
-      stderr += String(d);
-    });
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      reject(err);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      if (timedOut) {
-        resolve({
-          stdout,
-          stderr: `${stderr}\nProcess timed out`,
-          exitCode: 124
-        });
-        return;
-      }
-      resolve({ stdout, stderr, exitCode: code ?? 0 });
-    });
-  });
+    return {
+      stdout: res.stdout,
+      stderr: res.stderr,
+      exitCode: res.exitCode
+    };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("timed out after")) {
+      return {
+        stdout: "",
+        stderr: `${message}\nProcess timed out`,
+        exitCode: 124
+      };
+    }
+    throw err;
+  }
 }
 
 // Trust model: the URL is user-supplied and yt-dlp runs on the user's own
@@ -141,18 +127,27 @@ function resolveDownloadScratch(context?: ProcessingContext): Workspace {
       if (!(isHostError(err) && err.code === "not_granted")) throw err;
     }
   }
+  if (context?.workspace?.localDir) {
+    return context.workspace;
+  }
   return createLocalWorkspace(os.tmpdir());
+}
+
+function scratchKeyForPath(scratchRoot: string, filePath: string): string {
+  return path.relative(scratchRoot, filePath).split(path.sep).join("/");
 }
 
 async function readRequiredScratchBytes(
   scratch: Workspace,
-  key: string
+  scratchRoot: string,
+  filePath: string
 ): Promise<Uint8Array> {
+  const key = scratchKeyForPath(scratchRoot, filePath);
   const bytes = await scratch.read(key);
   if (!bytes) {
-    throw new Error(`yt-dlp output file not found: ${key}`);
+    throw new Error(`yt-dlp output file not found: ${filePath}`);
   }
-  return bytes;
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 async function findFileByExt(
@@ -161,7 +156,7 @@ async function findFileByExt(
   exts: string[],
   preferredId = ""
 ): Promise<string | null> {
-  const entries = await scratch.list(dirKey);
+  const entries = await scratch.list(dirKey).catch(() => []);
   const names = entries
     .filter((entry) => !entry.isDirectory)
     .map((entry) => entry.name);
@@ -336,16 +331,14 @@ export class YtDlpDownloadLibNode extends BaseNode {
     // One deadline for the whole node run: the metadata probe and the
     // download share the budget instead of each getting the full timeout.
     const deadline = Date.now() + timeoutMs;
-    const scratch = resolveDownloadScratch(context);
+    const baseScratch = resolveDownloadScratch(context);
+    const scratchRoot = await baseScratch.scratchDir();
+    const scratch = baseScratch.localDir
+      ? baseScratch
+      : createLocalWorkspace(scratchRoot);
     const runDir = `ytdlp-${randomUUID()}`;
-    await scratch.mkdir(runDir);
-    const scratchRoot = await scratch.scratchDir();
-    const localScratch = scratch.localDir ? null : createLocalWorkspace(scratchRoot);
-    if (localScratch) {
-      await localScratch.mkdir(runDir);
-    }
-    const ioScratch = localScratch ?? scratch;
     const tempDir = path.join(scratchRoot, runDir);
+    await scratch.mkdir(runDir);
 
     try {
       const metadataArgs = [
@@ -357,7 +350,13 @@ export class YtDlpDownloadLibNode extends BaseNode {
         ...(components.length === 2 ? ["-f", formatSelector.trim() === "best" ? DEFAULT_YT_DLP_FORMAT : formatSelector] : []),
         url
       ];
-      const metadataRes = await runCommand("yt-dlp", metadataArgs, timeoutMs);
+      const metadataRes = await runCommand(
+        "yt-dlp",
+        metadataArgs,
+        tempDir,
+        timeoutMs,
+        context?.signal
+      );
       if (metadataRes.exitCode !== 0) {
         throw new Error(
           `yt-dlp metadata failed: ${metadataRes.stderr || metadataRes.stdout}`
@@ -441,7 +440,13 @@ export class YtDlpDownloadLibNode extends BaseNode {
               `yt-dlp timed out after ${Math.round(timeoutMs / 1000)}s before downloading format "${selector}"`
             );
           }
-          const res = await runCommand("yt-dlp", args, remainingMs);
+          const res = await runCommand(
+            "yt-dlp",
+            args,
+            tempDir,
+            remainingMs,
+            context?.signal
+          );
           if (res.exitCode !== 0) {
             throw new Error(`yt-dlp download failed: ${res.stderr || res.stdout}`);
           }
@@ -467,7 +472,7 @@ export class YtDlpDownloadLibNode extends BaseNode {
             );
           }
           output.audio = base64Ref(
-            await readRequiredScratchBytes(ioScratch, `${runDir}/nodetool-audio.mp3`),
+            await readRequiredScratchBytes(scratch, scratchRoot, mp3),
             "audio"
           );
         } else {
@@ -495,36 +500,45 @@ export class YtDlpDownloadLibNode extends BaseNode {
             }
           }
           output.video = base64Ref(
-            await readRequiredScratchBytes(
-              ioScratch,
-              `${runDir}/${path.basename(videoFile)}`
-            ),
+            await readRequiredScratchBytes(scratch, scratchRoot, videoFile),
             "video"
           );
         }
 
         const mediaId = isString(parsedInfo.id) ? parsedInfo.id : "";
         if (subtitles) {
-          const subFile = await findFileByExt(
-            ioScratch,
+          const subKey = await findFileByExt(
+            scratch,
             runDir,
             ["srt", "vtt", "ass", "ssa"],
             mediaId
           );
-          if (subFile) output.subtitles = (await ioScratch.readText(subFile)) ?? "";
+          if (subKey) {
+            const subBytes = await scratch.read(subKey);
+            if (subBytes) {
+              output.subtitles = new TextDecoder().decode(subBytes);
+            }
+          }
         }
         if (thumbnail) {
-          const thumbFile = await findFileByExt(
-            ioScratch,
+          const thumbKey = await findFileByExt(
+            scratch,
             runDir,
             ["jpg", "jpeg", "png", "webp"],
             mediaId
           );
-          if (thumbFile) {
-            output.thumbnail = base64Ref(
-              await readRequiredScratchBytes(ioScratch, thumbFile),
-              "image"
-            );
+          if (thumbKey) {
+            const thumbBytes = await scratch.read(thumbKey);
+            if (thumbBytes) {
+              output.thumbnail = base64Ref(
+                new Uint8Array(
+                  thumbBytes.buffer,
+                  thumbBytes.byteOffset,
+                  thumbBytes.byteLength
+                ),
+                "image"
+              );
+            }
           }
         }
       }
@@ -532,9 +546,6 @@ export class YtDlpDownloadLibNode extends BaseNode {
       return output;
     } finally {
       await scratch.deleteAll(runDir).catch(() => undefined);
-      if (localScratch) {
-        await localScratch.deleteAll(runDir).catch(() => undefined);
-      }
     }
   }
 }

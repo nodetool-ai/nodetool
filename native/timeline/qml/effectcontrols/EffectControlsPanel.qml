@@ -74,6 +74,15 @@ Rectangle {
     readonly property real durationMs: Math.max(1, inspector.durationMs)
     readonly property real fps: inspector.timeline ? inspector.timeline.fps : 30
     readonly property bool locked: inspector.locked
+    readonly property string mediaType: inspector.mediaType || ""
+    // The type, length and frame size of the clip, as the Inspector's identity card shows them.
+    readonly property list<string> clipMetadata: {
+        if (!hasClip) return []
+        const kind = mediaType || "clip"
+        const parts = [kind.charAt(0).toUpperCase() + kind.slice(1), (inspector.durationMs / 1000).toFixed(inspector.durationMs < 10000 ? 2 : 1) + "s"]
+        if (inspector.clipWidth && inspector.clipHeight) parts.push(inspector.clipWidth + "\u00d7" + inspector.clipHeight)
+        return parts
+    }
 
     // The group list changes only with these ids, which keeps the rows and any drag alive
     // while a value previews.
@@ -125,8 +134,8 @@ Rectangle {
     property real requestedListWidth: 0
     readonly property real listWidth: Math.max(minListWidth, Math.min(requestedListWidth > 0 ? requestedListWidth : Math.max(wideListWidth, width * 0.5), width - minLaneWidth - dividerWidth))
     readonly property real laneX: listWidth + dividerWidth
-    // The column where every row's values start, after the labels.
-    readonly property real valueX: Math.round(listWidth * 0.48)
+    // Where every row's label starts, after its graph and stopwatch buttons.
+    readonly property real rowLabelX: Ui.Metrics.lg + 2 * Ui.Metrics.iconLg + 2 * Ui.Metrics.xs
     readonly property real laneWidth: Math.max(1, width - laneX)
     readonly property real minVisibleMs: Math.min(durationMs, 4000 / Math.max(1, fps))
     // Fitted, the lanes follow the clip's length. Zoomed, they keep their own view of it.
@@ -261,7 +270,8 @@ Rectangle {
         objectName: "effectControlsEmpty"
         anchors.centerIn: parent
         visible: !root.hasClip
-        maxTextWidth: Math.min(root.width - Ui.Metrics.xxl, Ui.Metrics.dialogCompactWidth)
+        // Keep a positive width, so the text wraps in a narrow dock instead of running past the edges.
+        maxTextWidth: Math.max(Ui.Metrics.panelWidth / 4, Math.min(root.width - Ui.Metrics.xxl, Ui.Metrics.dialogCompactWidth))
         title: root.selectionIds.length > 1 ? "Several clips selected" : "No clip selected"
         message: root.selectionIds.length > 1 ? "Select one clip to see its keyframes."
             : "Select a clip on the timeline to edit its motion, opacity, crop and effects."
@@ -271,16 +281,57 @@ Rectangle {
         anchors.fill: parent
         visible: root.hasClip
 
-        Ui.Text {
-            objectName: "effectControlsClipName"
-            x: Ui.Metrics.md
-            width: root.listWidth - Ui.Metrics.lg
+        // The clip this panel edits: its name over the type dot, type, length and frame size,
+        // as the Inspector's identity card shows them, in the height of the ruler beside it.
+        Rectangle {
+            objectName: "effectControlsIdentity"
+            width: root.listWidth
             height: ruler.height
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-            role: Ui.Typography.SansLabel
-            domainColor: TimelineVisuals.editBlue
-            text: root.clipData.name || ""
+            color: Ui.Theme.surfacePanel
+            Column {
+                x: Ui.Metrics.md
+                width: Math.max(0, parent.width - Ui.Metrics.lg)
+                anchors.verticalCenter: parent.verticalCenter
+                Ui.Text {
+                    id: clipName
+                    objectName: "effectControlsClipName"
+                    width: parent.width
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    role: Ui.Typography.SansLabel
+                    text: (root.clipData.name || "").replace(/\s*\n\s*/g, " ").trim()
+                    HoverHandler { id: clipNameHover }
+                    Ui.Tooltip { trigger: clipName; visible: clipNameHover.hovered && clipName.truncated; text: root.clipData.name || "" }
+                }
+                Row {
+                    width: parent.width
+                    spacing: Ui.Metrics.sm
+                    visible: root.clipMetadata.length > 0
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Ui.Metrics.sm
+                        height: width
+                        radius: Ui.Metrics.radiusPill
+                        color: TimelineVisuals.clipAccent(root.mediaType || "video")
+                    }
+                    Ui.Icon {
+                        objectName: "effectControlsLockedIcon"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.locked
+                        name: "lock"
+                        size: Ui.Metrics.iconXs
+                        tone: Ui.Text.Secondary
+                    }
+                    Ui.Text {
+                        width: Math.max(0, parent.width - x)
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                        role: Ui.Typography.SansCaption
+                        tone: Ui.Text.Secondary
+                        text: root.clipMetadata.join(" \u00b7 ")
+                    }
+                }
+            }
         }
         EffectControlsRuler {
             id: ruler
@@ -400,6 +451,21 @@ Rectangle {
             Column {
                 id: rowsColumn
                 width: rowsView.width
+                // A locked clip says so above its groups, as the Motion panel does.
+                Item {
+                    visible: root.locked
+                    width: root.listWidth
+                    height: visible ? lockedBanner.height + 2 * Ui.Metrics.sm : 0
+                    Ui.Banner {
+                        id: lockedBanner
+                        objectName: "effectControlsLocked"
+                        x: Ui.Metrics.md
+                        y: Ui.Metrics.sm
+                        width: Math.max(0, parent.width - 2 * Ui.Metrics.md)
+                        status: Ui.Status.Info
+                        message: "This clip or its track is locked. Unlock it to change its effects and keyframes."
+                    }
+                }
                 Repeater {
                     model: root.groups
                     delegate: EffectControlsGroup {
@@ -477,7 +543,8 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 role: Ui.Typography.MonoCaption
                 domainColor: TimelineVisuals.editBlue
-                text: TimelineFormat.playheadTimecode(inspector.clock ? inspector.clock.time : 0, root.fps)
+                // The editor's clock while the panel shows, as the controller takes it, so a hidden panel takes no ticks.
+                text: TimelineFormat.playheadTimecode(root.visible && root.editor && root.editor.clock ? root.editor.clock.time : 0, root.fps)
             }
             Row {
                 x: root.laneX - width - Ui.Metrics.xs

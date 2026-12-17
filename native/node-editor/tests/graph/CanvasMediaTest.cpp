@@ -8,7 +8,6 @@
 #include "graph/WorkflowGraphModel.h"
 #include "interfaces/PropertyHost.h"
 #include "media/MediaResolver.h"
-#include "media/VideoFrameView.h"
 #include "run/NodeRuntimeModel.h"
 #include "ui/CanvasOverlay.h"
 #include <QApplication>
@@ -309,7 +308,7 @@ private slots:
     QTRY_VERIFY(f.player("video") && f.player("video")->duration() > 1000);
     QCOMPARE(f.player("video")->playbackState(), QMediaPlayer::StoppedState);
     previous = f.player("video");
-    f.resolver.configure(QUrl("https://different.example"), "different-token");
+    f.resolver.setHost(nullptr);
     f.presenter.clear();
     QCOMPARE(f.presenter.activeItems().size(), 0);
     QVERIFY(previous->source().isEmpty());
@@ -521,8 +520,9 @@ private slots:
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  nodetool::node_editor::registerMediaTypes();
   CanvasMediaTest test;
   return QTest::qExec(&test, argc, argv);
 }
 #include "CanvasMediaTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

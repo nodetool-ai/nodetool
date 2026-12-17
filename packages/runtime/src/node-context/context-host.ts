@@ -13,6 +13,7 @@
  * `process`, and no side effects at load time.
  */
 import type { ProcessingMessage } from "@nodetool-ai/protocol";
+import type { StagedAssetImport } from "@nodetool-ai/runtime-core";
 import type { GenerationLifecycleHooks } from "../context.js";
 import type { GenerationOutcome } from "../generation-registry.js";
 import type { EntityRefResolver } from "../prompt-asset-refs.js";
@@ -57,8 +58,31 @@ export interface GenerationAssetArgs {
   parentId: string | null;
   nodeId: string | null;
   metadata: Record<string, unknown>;
+  /** Target project id override; unset uses the context's bound project. */
+  projectId?: string | null;
+  /** Project-relative subdirectory when `path` is unset. */
+  directory?: string | null;
   /** Exact path in the run's project folder; see `GenerationRequest.persist`. */
   path?: string;
+}
+
+/** Arguments of an asset a generation saves from a stream of bytes. */
+export interface GenerationStreamAssetArgs {
+  name: string;
+  contentType: string;
+  stream: AsyncIterable<Uint8Array>;
+  parentId: string | null;
+  nodeId: string | null;
+  metadata: Record<string, unknown>;
+  /** Target project id override; unset uses the context's bound project. */
+  projectId?: string | null;
+  /** Project-relative subdirectory when no exact path is given. */
+  directory?: string | null;
+  signal?: AbortSignal;
+  /** The id a replay finds again: `GenerationOutputAsset.id`. */
+  id?: string;
+  /** Runs after a staging store stages the bytes and before it publishes them. */
+  onStaged?: (staged: StagedAssetImport) => Promise<void>;
 }
 
 /** The run a generation belongs to, as the generation envelope reads it. */
@@ -68,8 +92,13 @@ export interface GenerationContext extends ProviderCallHost, ProviderHost {
   readonly workflowId: string | null;
   readonly threadId: string | null;
   emit(message: ProcessingMessage): void;
-  hasModelInterface(name: "createAsset"): boolean;
+  hasModelInterface(name: "createAsset" | "createAssetFromStream"): boolean;
   createAsset(args: GenerationAssetArgs): Promise<unknown>;
+  /**
+   * Save an asset from a stream without holding it in memory. A host with
+   * no such store leaves it unset, and results stay in memory.
+   */
+  createAssetFromStream?(args: GenerationStreamAssetArgs): Promise<unknown>;
 }
 
 /** The part of the generation registry the envelope reports to. */

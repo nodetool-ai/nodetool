@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
+import { documentMutationId, editingInstanceId } from "./sync.js";
 import { rule } from "../schema-rules/registry.js";
-import { hasAnyField } from "../schema-rules/common.js";
+import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 import { captionWord } from "../caption-word.js";
 import {
   creativeContext,
@@ -186,7 +188,7 @@ export type CreateScriptInput = z.infer<typeof createScriptInput>;
 export const patchScriptInput = z
   .object({
     name: z.string().min(1).optional(),
-    document: scriptDocument.optional(),
+    document: strictSchema(scriptDocument).optional(),
     timelineId: z.string().nullable().optional(),
     storyboardId: z.string().nullable().optional()
   })
@@ -196,13 +198,27 @@ export const patchScriptInput = z
 export type PatchScriptInput = z.infer<typeof patchScriptInput>;
 
 /** The save input of `scripts.update`. */
-export const scriptUpdateInput = patchScriptInput.and(
-  z.object({
-    id: z.string(),
-    baseUpdatedAt: z.string().optional()
+export const scriptUpdateInput = z
+  .object({
+    ...patchScriptInput.shape,
+  id: z.string(),
+  baseUpdatedAt: z.string().optional(),
+  /** See `editingInstanceId` in sync.ts. */
+  editingInstance: editingInstanceId.optional(),
+  /** See `documentMutationId` in sync.ts. */
+  mutationId: documentMutationId.optional()
   })
-);
+  // An intersection would hide the unknown keys of the strict document.
+  .refine(rule(someFieldSet, Object.keys(patchScriptInput.shape)), {
+    message: "At least one field must be provided"
+  });
 export type ScriptUpdateInput = z.infer<typeof scriptUpdateInput>;
+
+/** The answer of `scripts.update`: the stored row, and whether the save was committed before. */
+export const scriptUpdateOutput = scriptResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type ScriptUpdateOutput = z.infer<typeof scriptUpdateOutput>;
 
 /** The answer of `scripts.list`. */
 export const scriptListOutput = z.array(scriptListItem);

@@ -1,4 +1,5 @@
-nt_qml_sources(src/projectfiles/TimelineProjectFiles.h src/projectfiles/TimelineProjectFiles.cpp)
+nt_qml_sources(src/projectfiles/TimelineProjectFiles.h src/projectfiles/TimelineProjectFiles.cpp
+    src/projectfiles/FilesGroupModel.h src/projectfiles/FilesGroupModel.cpp)
 function(nt_projectfiles_tests)
     qt_add_executable(tst_projectfiles src/projectfiles/tst_projectfiles.cpp ${NT_app})
     set_target_properties(tst_projectfiles PROPERTIES MACOSX_BUNDLE FALSE)

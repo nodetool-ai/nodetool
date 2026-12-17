@@ -14,7 +14,7 @@ export const NATIVE_CLIENT_NAME = "NodeTool desktop apps";
 /** The scope of a native device session. */
 export const NATIVE_SCOPE = "native";
 
-/** What marks a native access token. Accepted on the API, refused on `/mcp`. */
+/** What marks a native access token. Accepted on the API and `/mcp`. */
 export const NATIVE_ACCESS_TOKEN_PREFIX = "ntd_";
 /**
  * What marks a native session's revocation handle. The design draft named it

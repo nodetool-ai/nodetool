@@ -1656,7 +1656,7 @@ comes back in `missing_entity_ids` — otherwise the prompt returns unseasoned
 and looks fine. Implementations:
 `packages/agents/src/capabilities/entities.ts`.
 
-### Media analysis tools (no model, no ffmpeg)
+### Media analysis tools (no model)
 
 `understand_video` asks a model what a clip is about. These five measure what
 it **is**, and an agent could not get at any of it before without shelling out
@@ -1674,8 +1674,9 @@ They take the same reference forms `read_media_bytes` takes — an asset id, an
 `asset://` URI, a `/api/storage/` key, a URL, a `data:` URI — and a video's
 soundtrack is a valid `analyze_audio` target, so a clip needs no demux first.
 
-**Decoding is Mediabunny's**, the library the sandbox's `audio.*`/`video.*`
-already use, so none of this depends on ffmpeg being installed.
+**Container metadata is read with Mediabunny** (pure JS). On Node, audio PCM
+and video frame decoding go through `@nodetool-ai/runtime/media`, which needs
+the `ffmpeg` CLI (`PATH` or `NODETOOL_FFMPEG_PATH`).
 `nodetool.audio.GetAudioInfo` is the contrast: it sniffs magic bytes, and
 reports a duration only for WAV.
 

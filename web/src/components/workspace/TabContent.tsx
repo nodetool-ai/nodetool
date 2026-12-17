@@ -51,6 +51,7 @@ const NewProjectSurface = React.lazy(
   () => import("../projects/NewProjectSurface")
 );
 const CreateSurface = React.lazy(() => import("../create/CreateSurface"));
+const EntitySurface = React.lazy(() => import("./EntitySurface"));
 
 /**
  * A thread opened as a chat tab by a caller that did not check its kind: a
@@ -189,6 +190,8 @@ const surfaceFor = (tab: WorkspaceTab, active: boolean) => {
       );
     case "project-new":
       return <NewProjectSurface active={active} />;
+    case "entity":
+      return <EntitySurface refId={tab.ref} active={active} tab={tab} />;
     case "create":
       return (
         <CreateSurface

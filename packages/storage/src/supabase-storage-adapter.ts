@@ -162,20 +162,47 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return new Uint8Array(buf);
   }
 
-  async exists(uri: string): Promise<boolean> {
+  async retrieveRange(
+    uri: string,
+    range: { start: number; end: number }
+  ): Promise<Uint8Array | null> {
     const parsed = this.parseUri(uri);
-    if (!parsed || parsed.bucket !== this.bucket) return false;
-    const dir = parsed.key.includes("/")
-      ? parsed.key.slice(0, parsed.key.lastIndexOf("/"))
-      : "";
-    const name = parsed.key.includes("/")
-      ? parsed.key.slice(parsed.key.lastIndexOf("/") + 1)
-      : parsed.key;
+    if (!parsed || parsed.bucket !== this.bucket) return null;
     const { data, error } = await this.getClient()
       .storage.from(parsed.bucket)
-      .list(dir, { search: name, limit: 1 });
-    if (error || !data) return false;
-    return data.some((entry) => entry.name === name);
+      .download(parsed.key, range);
+    if (error || !data) return null;
+    return new Uint8Array(await data.arrayBuffer());
+  }
+
+  async copy(fromUri: string, toKey: string): Promise<string | null> {
+    const parsed = this.parseUri(fromUri);
+    if (!parsed || parsed.bucket !== this.bucket) return null;
+    const destination = normalizeStorageKey(toKey);
+    const { error } = await this.getClient()
+      .storage.from(parsed.bucket)
+      .copy(parsed.key, destination);
+    if (error) {
+      // Storage answers a missing source with 404, or with 400 and the real
+      // status in the body. The caller then reads and writes, which reports it.
+      if (error.status === 404 || error.status === 400) return null;
+      throw new Error(
+        `Supabase copy failed for "${parsed.key}": ${error.message}`
+      );
+    }
+    return `supabase://${this.bucket}/${destination}`;
+  }
+
+  async exists(uri: string): Promise<boolean> {
+    // A HEAD of the exact key. The folder `list` search this used to run
+    // scans a directory page and is far slower in a directory of many files.
+    try {
+      return (await this.statStrict(uri)) !== null;
+    } catch (error) {
+      // A lookup that failed says nothing, and reads as absent as before.
+      if (error instanceof StorageStatError) return false;
+      throw error;
+    }
   }
 
   async delete(uri: string): Promise<boolean> {

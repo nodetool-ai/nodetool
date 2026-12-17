@@ -11,7 +11,7 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef, VideoRef } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { loadMediaModule, loadMediaRefBytes } from "@nodetool-ai/runtime";
+import { loadMediaRefBytes } from "@nodetool-ai/runtime";
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 import { isScreenplay } from "@nodetool-ai/protocol";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
@@ -406,7 +406,9 @@ export class ShotChainNode extends BaseNode {
     try {
       await scratch.write(scratchName, bytes);
       const inputPath = await scratch.materialize(scratchName);
-      const { lastFramePng, probeMedia } = await loadMediaModule();
+      const { lastFramePng, probeMedia } = await import(
+        /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
+      );
       const probe = await probeMedia(inputPath);
       if (!probe.video) return null;
       const frame = await lastFramePng({

@@ -329,4 +329,23 @@ describe("LiveAgentNode", () => {
       "Backend Model is required"
     );
   });
+
+  it("delegates to context.getProvider('openai').openWebSocket when available", async () => {
+    MockWebSocket.reply = (event) =>
+      event.type === "session.start"
+        ? [
+            { type: "session.started" },
+            { type: "session.output_transcript.delta", delta: "Bridged live!" }
+          ]
+        : [];
+    const openWebSocket = vi.fn(async () => new MockWebSocket(LIVE_SESSIONS_URL));
+    const getProvider = vi.fn(async () => ({ openWebSocket }));
+    const context = { getProvider } as unknown as Parameters<LiveAgentNode["run"]>[2];
+    const emitted: Emitted = [];
+    const node = new LiveAgentNode();
+    await settle(node.run(streamOf([]), collector(emitted), context));
+    expect(getProvider).toHaveBeenCalledWith("openai");
+    expect(openWebSocket).toHaveBeenCalledWith({ endpoint: "live" });
+    expect(emitted).toContainEqual(["text", "Bridged live!"]);
+  });
 });

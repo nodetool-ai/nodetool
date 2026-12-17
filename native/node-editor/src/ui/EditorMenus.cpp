@@ -646,7 +646,6 @@ public:
         const bool commented = !ui["title"].toString().trimmed().isEmpty();
         const bool inGroup = !node["parent_id"].toString().isEmpty();
         const auto locked = w.readOnlyReason();
-        menu.item("chat-about-node", tr("Chat about node"), "forumOutlined", [this] { chatAbout(); }, {.tooltip = tr("Open the chat with this node in the prompt")});
         if (w.canvasMedia_ && w.canvasMedia_->canViewImage(nodeId_)) {
             menu.item("open-image-viewer", tr("Open image viewer"), "fitScreen", [this] {
                 if (w.canvasMedia_) { w.canvasMedia_->viewImage(nodeId_); }
@@ -680,7 +679,7 @@ public:
         menu.item("duplicate", tr("Duplicate"), "queue", [this] { w.action("Duplicate"); }, {.shortcut = hint("Ctrl+D"), .reason = locked, .enabled = editable});
         menu.item("duplicate-vertical", tr("Duplicate vertically"), "south", [this] { w.action("Duplicate vertical"); },
             {.shortcut = hint("Ctrl+Shift+D"), .reason = locked, .enabled = editable});
-        const bool connected = w.session_.connected();
+        const bool connected = w.session_.connected() || w.session_.localRunnerReady();
         // useRunFromHere.ts reports isWorkflowRunning: false, so this entry never waits for another run.
         menu.item("run-node", tr("Run node"), "playArrow", [this] { w.action("Run selected"); },
             {.tooltip = tr("Run this node as its own job, using previous results as inputs"),
@@ -728,12 +727,9 @@ public:
             bypassedCount += node["ui_properties"].toObject()["bypassed"].toBool() ? 1 : 0;
         }
         const bool majorityBypassed = !ids.isEmpty() && bypassedCount >= ids.size() / 2.0;
-        const bool connected = w.session_.connected();
+        const bool connected = w.session_.connected() || w.session_.localRunnerReady();
         const bool running = w.runActive();
         menu.header(tr("Selection"));
-        menu.item("chat-about-selection", tr("Chat about selection"), "forumOutlined", [this] { chatAbout(); },
-            {.tooltip = tr("Open the chat with the selected nodes in the prompt")});
-        menu.separator();
         menu.item("duplicate", tr("Duplicate"), "queue", [this] { w.action("Duplicate"); }, {.shortcut = hint("Ctrl+D"), .reason = locked, .enabled = editable});
         menu.item("copy", tr("Copy"), "copyAll", [this] { w.action("Copy"); }, {.shortcut = hint("Ctrl+C")});
         menu.item("cut", tr("Cut"), "contentCut", [this] { w.action("Cut"); }, {.shortcut = hint("Ctrl+X"), .reason = locked, .enabled = editable});
@@ -821,7 +817,6 @@ public:
 
 private:
     static QString tr(const char *text) { return EditorWindow::tr(text); }
-    void chatAbout() { w.chatAboutSelection(); }
     static QString constantToInput(const QString &type) {
         static const QHash<QString, QString> map{
             {"nodetool.constant.String", "nodetool.input.StringInput"}, {"nodetool.constant.Integer", "nodetool.input.IntegerInput"},
@@ -1306,30 +1301,6 @@ void EditorWindow::openNodeMenuAt(const QStringList &path, const QString &term) 
     }
 }
 
-void EditorWindow::chatAboutSelection() {
-    if (!tabOwner_) { activeEditor_->chatAboutSelection(); return; }
-    const auto ids = selectedIds();
-    QStringList items;
-    for (const auto &id : ids) {
-        const auto node = document_.node(id);
-        auto title = node["ui_properties"].toObject()["title"].toString().trimmed();
-        if (title.isEmpty()) {
-            title = node["type"].toString().section('.', -1);
-        }
-        items.append(QStringLiteral("\"%1\" (id %2)").arg(title, id));
-    }
-    if (ids.size() == 1) {
-        const auto node = document_.node(ids.first());
-        auto title = node["ui_properties"].toObject()["title"].toString().trimmed();
-        if (title.isEmpty()) {
-            title = node["type"].toString().section('.', -1);
-        }
-        askAgent(QStringLiteral("About the \"%1\" node (id %2): ").arg(title, ids.first()));
-    } else {
-        askAgent(QStringLiteral("About these nodes: %1. ").arg(items.join(", ")));
-    }
-}
-
 void EditorWindow::showNodeMenu(const QPointF &global) {
     if (!tabOwner_) { activeEditor_->showNodeMenu(global); return; }
     const auto ids = selectedIds();
@@ -1492,9 +1463,11 @@ void EditorWindow::toggleCommandMenu() {
               {QStringLiteral("cancel workflow"), QStringLiteral("abort")});
     addAction(QStringLiteral("Save"), wf, QStringLiteral("saveOutlined"),
               {QStringLiteral("save workflow")});
-    addAction(QStringLiteral("Save local copy as"), wf, QStringLiteral("fileDownload"),
-              {QStringLiteral("save as"), QStringLiteral("download workflow json"), QStringLiteral("export")},
+    addAction(QStringLiteral("Save As"), wf, QStringLiteral("saveOutlined"),
+              {QStringLiteral("save as"), QStringLiteral("save copy"), QStringLiteral("duplicate")},
               {QStringLiteral("Ctrl+Shift+S")});
+    addAction(QStringLiteral("Export"), wf, QStringLiteral("fileDownload"),
+              {QStringLiteral("export workflow json"), QStringLiteral("download workflow json"), QStringLiteral("save local copy")});
     addCustom(QStringLiteral("workflow:new"), tr("New workflow"), wf, QStringLiteral("add"),
               {QStringLiteral("create"), QStringLiteral("new tab")}, {QStringLiteral("Ctrl+T")}, true, false,
               [hostOwner] { if (hostOwner) { hostOwner->newTab(); } });
@@ -1669,10 +1642,6 @@ void EditorWindow::toggleCommandMenu() {
               {QStringLiteral("catalog"), QStringLiteral("library"), QStringLiteral("nodes panel")});
     addAction(QStringLiteral("Workflows"), panelsSection, QStringLiteral("accountTree"),
               {QStringLiteral("toggle workflows panel")});
-    addCustom(QStringLiteral("panel:chat"), tr("Toggle chat"), panelsSection, QStringLiteral("forumOutlined"),
-              {QStringLiteral("toggle conversation"), QStringLiteral("assistant"), QStringLiteral("ai")},
-              {}, true, false,
-              [hostOwner] { if (hostOwner) { hostOwner->toggleChat(); } });
     addAction(QStringLiteral("Library"), panelsSection, QStringLiteral("collectionsOutlined"),
               {QStringLiteral("toggle assets"), QStringLiteral("media")});
     addAction(QStringLiteral("Files"), panelsSection, QStringLiteral("folderOutlined"),

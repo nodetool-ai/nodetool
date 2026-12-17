@@ -177,6 +177,7 @@ describe("surfaceForTab", () => {
     "project",
     "guided-flow",
     "project-new",
+    "entity",
     "create"
   ];
 

@@ -197,6 +197,7 @@ int frameServerCli(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     nt::setDecodeMode(nt::DecodeMode::Software);
     nt::hw::selectGraphicsApi(false);
+    nt::hw::selectRenderControlSceneGraph();
     FrameServer server;
     std::jthread reader([&] {
         std::string line;

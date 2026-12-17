@@ -48,6 +48,19 @@ export interface WorkerInstance
   status: WorkerStatus;
 }
 
+type WireWorkerProfile = RouterOutputs["worker"]["profiles"]["list"][number];
+type WireWorkerInstance = RouterOutputs["worker"]["instances"]["list"][number];
+
+// SAFETY: the DB stores `target`, `token_policy` and `status` as bare strings.
+// The server writes only the unions `WorkerProfile` and `WorkerInstance`
+// declare, so the narrowed shape is the stored one.
+const toWorkerProfile = (row: WireWorkerProfile): WorkerProfile =>
+  row as WorkerProfile;
+
+// SAFETY: same as `toWorkerProfile`, for the instance registry's columns.
+const toWorkerInstance = (row: WireWorkerInstance): WorkerInstance =>
+  row as WorkerInstance;
+
 /** Machine sizing a worker profile asks its target for. */
 export type WorkerSpec = {
   /** Provider GPU id (RunPod), when the profile asks for a GPU machine. */
@@ -132,7 +145,9 @@ export const useWorkerHealth = (
 const instancesQueryOptions = {
   queryKey: workerQueryKeys.instances,
   queryFn: () =>
-    trpcClient.worker.instances.list.query() as Promise<WorkerInstance[]>,
+    trpcClient.worker.instances.list
+      .query()
+      .then((rows) => rows.map(toWorkerInstance)),
   enabled: WORKERS_AVAILABLE,
   refetchInterval: INSTANCES_REFETCH_INTERVAL_MS
 };
@@ -185,7 +200,9 @@ export const useWorkers = (): UseWorkersResult => {
   const profilesQuery = useQuery<WorkerProfile[], Error>({
     queryKey: workerQueryKeys.profiles,
     queryFn: () =>
-      trpcClient.worker.profiles.list.query() as Promise<WorkerProfile[]>,
+      trpcClient.worker.profiles.list
+        .query()
+        .then((rows) => rows.map(toWorkerProfile)),
     enabled: WORKERS_AVAILABLE
   });
 
@@ -234,7 +251,7 @@ export const useWorkers = (): UseWorkersResult => {
     async (input: CreateWorkerProfileInput): Promise<WorkerProfile> => {
       const profile = await trpcClient.worker.profiles.create.mutate(input);
       await invalidateProfiles();
-      return profile as WorkerProfile;
+      return toWorkerProfile(profile);
     },
     [invalidateProfiles]
   );
@@ -253,7 +270,7 @@ export const useWorkers = (): UseWorkersResult => {
         profileName
       });
       await invalidateInstances();
-      return instance as WorkerInstance;
+      return toWorkerInstance(instance);
     },
     [invalidateInstances]
   );
@@ -264,7 +281,7 @@ export const useWorkers = (): UseWorkersResult => {
         presetId
       });
       await Promise.all([invalidateInstances(), invalidateProfiles()]);
-      return instance as WorkerInstance;
+      return toWorkerInstance(instance);
     },
     [invalidateInstances, invalidateProfiles]
   );
@@ -273,7 +290,7 @@ export const useWorkers = (): UseWorkersResult => {
     async (id: string): Promise<WorkerInstance> => {
       const instance = await trpcClient.worker.stop.mutate({ id });
       await invalidateInstances();
-      return instance as WorkerInstance;
+      return toWorkerInstance(instance);
     },
     [invalidateInstances]
   );
@@ -282,7 +299,7 @@ export const useWorkers = (): UseWorkersResult => {
     async (id: string): Promise<WorkerInstance> => {
       const instance = await trpcClient.worker.resume.mutate({ id });
       await invalidateInstances();
-      return instance as WorkerInstance;
+      return toWorkerInstance(instance);
     },
     [invalidateInstances]
   );
@@ -291,7 +308,7 @@ export const useWorkers = (): UseWorkersResult => {
     async (id: string): Promise<WorkerInstance> => {
       const instance = await trpcClient.worker.terminate.mutate({ id });
       await invalidateInstances();
-      return instance as WorkerInstance;
+      return toWorkerInstance(instance);
     },
     [invalidateInstances]
   );

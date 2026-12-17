@@ -151,6 +151,7 @@ public:
     ~TimelineModel() override;
 
     void setTimeline(nt::Timeline timeline);
+    void setMediaPlayhead(double timeMs);
     AutomationRecorder* automationRecorder();
     // Rewrites one undo checkpoint (a raw sequence) for an adopted external change.
     using HistoryRebase = std::function<QJsonObject(const QJsonObject&)>;
@@ -166,6 +167,8 @@ public:
     void registerMedia(const nt::Clip& media);
     void registerMatteMedia(const QString& assetId, const std::string& path);
     QSet<QString> resolvedMediaPaths() const;
+    // True while the loaded document's media plan delivers its clips' media (setTimeline).
+    bool mediaBound() const { return m_mediaBinding != nullptr; }
 
     // The immutable typed document root (authority, D3/D8).
     const nt::schema::Root& root() const { return m_root; }
@@ -206,6 +209,33 @@ public:
     // navigation and source changes outside this scope invalidate them.
     bool pushingCommand() const { return m_pushingCommand; }
     void pushCommand(std::unique_ptr<QUndoCommand> command);
+    // Assistant review (issue #8146). While a staging scope is open, or once for a named edit after
+    // stageNextEdit, a document command is handed to the stager instead of the undo stack, and the
+    // document stays as it was. The stager decides what to do with the before and after roots.
+    struct StagedCommit {
+        QString label;
+        QString editName;     // the registered edit that made it, or empty for a commit of roots
+        QJsonObject payload;  // that edit's payload
+        nt::schema::Root before;
+        nt::schema::Root after;
+    };
+    using CommitStager = std::function<void(const StagedCommit&)>;
+    void setCommitStager(CommitStager stager) { m_stager = std::move(stager); }
+    // An edit that finishes later, such as filler removal after its audio analysis, is staged
+    // when it lands. Cleared by clearStagedNext or when it is staged.
+    void stageNextEdit(const QString& editName) { m_stageNext.insert(editName); }
+    void clearStagedNext() { m_stageNext.clear(); }
+    // Commits handed to the stager so far. A caller compares it before and after a call.
+    quint64 stagedCommits() const { return m_stagedCommits; }
+    class StagingScope {
+    public:
+        explicit StagingScope(TimelineModel& model) : m_model(model) { ++m_model.m_stagingDepth; }
+        ~StagingScope() { --m_model.m_stagingDepth; }
+        StagingScope(const StagingScope&) = delete;
+        StagingScope& operator=(const StagingScope&) = delete;
+    private:
+        TimelineModel& m_model;
+    };
     // Counts document replacements (setTimeline, close). A gesture started
     // under one generation never writes into another.
     quint64 documentGeneration() const override { return m_generation; }
@@ -309,10 +339,19 @@ public:
     // Settlement (typed-document.md): binds to the last undo entry matching `token`.
     bool settleCommand(quint64 token, const QJsonObject& document);
     bool settleDocument(const QJsonObject& document);
+    // The newest undo entry while it is the current state: its settlement token and the document
+    // before it. Token 0 and a null root for an empty stack, a cursor below the top, or an entry
+    // that is not a document command.
+    struct LastCommand {
+        quint64 token = 0;
+        nt::schema::Root before;
+    };
+    LastCommand lastCommand() const;
     // Updates `projectId` with no undo entry. Undo and redo keep the current projectId (D4).
     bool setProjectId(const QString& projectId);
 
     // Moves one clip to a new start on its track, as one undoable edit.
+    Q_INVOKABLE bool setName(const QString& name);
     Q_INVOKABLE bool moveClip(const QString& clipId, double startMs);
 
     // Markers: typed edits on `m_root->markers`.
@@ -403,6 +442,12 @@ private:
     ClipInspectorEntry* clipInspectorEntry(const QString& clipId) const;
     mutable QHash<QString, ClipInspectorEntry> m_clipInspectorMaps;
     bool m_pushingCommand = false;
+    CommitStager m_stager;
+    int m_stagingDepth = 0;
+    QSet<QString> m_stageNext;
+    QString m_applyingEdit;
+    QJsonObject m_applyingPayload;
+    quint64 m_stagedCommits = 0;
     // UI-only map. The model and published plans share each atomic handoff.
     mutable QHash<QString, std::shared_ptr<std::atomic<std::uint64_t>>> m_deviceRevisions;
     mutable QHash<QString, std::shared_ptr<nt::MixerOverride>> m_deviceOverrides;
@@ -435,6 +480,8 @@ private:
     quint64 m_externalEditGeneration = 0;
     qint64 m_keyedListenerCalls = 0;
     // D13: resolved runtime media paths keyed by mediaKey(schema::TimelineClip) and matte assetId.
+    double m_mediaPlayhead = 0;
+    std::unique_ptr<nt::TimelineMediaBinding> m_mediaBinding;
     QHash<QString, nt::app::ResolvedMediaPaths> m_media;
     QHash<QString, std::string> m_mattes;
 };

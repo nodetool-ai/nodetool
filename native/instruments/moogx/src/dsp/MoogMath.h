@@ -29,19 +29,44 @@ inline double clampd(double v, double lo, double hi) noexcept
     return std::clamp(v, lo, hi);
 }
 
+// Accurate C1-smooth monotonic Padé approximation of tanh(x), clamped at ±3.0
+// (zero overshoot, zero discontinuity, fast inside 4x oversampled Newton-Raphson loops).
 inline float fastTanh(float x) noexcept
 {
-    // Accurate smooth tanh for audio nonlinearities
-    if (x > 6.0f) return 1.0f;
-    if (x < -6.0f) return -1.0f;
-    return std::tanh(x);
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f)  return 1.0f;
+    const float x2 = x * x;
+    return std::clamp(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
 }
 
 inline double fastTanh(double x) noexcept
 {
-    if (x > 9.0) return 1.0;
-    if (x < -9.0) return -1.0;
-    return std::tanh(x);
+    if (x <= -3.0) return -1.0;
+    if (x >= 3.0)  return 1.0;
+    const double x2 = x * x;
+    return std::clamp(x * (27.0 + x2) / (27.0 + 9.0 * x2), -1.0, 1.0);
+}
+
+// Evaluates both Padé fastTanh(x) and its exact derivative f'(x) = ((27 - 3x^2)/(27 + 9x^2))^2
+inline void fastTanhAndDeriv(double x, double& outTanh, double& outDeriv) noexcept
+{
+    if (x <= -3.0)
+    {
+        outTanh = -1.0;
+        outDeriv = 1.0e-6;
+        return;
+    }
+    if (x >= 3.0)
+    {
+        outTanh = 1.0;
+        outDeriv = 1.0e-6;
+        return;
+    }
+    const double x2 = x * x;
+    const double invDenom = 1.0 / (27.0 + 9.0 * x2);
+    outTanh = std::clamp(x * (27.0 + x2) * invDenom, -1.0, 1.0);
+    const double d = (27.0 - 3.0 * x2) * invDenom;
+    outDeriv = std::max(1.0e-6, d * d);
 }
 
 // Fast Xorshift32 PRNG for white/pink noise and thermal drift
@@ -116,11 +141,17 @@ class ThermalDrift
 public:
     void prepare(double sampleRate, uint32_t seedVal) noexcept
     {
-        rng_.seed(seedVal);
+        initialSeed_ = seedVal;
         sampleRate_ = std::max(1.0, sampleRate);
         // Very slow dual one-pole filter for smooth organic thermal wandering
         coeff1_ = 1.0 - std::exp(-kTwoPi * 0.28 / sampleRate_);
         coeff2_ = 1.0 - std::exp(-kTwoPi * 0.11 / sampleRate_);
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        rng_.seed(initialSeed_);
         s1_ = 0.0;
         s2_ = 0.0;
         // Static per-oscillator warm-up offset (very small, +/- 0.25)
@@ -131,13 +162,14 @@ public:
     inline double process() noexcept
     {
         const double white = static_cast<double>(rng_.nextBipolar()) * 14.0;
-        s1_ += coeff1_ * (white - s1_);
-        s2_ += coeff2_ * (s1_ - s2_);
+        s1_ = flushDenormal(s1_ + coeff1_ * (white - s1_));
+        s2_ = flushDenormal(s2_ + coeff2_ * (s1_ - s2_));
         return clampd(s2_ + staticOffset_, -1.0, 1.0);
     }
 
 private:
     FastRng rng_;
+    uint32_t initialSeed_ = 0x19700915u;
     double sampleRate_ = 48000.0;
     double coeff1_ = 0.00004;
     double coeff2_ = 0.000015;

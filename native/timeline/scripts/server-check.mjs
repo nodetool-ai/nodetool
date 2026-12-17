@@ -33,9 +33,9 @@
 //   roundTrip - (M5b) for every example and fixture: a save with no edit
 //               leaves the server content as it was, a save of one edit
 //               reloads as exactly that edit (all but updatedAt/createdAt),
-//               no field is stripped, and the stack is clean after the save.
-//   strip     - an invented clip field: the save warns with the stripped
-//               path, keeps the sent document and the load backup on disk.
+//               and the stack is clean after the save.
+//   refuse    - an invented clip field: the server refuses the save and names
+//               the path, the recovery copy and the load backup stay on disk.
 //   conflict  - two clients: B saves between A's load and save; A gets the
 //               conflict, keeps its document, and the server keeps B's edit.
 //   autosave  - one edit saves itself 750 ms later (D34).
@@ -245,7 +245,7 @@ function planCheck(server, id) {
 
 // ── the run ───────────────────────────────────────────────────────────────
 
-const results = { open: [], identical: [], warm: [], plan: [], proxy: [], version: [], roundTrip: [], strip: [], conflict: [], autosave: [] };
+const results = { open: [], identical: [], warm: [], plan: [], proxy: [], version: [], roundTrip: [], refuse: [], conflict: [], autosave: [] };
 const failures = [];
 const fail = (criterion, msg) => failures.push(`${criterion}: ${msg}`);
 
@@ -323,7 +323,7 @@ async function main() {
   // Seed 3: proxy states, a missing asset, a rejected file.
   const assets = {};
   for (const name of ["ready", "pending", "failed", "none", "changed"]) assets[name] = await upload(a, av[name]);
-  assets.reject = await upload(a, path.join(root, "fixtures", "media", "reject-rotation.mp4"));
+  assets.reject = await upload(a, path.join(root, "fixtures", "media", "reject-pixel-aspect.mp4"));
   await mutate(a.base, "assets.ensureProxy", { id: assets.ready.id });
   await waitProxy(a.base, assets.ready.id, "ready");
   await mutate(a.base, "assets.ensureProxy", { id: assets.failed.id });
@@ -383,7 +383,7 @@ async function main() {
     if (!results.open.some((o) => o.timeline === `example ${slug}`)) fail("open", `example ${slug} was not opened`);
   }
 
-  // Criteria round trip, strip, conflict and autosave (M5b), on fresh copies
+  // Criteria round trip, refuse, conflict and autosave (M5b), on fresh copies
   // so the timelines the other criteria read stay as seeded.
   const saveSeeds = [];
   for (const ex of listed) {
@@ -396,7 +396,7 @@ async function main() {
   }
   for (const seed of saveSeeds) {
     const before = await query(a.base, "timeline.get", { id: seed.id });
-    // No edit: the server copy keeps its content and strips nothing.
+    // No edit: the server copy keeps its content.
     const plain = await saveNative(a, seed.id);
     const afterPlain = await query(a.base, "timeline.get", { id: seed.id });
     const plainDiff = firstDiff(canonical(before), canonical(afterPlain));
@@ -411,17 +411,15 @@ async function main() {
     const entry = {
       timeline: seed.label,
       plainSave: plain.status,
-      plainStripped: plain.out?.stripped,
       plainDiff,
       editSave: edited.status,
-      editStripped: edited.out?.stripped,
       editDirty: [edited.out?.dirtyBefore, edited.out?.dirtyAfter],
       editDiff
     };
     results.roundTrip.push(entry);
-    if (plain.status !== 0 || plain.out?.stripped?.length) fail("roundTrip", `${seed.label}: plain save ${plain.status} stripped ${JSON.stringify(plain.out?.stripped)} ${plain.out?.error ?? ""}`);
+    if (plain.status !== 0) fail("roundTrip", `${seed.label}: plain save ${plain.status} ${JSON.stringify(plain.out?.unknownFields)} ${plain.out?.error ?? ""}`);
     if (plainDiff) fail("roundTrip", `${seed.label}: a save with no edit changed ${plainDiff}`);
-    if (edited.status !== 0 || edited.out?.stripped?.length) fail("roundTrip", `${seed.label}: edit save ${edited.status} ${edited.out?.error ?? ""}`);
+    if (edited.status !== 0) fail("roundTrip", `${seed.label}: edit save ${edited.status} ${edited.out?.error ?? ""}`);
     if (editDiff) fail("roundTrip", `${seed.label}: the reloaded document differs from the edit at ${editDiff}`);
     const lastEnd = (doc) => doc.clips.reduce((end, c) => Math.max(end, (Number(c.startMs) || 0) + (Number(c.durationMs) || 0)), 0);
     entry.durationMs = [afterPlain.durationMs, lastEnd(afterPlain), afterEdit.durationMs, lastEnd(afterEdit)];
@@ -431,7 +429,7 @@ async function main() {
     if (!(edited.out?.dirtyBefore === true && edited.out?.dirtyAfter === false)) fail("roundTrip", `${seed.label}: dirty ${JSON.stringify(entry.editDirty)}`);
   }
 
-  // Strip: an invented clip field is reported and kept on disk; the raw backup of the last load stays.
+  // Refuse: the server refuses an invented clip field and names it. The edit stays on disk, and so does the raw backup of the last load.
   {
     const seed = saveSeeds[0];
     const doc = await query(a.base, "timeline.get", { id: seed.id });
@@ -442,15 +440,14 @@ async function main() {
     const backup = path.join(path.dirname(r.out?.keptCopy ?? ""), `${seed.id}.json`);
     const entry = {
       status: r.status,
-      stripped: r.out?.stripped,
-      warned: /dropped/.test(r.stderr),
+      unknownFields: r.out?.unknownFields,
       keptHasField: kept?.clips?.find((c) => c.id === clip.id)?.inventedField?.kept === true,
       backupExists: fs.existsSync(backup),
       serverHasField: after.clips.find((c) => c.id === clip.id)?.inventedField !== undefined
     };
-    results.strip.push(entry);
-    if (!(r.status === 0 && entry.stripped?.some((p) => p.includes("inventedField")) && entry.warned && entry.keptHasField && entry.backupExists && !entry.serverHasField)) {
-      fail("strip", JSON.stringify(entry));
+    results.refuse.push(entry);
+    if (!(r.status === 1 && entry.unknownFields?.some((p) => p.includes("inventedField")) && entry.keptHasField && entry.backupExists && !entry.serverHasField)) {
+      fail("refuse", JSON.stringify(entry));
     }
   }
 

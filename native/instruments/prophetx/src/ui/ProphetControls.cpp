@@ -1,4 +1,5 @@
 #include "ProphetControls.h"
+#include "nt/BackgroundCache.h"
 
 #include <cmath>
 
@@ -35,7 +36,11 @@ void LabeledKnob::syncFromParam()
     if (state != nullptr)
     {
         if (auto* raw = state->getRawParameterValue(parameterId))
-            slider.setValue(static_cast<double>(raw->load(std::memory_order_relaxed)), juce::dontSendNotification);
+        {
+            const double next = static_cast<double>(raw->load(std::memory_order_relaxed));
+            if (std::abs(slider.getValue() - next) > 1.0e-5)
+                slider.setValue(next, juce::dontSendNotification);
+        }
     }
 }
 
@@ -149,8 +154,13 @@ void SevenSegmentDisplay::drawDigit(juce::Graphics& g, juce::Rectangle<float> r,
 void ProphetScope::pushSamples(const std::array<float, ProphetXAudioProcessor::kScopeSize>& left,
                                const std::array<float, ProphetXAudioProcessor::kScopeSize>& right)
 {
+    const bool silent = nt::isAudioSilent(left.data(), static_cast<int>(left.size()))
+        && nt::isAudioSilent(right.data(), static_cast<int>(right.size()));
     bufL = left;
     bufR = right;
+    if (silent && wasSilent)
+        return;
+    wasSilent = silent;
     repaint();
 }
 

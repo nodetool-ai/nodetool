@@ -6,7 +6,7 @@
 #include "canvas/CanvasStyle.h"
 #include "../../src/graph/WorkflowGraphModel.h"
 #include "../../src/media/LocalMediaStore.h"
-#include "../../src/media/PcmStream.h"
+#include "PcmStream.h"
 #include "../../src/run/RunOutputModel.h"
 #include "../../src/server/WorkflowSession.h"
 #include "../../src/ui/EditorWindow.h"

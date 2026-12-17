@@ -3,12 +3,13 @@
  * the data directory, so each test points XDG_DATA_HOME / APPDATA at a
  * temporary directory and never touches the real one or the network.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RUNTIME_NPM_PACKAGES } from "@nodetool-ai/protocol";
+import { installableRuntimes } from "@nodetool-ai/runtime-install";
 
 import {
   optionalNodeRoot,
@@ -18,7 +19,6 @@ import {
 import { registerRuntimeCommands } from "../runtime.js";
 import { cliRuntimeRegistry, managedRuntimeIds } from "../runtime-managed.js";
 import { pythonPackRepoId } from "../runtime-python-packs.js";
-import * as npmRunner from "@nodetool-ai/pack-manager/npm-runner";
 
 type PackResult = { success: boolean; message: string };
 const installPythonPack = vi.fn<(host: unknown, repoId: string) => Promise<PackResult>>();
@@ -110,10 +110,9 @@ describe("nodetool runtime", () => {
       packages: Array<{ id: string; installed: boolean; version: string }>;
     };
 
-    // The conda packages, the npm packages, sd-cpp, the one
-    // binary packages, and Wan2GP, which its own installer sets up.
+    // Lists every installable runtime supported on this platform from the shared registry.
     expect(listed.packages.map((row) => row.id).sort()).toEqual(
-      [...managedRuntimeIds(), ...Object.keys(RUNTIME_NPM_PACKAGES), "sd-cpp", "acestep", "wan2gp"].sort()
+      installableRuntimes(cliRuntimeRegistry()).map(({ id }) => id).sort()
     );
     expect(managedRuntimeIds()).toEqual(expect.arrayContaining(["python", "yt-dlp", "rust"]));
     const byId = new Map(listed.packages.map((row) => [row.id, row]));
@@ -129,12 +128,10 @@ describe("nodetool runtime", () => {
     const registry = cliRuntimeRegistry();
     vi.spyOn(registry, "status").mockResolvedValue({ id: "python", installed: false });
     const install = vi.spyOn(registry, "runToCompletion").mockResolvedValue({ success: true, message: "done" });
-    const npm = vi.spyOn(npmRunner, "runNpm");
 
     await run(["runtime", "add", "python"]);
 
     expect(install).toHaveBeenCalledWith("python", "install", expect.any(Function));
-    expect(npm).not.toHaveBeenCalled();
   });
 
   it("installs the dependencies of a package first", async () => {
@@ -179,33 +176,25 @@ describe("nodetool runtime", () => {
     );
   });
 
-  it("installs exact registry specs under the target lock with a module manifest", async () => {
+  it("installs an npm runtime package through the shared runtime registry", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const npm = vi.spyOn(npmRunner, "runNpm").mockImplementation(async (root) => {
-      const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-      expect(manifest).toMatchObject({ private: true, type: "module" });
-      const lock = JSON.parse(await readFile(join(root, ".nodetool-runtime.lock"), "utf8"));
-      expect(lock).toMatchObject({ pid: process.pid });
-      expect(lock.token).toEqual(expect.any(String));
-    });
+    const registry = cliRuntimeRegistry();
+    vi.spyOn(registry, "status").mockResolvedValue({ id: "tokenizer", installed: false });
+    const install = vi.spyOn(registry, "runToCompletion").mockResolvedValue({ success: true, message: "done" });
+
     await run(["runtime", "add", "tokenizer"]);
-    expect(npm).toHaveBeenCalledWith(optionalNodeRoot(),
-      ["install", ...RUNTIME_NPM_PACKAGES.tokenizer.npmPackages],
-      expect.objectContaining({ mode: "local", scriptPolicy: "user" }));
-    await expect(readFile(join(optionalNodeRoot(), ".nodetool-runtime.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+
+    expect(install).toHaveBeenCalledWith("tokenizer", "install", expect.any(Function));
   });
 
-  it("removes only the requested package names under the same target lock", async () => {
-    await writeFile(join(dataHome, "package.json"), "{}");
-    await mkdir(optionalNodeRoot(), { recursive: true });
-    await writeFile(join(optionalNodeRoot(), "package.json"), "{}");
-    const npm = vi.spyOn(npmRunner, "runNpm").mockImplementation(async (root) => {
-      expect(JSON.parse(await readFile(join(root, ".nodetool-runtime.lock"), "utf8"))).toMatchObject({ pid: process.pid });
-    });
+  it("removes an npm runtime package through the shared runtime registry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const registry = cliRuntimeRegistry();
+    const uninstall = vi.spyOn(registry, "uninstall").mockResolvedValue(undefined);
+
     await run(["runtime", "remove", "tokenizer"]);
-    expect(npm).toHaveBeenCalledWith(optionalNodeRoot(),
-      ["uninstall", ...RUNTIME_NPM_PACKAGES.tokenizer.packageNames],
-      expect.objectContaining({ mode: "local", scriptPolicy: "user" }));
+
+    expect(uninstall).toHaveBeenCalledWith("tokenizer");
   });
 
   it("prints the root it installs into", async () => {

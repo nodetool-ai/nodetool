@@ -23,8 +23,8 @@ import type { BaseProvider, Message } from "@nodetool-ai/runtime";
 import { RUN_BUDGET_CONTEXT_KEY } from "@nodetool-ai/runtime";
 import { PERMISSION_GATE_CONTEXT_KEY } from "@nodetool-ai/agents";
 import { processChat } from "@nodetool-ai/chat";
-import { initMigratedDb } from "@nodetool-ai/models";
-import { getDefaultDbPath, configureLogging } from "@nodetool-ai/config";
+import { setupLocalDb, closeLocalDb } from "@nodetool-ai/cli-local/local-db";
+import { configureLogging } from "@nodetool-ai/config";
 import { type ProcessingMessage } from "@nodetool-ai/protocol";
 import { createProvider, buildConfiguredProviders, resolveDefaultModel, sessionDefaultProvider } from "@nodetool-ai/cli-providers";
 import { buildFullRegistry } from "@nodetool-ai/cli-execution/node-registry";
@@ -237,13 +237,18 @@ export async function runAgentCommand(opts: RunOptions): Promise<number> {
   }
   configureLogging();
 
-  // DB for secrets
+  // DB for secrets — route through setupLocalDb so writer.lock is acquired;
+  // if lock acquisition or DB init fails, leave the DB unopened and fall back
+  // to environment-provided API keys (`A1R5-2`).
+  let localDbOpened = false;
   try {
-    await initMigratedDb(getDefaultDbPath());
+    await setupLocalDb({ unlockSecrets: false });
+    localDbOpened = true;
   } catch {
-    /* fallback to env vars */
+    /* fallback to env vars with DB left unopened */
   }
 
+  try {
   // Started from Claude Code, the run uses the session's own login.
   const requestedProvider = opts.provider ?? sessionDefaultProvider();
   if (!requestedProvider) {
@@ -478,6 +483,11 @@ export async function runAgentCommand(opts: RunOptions): Promise<number> {
   }
 
   return errored ? 1 : 0;
+  } finally {
+    if (localDbOpened) {
+      await closeLocalDb().catch(() => undefined);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

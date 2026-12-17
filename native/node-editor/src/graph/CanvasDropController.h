@@ -3,16 +3,23 @@
 #include "../model/generated/NodeEditorSchema.h"
 #include <QHash>
 #include <QJsonArray> // json-boundary: legacy catalog facade
-#include <QNetworkAccessManager>
+#include "../host/HostCall.h"
+#include <nodetool/qt/receiver.h>
 #include <QPointer>
 #include <QPointF>
 #include <QVariantList>
 #include <functional>
+#include <map>
 class QMimeData;
 namespace nodetool {
 class CanvasSurface;
 class WorkflowGraphModel;
-// UI thread only.
+// Drops of files, assets and project files on the canvas. Uploads go
+// through AssetPickerController, the asset and file lookups (assets.get,
+// assets.list, projects.documentByFile) and text downloads through the
+// host's EditorRpc (A6 of docs/plans/native-apps/node-editor-migration.md).
+//
+// UI thread only. Replies arrive through receiver_.
 class CanvasDropController final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QVariantList transfers READ transfers NOTIFY changed)
@@ -20,7 +27,11 @@ public:
   CanvasDropController(WorkflowGraphModel &, CanvasSurface &, QObject *parent = nullptr);
   ~CanvasDropController() override;
   QVariantList transfers() const;
-  void configure(const QUrl &origin, const QString &token, const QString &userId);
+  // Every call goes through the host's EditorRpc. Null makes drops that
+  // need a server fail. A transfer in flight keeps the host it started on.
+  void setHost(const std::shared_ptr<node_editor::EditorHost> &host);
+  // A text download from an origin other than the server: no credentials.
+  using FetchCall = std::function<nodetool::Op<QByteArray>(const QString &url, qsizetype maxBytes)>;
   void setTypedCatalog(QHash<QString, node_editor::schema::NodeMetadata> metadata);
   void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON facade
   void setWorkflowId(const QString &serverWorkflowId);
@@ -61,13 +72,20 @@ private:
   WorkflowGraphModel &model_;
   CanvasSurface &canvas_;
   node_editor::AssetPickerController uploader_;
-  QNetworkAccessManager network_;
+  // The host's calls and server origin. Null and empty without a host.
+  node_editor::TrpcCall trpc_;
+  node_editor::RestCall rest_;
+  FetchCall fetch_;
   QUrl origin_;
-  QString token_, user_, workflow_;
+  QString workflow_;
   QHash<QString, node_editor::schema::NodeMetadata> catalog_;
   QHash<QString, Transfer> transfers_;
   QStringList order_;
-  QHash<QString, QPointer<QNetworkReply>> replies_;
+  std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+  // The call in flight per transfer. Declared after receiver_, so destroyed first.
+  std::map<QString, nodetool::Task> replies_;
+  // Runs `op` for transfer `key` at `serial`. `done` runs while the transfer is current.
+  template<class T> void track(const QString &key, quint64 serial, nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done);
   quint64 epoch_ = 0, nextSerial_ = 0;
   void fail(const QString &, const QString &);
   void start(const QString &);

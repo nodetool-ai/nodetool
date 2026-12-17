@@ -1,18 +1,54 @@
-# Realtime engine and M0 preparation
+# Realtime engine
 
-These standalone spikes prepare [RT M0](../../docs/plans/graph-runner-realtime-issues.md).
-They do not implement the production engine or satisfy its measurement gate.
+C++20 realtime audio, control, and render engine for NodeTool, built with no Qt
+or QuickJS dependency in core targets. It implements the [plan IR and
+loader](schema/README.md), [control](control.md) and [audio](audio.md)
+executors, [render scheduler and offline GPU backend](render.md),
+[offline export driver and CLI](offline.md), live session and surface render
+loop, browser `AudioWorklet` Wasm audio bridge, and the standalone M0
+preparation spikes. See [milestone status and deferred acceptance
+work](M1_STATUS.md) and the [realtime implementation
+plan](../../docs/plans/graph-runner-realtime-issues.md).
 
-Provisional M1 development adds the [plan IR and loader](schema/README.md),
-[control executor](control.md) and [audio executor](audio.md). See
-[milestone status and unverified assumptions](M1_STATUS.md). The
-[render scheduling core and offline GPU backend](render.md) pass the scoped
-offline checks. Driver allocation auditing and live/shared-device support remain
-unfinished. See the [current acceptance evidence](M1_STATUS.md#current-m1-acceptance-evidence).
-WP09 includes an [exact offline clock and control/audio export command](offline.md).
-GPU-enabled builds also prepare PNG export. The same offline command can be
-enabled in graph-runner. See the offline guide for local slot bindings and the
-registered verification entry point.
+## Documentation
+
+| Document | Scope |
+|---|---|
+| [schema/README.md](schema/README.md) | Plan IR (`plan-v1.schema.json`), loader validation, diagnostics |
+| [control.md](control.md) | Control register machine, built-in ops, fixed-quantum state |
+| [audio.md](audio.md) | Audio executor, C DSP ABI 1, built-in kernels, browser `AudioWorklet` Wasm bridge and parity (`wasm/`) |
+| [render.md](render.md) | Render scheduling, texture retention/LRU, offline `wgpu-native` backend, [pipeline API limitation](render.md#native-pipeline-api-limitation) |
+| [offline.md](offline.md) | Exact offline clock, `nodetool-realtime live` export command, local slots, `graph-runner` integration |
+| [M1_STATUS.md](M1_STATUS.md) | [Current acceptance evidence](M1_STATUS.md#current-m1-acceptance-evidence), [M0 hardware spike status](M1_STATUS.md#m0-hardware-spike-status), deferred work ledger |
+| [AGENTS.md](AGENTS.md) | Ownership, sanitizer, and validation rules for this package |
+| [spike/browser/README.md](spike/browser/README.md) | WP10 browser executor comparison and Q8 C++/Wasm decision |
+| [spike/audio-worklet/README.md](spike/audio-worklet/README.md) | WP03 native/Wasm/Chrome `AudioWorklet` comparison spike |
+| [spike/sync/README.md](spike/sync/README.md) | WP04 click/flash recording analyzer |
+
+## Targets and dependencies
+
+Defined in [CMakeLists.txt](CMakeLists.txt) and
+[cmake/offline-gpu.cmake](cmake/offline-gpu.cmake) (`CMAKE_CXX_STANDARD 20`,
+`-fno-fast-math -ffp-contract=off` / `/fp:strict`):
+
+| Target | Kind | Key dependencies & notes |
+|---|---|---|
+| `nodetool_realtime` | `STATIC` | `nlohmann_json` (fetched `v3.11.3` if absent). Embeds `schema/plan-v1.schema.json`. Plan loader, control/audio/render executors, C DSP ABI, offline clock. |
+| `nodetool_realtime_offline` | `STATIC` | `nodetool_realtime`. Offline export driver, slot loader, CLI parser. Adds `offline_image.cpp`, `stb`, and `nodetool_realtime_offline_gpu` when `NT_REALTIME_OFFLINE_GPU=ON`. |
+| `nodetool_realtime_live` | `STATIC` | `nodetool_realtime`, [`nodetool_audio_io`](../audio-io/README.md), `Threads::Threads`, `${CMAKE_DL_LIBS}`, plus `avrt` (Windows) or CoreAudio/AudioToolbox/CoreFoundation (macOS). Adds `wgpu_surface_presenter.cpp`, `live_bench_gpu.cpp`, and `nt_realtime_wgpu` when `NT_REALTIME_OFFLINE_GPU=ON`. |
+| `nodetool-realtime` | Executable | `nodetool_realtime_offline`, `nodetool_realtime_live`. Exposes `live` (offline export) and `live bench`. |
+| `nodetool_realtime_offline_gpu` | `STATIC` (optional) | Built when `NT_REALTIME_OFFLINE_GPU=ON`. Links `nodetool_realtime` and `nt_realtime_wgpu` (pinned `wgpu-native` `v29.0.1.1`). |
+| `nodetool_realtime_surface_presenter` | `INTERFACE` (optional) | Built when `NT_REALTIME_OFFLINE_GPU=ON`. Forwards `nodetool_realtime_live` with `WgpuSurfacePresenter` and `WgpuHeadlessBackend`. |
+| `realtime-gpu-catalog` | Custom target (optional) | Built when `NT_REALTIME_OFFLINE_GPU=ON`. Runs Node on [gpu-catalog.mjs](../graph-runner/guest/host/gpu-catalog.mjs) to export `gpu-catalog.json`. |
+| `realtime-audio-spike`, `realtime-audio-conversion` | Executables (optional) | Built when `NT_REALTIME_BUILD_SPIKES=ON` (default `ON`). M0 buffered audio and conversion spikes (`nodetool_audio_io`). |
+| `realtime-wp01-surface-spike`, `realtime-wp04-sync-spike` | Executables (optional) | Built on macOS when `NT_REALTIME_BUILD_SPIKES=ON`, `NT_REALTIME_OFFLINE_GPU=ON`, and `NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE=ON`. Requires `Qt6::Widgets`. |
+
+The same plan, control, and audio C++ sources also compile to `wasm32` via
+[wasm/audio_wasm.cpp](wasm/audio_wasm.cpp) and
+[wasm/build_audio_wasm.py](wasm/build_audio_wasm.py), tested natively by
+`realtime-wasm-audio-bridge` and in headless Chromium by
+[wasm/verify_audio_parity.mjs](wasm/verify_audio_parity.mjs) (see
+[audio.md](audio.md#browser-audioworklet-and-parity)).
 
 ## Live session core
 
@@ -31,9 +67,9 @@ generation. A device that stops on its own clears the device-running flag of
 the audio-applied table. While it is stopped the audio render thread renders
 nothing, keeps taking plans and synced params, and `predictAudioSeconds` holds
 at the rendered frames. A restart flushes the ring under a new clock
-generation. The `realtime-live` test runs
-these on the null device. The render thread and surface (WP14), tap and capture rings (WP22, WP26) and live slot replacement inside
-the executors (WP19) are not part of it.
+generation. The `realtime-live` test runs these on the null device. The render thread and
+surface (WP14, covered below), tap and capture rings (WP22, WP26) and live slot
+replacement inside the executors (WP19) are not part of `LiveSession`.
 
 ## Params, synced changes and events
 
@@ -170,7 +206,9 @@ prove unreachable audio and frame budgets fail.
 
 ## Build and test
 
-For the headless M1 core alone, without Node, Qt, GPU or audio dependencies:
+For the core, offline, and live targets without spikes, Node, Qt, GPU, or a
+hardware audio device (using vendored miniaudio's null backend from
+[native/audio-io](../audio-io/README.md)):
 
 ```sh
 cmake -S native/realtime -B native/realtime/build -DNT_REALTIME_BUILD_SPIKES=OFF
@@ -178,29 +216,32 @@ cmake --build native/realtime/build --config Release
 ctest --test-dir native/realtime/build -C Release --output-on-failure
 ```
 
-On Linux, from `native/realtime`, the `release`, `sanitize` and `tsan` presets
-configure Ninja builds. Run `cmake --preset sanitize`,
-`cmake --build --preset sanitize`, then `ctest --preset sanitize`.
-The native CI job runs all three configurations. Windows ASan uses the flags
-and developer environment described below. Windows cannot verify TSan here.
+On Linux, from `native/realtime`, [CMakePresets.json](CMakePresets.json) defines
+the `release`, `sanitize` and `tsan` Ninja presets (with
+`NT_REALTIME_BUILD_SPIKES=OFF`). Run `cmake --preset sanitize`,
+`cmake --build --preset sanitize`, then `ctest --preset sanitize`. The native
+CI job runs all three configurations. Windows ASan uses the flags and developer
+environment described below; TSan is not available with MSVC.
 
-For the provisional offline GPU backend, first build the repository packages
-for the existing catalog exporter, then configure the optional target:
+For the GPU targets (provisional offline GPU backend, PNG export,
+`WgpuSurfacePresenter`, `WgpuHeadlessBackend`, and the `gpu` bench profile),
+build the repository packages first for the shader catalog exporter, then
+configure with `-DNT_REALTIME_OFFLINE_GPU=ON`:
 
 ```sh
 cmake -S native/realtime -B native/realtime/build-gpu -DNT_REALTIME_BUILD_SPIKES=OFF -DNT_REALTIME_OFFLINE_GPU=ON
 cmake --build native/realtime/build-gpu --config Release
+ctest --test-dir native/realtime/build-gpu -C Release --output-on-failure
 ```
 
-When verification resumes, run `ctest --test-dir native/realtime/build-gpu
--C Release --output-on-failure`. The GPU fixture requires a software adapter.
-Linux can use lavapipe as described in the [headless GPU setup](../../docs/dev-environment.md#webgpu-on-a-headless-machine).
-The default core CI presets leave the GPU option off and do not qualify it.
+The GPU fixtures require a software adapter. Linux can use lavapipe as described
+in the [headless GPU setup](../../docs/dev-environment.md#webgpu-on-a-headless-machine).
+The default core CI presets leave `NT_REALTIME_OFFLINE_GPU` off.
 
-To include the standalone M0 spikes, keep `NT_REALTIME_BUILD_SPIKES=ON`:
-
-Build the repository packages first for the in-process media decoder. Use a
-C++20 compiler, CMake and the repository Node version:
+To include the standalone M0 spikes, keep `NT_REALTIME_BUILD_SPIKES=ON`
+(default). Build the repository packages first for the in-process media decoder
+used by `spike/sync/analyze.mjs`, and use a C++20 compiler, CMake and the
+repository Node version:
 
 ```sh
 cmake -S native/realtime -B native/realtime/build -DCMAKE_BUILD_TYPE=Release
@@ -209,8 +250,11 @@ ctest --test-dir native/realtime/build -C Release --output-on-failure
 npm run test:affected:native
 ```
 
-On Windows, use a Visual Studio generator. Put CMake and CTest on `PATH`.
-Run the [AudioWorklet comparison](spike/audio-worklet/README.md) separately.
+On macOS, pass `-DNT_REALTIME_OFFLINE_GPU=ON -DNT_REALTIME_BUILD_MACOS_SURFACE_SPIKE=ON`
+(with `Qt6::Widgets` available) to also build `realtime-wp01-surface-spike` and
+`realtime-wp04-sync-spike`. On Windows, use a Visual Studio generator and put
+CMake and CTest on `PATH`. Run the
+[AudioWorklet comparison](spike/audio-worklet/README.md) separately.
 
 ## Buffered audio
 
@@ -226,9 +270,11 @@ native/realtime/build/realtime-audio-spike --seconds 10 --profile stall --rate 4
 
 For Visual Studio builds, use `native/realtime/build/Release/realtime-audio-spike.exe`.
 `--device default` plays through the default hardware device. Supported profiles
-are `idle`, `swap` and `stall`. `swap` publishes a plan each second. `stall`
+are `idle`, `busy`, `stall`, `gpu` and `swap`. `busy` spins worker threads across
+cores (`--busy-threads`), `swap` publishes a plan each second, and `stall`
 sleeps an independent worker for 500 ms every five seconds. Duration is limited
-to 600 seconds so recording and timing storage can be allocated before playback.
+to `0.25..605` seconds so recording and timing storage can be allocated before
+playback.
 
 The session owns the ring, DSP state, plan arena and fixed recording buffers.
 Joined workers hold the session alive. miniaudio borrows it until device teardown
@@ -240,13 +286,16 @@ at the previous output's extrapolated slope.
 
 The JSON report includes every rendered quantum, timing percentiles, underruns,
 buffer fill, applied parameter revision and stream frame. The allocation counter
-checks C++ `new` on the render thread with a positive control. It does not audit
-all C allocations or backend callback allocations. Allocation counting runs
-only in the ordinary build. Sanitized reports set `render_new_allocations` to
-`null` and require a separate allocation audit. The reused counter's sanitizer
-hook accesses TLS during Windows thread teardown, so sanitized builds omit that
-hook while keeping the audio driver instrumented. Windows uses MMCSS and a
-high-resolution waitable timer. Those mechanisms do not qualify macOS behavior.
+checks C++ `new` on the render thread with a positive control; on macOS,
+Darwin's `malloc_logger` hook (with a positive control) also audits C
+allocations on the render thread. It does not audit backend callback allocations
+on other platforms. Allocation counting runs only in the ordinary build.
+Sanitized reports set `render_new_allocations` to `null` and require a separate
+allocation audit. The reused counter's sanitizer hook accesses TLS during
+Windows thread teardown, so sanitized builds omit that hook while keeping the
+audio driver instrumented. Windows uses MMCSS and a high-resolution waitable
+timer; macOS uses `THREAD_TIME_CONSTRAINT_POLICY` and CoreAudio
+`os_workgroup_join`.
 
 ### Offline sample-rate conversion
 
@@ -266,8 +315,10 @@ For Visual Studio builds, use
 The JSON reports mean, maximum and 99.9th-percentile call durations, output
 frames and converter latency. The converter and fixed PCM arrays belong to
 the main thread and are destroyed after measurement. No worker or device is
-started. This prepares Q3 but does not measure the device callback, backend
-conversion, realtime scheduling or loaded hardware. Q3 remains open.
+started. This microbenchmark does not measure the device callback, backend
+conversion, realtime scheduling or loaded hardware; end-to-end 48 kHz macOS
+conversion measurements are recorded in
+[wp02-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp02-macos-arm64.json).
 
 ## Recording analysis
 
@@ -284,24 +335,29 @@ Tests exercise missed refreshes, drift, callback jitter, discontinuities,
 display-period changes and invalid inputs. The correction fraction is an
 explicit experimental input, not a measured tuning decision.
 
-This value object owns its state and has no buffers, threads or callbacks.
-It is not connected to a surface or device. Refresh estimation, display latency
-and the ordering of surface acquire before clock reads still need WP01's Mac
-spike and hardware measurements.
+This value object is the standalone M0 arithmetic prototype; it owns its state
+and has no buffers, threads or callbacks, and is not connected to a surface or
+device. Production visual-clock integration lives in
+[visual_clock.h](include/nodetool/realtime/visual_clock.h) and
+[render_loop.h](include/nodetool/realtime/render_loop.h), backed by the WP01
+macOS measurements in
+[wp01-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp01-macos-arm64.json).
 
 ## Remaining M0 work
 
-| Issue | Prepared here | Still required |
+| Issue | Completed here | Still required |
 |---|---|---|
-| [WP01](https://github.com/nodetool-ai/nodetool/issues/7392) | Portable visual-clock arithmetic and synthetic tests | Qt/wgpu Metal surface, catalog shader chain, measured refresh and clock integration, same-device submit gate and second-device comparisons, pipeline timings |
-| [WP02](https://github.com/nodetool-ai/nodetool/issues/7393) | Buffered driver, plan/state/parameter tests, null-device smoke, offline conversion benchmark | macOS realtime policy and device workgroup implementation, busy/GPU profiles, ten-minute hardware runs, hardware conversion cost, complete allocation audit |
-| [WP03](https://github.com/nodetool-ai/nodetool/issues/7394) | Native/Wasm/Chrome byte comparison and traced per-quantum offline timings | Required repository checks and any live-device qualification beyond the offline fixture |
-| [WP04](https://github.com/nodetool-ai/nodetool/issues/7395) | Timestamp-preserving recording analyzer and synthetic fixture | Combined click/flash producer, calibrated physical recording, measured design budgets and R1/R2 decision |
+| [WP01](https://github.com/nodetool-ai/nodetool/issues/7392) | Portable visual-clock prototype, macOS Qt+wgpu Metal `Fifo` surface spike (`realtime-wp01-surface-spike`), `SubmitGate` vs ungated vs second-device and pipeline measurements ([wp01-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp01-macos-arm64.json)) | Non-macOS surface/hardware evidence where required |
+| [WP02](https://github.com/nodetool-ai/nodetool/issues/7393) | Buffered driver, Windows MMCSS and macOS `THREAD_TIME_CONSTRAINT_POLICY` + `os_workgroup_join`, all five 10-minute CoreAudio profiles at 0 underruns and 0 C++/C allocations, 48 kHz conversion and swap WAV analysis ([wp02-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp02-macos-arm64.json)) | Signed macOS policy check and Windows/Linux hardware runs |
+| [WP03](https://github.com/nodetool-ai/nodetool/issues/7394) | Native/Wasm/Chrome byte-identical comparison across 512 quanta ([wp03-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp03-macos-arm64.json)) and WP24 browser `AudioWorklet` bridge ([audio.md](audio.md#browser-audioworklet-and-parity)) | Any live-device qualification beyond the offline and Chromium parity fixtures |
+| [WP04](https://github.com/nodetool-ai/nodetool/issues/7395) | Timestamp-preserving recording analyzer, synthetic fixture, and combined WP01+WP02 macOS click/flash producer (`realtime-wp04-sync-spike`, [wp04-macos-sync-telemetry.json](../../docs/plans/graph-runner-realtime-bench/wp04-macos-sync-telemetry.json)) | Calibrated physical camera-and-microphone recording for D7h |
 
-AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer qualification
-must be recorded for supported toolchains. ThreadSanitizer is unavailable on
-this Windows host. Missing macOS work is not a passing result. R1/R2 and the
-sample-rate decision stay open until the corresponding hardware evidence exists.
+R1 (macOS), R2, R9 (unsigned macOS), R11, Q3, and Q8 are answered from the
+macOS M0 measurements and WP10 browser comparison (see
+[M1_STATUS.md](M1_STATUS.md#m0-hardware-spike-status)). WP04's physical
+recording for D7h remains open before full M0 qualification. AddressSanitizer,
+UndefinedBehaviorSanitizer and ThreadSanitizer qualification must be recorded
+for supported toolchains; TSan is unavailable on MSVC.
 
 Run Windows AddressSanitizer builds from a Visual Studio x64 developer command
 prompt so `clang_rt.asan_dynamic-x86_64.dll` is on `PATH`:

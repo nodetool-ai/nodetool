@@ -28,11 +28,30 @@ public:
 
     void updateFromTelemetry(const BassXAudioProcessor::TelemetrySnapshot& snap, float pluckPos, float pickupBlend)
     {
+        bool changed = std::abs(currentPluckPos - pluckPos) > 1.0e-4f
+            || std::abs(currentPickupBlend - pickupBlend) > 1.0e-4f
+            || telemetry.stringFret != snap.stringFret
+            || telemetry.stringHeld != snap.stringHeld;
+        bool active = false;
+        for (int s = 0; s < kNumStrings; ++s)
+        {
+            if (snap.stringAmp[static_cast<size_t>(s)] > 1.0e-4f || snap.stringHeld[static_cast<size_t>(s)])
+            {
+                active = true;
+                break;
+            }
+        }
         telemetry = snap;
         currentPluckPos = pluckPos;
         currentPickupBlend = pickupBlend;
-        animPhase += 0.58f;
-        if (animPhase > 62.8318f) animPhase -= 62.8318f;
+        if (!changed && !active && wasIdle)
+            return;
+        wasIdle = !active;
+        if (active)
+        {
+            animPhase += 0.58f;
+            if (animPhase > 62.8318f) animPhase -= 62.8318f;
+        }
         repaint();
     }
 
@@ -196,8 +215,40 @@ public:
                 g.drawLine(speakStartX, sy, bridgeX, sy, thickness);
             }
 
-            // Active glowing fret dot indicator
-            if (fret >= 0 && amp > 0.015f)
+            // Currently played (held) note: vivid, unmistakable marker + lit string
+            if (held && fret >= 0)
+            {
+                const float dotX = (fret == 0)
+                    ? neckRect.getX() - 1.0f
+                    : 0.5f * (fretX[static_cast<size_t>(clampedFret - 1)] + fretX[static_cast<size_t>(clampedFret)]);
+
+                // Light the speaking length of the string
+                g.setColour(Palette::amberGlow.withAlpha(0.45f));
+                g.drawLine(dotX, sy, bridgeX, sy, thickness + 6.0f);
+                g.setColour(juce::Colour(0xffffe08a));
+                g.drawLine(dotX, sy, bridgeX, sy, thickness + 1.0f);
+
+                // Glow halo
+                g.setColour(Palette::amberGlow.withAlpha(0.40f));
+                g.fillEllipse(dotX - 19.0f, sy - 19.0f, 38.0f, 38.0f);
+                // Solid saturated marker
+                const float r = 13.0f;
+                g.setColour(juce::Colour(0xffff8a00));
+                g.fillEllipse(dotX - r, sy - r, 2.0f * r, 2.0f * r);
+                g.setColour(juce::Colours::white);
+                g.drawEllipse(dotX - r, sy - r, 2.0f * r, 2.0f * r, 2.0f);
+
+                // Note name inside marker
+                static const char* noteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                const int midi = kOpenNotes[static_cast<size_t>(s)] + fret;
+                g.setColour(juce::Colour(0xff101215));
+                g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+                g.drawText(noteNames[midi % 12], juce::Rectangle<float>(dotX - r, sy - r, 2.0f * r, 2.0f * r),
+                           juce::Justification::centred, false);
+                g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+            }
+            // Decaying (released) fret dot indicator
+            else if (fret >= 0 && amp > 0.015f)
             {
                 const float dotX = (fret == 0)
                     ? neckRect.getX() - 1.0f
@@ -291,6 +342,7 @@ private:
     float currentPickupBlend = 0.15f;
     float animPhase = 0.0f;
     int activeMouseNote = -1;
+    bool wasIdle = false;
 };
 
 } // namespace bassx::ui

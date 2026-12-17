@@ -19,6 +19,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     },
     Thread: {
       ...actual.Thread,
+      get: vi.fn(),
       find: vi.fn(),
       create: vi.fn()
     }
@@ -175,6 +176,14 @@ describe("messages router", () => {
       await expect(
         caller.messages.list({ thread_id: "t1" })
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+
+    it("returns NOT_FOUND if the thread belongs to another user", async () => {
+      vi.mocked(Thread.get).mockResolvedValue({ id: "t1", user_id: "other-user" } as never);
+
+      const caller = createCaller(makeCtx());
+      await expect(caller.messages.list({ thread_id: "t1" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(Message.paginate).not.toHaveBeenCalled();
     });
 
     it("rejects unauthenticated callers", async () => {

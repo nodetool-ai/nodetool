@@ -3,13 +3,18 @@ import {initializeCliRuntime} from "@nodetool-ai/cli-common/runtime-env";
 import {configureCliPackHost} from "@nodetool-ai/pack-manager/packs/host";
 import { Command, InvalidArgumentError } from "commander";
 import { listAllModels, listConfiguredProviderInfo, listOllamaModels, listProviderModels, closePythonProviders } from "@nodetool-ai/cli-providers";
-import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
+import { closeLocalDb, setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { readCachedHfModels, searchCachedHfModels } from "@nodetool-ai/huggingface";
 import { asJson, printTable } from "@nodetool-ai/cli-common/commands/output";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { registerRecommendedCommand } from "./commands/models-recommended.js";
 import { registerHfCommands } from "./commands/models-hf.js";
 import { createApiClient } from "./api-client.js";
+async function failCommand(cause: unknown, json?: boolean): Promise<never> {
+  await closeLocalDb().catch(() => undefined);
+  process.exit(printCommandError(cause, json));
+}
+
 export function createProgram(): Command {
 const program = new Command().name("nodetool");
 registerPresetCommands(program);
@@ -78,7 +83,7 @@ models
       }
       printTable(rows.map(modelRow));
     } catch (e) {
-      process.exit(printCommandError(e, opts.json));
+      await failCommand(e, opts.json);
     }
   });
 
@@ -109,7 +114,7 @@ models
         }))
       );
     } catch (e) {
-      process.exit(printCommandError(e, opts.json));
+      await failCommand(e, opts.json);
     }
   });
 
@@ -143,7 +148,7 @@ models
       }
       printTable(rows.map(modelRow));
     } catch (e) {
-      process.exit(printCommandError(e, opts.json));
+      await failCommand(e, opts.json);
     }
   });
 
@@ -197,7 +202,7 @@ models
       }
       printTable(rows.map(modelRow));
     } catch (e) {
-      process.exit(printCommandError(e, opts.json));
+      await failCommand(e, opts.json);
     }
   });
 
@@ -225,22 +230,26 @@ models
       }
       printTable(rows.map(modelRow));
     } catch (e) {
-      process.exit(printCommandError(e, opts.json));
+      await failCommand(e, opts.json);
     }
   });
 
 return program;
 }
 export async function run(argv: readonly string[]): Promise<void> {
- initializeCliRuntime(import.meta.url);
- configureCliPackHost(import.meta.url);
- try {
-   const args = argv[0] === "providers" && argv[1] === "info"
-     ? ["models", "providers", ...argv.slice(2)] : [...argv];
-   await createProgram().parseAsync(args, { from: "user" });
- } finally {
-   await closePythonProviders();
- }
+  initializeCliRuntime(import.meta.url);
+  configureCliPackHost(import.meta.url);
+  try {
+    const args = argv[0] === "providers" && argv[1] === "info"
+      ? ["models", "providers", ...argv.slice(2)] : [...argv];
+    await createProgram().parseAsync(args, { from: "user" });
+  } finally {
+    try {
+      await closePythonProviders();
+    } finally {
+      await closeLocalDb();
+    }
+  }
 }
 export const feature = { descriptor: { id: "cli-models", apiVersion: 1, requires: [], capabilities: ["cli:models"] }, run };
 export default feature;

@@ -547,7 +547,17 @@ export interface FrameEncoder {
  * discovers this after compositing every frame has burned the whole render.
  * Probed once before the frame loop starts.
  */
-export function libavHasEncoder(encoder: string): Promise<boolean> {
+export async function libavHasEncoder(encoder: string): Promise<boolean> {
+  if (encoder === "libx264") {
+    return (
+      (await hasEncoder("libx264")) ||
+      (await hasEncoder("h264_videotoolbox")) ||
+      (await hasEncoder("libopenh264"))
+    );
+  }
+  if (encoder === "aac") {
+    return (await hasEncoder("aac")) || (await hasEncoder("aac_at"));
+  }
   return hasEncoder(encoder);
 }
 

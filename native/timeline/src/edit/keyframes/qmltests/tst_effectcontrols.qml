@@ -815,7 +815,7 @@ Item {
             })
             editor.dockStore.switchWorkspace(0)
             editor.dockStore.resetWorkspace()
-            const tabs = editor.dockStore.layout.regions.right[0].panels
+            const tabs = JSON.parse(editor.dockStore.exportLayoutJson()).regions.right[0].panels
             compare(tabs[tabs.indexOf("inspector") + 1], "effectControls")
             verify(!mounted.visible)
             const tracks = findChild(editor, "tracksRegion")
@@ -863,10 +863,10 @@ Item {
             editor.dockStore.dispatch({type: "reveal", panelId: "effectControls"})
             editor.dockStore.switchWorkspace(3)
             editor.dockStore.resetWorkspace()
-            verify(editor.dockStore.layout.hidden.indexOf("effectControls") >= 0)
+            verify(JSON.parse(editor.dockStore.exportLayoutJson()).hidden.indexOf("effectControls") >= 0)
             editor.dockStore.switchWorkspace(0)
             editor.dockStore.resetWorkspace()
-            verify(editor.dockStore.layout.hidden.indexOf("effectControls") < 0)
+            verify(JSON.parse(editor.dockStore.exportLayoutJson()).hidden.indexOf("effectControls") < 0)
             // The layout is saved, and the next test file opens the Inspector tab.
             editor.dockStore.resetWorkspace()
             editor.dockStore.dispatch({type: "reveal", panelId: "inspector"})

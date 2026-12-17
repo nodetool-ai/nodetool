@@ -16,6 +16,7 @@ function makeClient(
     upload: vi.fn(async () => ({ error: null })),
     download: vi.fn(async () => ({ data: null, error: null })),
     remove: vi.fn(async () => ({ error: null })),
+    copy: vi.fn(async () => ({ error: null })),
     list: vi.fn(async () => ({ data: [], error: null })),
     info: vi.fn(async () => ({ data: null, error: { message: "not found" } })),
     createSignedUrl: vi.fn(async () => ({ data: null, error: null })),
@@ -164,53 +165,104 @@ describe("SupabaseStorageAdapter retrieve", () => {
 });
 
 describe("SupabaseStorageAdapter exists", () => {
-  it("returns true when a matching entry is listed (nested key)", async () => {
-    const { adapter, bucket } = makeAdapter({
-      list: vi.fn(async () => ({
-        data: [{ name: "file.txt", id: "1" }],
-        error: null
-      }))
-    });
+  const found = {
+    info: vi.fn(async () => ({ data: { size: 3 }, error: null }))
+  };
+
+  it("is true when the exact key has metadata", async () => {
+    const { adapter, bucket } = makeAdapter(found);
     expect(await adapter.exists("supabase://uploads/dir/file.txt")).toBe(true);
-    expect(bucket.list).toHaveBeenCalledWith("dir", {
-      search: "file.txt",
-      limit: 1
-    });
+    expect(bucket.info).toHaveBeenCalledWith("dir/file.txt");
   });
 
-  it("returns true for a top-level key (empty dir)", async () => {
-    const { adapter, bucket } = makeAdapter({
-      list: vi.fn(async () => ({ data: [{ name: "top.txt", id: "1" }], error: null }))
-    });
-    expect(await adapter.exists("supabase://uploads/top.txt")).toBe(true);
-    expect(bucket.list).toHaveBeenCalledWith("", { search: "top.txt", limit: 1 });
+  it("asks about the key and never lists its directory", async () => {
+    const { adapter, bucket } = makeAdapter(found);
+    await adapter.exists("supabase://uploads/top.txt");
+    expect(bucket.list).not.toHaveBeenCalled();
   });
 
-  it("returns false when no entry matches", async () => {
+  it("is false when the store answers 404", async () => {
     const { adapter } = makeAdapter({
-      list: vi.fn(async () => ({ data: [{ name: "other.txt", id: "1" }], error: null }))
+      info: vi.fn(async () => ({ data: null, error: { message: "gone", status: 404 } }))
     });
     expect(await adapter.exists("supabase://uploads/file.txt")).toBe(false);
   });
 
-  it("returns false when list errors", async () => {
+  it("is false when the lookup fails", async () => {
     const { adapter } = makeAdapter({
-      list: vi.fn(async () => ({ data: null, error: { message: "boom" } }))
+      info: vi.fn(async () => ({ data: null, error: { message: "boom", status: 500 } }))
     });
     expect(await adapter.exists("supabase://uploads/file.txt")).toBe(false);
   });
 
-  it("returns false for a non-supabase / foreign uri", async () => {
+  it("is false for a non-supabase / foreign uri", async () => {
     const { adapter } = makeAdapter();
     expect(await adapter.exists("file:///x")).toBe(false);
     expect(await adapter.exists("supabase://other/file.txt")).toBe(false);
   });
 });
 
+describe("SupabaseStorageAdapter retrieveRange", () => {
+  it("asks the store for the inclusive range and returns those bytes", async () => {
+    const download = vi.fn(async () => ({
+      data: { arrayBuffer: async () => new Uint8Array([1, 2]).buffer },
+      error: null
+    }));
+    const { adapter } = makeAdapter({ download });
+    const bytes = await adapter.retrieveRange("supabase://uploads/v.mp4", {
+      start: 0,
+      end: 1
+    });
+    expect(bytes).toEqual(new Uint8Array([1, 2]));
+    expect(download).toHaveBeenCalledWith("v.mp4", { start: 0, end: 1 });
+  });
+
+  it("is null when the object is missing", async () => {
+    const { adapter } = makeAdapter({
+      download: vi.fn(async () => ({ data: null, error: { message: "nope" } }))
+    });
+    expect(
+      await adapter.retrieveRange("supabase://uploads/v.mp4", { start: 0, end: 9 })
+    ).toBeNull();
+  });
+});
+
+describe("SupabaseStorageAdapter copy", () => {
+  it("copies inside the bucket and returns the new uri", async () => {
+    const copy = vi.fn(async () => ({ error: null }));
+    const { adapter } = makeAdapter({ copy });
+    expect(await adapter.copy("supabase://uploads/a/b.mp4", "c/d.mp4")).toBe(
+      "supabase://uploads/c/d.mp4"
+    );
+    expect(copy).toHaveBeenCalledWith("a/b.mp4", "c/d.mp4");
+  });
+
+  it("is null for a missing source so the caller reads and writes", async () => {
+    const { adapter } = makeAdapter({
+      copy: vi.fn(async () => ({ error: { message: "nf", status: 404 } }))
+    });
+    expect(await adapter.copy("supabase://uploads/a.mp4", "b.mp4")).toBeNull();
+  });
+
+  it("throws on another failure", async () => {
+    const { adapter } = makeAdapter({
+      copy: vi.fn(async () => ({ error: { message: "denied", status: 403 } }))
+    });
+    await expect(adapter.copy("supabase://uploads/a.mp4", "b.mp4")).rejects.toThrow(
+      /copy failed/
+    );
+  });
+
+  it("is null for another bucket", async () => {
+    const { adapter } = makeAdapter();
+    expect(await adapter.copy("supabase://other/a.mp4", "b.mp4")).toBeNull();
+  });
+});
+
 describe("SupabaseStorageAdapter delete", () => {
   it("removes the key when it exists and returns true", async () => {
     const { adapter, bucket } = makeAdapter({
-      list: vi.fn(async () => ({ data: [{ name: "file.txt", id: "1" }], error: null })),
+      info: vi.fn(async () => ({ data: { size: 1 }, error: null })),
       remove: vi.fn(async () => ({ error: null }))
     });
     expect(await adapter.delete("supabase://uploads/dir/file.txt")).toBe(true);
@@ -219,7 +271,7 @@ describe("SupabaseStorageAdapter delete", () => {
 
   it("returns false when the key does not exist (no remove call)", async () => {
     const { adapter, bucket } = makeAdapter({
-      list: vi.fn(async () => ({ data: [], error: null }))
+      info: vi.fn(async () => ({ data: null, error: { message: "gone", status: 404 } }))
     });
     expect(await adapter.delete("supabase://uploads/gone.txt")).toBe(false);
     expect(bucket.remove).not.toHaveBeenCalled();
@@ -227,7 +279,7 @@ describe("SupabaseStorageAdapter delete", () => {
 
   it("returns false when remove reports an error", async () => {
     const { adapter } = makeAdapter({
-      list: vi.fn(async () => ({ data: [{ name: "file.txt", id: "1" }], error: null })),
+      info: vi.fn(async () => ({ data: { size: 1 }, error: null })),
       remove: vi.fn(async () => ({ error: { message: "denied" } }))
     });
     expect(await adapter.delete("supabase://uploads/file.txt")).toBe(false);

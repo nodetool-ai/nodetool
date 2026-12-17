@@ -1,13 +1,8 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  BufferTarget,
-  Mp4OutputFormat,
-  Output,
-  VideoSample,
-  VideoSampleSource,
-  getFirstEncodableVideoCodec
-} from "mediabunny";
-import { registerMediabunnyServer } from "@mediabunny/server";
+import { writeRgbaVideo } from "@nodetool-ai/runtime/media/testing";
 import { inspectTimelineClipFrames } from "../src/capabilities/timeline-clip-frames.js";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import {
@@ -401,45 +396,34 @@ describe("headless timeline media parity", () => {
     vi.restoreAllMocks();
   });
   it("decodes the active video source window and resolves media URIs", async () => {
-    registerMediabunnyServer();
-    const codec = await getFirstEncodableVideoCodec(
-      ["avc", "vp9", "vp8", "av1"],
-      { width: 32, height: 32 }
-    );
-    if (!codec) throw new Error("No software video codec is available");
-    const output = new Output({
-      format: new Mp4OutputFormat(),
-      target: new BufferTarget()
-    });
-    const source = new VideoSampleSource({
-      codec,
-      bitrate: 1_000_000,
-      hardwareAcceleration: "prefer-software"
-    });
-    output.addVideoTrack(source, { frameRate: 1 });
-    await output.start();
-    for (const index of [0, 1]) {
-      const rgba = new Uint8Array(32 * 32 * 4);
-      for (let pixel = 0; pixel < 32 * 32; pixel++) {
-        rgba[pixel * 4 + (index === 0 ? 0 : 2)] = 255;
-        rgba[pixel * 4 + 3] = 255;
-      }
-      const sample = new VideoSample(rgba, {
-        format: "RGBA",
-        codedWidth: 32,
-        codedHeight: 32,
-        timestamp: index,
-        duration: 1
+    const dir = await mkdtemp(path.join(tmpdir(), "timeline-parity-"));
+    const outPath = path.join(dir, "clip.mp4");
+    let encoded: Uint8Array;
+    try {
+      await writeRgbaVideo({
+        outPath,
+        width: 32,
+        height: 32,
+        fps: 1,
+        frames: 2,
+        spec: {
+          codec: "libx264",
+          pixelFormat: "yuv420p",
+          options: { preset: "ultrafast", crf: "18" }
+        },
+        frameAt: (index) => {
+          const rgba = new Uint8Array(32 * 32 * 4);
+          for (let pixel = 0; pixel < 32 * 32; pixel++) {
+            rgba[pixel * 4 + (index === 0 ? 0 : 2)] = 255;
+            rgba[pixel * 4 + 3] = 255;
+          }
+          return rgba;
+        }
       });
-      try {
-        await source.add(sample);
-      } finally {
-        sample.close();
-      }
+      encoded = new Uint8Array(await readFile(outPath));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
-    await output.finalize();
-    if (!output.target.buffer) throw new Error("Encoded video is empty");
-    const encoded = new Uint8Array(output.target.buffer);
     const context = new ProcessingContext({ jobId: "job-1", userId: "u1" });
     vi.spyOn(context, "resolveAssetBytes").mockResolvedValue({
       bytes: encoded,

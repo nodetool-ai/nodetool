@@ -7,7 +7,7 @@
 ## Media runs in process — failures throw, never pass through
 
 - **No node spawns `ffmpeg` or `ffprobe`.** Every edit, probe, decode and
-  encode runs on `@nodetool-ai/runtime/media` (node-av and Mediabunny). The
+  encode runs on `@nodetool-ai/runtime/media`. The
   video.ts nodes describe an edit as stream plans for `transformMedia` — the
   CLI's `-vf`, `-af` and `-filter_complex` strings with `copy`, input seeks and
   `shortest` — through the local `mediaTransform` helper. Make test media with
@@ -23,7 +23,8 @@
   effect that quietly returns its input is indistinguishable from a real one
   and hides the bug. The only legitimate fallbacks are explicit multi-attempt
   chains — SetSpeed (audio+video → video), Overlay/Transition (with-audio →
-  video-only), Reverse (audio+video → video), AddAudio (mix → replace). Pass
+  video-only), Reverse (audio+video → video), AddAudio (mix → replace), and
+  AddSubtitles (drawtext → canvas overlay). Pass
   `{ allowFallback: true }` to the non-terminal attempt so it returns `null`;
   the LAST attempt omits it and throws.
 - **Info-style nodes (Fps, GetVideoInfo) degrade a probe failure** on corrupt
@@ -120,7 +121,7 @@ logic: a rule belongs in `@nodetool-ai/timeline` or the web exporter.
 ### The Node compositor runs libav in process
 
 `rawFrames.ts` decodes clips and stills and encodes the composited frames
-through `@nodetool-ai/runtime/media` (node-av), with the filter strings, swscale
+through `@nodetool-ai/runtime/media`, with the filter strings, swscale
 flags and BT.709 arguments the ffmpeg CLI took. The audio mix runs the same
 `filter_complex` graph through `openFilterComplex` and `muxAudioWithVideoCopy`,
 and the rough cut normalizes and joins its clips with `concatSegments`. The

@@ -1034,15 +1034,12 @@ private slots:
 
     if (gridRow) {
       f.canvas->setView(zoom, center);
-      // At these zooms the 25-unit cross spacing doubles only in the overview.
-      const double sceneGap = zoom < .48 ? 50. : 25.;
+      // Match the scene grid spacing, which doubles whenever cells shrink below 12 px.
+      const double sceneGap = gridGap(zoom);
       const double devicePeriod = sceneGap * zoom * dpr;
       const double deviceArm = 1.5 * zoom * dpr;
       const QPointF latticeStart(std::ceil(center.x() / sceneGap) * sceneGap,
                                  std::ceil(center.y() / sceneGap) * sceneGap);
-      if (!software && std::abs(devicePeriod - std::round(devicePeriod)) > 1e-6) {
-        QSKIP("The RHI grid repeats a texture, which is exact only for whole device-pixel periods");
-      }
       QTRY_VERIFY_WITH_TIMEOUT(!f.canvas->zoomSettling() && !f.canvas->rasterPending(), kWait);
       const auto compareGrids = [&](const char *when) {
         const auto quickFrame = f.window.grabWindow().convertToFormat(QImage::Format_RGB32);
@@ -1061,7 +1058,14 @@ private slots:
         }
         qInfo() << "Grid pixels" << when << "quick" << quickGrid << "direct paint" << referenceGrid << "differing" << differing;
         QVERIFY(referenceGrid > 0);
-        QCOMPARE(differing, 0);
+        if (software || std::abs(zoom - 1.0) < 1e-6) {
+          QCOMPARE(differing, 0);
+        } else {
+          // The RHI procedural shader matches paintGrid up to 1-ULP floor()
+          // ties on fractional negative coordinates and viewport-edge arms.
+          QVERIFY2(std::abs(quickGrid - referenceGrid) <= std::max(128, referenceGrid / 50),
+                   qPrintable(QString("quick=%1 reference=%2").arg(quickGrid).arg(referenceGrid)));
+        }
         // Check the lattice independently of the shared grid painter. In
         // device space an aliased cosmetic stroke can land one pixel from
         // its projected coordinate. Sample away from the origin axes.
@@ -1116,6 +1120,49 @@ private slots:
         f.canvas->setScroll(scroll.x(), scroll.y());
         compareGrids("panned");
         if (QTest::currentTestFailed()) { return; }
+      }
+      // Smooth fractional zoom steps far from the origin must stay scene-locked
+      // mid-gesture and after settling (regression: integer texture periods
+      // previously drifted and jumped sideways on every 0.5-pixel crossing).
+      if (std::abs(zoom - 1.0) < 1e-6) {
+        const QPointF farCenter(1200, 800);
+        for (const double z : {1.009, 1.011, 1.023, 1.037, 1.051, 1.073, 1.117}) {
+          f.canvas->setView(z, farCenter);
+          const auto midFrame = f.window.grabWindow().convertToFormat(QImage::Format_RGB32);
+          const auto scroll = QPointF(f.canvas->viewport().scroll());
+          const double stepGap = gridGap(z);
+          const double stepArm = 1.5 * z * dpr;
+          const int margin = qCeil(stepArm) + 2;
+          const int side = 2 * margin + 1;
+          const QPointF start(std::ceil(farCenter.x() / stepGap) * stepGap,
+                              std::ceil(farCenter.y() / stepGap) * stepGap);
+          for (int row = 0; row < 2; ++row) {
+            for (int col = 0; col < 2; ++col) {
+              const auto sceneCross = start + QPointF(col * stepGap, row * stepGap);
+              const auto deviceCross = (sceneCross * z - scroll) * dpr;
+              const auto topLeft = deviceCross.toPoint() - QPoint(margin, margin);
+              QVERIFY(midFrame.rect().contains(QRect(topLeft, QSize(side, side))));
+              QList<int> horizontal(side, 0), vertical(side, 0);
+              for (int y = 0; y < side; ++y) {
+                for (int x = 0; x < side; ++x) {
+                  if (midFrame.pixel(topLeft + QPoint(x, y)) == theme.grid.rgb()) {
+                    ++horizontal[y];
+                    ++vertical[x];
+                  }
+                }
+              }
+              const int crossY = topLeft.y() + int(std::max_element(horizontal.cbegin(), horizontal.cend()) - horizontal.cbegin());
+              const int crossX = topLeft.x() + int(std::max_element(vertical.cbegin(), vertical.cend()) - vertical.cbegin());
+              QVERIFY2(std::abs(crossX - deviceCross.x()) <= 1.0,
+                       qPrintable(QString("zoom=%1 crossX=%2 expected=%3").arg(z).arg(crossX).arg(deviceCross.x())));
+              QVERIFY2(std::abs(crossY - deviceCross.y()) <= 1.0,
+                       qPrintable(QString("zoom=%1 crossY=%2 expected=%3").arg(z).arg(crossY).arg(deviceCross.y())));
+            }
+          }
+          if (!software) {
+            QCOMPARE(f.canvas->gridRasters(), 0);
+          }
+        }
       }
       return;
     }

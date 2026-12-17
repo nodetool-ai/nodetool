@@ -269,6 +269,35 @@ describe("runGeneration", () => {
     });
   });
 
+  it("gives a request with no id a resource id of 32 lowercase hexadecimal characters", async () => {
+    const ctx = new ProcessingContext({ jobId: "job-1" });
+    ctx.registerProvider(
+      "fake",
+      new VideoAudioProvider({ data: new Uint8Array([4, 5, 6]), mimeType: "audio/wav" })
+    );
+    const image = await ctx.runGeneration({
+      provider: "fake",
+      capability: "text_to_image",
+      model: "m",
+      params: { prompt: "a fox" }
+    });
+    await ctx.videoToAudio(VIDEO_AUDIO_REQUEST);
+    const stream = ctx.streamProviderPrediction({
+      provider: "fake",
+      capability: "generate_messages",
+      model: "m",
+      params: { messages: [] }
+    });
+    await expect(stream.next()).rejects.toThrow("not used");
+
+    const ids = [...new Set(predictions(ctx).map((message) => message.id))];
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe(image.id);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{32}$/);
+    // The provider's own request id is not a resource id and stays as given.
+    expect(predictions(ctx)[3].receipt).toEqual({ provider_request_id: "audio-request" });
+  });
+
   it("never puts bytes on the wire", async () => {
     const ctx = new ProcessingContext({ jobId: "job-1" });
     ctx.registerProvider("fake", new ImageProvider(async () => PNG));
@@ -323,6 +352,38 @@ describe("runGeneration", () => {
       }
     ]);
     expect(predictions(ctx)[1].asset_ids).toEqual(["asset-1"]);
+  });
+
+  it("persists the output through createAssetFromStream when the store has no createAsset", async () => {
+    // The daemon store of a local app sends no bytes in a request: it stages a stream.
+    const ctx = new ProcessingContext({ jobId: "job-1" });
+    const streamed: Array<{ name: string; metadata: unknown; bytes: number[] }> = [];
+    ctx.setModelInterfaces({
+      createAssetFromStream: async (args) => {
+        const bytes: number[] = [];
+        for await (const chunk of args.stream) bytes.push(...chunk);
+        streamed.push({ name: args.name, metadata: args.metadata, bytes });
+        return { id: "asset-s", content_type: args.contentType, name: args.name, metadata: args.metadata ?? null };
+      }
+    });
+    ctx.registerProvider("fake", new ImageProvider(async () => PNG));
+    const result = await ctx.runGeneration({
+      provider: "fake",
+      capability: "text_to_image",
+      model: "m",
+      params: { prompt: "x" },
+      persist: { name: "fox.png" }
+    });
+    expect(streamed).toHaveLength(1);
+    expect(streamed[0].name).toBe("fox.png");
+    expect(streamed[0].bytes).toEqual([...PNG]);
+    expect(streamed[0].metadata).toEqual({
+      generation_id: result.id,
+      prompt: "x",
+      generation: { provider: "fake", model: "m", capability: "text_to_image" }
+    });
+    expect(result.assets.map((asset) => asset.asset_id)).toEqual(["asset-s"]);
+    expect(predictions(ctx)[1].asset_ids).toEqual(["asset-s"]);
   });
 
   it("gives a bare persist name the extension its uri carries", async () => {

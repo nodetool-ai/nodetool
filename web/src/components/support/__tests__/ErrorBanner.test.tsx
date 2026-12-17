@@ -58,4 +58,42 @@ describe("ErrorBanner", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("offers a Browser extension settings link for Chrome extension failures unless hidden", async () => {
+    const { useSettingsPageStore } = jest.requireActual(
+      "../../../stores/SettingsPageStore"
+    ) as typeof import("../../../stores/SettingsPageStore");
+    useSettingsPageStore.setState({
+      section: "general",
+      anchor: null,
+      anchorRequestId: 0
+    });
+    const user = userEvent.setup();
+    const { unmount } = renderBanner({
+      report: {
+        source: "operation-failure",
+        summary: "Generation failed",
+        errorText: "The NodeTool browser extension is not connected."
+      }
+    });
+
+    await user.click(screen.getByRole("button", { name: "Browser extension" }));
+    expect(useSettingsPageStore.getState()).toMatchObject({
+      section: "integrations",
+      anchor: "browser-extension"
+    });
+    unmount();
+
+    renderBanner({
+      hideExtensionLink: true,
+      report: {
+        source: "operation-failure",
+        summary: "Registration failed",
+        errorText: "Browser bridge registration failed"
+      }
+    });
+    expect(
+      screen.queryByRole("button", { name: "Browser extension" })
+    ).not.toBeInTheDocument();
+  });
 });

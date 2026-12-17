@@ -80,7 +80,7 @@ std::filesystem::path accountDir(const std::filesystem::path& dataDir, std::stri
 // ── AccountLock ──────────────────────────────────────────────────────────
 
 std::optional<AccountLock> AccountLock::acquire(const std::filesystem::path& path,
-                                                std::chrono::milliseconds timeout) {
+                                                std::chrono::milliseconds timeout, std::stop_token stop) {
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
   const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -96,7 +96,7 @@ std::optional<AccountLock> AccountLock::acquire(const std::filesystem::path& pat
     if (LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped)) {
       return AccountLock(reinterpret_cast<intptr_t>(file));
     }
-    if (std::chrono::steady_clock::now() >= deadline) {
+    if (stop.stop_requested() || std::chrono::steady_clock::now() >= deadline) {
       CloseHandle(file);
       return std::nullopt;
     }
@@ -111,7 +111,7 @@ std::optional<AccountLock> AccountLock::acquire(const std::filesystem::path& pat
     if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
       return AccountLock(fd);
     }
-    if (std::chrono::steady_clock::now() >= deadline) {
+    if (stop.stop_requested() || std::chrono::steady_clock::now() >= deadline) {
       ::close(fd);
       return std::nullopt;
     }

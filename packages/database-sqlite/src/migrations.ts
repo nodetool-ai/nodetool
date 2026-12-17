@@ -1,5 +1,6 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL } from "@nodetool-ai/models-core";
+import { runSqliteTransaction, sqlitePragma } from "@nodetool-ai/models-core/node-sqlite";
 
 interface ColumnInfo {
   readonly name: string;
@@ -10,22 +11,22 @@ interface ColumnInfo {
 
 const coreTables = ["nodetool_workflows", "nodetool_assets", "nodetool_jobs", "nodetool_secrets"];
 
-function columns(sqlite: Database.Database, table: string): ColumnInfo[] {
-  return sqlite.prepare<[], ColumnInfo>(`PRAGMA table_info("${table}")`).all();
+function columns(sqlite: DatabaseSync, table: string): ColumnInfo[] {
+  return sqlitePragma<ColumnInfo>(sqlite, `table_info("${table}")`);
 }
 
-function hasColumn(sqlite: Database.Database, table: string, column: string): boolean {
+function hasColumn(sqlite: DatabaseSync, table: string, column: string): boolean {
   return columns(sqlite, table).some(({ name }) => name === column);
 }
 
-function hasTable(sqlite: Database.Database, table: string): boolean {
-  return sqlite.prepare<[string], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+function hasTable(sqlite: DatabaseSync, table: string): boolean {
+  return sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
 }
 
-function applyCoreBaseline(sqlite: Database.Database): void {
+function applyCoreBaseline(sqlite: DatabaseSync): void {
   const statements = SQLITE_CORE_BASELINE_SQL.split(";").map((statement) => statement.trim()).filter(Boolean);
   sqlite.exec(statements.filter((statement) => statement.startsWith("CREATE TABLE")).join(";"));
-  const frozen = new Database(":memory:");
+  const frozen = new DatabaseSync(":memory:");
   try {
     frozen.exec(SQLITE_CORE_BASELINE_SQL);
     for (const table of coreTables) {
@@ -43,8 +44,8 @@ function applyCoreBaseline(sqlite: Database.Database): void {
 }
 
 /** Apply only execution-table compatibility work without claiming full feature migrations. */
-export function migrateSqliteCore(sqlite: Database.Database): void {
-  sqlite.transaction(() => {
+export function migrateSqliteCore(sqlite: DatabaseSync): void {
+  runSqliteTransaction(sqlite, () => {
     sqlite.exec("CREATE TABLE IF NOT EXISTS _nodetool_core_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
     const migrations = [
       {
@@ -122,9 +123,9 @@ export function migrateSqliteCore(sqlite: Database.Database): void {
       }
     ];
     for (const migration of migrations) {
-      if (sqlite.prepare<[string], { version: string }>("SELECT version FROM _nodetool_core_migrations WHERE version = ?").get(migration.version)) { continue; }
+      if (sqlite.prepare("SELECT version FROM _nodetool_core_migrations WHERE version = ?").get(migration.version)) { continue; }
       migration.up();
       sqlite.prepare("INSERT INTO _nodetool_core_migrations (version, applied_at) VALUES (?, ?)").run(migration.version, new Date().toISOString());
     }
-  })();
+  });
 }

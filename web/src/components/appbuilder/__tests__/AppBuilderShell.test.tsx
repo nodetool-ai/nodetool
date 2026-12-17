@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Data, DefaultComponents } from "@puckeditor/core";
 import type { AppDocMeta } from "@nodetool-ai/app-runtime";
+import { applicationUpdateInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import type { Workflow } from "../../../stores/ApiTypes";
@@ -74,11 +75,13 @@ const EDITED_META: AppDocMeta = {
 jest.mock("../puck/PuckAppEditor", () => ({
   __esModule: true,
   default: ({
+    data,
     onPublish,
     onMetaChange,
     onClose,
     dataPanel
   }: {
+    data: Data;
     onPublish: (data: Data) => void;
     onMetaChange?: (meta: AppDocMeta) => void;
     onClose?: () => void;
@@ -91,6 +94,28 @@ jest.mock("../puck/PuckAppEditor", () => ({
       </button>
       <button type="button" onClick={() => onPublish(EDITED_UI)}>
         Save
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          // Mirrors @puckeditor/core's root update: writes into `root.props`
+          // when present, otherwise emits flat legacy keys on `root`.
+          const updated: Data = data.root?.props
+            ? {
+                ...data,
+                root: {
+                  ...data.root,
+                  props: { ...data.root.props, title: "Renamed" }
+                }
+              }
+            : ({
+                ...data,
+                root: { ...data.root, title: "Renamed" }
+              } as Data);
+          onPublish(updated);
+        }}
+      >
+        Rename root and save
       </button>
       <button
         type="button"
@@ -234,6 +259,41 @@ describe("AppBuilderShell", () => {
     renderShell();
 
     expect(setCurrentWorkflowId).toHaveBeenCalledWith("wf-1");
+  });
+
+  it("defaults missing ui.root.props so strict applications.update accepts root edits", async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn();
+    const importedDoc: AppDocument = {
+      schemaVersion: 3,
+      ui: { root: {}, content: [] } as unknown as AppDocument["ui"],
+      operations: [],
+      resources: [],
+      variables: []
+    };
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <AppBuilderShell
+          applicationId="app-imported"
+          document={importedDoc}
+          workflow={workflow}
+          onSave={onSave}
+        />
+      </ThemeProvider>
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Rename root and save" })
+    );
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const savedDoc = onSave.mock.calls[0][0] as AppDocument;
+    expect(savedDoc.ui.root).toEqual({ props: { title: "Renamed" } });
+    const parsed = applicationUpdateInput.safeParse({
+      id: "app-imported",
+      document: { ...savedDoc, ui: { ...savedDoc.ui } }
+    });
+    expect(parsed.success).toBe(true);
   });
 
   it("does not point graph tools at a placeholder when no workflow is bound", () => {

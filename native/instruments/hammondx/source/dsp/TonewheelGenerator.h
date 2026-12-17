@@ -40,8 +40,10 @@ public:
     void setParams(const TonewheelParams& params);
 
     // Manual 0 = Upper (MIDI 36..96), Manual 1 = Lower (MIDI 36..96), Manual 2 = Pedals (MIDI 24..48)
+    // Velocity <= 0 is treated as Note-Off per MIDI standard.
     void noteOn(int manual, int midiNote, float velocity);
     void noteOff(int manual, int midiNote);
+    // Smooth click-free release of all held notes
     void allNotesOff();
 
     // Process one sample, returning separated buses for authentic vibrato routing
@@ -71,18 +73,26 @@ private:
     void buildWavetables();
     void updateFrequencies();
     void updateCalibrationCurve();
+    void clearAllKeysImmediate();
+    void snapDrawbarSmoothers();
     float lookupTable(const std::array<float, kTableSize + 1>& table, double phase) const noexcept;
     float nextNoise() noexcept;
 
     double sampleRate_ = 44100.0;
     TonewheelParams params_{};
 
-    // Smoothed drawbar gains
+    // Per-sample smoothed drawbar gains & targets
+    std::array<float, kNumDrawbars> targetUpperGains_{};
+    std::array<float, kNumDrawbars> targetLowerGains_{};
+    std::array<float, kNumPedalDrawbars> targetPedalGains_{};
     std::array<float, kNumDrawbars> upperGains_{};
     std::array<float, kNumDrawbars> lowerGains_{};
     std::array<float, kNumPedalDrawbars> pedalGains_{};
+    bool smoothersInitialized_ = false;
+    float drawbarSmoothCoeff_ = 0.002f;
 
     // 91 continuously spinning physical tonewheels
+    std::array<double, kNumTonewheels> initialWheelPhase_{};
     std::array<double, kNumTonewheels> wheelPhase_{};
     std::array<double, kNumTonewheels> wheelInc_{};
     std::array<float, kNumTonewheels> wheelCalib_{};
@@ -116,6 +126,7 @@ private:
     // Harmonic Percussion (single-trigger monophonic RC envelope)
     float percEnv_ = 0.0f;
     float percAttackEnv_ = 0.0f;
+    float percAttackCoeff_ = 0.018f; // SR-invariant 1 - exp(-1 / (0.0012 * sr))
     bool percArmed_ = true;
 
     // Contact-arc & busbar stray-capacitance key click resonators (2-pole bandpass + woody thump)

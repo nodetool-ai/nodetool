@@ -56,7 +56,7 @@ Locations come from the app's code. Replace `~` with your home folder.
 |------|-----------------|---------|
 | Project folders: workflows, timelines, documents, generated media, uploads | `~/NodeTool/<project name>/`, or where you chose. See [Project folders](workspaces.md) | `%USERPROFILE%\NodeTool\<project name>\` |
 | Personal project folder | `~/.local/share/nodetool/workspaces/` | `%APPDATA%\nodetool\workspaces\` |
-| Database, thumbnails, and vector store | `~/.local/share/nodetool/` (or `$XDG_DATA_HOME/nodetool/`) | `%APPDATA%\nodetool\` |
+| Database, thumbnails, vector store, and `server.instance.json` while the server runs | `~/.local/share/nodetool/` (or `$XDG_DATA_HOME/nodetool/`) | `%APPDATA%\nodetool\` |
 | App settings (`settings.yaml`) | `~/.config/nodetool/` | `%APPDATA%\nodetool\` |
 | Log file | `~/.local/share/nodetool/logs/nodetool.log` | `%LOCALAPPDATA%\nodetool\logs\nodetool.log` |
 | Vaults | `~/.local/share/nodetool/vaults/<id>/` | `%LOCALAPPDATA%\nodetool\vaults\<id>\` |
@@ -72,11 +72,12 @@ Open **Settings** and look under **General → Workspace**. Three sections appea
 
 **Updates**
 
-- **Automatic Updates** is off by default. Turn it on to have the app check for and download updates in the background. It only runs in installed (packaged) builds.
-- **Update Channel** is **Stable** (full releases) or **Nightly** (prerelease builds). Nightly builds default to the Nightly channel.
-- **On Close Behavior** sets what closing the main window does: **Ask Every Time**, **Quit Application**, or **Keep Running in Background**. The same choice is in the tray menu.
+- **Automatic updates** is off by default. Turn it on to check for and download updates in the background and install downloaded updates on quit. It runs only in installed (packaged) builds.
+- **Update channel** is **Stable** (full releases) or **Nightly** (prerelease builds). Nightly builds default to the Nightly channel.
+- **Software update** shows your current version and update status, with **Check for updates** to check on demand and **Restart to update** once a download finishes. Manual checks with **Automatic updates** off download the release without installing on quit, so you install by choosing **Restart to update**.
+- **On close behavior** sets what closing the main window does: **Ask every time**, **Quit application**, or **Keep running in background**. The same choice is in the tray menu.
 
-When an update is ready, a notice appears at the top right of the main window. See [Update Notification](electron-views.md#update-notification).
+During boot, an available update appears in a card at the top right of the startup screen. In the main editor, a persistent update banner at the bottom right shows download progress, a **Release notes** link, and **Restart to update**, alongside native OS notifications. You can also check on demand or resurface a dismissed banner from **Check for Updates…** in the menu bar. See [Update Notification](electron-views.md#update-notification) and [Upgrading](upgrading.md#desktop-app).
 
 **Vaults**
 

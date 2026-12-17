@@ -21,6 +21,7 @@
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using nodetool::node_editor::RunState;
 using nodetool::node_editor::StatusModel;
@@ -52,7 +53,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(
             "import QtQuick\n"
-            "import NodeTool.NodeEditor\n"
+            "import NodeTool.OutputViews\n"
             "TextEdit {\n"
             "textFormat: TextEdit.MarkdownText\n"
             "text: \"[link](https://example.com) and `code`\"\n"
@@ -75,11 +76,6 @@ private slots:
     }
 
     void runOutputRequestsAndMessage() {
-        RunState runs;
-        QSignalSpy agent(&runs, &RunState::agentRequested);
-        runs.askAgent("job-1");
-        QCOMPARE(agent.size(), 1);
-        QCOMPARE(agent.first().first().toString(), "job-1");
         StatusModel status;
         QSignalSpy changed(&status, &StatusModel::statusChanged);
         status.setStatus({.message = "Workflow failed"});
@@ -108,10 +104,10 @@ private slots:
         QCOMPARE(runs.richEntries(), nullptr);
         QSignalSpy select(&runs, &RunState::selectRunRequested);
         QSignalSpy clear(&runs, &RunState::clearOutputRequested);
-        QSignalSpy cancel(&runs, &RunState::cancelRequested);
+        QSignalSpy cancel(runs.jobs(), &nodetool::activity::JobQueue::cancelRequested);
         runs.selectRun("b");
         runs.clearOutput();
-        runs.cancelJob("c");
+        runs.jobs()->cancelJob("c");
         QCOMPARE(select.size(), 1);
         QCOMPARE(select.first().first().toString(), "b");
         QCOMPARE(clear.size(), 1);
@@ -122,10 +118,10 @@ private slots:
         RunState runs;
         runs.setConnected(true);
         runs.setWorkflowId("current");
-        runs.setQueue({QVariantMap{{"jobId", "a"}, {"status", "running"}, {"name", "Workflow a"}, {"workflow_id", "current"}},
+        runs.jobs()->setQueue({QVariantMap{{"jobId", "a"}, {"status", "running"}, {"name", "Workflow a"}, {"workflow_id", "current"}},
                        QVariantMap{{"jobId", "b"}, {"status", "running"}, {"name", "Workflow b"}, {"workflow_id", "other"}}});
         QSignalSpy select(&runs, &RunState::selectRunRequested);
-        QSignalSpy cancel(&runs, &RunState::cancelRequested);
+        QSignalSpy cancel(runs.jobs(), &nodetool::activity::JobQueue::cancelRequested);
         QQmlEngine engine;
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/QueueOverlay.qml"));
         std::unique_ptr<QObject> overlay(component.createWithInitialProperties({{"runs", QVariant::fromValue(&runs)}}));

@@ -70,10 +70,17 @@ const IMAGE_MODEL_CAPABILITIES = [
   "relight_image",
   "segment_image",
   "vectorize_image",
-  "estimate_depth"
+  "estimate_depth",
+  "svg_layering",
+  "video_to_image",
+  "layer_decomposition",
+  "dense_perception"
 ];
 
 /** The provider capability that runs each image picker task. */
+const isImageModelTask = (task: string): task is ImageModelTask =>
+  task in IMAGE_TASK_CAPABILITY;
+
 const IMAGE_TASK_CAPABILITY: Record<ImageModelTask, string> = {
   text_to_image: "text_to_image",
   image_to_image: "image_to_image",
@@ -85,7 +92,11 @@ const IMAGE_TASK_CAPABILITY: Record<ImageModelTask, string> = {
   relight: "relight_image",
   vectorize: "vectorize_image",
   segment: "segment_image",
-  estimate_depth: "estimate_depth"
+  estimate_depth: "estimate_depth",
+  svg_layering: "svg_layering",
+  video_to_image: "video_to_image",
+  layer_decomposition: "layer_decomposition",
+  dense_perception: "dense_perception"
 };
 
 /** The provider capabilities that run the given image picker tasks, or all of them. */
@@ -111,7 +122,8 @@ export const useImageModelProviders = (
     const capabilities = taskKey
       ? taskKey
           .split(",")
-          .map((t) => IMAGE_TASK_CAPABILITY[t as ImageModelTask])
+          .filter(isImageModelTask)
+          .map((t) => IMAGE_TASK_CAPABILITY[t])
       : IMAGE_MODEL_CAPABILITIES;
     return providers.filter((p) =>
       capabilities.some((c) => p.capabilities.includes(c))

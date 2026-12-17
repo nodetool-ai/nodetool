@@ -20,7 +20,6 @@ import {
   desaturate,
   mix,
   luminance,
-  setHslSaturationMultiplier,
   toHex,
   rgba,
   alpha,
@@ -38,7 +37,6 @@ interface Golden {
   chainDesatDarken: Record<string, Rgb>;
   chainDesatBrighten: Record<string, Rgb>;
   mix: Record<string, Rgb>;
-  setHslSat: Record<string, Rgb>;
   luminance: Record<string, number>;
   alphaRgba: Record<string, [number, number, number, number]>;
   toHexOpaque: Record<string, string>;
@@ -162,18 +160,6 @@ describe("colorMath parity with chroma-js (frozen golden values)", () => {
           colorRgb(mix(parse(a), parse(b), t)),
           golden.mix[`${a}|${b}|${t}`],
           `mix(${a}, ${b}, ${t})`
-        );
-      }
-    }
-  });
-
-  it("setHslSaturationMultiplier matches chroma for sample × factor", () => {
-    for (const hex of SAMPLE_HEXES) {
-      for (const factor of [0.5, 0.8, 1.25, 1.5, 2]) {
-        expectRgbClose(
-          colorRgb(setHslSaturationMultiplier(parse(hex), factor)),
-          golden.setHslSat[`${hex}|${factor}`],
-          `setHslSaturationMultiplier(${hex}, ${factor})`
         );
       }
     }

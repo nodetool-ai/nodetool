@@ -4,7 +4,8 @@
 #include "aiassist/AssistDocument.h"
 #include "aiassist/StoryEdits.h"
 #include "app/EditRegistry.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include <QDateTime>
 #include <QCryptographicHash>
@@ -59,9 +60,12 @@ void BeatVoicing::setTimeline(TimelineModel* timeline) {
     cancel();
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
-    m_target = nt::server::serverSaveTarget();
-    if (m_timeline) { connect(m_timeline, &TimelineModel::documentReplaced, this, [this] { cancel(); m_target = nt::server::serverSaveTarget(); }); }
+    m_target = nt::server::generationTarget(documentId());
+    if (m_timeline) { connect(m_timeline, &TimelineModel::documentReplaced, this, [this] { cancel(); m_target = nt::server::generationTarget(documentId()); }); }
     emit changed();
+}
+QString BeatVoicing::documentId() const {
+    return m_timeline ? m_timeline->timeline().document().idOr() : QString();
 }
 bool BeatVoicing::current() const {
     return m_timeline && m_generation == m_timeline->documentGeneration();
@@ -87,8 +91,9 @@ void BeatVoicing::voice(const QString& clipId, const QString& provider, const QS
     const QJsonObject script{{"id", QJsonValue(m_timeline->timeline().document().idOr())}, {"document", scriptDocument}};
     m_plan = nt::aiassist::planScriptVoice(script, lineId);
     if (!m_plan.error.isEmpty()) { fail(m_plan.error); return; }
-    if (!m_target) { m_target = nt::server::serverSaveTarget(); }
-    if (!m_timeline || !m_target) { fail("Open a server timeline to voice this beat."); return; }
+    if (!m_target) { m_target = nt::server::generationTarget(documentId()); }
+    if (!m_timeline || !m_target) { fail("Open a project timeline to voice this beat."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     if (!m_target->expectedInstance.isEmpty()) { fail("Speech generation is unavailable for a server that requires instance verification."); return; }
     if (!QDir().mkpath(m_target->backupDir)) { fail("Could not save speech recovery data."); return; }
     const QDir recoveryFolder(m_target->backupDir);
@@ -116,7 +121,7 @@ void BeatVoicing::voice(const QString& clipId, const QString& provider, const QS
     m_checkpoint.clear();
     if (!checkpoint()) { fail("Could not save speech recovery data."); return; }
     m_state = "prepared";
-    m_transport.configure(m_target->server, m_target->token);
+    if (m_target) { m_transport.configure(*m_target); }
     m_state = "connecting";
     m_timeout.start(600000);
     m_transport.open();
@@ -198,11 +203,16 @@ void BeatVoicing::persist(const QJsonObject& transcription) {
     const auto createdAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const QPointer<BeatVoicing> self(this);
     auto worker = QThread::create([self, target, assetId, lineId, generationId, transcription, prompt, createdAt, epoch, mediaClip, resolver, protection, mediaGeneration] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         const auto asset = client.getAsset(assetId);
         nt::Clip media;
-        if (asset.ok() && resolver && !QThread::currentThread()->isInterruptionRequested()) {
-            media = resolver(client, protection->cache().path(), asset.data.toObject(), mediaClip, *protection, mediaGeneration);
+        if (asset.ok() && !QThread::currentThread()->isInterruptionRequested()) {
+            // The resolver hook covers the server's media. Local media comes from the host's store.
+            if (auto* server = client.server(); server && resolver) {
+                media = resolver(*server, protection->cachePath(), asset.data.toObject(), mediaClip, *protection, mediaGeneration);
+            } else if (client.local()) {
+                media = nt::server::resolveTargetMedia(client, asset.data.toObject(), mediaClip, *protection, mediaGeneration);
+            }
         }
         const auto path = QString::fromStdString(media.audioPath.empty() ? media.mediaPath : media.audioPath);
         const bool resolved = asset.ok() && !path.isEmpty() && QFileInfo::exists(path);
@@ -275,8 +285,9 @@ void BeatVoicing::recover(const QString& clipId) {
     const QString lineId = *resolved;
     const QJsonObject script{{"id", m_timeline ? QJsonValue(m_timeline->timeline().document().idOr()) : QJsonValue{}}};
     if (busy() || m_worker || !m_timeline) { return; }
-    if (!m_target) { m_target = nt::server::serverSaveTarget(); }
-    if (!m_target) { fail("Open a server timeline to recover a take."); return; }
+    if (!m_target) { m_target = nt::server::generationTarget(documentId()); }
+    if (!m_target) { fail("Open a project timeline to recover a take."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     if (!m_target->expectedInstance.isEmpty()) { fail("Speech recovery is unavailable for a server that requires instance verification."); return; }
     const QDir folder(m_target->backupDir);
     for (const auto& name : folder.entryList({QStringLiteral("beat-voice-*.json")}, QDir::Files)) {
@@ -310,7 +321,7 @@ void BeatVoicing::recover(const QString& clipId) {
         if (!m_assetId.isEmpty()) { persist(m_transcription); }
         else if (!m_generationRequestId.isEmpty()) {
             m_state = "prepared";
-            m_transport.configure(m_target->server, m_target->token);
+            m_transport.configure(*m_target);
             m_state = "recovering";
             m_transport.open();
             m_timeout.start(600000);

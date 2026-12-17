@@ -42,7 +42,8 @@ function LanguageModelMenuDialog({
   const { t } = useTranslation();
   const modelData = useLanguageModelsByProvider({
     allowedProviders,
-    requireToolSupport
+    requireToolSupport,
+    enabled: open
   });
   // Says on each row whether an agent can use the model, so a model that
   // cannot call tools or is rate limited is not found out by a failed run.

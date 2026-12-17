@@ -33,7 +33,7 @@ import {
   WorkflowVersion,
   setWorkflowFileSync,
   type WorkflowGraph
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import {
   documentFileSync,
@@ -191,6 +191,8 @@ export const workflowFileAdapter: DocumentFileAdapter<
   // `Workflow.get` also answers for a 12-character prefix. This asks for the
   // exact ID only.
   exists: async (id) => (await Workflow.getManyByIds([id])).has(id),
+
+  load: (id) => Workflow.get<Workflow>(id),
 
   async snapshot(row, reason = "before-import") {
     const replaced = reason === "replaced-file";

@@ -13,6 +13,9 @@
  * Connections are process-global per user: the belt of every turn shares
  * them, `sync` reconciles them after a save, and a server that stops
  * answering is dropped and retried on the next turn.
+ *
+ * A chat turn reads the list, the secrets and the admin role through its
+ * store port. Every other caller reads the server's tables.
  */
 
 import { createLogger, isAuthEnforced } from "@nodetool-ai/config";
@@ -28,7 +31,8 @@ import {
   assertSafePublicHttpsUrl,
   safeFetch,
   setExternalMcpResolver,
-  type ExternalMcpAccess
+  type ExternalMcpAccess,
+  type ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime";
 import {
   CLOUD_PROFILE_ENV,
@@ -40,15 +44,38 @@ import {
   secretReferencesIn,
   type McpServerConfig
 } from "@nodetool-ai/protocol";
-import { isAdmin } from "./lib/admin.js";
+import { serverModelInterfaces } from "./session/model-interfaces.js";
 
 const log = createLogger("nodetool.websocket.external-mcp");
 
 /** The `Setting` key the server list lives under. */
 export const EXTERNAL_MCP_SETTING_KEY = "EXTERNAL_MCP_SERVERS";
 
-/** Each user's pool, and whether it was made without the SSRF guard. */
-const pools = new Map<string, { pool: McpClientPool; local: boolean }>();
+/**
+ * The store methods of the external MCP servers. A store without
+ * `getSetting` lists no server, one without `getStoredSecret` resolves no
+ * reference, and one without `isAdmin` that is not local has no admin.
+ */
+export type ExternalMcpStore = Pick<
+  ProcessingContextModelInterfaces,
+  "isLocal" | "isAdmin" | "getSetting" | "getStoredSecret"
+>;
+
+/** A secret reader of one user. */
+type SecretReader = (name: string) => Promise<string | null>;
+
+/**
+ * A user's pool, whether it was made without the SSRF guard, and the reader
+ * its references resolve through. The reader is the one of the last caller:
+ * one process serves one store.
+ */
+interface PoolEntry {
+  pool: McpClientPool;
+  local: boolean;
+  readSecret: SecretReader;
+}
+
+const pools = new Map<string, PoolEntry>();
 
 /** Per-user write serialization: save and delete are read-modify-write. */
 const writeQueues = new Map<string, Promise<unknown>>();
@@ -94,29 +121,28 @@ export function isLocalMcpProfile(): boolean {
  * Supabase auth the operator's `NODETOOL_ALLOW_STDIO_MCP=1` already says
  * every account is trusted with a shell.
  */
-export async function isLocalMcpAllowedFor(userId: string): Promise<boolean> {
+export async function isLocalMcpAllowedFor(
+  userId: string,
+  store: ExternalMcpStore = serverModelInterfaces()
+): Promise<boolean> {
   if (!isLocalMcpProfile()) return false;
   if (isAuthEnforced()) return true;
-  return isAdmin(userId);
+  // The owner of a local store is its admin.
+  if (store.isLocal) return true;
+  return (await store.isAdmin?.({ userId })) ?? false;
 }
 
 export const STDIO_MCP_DISABLED_ERROR =
   "Stdio MCP servers run a command on the server machine, so they are not " +
   "available on this deployment. Use an HTTP server instead.";
 
-/** A resolver over the user's encrypted secrets only. */
-function userSecretResolver(userId: string) {
-  return async (name: string): Promise<string | null> => {
-    const row = await Secret.find(userId, name);
-    if (!row) return null;
-    try {
-      return await row.getResolvedValue();
-    } catch {
-      // An undecryptable secret reads as unset; the server sees an empty
-      // header, which is what the user has to fix by re-entering it.
-      return null;
-    }
-  };
+/**
+ * A reader over the user's stored secrets only. An undecryptable secret
+ * reads as unset: the server sees an empty header, which the user fixes by
+ * entering it again.
+ */
+function userSecretReader(userId: string, store: ExternalMcpStore): SecretReader {
+  return async (name) => (await store.getStoredSecret?.({ userId, key: name })) ?? null;
 }
 
 /** `safeFetch` in the shape the MCP transports take. */
@@ -132,13 +158,13 @@ const guardedFetch: typeof fetch = (input, init) => {
 const PROBE_CONNECT_TIMEOUT_MS = 15_000;
 
 function newPool(
-  userId: string,
   local: boolean,
+  readSecret: SecretReader,
   extra: McpClientPoolOptions = {}
 ): McpClientPool {
   const options: McpClientPoolOptions = {
     ...extra,
-    getSecret: userSecretResolver(userId)
+    getSecret: readSecret
   };
   // The cloud profile and non-admin users fetch through the SSRF guard, which
   // re-checks every redirect hop. A local admin may reach loopback servers.
@@ -146,17 +172,28 @@ function newPool(
   return new McpClientPool(options);
 }
 
-async function poolFor(userId: string): Promise<McpClientPool> {
-  const local = await isLocalMcpAllowedFor(userId);
+async function poolFor(
+  userId: string,
+  store: ExternalMcpStore = serverModelInterfaces()
+): Promise<McpClientPool> {
+  const local = await isLocalMcpAllowedFor(userId, store);
+  const readSecret = userSecretReader(userId, store);
   const existing = pools.get(userId);
-  if (existing !== undefined && existing.local === local) return existing.pool;
+  if (existing !== undefined && existing.local === local) {
+    existing.readSecret = readSecret;
+    return existing.pool;
+  }
   // The user's role changed since the pool was made, and its fetch guard was
   // fixed then. Start over with the guard the role now calls for.
   // No await between the lookup and the set, so two turns never both build one.
   if (existing !== undefined) void existing.pool.close().catch(() => undefined);
-  const pool = newPool(userId, local);
-  pools.set(userId, { pool, local });
-  return pool;
+  const entry: PoolEntry = {
+    pool: newPool(local, (name) => entry.readSecret(name)),
+    local,
+    readSecret
+  };
+  pools.set(userId, entry);
+  return entry.pool;
 }
 
 /** Refuse what this user cannot connect to on this deployment. */
@@ -185,13 +222,14 @@ function connectable(
 
 /** The user's configured servers, invalid rows dropped. */
 export async function loadExternalMcpServers(
-  userId: string
+  userId: string,
+  store: ExternalMcpStore = serverModelInterfaces()
 ): Promise<McpServerConfig[]> {
-  const setting = await Setting.find(userId, EXTERNAL_MCP_SETTING_KEY);
-  if (!setting) return [];
+  const value = await store.getSetting?.({ userId, key: EXTERNAL_MCP_SETTING_KEY });
+  if (!value) return [];
   let raw: unknown;
   try {
-    raw = JSON.parse(setting.getValue());
+    raw = JSON.parse(value);
   } catch {
     return [];
   }
@@ -364,7 +402,7 @@ export async function probeExternalMcpServer(
       error: err instanceof Error ? err.message : String(err)
     };
   }
-  const pool = newPool(userId, local, {
+  const pool = newPool(local, userSecretReader(userId, serverModelInterfaces()), {
     connectTimeoutMs: PROBE_CONNECT_TIMEOUT_MS
   });
   try {
@@ -387,21 +425,28 @@ export async function probeExternalMcpServer(
  * a user who may not reach them, so nothing downstream sees them.
  */
 async function syncedPool(
-  userId: string
+  userId: string,
+  store: ExternalMcpStore = serverModelInterfaces()
 ): Promise<{ pool: McpClientPool; servers: McpServerConfig[] }> {
-  const local = await isLocalMcpAllowedFor(userId);
+  const local = await isLocalMcpAllowedFor(userId, store);
   const servers = connectable(
-    (await loadExternalMcpServers(userId)).filter((s) => s.enabled),
+    (await loadExternalMcpServers(userId, store)).filter((s) => s.enabled),
     local
   );
-  const pool = await poolFor(userId);
+  const pool = await poolFor(userId, store);
   await pool.sync(servers);
   return { pool, servers };
 }
 
-/** The belt contribution of the user's enabled servers, for a chat turn. */
-export async function externalMcpToolsFor(userId: string): Promise<Tool[]> {
-  const { pool } = await syncedPool(userId);
+/**
+ * The belt contribution of the user's enabled servers, for a chat turn.
+ * `store` is the turn's, by default the server's tables.
+ */
+export async function externalMcpToolsFor(
+  userId: string,
+  store: ExternalMcpStore = serverModelInterfaces()
+): Promise<Tool[]> {
+  const { pool } = await syncedPool(userId, store);
   if (pool.serverIds().length === 0) return [];
   return getExternalMcpTools(pool, (serverId, error) => {
     log.warn("External MCP server skipped for this turn", {

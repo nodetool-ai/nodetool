@@ -45,7 +45,8 @@ jest.mock("../../../model_menu/LanguageModelMenuDialog", () => ({
 
 jest.mock("../../../../hooks/useModelsByProvider", () => ({
   __esModule: true,
-  useLanguageModelsByProvider: () => ({ models: [], isLoading: false })
+  useLanguageModelsByProvider: () => ({ models: [], isLoading: false }),
+  useProviderModelLookup: () => undefined
 }));
 
 const renderStep = (

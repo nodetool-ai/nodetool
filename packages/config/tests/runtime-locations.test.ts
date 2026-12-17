@@ -2,12 +2,25 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyRuntimeEnv, runtimeBinPath, runtimeLocations, type NodetoolHost } from "../src/runtime-locations.js";
+import { applyRuntimeEnv, runtimeBinPath, runtimeChildEnv, runtimeLocations, type NodetoolHost } from "../src/runtime-locations.js";
 
 const directories: string[] = [];
 afterEach(() => { for (const dir of directories.splice(0)) { rmSync(dir, { recursive: true, force: true }); } });
 
 describe("runtime locations", () => {
+  it("clears mixed-case runtime markers only on Windows", () => {
+    const parent = { Path: "tools", Virtual_Env: "old", PythonHome: "old", Uv_Python: "old" };
+    expect(runtimeChildEnv(parent, "win32")).toEqual({ PATH: "tools" });
+    expect(runtimeChildEnv(parent, "linux")).toEqual(parent);
+  });
+
+  it.each(["Path", "pAtH", "PATH"])("preserves inherited Windows %s once", (key) => {
+    const env: NodeJS.ProcessEnv = { [key]: "C:\\Windows\\System32", USERPROFILE: "C:\\Users\\test" };
+    applyRuntimeEnv(env, { platform: "win32", settings: {} });
+    expect(Object.keys(env).filter(name => name.toUpperCase() === "PATH")).toEqual(["PATH"]);
+    expect(env.PATH?.split(";").at(-1)).toBe("C:\\Windows\\System32");
+  });
+
   it.each(["darwin", "linux", "win32"] as const)("resolves every host on %s without moving existing installs", (platform) => {
     const home = platform === "win32" ? "C:\\Users\\test" : "/home/test";
     const paths = platform === "win32" ? win32 : posix;

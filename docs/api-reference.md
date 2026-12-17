@@ -108,9 +108,10 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | SDK       | `/api/sdk/v1/model-downloads`     | `POST`            | Session auth                     | no                          | Start a model download; `202` with the operation's first state |
 | SDK       | `/api/sdk/v1/model-downloads/cancel` | `POST`         | Session auth                     | no                          | Cancel one download by `operation_id` |
 | Extension | `/api/extension/download`         | `GET`             | Session auth                     | no                          | The built Chrome extension as a zip; `404` when the server has no build |
+| Extension | `/api/extension/pair`             | `GET`             | None. Loopback peers only        | no                          | Static HTML page that pairs the Chrome extension with this server; `403` from a non-loopback peer, `404` on the cloud profile |
 | Workflow WS | `/ws`                           | WebSocket         | Session auth. Bearer header or `api_key` query | yes                         | Workflow execution, chat, job control, live editor tools, and live updates (MessagePack or JSON) |
 | Download WS | `/ws/download`                  | WebSocket         | Session auth. Off in production                | yes                         | Model/file downloads |
-| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive` |
+| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive`. tRPC `assets.resolve` answers, for up to 200 asset ids, the original, the preview proxy and the thumbnail of each with URL, content type, size and `updated_at`. It adds local paths only where `storage.localPaths` answers them, and an unknown or unreadable id is an error for that id alone. Every response with file bytes has a strong `ETag`. `If-Match` answers `412` when the file changed, `If-None-Match` answers `304` when it did not, and `Range` with an `If-Range` of another version answers the full file |
 | Account   | `/api/account/export`             | `GET`             | An authenticated identity, even in Local mode | no                  | Everything this server holds about the caller, as one JSON download |
 | Account   | `/api/account`                    | `DELETE`          | An authenticated identity, even in Local mode | no                  | Erase the caller's data. The body must be `{"confirm": "DELETE MY ACCOUNT"}` |
 | Files     | `/api/files/local`                | `GET`, `HEAD`     | Session auth                                   | streaming                   | One local file by absolute path, with `Range` support, for `file://` previews. `403` when `NODETOOL_ENV=production` |
@@ -139,7 +140,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Admin     | `/admin/secrets/import`           | `POST`            | Session auth                                   | no                          | Stub — always `501`. Bulk secret import is not part of the standalone server |
 | Health    | `/health`                         | `GET`             | none                                           | no                          | JSON: `{status, timestamp, uptime, turns, jobs, services}`. `503` when the database check fails or the server is draining |
 | Health    | `/api/health`                     | `GET`             | none                                           | no                          | JSON: `{version, uptime}` |
-| Liveness  | `/ready`                          | `GET`             | none                                           | no                          | Always `200` with `{status:"ok"}` |
+| Liveness  | `/ready`                          | `GET`             | none                                           | no                          | Always `200` with `{status:"ok"}`. A local server also answers the [shared folder proof](api-server.md#shared-folder-proof) |
 
 > **Session auth** means the request must carry a credential unless Local mode trusts the caller. Rows marked `none` skip session auth. The server does not read an `AUTH_PROVIDER` variable. The mode comes from `SUPABASE_URL` and `SUPABASE_KEY`, as described in [Authentication](authentication.md). The SDK discovery routes (`capabilities`, `models`, `node-types`) also skip session auth unless the server enforces auth or the SDK authentication flag is set. The workflow routes (`workflows`, `workflow-interfaces`) read the caller's library and always need session auth.
 
@@ -155,7 +156,7 @@ Credentials a client can present:
 | SSO session token | `nts_` | Everything, in SSO mode. Expires after `OIDC_SESSION_TTL_SECONDS` |
 | Access token minted in Settings → MCP | `ntk_` | Everything, in every mode. A failed check falls through to the mode's own rules |
 | MCP OAuth access token | `nta_` | `/mcp` only. Refused with `invalid_token` anywhere else |
-| Desktop session token | `ntd_` | Everything except `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
+| Desktop session token | `ntd_` | Everything, including `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
 | Deployed app session | `nda_` | `/ws` only, confined to one app |
 | Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. Only when `NODETOOL_INTEGRATION_TOKEN` is set. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
 | `SERVER_AUTH_TOKEN` | none | Everything, as user `1`, in Local mode only |
@@ -203,7 +204,7 @@ Procedures by router. Nested routers appear as a dotted path.
 |---|---|---|
 | `agentAccess` | `mcpConnection`, `listTokens`, `getOauthRequest`, `listOauthGrants` | `createToken`, `revokeToken`, `approveOauthRequest`, `denyOauthRequest`, `revokeOauthGrant` |
 | `applications` | `list`, `get`, `versions`, `released`, `releasedDocument`, `deployment`, `budget`, `usage`, `invocations` | `create`, `update`, `delete`, `publish`, `deploy`, `undeploy`, `setBudget`, `beginInvocation`, `settleInvocation`, `release` |
-| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
+| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search`, `resolve` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
 | `codeGen` | — | `generate` |
 | `collections` | `list` | `create`, `update`, `delete` |
 | `costs` | `dashboard` | — |
@@ -245,6 +246,12 @@ Procedures by router. Nested routers appear as a dotted path.
 shapes are the Zod schemas in `packages/protocol/src/api-schemas/` and in the
 router files under `packages/websocket/src/trpc/routers/`. The `AppRouter` type
 exported by `@nodetool-ai/websocket/trpc` gives a typed client every shape.
+
+`models.imageByProvider` and `models.videoByProvider` accept an optional
+`tasks` array, such as `["remove_background"]`, and return only the models
+that run those tasks. An image model qualifies when it runs any of the tasks,
+and a video model when it runs all of them. The server gzips a tRPC reply
+larger than 16 KB when the request sends `Accept-Encoding: gzip`.
 
 ## Headless Mode: Running Workflows via CLI/API
 
@@ -2617,6 +2624,36 @@ directory looking for `chrome-extension/dist/manifest.json`. When none of those
 holds a build, the answer is `404` with
 `{"detail": "Extension build not found"}` — build it first, per
 [Chrome Extension](chrome-extension.md#installing).
+
+### Pairing the Chrome Extension
+
+`GET /api/extension/pair` serves the page that hands the extension its
+WebSocket URL and pairing token. You normally reach it through the pair link
+the app builds for you (the `extension.pairInfo` tRPC procedure), not by typing
+it. The link carries the details in the URL fragment, so they never reach the
+server or a `Referer` header:
+
+```
+http://127.0.0.1:7777/api/extension/pair#ws=ws%3A%2F%2F127.0.0.1%3A7777%2Fws%2Fextension&token=<token>&ext=<extension_id>
+```
+
+The page strips the fragment from the address bar, checks that `ws` is a
+`ws://localhost` or `ws://127.0.0.1` URL ending in `/ws/extension` and that
+`ext` is a 32-letter extension ID, then sends `{type: "pair", wsUrl, token}` to
+the extension with `chrome.runtime.sendMessage`. Opened outside Chrome, or when
+the extension does not answer, it shows the URL and token with Copy buttons so
+you can paste them into the extension popup's Connection settings.
+
+The route needs no session. It answers only loopback peers (`403` otherwise),
+answers `404` on the cloud profile, and sends `Cache-Control: no-store`,
+`Referrer-Policy: no-referrer` and a CSP that blocks all network access from
+the page. The extension then connects to `/ws/extension`, which closes the
+socket with code `4001` for a wrong token and `4003` for a non-loopback peer.
+
+The token is 32 random bytes in hex. The server creates it on first use in
+`~/.nodetool/extension-bridge-token` (mode `0600`). Set
+`NODETOOL_EXTENSION_TOKEN` to use your own value instead. See
+[Chrome Extension](chrome-extension.md).
 
 ### How This Server Is Configured
 

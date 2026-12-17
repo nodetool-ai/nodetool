@@ -28,19 +28,20 @@ public:
     {
         sampleRate = std::max(8000.0, newSampleRate);
         osSampleRate = sampleRate * 2.0; // 2x internal oversampling
-        rng.seed(thermalSeed);
+        initialSeed = thermalSeed;
         reset();
     }
 
     void reset() noexcept
     {
+        rng.seed(initialSeed);
         for (int i = 0; i < 4; ++i)
             s[i] = 0.0;
         prevIn = 0.0;
         lastY4 = 0.0;
-        // 2x decimation filter state (halfband / gentle 2-pole Butterworth at 0.44 * fs)
-        decimS1 = 0.0;
-        decimS2 = 0.0;
+        // 4th-order polyphase halfband IIR decimator states (2 allpass stages per branch)
+        decimA0[0] = decimA0[1] = 0.0;
+        decimA1[0] = decimA1[1] = 0.0;
     }
 
     inline float process(float input, double cutoffHz, double resonance01) noexcept
@@ -68,9 +69,12 @@ public:
         const double yOs0 = processOversampledSample(midIn, g, k, comp);
         const double yOs1 = processOversampledSample(curIn, g, k, comp);
 
-        // Clean anti-aliased decimation (simple 2-tap + gentle pre-Nyquist smoothing)
-        const double avg = 0.5 * (yOs0 + yOs1);
-        return static_cast<float>(avg);
+        // 4th-order polyphase halfband IIR decimation (HIIR coefficients, >60 dB stopband rejection).
+        // yOs1 is the newer sample x[2n] (branch A0 with smaller coeffs / larger delay);
+        // yOs0 is the older sample x[2n-1] = z^-1 x[2n] (branch A1 with larger coeffs / smaller delay).
+        const double outA0 = processAllpass2(yOs1, decimA0, 0.07986642623635751, 0.5453536510711322);
+        const double outA1 = processAllpass2(yOs0, decimA1, 0.28382934487410993, 0.8344118914807379);
+        return static_cast<float>(0.5 * (outA0 + outA1));
     }
 
 private:
@@ -169,13 +173,24 @@ private:
         return y4;
     }
 
+    // 2-stage cascaded 1st-order allpass H(z) = (c + z^-1) / (1 + c * z^-1) (DF-II Transposed)
+    static inline double processAllpass2(double x, double state[2], double c0, double c1) noexcept
+    {
+        const double y0 = c0 * x + state[0];
+        state[0] = flushDenormal(x - c0 * y0);
+        const double y1 = c1 * y0 + state[1];
+        state[1] = flushDenormal(y0 - c1 * y1);
+        return y1;
+    }
+
     double sampleRate = 44100.0;
     double osSampleRate = 88200.0;
+    uint64_t initialSeed = 0x3109ULL;
     double s[4]{ 0.0, 0.0, 0.0, 0.0 };
     double prevIn = 0.0;
     double lastY4 = 0.0;
-    double decimS1 = 0.0;
-    double decimS2 = 0.0;
+    double decimA0[2]{ 0.0, 0.0 };
+    double decimA1[2]{ 0.0, 0.0 };
 
     FastNoiseRng rng;
 };

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
+import { errorFormatter, unknownFieldsOf } from "../src/trpc/error-formatter.js";
+import { TRPCError } from "@trpc/server";
 import type { TimelineDocument } from "@nodetool-ai/models";
 
 // Reference sets live in the database this suite replaces with stubs. Their
@@ -53,6 +55,10 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       };
     }
     static findById = vi.fn();
+    // The create path inserts a new row and never replaces one.
+    static async insertNew(data: Record<string, unknown>): Promise<StubTimelineSequence> {
+      return new StubTimelineSequence(data);
+    }
 
     // Mirrors the real `deleteOwned`: ownership, the row, and the version
     // cascade in one call, so this double stays honest about what the route
@@ -68,6 +74,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     }
     static listByUser = vi.fn();
     static listByProject = vi.fn();
+    static listSummaries = vi.fn();
     // `update` is retained as the spy the assertions inspect; the atomic
     // helpers below route their write through it so existing assertions on
     // `TS.update.mock.calls[...]` keep working. These helpers are plain static
@@ -149,6 +156,7 @@ const TS = TimelineSequence as unknown as {
   findById: ReturnType<typeof vi.fn>;
   listByUser: ReturnType<typeof vi.fn>;
   listByProject: ReturnType<typeof vi.fn>;
+  listSummaries: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 };
 const WF = Workflow as unknown as {
@@ -180,24 +188,24 @@ describe("timeline router", () => {
 
   describe("list", () => {
     it("returns sequences for the user when no projectId given", async () => {
-      TS.listByUser.mockResolvedValue([
+      TS.listSummaries.mockResolvedValue([
         makeSeq({ id: "a" }),
         makeSeq({ id: "b" })
       ]);
       const caller = createCaller(makeCtx());
       const out = await caller.timeline.list({});
-      expect(TS.listByUser).toHaveBeenCalledWith("user-1");
+      expect(TS.listSummaries).toHaveBeenCalledWith("user-1", undefined);
       expect(out.map((s) => s.id)).toEqual(["a", "b"]);
     });
 
     it("scopes project listing by user before applying its limit", async () => {
-      TS.listByProject.mockResolvedValue([
+      TS.listSummaries.mockResolvedValue([
         makeSeq({ id: "a", user_id: "user-1" })
       ]);
       const caller = createCaller(makeCtx());
       const out = await caller.timeline.list({ projectId: "p-1" });
       expect(out.map((s) => s.id)).toEqual(["a"]);
-      expect(TS.listByProject).toHaveBeenCalledWith("p-1", "user-1");
+      expect(TS.listSummaries).toHaveBeenCalledWith("user-1", "p-1");
     });
 
     it("rejects unauthenticated callers", async () => {
@@ -289,10 +297,9 @@ describe("timeline router", () => {
       expect(TS.update).toHaveBeenCalled();
     });
 
-    // The document schema strips a field it does not declare, and the write
-    // stores the stripped copy — so a clip field a newer client sent is gone
-    // for good with nothing logged. The save still succeeds; it reports.
-    it("names a clip field the schema dropped on the way in", async () => {
+    // A save is strict: a key the schema does not declare refuses the whole
+    // save with the paths named, and nothing is written.
+    it("refuses a nested clip field the schema does not declare", async () => {
       TS.findById.mockResolvedValue(makeSeq());
       TS.update.mockResolvedValue(makeSeq());
       const caller = createCaller(makeCtx());
@@ -307,22 +314,27 @@ describe("timeline router", () => {
         status: "generated",
         locked: false,
         versions: [],
-        holographicDepth: 0.5
+        holographicDepth: 0.5,
+        transform: { position: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, rotation: 0, anchor: { x: 0.5, y: 0.5 }, wobble: 2 }
       };
-      const out = await caller.timeline.update({
-        id: "seq-1",
-        document: { tracks: [], clips: [clip], markers: [] }
-      } as never);
-      expect(out.stripped).toEqual(["clips[*].holographicDepth"]);
-      // Reported, not refused: the rest of the document was still written.
-      const savedDocument = JSON.parse(
-        TS.update.mock.calls[0][1].document as string
-      );
-      expect(savedDocument.clips[0].id).toBe("c1");
-      expect(savedDocument.clips[0].holographicDepth).toBeUndefined();
+      const error = await caller.timeline
+        .update({ id: "seq-1", document: { tracks: [], clips: [clip], markers: [] } } as never)
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(TRPCError);
+      const paths = unknownFieldsOf(error as TRPCError);
+      expect(paths).toEqual(["document.clips[0].holographicDepth", "document.clips[0].transform.wobble"]);
+      const shape = errorFormatter({
+        shape: { message: "", code: -32600, data: { code: "BAD_REQUEST", httpStatus: 400 } },
+        error: error as TRPCError
+      });
+      expect(shape.data.apiCode).toBe("UNKNOWN_FIELDS");
+      expect(shape.data.httpStatus).toBe(400);
+      expect(shape.data.unknownFields).toEqual(paths);
+      expect(shape.message).toContain("document.clips[0].transform.wobble");
+      expect(TS.update).not.toHaveBeenCalled();
     });
 
-    it("reports nothing for a document the schema keeps whole", async () => {
+    it("saves a document the schema declares whole", async () => {
       TS.findById.mockResolvedValue(makeSeq());
       TS.update.mockResolvedValue(makeSeq());
       const caller = createCaller(makeCtx());
@@ -348,20 +360,17 @@ describe("timeline router", () => {
           markers: []
         }
       } as never);
-      expect(out.stripped).toBeUndefined();
+      expect(out).not.toHaveProperty("stripped");
     });
 
-    // The native editor saves back the sequence it read, which carries the
-    // row's schema version beside the document.
-    it("does not report the row's schemaVersion as a dropped field", async () => {
+    // The row's schema version goes in `schemaVersion` beside the document.
+    it("refuses the row's schemaVersion inside the document", async () => {
       TS.findById.mockResolvedValue(makeSeq());
-      TS.update.mockResolvedValue(makeSeq());
       const caller = createCaller(makeCtx());
-      const out = await caller.timeline.update({
-        id: "seq-1",
-        document: { tracks: [], clips: [], markers: [], schemaVersion: 1 }
-      } as never);
-      expect(out.stripped).toBeUndefined();
+      const error = await caller.timeline
+        .update({ id: "seq-1", document: { tracks: [], clips: [], markers: [], schemaVersion: 1 } } as never)
+        .catch((caught: unknown) => caught);
+      expect(unknownFieldsOf(error as TRPCError)).toEqual(["document.schemaVersion"]);
     });
 
     // What the native editor keys, through the write it saves with.
@@ -400,7 +409,7 @@ describe("timeline router", () => {
           markers: []
         }
       } as never);
-      expect(out.stripped).toBeUndefined();
+      expect(out).not.toHaveProperty("stripped");
       const saved = JSON.parse(TS.update.mock.calls[0][1].document as string);
       expect(saved.clips[0].paramCurves).toEqual(paramCurves);
       expect(saved.clips[0].bypassedFixedEffects).toEqual(bypassedFixedEffects);

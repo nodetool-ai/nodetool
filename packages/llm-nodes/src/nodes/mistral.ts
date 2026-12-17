@@ -7,6 +7,7 @@ import {
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
 import {
+  loadMediaRefBytes,
   readCredentialEnv,
   safeFetch,
   type HostFetchInit,
@@ -15,7 +16,15 @@ import {
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { isString } from "@nodetool-ai/node-sdk";
 
-type ImageRefLike = { data?: unknown; uri?: string };
+type ImageRefLike = { data?: unknown; uri?: string; asset_id?: string | null };
+
+type ApiProvider = {
+  postApi(
+    endpoint: string,
+    payload: { json: Record<string, unknown> },
+    signal?: AbortSignal
+  ): Promise<Response>;
+};
 
 function getApiKey(secrets: Record<string, string>): string {
   const key = secrets.MISTRAL_API_KEY || readCredentialEnv("MISTRAL_API_KEY") || "";
@@ -23,35 +32,57 @@ function getApiKey(secrets: Record<string, string>): string {
   return key;
 }
 
-function imageToDataUri(image: ImageRefLike): string {
+async function imageToDataUri(
+  image: ImageRefLike,
+  context?: ProcessingContext
+): Promise<string> {
   if (isString(image.data)) {
-    return `data:image/png;base64,${image.data}`;
+    return image.data.startsWith("data:")
+      ? image.data
+      : `data:image/png;base64,${image.data}`;
   }
   if (image.data instanceof Uint8Array) {
     return `data:image/png;base64,${Buffer.from(image.data).toString("base64")}`;
+  }
+  if (context && (image.asset_id || (image.uri && !/^https?:\/\//i.test(image.uri)))) {
+    const bytes = await loadMediaRefBytes({ type: "image", ...image }, context);
+    if (bytes && bytes.length > 0) {
+      return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+    }
   }
   if (image.uri) return image.uri;
   throw new Error("Image must include data or uri");
 }
 
 async function mistralPost(
-  apiKey: string,
+  secrets: Record<string, string>,
   endpoint: string,
   body: Record<string, unknown>,
   context?: ProcessingContext
 ): Promise<Record<string, unknown>> {
-  const url = `https://api.mistral.ai/v1/${endpoint}`;
-  const init: HostFetchInit = {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  };
-  const res = context?.host
-    ? await context.host.io.fetch(url, init)
-    : await safeFetch(url, init);
+  let res: Response;
+  if (!secrets.MISTRAL_API_KEY && context?.getProvider) {
+    const provider = (await context.getProvider(PROVIDER_IDS.MISTRAL)) as Partial<ApiProvider>;
+    if (provider.postApi) {
+      res = await provider.postApi(endpoint, { json: body }, context.signal);
+    } else {
+      throw new Error("Mistral API key not configured");
+    }
+  } else {
+    const apiKey = getApiKey(secrets);
+    const url = `https://api.mistral.ai/v1/${endpoint}`;
+    const init: HostFetchInit = {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    };
+    res = context?.host
+      ? await context.host.io.fetch(url, init)
+      : await safeFetch(url, init);
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`Mistral API error ${res.status}: ${text}`);
@@ -124,7 +155,7 @@ export class ChatComplete extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<ChatCompleteOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -138,7 +169,7 @@ export class ChatComplete extends BaseNode {
     messages.push({ role: "user", content: prompt });
 
     const data = await mistralPost(
-      apiKey,
+      this._secrets,
       "chat/completions",
       {
         model,
@@ -216,7 +247,7 @@ export class CodeComplete extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<CodeCompleteOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -229,7 +260,7 @@ export class CodeComplete extends BaseNode {
 
     if (suffix) {
       data = await mistralPost(
-        apiKey,
+        this._secrets,
         "fim/completions",
         {
           model,
@@ -242,7 +273,7 @@ export class CodeComplete extends BaseNode {
       );
     } else {
       data = await mistralPost(
-        apiKey,
+        this._secrets,
         "chat/completions",
         {
           model,
@@ -310,7 +341,7 @@ export class Embedding extends BaseNode {
   declare chunk_size: number;
 
   async process(context?: ProcessingContext): Promise<EmbeddingOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const input = this.input;
     if (!input) throw new Error("Input text cannot be empty");
 
@@ -323,7 +354,7 @@ export class Embedding extends BaseNode {
     }
 
     const data = await mistralPost(
-      apiKey,
+      this._secrets,
       "embeddings",
       {
         model,
@@ -425,9 +456,9 @@ export class ImageToText extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<ImageToTextOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const image = this.image;
-    if (!image.data && !image.uri) throw new Error("Image is required");
+    if (!image.data && !image.uri && !image.asset_id) throw new Error("Image is required");
 
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -436,10 +467,10 @@ export class ImageToText extends BaseNode {
     const temperature = this.temperature;
     const maxTokens = this.max_tokens;
 
-    const dataUri = imageToDataUri(image);
+    const dataUri = await imageToDataUri(image, context);
 
     const data = await mistralPost(
-      apiKey,
+      this._secrets,
       "chat/completions",
       {
         model,
@@ -511,15 +542,15 @@ export class OCR extends BaseNode {
   declare model: ModelFieldValue;
 
   async process(context?: ProcessingContext): Promise<OCROutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const image = this.image;
-    if (!image.data && !image.uri) throw new Error("Image is required");
+    if (!image.data && !image.uri && !image.asset_id) throw new Error("Image is required");
 
     const model = modelIdOf(this.model);
-    const dataUri = imageToDataUri(image);
+    const dataUri = await imageToDataUri(image, context);
 
     const data = await mistralPost(
-      apiKey,
+      this._secrets,
       "chat/completions",
       {
         model,

@@ -645,5 +645,54 @@ describe("RemoteSettingsMenu", () => {
         expect(screen.getByText("Other")).toBeInTheDocument();
       });
     });
+
+    it("leads Library search with status and folds technical model overrides behind Advanced model settings", async () => {
+      const user = userEvent.setup();
+      const mockSettings = [
+        {
+          package_name: "nodetool",
+          env_var: "NODETOOL_SEARCH_SEMANTIC",
+          group: "Library Search",
+          description: "Enable semantic indexing",
+          is_secret: false,
+          value: "",
+          enum: ["on", "off"]
+        },
+        {
+          package_name: "nodetool",
+          env_var: "NODETOOL_SEARCH_EMBEDDING_PROVIDER",
+          group: "Library Search",
+          description: "Choose the provider used for semantic indexing",
+          is_secret: false,
+          value: "",
+          enum: ["local", "openai"]
+        }
+      ];
+      mockRemoteSettingsStore.fetchSettings.mockResolvedValue(mockSettings);
+
+      render(
+        <RemoteSettingsMenuComponent
+          only={["search-provider", "library-search"]}
+        />,
+        { wrapper }
+      );
+
+      expect(await screen.findByText("Library search")).toBeInTheDocument();
+      expect(screen.getByText("Web search")).toBeInTheDocument();
+      expect(screen.getByText("Semantic search")).toBeInTheDocument();
+      // Raw technical embedding provider override stays folded until expanded.
+      expect(screen.queryByText("Embedding provider")).not.toBeInTheDocument();
+      await user.click(
+        screen.getByRole("button", { name: /Advanced model settings/i })
+      );
+      expect(screen.getByText("Embedding provider")).toBeInTheDocument();
+      // Unset enum fields render an explicit automatic default option rather than blank.
+      expect(
+        screen.getAllByRole("option", { name: "Default (automatic)" }).length
+      ).toBeGreaterThanOrEqual(2);
+      // Unconfigured web search uses a calm status chip with no raw cross mark.
+      expect(screen.getByText("Not configured")).toBeInTheDocument();
+      expect(screen.queryByText(/✗/)).not.toBeInTheDocument();
+    });
   });
 });

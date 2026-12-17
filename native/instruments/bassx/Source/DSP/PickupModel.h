@@ -46,7 +46,16 @@ public:
         midPeak.reset();
         trebleShelf.reset();
         fatLowBoost.reset();
+        neckGainSmoother.prepare(sr, 12.0);
+        bridgeGainSmoother.prepare(sr, 12.0);
+        heightGainSmoother.prepare(sr, 12.0);
+        neckGainSmoother.reset(1.0);
+        bridgeGainSmoother.reset(0.0);
+        heightGainSmoother.reset(1.0);
         lastUpdateHash = 0;
+        lastBlend = -1.0f;
+        lastHeight = -1.0f;
+        smoothersSeeded = false;
     }
 
     void reset() noexcept
@@ -58,6 +67,9 @@ public:
         midPeak.reset();
         trebleShelf.reset();
         fatLowBoost.reset();
+        lastBlend = -1.0f;
+        lastHeight = -1.0f;
+        smoothersSeeded = false;
     }
 
     inline double process(double neckVel,
@@ -90,18 +102,42 @@ public:
         const double neckOut = neckCoilSVF.process(neckRaw).lp;
         const double bridgeOut = bridgeCoilSVF.process(bridgeRaw).lp;
 
-        // 3. Pickup blend with authentic hotter-wound bridge coil compensation!
-        // Real bridge pickups sit closer to the bridge node (smaller string excursion) and are
-        // wound hotter (+4.5 dB) so bridge soloing sings with fat, punchy Jaco presence!
-        const double blend = clampd(static_cast<double>(params.pickupBlend), 0.0, 1.0);
-        const double neckGain = std::cos(blend * kPi * 0.5);
-        const double bridgeGain = std::sin(blend * kPi * 0.5) * 1.68;
+        // 3. Pickup blend with hoisted cos/sin + per-sample smoothing (zero per-sample trig!)
+        if (params.pickupBlend != lastBlend || !smoothersSeeded)
+        {
+            lastBlend = params.pickupBlend;
+            const double blend = clampd(static_cast<double>(params.pickupBlend), 0.0, 1.0);
+            const double nG = std::cos(blend * kPi * 0.5);
+            const double bG = std::sin(blend * kPi * 0.5) * 1.68;
+            if (!smoothersSeeded)
+            {
+                neckGainSmoother.reset(nG);
+                bridgeGainSmoother.reset(bG);
+            }
+            else
+            {
+                neckGainSmoother.setTarget(nG);
+                bridgeGainSmoother.setTarget(bG);
+            }
+        }
+        if (params.pickupHeight != lastHeight || !smoothersSeeded)
+        {
+            lastHeight = params.pickupHeight;
+            const double hG = 0.85 + 0.45 * static_cast<double>(params.pickupHeight);
+            if (!smoothersSeeded)
+                heightGainSmoother.reset(hG);
+            else
+                heightGainSmoother.setTarget(hG);
+        }
+        smoothersSeeded = true;
+
+        const double neckGain = neckGainSmoother.next();
+        const double bridgeGain = bridgeGainSmoother.next();
 
         double mixed = neckOut * neckGain + bridgeOut * bridgeGain;
 
         // Subtle magnetic output boost from pickup height
-        const double heightGain = 0.85 + 0.45 * static_cast<double>(params.pickupHeight);
-        mixed *= heightGain;
+        mixed *= heightGainSmoother.next();
 
         // 4. Fundamental magnetic coupling warmth (bass pickups naturally reinforce sub-150Hz body)
         mixed = fatLowBoost.process(mixed);
@@ -203,6 +239,12 @@ private:
     Biquad bassShelf;
     Biquad midPeak;
     Biquad trebleShelf;
+    ParamSmoother neckGainSmoother;
+    ParamSmoother bridgeGainSmoother;
+    ParamSmoother heightGainSmoother;
+    float lastBlend = -1.0f;
+    float lastHeight = -1.0f;
+    bool smoothersSeeded = false;
     int lastUpdateHash = 0;
 };
 

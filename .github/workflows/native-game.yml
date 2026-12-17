@@ -2,7 +2,9 @@ name: Native game
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/game/**"
       - "packages/game-runtime/src/native*"
@@ -31,89 +33,186 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-game-${{ github.ref }}
+  group: native-game-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
 
 env:
   QT_VERSION: "6.12.0"
 
 jobs:
-  browser:
-    name: Installed native browser export
+  ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
+    uses: ./.github/workflows/ci-image.yml
+    with:
+      image: ci-native
+    permissions:
+      contents: read
+      packages: write
+
+  ts-dist:
+    name: TypeScript package dist
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node, install deps, build packages
+        uses: ./.github/actions/setup-build
         with:
-          node-version-file: ".nvmrc"
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          npm ci --ignore-scripts
-          npm run rebuild:native
-          npx playwright install --with-deps chromium
+          build-packages: "true"
+          package-media: "false"
+      - name: Upload package dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-game-packages-dist
+          path: packages/*/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  browser:
+    name: Installed native browser export
+    needs: [ci-image, ts-dist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001 --privileged
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up dependencies
+        uses: ./.github/actions/setup-build
+        with:
+          build-packages: "false"
+          package-media: "false"
+          turbo: "off"
+          cache: read-only
+          free-disk: background
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-game-packages-dist
+          path: packages
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
       - name: Enable Chromium sandbox
         uses: ./.github/actions/chromium-sandbox
+      - name: Restore pinned browser SDK
+        id: emsdk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/emsdk
+          key: native-game-emsdk-linux-${{ hashFiles('native/game/browser/emsdk.version') }}
       - name: Provision pinned browser SDK
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           version=$(cat native/game/browser/emsdk.version)
           "$RUNNER_TEMP/emsdk/emsdk" install "$version"
           "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-game/Linux/debug
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
       - name: Build installed browser profile
         run: |
           node native/game/browser/build.mjs --sdk "$RUNNER_TEMP/emsdk" --build-dir "$RUNNER_TEMP/game-wasm" --output-dir packages/game-renderer/dist
-          npm run build:packages
+          npm run build:native-browser --workspace=packages/game-renderer
           node scripts/check-native-game.mjs
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
       - name: Verify browser exports and authoring
         env:
           NODETOOL_NATIVE_BROWSER_REPORT_DIR: ${{ runner.temp }}/native-browser-reports
         run: node scripts/check-native-game-browser.mjs
       - name: Preserve browser profile for native comparison
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-browser-profile
+          retention-days: 1
           path: |
             packages/game-renderer/dist/native-game.mjs
             packages/game-renderer/dist/native-game.wasm
+
   player:
     name: Linux tools, editor, and delivery
-    needs: browser
+    needs: [ci-image, ts-dist]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001 --privileged
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up dependencies
+        uses: ./.github/actions/setup-build
         with:
-          node-version-file: ".nvmrc"
-      - name: Install workspace dependencies
-        run: npm ci --ignore-scripts
-      - name: Build workspace packages
-        run: |
-          npm run rebuild:native
-          npm run build:packages
-      - name: Install graphics and Qt
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config ffmpeg libvulkan-dev \
-            mesa-vulkan-drivers vulkan-tools vulkan-validationlayers libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1 \
-            xvfb xauth libx11-xcb1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
-            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 \
-            libxcb-xinerama0 libxcb-xkb1
-          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
-          echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          build-packages: "false"
+          package-media: "false"
+          turbo: "off"
+          cache: read-only
+          free-disk: background
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-game-packages-dist
+          path: packages
+      - name: Configure graphics and Qt
+        run: | # zizmor: ignore[github-env]
+          if [[ -d "/opt/qt/$QT_VERSION/gcc_64" ]]; then
+            echo "NODETOOL_GAME_QT_PREFIX=/opt/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          else
+            pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
+            echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          fi
           icd=$(compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json' | head -1 || true)
           if [[ -z "$icd" ]]; then
             echo "::error::mesa-vulkan-drivers installed no lavapipe ICD"
             exit 1
           fi
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-game/Linux/debug
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
       - name: Verify software graphics adapter
         run: vulkaninfo --summary
       - name: Build and test native runtime
@@ -132,7 +231,6 @@ jobs:
           QSG_RHI_DEBUG_LAYER: "1"
           VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
         run: xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/check-native-game-gpu-validation.mjs native/game/build-player
-
       - name: Verify native authoring tools
         run: node scripts/check-native-game-service.mjs
       - name: Build and test Qt editor
@@ -140,6 +238,16 @@ jobs:
           QT_QPA_PLATFORM: xcb
           QSG_RHI_BACKEND: vulkan
         run: xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/check-native-game-editor.mjs
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
       - name: Verify standalone runtime delivery
         env:
           QT_QPA_PLATFORM: xcb
@@ -148,12 +256,74 @@ jobs:
       - name: Verify benchmark workloads
         run: node scripts/check-native-game-bench.mjs
       - name: Install runtime for graphical agent tools
-        run: cmake --install native/game/build-player --prefix "$RUNNER_TEMP/native-game-runtime"
+        run: |
+          cmake --install native/game/build-player --prefix "$RUNNER_TEMP/native-game-runtime"
+          cp native/game/build/game-worker "$RUNNER_TEMP/native-game-runtime/bin/game-worker"
+      - name: Verify agent capture and export tools
+        env:
+          QT_QPA_PLATFORM: xcb
+          QSG_RHI_BACKEND: vulkan
+          NODETOOL_NATIVE_GAME_PLAYER: ${{ github.workspace }}/native/game/build-player/game-player
+          NODETOOL_NATIVE_GAME_RUNTIME_DIR: ${{ runner.temp }}/native-game-runtime
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test --workspace=packages/agents -- capabilities-native-cpp-game.test.ts
+      - name: Upload native game runtime for browser comparison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-game-runtime
+          retention-days: 1
+          path: ${{ runner.temp }}/native-game-runtime
+
+  compare:
+    name: Compare native and browser rendering
+    needs: [ci-image, ts-dist, browser, player]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001 --privileged
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up dependencies
+        uses: ./.github/actions/setup-build
+        with:
+          build-packages: "false"
+          package-media: "false"
+          turbo: "off"
+          cache: read-only
+          free-disk: background
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-game-packages-dist
+          path: packages
       - name: Restore native browser profile
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-browser-profile
           path: packages/game-renderer/dist
+      - name: Restore native game runtime
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-game-runtime
+          path: ${{ runner.temp }}/native-game-runtime
+      - name: Configure Vulkan and permissions
+        run: | # zizmor: ignore[github-env]
+          chmod +x "$RUNNER_TEMP/native-game-runtime/bin/game-player" "$RUNNER_TEMP/native-game-runtime/bin/game-worker"
+          icd=$(compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json' | head -1 || true)
+          test -n "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
       - name: Install Chromium for browser comparison
         run: npx playwright install --with-deps chromium
       - name: Enable Chromium sandbox
@@ -164,17 +334,14 @@ jobs:
           QSG_RHI_BACKEND: vulkan
         run: |
           npm run build:native-browser --workspace=packages/game-renderer
-          xvfb-run -a node scripts/check-native-game-browser.mjs --native-player "$RUNNER_TEMP/native-game-runtime/bin/game-player" --native-runtime "$RUNNER_TEMP/native-game-runtime"
-      - name: Verify agent capture and export tools
-        env:
-          QT_QPA_PLATFORM: xcb
-          QSG_RHI_BACKEND: vulkan
-          NODETOOL_NATIVE_GAME_PLAYER: ${{ github.workspace }}/native/game/build-player/game-player
-          NODETOOL_NATIVE_GAME_RUNTIME_DIR: ${{ runner.temp }}/native-game-runtime
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test --workspace=packages/agents -- capabilities-native-cpp-game.test.ts
+          xvfb-run -a node scripts/check-native-game-browser.mjs \
+            --native-player "$RUNNER_TEMP/native-game-runtime/bin/game-player" \
+            --native-runtime "$RUNNER_TEMP/native-game-runtime" \
+            --native-worker "$RUNNER_TEMP/native-game-runtime/bin/game-worker"
 
   macos-metal-validation:
     name: macOS Metal GPU validation gate
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -184,6 +351,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
+          package-manager-cache: false
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -194,14 +362,24 @@ jobs:
           python -m pip install aqtinstall==3.3.0
           python -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
           echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-game/macOS/relwithdebinfo
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
       - name: Build native GPU test suites
         run: |
           cmake -S native/game -B native/game/build-player -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DGAME_BUILD_PLAYER=ON \
             -DGAME_BUILD_EDITOR=OFF \
-            -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX"
-          cmake --build native/game/build-player --parallel 4 --target \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+          cmake --build native/game/build-player --parallel "$(sysctl -n hw.ncpu)" --target \
             game-render-tests \
             game-postfx-tests \
             game-sky3d-tests \
@@ -209,6 +387,10 @@ jobs:
             game-decals3d-tests \
             game-hud3d-tests \
             game-material-render-tests
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
       - name: Verify 0-error Metal and QRhi validation gate
         env:
           MTL_DEBUG_LAYER: "1"

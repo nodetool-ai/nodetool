@@ -484,7 +484,7 @@ export function fakeAllProviders({
   for (const id of listRegisteredProviderIds()) {
     if (keep.includes(id)) continue;
     const registration = getRegisteredProvider(id);
-    if (registration?.cls.prototype instanceof FakeProvider) continue;
+    if (registration?.cls?.prototype instanceof FakeProvider) continue;
     class FakeForProvider extends FakeProvider {
       constructor(kwargs?: Record<string, unknown>) {
         super(kwargs, id);

@@ -112,7 +112,8 @@ void EditorWindow::installApplicationMenu() {
     addExampleActions(examples);
     file->addSeparator();
     command(file, tr("Save"), QStringLiteral("Save"), {QKeySequence(QStringLiteral("Ctrl+S"))});
-    command(file, tr("Save As…"), QStringLiteral("Save local copy as"), {QKeySequence(QStringLiteral("Ctrl+Shift+S"))});
+    command(file, tr("Save As…"), QStringLiteral("Save As"), {QKeySequence(QStringLiteral("Ctrl+Shift+S"))});
+    command(file, tr("Export…"), QStringLiteral("Export"));
     file->addSeparator();
     // Both open the review sheet of the active project, which asks the
     // server whether the project is linked and publishes or synchronizes.
@@ -213,9 +214,6 @@ void EditorWindow::installApplicationMenu() {
     // The desktop app's Tools menu, with the native panel for each tool that has one.
     auto *tools = bar->addMenu(tr("Tools"));
     tools->setObjectName(QStringLiteral("application-menu-tools"));
-    entry(tools, tr("Chat"), [this] { toggleChat(); });
-    entry(tools, tr("New Conversation"), [this] { newChatConversation(); }, {QKeySequence(QStringLiteral("Ctrl+Shift+O"))});
-    entry(tools, tr("Focus Chat Composer"), [this] { focusChatComposer(); }, {QKeySequence(QStringLiteral("Ctrl+Shift+L"))});
     entry(tools, tr("Logs"), [this] { toggleStatusView(QStringLiteral("logs")); });
     entry(tools, tr("Run Trace"), [this] { toggleStatusView(QStringLiteral("trace")); });
     entry(tools, tr("Version History"), [this] { toggleStatusView(QStringLiteral("versions")); });
@@ -257,6 +255,9 @@ void EditorWindow::installApplicationMenu() {
 void EditorWindow::showSystemInformation() {
     auto *editor = activeEditor();
     const auto server = editor ? editor->session()->serverUrl().toString() : QString();
+    const auto liveHost = editor ? editor->session()->host() : nullptr;
+    const QString backendLabel = !server.isEmpty() ? server
+                                                   : (liveHost && liveHost->isLocal() ? tr("local daemon") : tr("not connected"));
     const auto version = QCoreApplication::applicationVersion();
     const auto text = tr("NodeTool workflow editor %1\n\n"
                          "Application\n  Qt: %2\n\n"
@@ -264,7 +265,7 @@ void EditorWindow::showSystemInformation() {
                          "Runs\n  Server: %7\n  Local runner: %8")
                           .arg(version.isEmpty() ? tr("(development build)") : version, QString::fromLatin1(qVersion()),
                                QSysInfo::prettyProductName(), QSysInfo::kernelType(), QSysInfo::kernelVersion(),
-                               QSysInfo::currentCpuArchitecture(), server.isEmpty() ? tr("not connected") : server,
+                               QSysInfo::currentCpuArchitecture(), backendLabel,
                                editor && editor->session()->localRunnerReady() ? tr("ready") : tr("not loaded"));
     // Parented to this window and deleted when it closes.
     auto *box = new QMessageBox(QMessageBox::Information, tr("System Information"), text, QMessageBox::Ok, this);

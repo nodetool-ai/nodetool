@@ -19,6 +19,23 @@ vi.mock("@nodetool-ai/models", () => ({
   }
 }));
 
+// Runs once after the handler opens a file: the window in which another
+// process can replace it.
+let afterOpen: (() => Promise<void>) | null = null;
+vi.mock("node:fs/promises", async (orig) => {
+  const actual = await orig<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args);
+      const hook = afterOpen;
+      afterOpen = null;
+      await hook?.();
+      return handle;
+    }
+  };
+});
+
 import { createStorageHandler } from "../src/storage-api.js";
 import { resetCorsConfig } from "../src/cors.js";
 
@@ -593,5 +610,162 @@ describe("CORS headers", () => {
     expect(res.headers.get("Cross-Origin-Resource-Policy")).toBe(
       "cross-origin"
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Entity tag and preconditions
+// ---------------------------------------------------------------------------
+
+describe("storage entity tag", () => {
+  const KEY = "clip.bin";
+  const URL_PATH = `/api/storage/${KEY}`;
+  const SIZE = 1024 * 1024;
+  const bytesOf = (fill: number): Buffer => Buffer.alloc(SIZE, fill);
+  const filePath = (): string => path.join(tmpDir, KEY);
+
+  beforeEach(async () => {
+    afterOpen = null;
+    await fs.writeFile(filePath(), bytesOf(1));
+    // Whole milliseconds, so a replacement can have the exact same mtime.
+    const mtime = new Date(Date.now() - 60_000);
+    await fs.utimes(filePath(), mtime, mtime);
+  });
+
+  /** Replace the file as an atomic save does, with the same size and mtime. */
+  async function replaceFile(fill = 2): Promise<void> {
+    const before = await fs.stat(filePath());
+    const next = `${filePath()}.next`;
+    await fs.writeFile(next, bytesOf(fill));
+    await fs.utimes(next, before.atime, before.mtime);
+    await fs.rename(next, filePath());
+    expect((await fs.stat(filePath())).mtimeMs).toBe(before.mtimeMs);
+  }
+
+  const get = (headers?: Record<string, string>, method = "GET") =>
+    makeHandler()(makeRequest(URL_PATH, method, headers));
+
+  it("sends one strong tag on HEAD, 200 and 206, and exposes it", async () => {
+    const full = await get();
+    const etag = full.headers.get("ETag");
+    expect(etag).toMatch(/^"[^"]+"$/);
+    expect(full.headers.get("Access-Control-Expose-Headers")).toContain("ETag");
+    await full.arrayBuffer();
+    expect((await get(undefined, "HEAD")).headers.get("ETag")).toBe(etag);
+    const part = await get({ Range: "bytes=0-9" });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("ETag")).toBe(etag);
+    expect((await part.arrayBuffer()).byteLength).toBe(10);
+  });
+
+  it("sends no tag for a missing file or a folder", async () => {
+    await fs.mkdir(path.join(tmpDir, "folder.bin"));
+    for (const key of ["missing.bin", "folder.bin"]) {
+      const res = await makeHandler()(makeRequest(`/api/storage/${key}`));
+      expect(res.status).toBe(404);
+      expect(res.headers.get("ETag")).toBeNull();
+    }
+  });
+
+  it("answers 412 to the second range after a same-size replacement", async () => {
+    const first = await get({ Range: "bytes=0-9" });
+    const etag = first.headers.get("ETag") ?? "";
+    await first.arrayBuffer();
+
+    const same = await get({ Range: "bytes=10-19", "If-Match": etag });
+    expect(same.status).toBe(206);
+    await same.arrayBuffer();
+
+    await replaceFile();
+    for (const method of ["GET", "HEAD"]) {
+      const res = await get({ Range: "bytes=10-19", "If-Match": etag }, method);
+      expect(res.status).toBe(412);
+      expect(res.headers.get("Content-Range")).toBeNull();
+      expect(res.headers.get("ETag")).not.toBe(etag);
+    }
+  });
+
+  it("compares If-Match strongly, takes lists and *, and checks it before the range", async () => {
+    const etag = (await get(undefined, "HEAD")).headers.get("ETag") ?? "";
+    expect((await get({ "If-Match": `W/${etag}` }, "HEAD")).status).toBe(412);
+    expect((await get({ "If-Match": `"x", ${etag}` }, "HEAD")).status).toBe(200);
+    expect((await get({ "If-Match": "*" }, "HEAD")).status).toBe(200);
+    const res = await get({ "If-Match": '"x"', Range: `bytes=${SIZE}-` });
+    expect(res.status).toBe(412);
+  });
+
+  it("serves one revision when the file is replaced after the open", async () => {
+    afterOpen = () => replaceFile(2);
+    const res = await get();
+    const body = Buffer.from(await res.arrayBuffer());
+    expect(body.equals(bytesOf(1))).toBe(true);
+
+    const next = await get();
+    expect(next.headers.get("ETag")).not.toBe(res.headers.get("ETag"));
+    expect(Buffer.from(await next.arrayBuffer()).equals(bytesOf(2))).toBe(true);
+  });
+
+  it("serves one revision of a range when the file is replaced mid-stream", async () => {
+    const res = await get({ Range: `bytes=0-${SIZE - 1}` });
+    const reader = res.body!.getReader();
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (chunks.length === 0) await replaceFile(2);
+      chunks.push(value);
+    }
+    expect(Buffer.concat(chunks).equals(bytesOf(1))).toBe(true);
+  });
+
+  it("honors a Range only when If-Range names the current revision", async () => {
+    const head = await get(undefined, "HEAD");
+    const etag = head.headers.get("ETag") ?? "";
+    const range = { Range: "bytes=0-9" };
+    const statusFor = async (ifRange: string): Promise<number> => {
+      const res = await get({ ...range, "If-Range": ifRange });
+      await res.arrayBuffer();
+      return res.status;
+    };
+    expect(await statusFor(etag)).toBe(206);
+    expect(await statusFor(`W/${etag}`)).toBe(200);
+
+    const old = new Date("2026-01-02T03:04:05Z");
+    await fs.utimes(filePath(), old, old);
+    expect(await statusFor(etag)).toBe(200);
+    expect(await statusFor(old.toUTCString())).toBe(206);
+    expect(await statusFor(new Date("2026-01-02T03:04:06Z").toUTCString())).toBe(200);
+  });
+
+  it("takes no date from If-Range for a file changed in the last second", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000 + 5000);
+    await fs.utimes(filePath(), now, now);
+    const res = await get({ Range: "bytes=0-9", "If-Range": now.toUTCString() });
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+  });
+
+  it("answers 304 to a matching If-None-Match, which outranks If-Modified-Since", async () => {
+    const etag = (await get(undefined, "HEAD")).headers.get("ETag") ?? "";
+    for (const method of ["GET", "HEAD"]) {
+      const res = await get({ "If-None-Match": `W/${etag}` }, method);
+      expect(res.status).toBe(304);
+      expect(res.headers.get("ETag")).toBe(etag);
+    }
+    await replaceFile();
+    const res = await get({
+      "If-None-Match": etag,
+      "If-Modified-Since": new Date(Date.now() + 60_000).toUTCString()
+    });
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+  });
+
+  it("serves an empty file", async () => {
+    await fs.writeFile(filePath(), "");
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Length")).toBe("0");
+    expect((await res.arrayBuffer()).byteLength).toBe(0);
   });
 });

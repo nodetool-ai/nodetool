@@ -2,9 +2,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
+    exclude: ["tests/**/*.loopback.test.ts"],
     server: {
       deps: {
-        external: ["better-sqlite3", "sqlite-vec"]
+        external: ["sqlite-vec"]
       }
     }
   }

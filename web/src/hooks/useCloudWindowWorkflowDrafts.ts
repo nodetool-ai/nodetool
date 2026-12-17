@@ -53,6 +53,8 @@ export function resumeWorkflowDraft(nodeStore: NodeStore, draft: StoredDraft): b
   } catch {
     return false;
   }
+  // SAFETY: a draft is stored as `{ graph }` or as the bare graph. The array
+  // checks below reject any other shape before the graph is used.
   const graph = (parsed.graph ?? parsed) as Workflow["graph"];
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
     return false;
@@ -60,7 +62,7 @@ export function resumeWorkflowDraft(nodeStore: NodeStore, draft: StoredDraft): b
   const state = nodeStore.getState();
   const workflow: Workflow = { ...state.workflow, graph };
   state.applyExternalGraph(
-    (graph.nodes as never[]).map((node) => graphNodeToReactFlowNode(workflow, node)),
+    graph.nodes.map((node) => graphNodeToReactFlowNode(workflow, node)),
     graph.edges.map((edge) => graphEdgeToReactFlowEdge(edge)),
     undefined,
     graph.links ?? []

@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
 import { COMPACTION_EVENT_TYPE } from "./message.js";
 
 /** Inspect tool names across a thread without returning messages or tool arguments. */

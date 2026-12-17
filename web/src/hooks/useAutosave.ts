@@ -12,7 +12,7 @@ export interface AutosaveResult {
 
 export async function triggerAutosaveForWorkflow(
   workflowId: string,
-  graph: { nodes: unknown[]; edges: unknown[] },
+  graph: { nodes: Node[]; edges: Edge[] },
   saveType: "autosave" | "checkpoint" = "autosave",
   options?: {
     description?: string;
@@ -28,7 +28,7 @@ export async function triggerAutosaveForWorkflow(
       description: options?.description,
       force: options?.force ?? false,
       client_id: "system",
-      graph: graph as { nodes: Node[]; edges: Edge[] },
+      graph,
       max_versions: options?.maxVersions ?? 50,
       expected_updated_at: options?.expectedUpdatedAt,
       editing_instance: editingInstanceFor("workflow", workflowId)

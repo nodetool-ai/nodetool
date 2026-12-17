@@ -19,7 +19,7 @@ Ui.Popover {
     // The editor dialog the popover prefers to sit beside, and the control that opened it.
     property var beside: null
     property Item trigger: null
-    readonly property real preferredWidth: 380 * Ui.Theme.uiScale
+    readonly property real preferredWidth: Ui.Metrics.panelWidth + Ui.Metrics.xxxl * 2
     // Room to the right of the editor, after a gap on each side. The popover narrows into it down to a minimum.
     readonly property real room: beside && parent ? parent.width - (beside.x + beside.width) - 2 * Ui.Metrics.md : 0
     readonly property bool sideBySide: room >= Ui.Metrics.touch * 6

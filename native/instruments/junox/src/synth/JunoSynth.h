@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 namespace junox
 {
@@ -33,6 +32,7 @@ class JunoSynth
 public:
     static constexpr int kNumVoices = 6;
     static constexpr int kScopeSize = 512;
+    static constexpr size_t kMaxUnisonStack = 64;
 
     void prepare(double newSampleRate) noexcept
     {
@@ -52,15 +52,31 @@ public:
         vcfFreqSmooth.prepare(sampleRate, 0.012);
         vcfResSmooth.prepare(sampleRate, 0.012);
         dcoPwmSmooth.prepare(sampleRate, 0.010);
+        dcoSubSmooth.prepare(sampleRate, 0.010);
+        dcoNoiseSmooth.prepare(sampleRate, 0.010);
+        dcoLfoSmooth.prepare(sampleRate, 0.010);
+        vcfEnvSmooth.prepare(sampleRate, 0.010);
+        vcfLfoSmooth.prepare(sampleRate, 0.010);
+        vcfKybdSmooth.prepare(sampleRate, 0.010);
+        vcaLevelSmooth.prepare(sampleRate, 0.010);
+        lfoRateSmooth.prepare(sampleRate, 0.010);
+        lfoDelaySmooth.prepare(sampleRate, 0.010);
+        masterTuneSmooth.prepare(sampleRate, 0.010);
+        chorusNoiseSmooth.prepare(sampleRate, 0.010);
 
-        outDcCoeff = 1.0 - (dsp::kTwoPi * 10.0 / sampleRate);
+        paramsInitialized = false;
+        outDcCoeff = std::exp(-dsp::kTwoPi * 10.0 / sampleRate);
+        peakDecayCoeff = static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate)));
         reset();
     }
 
     void reset() noexcept
     {
         for (auto& v : voices)
+        {
             v.reset();
+            v.setHpfMode(params.hpfFreq, true);
+        }
         lfo.reset();
         arp.reset();
         chorus.reset();
@@ -73,6 +89,17 @@ public:
         vcfFreqSmooth.reset(params.vcfFreq);
         vcfResSmooth.reset(params.vcfRes);
         dcoPwmSmooth.reset(params.dcoPwm);
+        dcoSubSmooth.reset(params.dcoSubLevel);
+        dcoNoiseSmooth.reset(params.dcoNoiseLevel);
+        dcoLfoSmooth.reset(params.dcoLfo);
+        vcfEnvSmooth.reset(params.vcfEnv);
+        vcfLfoSmooth.reset(params.vcfLfo);
+        vcfKybdSmooth.reset(params.vcfKybd);
+        vcaLevelSmooth.reset(params.vcaLevel);
+        lfoRateSmooth.reset(params.lfoRate);
+        lfoDelaySmooth.reset(params.lfoDelay);
+        masterTuneSmooth.reset(params.masterTune);
+        chorusNoiseSmooth.reset(params.chorusNoise);
 
         sustainPedalDown = false;
         heldKeyCount = 0;
@@ -80,23 +107,24 @@ public:
         hasLastNotePitch = false;
         nextVoiceRoundRobin = 0;
         noteTimestamp = 0;
-        unisonNoteStack.clear();
+        unisonNoteCount = 0;
 
-        scopeWritePos.store(0, std::memory_order_relaxed);
-        std::fill(scopeBuffer.begin(), scopeBuffer.end(), 0.0f);
+        for (auto& s : scopeBuffer)
+            s.store(0.0f, std::memory_order_relaxed);
+        scopeWritePos.store(0, std::memory_order_release);
         activeVoiceCount.store(0, std::memory_order_relaxed);
         peakLevelL.store(0.0f, std::memory_order_relaxed);
         peakLevelR.store(0.0f, std::memory_order_relaxed);
     }
 
-    void setParameters(const JunoParamValues& newParams)
+    void setParameters(const JunoParamValues& newParams) noexcept
     {
         // Handle Arp ON/OFF and HOLD transitions safely
         const bool prevArpOn = params.arpOn;
         const bool prevHold = params.arpHold;
         params = newParams;
 
-        auto voiceOffCb = [this](int note, float) { triggerVoiceOff(note); };
+        auto voiceOffCb = [this](int note, float) noexcept { triggerVoiceOff(note); };
 
         if (params.arpOn != prevArpOn)
         {
@@ -125,11 +153,47 @@ public:
         lfo.setManualTrigger(params.lfoTrig);
 
         chorus.setMode(static_cast<dsp::JunoChorus::Mode>(std::clamp(params.chorusMode, 0, 3)));
+        for (auto& v : voices)
+            v.setHpfMode(params.hpfFreq, false);
 
         masterVolSmooth.setTarget(params.masterVol);
         vcfFreqSmooth.setTarget(params.vcfFreq);
         vcfResSmooth.setTarget(params.vcfRes);
         dcoPwmSmooth.setTarget(params.dcoPwm);
+        dcoSubSmooth.setTarget(params.dcoSubLevel);
+        dcoNoiseSmooth.setTarget(params.dcoNoiseLevel);
+        dcoLfoSmooth.setTarget(params.dcoLfo);
+        vcfEnvSmooth.setTarget(params.vcfEnv);
+        vcfLfoSmooth.setTarget(params.vcfLfo);
+        vcfKybdSmooth.setTarget(params.vcfKybd);
+        vcaLevelSmooth.setTarget(params.vcaLevel);
+        lfoRateSmooth.setTarget(params.lfoRate);
+        lfoDelaySmooth.setTarget(params.lfoDelay);
+        masterTuneSmooth.setTarget(params.masterTune);
+        chorusNoiseSmooth.setTarget(params.chorusNoise);
+
+        if (!paramsInitialized)
+        {
+            // First real parameter set after prepare(): snap, do not glide from defaults.
+            masterVolSmooth.reset(params.masterVol);
+            vcfFreqSmooth.reset(params.vcfFreq);
+            vcfResSmooth.reset(params.vcfRes);
+            dcoPwmSmooth.reset(params.dcoPwm);
+            dcoSubSmooth.reset(params.dcoSubLevel);
+            dcoNoiseSmooth.reset(params.dcoNoiseLevel);
+            dcoLfoSmooth.reset(params.dcoLfo);
+            vcfEnvSmooth.reset(params.vcfEnv);
+            vcfLfoSmooth.reset(params.vcfLfo);
+            vcfKybdSmooth.reset(params.vcfKybd);
+            vcaLevelSmooth.reset(params.vcaLevel);
+            lfoRateSmooth.reset(params.lfoRate);
+            lfoDelaySmooth.reset(params.lfoDelay);
+            masterTuneSmooth.reset(params.masterTune);
+            chorusNoiseSmooth.reset(params.chorusNoise);
+            for (auto& v : voices)
+                v.setHpfMode(params.hpfFreq, true);
+            paramsInitialized = true;
+        }
     }
 
     void setHostBpm(double bpm) noexcept
@@ -139,7 +203,7 @@ public:
     }
 
     // MIDI / UI Note Input
-    void handleNoteOn(int midiNote, float velocity)
+    void handleNoteOn(int midiNote, float velocity) noexcept
     {
         if (midiNote < 0 || midiNote > 127)
             return;
@@ -160,14 +224,14 @@ public:
         }
     }
 
-    void handleNoteOff(int midiNote)
+    void handleNoteOff(int midiNote) noexcept
     {
         if (midiNote < 0 || midiNote > 127)
             return;
 
         if (params.arpOn)
         {
-            arp.noteOff(midiNote, [this](int n, float) { triggerVoiceOff(n); });
+            arp.noteOff(midiNote, [this](int n, float) noexcept { triggerVoiceOff(n); });
         }
         else
         {
@@ -194,18 +258,33 @@ public:
             releaseAllSustainedVoices();
     }
 
-    void allNotesOff()
+    void allNotesOff() noexcept
     {
-        arp.clearAll([this](int n, float) { triggerVoiceOff(n); });
-        unisonNoteStack.clear();
+        arp.clearAll([this](int n, float) noexcept { triggerVoiceOff(n); });
+        unisonNoteCount = 0;
         heldKeyCount = 0;
         for (auto& v : voices)
             v.forceRelease();
         lfo.setKeysHeld(false);
     }
 
+    // All Sound Off: silence voices and tails (chorus, DC filter) at once.
+    void allSoundOff() noexcept
+    {
+        allNotesOff();
+        for (auto& v : voices)
+        {
+            v.reset();
+            v.setHpfMode(params.hpfFreq, true);
+        }
+        chorus.reset();
+        dcInL = dcOutL = dcInR = dcOutR = 0.0;
+        sustainPedalDown = false;
+        activeVoiceCount.store(0, std::memory_order_relaxed);
+    }
+
     // Render one stereo sample
-    inline void processSample(float& outL, float& outR)
+    inline void processSample(float& outL, float& outR) noexcept
     {
         // Step arpeggiator if enabled
         if (params.arpOn)
@@ -214,15 +293,26 @@ public:
                 params.arpRate,
                 params.arpSync,
                 hostBpm,
-                [this](int n, float vel) { triggerVoiceOn(n, vel); },
-                [this](int n, float) { triggerVoiceOff(n); });
+                [this](int n, float vel) noexcept { triggerVoiceOn(n, vel); },
+                [this](int n, float) noexcept { triggerVoiceOff(n); });
         }
 
         // Smooth live continuous parameters
         JunoParamValues smoothed = params;
-        smoothed.vcfFreq = static_cast<float>(vcfFreqSmooth.process());
-        smoothed.vcfRes = static_cast<float>(vcfResSmooth.process());
-        smoothed.dcoPwm = static_cast<float>(dcoPwmSmooth.process());
+        smoothed.vcfFreq       = static_cast<float>(vcfFreqSmooth.process());
+        smoothed.vcfRes        = static_cast<float>(vcfResSmooth.process());
+        smoothed.dcoPwm        = static_cast<float>(dcoPwmSmooth.process());
+        smoothed.dcoSubLevel   = static_cast<float>(dcoSubSmooth.process());
+        smoothed.dcoNoiseLevel = static_cast<float>(dcoNoiseSmooth.process());
+        smoothed.dcoLfo        = static_cast<float>(dcoLfoSmooth.process());
+        smoothed.vcfEnv        = static_cast<float>(vcfEnvSmooth.process());
+        smoothed.vcfLfo        = static_cast<float>(vcfLfoSmooth.process());
+        smoothed.vcfKybd       = static_cast<float>(vcfKybdSmooth.process());
+        smoothed.vcaLevel      = static_cast<float>(vcaLevelSmooth.process());
+        smoothed.lfoRate       = static_cast<float>(lfoRateSmooth.process());
+        smoothed.lfoDelay      = static_cast<float>(lfoDelaySmooth.process());
+        smoothed.masterTune    = static_cast<float>(masterTuneSmooth.process());
+        smoothed.chorusNoise   = static_cast<float>(chorusNoiseSmooth.process());
 
         const double bendVal = pitchBendSmooth.process();
         const double modVal = modWheelSmooth.process();
@@ -257,28 +347,28 @@ public:
         // Strictly linear below 0.78 (-2.16 dBFS), smoothly asymptotes to 0.98 (-0.18 dBFS) -> ZERO hard clipping!
         const double rawL = static_cast<double>(chL) * masterGain;
         const double rawR = static_cast<double>(chR) * masterGain;
-        const double cleanL = rawL - dcInL + outDcCoeff * dcOutL;
+        const double cleanL = dsp::flushDenormal(rawL - dcInL + outDcCoeff * dcOutL);
         dcInL = rawL;
         dcOutL = cleanL;
-        const double cleanR = rawR - dcInR + outDcCoeff * dcOutR;
+        const double cleanR = dsp::flushDenormal(rawR - dcInR + outDcCoeff * dcOutR);
         dcInR = rawR;
         dcOutR = cleanR;
 
         outL = dsp::softKneeLimit(static_cast<float>(cleanL), 0.78f, 0.98f);
         outR = dsp::softKneeLimit(static_cast<float>(cleanR), 0.78f, 0.98f);
 
-        // Telemetry for UI
+        // Lock-free telemetry for UI
         activeVoiceCount.store(activeCount, std::memory_order_relaxed);
         const float monoScope = 0.5f * (outL + outR);
         const int wp = scopeWritePos.load(std::memory_order_relaxed);
-        scopeBuffer[static_cast<size_t>(wp)] = monoScope;
-        scopeWritePos.store((wp + 1) % kScopeSize, std::memory_order_relaxed);
+        scopeBuffer[static_cast<size_t>(wp)].store(monoScope, std::memory_order_relaxed);
+        scopeWritePos.store((wp + 1) % kScopeSize, std::memory_order_release);
 
-        // Decay/hold peaks smoothly
+        // SR-invariant peak meter decay
         const float curL = peakLevelL.load(std::memory_order_relaxed);
         const float curR = peakLevelR.load(std::memory_order_relaxed);
-        peakLevelL.store(std::max(std::abs(outL), curL * 0.9994f), std::memory_order_relaxed);
-        peakLevelR.store(std::max(std::abs(outR), curR * 0.9994f), std::memory_order_relaxed);
+        peakLevelL.store(dsp::flushDenormal(std::max(std::abs(outL), curL * peakDecayCoeff)), std::memory_order_relaxed);
+        peakLevelR.store(dsp::flushDenormal(std::max(std::abs(outR), curR * peakDecayCoeff)), std::memory_order_relaxed);
     }
 
     // UI Telemetry Accessors
@@ -290,11 +380,11 @@ public:
     void copyScopeData(float* dest, int numSamples) const noexcept
     {
         const int count = std::min(numSamples, kScopeSize);
-        const int wp = scopeWritePos.load(std::memory_order_relaxed);
+        const int wp = scopeWritePos.load(std::memory_order_acquire);
         for (int i = 0; i < count; ++i)
         {
             const int idx = (wp - count + i + kScopeSize) % kScopeSize;
-            dest[i] = scopeBuffer[static_cast<size_t>(idx)];
+            dest[i] = scopeBuffer[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
         }
     }
 
@@ -309,11 +399,17 @@ private:
             static constexpr std::array<double, 6> kUnisonDetune{ -11.5, -6.5, -2.2, +2.2, +6.5, +11.5 };
             const double detuneScale = 0.45 + 0.85 * static_cast<double>(params.analogAge);
 
-            // Track note stack for smooth mono last-note priority
-            unisonNoteStack.erase(
-                std::remove(unisonNoteStack.begin(), unisonNoteStack.end(), midiNote),
-                unisonNoteStack.end());
-            unisonNoteStack.push_back(midiNote);
+            // Track note stack for smooth mono last-note priority (fixed-capacity, allocation-free)
+            removeUnisonNote(midiNote);
+            if (unisonNoteCount < kMaxUnisonStack)
+                unisonNoteStack[unisonNoteCount++] = midiNote;
+            else
+            {
+                // Drop oldest note to keep stack bounded
+                for (size_t i = 1; i < kMaxUnisonStack; ++i)
+                    unisonNoteStack[i - 1] = unisonNoteStack[i];
+                unisonNoteStack[kMaxUnisonStack - 1] = midiNote;
+            }
 
             const bool hadPrev = hasLastNotePitch;
             for (int i = 0; i < kNumVoices; ++i)
@@ -409,14 +505,12 @@ private:
 
         if (params.unison)
         {
-            unisonNoteStack.erase(
-                std::remove(unisonNoteStack.begin(), unisonNoteStack.end(), midiNote),
-                unisonNoteStack.end());
+            removeUnisonNote(midiNote);
 
-            if (!unisonNoteStack.empty())
+            if (unisonNoteCount > 0)
             {
                 // Return to previous held note in mono stack
-                const int prevNote = unisonNoteStack.back();
+                const int prevNote = unisonNoteStack[unisonNoteCount - 1];
                 const double detuneScale = 0.45 + 0.85 * static_cast<double>(params.analogAge);
                 static constexpr std::array<double, 6> kUnisonDetune{ -11.5, -6.5, -2.2, +2.2, +6.5, +11.5 };
                 for (int i = 0; i < kNumVoices; ++i)
@@ -466,8 +560,20 @@ private:
         heldKeyCount = count;
     }
 
+    void removeUnisonNote(int midiNote) noexcept
+    {
+        size_t out = 0;
+        for (size_t i = 0; i < unisonNoteCount; ++i)
+        {
+            if (unisonNoteStack[i] != midiNote)
+                unisonNoteStack[out++] = unisonNoteStack[i];
+        }
+        unisonNoteCount = out;
+    }
+
     double sampleRate = 44100.0;
     double hostBpm = 120.0;
+    bool paramsInitialized = false;
     JunoParamValues params;
 
     std::array<JunoVoice, kNumVoices> voices;
@@ -481,8 +587,20 @@ private:
     dsp::OnePoleSmoother vcfFreqSmooth;
     dsp::OnePoleSmoother vcfResSmooth;
     dsp::OnePoleSmoother dcoPwmSmooth;
+    dsp::OnePoleSmoother dcoSubSmooth;
+    dsp::OnePoleSmoother dcoNoiseSmooth;
+    dsp::OnePoleSmoother dcoLfoSmooth;
+    dsp::OnePoleSmoother vcfEnvSmooth;
+    dsp::OnePoleSmoother vcfLfoSmooth;
+    dsp::OnePoleSmoother vcfKybdSmooth;
+    dsp::OnePoleSmoother vcaLevelSmooth;
+    dsp::OnePoleSmoother lfoRateSmooth;
+    dsp::OnePoleSmoother lfoDelaySmooth;
+    dsp::OnePoleSmoother masterTuneSmooth;
+    dsp::OnePoleSmoother chorusNoiseSmooth;
 
     double outDcCoeff = 0.9985;
+    float peakDecayCoeff = 0.9994f;
     double dcInL = 0.0;
     double dcOutL = 0.0;
     double dcInR = 0.0;
@@ -494,9 +612,11 @@ private:
     bool hasLastNotePitch = false;
     int nextVoiceRoundRobin = 0;
     uint64_t noteTimestamp = 0;
-    std::vector<int> unisonNoteStack;
+    std::array<int, kMaxUnisonStack> unisonNoteStack{};
+    size_t unisonNoteCount = 0;
 
-    std::array<float, kScopeSize> scopeBuffer{};
+    static_assert(std::atomic<float>::is_always_lock_free, "scopeBuffer atomics must be lock-free");
+    std::array<std::atomic<float>, kScopeSize> scopeBuffer{};
     std::atomic<int> scopeWritePos{ 0 };
     std::atomic<int> activeVoiceCount{ 0 };
     std::atomic<float> peakLevelL{ 0.0f };

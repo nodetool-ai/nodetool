@@ -11,6 +11,7 @@
 
 import { FileUserManager } from "@nodetool-ai/auth";
 import { isAuthEnforced } from "@nodetool-ai/config";
+import { isDaemonDb } from "@nodetool-ai/models";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -48,6 +49,14 @@ function requireLocalMode(): void {
       "API users are only supported in Local mode. With Supabase or SSO auth, " +
         "create the user in the identity provider or have them mint an access " +
         "token in the app."
+    );
+  }
+  if (isDaemonDb()) {
+    throwApiError(
+      ApiErrorCode.INVALID_INPUT,
+      "API users cannot be created while the server is running in single-user " +
+        "daemon mode. Restart the server on a direct database adapter " +
+        "(set NODETOOL_DAEMON=0 or configure PostgreSQL) before adding tenants."
     );
   }
 }

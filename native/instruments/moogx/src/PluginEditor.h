@@ -4,6 +4,7 @@
 #include "ui/MoogControls.h"
 #include "ui/MoogKeyboard.h"
 #include "ui/MoogLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -127,6 +128,7 @@ private:
     std::vector<SliderSync> sliderSyncs_;
     std::vector<ButtonSync> buttonSyncs_;
     std::vector<ComboSync>  comboSyncs_;
+    nt::BackgroundCache bgCache_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MoogXAudioProcessorEditor)
 };

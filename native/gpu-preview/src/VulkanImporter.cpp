@@ -103,11 +103,13 @@ public:
             pending.slot = slot;
             QString error;
             if (transfer(entry.image, true, &pending, &error)) {
+                entry.releaseSeq = pending.seq;
                 m_pending.push_back(pending);
             } else {
                 // The device is failing. The slot must still return to the
                 // producer, which otherwise starves.
                 qCWarning(lcVulkanImport) << "release of a shared texture failed:" << error;
+                entry.releaseSeq = m_seq;
                 m_failed.push_back(slot);
             }
             entry.acquired = false;
@@ -130,6 +132,7 @@ public:
             free(*it);
             it = m_pending.erase(it);
         }
+        reapRetired();
         return done;
     }
 
@@ -146,12 +149,7 @@ public:
             m_retired.push_back(std::move(it->second));
             it = m_imports.erase(it);
         }
-        // Destroyed once no transfer is in flight: every frame that
-        // sampled them was submitted before their release.
-        if (m_pending.empty()) {
-            for (Import& entry : m_retired) destroy(entry);
-            m_retired.clear();
-        }
+        reapRetired();
     }
 
     void shutdown() override {
@@ -198,6 +196,7 @@ private:
         std::unique_ptr<QSGTexture> texture;
         bool acquired = false;
         std::size_t slot = kNoSlot;
+        std::uint64_t releaseSeq = 0;
     };
 
     // One transfer in flight on Qt's queue.
@@ -205,6 +204,7 @@ private:
         VkCommandBuffer commands = VK_NULL_HANDLE;
         VkFence fence = VK_NULL_HANDLE;
         std::size_t slot = kNoSlot;
+        std::uint64_t seq = 0;
     };
 
     bool import(const gpu::SharedTexture& shared, Import& out, QString* error) {
@@ -360,6 +360,7 @@ private:
             *error = vkError("submitting an ownership transfer", result);
             return false;
         }
+        local.seq = ++m_seq;
         if (pending) {
             local.slot = pending->slot;
             *pending = local;
@@ -369,6 +370,22 @@ private:
             m_pending.push_back(local);
         }
         return true;
+    }
+
+    bool hasPendingUpTo(std::uint64_t seq) const {
+        return std::any_of(m_pending.begin(), m_pending.end(),
+                           [seq](const Pending& pending) { return pending.seq <= seq; });
+    }
+
+    void reapRetired() {
+        for (auto it = m_retired.begin(); it != m_retired.end();) {
+            if (hasPendingUpTo(it->releaseSeq)) {
+                ++it;
+                continue;
+            }
+            destroy(*it);
+            it = m_retired.erase(it);
+        }
     }
 
     void free(Pending& pending) {
@@ -397,9 +414,10 @@ private:
     VkPhysicalDeviceIDProperties m_id{};
     VkCommandPool m_pool = VK_NULL_HANDLE;
     std::map<std::uint64_t, Import> m_imports;  // by SharedTexture::id()
-    std::vector<Import> m_retired;              // pruned, destroyed once the queue drained
+    std::vector<Import> m_retired;              // pruned, destroyed once their release fence signals
     std::vector<Pending> m_pending;
     std::vector<std::size_t> m_failed;          // slots whose release could not be submitted
+    std::uint64_t m_seq = 0;
 };
 
 }  // namespace

@@ -83,6 +83,7 @@ private:
 
     VisualizerSnapshot snapshot;
     SynthParams currentParams;
+    bool wasIdle = false;
 };
 
 // Stereo Segmented Master Output Meter

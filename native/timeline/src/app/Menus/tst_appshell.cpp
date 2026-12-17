@@ -1144,6 +1144,14 @@ Ui.TextField { property string draft: "Clip"; width: 200; value: draft; onValueC
         QVERIFY(shell);
         auto* dialog = shell->findChild<QObject*>("preferencesDialog");
         QVERIFY(dialog);
+        // The shared NodeTool.ProviderSettings dialog over the timeline's source.
+        auto* providers = shell->findChild<QObject*>("providerSettingsDialog");
+        QVERIFY(providers);
+        auto* providerSource = providers->property("source").value<QObject*>();
+        QVERIFY(providerSource && providerSource->inherits("TimelineProviderSource"));
+        auto* providerController = providers->property("controller").value<QObject*>();
+        QVERIFY(providerController);
+        QCOMPARE(providerController->property("source").value<QObject*>(), providerSource);
         QVERIFY(!dialog->property("visible").toBool());
         QTest::keyClick(&view, Qt::Key_Comma, Qt::ControlModifier);
         QTRY_VERIFY(dialog->property("visible").toBool());

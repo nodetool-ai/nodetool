@@ -1,16 +1,15 @@
 #include "PackSetup.h"
-#include <QJsonArray> // json-boundary: tRPC HTTP wire boundary
-#include <QJsonDocument> // json-boundary: tRPC HTTP wire boundary
-#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
-#include <QNetworkReply>
-#include <QUrlQuery>
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
+#include <QJsonArray> // json-boundary: tRPC wire values
+#include <QJsonObject> // json-boundary: tRPC wire values
+#include <QPointer>
 #include <QSettings>
 #include <QDesktopServices>
 
 namespace nodetool::node_editor {
 namespace {
 #include "PackMapping.inc"
-#include "nodetool/account/qt/ServerToken.h"
 QString keyFor(const QString &id) {
     for (const auto &mapping : mappings) {
         if (id == QLatin1String(mapping.id)) {
@@ -28,13 +27,10 @@ QVector<BuiltinPack> decodePacks(const QJsonArray &array) { // json-boundary: tR
     }
     return result;
 }
-QVector<SecretEntry> decodeSecrets(const QJsonArray &array) { // json-boundary: tRPC settings.secrets.list reply decode
+QVector<SecretEntry> secretEntries(const std::vector<nodetool::SecretInfo> &infos) {
     QVector<SecretEntry> result;
-    result.reserve(array.size());
-    for (const auto &value : array) {
-        const auto obj = value.toObject();
-        result.append({obj["key"].toString(), obj["is_configured"].toBool()});
-    }
+    result.reserve(static_cast<qsizetype>(infos.size()));
+    for (const auto &info : infos) { result.append({QString::fromStdString(info.name), info.configured}); }
     return result;
 }
 }
@@ -60,14 +56,41 @@ QVariantList PackSetup::packs() const {
     }
     return result;
 }
-void PackSetup::configure(const QUrl &origin, const QString &token, const QString &user) {
-    if (origin_ == origin && token_ == token && user_ == user) {
+void PackSetup::setHost(const std::shared_ptr<EditorHost> &host) {
+    const auto current = host_.lock();
+    if (host ? host == current : !call_) {
         return;
     }
+    host_ = host;
+    if (!host) { setServices({}, nullptr, {}); return; }
+    auto makeCall = [&host]() -> TrpcCall {
+        if (!host->isLocal()) { return trpcCall(host); }
+        if (!hasSidecarProcedure(host, QStringLiteral("packs.listBuiltins"))) { return {}; }
+        std::weak_ptr<EditorHost> weak = host;
+        return [weak](const QString &procedure, const QJsonValue &input, bool mutation) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+            auto live = weak.lock();
+            if (!live) {
+                return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+            }
+            return sidecarCallJson(live, procedure, input, mutation);
+        };
+    };
+    TrpcCall call = makeCall();
+    // Tabs on the same server and account each own a host. A switch between
+    // them keeps the state and its pending changes, as one account's packs.
+    if (current && call_ && current->matches(host->baseUrl(), host->token(), host->userId())) {
+        secretStore_ = host->secrets();
+        call_ = std::move(call);
+        return;
+    }
+    setServices(host->baseUrl(), host->secrets(), std::move(call));
+}
+void PackSetup::setServices(QUrl origin, std::shared_ptr<nodetool::Secrets> secrets, TrpcCall call) {
     ++epoch_;
-    origin_ = origin;
-    token_ = token;
-    user_ = user;
+    tasks_.clear();
+    origin_ = std::move(origin);
+    secretStore_ = std::move(secrets);
+    call_ = std::move(call);
     packs_.clear();
     secrets_.clear();
     secretsLoaded_ = false;
@@ -75,47 +98,35 @@ void PackSetup::configure(const QUrl &origin, const QString &token, const QStrin
     error_.clear();
     secretTimer_.stop();
     emit changed();
-    if (!origin_.isEmpty()) {
+    if (call_) {
         refresh();
+    }
+    if (secretStore_) {
         refreshSecrets();
         secretTimer_.start();
     }
 }
-void PackSetup::request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC HTTP wire boundary
-                        std::function<void(QJsonObject)> done) { // json-boundary: tRPC HTTP wire boundary
-    if (origin_.isEmpty()) {
+void PackSetup::request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC wire values
+                        std::function<void(QJsonObject)> done) { // json-boundary: tRPC wire values
+    if (!call_) {
         return;
     }
-    auto url = origin_;
-    url.setPath("/trpc/" + route);
-    if (!mutation) {
-        QUrlQuery query;
-        query.addQueryItem("input", QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-        url.setQuery(query);
-    }
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    request.setRawHeader("X-User-Id", user_.toUtf8());
-    auto *reply = mutation ? network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact)) : network_.get(request); // json-boundary: tRPC HTTP wire codec
     const auto epoch = epoch_;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, body, mutation, done] {
-        reply->deleteLater();
-        if (epoch != epoch_) {
+    tasks_.add(call_(route, body, mutation).then(receiver_, [self = QPointer(this), epoch, body, mutation, done = std::move(done)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
+        if (!self || epoch != self->epoch_) {
             return;
         }
         if (mutation) {
-            pending_.remove(body["id"].toString());
+            self->pending_.remove(body["id"].toString());
         }
-        const auto response = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
-        if (reply->error() != QNetworkReply::NoError || response.contains("error")) {
-            error_ = tr("Could not update packs. Check the server connection and permissions, then retry.");
-            emit changed();
+        if (!data) {
+            self->error_ = tr("Could not update packs. Check the server connection and permissions, then retry.");
+            emit self->changed();
             return;
         }
-        done(response["result"].toObject()["data"].toObject());
-        emit changed();
-    });
+        done(data.value().toObject());
+        emit self->changed();
+    }));
 }
 QStringList PackSetup::configuredKeys() const {
     QStringList keys;
@@ -142,23 +153,38 @@ void PackSetup::setShowNodesWithoutKey(bool show) {
 void PackSetup::openProviderSettings() {
     if (!origin_.isEmpty()) {
         QDesktopServices::openUrl(origin_.resolved(QUrl("/settings?tab=1")));
+        return;
     }
+    emit providerSettingsRequested();
 }
 void PackSetup::refresh() {
-    request("packs.listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+    request("packs.listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         packs_ = decodePacks(data["packs"].toArray());
         sync();
     });
 }
 void PackSetup::refreshSecrets() {
-    request("settings.secrets.list", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
-        const auto secrets = decodeSecrets(data["secrets"].toArray());
-        secretsLoaded_ = true;
-        if (secrets_ != secrets) {
-            secrets_ = secrets;
-            sync();
+    if (!secretStore_) {
+        return;
+    }
+    const auto epoch = epoch_;
+    tasks_.add(secretStore_->list().then(receiver_, [self = QPointer(this), epoch](nodetool::Result<std::vector<nodetool::SecretInfo>> listed) {
+        if (!self || epoch != self->epoch_) {
+            return;
         }
-    });
+        if (!listed) {
+            self->error_ = tr("Could not update packs. Check the server connection and permissions, then retry.");
+            emit self->changed();
+            return;
+        }
+        const auto secrets = secretEntries(listed.value());
+        self->secretsLoaded_ = true;
+        if (self->secrets_ != secrets) {
+            self->secrets_ = secrets;
+            self->sync();
+        }
+        emit self->changed();
+    }));
 }
 void PackSetup::setNodeTypes(const QStringList &types) {
     if (nodeTypes_ == types) {
@@ -200,7 +226,7 @@ void PackSetup::setEnabled(const QString &id, bool enabled) {
     pending_.insert(id);
     error_.clear();
     emit changed();
-    request("packs.setBuiltinEnabled", {{"id", id}, {"enabled", enabled}}, true, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+    request("packs.setBuiltinEnabled", {{"id", id}, {"enabled", enabled}}, true, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         packs_ = decodePacks(data["packs"].toArray());
         emit registryRefreshRequested();
         sync();

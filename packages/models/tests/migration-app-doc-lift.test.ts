@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   MigrationRunner,
@@ -16,8 +16,8 @@ const BEFORE_LIFT = "20260726_000001";
 const LIFT = "20260726_000002";
 
 const createAdapter = (): SQLiteMigrationAdapter => {
-  const db = new Database(":memory:");
-  db.pragma("journal_mode = WAL");
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA journal_mode = WAL");
   return new SQLiteMigrationAdapter(db);
 };
 

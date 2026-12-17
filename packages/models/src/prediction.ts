@@ -24,7 +24,7 @@ import {
   ModelChangeEvent,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { predictions } from "./schema/predictions.js";
 import { workflows } from "./schema/workflows.js";
 import { providerKeySource } from "./user-quota.js";
@@ -135,6 +135,20 @@ export interface ProjectSpendRow {
   node_type: string | null;
   billing_unit: string | null;
   metadata: Record<string, unknown> | null;
+}
+
+/**
+ * The ledger rows of one project, document and spend category inputs,
+ * summed. `usd` totals the priced rows and `unpriced` counts the rest.
+ */
+export interface ProjectSpendGroup {
+  project_id: string;
+  document_id: string | null;
+  node_type: string | null;
+  billing_unit: string | null;
+  metadata: Record<string, unknown> | null;
+  usd: number;
+  unpriced: number;
 }
 
 export interface ProviderAggregateResult {
@@ -410,13 +424,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    expiresAt: string
+    expiresAt: string,
+    ownerId?: string
   ): Promise<boolean> {
     return DurablePrediction.renewGenerationLease(
       id,
       workerId,
       version,
-      expiresAt
+      expiresAt,
+      ownerId
     );
   }
 
@@ -432,13 +448,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    providerRequestId: string
+    providerRequestId: string,
+    ownerId?: string
   ): Promise<boolean> {
     return DurablePrediction.bindProviderRequest(
       id,
       workerId,
       version,
-      providerRequestId
+      providerRequestId,
+      ownerId
     );
   }
 
@@ -456,13 +474,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    update: DurableGenerationTransition
+    update: DurableGenerationTransition,
+    ownerId?: string
   ): Promise<Prediction | null> {
     const transitioned = await DurablePrediction.transitionDurable(
       id,
       workerId,
       version,
-      update
+      update,
+      ownerId
     );
     return transitioned ? new Prediction(transitioned) : null;
   }
@@ -477,9 +497,10 @@ export class Prediction extends DBModel {
 
   static async requestCancellation(
     id: string,
-    userId: string
+    userId: string,
+    now?: string
   ): Promise<boolean> {
-    return DurablePrediction.requestCancellation(id, userId);
+    return DurablePrediction.requestCancellation(id, userId, now);
   }
 
   static async patchReconciliation(
@@ -707,6 +728,67 @@ export class Prediction extends DBModel {
   }
 
   /**
+   * Set columns on one of the user's rows, only while each column of
+   * `expect` holds the given value. Returns the row it wrote, or null when
+   * the row is missing, foreign, or a condition failed.
+   */
+  static async updateForUserIf(
+    userId: string,
+    id: string,
+    set: Record<string, unknown>,
+    expect: {
+      status?: string;
+      lifecycle_owner?: string;
+      reconcile_attempts?: number;
+    } = {}
+  ): Promise<Prediction | null> {
+    const db = getPortableDb();
+    const predicates = [eq(predictions.id, id), eq(predictions.user_id, userId)];
+    if (expect.status !== undefined) {
+      predicates.push(eq(predictions.status, expect.status));
+    }
+    if (expect.lifecycle_owner !== undefined) {
+      predicates.push(eq(predictions.lifecycle_owner, expect.lifecycle_owner));
+    }
+    if (expect.reconcile_attempts !== undefined) {
+      predicates.push(
+        eq(predictions.reconcile_attempts, expect.reconcile_attempts)
+      );
+    }
+    const rows = await db
+      .update(predictions)
+      .set(set)
+      .where(and(...predicates))
+      .returning();
+    return rows[0] ? new Prediction(rows[0]) : null;
+  }
+
+  /**
+   * The running rows the durable lifecycle does not own that started before
+   * `startedBeforeIso`, at most `limit`. A read: the caller closes each one.
+   */
+  static async interruptedCandidates(
+    startedBeforeIso: string,
+    limit: number,
+    userId: string | null = null
+  ): Promise<Prediction[]> {
+    const db = getPortableDb();
+    const predicates = [
+      eq(predictions.status, "running"),
+      ne(predictions.lifecycle_owner, "durable"),
+      lt(predictions.started_at, startedBeforeIso)
+    ];
+    if (userId !== null) predicates.push(eq(predictions.user_id, userId));
+    const rows = await db
+      .select()
+      .from(predictions)
+      .where(and(...predicates))
+      .orderBy(predictions.started_at)
+      .limit(Math.max(1, limit));
+    return rows.map((r: Record<string, unknown>) => new Prediction(r));
+  }
+
+  /**
    * Close the running rows a dead process left behind. A row a live process
    * is driving started after that process did, so `startedBeforeIso` — the
    * process start — cannot catch a real run. Returns the rows it closed.
@@ -830,6 +912,57 @@ export class Prediction extends DBModel {
       });
     }
     return totals;
+  }
+
+  /**
+   * A user's settled spend in some projects, summed by the database into one
+   * row per project, document and spend category inputs. The project list
+   * shows a total per card; reading every ledger row of every project to sum
+   * them was most of that call's cost.
+   */
+  static async spendGroupsByProject(
+    userId: string,
+    projectIds: readonly string[]
+  ): Promise<ProjectSpendGroup[]> {
+    if (projectIds.length === 0) return [];
+    const db = getPortableDb();
+    const rows = await db
+      .select({
+        project_id: predictions.project_id,
+        document_id: predictions.document_id,
+        node_type: predictions.node_type,
+        billing_unit: predictions.billing_unit,
+        metadata: predictions.metadata,
+        usd: sql<number | string | null>`SUM(${predictions.cost})`,
+        unpriced: sql<
+          number | string
+        >`SUM(CASE WHEN ${predictions.cost} IS NULL THEN 1 ELSE 0 END)`
+      })
+      .from(predictions)
+      .where(
+        and(
+          eq(predictions.user_id, userId),
+          inArray(predictions.project_id, [...projectIds]),
+          ne(predictions.status, "running")
+        )
+      )
+      .groupBy(
+        predictions.project_id,
+        predictions.document_id,
+        predictions.node_type,
+        predictions.billing_unit,
+        predictions.metadata
+      );
+    // PostgreSQL returns an integer SUM as a bigint string.
+    return rows.map((row) => ({
+      project_id: row.project_id ?? "",
+      document_id: row.document_id,
+      node_type: row.node_type,
+      billing_unit: row.billing_unit,
+      metadata: row.metadata,
+      usd: Number(row.usd ?? 0),
+      unpriced: Number(row.unpriced)
+    }));
   }
 
   static async paginate(

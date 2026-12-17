@@ -28,6 +28,8 @@ public:
 
         envAtk = 1.0 - std::exp(-1.0 / (sr * 0.008));
         envRel = 1.0 - std::exp(-1.0 / (sr * 0.045));
+        mixSmoother.prepare(sr, 12.0);
+        mixSeeded = false;
         reset();
     }
 
@@ -42,11 +44,24 @@ public:
         schmittHigh = false;
         subPolarity = 1.0;
         fundEnv = 0.0;
+        mixSmoother.reset(0.0);
+        mixSeeded = false;
     }
 
-    inline double process(double x, double mix) noexcept
+    inline double process(double x, double targetMix) noexcept
     {
-        if (mix < 0.003)
+        const double clampedMix = clampd(targetMix, 0.0, 1.0);
+        if (!mixSeeded)
+        {
+            mixSmoother.reset(clampedMix);
+            mixSeeded = true;
+        }
+        else
+        {
+            mixSmoother.setTarget(clampedMix);
+        }
+        const double mix = mixSmoother.next();
+        if (mix < 1.0e-4)
             return x;
 
         const double fund = detectHP.process(detectLP2.process(detectLP1.process(x)));
@@ -84,6 +99,8 @@ private:
     double fundEnv = 0.0;
     double envAtk = 0.01;
     double envRel = 0.001;
+    ParamSmoother mixSmoother;
+    bool mixSeeded = false;
 };
 
 // High-Passed Analog BBD Stereo Bass Chorus + Studio Early-Reflection Room + Mono-Low Tightener & Limiter.
@@ -122,6 +139,18 @@ public:
 
         limAtk = 1.0 - std::exp(-1.0 / (sr * 0.0008));
         limRel = 1.0 - std::exp(-1.0 / (sr * 0.065));
+
+        // Precompute quadrature rotation step for 0.62 Hz chorus LFO (zero per-sample sin/cos!)
+        const double lfoOmega = kTwoPi * 0.62 / sr;
+        lfoStepCos = std::cos(lfoOmega);
+        lfoStepSin = std::sin(lfoOmega);
+
+        chorusMixSmoother.prepare(sr, 12.0);
+        roomMixSmoother.prepare(sr, 12.0);
+        masterGainSmoother.prepare(sr, 12.0);
+        smoothersSeeded = false;
+        lastMasterGainDb = -999.0f;
+
         reset();
     }
 
@@ -141,12 +170,46 @@ public:
         roomHPF.reset();
         dcL.reset();
         dcR.reset();
-        lfoPhase = 0.0;
+        lfoCos = 1.0;
+        lfoSin = 0.0;
         limEnv = 0.0;
+        chorusMixSmoother.reset(0.0);
+        roomMixSmoother.reset(0.0);
+        masterGainSmoother.reset(1.0);
+        smoothersSeeded = false;
+        lastMasterGainDb = -999.0f;
     }
 
     inline StereoOut process(double monoInput, const BassParameters& params) noexcept
     {
+        // Smooth continuous parameters (hoisting dbToGain std::pow out of sample loop)
+        const double targetChorus = clampd(static_cast<double>(params.chorusMix), 0.0, 1.0);
+        const double targetRoom   = clampd(static_cast<double>(params.roomMix), 0.0, 1.0);
+        if (params.masterGainDb != lastMasterGainDb || !smoothersSeeded)
+        {
+            lastMasterGainDb = params.masterGainDb;
+            const double mg = static_cast<double>(dbToGain(params.masterGainDb));
+            if (!smoothersSeeded)
+                masterGainSmoother.reset(mg);
+            else
+                masterGainSmoother.setTarget(mg);
+        }
+        if (!smoothersSeeded)
+        {
+            chorusMixSmoother.reset(targetChorus);
+            roomMixSmoother.reset(targetRoom);
+            smoothersSeeded = true;
+        }
+        else
+        {
+            chorusMixSmoother.setTarget(targetChorus);
+            roomMixSmoother.setTarget(targetRoom);
+        }
+
+        const double cMix = chorusMixSmoother.next();
+        const double rMix = roomMixSmoother.next();
+        const double masterGain = masterGainSmoother.next();
+
         // Complementary phase-coherent crossover at 150 Hz:
         // lowMono + highMono == monoInput with ZERO phase notch at 150 Hz!
         const double lowMono = xoverLow.process(monoInput);
@@ -155,36 +218,34 @@ public:
         double hiL = highMono;
         double hiR = highMono;
 
-        // 1. High-Passed Analog BBD Stereo Bass Chorus
-        const double cMix = clampd(static_cast<double>(params.chorusMix), 0.0, 1.0);
-        if (cMix > 0.003)
+        // 1. High-Passed Analog BBD Stereo Bass Chorus (Cubic Hermite + quadrature oscillator)
+        if (cMix > 1.0e-4)
         {
-            lfoPhase += 0.62 / sampleRate; // Lush 0.62 Hz classic CE-2 bass chorus rate
-            if (lfoPhase >= 1.0) lfoPhase -= 1.0;
-
-            const double sL = std::sin(kTwoPi * lfoPhase);
-            const double sR = std::cos(kTwoPi * lfoPhase); // Quadrature 90-deg stereo spread
+            const double nextCos = lfoCos * lfoStepCos - lfoSin * lfoStepSin;
+            const double nextSin = lfoSin * lfoStepCos + lfoCos * lfoStepSin;
+            const double invNorm = 1.5 - 0.5 * (nextCos * nextCos + nextSin * nextSin);
+            lfoCos = nextCos * invNorm;
+            lfoSin = nextSin * invNorm;
 
             const double baseMs = 9.5;
             const double depthMs = 3.2;
-            const double dL = (baseMs + depthMs * sL) * 0.001 * sampleRate;
-            const double dR = (baseMs + depthMs * sR) * 0.001 * sampleRate;
+            const double dL = (baseMs + depthMs * lfoSin) * 0.001 * sampleRate;
+            const double dR = (baseMs + depthMs * lfoCos) * 0.001 * sampleRate;
 
             chorusL.push(highMono);
             chorusR.push(highMono);
 
-            const double wetL = chorusToneL.process(chorusL.readLinear(dL));
-            const double wetR = chorusToneR.process(chorusR.readLinear(dR));
+            const double wetL = chorusToneL.process(chorusL.readHermite(dL));
+            const double wetR = chorusToneR.process(chorusR.readHermite(dR));
 
             hiL = highMono * (1.0 - 0.35 * cMix) + wetL * (0.65 * cMix);
             hiR = highMono * (1.0 - 0.35 * cMix) + wetR * (0.65 * cMix);
         }
 
         // 2. Algorithmic Studio Room Early Reflections (high-passed so lows stay tight!)
-        const double rMix = clampd(static_cast<double>(params.roomMix), 0.0, 1.0);
         double roomL = 0.0;
         double roomR = 0.0;
-        if (rMix > 0.003)
+        if (rMix > 1.0e-4)
         {
             const double rIn = roomHPF.process(monoInput) * 0.45;
             std::array<double, 4> d {};
@@ -208,7 +269,6 @@ public:
         }
 
         // Recombine phase-coherent mono sub + stereo highs + studio room
-        const double masterGain = static_cast<double>(dbToGain(params.masterGainDb));
         double outL = (lowMono + hiL + roomL * rMix * 0.72) * masterGain;
         double outR = (lowMono + hiR + roomR * rMix * 0.72) * masterGain;
 
@@ -233,7 +293,15 @@ private:
 
     WaveguideDelay chorusL, chorusR;
     Biquad chorusToneL, chorusToneR;
-    double lfoPhase = 0.0;
+    double lfoCos = 1.0;
+    double lfoSin = 0.0;
+    double lfoStepCos = 1.0;
+    double lfoStepSin = 0.0;
+    ParamSmoother chorusMixSmoother;
+    ParamSmoother roomMixSmoother;
+    ParamSmoother masterGainSmoother;
+    bool smoothersSeeded = false;
+    float lastMasterGainDb = -999.0f;
 
     std::array<WaveguideDelay, 4> roomLines;
     std::array<int, 4> roomDelayLen { 600, 900, 1200, 1600 };

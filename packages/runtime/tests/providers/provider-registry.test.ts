@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   registerProvider,
+  registerLazyProvider,
+  loadProviderClass,
   getRegisteredProvider,
   getProvider,
+  isProviderConfigured,
   listRegisteredProviderIds
 } from "../../src/providers/provider-registry.js";
 import { FakeProvider } from "../../src/providers/fake-provider.js";
@@ -105,5 +108,45 @@ describe("provider-registry", () => {
     const p = (await getProvider(id, getSecret)) as SecretAwareFakeProvider;
     expect(p.receivedOptions.TEST_SECRET).toBe("value-of-TEST_SECRET");
     expect(calls).toEqual(["TEST_SECRET"]);
+  });
+
+  it("registerLazyProvider defers module loading until first instantiation and coalesces concurrent loads", async () => {
+    const id = uniqueId();
+    let loads = 0;
+    let releaseLoad!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseLoad = resolve;
+    });
+
+    registerLazyProvider(
+      id,
+      async () => {
+        loads += 1;
+        await gate;
+        return SecretAwareFakeProvider as any;
+      },
+      { LAZY_API_KEY: "" },
+      {},
+      { access: "remote_api", displayName: "Lazy Test Provider" }
+    );
+
+    const reg = getRegisteredProvider(id);
+    expect(reg?.cls).toBeUndefined();
+    expect(reg?.metadata.displayName).toBe("Lazy Test Provider");
+    expect(await isProviderConfigured(id, async () => "secret-val")).toBe(true);
+    expect(loads).toBe(0);
+
+    const first = getProvider(id, async () => "secret-val");
+    const second = loadProviderClass(id);
+    releaseLoad();
+
+    const [instance, ctor] = await Promise.all([first, second]);
+    expect(loads).toBe(1);
+    expect(ctor).toBe(SecretAwareFakeProvider);
+    expect(instance).toBeInstanceOf(SecretAwareFakeProvider);
+    expect((instance as SecretAwareFakeProvider).receivedOptions.LAZY_API_KEY).toBe(
+      "secret-val"
+    );
+    expect(getRegisteredProvider(id)?.cls).toBe(SecretAwareFakeProvider);
   });
 });

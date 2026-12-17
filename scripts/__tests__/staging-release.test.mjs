@@ -292,12 +292,11 @@ it("audits project and global installs before execution and verifies both FAL wo
   expect(audited[0]).toBe(calls[0][2].cwd);
   expect(audited[1]).toContain(join("@nodetool-ai", "cli"));
   expect(calls[1][1]).toEqual(["audit", "signatures"]);
-  expect(calls[2][1]).toEqual(["rebuild", "better-sqlite3", "--ignore-scripts=false", "--no-audit", "--no-fund"]);
-  expect(calls[3][1]).toEqual(["--version"]);
-  expect(calls[4][1]).toEqual(["packs", "add", "cli-workflow", "cli-harness", "fal", "--yes"]);
-  expect(calls[5][1]).toEqual(["audit", "signatures"]);
+  expect(calls[2][1]).toEqual(["--version"]);
+  expect(calls[3][1]).toEqual(["packs", "add", "cli-workflow", "cli-harness", "fal", "--yes"]);
+  expect(calls[4][1]).toEqual(["audit", "signatures"]);
   // Packs live in the pack project, so the expanded tree is audited there.
-  expect(calls[5][2].cwd).toMatch(/nodetool[\\/]packs[\\/][^\\/]+[\\/]g-0-0000000000000000$/);
+  expect(calls[4][2].cwd).toMatch(/nodetool[\\/]packs[\\/][^\\/]+[\\/]g-0-0000000000000000$/);
   const probe = calls.find(([, args]) => args[0] === "--input-type=module")[1][2];
   expect(probe.indexOf("loadCliPackSnapshot()")).toBeGreaterThan(-1);
   expect(probe.indexOf("loadCliPackSnapshot()")).toBeLessThan(probe.indexOf("@nodetool-ai/node-sdk"));
@@ -315,7 +314,6 @@ it("audits project and global installs before execution and verifies both FAL wo
     expect(calls.find(([command]) => command === "du")[2].cwd).toBe(join(globalPrefix, "lib"));
   }
   expect(calls[globalInstall + 1][1].slice(0, 4)).toEqual(["audit", "signatures", "--global=false", "--prefix"]);
-  expect(calls[globalInstall + 2][1].slice(0, 3)).toEqual(["rebuild", "better-sqlite3", "--ignore-scripts=false"]);
   expect(calls.filter(([, args]) => args.includes("--import"))).toHaveLength(2);
   const globalWorkflow = calls.findLastIndex(([, args]) => args.includes("--import"));
   const globalAudit = calls.findLastIndex(([, args]) => args[0] === "audit");

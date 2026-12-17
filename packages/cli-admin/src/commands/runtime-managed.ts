@@ -3,6 +3,7 @@
  * the installer the desktop app uses: the conda packages (Python, yt-dlp,
  * Rust), the downloaded applications (Blender, Chrome) and the Python node packs.
  */
+import { runtimeLocations } from "@nodetool-ai/config";
 import {
   AppBinaryRuntimePackage,
   CondaRuntimePackage,
@@ -16,14 +17,19 @@ import { createNodeRuntimeHost } from "@nodetool-ai/runtime-install/node-host";
 import type { RuntimePackageId } from "@nodetool-ai/protocol/missing-runtime-package";
 
 let host: RuntimeInstallHost | null = null;
+let hostRoot: string | null = null;
 
 /** The CLI's install host. Install output streams to stderr. */
 export function cliRuntimeHost(): RuntimeInstallHost {
-  host ??= createNodeRuntimeHost({
-    output: (line) => {
-      process.stderr.write(`${line}\n`);
-    }
-  });
+  const currentRoot = runtimeLocations().optionalNodeRoot ?? null;
+  if (!host || hostRoot !== currentRoot) {
+    host = createNodeRuntimeHost({
+      output: (line) => {
+        process.stderr.write(`${line}\n`);
+      }
+    });
+    hostRoot = currentRoot;
+  }
   return host;
 }
 

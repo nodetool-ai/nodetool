@@ -2,7 +2,6 @@
 // runner or QtNodes. The executable links the interface library, the QML
 // module and the editor's media QML types.
 #include "interfaces/NodeInspector.h"
-#include "media/VideoFrameView.h"
 
 #include <QQuickItem>
 #include <QQuickView>
@@ -12,6 +11,7 @@
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using nodetool::node_editor::GenerationReplay;
 using nodetool::node_editor::NodeInspector;
@@ -60,7 +60,6 @@ void click(QQuickView &view, QQuickItem *item) {
 class InspectorComponentTest : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() { nodetool::node_editor::registerMediaTypes(); }
 
     void fieldsCommitAndFooterRequestsGoUp() {
         NodeInspector inspector;

@@ -141,4 +141,84 @@ describe("shipped trigger examples run on a live adapter", () => {
       fs.rmSync(watchDir, { recursive: true, force: true });
     }
   }, 20000);
+
+  it("IntervalTrigger streams every tick into downstream Preview nodes without waiting for EOS", async () => {
+    const graph = {
+      nodes: [
+        {
+          id: "tick",
+          type: "nodetool.triggers.IntervalTrigger",
+          data: {
+            emit_on_start: true,
+            include_drift_compensation: true,
+            initial_delay_seconds: 0,
+            interval_seconds: 0.05,
+            max_events: 2
+          }
+        },
+        {
+          id: "p_type",
+          type: "nodetool.workflows.base_node.Preview",
+          data: { name: "event_type", value: null }
+        },
+        {
+          id: "p_ts",
+          type: "nodetool.workflows.base_node.Preview",
+          data: { name: "timestamp", value: null }
+        }
+      ],
+      edges: [
+        {
+          id: "e1",
+          source: "tick",
+          sourceHandle: "event_type",
+          target: "p_type",
+          targetHandle: "value"
+        },
+        {
+          id: "e2",
+          source: "tick",
+          sourceHandle: "timestamp",
+          target: "p_ts",
+          targetHandle: "value"
+        }
+      ]
+    };
+
+    const registry = new NodeRegistry();
+    registerBaseNodes(registry);
+    const session = await ExecutionSession.create({
+      graph,
+      registry,
+      resolveNodeType: createGraphNodeTypeResolver(registry).resolveNodeType,
+      jobId: "trigger-interval-preview",
+      params: {}
+    } as never);
+    const result = await session.result;
+    expect(result.error ?? null).toBeNull();
+    expect(result.status).toBe("completed");
+    const messages = (result.messages ?? []) as Array<Record<string, unknown>>;
+    const typeUpdates = messages.filter(
+      (m) => m.type === "output_update" && m.node_id === "p_type"
+    );
+    const tsUpdates = messages.filter(
+      (m) => m.type === "output_update" && m.node_id === "p_ts"
+    );
+    expect(typeUpdates.map((m) => m.value)).toEqual(["tick", "tick"]);
+    expect(tsUpdates).toHaveLength(2);
+    expect(typeof tsUpdates[0]?.value).toBe("string");
+    expect(typeof tsUpdates[1]?.value).toBe("string");
+    // Tick 1 must reach Preview before IntervalTrigger completes.
+    const firstPreviewIdx = messages.findIndex(
+      (m) => m.type === "output_update" && m.node_id === "p_ts"
+    );
+    const triggerDoneIdx = messages.findIndex(
+      (m) =>
+        m.type === "node_update" &&
+        m.node_id === "tick" &&
+        m.status === "completed"
+    );
+    expect(firstPreviewIdx).toBeGreaterThanOrEqual(0);
+    expect(triggerDoneIdx).toBeGreaterThan(firstPreviewIdx);
+  });
 });

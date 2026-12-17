@@ -44,7 +44,7 @@ describe("timeline audio solo", () => {
     expect(await resolvedAssets(sequence(true))).not.toContain("tone");
   });
 
-  it("silences embedded video audio while a sound track is soloed", async () => {
+  it("never resolves embedded video audio from picture tracks", async () => {
     const sequence = (solo: boolean) => sequenceWith(
       [soloTrack(solo), { id: "v", type: "video", index: 1, visible: true }],
       [{
@@ -52,7 +52,7 @@ describe("timeline audio solo", () => {
         currentAssetId: "shot", status: "generated", startMs: 0, durationMs: 1000
       }]
     );
-    expect(await resolvedAssets(sequence(false))).toContain("shot");
+    expect(await resolvedAssets(sequence(false))).not.toContain("shot");
     expect(await resolvedAssets(sequence(true))).not.toContain("shot");
   });
 });

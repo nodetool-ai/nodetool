@@ -28,6 +28,14 @@ const require = createRequire(import.meta.url);
 
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith("_")));
 const FAMILY = /^@nodetool-ai\/(runtime|storage|config|kernel)(\/.*)?$/;
+const GUEST_SAFE_SUBPATHS = new Set([
+  "@nodetool-ai/runtime/workspace",
+  "@nodetool-ai/runtime/providers",
+  "@nodetool-ai/runtime/chat",
+  "@nodetool-ai/runtime/media-ref",
+  "@nodetool-ai/config/paths",
+  "@nodetool-ai/config/types"
+]);
 const REQUIREMENTS_PLACEHOLDER = "__NODETOOL_NODE_REQUIREMENTS__";
 
 const SUBPATH_KEYS = Object.keys(MODULES).filter((key) => MODULES[key].subpaths);
@@ -36,6 +44,7 @@ const SUBPATH_KEYS = Object.keys(MODULES).filter((key) => MODULES[key].subpaths)
 export function contractKey(spec) {
   const bare = spec.startsWith("node:") ? spec.slice(5) : spec;
   if (BUILTINS.has(bare)) return `node:${bare}`;
+  if (GUEST_SAFE_SUBPATHS.has(spec)) return null;
   if (MODULES[spec]) return spec;
   const pkg = SUBPATH_KEYS.find((key) => spec.startsWith(`${key}/`));
   if (pkg) return pkg;

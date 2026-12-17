@@ -90,6 +90,8 @@ export const JA_HEADER = {
   starLabel: "GitHubでNodeToolにスターを付ける",
   discord: "Discordに参加",
   discordLabel: "NodeToolのDiscordに参加",
+  x: "Xで@mgeorgiをフォロー",
+  xLabel: "Xで@mgeorgiをフォロー",
   openMenu: "メニューを開く",
   closeMenu: "メニューを閉じる",
   menu: "サイトメニュー",

@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { is } from "drizzle-orm";
 import { SQLiteTable, getTableConfig } from "drizzle-orm/sqlite-core";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -31,7 +31,7 @@ for (const exported of Object.values(schema)) {
 }
 
 let dir: string;
-let migrated: Database.Database;
+let migrated: DatabaseSync;
 let appliedCount = 0;
 
 function chainColumns(tableName: string): ChainTable {
@@ -46,7 +46,7 @@ describe("migration chain vs Drizzle schema", () => {
     dir = mkdtempSync(join(tmpdir(), "nodetool-migration-parity-"));
     const dbPath = join(dir, "migrated.sqlite3");
     appliedCount = (await migrateSqliteDb(dbPath)).length;
-    migrated = new Database(dbPath, { readonly: true });
+    migrated = new DatabaseSync(dbPath, { readOnly: true });
   }, 60_000);
 
   afterAll(() => {

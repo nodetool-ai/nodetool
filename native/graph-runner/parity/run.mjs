@@ -226,7 +226,7 @@ const PROBE_GRAPH = {
 async function runProbe(box, opts, bundle, work, lib) {
   const file = join(work, "probe.json");
   writeFileSync(file, JSON.stringify(PROBE_GRAPH));
-  const r = await collect(box.spawn(opts.runner, ["run", "--bundle", bundle, "--graph", file]), 120_000);
+  const r = await collect(box.spawn(opts.runner, ["run", "--no-daemon", "--bundle", bundle, "--graph", file]), 120_000);
   const update = lib.parseStream(r.stdout).messages.find((m) => m.type === "output_update");
   if (!update) throw new Error(`load probe printed no report (exit ${r.status}):\n${r.stderr.slice(-2000)}`);
   return update.value;
@@ -344,6 +344,7 @@ async function runNativeAll(box, opts, bundle, cases, graphDir, onDone) {
         writeFileSync(file, JSON.stringify(c.graph));
         const args = [
           "run",
+          "--no-daemon",
           "--bundle",
           bundle,
           "--graph",

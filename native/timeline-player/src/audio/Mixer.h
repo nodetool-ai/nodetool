@@ -135,6 +135,8 @@ struct TrackPlan {
 struct VoicePlan {
     std::string clipId;
     std::string segmentId;  // stable within an expanded clip, empty without expansion
+    // The voice and immutable timeline snapshots independently retain the reader source.
+    std::shared_ptr<const nodetool::MediaLease> mediaLease;
     std::string mediaPath;  // the clip's `audioPath`, else its `mediaPath`
     double startMs = 0.0;
     double durationMs = 0.0;
