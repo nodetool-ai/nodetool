@@ -8,7 +8,9 @@
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { executeRaw, initTestDb } from "../src/db.js";
+import { eq } from "drizzle-orm";
+import { executeRaw, getPortableDb, initTestDb } from "../src/db.js";
+import { assets } from "../src/schema/assets.js";
 import {
   PERSONAL_PROJECT_KIND,
   PERSONAL_PROJECT_NAME,
@@ -1355,12 +1357,12 @@ describe("project entities", () => {
   beforeEach(initProjectFixtures);
 
   /** An entity is an image asset carrying the marker under this key. */
-  const entityAsset = (
+  const entityAsset = async (
     userId: string,
     name: string,
     over: Record<string, unknown> = {}
-  ) =>
-    Asset.create<Asset>({
+  ): Promise<Asset> => {
+    const created = await Asset.create<Asset>({
       user_id: userId,
       name,
       content_type: "image/png",
@@ -1374,6 +1376,17 @@ describe("project entities", () => {
       },
       ...over
     });
+    // Asset.beforeSave() stamps updated_at with now; apply explicit test
+    // timestamps directly so ordering assertions are deterministic.
+    if (typeof over["updated_at"] === "string") {
+      await getPortableDb()
+        .update(assets)
+        .set({ updated_at: over["updated_at"] })
+        .where(eq(assets.id, created.id));
+      created.updated_at = over["updated_at"];
+    }
+    return created;
+  };
 
   it("lists a project's entities and nobody else's", async () => {
     const mine = await entityAsset("u1", "Ada", { project_id: "p1" });

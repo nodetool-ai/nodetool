@@ -54,6 +54,12 @@ const OPENROUTER_IMAGE_MODELS: ImageModel[] = [
     supportedTasks: ["text_to_image"]
   },
   {
+    id: "meta/muse-image-2",
+    name: "Muse Image 2",
+    provider: "openrouter",
+    supportedTasks: ["text_to_image", "image_to_image"]
+  },
+  {
     id: "google/gemini-nano-banana-3",
     name: "Nano Banana 3",
     provider: "openrouter",

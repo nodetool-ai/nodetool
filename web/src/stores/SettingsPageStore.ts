@@ -64,6 +64,7 @@ const ANCHOR_TO_DESTINATION: Readonly<Record<string, SettingsDestination>> = {
   "provider-catalog": "providers",
   "custom-providers": "providers",
   "provider-options": "providers",
+  "providers-advanced": "providers",
   // General
   appearance: "general",
   notifications: "general",
@@ -73,6 +74,7 @@ const ANCHOR_TO_DESTINATION: Readonly<Record<string, SettingsDestination>> = {
   execution: "general",
   "canvas-navigation": "general",
   "storage-history": "general",
+  "general-advanced": "general",
   // Agents & tools
   "tool-permissions": "agents",
   "mcp-integration": "agents",
@@ -89,6 +91,7 @@ const ANCHOR_TO_DESTINATION: Readonly<Record<string, SettingsDestination>> = {
   observability: "integrations",
   "data-and-storage": "integrations",
   other: "integrations",
+  "integrations-advanced": "integrations",
   // Account & access
   "cloud-account": "account",
   vaults: "account",
@@ -107,6 +110,23 @@ const ANCHOR_TO_DESTINATION: Readonly<Record<string, SettingsDestination>> = {
   features: "about",
   links: "about"
 };
+
+/** Anchors living inside the collapsible Advanced group on General. */
+export const GENERAL_ADVANCED_ANCHORS: ReadonlySet<string> = new Set([
+  "editor",
+  "canvas-navigation",
+  "execution",
+  "general-advanced"
+]);
+
+/** Anchors living inside the collapsible Advanced group on Connections & services. */
+export const INTEGRATIONS_ADVANCED_ANCHORS: ReadonlySet<string> = new Set([
+  "rented-gpus",
+  "observability",
+  "data-and-storage",
+  "other",
+  "integrations-advanced"
+]);
 
 /**
  * Resolve any (possibly legacy) section + optional anchor into its canonical

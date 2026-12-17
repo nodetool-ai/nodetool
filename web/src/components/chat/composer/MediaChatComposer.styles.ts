@@ -1,6 +1,13 @@
 import { css } from "@emotion/react";
 import type { Theme } from "@mui/material/styles";
-import { MOTION, BORDER_RADIUS, dropZoneOverStyle, shadowColor } from "../../ui_primitives";
+import {
+  MOTION,
+  BORDER_RADIUS,
+  CONTROL,
+  SPACING,
+  dropZoneOverStyle,
+  shadowColor
+} from "../../ui_primitives";
 
 /**
  * Slick media-generation composer styles — a rounded glass surface with a
@@ -48,7 +55,83 @@ export const createMediaComposerStyles = (theme: Theme) =>
         }
       },
       // The shared drag-over look of every drop target (DropZone).
-      "&.dragging": dropZoneOverStyle(theme)
+      "&.dragging": dropZoneOverStyle(theme),
+      // Hosted inside an outer container (Home floating card or Create header),
+      // so the host owns the border and elevation while the inner anatomy stays identical.
+      "&.embedded": {
+        borderRadius: 0,
+        padding: `${theme.spacing(SPACING.lg)} ${theme.spacing(SPACING.lg)} ${theme.spacing(SPACING.sm)}`,
+        background: "transparent",
+        backdropFilter: "none",
+        border: "none",
+        boxShadow: "none",
+        gap: theme.spacing(SPACING.sm),
+        [theme.getColorSchemeSelector("dark")]: {
+          background: "transparent",
+          border: "none",
+          boxShadow: "none"
+        },
+        "&:focus-within": {
+          borderColor: "transparent",
+          boxShadow: "none",
+          [theme.getColorSchemeSelector("dark")]: {
+            borderColor: "transparent",
+            boxShadow: "none"
+          }
+        },
+        "&.floating": {
+          paddingBottom: theme.spacing(SPACING.md)
+        },
+        "&[data-compact='true']": {
+          padding: `${theme.spacing(SPACING.sm)} ${theme.spacing(SPACING.md)}`
+        },
+        "&.dragging": {
+          backgroundColor: theme.vars.palette.action.hover,
+          border: "none",
+          boxShadow: "none"
+        },
+        "textarea.media-compose-input": {
+          padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.sm)}`
+        },
+        ".media-chip-row": {
+          padding: 0
+        },
+        ".media-file-preview-row, .mentioned-entities": {
+          padding: 0
+        },
+        ".media-control-chip": {
+          borderColor: theme.vars.palette.divider
+        }
+      }
+    },
+
+    ".media-compose-card:not(.embedded) .create-mode-row, .media-compose-card:not(.embedded) .create-variable-tray": {
+      padding: `0 ${theme.spacing(1)}`,
+      boxSizing: "border-box"
+    },
+
+    ".create-variable-tray.floating-tray": {
+      paddingBottom: theme.spacing(SPACING.sm),
+      borderBottom: `1px solid ${theme.vars.palette.divider}`
+    },
+
+    ".prompt-input-row": {
+      display: "flex",
+      alignItems: "stretch",
+      flexDirection: "column",
+      gap: theme.spacing(SPACING.sm),
+      width: "100%",
+      minWidth: 0,
+      "&.compact": {
+        flexDirection: "row",
+        alignItems: "center",
+        "textarea.media-compose-input": {
+          flex: "1 1 0",
+          minWidth: 0,
+          minHeight: CONTROL.height.lg,
+          padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.sm)}`
+        }
+      }
     },
 
     ".media-compose-card textarea.media-compose-input": {
@@ -101,6 +184,47 @@ export const createMediaComposerStyles = (theme: Theme) =>
       alignItems: "center",
       gap: theme.spacing(1),
       flexWrap: "nowrap"
+    },
+
+    // Media modes carry a variable strip of model/setting chips beside the
+    // price line and Generate button. Keep them on one scrollable strip on
+    // wide hosts and wrap cleanly on narrow docks and phones.
+    ".media-chip-row.media-mode": {
+      minHeight: CONTROL.height.lg,
+      ".media-chip-main": {
+        flex: "1 1 auto",
+        minWidth: 0
+      },
+      ".create-mode-chips": {
+        flex: "1 1 auto",
+        minWidth: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: theme.spacing(SPACING.xs),
+        flexWrap: "nowrap",
+        overflowX: "auto",
+        paddingRight: theme.spacing(SPACING.lg),
+        maskImage: `linear-gradient(to right, currentColor 0%, currentColor calc(100% - ${theme.spacing(SPACING.xl)}), transparent 100%)`,
+        scrollbarWidth: "none",
+        "&::-webkit-scrollbar": { display: "none" },
+        "& > *": { flexShrink: 0 }
+      },
+      ".media-primary-action": {
+        flex: "0 0 auto",
+        marginLeft: "auto"
+      },
+      "&.narrow": {
+        flexWrap: "wrap",
+        rowGap: theme.spacing(SPACING.xs),
+        ".media-chip-main": {
+          flex: "1 0 100%",
+          maxWidth: "100%"
+        },
+        ".media-primary-action": {
+          flex: "1 0 100%",
+          justifyContent: "flex-end"
+        }
+      }
     },
 
     // A narrow card keeps every chip on one line and trims chip padding so the
@@ -304,8 +428,53 @@ export const createMediaComposerStyles = (theme: Theme) =>
         flexWrap: "nowrap",
         padding: 0
       },
+      ".media-chip-row.media-mode": {
+        flexWrap: "wrap",
+        rowGap: theme.spacing(SPACING.sm),
+        ".media-chip-main": {
+          flex: "1 0 100%",
+          maxWidth: "100%",
+          flexWrap: "wrap",
+          rowGap: theme.spacing(SPACING.xs)
+        },
+        // The setting chips flow in one wrapping row with the + button and
+        // the takes chip, so + never sits alone on its own line.
+        ".create-mode-chips": {
+          display: "contents",
+          ".media-control-chip": {
+            flexShrink: 0,
+            height: CONTROL.height.sm,
+            padding: `0 ${theme.spacing(SPACING.sm)}`
+          }
+        },
+        ".media-primary-action": {
+          flex: "1 0 100%",
+          justifyContent: "flex-end"
+        }
+      },
       ".media-file-preview-row, .mentioned-entities": {
         padding: `0 ${theme.spacing(3)}`
+      },
+      // The idle bar is always empty, so its one line is the placeholder:
+      // it ends in an ellipsis instead of growing the bar to three lines,
+      // and the kind button shows its icon only to leave the prompt room.
+      ".prompt-input-row.compact": {
+        "textarea.media-compose-input": {
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.sm)}`,
+          "&::placeholder": {
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis"
+          }
+        },
+        ".prompt-kind-button": {
+          padding: `0 ${theme.spacing(SPACING.sm)}`,
+          ".MuiButton-startIcon": { margin: 0 },
+          ".prompt-kind-label": { display: "none" }
+        }
       },
       // Keep the left chip cluster unclipped at its natural width on phones;
       // the trailing model chip truncates cleanly inside .media-primary-action.

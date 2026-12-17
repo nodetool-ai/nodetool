@@ -434554,5 +434554,1068 @@
       }
     ],
     "moduleName": "video_to_video"
+  },
+  {
+    "endpointId": "meta/muse-image-2/edit",
+    "className": "MuseImage2Edit",
+    "docstring": "Meta Muse Image 2 Edit makes scoped edits to 1 to 10 reference images, named @Image1 to @Image10 in the prompt, and keeps the rest of the image intact.",
+    "tags": [
+      "editing",
+      "image-to-image",
+      "img2img",
+      "meta",
+      "muse"
+    ],
+    "useCases": [
+      "Edit an image from a written instruction",
+      "Compose a new image from several references",
+      "Replace or remove objects in a photo",
+      "Keep a subject consistent across images",
+      "Iterate on an image over several edits"
+    ],
+    "inputFields": [
+      {
+        "name": "image_size",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": null,
+        "description": "Exact output size in pixels, as {width, height} or a preset (square_hd, square, portrait_4_3, portrait_16_9, landscape_4_3, landscape_16_9). Each side is rounded up to a multiple of 16; the result must be 262,144 to 4,608,000 pixels (up to about 4.6 megapixels, e.g. 2560x1792) with an aspect ratio from 1:4 to 4:1. Takes precedence over `aspect_ratio`. Set it on edits to keep the input's size; otherwise an edit may come back larger.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "ImageSize",
+        "enumValues": [
+          "square_hd",
+          "square",
+          "portrait_4_3",
+          "portrait_16_9",
+          "landscape_4_3",
+          "landscape_16_9"
+        ]
+      },
+      {
+        "name": "images",
+        "tsType": "image[]",
+        "propType": "list[image]",
+        "default": [],
+        "description": "Reference images used for the edit. Provide between 1 and 10 HTTP(S) or data URLs.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 10,
+        "apiParamName": "image_urls"
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "The text prompt used to generate or edit the image.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1
+      },
+      {
+        "name": "sync_mode",
+        "tsType": "boolean",
+        "propType": "bool",
+        "default": false,
+        "description": "If `True`, the image is returned as a data URI and is not persisted in the request history.",
+        "fieldType": "input",
+        "required": false
+      },
+      {
+        "name": "output_format",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "webp",
+        "description": "The format of the generated image.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "OutputFormat",
+        "enumValues": [
+          "jpeg",
+          "png",
+          "webp"
+        ]
+      },
+      {
+        "name": "aspect_ratio",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "Any custom output aspect ratio as \"width:height\", for example \"16:9\", \"5:4\", or \"1920:1200\". The ratio must be between 1:4 and 4:1. Only the ratio is used: the image is rendered at roughly 2.4 megapixels with each side a multiple of 16. If omitted, the model chooses the output dimensions automatically.",
+        "fieldType": "input",
+        "required": false
+      },
+      {
+        "name": "num_images",
+        "tsType": "number",
+        "propType": "int",
+        "default": 1,
+        "description": "The number of edited images to generate.",
+        "fieldType": "input",
+        "required": false,
+        "min": 1,
+        "max": 10
+      }
+    ],
+    "outputType": "image",
+    "outputFields": [
+      {
+        "name": "images",
+        "tsType": "Image[]",
+        "propType": "list[Image]",
+        "default": [],
+        "description": "The generated or edited images.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "ImageSize",
+        "values": [
+          [
+            "SQUARE_HD",
+            "square_hd"
+          ],
+          [
+            "SQUARE",
+            "square"
+          ],
+          [
+            "PORTRAIT_4_3",
+            "portrait_4_3"
+          ],
+          [
+            "PORTRAIT_16_9",
+            "portrait_16_9"
+          ],
+          [
+            "LANDSCAPE_4_3",
+            "landscape_4_3"
+          ],
+          [
+            "LANDSCAPE_16_9",
+            "landscape_16_9"
+          ]
+        ],
+        "description": "Exact output size in pixels, as {width, height} or a preset (square_hd, square, portrait_4_3, portrait_16_9, landscape_4_3, landscape_16_9). Each side is rounded up to a multiple of 16; the result must be 262,144 to 4,608,000 pixels (up to about 4.6 megapixels, e.g. 2560x1792) with an aspect ratio from 1:4 to 4:1. Takes precedence over `aspect_ratio`. Set it on edits to keep the input's size; otherwise an edit may come back larger."
+      },
+      {
+        "name": "OutputFormat",
+        "values": [
+          [
+            "JPEG",
+            "jpeg"
+          ],
+          [
+            "PNG",
+            "png"
+          ],
+          [
+            "WEBP",
+            "webp"
+          ]
+        ],
+        "description": "The format of the generated image."
+      }
+    ],
+    "moduleName": "image_to_image"
+  },
+  {
+    "endpointId": "meta/muse-video-2/image-to-video",
+    "className": "MuseVideo2ImageToVideo",
+    "docstring": "Meta Muse Video 2 animates a start image into a 4 to 30 second 720p video with synchronized sound.",
+    "tags": [
+      "image-to-video",
+      "meta",
+      "muse",
+      "video",
+      "audio"
+    ],
+    "useCases": [
+      "Animate a still into a shot with sound",
+      "Turn a generated keyframe into a clip",
+      "Bring a product photo to life",
+      "Start a scene from a storyboard frame",
+      "Make a vertical clip from a portrait"
+    ],
+    "inputFields": [
+      {
+        "name": "image",
+        "tsType": "image",
+        "propType": "image",
+        "default": null,
+        "description": "Image used as the first frame of the video.",
+        "fieldType": "input",
+        "required": true,
+        "apiParamName": "image_url"
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "Text prompt describing the motion.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 9964
+      },
+      {
+        "name": "duration",
+        "tsType": "number",
+        "propType": "int",
+        "default": 5,
+        "description": "Video duration in seconds.",
+        "fieldType": "input",
+        "required": false,
+        "min": 4,
+        "max": 30
+      },
+      {
+        "name": "aspect_ratio",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": null,
+        "description": "Aspect ratio of the generated video. If omitted, the supported ratio closest to the input image is used.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "AspectRatio",
+        "enumValues": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "21:9"
+        ]
+      },
+      {
+        "name": "resolution",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "720p",
+        "description": "Resolution of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "Resolution",
+        "enumValues": [
+          "720p"
+        ]
+      }
+    ],
+    "outputType": "video",
+    "outputFields": [
+      {
+        "name": "video",
+        "tsType": "video",
+        "propType": "video",
+        "default": null,
+        "description": "The generated video.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "AspectRatio",
+        "values": [
+          [
+            "RATIO_16_9",
+            "16:9"
+          ],
+          [
+            "RATIO_9_16",
+            "9:16"
+          ],
+          [
+            "RATIO_1_1",
+            "1:1"
+          ],
+          [
+            "RATIO_4_3",
+            "4:3"
+          ],
+          [
+            "RATIO_3_4",
+            "3:4"
+          ],
+          [
+            "RATIO_21_9",
+            "21:9"
+          ]
+        ],
+        "description": "Aspect ratio of the generated video. If omitted, the supported ratio closest to the input image is used."
+      },
+      {
+        "name": "Resolution",
+        "values": [
+          [
+            "VALUE_720P",
+            "720p"
+          ]
+        ],
+        "description": "Resolution of the generated video."
+      }
+    ],
+    "moduleName": "image_to_video"
+  },
+  {
+    "endpointId": "meta/muse-video-2/reference-to-video",
+    "className": "MuseVideo2ReferenceToVideo",
+    "docstring": "Meta Muse Video 2 generates video from up to 20 reference images and 5 voice or music clips, named @Image1 and @Audio1 in the prompt.",
+    "tags": [
+      "reference-to-video",
+      "meta",
+      "muse",
+      "video",
+      "audio"
+    ],
+    "useCases": [
+      "Keep a character consistent across shots",
+      "Place a product in a generated scene",
+      "Match a voice from a reference recording",
+      "Build a scene from location and cast references",
+      "Score a clip with a reference music track"
+    ],
+    "inputFields": [
+      {
+        "name": "reference_images",
+        "tsType": "image[]",
+        "propType": "list[image]",
+        "default": [],
+        "description": "Up to 20 reference images (characters, products, places, first frames), named @Image1, @Image2, ... in the prompt.",
+        "fieldType": "input",
+        "required": false,
+        "max": 20,
+        "apiParamName": "reference_image_urls"
+      },
+      {
+        "name": "aspect_ratio",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "16:9",
+        "description": "Aspect ratio of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "AspectRatio",
+        "enumValues": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "21:9"
+        ]
+      },
+      {
+        "name": "resolution",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "720p",
+        "description": "Resolution of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "Resolution",
+        "enumValues": [
+          "720p"
+        ]
+      },
+      {
+        "name": "duration",
+        "tsType": "number",
+        "propType": "int",
+        "default": 5,
+        "description": "Video duration in seconds.",
+        "fieldType": "input",
+        "required": false,
+        "min": 4,
+        "max": 30
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "What happens in the clip. Refer to inputs as @Image1, @Image2, ... (reference_image_urls), @Video1, ... (video_urls) and @Audio1, ... (reference_audio_urls), in the order you send them. Put dialogue in quotes with the speaker.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 10000
+      },
+      {
+        "name": "reference_audio_urls",
+        "tsType": "audio[]",
+        "propType": "list[audio]",
+        "default": [],
+        "description": "Up to 5 voice or music clips, named @Audio1, @Audio2, ... in the prompt. Converted to WAV; only the first 30 seconds of each are used.",
+        "fieldType": "input",
+        "required": false,
+        "max": 5
+      }
+    ],
+    "outputType": "video",
+    "outputFields": [
+      {
+        "name": "video",
+        "tsType": "video",
+        "propType": "video",
+        "default": null,
+        "description": "The generated video.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "AspectRatio",
+        "values": [
+          [
+            "RATIO_16_9",
+            "16:9"
+          ],
+          [
+            "RATIO_9_16",
+            "9:16"
+          ],
+          [
+            "RATIO_1_1",
+            "1:1"
+          ],
+          [
+            "RATIO_4_3",
+            "4:3"
+          ],
+          [
+            "RATIO_3_4",
+            "3:4"
+          ],
+          [
+            "RATIO_21_9",
+            "21:9"
+          ]
+        ],
+        "description": "Aspect ratio of the generated video."
+      },
+      {
+        "name": "Resolution",
+        "values": [
+          [
+            "VALUE_720P",
+            "720p"
+          ]
+        ],
+        "description": "Resolution of the generated video."
+      }
+    ],
+    "moduleName": "image_to_video"
+  },
+  {
+    "endpointId": "meta/muse-image-2",
+    "className": "MuseImage2",
+    "docstring": "Meta Muse Image 2 generates 1 to 10 images from text at any aspect ratio from 1:4 to 4:1.",
+    "tags": [
+      "generation",
+      "text-to-image",
+      "txt2img",
+      "meta",
+      "muse"
+    ],
+    "useCases": [
+      "Generate photorealistic images from prompts",
+      "Create character sheets and locations for video",
+      "Produce marketing and editorial visuals",
+      "Generate several variations in one request",
+      "Render wide banners and tall posters"
+    ],
+    "inputFields": [
+      {
+        "name": "image_size",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": null,
+        "description": "Exact output size in pixels, as {width, height} or a preset (square_hd, square, portrait_4_3, portrait_16_9, landscape_4_3, landscape_16_9). Each side is rounded up to a multiple of 16; the result must be 262,144 to 4,608,000 pixels (up to about 4.6 megapixels, e.g. 2560x1792) with an aspect ratio from 1:4 to 4:1. Takes precedence over `aspect_ratio`. Set it on edits to keep the input's size; otherwise an edit may come back larger.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "ImageSize",
+        "enumValues": [
+          "square_hd",
+          "square",
+          "portrait_4_3",
+          "portrait_16_9",
+          "landscape_4_3",
+          "landscape_16_9"
+        ]
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "The text prompt used to generate or edit the image.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1
+      },
+      {
+        "name": "sync_mode",
+        "tsType": "boolean",
+        "propType": "bool",
+        "default": false,
+        "description": "If `True`, the image is returned as a data URI and is not persisted in the request history.",
+        "fieldType": "input",
+        "required": false
+      },
+      {
+        "name": "output_format",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "webp",
+        "description": "The format of the generated image.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "OutputFormat",
+        "enumValues": [
+          "jpeg",
+          "png",
+          "webp"
+        ]
+      },
+      {
+        "name": "aspect_ratio",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "Any custom output aspect ratio as \"width:height\", for example \"16:9\", \"5:4\", or \"1920:1200\". The ratio must be between 1:4 and 4:1. Only the ratio is used: the image is rendered at roughly 2.4 megapixels with each side a multiple of 16. If omitted, the model chooses the output dimensions automatically.",
+        "fieldType": "input",
+        "required": false
+      },
+      {
+        "name": "num_images",
+        "tsType": "number",
+        "propType": "int",
+        "default": 1,
+        "description": "The number of images to generate.",
+        "fieldType": "input",
+        "required": false,
+        "min": 1,
+        "max": 10
+      }
+    ],
+    "outputType": "image",
+    "outputFields": [
+      {
+        "name": "images",
+        "tsType": "Image[]",
+        "propType": "list[Image]",
+        "default": [],
+        "description": "The generated or edited images.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "ImageSize",
+        "values": [
+          [
+            "SQUARE_HD",
+            "square_hd"
+          ],
+          [
+            "SQUARE",
+            "square"
+          ],
+          [
+            "PORTRAIT_4_3",
+            "portrait_4_3"
+          ],
+          [
+            "PORTRAIT_16_9",
+            "portrait_16_9"
+          ],
+          [
+            "LANDSCAPE_4_3",
+            "landscape_4_3"
+          ],
+          [
+            "LANDSCAPE_16_9",
+            "landscape_16_9"
+          ]
+        ],
+        "description": "Exact output size in pixels, as {width, height} or a preset (square_hd, square, portrait_4_3, portrait_16_9, landscape_4_3, landscape_16_9). Each side is rounded up to a multiple of 16; the result must be 262,144 to 4,608,000 pixels (up to about 4.6 megapixels, e.g. 2560x1792) with an aspect ratio from 1:4 to 4:1. Takes precedence over `aspect_ratio`. Set it on edits to keep the input's size; otherwise an edit may come back larger."
+      },
+      {
+        "name": "OutputFormat",
+        "values": [
+          [
+            "JPEG",
+            "jpeg"
+          ],
+          [
+            "PNG",
+            "png"
+          ],
+          [
+            "WEBP",
+            "webp"
+          ]
+        ],
+        "description": "The format of the generated image."
+      }
+    ],
+    "moduleName": "text_to_image"
+  },
+  {
+    "endpointId": "meta/muse-video-2/text-to-video",
+    "className": "MuseVideo2TextToVideo",
+    "docstring": "Meta Muse Video 2 generates 4 to 30 second 720p video with synchronized sound from a text prompt.",
+    "tags": [
+      "text-to-video",
+      "meta",
+      "muse",
+      "video",
+      "audio"
+    ],
+    "useCases": [
+      "Generate a scene with dialogue and sound from a prompt",
+      "Create social clips in vertical or widescreen formats",
+      "Produce long single shots up to 30 seconds",
+      "Draft ad and story beats with native audio",
+      "Prototype camera moves and film looks"
+    ],
+    "inputFields": [
+      {
+        "name": "aspect_ratio",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "16:9",
+        "description": "Aspect ratio of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "AspectRatio",
+        "enumValues": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "21:9"
+        ]
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "Text prompt describing the video to generate.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 10000
+      },
+      {
+        "name": "duration",
+        "tsType": "number",
+        "propType": "int",
+        "default": 5,
+        "description": "Video duration in seconds.",
+        "fieldType": "input",
+        "required": false,
+        "min": 4,
+        "max": 30
+      },
+      {
+        "name": "resolution",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "720p",
+        "description": "Resolution of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "Resolution",
+        "enumValues": [
+          "720p"
+        ]
+      }
+    ],
+    "outputType": "video",
+    "outputFields": [
+      {
+        "name": "video",
+        "tsType": "video",
+        "propType": "video",
+        "default": null,
+        "description": "The generated video.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "AspectRatio",
+        "values": [
+          [
+            "RATIO_16_9",
+            "16:9"
+          ],
+          [
+            "RATIO_9_16",
+            "9:16"
+          ],
+          [
+            "RATIO_1_1",
+            "1:1"
+          ],
+          [
+            "RATIO_4_3",
+            "4:3"
+          ],
+          [
+            "RATIO_3_4",
+            "3:4"
+          ],
+          [
+            "RATIO_21_9",
+            "21:9"
+          ]
+        ],
+        "description": "Aspect ratio of the generated video."
+      },
+      {
+        "name": "Resolution",
+        "values": [
+          [
+            "VALUE_720P",
+            "720p"
+          ]
+        ],
+        "description": "Resolution of the generated video."
+      }
+    ],
+    "moduleName": "text_to_video"
+  },
+  {
+    "endpointId": "meta/muse-video-2/continue-video",
+    "className": "MuseVideo2ContinueVideo",
+    "docstring": "Meta Muse Video 2 continues a clip from its final frame with 4 to 30 seconds of new footage and sound. The output holds only the new footage.",
+    "tags": [
+      "video-to-video",
+      "meta",
+      "muse",
+      "video",
+      "extend-video"
+    ],
+    "useCases": [
+      "Continue a shot past its last frame",
+      "Build a long scene from several clips",
+      "Add the next story beat to a clip",
+      "Keep characters and sound consistent across a cut",
+      "Extend a generated clip with new action"
+    ],
+    "inputFields": [
+      {
+        "name": "video",
+        "tsType": "video",
+        "propType": "video",
+        "default": null,
+        "description": "The clip to continue, at least 4 seconds long. Only its last 30 seconds are sent. The output contains only the new clip.",
+        "fieldType": "input",
+        "required": true,
+        "apiParamName": "video_url"
+      },
+      {
+        "name": "reference_images",
+        "tsType": "image[]",
+        "propType": "list[image]",
+        "default": [],
+        "description": "Up to 20 reference images (characters, products, places, first frames), named @Image1, @Image2, ... in the prompt.",
+        "fieldType": "input",
+        "required": false,
+        "max": 20,
+        "apiParamName": "reference_image_urls"
+      },
+      {
+        "name": "aspect_ratio",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": null,
+        "description": "Aspect ratio of the generated video. If omitted, the supported ratio closest to the input video is used.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "AspectRatio",
+        "enumValues": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "21:9"
+        ]
+      },
+      {
+        "name": "resolution",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "720p",
+        "description": "Resolution of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "Resolution",
+        "enumValues": [
+          "720p"
+        ]
+      },
+      {
+        "name": "duration",
+        "tsType": "number",
+        "propType": "int",
+        "default": 5,
+        "description": "Video duration in seconds.",
+        "fieldType": "input",
+        "required": false,
+        "min": 4,
+        "max": 30
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "Only what happens next; the new clip picks up from the last frame of the video. Say \"Hard cut to\" and a new place for a clean break. Refer to inputs as @Image1, @Image2, ... (reference_image_urls), @Video1, ... (video_urls) and @Audio1, ... (reference_audio_urls), in the order you send them. Put dialogue in quotes with the speaker.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 10000
+      },
+      {
+        "name": "reference_audio_urls",
+        "tsType": "audio[]",
+        "propType": "list[audio]",
+        "default": [],
+        "description": "Up to 5 voice or music clips, named @Audio1, @Audio2, ... in the prompt. Converted to WAV; only the first 30 seconds of each are used.",
+        "fieldType": "input",
+        "required": false,
+        "max": 5
+      }
+    ],
+    "outputType": "video",
+    "outputFields": [
+      {
+        "name": "video",
+        "tsType": "video",
+        "propType": "video",
+        "default": null,
+        "description": "The generated video.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "AspectRatio",
+        "values": [
+          [
+            "RATIO_16_9",
+            "16:9"
+          ],
+          [
+            "RATIO_9_16",
+            "9:16"
+          ],
+          [
+            "RATIO_1_1",
+            "1:1"
+          ],
+          [
+            "RATIO_4_3",
+            "4:3"
+          ],
+          [
+            "RATIO_3_4",
+            "3:4"
+          ],
+          [
+            "RATIO_21_9",
+            "21:9"
+          ]
+        ],
+        "description": "Aspect ratio of the generated video. If omitted, the supported ratio closest to the input video is used."
+      },
+      {
+        "name": "Resolution",
+        "values": [
+          [
+            "VALUE_720P",
+            "720p"
+          ]
+        ],
+        "description": "Resolution of the generated video."
+      }
+    ],
+    "moduleName": "video_to_video"
+  },
+  {
+    "endpointId": "meta/muse-video-2/video-to-video",
+    "className": "MuseVideo2VideoToVideo",
+    "docstring": "Meta Muse Video 2 edits up to 5 source videos from a prompt, changing look, camera, motion or sound, with optional image and audio references.",
+    "tags": [
+      "video-to-video",
+      "meta",
+      "muse",
+      "video",
+      "edit-video"
+    ],
+    "useCases": [
+      "Restyle a clip from a written instruction",
+      "Swap a character or product in footage",
+      "Change camera framing or motion",
+      "Replace the sound or dialogue of a clip",
+      "Combine several clips into one edit"
+    ],
+    "inputFields": [
+      {
+        "name": "reference_audio_urls",
+        "tsType": "audio[]",
+        "propType": "list[audio]",
+        "default": [],
+        "description": "Up to 5 voice or music clips, named @Audio1, @Audio2, ... in the prompt. Converted to WAV; only the first 30 seconds of each are used.",
+        "fieldType": "input",
+        "required": false,
+        "max": 5
+      },
+      {
+        "name": "video_urls",
+        "tsType": "video[]",
+        "propType": "list[video]",
+        "default": [],
+        "description": "Up to 5 videos to edit or reference, named @Video1, @Video2, ... in the prompt. Each must be at least 4 seconds and all together at most 30 seconds. They are converted to the output size at 24 fps.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 5
+      },
+      {
+        "name": "aspect_ratio",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": null,
+        "description": "Aspect ratio of the generated video. If omitted, the supported ratio closest to the first video is used.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "AspectRatio",
+        "enumValues": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "21:9"
+        ]
+      },
+      {
+        "name": "resolution",
+        "tsType": "enum",
+        "propType": "enum",
+        "default": "720p",
+        "description": "Resolution of the generated video.",
+        "fieldType": "input",
+        "required": false,
+        "enumRef": "Resolution",
+        "enumValues": [
+          "720p"
+        ]
+      },
+      {
+        "name": "duration",
+        "tsType": "number",
+        "propType": "int",
+        "default": 5,
+        "description": "Video duration in seconds.",
+        "fieldType": "input",
+        "required": false,
+        "min": 4,
+        "max": 30
+      },
+      {
+        "name": "reference_images",
+        "tsType": "image[]",
+        "propType": "list[image]",
+        "default": [],
+        "description": "Up to 20 reference images (characters, products, places, first frames), named @Image1, @Image2, ... in the prompt.",
+        "fieldType": "input",
+        "required": false,
+        "max": 20,
+        "apiParamName": "reference_image_urls"
+      },
+      {
+        "name": "prompt",
+        "tsType": "string",
+        "propType": "str",
+        "default": "",
+        "description": "What to change in @Video1: restyle it, add, remove or replace an object or character, add effects, or change the camera or motion. Whole-clip changes (time of day, weather, outfits) work best. Refer to inputs as @Image1, @Image2, ... (reference_image_urls), @Video1, ... (video_urls) and @Audio1, ... (reference_audio_urls), in the order you send them. Put dialogue in quotes with the speaker.",
+        "fieldType": "input",
+        "required": true,
+        "min": 1,
+        "max": 10000
+      }
+    ],
+    "outputType": "video",
+    "outputFields": [
+      {
+        "name": "video",
+        "tsType": "video",
+        "propType": "video",
+        "default": null,
+        "description": "The generated video.",
+        "fieldType": "output",
+        "required": true
+      }
+    ],
+    "enums": [
+      {
+        "name": "AspectRatio",
+        "values": [
+          [
+            "RATIO_16_9",
+            "16:9"
+          ],
+          [
+            "RATIO_9_16",
+            "9:16"
+          ],
+          [
+            "RATIO_1_1",
+            "1:1"
+          ],
+          [
+            "RATIO_4_3",
+            "4:3"
+          ],
+          [
+            "RATIO_3_4",
+            "3:4"
+          ],
+          [
+            "RATIO_21_9",
+            "21:9"
+          ]
+        ],
+        "description": "Aspect ratio of the generated video. If omitted, the supported ratio closest to the first video is used."
+      },
+      {
+        "name": "Resolution",
+        "values": [
+          [
+            "VALUE_720P",
+            "720p"
+          ]
+        ],
+        "description": "Resolution of the generated video."
+      }
+    ],
+    "moduleName": "video_to_video"
   }
 ]

@@ -1,4 +1,6 @@
 import {
+  GENERAL_ADVANCED_ANCHORS,
+  INTEGRATIONS_ADVANCED_ANCHORS,
   LEGACY_SETTINGS_TAB_SECTIONS,
   SETTINGS_DESTINATIONS,
   SETTINGS_SECTIONS,
@@ -110,5 +112,47 @@ describe("SettingsPageStore", () => {
     expect(useSettingsPageStore.getState().section).toBe("agents");
     expect(useSettingsPageStore.getState().anchor).toBe("tool-permissions");
     expect(useSettingsPageStore.getState().anchorRequestId).toBe(firstId + 1);
+  });
+
+  it("tracks General and Integrations Advanced anchors and resolves deep links to them", () => {
+    expect([...GENERAL_ADVANCED_ANCHORS]).toEqual([
+      "editor",
+      "canvas-navigation",
+      "execution",
+      "general-advanced"
+    ]);
+    expect(GENERAL_ADVANCED_ANCHORS.has("storage-history")).toBe(false);
+    expect(GENERAL_ADVANCED_ANCHORS.has("appearance")).toBe(false);
+
+    expect([...INTEGRATIONS_ADVANCED_ANCHORS]).toEqual([
+      "rented-gpus",
+      "observability",
+      "data-and-storage",
+      "other",
+      "integrations-advanced"
+    ]);
+    expect(INTEGRATIONS_ADVANCED_ANCHORS.has("folders")).toBe(false);
+    expect(INTEGRATIONS_ADVANCED_ANCHORS.has("connected-accounts")).toBe(false);
+
+    expect(resolveSettingsTarget("providers", "execution")).toEqual({
+      section: "general",
+      anchor: "execution"
+    });
+    expect(resolveSettingsTarget("providers", "general-advanced")).toEqual({
+      section: "general",
+      anchor: "general-advanced"
+    });
+    expect(resolveSettingsTarget("general", "rented-gpus")).toEqual({
+      section: "integrations",
+      anchor: "rented-gpus"
+    });
+    expect(resolveSettingsTarget("general", "observability")).toEqual({
+      section: "integrations",
+      anchor: "observability"
+    });
+    expect(resolveSettingsTarget("general", "integrations-advanced")).toEqual({
+      section: "integrations",
+      anchor: "integrations-advanced"
+    });
   });
 });

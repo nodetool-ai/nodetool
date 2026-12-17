@@ -17,7 +17,9 @@ import { isObjectLike } from "./typePredicates";
 
 export type { ExampleAppSummary };
 
-const installedApp = applicationResponse.pick({ id: true, name: true });
+const installedApp = applicationResponse
+  .pick({ id: true, name: true, document: true })
+  .partial({ document: true });
 export type InstalledExampleApp = ReturnType<typeof installedApp.parse>;
 
 async function failureDetail(res: Response, fallback: string): Promise<string> {
