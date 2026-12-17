@@ -130,6 +130,10 @@ import {
 } from "../streamed-media.js";
 import { resellerVoiceList, vendorVoice } from "./tts-voice.js";
 import { probeDurationSec } from "../media/probe.js";
+import {
+  CONTINUATION_ONLY_ENDPOINTS,
+  appendContinuation
+} from "./video-continuation.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
@@ -2514,7 +2518,10 @@ export class FalProvider extends BaseProvider {
       .set("prompt", params.prompt)
       .set("mode", params.mode)
       .set("duration", duration);
-    return this.runVideoEndpoint(params.model.id, builder.args);
+    const output = await this.runVideoEndpoint(params.model.id, builder.args, params.signal);
+    return CONTINUATION_ONLY_ENDPOINTS.has(params.model.id)
+      ? appendContinuation(video, output, params.signal)
+      : output;
   }
 
   override async upscaleVideo(

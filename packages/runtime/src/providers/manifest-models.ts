@@ -318,7 +318,8 @@ function isVideoExtensionEndpoint(name: string, id: string): boolean {
         "extend-video",
         "video-extend",
         "video-extension",
-        "video extension"
+        "video extension",
+        "continue-video"
       ))
   );
 }
