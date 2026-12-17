@@ -242,6 +242,34 @@ export const config: ModuleConfig = {
       ]
     },
 
+    "meta/muse-video-2/continue-video": {
+      className: "MuseVideo2ContinueVideo",
+      docstring:
+        "Meta Muse Video 2 continues a clip from its final frame with 4 to 30 seconds of new footage and sound. The output holds only the new footage.",
+      tags: ["video-to-video", "meta", "muse", "video", "extend-video"],
+      useCases: [
+        "Continue a shot past its last frame",
+        "Build a long scene from several clips",
+        "Add the next story beat to a clip",
+        "Keep characters and sound consistent across a cut",
+        "Extend a generated clip with new action"
+      ]
+    },
+
+    "meta/muse-video-2/video-to-video": {
+      className: "MuseVideo2VideoToVideo",
+      docstring:
+        "Meta Muse Video 2 edits up to 5 source videos from a prompt, changing look, camera, motion or sound, with optional image and audio references.",
+      tags: ["video-to-video", "meta", "muse", "video", "edit-video"],
+      useCases: [
+        "Restyle a clip from a written instruction",
+        "Swap a character or product in footage",
+        "Change camera framing or motion",
+        "Replace the sound or dialogue of a clip",
+        "Combine several clips into one edit"
+      ]
+    },
+
     "openimaginglab/flashvsr-plus": {
       className: "FlashvsrPlus",
       docstring:

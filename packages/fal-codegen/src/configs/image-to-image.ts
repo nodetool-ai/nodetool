@@ -267,6 +267,20 @@ export const config: ModuleConfig = {
       ]
     },
 
+    "meta/muse-image-2/edit": {
+      className: "MuseImage2Edit",
+      docstring:
+        "Meta Muse Image 2 Edit makes scoped edits to 1 to 10 reference images, named @Image1 to @Image10 in the prompt, and keeps the rest of the image intact.",
+      tags: ["editing", "image-to-image", "img2img", "meta", "muse"],
+      useCases: [
+        "Edit an image from a written instruction",
+        "Compose a new image from several references",
+        "Replace or remove objects in a photo",
+        "Keep a subject consistent across images",
+        "Iterate on an image over several edits"
+      ]
+    },
+
     "microsoft/mai-image-2.7/edit": {
       className: "MaiImage27Edit",
       docstring:
