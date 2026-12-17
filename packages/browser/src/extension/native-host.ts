@@ -23,7 +23,7 @@ import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { bridgeSocketPath } from "./bridge-paths.js";
 import { NativeMessageDecoder, encodeNativeMessage } from "./native-framing.js";
-import type { ExtensionFrame } from "./protocol.js";
+import type { DetachFrame, ExtensionFrame } from "./protocol.js";
 
 type Frame = ExtensionFrame & Record<string, unknown>;
 
@@ -75,6 +75,7 @@ export class NativeHost {
   private nextClientId = 1;
   private nextRouteId = 1;
   private nextSessionSeq = 1;
+  private connectedVersion: string | null = null;
   private closed = false;
 
   constructor(options: NativeHostOptions = {}) {
@@ -83,6 +84,11 @@ export class NativeHost {
     this.socketPath =
       options.socketPath ?? process.env.NODETOOL_BROWSER_BRIDGE_SOCKET ?? bridgeSocketPath(process.pid);
     this.onClose = options.onClose;
+  }
+
+  /** Manifest version announced by the connected extension, or `null` if none yet. */
+  getConnectedVersion(): string | null {
+    return this.connectedVersion;
   }
 
   /** Bind the socket and start reading from Chrome. Resolves once listening. */
@@ -141,6 +147,13 @@ export class NativeHost {
     const frame = message as Frame;
     const wireSessionId = typeof frame.sessionId === "string" ? frame.sessionId : undefined;
     switch (frame.kind) {
+      case "hello": {
+        this.connectedVersion =
+          typeof frame.version === "string" && frame.version.trim().length > 0
+            ? frame.version.trim()
+            : null;
+        return;
+      }
       case "cdp_result": {
         const route = this.routes.get(frame.id);
         if (!route) return;
@@ -263,6 +276,20 @@ export class NativeHost {
       case "ping":
         this.sendTo(client.id, { kind: "pong", ts: frame.ts });
         return;
+      case "bridge_status":
+        this.sendTo(client.id, {
+          kind: "bridge_status_result",
+          version: this.connectedVersion
+        });
+        return;
+      case "update_available": {
+        const bundledVersion =
+          typeof frame.bundledVersion === "string" && frame.bundledVersion.trim().length > 0
+            ? frame.bundledVersion.trim()
+            : null;
+        this.toChrome({ kind: "update_available", bundledVersion });
+        return;
+      }
       case "cdp": {
         if (client.wireSessionId) {
           const session = this.sessionsByWire.get(client.wireSessionId);
@@ -334,12 +361,9 @@ export class NativeHost {
       if (!session || session.releasing) return;
       session.releasing = true;
       session.attached = false;
-      this.toChrome({
-        kind: "detach",
-        sessionId: session.wireSessionId,
-        reason,
-        ...(closeTab ? { closeTab: true } : {})
-      });
+      const detach: DetachFrame = { kind: "detach", sessionId: session.wireSessionId, reason };
+      if (closeTab) detach.closeTab = true;
+      this.toChrome(detach);
       session.releaseTimer = setTimeout(() => {
         if (this.sessionsByWire.get(session.wireSessionId) !== session) return;
         this.sessionsByWire.delete(session.wireSessionId);

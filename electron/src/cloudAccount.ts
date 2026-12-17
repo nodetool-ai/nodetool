@@ -37,6 +37,7 @@ import { getLocalClientToken } from "./localClientToken";
 import { logMessage } from "./logger";
 import { trustedLocalOrigin } from "./serverProof";
 import { IpcChannels, type CloudAccountState } from "./types.d";
+import { isNumber } from "./typePredicates";
 
 /** The default cloud server, as in the native apps' cloudServerOrigin(). */
 export const DEFAULT_CLOUD_SERVER = "https://api.nodetool.ai";
@@ -316,6 +317,7 @@ export class CloudAccount {
   private child: ChildProcessWithoutNullStreams | null = null;
   private restarts = 0;
   private disposed = false;
+  private disposePromise: Promise<void> | null = null;
   private readonly inFlight = new Map<number, AbortController>();
   private current: CloudAccountState;
   private readonly requests: CloudRequests;
@@ -377,20 +379,29 @@ export class CloudAccount {
   }
 
   signIn(): void {
+    if (this.disposed) {
+      return;
+    }
     this.send({ type: "signIn" });
   }
 
   cancelSignIn(): void {
+    if (this.disposed) {
+      return;
+    }
     this.send({ type: "cancelSignIn" });
   }
 
   signOut(): void {
+    if (this.disposed) {
+      return;
+    }
     this.send({ type: "signOut" });
   }
 
   /** A cloud request of the renderer, sent with the account's credential by the helper. */
   request(input: CloudRequestInput): Promise<CloudResponse> {
-    if (this.current.state !== "signedIn") {
+    if (this.disposed || this.current.state !== "signedIn") {
       return Promise.resolve({ ok: false, error: "SIGNED_OUT" });
     }
     return this.requests.request(input);
@@ -398,7 +409,7 @@ export class CloudAccount {
 
   /** A call of the local server's transfer router, with the account added by the helper. */
   transfer(procedure: string, input: Record<string, unknown>): Promise<TransferResult> {
-    if (this.current.state !== "signedIn") {
+    if (this.disposed || this.current.state !== "signedIn") {
       return Promise.resolve({ status: "signedOut", reason: "SIGNED_OUT", data: null });
     }
     return this.requests.transfer(procedure, input);
@@ -406,7 +417,7 @@ export class CloudAccount {
 
   /** An access token for one socket upgrade. Main process only, never the renderer. */
   socketToken(): Promise<SocketTokenResult> {
-    if (this.current.state !== "signedIn") {
+    if (this.disposed || this.current.state !== "signedIn") {
       return Promise.resolve({ ok: false, error: "SIGNED_OUT" });
     }
     return this.requests.socketToken();
@@ -420,8 +431,73 @@ export class CloudAccount {
     }
     this.inFlight.clear();
     // The helper cancels a sign-in that waits for the browser and exits.
-    this.child?.stdin.end();
+    try {
+      this.child?.stdin.end();
+    } catch {
+      // Stdin may already be closed.
+    }
     this.child = null;
+  }
+
+  disposeAsync(timeoutMs = 2000): Promise<void> {
+    this.disposed = true;
+    this.requests.dispose();
+    for (const controller of this.inFlight.values()) {
+      controller.abort();
+    }
+    this.inFlight.clear();
+    if (this.disposePromise) {
+      return this.disposePromise;
+    }
+    const child = this.child;
+    this.child = null;
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      return Promise.resolve();
+    }
+    const promise = new Promise<void>((resolve) => {
+      let settled = false;
+      let killTimer: NodeJS.Timeout | undefined;
+      let hardTimer: NodeJS.Timeout | undefined;
+      const finish = () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(killTimer);
+        clearTimeout(hardTimer);
+        child.removeListener("exit", finish);
+        child.removeListener("error", finish);
+        resolve();
+      };
+      child.once("exit", finish);
+      child.once("error", finish);
+      try {
+        child.stdin.end();
+      } catch {
+        // Stdin may already be closed; fall through to kill timer.
+      }
+      killTimer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) {
+          try {
+            child.kill();
+          } catch {
+            finish();
+            return;
+          }
+          hardTimer = setTimeout(finish, 500);
+          hardTimer.unref?.();
+        } else {
+          finish();
+        }
+      }, timeoutMs);
+      killTimer.unref?.();
+    }).finally(() => {
+      if (this.disposePromise === promise) {
+        this.disposePromise = null;
+      }
+    });
+    this.disposePromise = promise;
+    return promise;
   }
 
   private send(message: Record<string, unknown>): boolean {
@@ -551,9 +627,36 @@ export class CloudAccount {
 }
 
 let shared: CloudAccount | null = null;
+let shuttingDown = false;
+let shutdownDisposePromise: Promise<void> | null = null;
+
+export interface DisposeCloudAccountOptions {
+  readonly timeoutMs?: number;
+  readonly shutdown?: boolean;
+}
 
 /** The app's one cloud account. Its state goes to every window. */
 export function getCloudAccount(): CloudAccount {
+  if (shuttingDown) {
+    const stopped = new CloudAccount({
+      helperPath: null,
+      server: configuredCloudServer(),
+      spawnHelper: () => {
+        throw new Error("Account helper cannot start during shutdown");
+      },
+      fetch: (url, init) => net.fetch(url, init),
+      cloudFetch: (url, { body, ...init }) =>
+        net.fetch(url, { ...init, body: body instanceof Uint8Array ? new Uint8Array(body) : body }),
+      localOrigin: trustedLocalOrigin,
+      localClientToken: getLocalClientToken,
+      openExternal: (url) => shell.openExternal(url),
+      onState: () => {},
+      setTimer: () => {},
+      log: (message, level) => logMessage(message, level),
+    });
+    stopped.dispose();
+    return stopped;
+  }
   if (!shared) {
     const helperPath = accountHelperCandidates().find((candidate) => existsSync(candidate)) ?? null;
     shared = new CloudAccount({
@@ -572,7 +675,10 @@ export function getCloudAccount(): CloudAccount {
           if (!w.isDestroyed()) w.webContents.send(IpcChannels.CLOUD_ACCOUNT_EVENT, state);
         }
       },
-      setTimer: (fn, ms) => setTimeout(fn, ms),
+      setTimer: (fn, ms) => {
+        const timer = setTimeout(fn, ms);
+        timer.unref?.();
+      },
       log: (message, level) => logMessage(message, level),
     });
     shared.start();
@@ -642,9 +748,45 @@ export function getCloudSockets(): CloudSockets {
   return sharedSockets;
 }
 
-export function disposeCloudAccount(): void {
+export function disposeCloudAccount(options?: { readonly shutdown?: boolean }): void {
+  if (options?.shutdown) {
+    shuttingDown = true;
+  }
   sharedSockets?.dispose();
   sharedSockets = null;
   shared?.dispose();
   shared = null;
+}
+
+export async function disposeCloudAccountAsync(
+  optionsOrTimeout: number | DisposeCloudAccountOptions = 2000,
+): Promise<void> {
+  const timeoutMs =
+    isNumber(optionsOrTimeout)
+      ? optionsOrTimeout
+      : (optionsOrTimeout.timeoutMs ?? 2000);
+  if (!isNumber(optionsOrTimeout) && optionsOrTimeout.shutdown) {
+    shuttingDown = true;
+  }
+  sharedSockets?.dispose();
+  sharedSockets = null;
+  if (shutdownDisposePromise) {
+    return shutdownDisposePromise;
+  }
+  const account = shared;
+  shared = null;
+  if (!account) {
+    return;
+  }
+  const promise = account.disposeAsync(timeoutMs).finally(() => {
+    if (shutdownDisposePromise === promise) {
+      shutdownDisposePromise = null;
+    }
+  });
+  shutdownDisposePromise = promise;
+  await promise;
+}
+
+export function resetCloudAccountShutdown(): void {
+  shuttingDown = false;
 }

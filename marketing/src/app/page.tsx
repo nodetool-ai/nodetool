@@ -17,7 +17,7 @@ import TestimonialsSection from "../components/TestimonialsSection";
 import { ArrowRight, Download } from "lucide-react";
 import { SmartDownloadButton } from "./SmartDownloadButton";
 import { track } from "../lib/analytics";
-import { DISCORD_URL } from "../lib/community";
+import { DISCORD_URL, X_URL } from "../lib/community";
 
 
 const sectionContainer = "mx-auto max-w-7xl px-6 lg:px-8";
@@ -242,6 +242,16 @@ export default function Home() {
                 className="text-slate-200 underline decoration-slate-600 underline-offset-4 hover:text-white focus-ring"
               >
                 ask on Discord
+              </a>
+              ,{" "}
+              <a
+                href={X_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => track("Follow on X", { placement: "home" })}
+                className="text-slate-200 underline decoration-slate-600 underline-offset-4 hover:text-white focus-ring"
+              >
+                follow @mgeorgi on X
               </a>
               , or write to{" "}
               <a

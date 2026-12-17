@@ -31,13 +31,13 @@ export interface ProviderCatalog {
 export const providerCatalog: Record<string, ProviderCatalog> = {
   "fal_ai": {
     "id": "fal_ai",
-    "total": 1878,
+    "total": 1885,
     "counts": {
       "3d": 91,
-      "image": 853,
+      "image": 855,
       "audio": 164,
       "text": 20,
-      "video": 750
+      "video": 755
     },
     "topTags": [
       "generation",

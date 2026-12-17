@@ -11,7 +11,6 @@ const gridState = {
   assetSearchTerm: "",
   sizeFilter: "all",
   typeFilter: "all",
-  workflowFilter: null as string | null,
   favoritesOnly: false,
   modelFilter: null,
   scopeProjectId: "project-1" as string | null,
@@ -85,7 +84,6 @@ const wrapper = ({ children }: { children: React.ReactNode }) => {
 describe("useAssets paging", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    gridState.workflowFilter = null;
     gridState.favoritesOnly = false;
   });
 

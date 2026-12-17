@@ -41,8 +41,8 @@ import { asJson, printTable } from "@nodetool-ai/pack-manager/commands/output";
 import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 import { readMissingPackageMedia } from "@nodetool-ai/config";
 
-function fail(e: unknown): never {
-  console.error(String(e instanceof Error ? e.message : e));
+function fail(message: string): never {
+  console.error(message);
   process.exit(1);
 }
 
@@ -185,7 +185,7 @@ export function registerAppsCommands(program: Command): void {
         }
         printTable(rows, ["id", "name", "operations", "updated_at"]);
       } catch (e) {
-        fail(e);
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
 
@@ -212,7 +212,7 @@ export function registerAppsCommands(program: Command): void {
         }
         console.log(`Published ${app.name} as version ${release.version}.`);
       } catch (e) {
-        fail(e);
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
 
@@ -233,7 +233,7 @@ export function registerAppsCommands(program: Command): void {
         }
         printTable(rows, ["version", "released", "operations", "created_at"]);
       } catch (e) {
-        fail(e);
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
 
@@ -266,7 +266,7 @@ export function registerAppsCommands(program: Command): void {
         }
         console.log(`${app.name} now serves version ${released.version}.`);
       } catch (e) {
-        fail(e);
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
 
@@ -296,7 +296,7 @@ export function registerAppsCommands(program: Command): void {
         );
         console.log(outPath);
       } catch (e) {
-        fail(e);
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
 
@@ -401,7 +401,7 @@ export function registerAppsCommands(program: Command): void {
           );
           console.log(outDir);
         } catch (e) {
-          fail(e);
+          fail(e instanceof Error ? e.message : String(e));
         }
       }
     );
@@ -485,7 +485,7 @@ export function registerAppsCommands(program: Command): void {
             console.log(app.id);
           }
         } catch (e) {
-          fail(e);
+          fail(e instanceof Error ? e.message : String(e));
         }
       }
     );

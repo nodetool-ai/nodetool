@@ -122,6 +122,20 @@ export const config: ModuleConfig = {
       tags: ["text-to-image", "krea", "imagegeneration", "lora", "krea-3"]
     },
 
+    "meta/muse-image-2": {
+      className: "MuseImage2",
+      docstring:
+        "Meta Muse Image 2 generates 1 to 10 images from text at any aspect ratio from 1:4 to 4:1.",
+      tags: ["generation", "text-to-image", "txt2img", "meta", "muse"],
+      useCases: [
+        "Generate photorealistic images from prompts",
+        "Create character sheets and locations for video",
+        "Produce marketing and editorial visuals",
+        "Generate several variations in one request",
+        "Render wide banners and tall posters"
+      ]
+    },
+
     "microsoft/mai-image-2.7/flash/text-to-image": {
       className: "MaiImage27FlashTextToImage",
       docstring:

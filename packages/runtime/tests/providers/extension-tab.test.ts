@@ -59,6 +59,24 @@ describe("extension tab opening", () => {
     await tab.release?.();
   });
 
+  it("focuses the tab via Page.bringToFront after activating web lifecycle state", async () => {
+    const setWebLifecycleState = vi.fn().mockResolvedValue(undefined);
+    const bringToFront = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    mocks.open.mockResolvedValue({
+      page: { evaluate: vi.fn().mockResolvedValue("flow.google.com"), goto: vi.fn() },
+      client: {
+        Page: { setWebLifecycleState, bringToFront }
+      },
+      close
+    });
+    const tab = createExtensionTab("flow.google.com");
+    await tab.bringToFront?.();
+    expect(setWebLifecycleState).toHaveBeenCalledWith({ state: "active" });
+    expect(bringToFront).toHaveBeenCalledOnce();
+    await tab.release?.();
+  });
+
   it("keeps a shared tab handle alive when one concurrent caller fails with a non-fatal script error", async () => {
     const close = vi.fn().mockResolvedValue(undefined);
     let resolveSlow!: (value: unknown) => void;

@@ -118,7 +118,7 @@ async function main() {
   const baseEnv = { ...process.env };
   if (windows) {
     const runtimeCache = readBuildCache(build);
-    baseEnv.PATH = [...windowsRuntimeDirectories(runtimeCache), baseEnv.PATH ?? ""].join(";");
+    baseEnv.PATH = [...windowsRuntimeDirectories(runtimeCache), process.env.PATH ?? ""].join(";");
     baseEnv.QT_PLUGIN_PATH = [...windowsPluginDirectories(runtimeCache), baseEnv.QT_PLUGIN_PATH].filter(Boolean).join(";");
   }
   const server = wantServer ? await startServer(join(build, "server.log")) : undefined;

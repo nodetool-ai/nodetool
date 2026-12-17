@@ -1279,7 +1279,7 @@ it("foreground opening an existing tab switches to its resolved owner", () => {
 });
 
 describe("use mode defaults", () => {
-  it.each(["application", "game", "timeline"] as const)(
+  it.each(["application", "game"] as const)(
     "opens and reopens %s in view mode",
     (type) => {
       useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
@@ -1299,4 +1299,11 @@ describe("use mode defaults", () => {
       );
     }
   );
+
+  it("opens timelines directly in edit mode by default (T8)", () => {
+    useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
+    const store = useWorkspaceTabsStore.getState();
+    store.openTab({ type: "timeline", ref: "seq-1" });
+    expect(useWorkspaceTabsStore.getState().getActiveTab()?.mode).toBe("edit");
+  });
 });

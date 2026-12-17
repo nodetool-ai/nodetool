@@ -57,4 +57,21 @@ describe("ToggleGroup", () => {
     );
     expect(screen.getByText("Compact")).toBeInTheDocument();
   });
+
+  it("applies callback sx props without dropping theme-dependent styles", () => {
+    renderWithTheme(
+      <ToggleGroup
+        segmented
+        exclusive
+        value="all"
+        aria-label="Kind filter"
+        sx={() => ({ width: "100%" })}
+      >
+        <ToggleOption value="all">All</ToggleOption>
+        <ToggleOption value="image">Images</ToggleOption>
+      </ToggleGroup>
+    );
+    const group = screen.getByRole("group", { name: "Kind filter" });
+    expect(getComputedStyle(group).width).toBe("100%");
+  });
 });

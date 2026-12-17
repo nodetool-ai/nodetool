@@ -6,7 +6,6 @@ import {
   isValidElement,
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState
@@ -17,7 +16,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import ClearIcon from "@mui/icons-material/Clear";
 
 import {
-  Text,
+  Box,
   thinScrollbarStyles,
   MOTION,
   FONT_WEIGHT,
@@ -27,17 +26,20 @@ import {
   reducedMotion,
   PanelHeader,
   EmptyState,
+  ScrollArea,
   TabGroup,
   type TabItem
 } from "../ui_primitives";
 import NodeLibraryRow from "./NodeLibraryRow";
 import NodeInfo from "./NodeInfo";
+import FavoritesTiles from "./FavoritesTiles";
+import HistoryTilesPanel from "./HistoryTilesPanel";
 import MissingKeyNodesNotice from "./MissingKeyNodesNotice";
 import NodeProviderFilter, { type NodeProviderOption } from "./NodeProviderFilter";
 import useMetadataStore from "../../stores/MetadataStore";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
-import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 import usePendingNodeCreateStore from "../../stores/PendingNodeCreateStore";
+import { useFavoriteNodesStore } from "../../stores/FavoriteNodesStore";
 import { useRecentNodesStore } from "../../stores/RecentNodesStore";
 import { useNodeProviderFilter } from "../../hooks/useNodeProviderFilter";
 import { serializeDragData } from "../../lib/dragdrop";
@@ -195,8 +197,8 @@ const styles = (theme: Theme, isMobile: boolean) =>
     },
 
     ".nl-rail": {
-      width: isMobile ? "124px" : "156px",
-      maxWidth: "42%",
+      width: isMobile ? "116px" : "136px",
+      maxWidth: "38%",
       flexShrink: 0,
       padding: theme.spacing(
         SPACING.xs,
@@ -298,28 +300,30 @@ const styles = (theme: Theme, isMobile: boolean) =>
     }
   });
 
+type NodeLibraryView = "all" | "favorites" | "recent";
+
 interface NodeLibraryProps {
   activeSubcategory: NodeCategoryId;
   onSubcategoryChange: (id: NodeCategoryId) => void;
+  onClose?: () => void;
   isMobile?: boolean;
 }
 
 /**
- * Two-column node browser shown in the left panel's "Nodes" view: a category
- * rail with per-family counts on the left, and a filtered, virtualized node
- * list on the right. The search query filters within the active category;
- * "All" searches across every node.
+ * Two-column node browser shown in the left panel's "Nodes" view, with top
+ * sub-tabs for All, Favorites, and Recent nodes. In the All view, a category
+ * rail with per-family counts sits beside a filtered, virtualized node list.
  */
 const NodeLibrary = memo<NodeLibraryProps>(
-  ({ activeSubcategory, onSubcategoryChange, isMobile = false }) => {
+  ({ activeSubcategory, onSubcategoryChange, onClose, isMobile = false }) => {
     const { t } = useTranslation();
     const theme = useTheme();
     const cssStyles = useMemo(() => styles(theme, isMobile), [theme, isMobile]);
+    const [viewMode, setViewMode] = useState<NodeLibraryView>("all");
     const [query, setQuery] = useState("");
     const [providerId, setProviderId] = useState<string | null>(null);
     const [hoveredType, setHoveredType] = useState<string | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
-    const autoFocusEnabled = useAutoFocusEnabled();
     const scrollRef = useRef<HTMLDivElement>(null);
 
     const category =
@@ -330,15 +334,40 @@ const NodeLibrary = memo<NodeLibraryProps>(
     const setDragToCreate = useNodeMenuStore((state) => state.setDragToCreate);
     const setActiveDrag = useDragDropStore((s) => s.setActiveDrag);
     const clearDrag = useDragDropStore((s) => s.clearDrag);
+    const favorites = useFavoriteNodesStore((s) => s.favorites);
     const recentNodes = useRecentNodesStore((s) => s.recentNodes);
     const { needsMissingKey, showNodesWithoutKey } = useNodeProviderFilter();
 
-    // Skipped on touch, where the virtual keyboard would cover the library.
-    useEffect(() => {
-      if (autoFocusEnabled) {
-        searchRef.current?.focus();
+    const recentCount = useMemo(
+      () => recentNodes.filter((r) => Boolean(metadataRecord[r.nodeType])).length,
+      [recentNodes, metadataRecord]
+    );
+
+    const viewTabs = useMemo<TabItem[]>(
+      () => [
+        {
+          value: "all",
+          label: t("nodeLibrary.categories.all", "All")
+        },
+        {
+          value: "favorites",
+          label: t("nodeLibrary.categories.favorites", "Favorites"),
+          count: favorites.length > 0 ? favorites.length : undefined
+        },
+        {
+          value: "recent",
+          label: t("nodeLibrary.categories.recent", "Recent"),
+          count: recentCount > 0 ? recentCount : undefined
+        }
+      ],
+      [favorites.length, recentCount, t]
+    );
+
+    const handleViewModeChange = useCallback((next: string) => {
+      if (next === "all" || next === "favorites" || next === "recent") {
+        setViewMode(next);
       }
-    }, [autoFocusEnabled]);
+    }, []);
 
     // Hidden nodes stay runnable but never appear in the palette, so the
     // rail counts must leave them out to match the listed rows. Nodes whose
@@ -505,127 +534,157 @@ const NodeLibrary = memo<NodeLibraryProps>(
       [onSubcategoryChange]
     );
 
+    const headerCount =
+      viewMode === "all"
+        ? nodes.length
+        : viewMode === "favorites"
+          ? favorites.length
+          : recentCount;
+
     return (
       <div css={cssStyles} className="nl-root">
-        <PanelHeader
-          title={t("nodeLibrary.title")}
-          count={nodes.length}
-          docsTopic="nodes"
-          description={getTopLevelCategory("nodes").description}
+        {!isMobile && (
+          <PanelHeader
+            title={t("nodeLibrary.title")}
+            count={headerCount}
+            docsTopic="nodes"
+            description={getTopLevelCategory("nodes").description}
+            onClose={onClose}
+          />
+        )}
+
+        <TabGroup
+          size="small"
+          aria-label={t("nodeLibrary.viewModeLabel", "Node views")}
+          tabs={viewTabs}
+          value={viewMode}
+          onChange={handleViewModeChange}
+          sx={{
+            borderBottom: 1,
+            borderColor: "divider",
+            flexShrink: 0,
+            mb: viewMode === "all" ? SPACING.xs : 0
+          }}
         />
 
-        <div className="nl-search">
-          <SearchIcon className="nl-search-icon" />
-          <input
-            ref={searchRef}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("nodeLibrary.search")}
-            aria-label={t("nodeLibrary.search")}
-          />
-          {query && (
-            <button
-              type="button"
-              className="nl-search-clear"
-              onClick={() => setQuery("")}
-              aria-label={t("nodeLibrary.clearSearch")}
-            >
-              <ClearIcon />
-            </button>
-          )}
-          {providerOptions.length > 1 && (
-            <NodeProviderFilter
-              options={providerOptions}
-              totalCount={unfilteredCategoryNodes.length}
-              value={activeProviderId}
-              onChange={setProviderId}
-            />
-          )}
-        </div>
-
-        <MissingKeyNodesNotice className="nl-missing-key" />
-
-        <div className="nl-body">
-          <div className="nl-browse">
-            <TabGroup
-              className="nl-rail"
-              orientation="vertical"
-              size="small"
-              aria-label={t("nodeLibrary.categoriesLabel")}
-              tabs={railTabs}
-              value={activeSubcategory}
-              onChange={handleRailChange}
-            />
-
-            {nodes.length === 0 ? (
-              <div className="nl-list">
-                <EmptyState
-                  size="small"
-                  variant="no-results"
-                  title={t("nodeLibrary.noMatches")}
-                />
-              </div>
-            ) : (
-              <div
-                className="nl-list"
-                ref={scrollRef}
-                onMouseLeave={handleListLeave}
-              >
-                <div
-                  style={{
-                    height: virtualizer.getTotalSize(),
-                    width: "100%",
-                    position: "relative"
-                  }}
+        {viewMode === "favorites" ? (
+          <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0 }}>
+            <FavoritesTiles showEmpty hideHeader />
+          </ScrollArea>
+        ) : viewMode === "recent" ? (
+          <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+            <HistoryTilesPanel />
+          </Box>
+        ) : (
+          <>
+            <div className="nl-search">
+              <SearchIcon className="nl-search-icon" />
+              <input
+                ref={searchRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("nodeLibrary.search")}
+                aria-label={t("nodeLibrary.search")}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="nl-search-clear"
+                  onClick={() => setQuery("")}
+                  aria-label={t("nodeLibrary.clearSearch")}
                 >
-                  {virtualizer.getVirtualItems().map((vi) => (
+                  <ClearIcon />
+                </button>
+              )}
+              {providerOptions.length > 1 && (
+                <NodeProviderFilter
+                  options={providerOptions}
+                  totalCount={unfilteredCategoryNodes.length}
+                  value={activeProviderId}
+                  onChange={setProviderId}
+                />
+              )}
+            </div>
+
+            <MissingKeyNodesNotice className="nl-missing-key" />
+
+            <div className="nl-body">
+              <div className="nl-browse">
+                <TabGroup
+                  className="nl-rail"
+                  orientation="vertical"
+                  size="small"
+                  aria-label={t("nodeLibrary.categoriesLabel")}
+                  tabs={railTabs}
+                  value={activeSubcategory}
+                  onChange={handleRailChange}
+                />
+
+                {nodes.length === 0 ? (
+                  <div className="nl-list">
+                    <EmptyState
+                      size="small"
+                      variant="no-results"
+                      title={t("nodeLibrary.noMatches")}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="nl-list"
+                    ref={scrollRef}
+                    onMouseLeave={handleListLeave}
+                  >
                     <div
-                      key={vi.key}
                       style={{
-                        position: "absolute",
-                        top: 0,
-                        left: 0,
+                        height: virtualizer.getTotalSize(),
                         width: "100%",
-                        height: vi.size,
-                        transform: `translateY(${vi.start}px)`
+                        position: "relative"
                       }}
                     >
-                      <NodeLibraryRow
-                        node={nodes[vi.index]}
-                        onDragStart={handleDragStart}
-                        onDragEnd={handleDragEnd}
-                        onClick={handleNodeClick}
-                        onHover={handleNodeHover}
-                      />
+                      {virtualizer.getVirtualItems().map((vi) => (
+                        <div
+                          key={vi.key}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: "100%",
+                            height: vi.size,
+                            transform: `translateY(${vi.start}px)`
+                          }}
+                        >
+                          <NodeLibraryRow
+                            node={nodes[vi.index]}
+                            onDragStart={handleDragStart}
+                            onDragEnd={handleDragEnd}
+                            onClick={handleNodeClick}
+                            onHover={handleNodeHover}
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  </div>
+                )}
+              </div>
+
+              {infoNode && (
+                <div className="nl-info">
+                  <NodeInfo nodeMetadata={infoNode} showConnections={false} />
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          <div className="nl-info">
-            {infoNode ? (
-              <NodeInfo nodeMetadata={infoNode} showConnections={false} />
-            ) : (
-              <div className="nl-info-empty">
-                <Text component="span" size="small" color="secondary">
-                  {t("nodeLibrary.hoverHint")}
-                </Text>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="nl-footer">
-          <span>{category.label}</span>
-          {!isMobile && (
-            <span className="nl-footer-hint">
-              <span className="nl-kbd">{t("nodeLibrary.drag")}</span> {t("nodeLibrary.toAdd")}
-            </span>
-          )}
-        </div>
+            <div className="nl-footer">
+              <span>{category.label}</span>
+              {!isMobile && (
+                <span className="nl-footer-hint">
+                  <span className="nl-kbd">{t("nodeLibrary.drag")}</span> {t("nodeLibrary.toAdd")}
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </div>
     );
   }

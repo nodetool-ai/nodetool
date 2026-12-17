@@ -139,7 +139,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
     auto selectedModel = model; selectedModel.remove("reviewedRequest"); selectedModel.remove("reviewedRequests"); selectedModel.remove("productionBatchId");
     const auto plan = nt::aiassist::planShotRender(board, shotId, kind, selectedModel);
     const bool resolvesEntityPrompt = plan.error == "Describe the shot before rendering." &&
-        !board.value("document").toObject().value("entityIds").toArray().isEmpty();
+        !nt::aiassist::storyboardEntityIds(board, shotId).isEmpty();
     if (!plan.error.isEmpty() && plan.error != "Reference rendering needs persisted reference images." && !resolvesEntityPrompt) { fail(plan.error); return; }
     const QDir folder(m_target->backupDir);
     for (const auto& name : folder.entryList({"shot-render-*.json"}, QDir::Files)) {
@@ -168,13 +168,41 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
         else if (fresh.data.toObject().value("updatedAt") != boardSnapshot.value("updatedAt")) { error = "The storyboard changed. Reload it before rendering."; }
         else {
             QJsonArray library;
-            const auto cast = boardSnapshot.value("document").toObject().value("entityIds").toArray();
-            if (!cast.isEmpty()) {
-                const QJsonObject search{{"query", ""}, {"page_size", 1000}, {"project_id", boardSnapshot.value("projectId").toString("default")}};
-                const auto assets = call ? call(false, "assets.search", search) : server.query("assets.search", search);
-                if (!assets.ok()) { error = assets.describe(); }
-                else {
-                    library = nt::aiassist::shotEntityLibrary(assets.data.toObject().value("assets").toArray());
+            const auto castIds = nt::aiassist::storyboardEntityIds(boardSnapshot, shot.value("id").toString());
+            if (!castIds.isEmpty()) {
+                const auto isMissingAssetError = [](const nt::server::RpcResult& result) {
+                    return result.error.code == u"NOT_FOUND" || result.error.code == u"FORBIDDEN" ||
+                           result.error.httpStatus == 404 || result.error.httpStatus == 403;
+                };
+                QJsonArray fetchedAssets;
+                if (!call && server.server()) {
+                    std::vector<std::pair<QString, QJsonObject>> batch;
+                    batch.reserve(static_cast<std::size_t>(castIds.size()));
+                    for (const auto& entityId : castIds) {
+                        batch.emplace_back(QStringLiteral("assets.get"), QJsonObject{{"id", entityId}});
+                    }
+                    const auto results = server.server()->queryAll(batch);
+                    for (const auto& asset : results) {
+                        if (asset.ok()) {
+                            if (asset.data.isObject()) { fetchedAssets.append(asset.data.toObject()); }
+                        } else if (!isMissingAssetError(asset)) {
+                            error = asset.describe();
+                            break;
+                        }
+                    }
+                } else {
+                    for (const auto& entityId : castIds) {
+                        const auto asset = call ? call(false, "assets.get", {{"id", entityId}}) : server.getAsset(entityId);
+                        if (asset.ok()) {
+                            if (asset.data.isObject()) { fetchedAssets.append(asset.data.toObject()); }
+                        } else if (!isMissingAssetError(asset)) {
+                            error = asset.describe();
+                            break;
+                        }
+                    }
+                }
+                if (error.isEmpty()) {
+                    library = nt::aiassist::shotEntityLibrary(fetchedAssets);
                 }
             }
             const auto scriptId = boardSnapshot.value("document").toObject().value("screenplay").toObject().value("script_id").toString();
@@ -183,7 +211,13 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
                 if (!script.ok()) { error = script.describe(); }
                 else { duration = nt::aiassist::linkedShotRenderSeconds(shot, script.data.toObject()); }
             }
-            if (error.isEmpty()) { enrichedPlan = nt::aiassist::planShotRender(boardSnapshot, shot.value("id").toString(), kind, runtimeModel, library, duration); error = enrichedPlan.error; }
+            if (error.isEmpty()) {
+                enrichedPlan = nt::aiassist::planShotRender(boardSnapshot, shot.value("id").toString(), kind, runtimeModel, library, duration);
+                error = enrichedPlan.error;
+                if (error.isEmpty() && !enrichedPlan.unresolvedEntityIds.isEmpty()) {
+                    error = nt::aiassist::unresolvedCastMessage(enrichedPlan.unresolvedEntityIds);
+                }
+            }
         }
         // The server renders the Blockout's reference first when the model takes one.
         QJsonObject blockoutSource;

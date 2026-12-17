@@ -25,11 +25,13 @@ const isCleanShotModelRef = (model: ShotModelRef): boolean => {
  * `storyboards.update` validates the document with `strictSchema`, which
  * rejects picker-only keys such as `type`, `path`, or `supported_tasks`.
  */
-export const toShotModelRef = (model: ShotModelRef): ShotModelRef => ({
-  id: model.id,
-  provider: model.provider,
-  ...(model.name ? { name: model.name } : {})
-});
+export const toShotModelRef = (model: ShotModelRef): ShotModelRef => {
+  const ref: ShotModelRef = { id: model.id, provider: model.provider };
+  if (model.name) {
+    ref.name = model.name;
+  }
+  return ref;
+};
 
 /** True when two model refs have identical wire fields and no extra keys. */
 export const sameCleanShotModelRef = (
@@ -60,15 +62,14 @@ export const sanitizeShotModelRefs = (shot: Shot): Shot => {
   if (!dirtyStill && !dirtyClip) {
     return shot;
   }
-  return {
-    ...shot,
-    ...(dirtyStill && shot.still_model
-      ? { still_model: toShotModelRef(shot.still_model) }
-      : {}),
-    ...(dirtyClip && shot.clip_model
-      ? { clip_model: toShotModelRef(shot.clip_model) }
-      : {})
-  };
+  const clean: Shot = { ...shot };
+  if (dirtyStill && shot.still_model) {
+    clean.still_model = toShotModelRef(shot.still_model);
+  }
+  if (dirtyClip && shot.clip_model) {
+    clean.clip_model = toShotModelRef(shot.clip_model);
+  }
+  return clean;
 };
 
 /** Strip extra keys from `still_model` and `clip_model` in a partial shot patch. */
@@ -80,15 +81,14 @@ export const sanitizeShotModelPatch = (patch: Partial<Shot>): Partial<Shot> => {
   if (!dirtyStill && !dirtyClip) {
     return patch;
   }
-  return {
-    ...patch,
-    ...(dirtyStill && patch.still_model
-      ? { still_model: toShotModelRef(patch.still_model) }
-      : {}),
-    ...(dirtyClip && patch.clip_model
-      ? { clip_model: toShotModelRef(patch.clip_model) }
-      : {})
-  };
+  const clean: Partial<Shot> = { ...patch };
+  if (dirtyStill && patch.still_model) {
+    clean.still_model = toShotModelRef(patch.still_model);
+  }
+  if (dirtyClip && patch.clip_model) {
+    clean.clip_model = toShotModelRef(patch.clip_model);
+  }
+  return clean;
 };
 
 /** Strip extra keys from every shot in a list, keeping array identity when all shots are clean. */

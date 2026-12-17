@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import type { User } from "@supabase/supabase-js";
 import useAuth from "../../stores/useAuth";
 import ErrorBanner from "../support/ErrorBanner";
-import { FlexColumn, GAP, LabeledSwitch, Text } from "../ui_primitives";
+import { Box, FlexColumn, GAP, LabeledSwitch, Text } from "../ui_primitives";
 import {
   hasMarketingConsent,
   saveMarketingConsent
@@ -41,33 +41,40 @@ const MarketingEmailSettings = () => {
   }
 
   return (
-    <div className="settings-section">
-      <Text size="big" id="marketing-emails">
+    <Box>
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="marketing-emails"
+      >
         {t("marketingEmails.title")}
       </Text>
-      <FlexColumn gap={GAP.comfortable}>
-        <LabeledSwitch
-          id="marketing-emails-switch"
-          label={t("marketingEmails.label")}
-          description={t("marketingEmails.description")}
-          checked={enabled}
-          onChange={handleChange}
-          disabled={saving}
-        />
-        {failure !== null && (
-          <ErrorBanner
-            report={{
-              source: "operation-failure",
-              summary: "Saving the product email setting failed",
-              errorText: failure
-            }}
-            onDismiss={() => setFailure(null)}
-          >
-            {t("marketingEmails.saveFailed")}
-          </ErrorBanner>
-        )}
-      </FlexColumn>
-    </div>
+      <div className="settings-section">
+        <FlexColumn gap={GAP.comfortable}>
+          <LabeledSwitch
+            id="marketing-emails-switch"
+            label={t("marketingEmails.label")}
+            description={t("marketingEmails.description")}
+            checked={enabled}
+            onChange={handleChange}
+            disabled={saving}
+          />
+          {failure !== null && (
+            <ErrorBanner
+              report={{
+                source: "operation-failure",
+                summary: "Saving the product email setting failed",
+                errorText: failure
+              }}
+              onDismiss={() => setFailure(null)}
+            >
+              {t("marketingEmails.saveFailed")}
+            </ErrorBanner>
+          )}
+        </FlexColumn>
+      </div>
+    </Box>
   );
 };
 

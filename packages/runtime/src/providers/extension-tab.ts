@@ -48,6 +48,8 @@ export interface ExtensionTab {
    * `element.click()` calls (such as Flow's submit button and sliders).
    */
   clickAt?(x: number, y: number, signal?: AbortSignal): Promise<void>;
+  /** Bring this tab to the foreground via CDP `Page.bringToFront` when visible focus is required. */
+  bringToFront?(signal?: AbortSignal): Promise<void>;
 }
 
 /** A tab call that did not answer in time. Its outcome is unknown. */
@@ -117,14 +119,12 @@ export function createExtensionTab(
     const { createExtensionPage } = await import("@nodetool-ai/browser");
     const sessionId = options.multiSession ? randomUUID() : undefined;
     const excludeTabIds = options.excludeTabIds?.().filter((id) => id !== rememberedTabId);
-    const next = await createExtensionPage(undefined, {
-      urlMatch: host,
-      signal,
-      ...(sessionId ? { sessionId } : {}),
-      ...(rememberedTabId !== null ? { tabId: rememberedTabId } : {}),
-      ...(excludeTabIds && excludeTabIds.length > 0 ? { excludeTabIds } : {}),
-      ...(options.createUrl ? { createUrl: options.createUrl } : {})
-    });
+    const pageOptions: NonNullable<Parameters<typeof createExtensionPage>[1]> = { urlMatch: host, signal };
+    if (sessionId) pageOptions.sessionId = sessionId;
+    if (rememberedTabId !== null) pageOptions.tabId = rememberedTabId;
+    if (excludeTabIds && excludeTabIds.length > 0) pageOptions.excludeTabIds = excludeTabIds;
+    if (options.createUrl) pageOptions.createUrl = options.createUrl;
+    const next = await createExtensionPage(undefined, pageOptions);
     try {
       const attachedHost = await next.page.evaluate<string>("location.hostname");
       if (attachedHost !== host) {
@@ -248,6 +248,17 @@ export function createExtensionTab(
       ),
     download: (url, timeoutMs = TAB_CALL_TIMEOUT_MS, signal) =>
       withPage("a download", timeoutMs, (current) => downloadWithBrowser(current.client, url), signal),
+    bringToFront: (signal) =>
+      withPage(
+        "focusing the tab",
+        TAB_CALL_TIMEOUT_MS,
+        async (current) => {
+          await current.client.Page.setWebLifecycleState({ state: "active" }).catch(() => undefined);
+          signal?.throwIfAborted();
+          await current.client.Page.bringToFront();
+        },
+        signal
+      ),
     clickAt: (x, y, signal) =>
       withPage(
         "a click",

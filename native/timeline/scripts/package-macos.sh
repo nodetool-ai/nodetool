@@ -120,6 +120,21 @@ if [[ -n "$libavfilter_soname" && ! -e "$app/Contents/Frameworks/$libavfilter_so
     cp -L "$ffmpeg/lib/$libavfilter_soname" "$app/Contents/Frameworks/$libavfilter_soname"
 fi
 
+# Homebrew ICU links libicudata through @loader_path, which macdeployqt does
+# not follow, so the copied libicuuc and libicui18n would load nothing. Copy
+# each @loader_path library a framework names from its Homebrew keg.
+brew_opt="$(brew --prefix)/opt"
+for f in "$app/Contents/Frameworks/"*.dylib; do
+    while IFS= read -r name; do
+        [[ -e "$app/Contents/Frameworks/$name" ]] && continue
+        src=$(find -L "$brew_opt" -maxdepth 3 -path "*/lib/$name" -print -quit 2> /dev/null || true)
+        [[ -n "$src" ]] ||
+            { echo "error: $(basename "$f") needs @loader_path/$name, which no keg in $brew_opt has" >&2; exit 1; }
+        cp -L "$src" "$app/Contents/Frameworks/$name"
+        chmod u+w "$app/Contents/Frameworks/$name"
+    done < <(otool -L "$f" | sed -nE 's|^[[:space:]]+@loader_path/([^ /]+) \(compatibility.*|\1|p')
+done
+
 # macdeployqt rewrites the Qt paths it knows, but Homebrew splits Qt into
 # kegs (qtbase, qtdeclarative, ...) whose frameworks link each other by
 # absolute paths, and some libraries keep their Cellar rpaths. Point every
@@ -165,7 +180,14 @@ done
 # Every rpath that leaves the bundle goes, and so does every plug-in whose
 # libraries the bundle does not have (QtPdf, the virtual keyboard, Qt 3D...):
 # the app uses none of them, or their libraries would be here.
-python3 scripts/macho-deps.py prune "$app" > "$build/package-prune.json"
+# The report goes to a file, so print it when problems remain: a bare exit
+# status leaves the CI log without a reason.
+python3 scripts/macho-deps.py prune "$app" > "$build/package-prune.json" || {
+    status=$?
+    echo "error: dependency problems remain after pruning ($build/package-prune.json):" >&2
+    cat "$build/package-prune.json" >&2
+    exit "$status"
+}
 
 # Licences, notices and source (review F8). Full texts only, from
 # licenses/ in this repository, from the FFmpeg source and from the Node.js
@@ -218,7 +240,8 @@ wasmtime_local="{\"name\":\"Wasmtime\",\"match\":\"^libwasmtime[.]\",\"version\"
 # the SHA-256 in that record (the same record macho-deps.py reads).
 keg_licence() { # formula, member of the archive, output file
     local keg url sha archive
-    keg=$(compgen -G "$(brew --prefix)/Cellar/$1/*/" | head -1)
+    keg=$(compgen -G "$(brew --prefix)/Cellar/$1/*/" | head -1) || true
+    [[ -n $keg ]] || { echo "error: no $1 keg in $(brew --prefix)/Cellar" >&2; exit 1; }
     read -r url sha < <(python3 - "$keg/sbom.spdx.json" "$1" <<'PYTHON'
 import json, sys
 path, formula = sys.argv[1:]
@@ -309,5 +332,9 @@ python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${
 
 # install_name_tool invalidated the linker's ad-hoc signatures: renew them
 # (ad-hoc, no identity).
-codesign --force --deep --sign - "$app" > /dev/null 2>&1
+codesign --force --deep --sign - "$app" > "$build/package-codesign.log" 2>&1 || {
+    status=$?
+    tail -n 40 "$build/package-codesign.log" >&2
+    exit "$status"
+}
 echo "wrote $app"

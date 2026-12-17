@@ -189,6 +189,18 @@ def smoke_daemon_read(paths, env, work):
             timeout=120, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=daemon_env, cwd=work,
         )
+        # The daemon serves triggers only when nodetool-graph-runner ships
+        # beside it (SchedulerSupervisor::create). Without the runner the
+        # bundled Node server keeps them, and the daemon refuses the method.
+        if not (paths['helpers'] / f'nodetool-graph-runner{ext}').is_file():
+            out = trig_res.stdout.decode(errors='replace').strip()
+            err = trig_res.stderr.decode(errors='replace').strip()
+            if trig_res.returncode == 0 or 'unknown method triggers.running' not in err + out:
+                raise ValueError(
+                    'packaged nodetool-daemon without nodetool-graph-runner did not refuse '
+                    f'triggers.running (exit {trig_res.returncode}): {err or out}'
+                )
+            return
         if trig_res.returncode != 0:
             out = trig_res.stdout.decode(errors='replace').strip()
             err = trig_res.stderr.decode(errors='replace').strip()

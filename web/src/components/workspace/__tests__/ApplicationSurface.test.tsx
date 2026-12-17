@@ -284,7 +284,7 @@ describe("ApplicationSurface", () => {
     );
     expect(runMounted).toHaveBeenCalledTimes(1);
     await userEvent.click(
-      within(screen.getByRole("toolbar", { name: "Translator document" })).getByRole("button", { name: "Run" })
+      within(screen.getByRole("toolbar", { name: "Translator document" })).getByRole("button", { name: "Use" })
     );
     expect(openTab).toHaveBeenCalledWith({
       type: "application",
@@ -305,7 +305,7 @@ describe("ApplicationSurface", () => {
       document: createEmptyDocument()
     });
     renderSurface();
-    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use" }));
     await waitFor(() =>
       expect(openTab).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -339,7 +339,7 @@ describe("ApplicationSurface", () => {
     expect(runMounted).toHaveBeenCalledWith(
       expect.objectContaining({ previewDraft: true })
     );
-    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use" }));
     expect(openTab).toHaveBeenCalledWith(
       expect.objectContaining({ instanceId: "existing-instance" })
     );
@@ -357,7 +357,7 @@ describe("ApplicationSurface", () => {
     expect(setTitle).toHaveBeenCalledWith("app-1", "application", "Translator");
   });
 
-  it("keeps the bar to the title and Run/Design/Settings when running an app", () => {
+  it("keeps the bar to the title and Use/Edit/Settings when running an app", () => {
     renderSurface("view");
 
     expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
@@ -381,7 +381,7 @@ describe("ApplicationSurface", () => {
     expect(builderMounted).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
 
     // One mount for the whole round trip: the canvas and its unsaved edits
     // are the same ones the user left.
@@ -448,7 +448,7 @@ describe("ApplicationSurface", () => {
       within(screen.getByTestId("assistant-side-dock")).getByTestId("app-assistant")
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     expect(
       within(screen.getByTestId("builder-assistant-panel")).getByTestId("app-assistant")
     ).toBeInTheDocument();
@@ -516,11 +516,11 @@ describe("ApplicationSurface", () => {
     expect(openTab).not.toHaveBeenCalled();
   });
 
-  it("asks for edit mode when Design is picked while running", async () => {
+  it("asks for edit mode when Edit is picked while running", async () => {
     const user = userEvent.setup();
     renderSurface("view");
 
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
 
     expect(setMode).toHaveBeenCalledWith("application:app-1", "edit");
   });

@@ -246,7 +246,7 @@ function toWorkflowRow(wf: Workflow): WorkflowRow {
   };
 }
 
-const ENTITY_ASSET_LIMIT = 1000;
+const ENTITY_ASSET_PAGE_SIZE = 1000;
 
 function toMemoryRecord(memory: Memory): MemoryRecord {
   return {
@@ -554,27 +554,49 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
         })
       ).map(toMemoryRecord),
     listEntities: async ({ userId, projectId, kind, tags, nameContains, limit }) => {
-      const [assets] = await Asset.paginate(userId, {
-        contentType: "image",
-        projectId,
-        limit: ENTITY_ASSET_LIMIT
-      });
+      const maxResults = limit !== undefined ? Math.max(limit, 0) : undefined;
+      if (maxResults === 0) return [];
       const wantedName = nameContains?.trim().toLowerCase() ?? "";
-      const matched = assets
-        .map((asset) => entityFromAsset(asset))
-        .filter((entity): entity is Entity => entity !== null)
-        .filter((entity) => {
-          if (kind && entity.kind !== kind) return false;
+      const matched: Entity[] = [];
+      const seenCursors = new Set<string>();
+      const seenIds = new Set<string>();
+      let startKey: string | undefined;
+
+      for (;;) {
+        const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+          contentType: "image",
+          projectId,
+          limit: ENTITY_ASSET_PAGE_SIZE
+        };
+        if (startKey) {
+          paginateOptions.startKey = startKey;
+        }
+        const [assets, nextKey] = await Asset.paginate(userId, paginateOptions);
+        for (const asset of assets) {
+          if (seenIds.has(asset.id)) continue;
+          seenIds.add(asset.id);
+          const entity = entityFromAsset(asset);
+          if (!entity) continue;
+          if (kind && entity.kind !== kind) continue;
           if (tags && tags.length > 0) {
             const entityTags = new Set(entity.tags ?? []);
-            if (!tags.every((tag) => entityTags.has(tag))) return false;
+            if (!tags.every((tag) => entityTags.has(tag))) continue;
           }
           if (wantedName && !entity.name.toLowerCase().includes(wantedName)) {
-            return false;
+            continue;
           }
-          return true;
-        });
-      return limit !== undefined ? matched.slice(0, limit) : matched;
+          matched.push(entity);
+          if (maxResults !== undefined && matched.length >= maxResults) {
+            return matched;
+          }
+        }
+        if (!nextKey || seenCursors.has(nextKey)) {
+          break;
+        }
+        seenCursors.add(nextKey);
+        startKey = nextKey;
+      }
+      return matched;
     },
     getEntity: async ({ userId, id }) => {
       const asset = await Asset.find(userId, id);
@@ -924,12 +946,13 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
         ? (updated.toTimelineSequence() as unknown as PersistedRecordLike)
         : null;
     },
-    searchAssets: async ({ userId, query, projectId, contentType, limit }) => {
+    searchAssets: async ({ userId, query, projectId, contentType, limit, cursor }) => {
       const { searchAssets } = await import("@nodetool-ai/search-services");
       const result = await searchAssets(userId, query, {
         ...(projectId !== undefined && { projectId }),
         ...(contentType !== undefined && { contentType }),
-        ...(limit !== undefined && { limit })
+        ...(limit !== undefined && { limit }),
+        ...(cursor !== undefined && { cursor })
       });
       const matchedFields: Record<string, string> = {};
       for (const asset of result.assets) {
@@ -939,7 +962,8 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
       return {
         assets: result.assets.map(toAssetRow),
         total: result.total,
-        matchedFields
+        matchedFields,
+        nextCursor: result.nextCursor
       };
     },
     listTimelineVersions: async ({ userId, timelineId, limit, saveType }) => {

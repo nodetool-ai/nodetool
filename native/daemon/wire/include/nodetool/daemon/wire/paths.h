@@ -63,6 +63,10 @@ inline constexpr std::string_view kEndpointFolderName = "nodetool-daemon";
 // as master-key.lock (D9): <rt>/nodetool-daemon on POSIX, and
 // %LOCALAPPDATA%\nodetool-daemon on Windows, which has no <rt>. It creates nothing.
 Result<std::filesystem::path> userRuntimeDir();
+// Selects the user runtime folder from the shell known folder or a fallback
+// LOCALAPPDATA folder.
+Result<std::filesystem::path> resolveUserRuntimeDir(const std::filesystem::path& knownFolder,
+                                                    const std::filesystem::path& fallbackLocalAppData);
 // The longest socket path that fits sun_path with its terminating NUL.
 #if defined(__APPLE__)
 inline constexpr std::size_t kMaxSocketPathBytes = 103;

@@ -69,7 +69,7 @@ const assetsTab = {
   type: "page",
   ref: "assets",
   mode: "view",
-  title: "Assets",
+  title: "Library",
   projectId: "a"
 };
 const strictWrapper = ({ children }: { children: ReactNode }) => (

@@ -290,6 +290,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   );
   const handleReferenceSourceChange = useCallback(
     (value: string) =>
+      // SAFETY: the select options enumerate OneTakeReferenceSource values.
       update({ reference_source: value as OneTakeReferenceSource }),
     [update]
   );

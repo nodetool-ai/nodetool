@@ -155,7 +155,7 @@ const LibrarySearchCommands: React.FC<LibrarySearchCommandsProps> = ({ search })
     }
   }, [setUp, status]);
   const chooseProviderModel = useCallback(() => {
-    runCommandAndClose(() => openSettingsTab("integrations"));
+    runCommandAndClose(() => openSettingsTab("integrations", "library-search"));
   }, []);
   const notNow = useCallback(() => void setUp(null), [setUp]);
 

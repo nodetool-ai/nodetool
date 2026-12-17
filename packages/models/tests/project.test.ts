@@ -8,7 +8,9 @@
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { executeRaw, initTestDb } from "../src/db.js";
+import { eq } from "drizzle-orm";
+import { executeRaw, getPortableDb, initTestDb } from "../src/db.js";
+import { assets } from "../src/schema/assets.js";
 import {
   PERSONAL_PROJECT_KIND,
   PERSONAL_PROJECT_NAME,
@@ -1355,12 +1357,12 @@ describe("project entities", () => {
   beforeEach(initProjectFixtures);
 
   /** An entity is an image asset carrying the marker under this key. */
-  const entityAsset = (
+  const entityAsset = async (
     userId: string,
     name: string,
     over: Record<string, unknown> = {}
-  ) =>
-    Asset.create<Asset>({
+  ): Promise<Asset> => {
+    const created = await Asset.create<Asset>({
       user_id: userId,
       name,
       content_type: "image/png",
@@ -1374,6 +1376,17 @@ describe("project entities", () => {
       },
       ...over
     });
+    // Asset.beforeSave() stamps updated_at with now; apply explicit test
+    // timestamps directly so ordering assertions are deterministic.
+    if (typeof over["updated_at"] === "string") {
+      await getPortableDb()
+        .update(assets)
+        .set({ updated_at: over["updated_at"] })
+        .where(eq(assets.id, created.id));
+      created.updated_at = over["updated_at"];
+    }
+    return created;
+  };
 
   it("lists a project's entities and nobody else's", async () => {
     const mine = await entityAsset("u1", "Ada", { project_id: "p1" });
@@ -1404,6 +1417,64 @@ describe("project entities", () => {
     await entityAsset("u1", "Ada", { project_id: "p1" });
     const summary = await summarizeProject("u1", "p1");
     expect(summary.entities.map((entity) => entity.name)).toEqual(["Ada"]);
+    expect(summary.entitiesPartial).toBe(false);
+  });
+
+  it(
+    "finds older entities after more than 500 newer ordinary images",
+    { timeout: 30_000 },
+    async () => {
+      const older = await entityAsset("u1", "OlderHero", {
+        project_id: "p1",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z"
+      });
+      // Also seed a plain image whose metadata text mentions the marker key without carrying a valid marker.
+      await Asset.create<Asset>({
+        user_id: "u1",
+        name: "false-positive.png",
+        content_type: "image/png",
+        project_id: "p1",
+        metadata: { prompt: 'mentions "nodetool_entity" in text' }
+      });
+      await Promise.all(
+        Array.from({ length: 505 }, (_, i) =>
+          Asset.create<Asset>({
+            user_id: "u1",
+            name: `ordinary-${i}.png`,
+            content_type: "image/png",
+            project_id: "p1"
+          })
+        )
+      );
+
+      const entities = await listProjectEntities("u1", "p1");
+      expect(entities.map((entity) => entity.id)).toEqual([older.id]);
+
+      const summary = await summarizeProject("u1", "p1");
+      expect(summary.entities.map((entity) => entity.id)).toEqual([older.id]);
+      expect(summary.entitiesPartial).toBe(false);
+    }
+  );
+
+  it("marks entitiesPartial when a project has more entities than the cap", async () => {
+    const names = ["A", "B", "C", "D"];
+    for (let i = 0; i < names.length; i += 1) {
+      const ts = new Date(Date.UTC(2026, 0, 1 + i)).toISOString();
+      await entityAsset("u1", names[i]!, {
+        project_id: "p1",
+        created_at: ts,
+        updated_at: ts
+      });
+    }
+
+    const capped = await summarizeProject("u1", "p1", { entitiesLimit: 3 });
+    expect(capped.entitiesPartial).toBe(true);
+    expect(capped.entities.map((entity) => entity.name)).toEqual(["D", "C", "B"]);
+
+    const whole = await summarizeProject("u1", "p1", { entitiesLimit: 4 });
+    expect(whole.entitiesPartial).toBe(false);
+    expect(whole.entities).toHaveLength(4);
   });
 
   it("moves an entity in and back out of a project", async () => {

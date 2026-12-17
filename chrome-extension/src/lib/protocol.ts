@@ -111,6 +111,40 @@ export interface PongFrame {
   ts: number;
 }
 
+/** Handshake sent by the extension on connect. ext→host. */
+export interface HelloFrame {
+  kind: "hello";
+  /** Extension manifest version, e.g. `"3.0.0"`. */
+  version: string;
+  /** Wire protocol revision supported by the extension (e.g. `2` for WebSocket). */
+  protocolVersion?: number;
+  /** Optional feature flags advertised by the extension (e.g. `["cdp", "multi-session"]`). */
+  capabilities?: string[];
+}
+
+/**
+ * Notifies the extension whether a newer bundled build is available on the host.
+ * `bundledVersion: null` clears any previously shown update badge/banner.
+ * host→ext.
+ */
+export interface UpdateAvailableFrame {
+  kind: "update_available";
+  /** Newer bundled version string (e.g. `"2.2.0"`), or `null` when up to date. */
+  bundledVersion: string | null;
+}
+
+/** Local bridge-status query answered directly by NativeHost. client→host. */
+export interface BridgeStatusRequestFrame {
+  kind: "bridge_status";
+}
+
+/** NativeHost's reply to {@link BridgeStatusRequestFrame}. host→client. */
+export interface BridgeStatusFrame {
+  kind: "bridge_status_result";
+  /** Connected extension version from `hello`, or `null` for legacy extensions. */
+  version: string | null;
+}
+
 /**
  * Fatal channel error. ext→host. The host rejects all pending commands and
  * surfaces a restart-needed error; this is not used for per-command failures
@@ -179,7 +213,9 @@ export type ExtensionHostToExtFrame =
   | AttachFrame
   | DetachFrame
   | PingFrame
-  | AssetChunkFrame;
+  | AssetChunkFrame
+  | UpdateAvailableFrame
+  | BridgeStatusRequestFrame;
 
 /** Any frame sent ext→host. */
 export type ExtensionExtToHostFrame =
@@ -188,6 +224,8 @@ export type ExtensionExtToHostFrame =
   | AttachedFrame
   | DetachFrame
   | PongFrame
+  | HelloFrame
+  | BridgeStatusFrame
   | ErrorFrame
   | MediaChunkFrame
   | MediaEndFrame;

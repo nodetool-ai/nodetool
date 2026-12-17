@@ -23,35 +23,46 @@ describe("getAboutSidebarSections", () => {
     expect(sections[1].category).toBe("Resources");
   });
 
-  it("Application section contains expected items", () => {
-    const sections = getAboutSidebarSections();
-    const app = sections[0];
-    const ids = app.items.map((i) => i.id);
-    expect(ids).toContain("application");
-    expect(ids).toContain("operating-system");
-    expect(ids).toContain("features");
+  it("includes expected Application and Resources items when system info is available", () => {
+    const sections = getAboutSidebarSections({ hasSystemInfo: true });
+    const appIds = sections[0].items.map((i) => i.id);
+    const resourceIds = sections[1].items.map((i) => i.id);
+    expect(appIds).toEqual(["application", "operating-system"]);
+    expect(resourceIds).toEqual(["installation-paths", "features", "links"]);
   });
 
-  it("Resources section contains links", () => {
-    const sections = getAboutSidebarSections();
-    const resources = sections[1];
-    const ids = resources.items.map((i) => i.id);
-    expect(ids).toContain("links");
+  it("omits dead Electron-only links (features and installation-paths) in browser mode", () => {
+    const sections = getAboutSidebarSections({
+      hasSystemInfo: false,
+      includeUpdates: false
+    });
+    const allIds = sections.flatMap((section) =>
+      section.items.map((item) => item.id)
+    );
+    expect(allIds).toEqual(["application", "operating-system", "links"]);
+    expect(allIds).not.toContain("features");
+    expect(allIds).not.toContain("installation-paths");
+    expect(allIds).not.toContain("updates");
   });
 
-  it("includes installation-paths in dev mode", () => {
-    mockIsProduction = false;
-    const sections = getAboutSidebarSections();
-    const resources = sections[1];
-    const ids = resources.items.map((i) => i.id);
-    expect(ids).toContain("installation-paths");
+  it("prepends Updates when desktop updates are available", () => {
+    const sections = getAboutSidebarSections({
+      hasSystemInfo: true,
+      includeUpdates: true
+    });
+    expect(sections[0].items.map((i) => i.id)).toEqual([
+      "updates",
+      "application",
+      "operating-system"
+    ]);
   });
 
   it("excludes installation-paths in production mode", () => {
     mockIsProduction = true;
-    const sections = getAboutSidebarSections();
-    const resources = sections[1];
-    const ids = resources.items.map((i) => i.id);
-    expect(ids).not.toContain("installation-paths");
+    const sections = getAboutSidebarSections({ hasSystemInfo: true });
+    const resourceIds = sections[1].items.map((i) => i.id);
+    expect(resourceIds).not.toContain("installation-paths");
+    expect(resourceIds).toContain("features");
+    expect(resourceIds).toContain("links");
   });
 });

@@ -33,6 +33,7 @@ import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 const BOARD = "board-settings-entities";
 
 const entity = (id: string, name: string): Entity =>
+  // SAFETY: the field reads only id, name, kind, descriptor and reference_images.
   ({
     id,
     name,

@@ -71,9 +71,9 @@ const StoryboardSetupHost = ({
     );
   }
 
-  // The look step writes `done` before it sends the stills (D3) and the host
-  // opens the board only after they are away. The shell has no step for
-  // `done`, so this covers that wait instead of a blank panel.
+  // Once setup writes `done` (or a retired stage like `look` normalizes to
+  // `done`), the host opens the board tab. The shell has no step for `done`,
+  // so this covers that brief hand-off instead of a blank panel.
   if (config.stage === "done") {
     return (
       <FlexColumn

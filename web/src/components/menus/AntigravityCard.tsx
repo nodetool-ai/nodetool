@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpc } from "../../lib/trpc";
 import ErrorBanner from "../support/ErrorBanner";
@@ -16,6 +17,7 @@ import {
 const INSTALLATION_KEY = ["antigravity", "installation"] as const;
 
 export default function AntigravityCard() {
+  const theme = useTheme();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const status = useQuery({
@@ -58,7 +60,11 @@ export default function AntigravityCard() {
       component="article"
       aria-label="Antigravity"
       gap={SPACING.lg}
-      sx={{ padding: SPACING.xl }}
+      sx={{
+        padding: SPACING.xl,
+        borderBottom: `1px solid ${theme.vars.palette.divider}`,
+        "&:last-child": { borderBottom: 0 }
+      }}
     >
       <FlexRow align="center" gap={SPACING.md}>
         <Text>Antigravity</Text>
@@ -77,7 +83,9 @@ export default function AntigravityCard() {
           )}
         />
       </FlexRow>
-      <Text>{t("antigravity.description")}</Text>
+      <Caption size="small" sx={{ lineHeight: 1.5 }}>
+        {t("antigravity.description")}
+      </Caption>
       {error && (
         <ErrorBanner
           report={{
@@ -104,11 +112,15 @@ export default function AntigravityCard() {
             {status.data.command}
           </CodeBlock>
           <EditorButton
+            variant="outlined"
+            color="inherit"
+            size="small"
             disabled={busy}
             loading={status.isFetching}
             onClick={() => {
               void refresh();
             }}
+            sx={{ alignSelf: "flex-start" }}
           >
             {t("antigravity.refreshModels")}
           </EditorButton>
@@ -118,9 +130,11 @@ export default function AntigravityCard() {
           <Caption>{t("antigravity.installDescription")}</Caption>
           <EditorButton
             variant="contained"
+            size="small"
             disabled={!status.data?.available || status.isLoading}
             loading={busy}
             onClick={() => install.mutate()}
+            sx={{ alignSelf: "flex-start" }}
           >
             {t(
               status.isLoading

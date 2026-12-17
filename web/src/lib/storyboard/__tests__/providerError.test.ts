@@ -62,3 +62,12 @@ it("joins the message and the hint for a one-line surface", () => {
   ).toBe("It broke. Try again.");
   expect(directorFailureText({ message: "It broke." })).toBe("It broke.");
 });
+
+it("classifies Chrome extension disconnects before generic timeout rules", () => {
+  const failure = describeDirectorFailure(
+    "Timed out after 10000ms attaching to extension",
+    { id: "gemini-web", provider: "gemini_web" }
+  );
+  expect(failure.message).toBe("The Chrome extension is not connected.");
+  expect(failure.hint).toContain("Browser extension");
+});

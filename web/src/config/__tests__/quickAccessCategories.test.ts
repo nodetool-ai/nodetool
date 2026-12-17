@@ -1,11 +1,15 @@
 import {
   LEFT_PANEL_DIRECT,
+  LEFT_PANEL_DRAWERS,
   LEFT_PANEL_MORE_GROUPS,
+  LEFT_PANEL_TAB_DESTINATIONS,
   LEFT_PANEL_TOP_LEVEL,
   NODE_SUBCATEGORIES,
+  RAIL_VIEW_LABEL_KEYS,
   filterNodesForCategory,
   getNodeSubcategory,
-  getTopLevelCategory
+  getTopLevelCategory,
+  isRailTabDestination
 } from "../quickAccessCategories";
 import { stub } from "../../test-utils/doubles";
 import type { NodeMetadata, OutputSlot } from "../../stores/ApiTypes";
@@ -34,27 +38,40 @@ const idsIn = (category: NodeCategoryId, all: NodeMetadata[]): string[] =>
   );
 
 describe("quickAccessCategories", () => {
-  it("ships the direct rail views, then More, then the editor-only Nodes", () => {
+  it("ships tab destinations, drawers, More, and the editor-only Nodes last", () => {
     const ids = LEFT_PANEL_TOP_LEVEL.map((c) => c.id);
     expect(ids).toEqual([
-      "chats",
-      "files",
-      "library",
+      "documents",
       "entities",
-      "examples",
+      "chats",
+      "library",
       "more",
       "nodes"
     ]);
-    expect(LEFT_PANEL_DIRECT.map((category) => category.id)).toEqual([
-      "chats",
-      "files",
-      "library",
-      "entities",
-      "examples"
+    expect(LEFT_PANEL_TAB_DESTINATIONS.map((c) => c.id)).toEqual([
+      "documents",
+      "entities"
     ]);
+    expect(LEFT_PANEL_DRAWERS.map((c) => c.id)).toEqual(["chats", "library"]);
+    expect(LEFT_PANEL_DIRECT.map((category) => category.id)).toEqual([
+      "documents",
+      "entities",
+      "chats",
+      "library"
+    ]);
+    expect(LEFT_PANEL_DIRECT[0]?.label).toBe("Documents");
+    expect(LEFT_PANEL_DIRECT[1]?.label).toBe("References");
+    expect(LEFT_PANEL_DIRECT[2]?.label).toBe("Chats");
+    expect(LEFT_PANEL_DIRECT[3]?.label).toBe("Library");
+    expect(isRailTabDestination("documents")).toBe(true);
+    expect(isRailTabDestination("entities")).toBe(true);
+    expect(isRailTabDestination("chats")).toBe(false);
+    expect(RAIL_VIEW_LABEL_KEYS.library).toBeUndefined();
+    expect(RAIL_VIEW_LABEL_KEYS.examples).toBeUndefined();
   });
 
-  it("groups every remaining panel view under More", () => {
+  it("keeps More decluttered with Files and Skills only, without duplicating direct rail items", () => {
+    const directIds = new Set(LEFT_PANEL_DIRECT.map((category) => category.id));
     expect(
       LEFT_PANEL_MORE_GROUPS.map((group) => ({
         id: group.id,
@@ -62,14 +79,21 @@ describe("quickAccessCategories", () => {
       }))
     ).toEqual([
       {
-        id: "workflow-tools",
-        views: ["favorites", "history", "settings"]
+        id: "project",
+        views: ["files"]
       },
       {
         id: "agent-tools",
         views: ["skills"]
       }
     ]);
+    for (const group of LEFT_PANEL_MORE_GROUPS) {
+      for (const category of group.categories) {
+        expect(directIds.has(category.id)).toBe(false);
+        expect(category.id).not.toBe("nodes");
+        expect(category.id).not.toBe("more");
+      }
+    }
   });
 
   it("ships node sub-categories in order, leading with All", () => {

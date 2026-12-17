@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLACKSITE · Reactor Cup</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Display;src:url(/font-display)}
+@font-face{font-family:Inter;src:url(/font-ui)}
+:root{--signal:#adff48;--ice:#62eeff;--dim:#b4c3ce;--panel:#07141df0;color:#f7fcff;background:#061019;font:500 clamp(13px,1.15vw,18px) Inter, sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;overflow:hidden}
+canvas,#menu,#hud,#veil{position:absolute;inset:0;width:100%;height:100%}
+#veil{pointer-events:none;background:radial-gradient(ellipse at 59% 46%, transparent 36%, #02080f90 105%)}
+#menu{padding:7vh 7vw;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;background:linear-gradient(90deg,#030b13f7,#051321ed 29%,#05132118 60%,transparent 85%);overflow:auto}
+small,label,.meta,th{font:600 .76rem Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.meta{display:flex;align-items:center;gap:1em;color:var(--signal)}
+.mark{display:inline-block;width:2.9em;height:1.55em;background:repeating-linear-gradient(90deg,currentColor 0 23%,transparent 23% 34%);transform:skewX(-28deg);margin-left:.32em}
+h1,h2,h3,b,button{font-family:Display,Impact,sans-serif;font-weight:400;margin:0;line-height:1}
+h1{font-size:min(15.6vw,23vh);letter-spacing:.002em;margin:.14em 0 -.03em}
+h2{font-size:clamp(34px,4.6vw,84px);letter-spacing:.065em;color:var(--ice)}
+h3{font-size:2.9rem}
+p{line-height:1.55;color:var(--dim);margin:.8em 0 1.8em;max-width:31em}
+#entry{width:min(27rem,83vw)}
+label{display:block;color:var(--dim);margin-bottom:.67rem}
+input,button{border:0;border-radius:0;padding:0 1rem;height:3.3rem}
+input{background:#152634dd;border:1px solid #486071;color:white;font:500 1rem Inter,sans-serif;width:54%}
+button{color:#0a1a1f;background:var(--signal);font-size:1.52rem;letter-spacing:.04em;cursor:pointer}
+button:hover{background:#e2ffbc}
+button:disabled{background:#72848b;cursor:progress}
+button:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}
+form>div{display:flex;gap:.45rem}
+form button{flex:1}
+#notice{font-size:.87rem;min-height:1.5rem;margin:.75rem 0}
+#keys{position:absolute;bottom:4.7vh;left:7vw;color:var(--dim);display:flex;gap:1.7em;font-size:.81rem}
+kbd{font:600 .86rem Inter;color:white}
+#hud{pointer-events:none;text-shadow:0 2px 6px black}
+#stats,#status,#action,#feed,#hint,#toast{position:absolute;display:flex;align-items:center;gap:1.1rem}
+#status,#action,#toast,#hint{left:50%;transform:translateX(-50%);white-space:nowrap}
+#status{top:3.6vh;background:#06121ed9;padding:.52rem 1.25rem;border-top:2px solid var(--ice)}
+#status b{font-size:2rem}
+#stats{bottom:4vh;left:3vw;right:3vw;justify-content:space-between}
+#stats>div{padding:.75rem 1.3rem;background:linear-gradient(105deg,#07141dea,#07141d99);border-left:4px solid var(--ice);min-width:10rem}
+#stats>div:last-child{border-color:var(--signal);text-align:right}
+#stats b{font-size:3.2rem;display:block}
+#stats small{color:var(--ice)}
+#ammo-label,#rank,#toast{color:var(--signal)!important}
+#feed{top:4vh;right:2vw;flex-direction:column;align-items:flex-end;gap:.4rem;font-size:.86rem}
+#feed span{background:#06121ecc;padding:.4rem .8rem}
+#action{top:27%;text-align:center;flex-direction:column;gap:.2em}
+#action b{font-size:4rem}
+#toast{bottom:29%;font:2rem Display}
+#hint{bottom:6%;font-size:.87rem;color:white}
+#bearing{position:absolute;left:50%;top:50%;width:11rem;height:11rem;border:5px solid transparent;border-top-color:#ff4d31;border-radius:50%;filter:drop-shadow(0 0 .4rem #ff4d31)}
+#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;transform:translate(-50%,-50%);background:#fff;box-shadow:0 0 3px #000}
+#cross:before,#cross:after{content:"";position:absolute;inset:1px -11px;border-inline:7px solid white}
+#cross:after{transform:rotate(90deg)}
+#cross.hit{transform:translate(-50%,-50%) rotate(45deg) scale(1.5);color:var(--signal)}
+#cross.hit:before,#cross.hit:after{border-color:currentColor}
+#board{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(90vw,39rem);padding:1.7rem 2rem;background:var(--panel);border-top:3px solid var(--signal);max-height:95vh;overflow:auto}
+#board h3{margin:.4em 0}
+#board p{font-size:.9rem;margin:1rem 0;max-width:none}
+#board button{width:100%}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:.59rem .4rem;border-bottom:1px solid #293845}
+th{color:var(--dim);font-size:.67rem}
+td:nth-child(2),th:nth-child(2){text-align:left}
+td small{font-size:.6rem;color:var(--dim);padding-left:.6rem}
+tr.me{background:#263b41;color:var(--signal)}
+@media(max-aspect-ratio:6/5){#menu{background:linear-gradient(90deg,#030b13f7,#051321cd 38%,transparent 80%)}h1{font-size:14vw}}
+@media(max-height:570px),(max-width:700px){#keys{display:none}#menu{padding:4vh 5vw;justify-content:safe center}#feed{top:14vh}#hint{bottom:19vh}#board{padding:1rem}td,th{padding:.38rem .2rem}}
+</style>
+</head>
+<body>
+<canvas aria-label="BLACKSITE arena"></canvas><div id="veil"></div>
+<main id="menu">
+  <div class="meta"><i class="mark"></i> Arena series &nbsp; / &nbsp; 01</div>
+  <h1>BLACKSITE</h1>
+  <h2>Reactor Cup</h2>
+  <p>Six players. Three rounds. Earn points for each finish.<br>Play with friends or take on the bots.</p>
+  <form id="entry">
+    <label for="name">Call sign</label>
+    <div><input id="name" value="Ranger" required pattern="[a-zA-Z0-9_\-]{1,14}" maxlength="14" title="Use letters, numbers, underscores or dashes" autocomplete="off" spellcheck="false">
+    <button id="join" disabled>Loading</button></div>
+    <div id="notice" role="status">Loading the reactor hall…</div>
+  </form>
+  <div id="keys"><span><kbd>WASD</kbd> Move</span><span><kbd>Space</kbd> Jump</span><span><kbd>Click</kbd> Fire</span><span><kbd>R</kbd> Reload</span><span><kbd>Tab</kbd> Scores</span><span><kbd>M</kbd> Sound</span></div>
+</main>
+<div id="hud" hidden>
+  <div id="status"><small id="round"></small><b id="timer"></b><small id="rank"></small></div>
+  <div id="feed"></div><div id="cross"></div><div id="bearing" hidden></div>
+  <div id="action"><small id="caption"></small><b id="banner"></b></div>
+  <div id="toast"></div><div id="hint"></div>
+  <div id="stats"><div><small id="hp-label">Health</small><b id="hp"></b></div><div><small id="ammo-label"></small><b id="ammo"></b></div></div>
+</div>
+<section id="board" hidden aria-label="Standings">
+  <div class="meta"><i class="mark"></i> <span id="stage"></span></div>
+  <h3 id="title"></h3>
+  <table><thead><tr><th>#</th><th>Player</th><th>Frags</th><th>Deaths</th><th>Points</th></tr></thead><tbody id="results"></tbody></table>
+  <p id="details"></p>
+  <button id="start">Start cup</button>
+</section>
+<script type="module" src="/client.js"></script>
+</body></html>

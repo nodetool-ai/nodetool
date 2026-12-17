@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import DefaultModelsMenu from "../DefaultModelsMenu";
@@ -42,10 +43,10 @@ jest.mock("../../properties/VideoModelSelect", () =>
   makeStub("video-model-select")
 );
 
-const renderMenu = () =>
+const renderMenu = (props: React.ComponentProps<typeof DefaultModelsMenu> = {}) =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <DefaultModelsMenu />
+      <DefaultModelsMenu {...props} />
     </ThemeProvider>
   );
 
@@ -103,5 +104,30 @@ describe("DefaultModelsMenu", () => {
     const cutout = document.getElementById("default-model-image_model:remove_background");
     expect(upscale?.querySelector("[data-task='upscale']")).toHaveAttribute("data-value", "clarity");
     expect(cutout?.querySelector("[data-task='remove_background']")).toHaveAttribute("data-value", "");
+  });
+
+  it("explains defaults and lets the user clear a default back to fallback", async () => {
+    const user = userEvent.setup();
+    useModelPreferencesStore.setState({
+      defaults: {
+        language_model: { provider: "openai", id: "gpt-5", name: "GPT-5" }
+      }
+    });
+    const { rerender } = renderMenu();
+    expect(
+      screen.getByText(/clear a default anytime to return to the app fallback/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(useModelPreferencesStore.getState().defaults.language_model).toBeUndefined();
+
+    rerender(
+      <ThemeProvider theme={mockTheme}>
+        <DefaultModelsMenu showHeading={false} showDescription={false} />
+      </ThemeProvider>
+    );
+    expect(
+      screen.queryByText(/clear a default anytime to return to the app fallback/i)
+    ).not.toBeInTheDocument();
   });
 });

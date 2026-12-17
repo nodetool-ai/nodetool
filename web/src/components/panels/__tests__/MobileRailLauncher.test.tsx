@@ -1,9 +1,8 @@
 /**
  * MobileRailLauncher tests
  *
- * On mobile the vertical rail isn't rendered, so the left-panel toggle rides in
- * the workspace top row. The sheet it opens is the one navigation surface
- * mobile has, so there is no second menu button here.
+ * On mobile the vertical rail isn't rendered, so the unified Browse trigger
+ * rides at the leading edge of the workspace top bar and remains keyboard-focusable.
  */
 
 import { render, screen } from "@testing-library/react";
@@ -25,20 +24,26 @@ beforeEach(() => {
   usePanelStore.getState().setVisibility(false);
 });
 
-it("renders the panel toggle and no app menu", () => {
+it("renders a keyboard-focusable Browse button and no separate app menu", () => {
   renderLauncher();
 
-  expect(screen.getByLabelText("Open left panel")).toBeInTheDocument();
+  const browseButton = screen.getByRole("button", { name: "Browse" });
+  expect(browseButton).toBeInTheDocument();
+  expect(browseButton.tabIndex).toBe(0);
+  expect(browseButton).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByLabelText("Open app menu")).not.toBeInTheDocument();
 });
 
-it("toggles panel visibility", async () => {
+it("toggles panel visibility and aria-expanded", async () => {
   const user = userEvent.setup();
   renderLauncher();
 
-  await user.click(screen.getByLabelText("Open left panel"));
+  const browseButton = screen.getByRole("button", { name: "Browse" });
+  await user.click(browseButton);
   expect(usePanelStore.getState().panel.isVisible).toBe(true);
+  expect(browseButton).toHaveAttribute("aria-expanded", "true");
 
-  await user.click(screen.getByLabelText("Close panel"));
+  await user.click(browseButton);
   expect(usePanelStore.getState().panel.isVisible).toBe(false);
+  expect(browseButton).toHaveAttribute("aria-expanded", "false");
 });

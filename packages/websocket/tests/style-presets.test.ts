@@ -6,7 +6,8 @@
  * return value.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Asset, ModelObserver, initTestDb } from "@nodetool-ai/models";
+import { Asset, ModelObserver, Project, initTestDb } from "@nodetool-ai/models";
+import { reconcileLibraryIndex } from "@nodetool-ai/search-services";
 import {
   ENTITY_METADATA_KEY,
   GAME_STYLE_PRESETS,
@@ -197,6 +198,74 @@ describe("style presets", () => {
         );
       }
       expect(await entityRows(USER_ID)).toHaveLength(GAME_STYLE_PRESETS.length);
+    });
+  });
+
+  describe("media library listing exclusion", () => {
+    it("excludes seeded style presets from assets.list and assets.recursive while keeping assets.get and assets.search working", async () => {
+      const seeded = await seedStylePresets(USER_ID);
+      const personalProjectId = `personal:${USER_ID}`;
+
+      const personalPhoto = new Asset({
+        user_id: USER_ID,
+        name: "personal-photo.jpg",
+        content_type: "image/jpeg",
+        project_id: "default"
+      });
+      await personalPhoto.save();
+
+      // Preparing Personal claims existing "default" rows — including seeded
+      // style presets — into the user's Personal project.
+      await Project.preparePersonal(USER_ID);
+
+      // Seed the game presets afterwards so some preset rows also live in "default".
+      await seedStylePresets(USER_ID, GAME_STYLE_PRESETS);
+      const loosePhoto = new Asset({
+        user_id: USER_ID,
+        name: "loose-photo.jpg",
+        content_type: "image/jpeg",
+        project_id: "default"
+      });
+      await loosePhoto.save();
+
+      const caller = createCaller(makeCtx(USER_ID));
+
+      const listedImages = await caller.assets.list({ content_type: "image" });
+      expect(listedImages.assets.map((a) => a.id).sort()).toEqual(
+        [personalPhoto.id, loosePhoto.id].sort()
+      );
+
+      const listedPersonal = await caller.assets.list({
+        project_id: personalProjectId
+      });
+      expect(listedPersonal.assets.map((a) => a.id)).toEqual([personalPhoto.id]);
+
+      const recursivePersonal = await caller.assets.recursive({
+        id: USER_ID,
+        project_id: personalProjectId
+      });
+      expect(recursivePersonal.assets.map((a) => a.id)).toEqual([personalPhoto.id]);
+
+      const recursiveDefault = await caller.assets.recursive({
+        id: USER_ID,
+        project_id: "default"
+      });
+      expect(recursiveDefault.assets.map((a) => a.id)).toEqual([loosePhoto.id]);
+
+      // Style presets remain directly fetchable by id for boards/games, while
+      // library listings and library search omit them.
+      const fetched = await caller.assets.get({ id: seeded[0].id });
+      expect(fetched.id).toBe(seeded[0].id);
+
+      await reconcileLibraryIndex({ userId: USER_ID });
+      const searched = await caller.assets.search({
+        query: "",
+        page_size: 100,
+        project_id: personalProjectId
+      });
+      expect(searched.assets.map((a) => a.id).sort()).toEqual(
+        [personalPhoto.id, loosePhoto.id].sort()
+      );
     });
   });
 });

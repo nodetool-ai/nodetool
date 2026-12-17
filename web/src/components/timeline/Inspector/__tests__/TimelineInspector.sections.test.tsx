@@ -262,4 +262,30 @@ describe("TimelineInspector section headers", () => {
       expect(overshoot as number).toBeGreaterThan(1.08);
     });
   });
+
+  it("embeds Effect Controls, Motion, Color and AI as collapsible sections when consolidated (T2)", () => {
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <QueryClientProvider
+          client={
+            new QueryClient({
+              defaultOptions: { queries: { retry: false } }
+            })
+          }
+        >
+          <MemoryRouter>
+            <TimelineProvider>
+              <TimelineInspector consolidated />
+            </TimelineProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+    seedImportedClip();
+
+    expect(screen.getByRole("button", { name: /^effect controls$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^motion$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^color$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^ai$/i })).toBeInTheDocument();
+  });
 });

@@ -3934,7 +3934,7 @@ void wave3Pass3Fixes() {
 
 void wave4Pass2Fixes() {
     // 1. T13-1 (A): Incompatible v1 daemon -> client opens retirement connection, sends `retire`
-    //    before `hello`, waits for EOF, then spawns & connects to real v2 (`0.2.0`) daemon.
+    //    before `hello`, waits for EOF, then spawns & connects to real v2 (`0.2.1`) daemon.
     {
         const Fixture f = makeFixture("client-t13-1-incompat-upgrade");
         std::atomic<bool> sawRetire{false};
@@ -3955,8 +3955,8 @@ void wave4Pass2Fixes() {
                     const wire::Frame frame = need(session.read(), "T13-1(A) retire");
                     require(frame.type == wire::FrameType::Retire, "T13-1(A) expects retire on 2nd connection");
                     const wire::Retire r = okValue(wire::parseRetire(frame.header), "T13-1(A) parse retire");
-                    require(r.reason == "upgrade" && r.successorVersion == "0.2.0",
-                            "T13-1(A) retire carries upgrade + 0.2.0");
+                    require(r.reason == "upgrade" && r.successorVersion == "0.2.1",
+                            "T13-1(A) retire carries upgrade + 0.2.1");
                     sawRetire.store(true);
                     // Close retiring connection LAST (listener already removed by FakeDaemon).
                     session.close();
@@ -3966,20 +3966,20 @@ void wave4Pass2Fixes() {
 
         ConnectOptions o = options(f.database);
         o.startOnDemand = true;
-        o.daemonVersion = "0.2.0";
+        o.daemonVersion = "0.2.1";
         auto client = okValue(Client::connect(o), "T13-1(A) upgraded to real v2 daemon");
         const FakeOutcome fakeOut = fake.finish();
         require(fakeOut.failure.empty(), "T13-1(A) fake daemon failed: " + fakeOut.failure);
         require(sawRetire.load(), "T13-1(A) client sent retire frame");
         require(client->welcome().protocol == wire::kWireVersion, "T13-1(A) connected on wire v2");
-        require(client->welcome().daemon.version == "0.2.0", "T13-1(A) connected to 0.2.0 daemon");
+        require(client->welcome().daemon.version == "0.2.1", "T13-1(A) connected to 0.2.1 daemon");
         require(client->stats().launches == 1, "T13-1(A) launched new daemon once");
         close(client);
         finish(f);
     }
 
-    // 2. T13-1 (B): Older compatible daemon (`0.1.0` speaking v2) -> client sends `retire` on
-    //    the welcomed session, waits for EOF, then spawns & connects to real v2 (`0.2.0`) daemon.
+    // 2. T13-1 (B): Older compatible daemon (`0.2.0` speaking v2) -> client sends `retire` on
+    //    the welcomed session, waits for EOF, then spawns & connects to real v2 (`0.2.1`) daemon.
     {
         const Fixture f = makeFixture("client-t13-1-compat-upgrade");
         std::atomic<bool> sawRetire{false};
@@ -3987,12 +3987,12 @@ void wave4Pass2Fixes() {
             f.database,
             {
                 [&sawRetire](FakeSession& session) {
-                    session.welcome([](wire::Welcome& w) { w.daemon.version = "0.1.0"; });
+                    session.welcome([](wire::Welcome& w) { w.daemon.version = "0.2.0"; });
                     const wire::Frame frame = need(session.read(), "T13-1(B) retire on welcomed session");
                     require(frame.type == wire::FrameType::Retire, "T13-1(B) expects retire frame");
                     const wire::Retire r = okValue(wire::parseRetire(frame.header), "T13-1(B) parse retire");
-                    require(r.reason == "upgrade" && r.successorVersion == "0.2.0",
-                            "T13-1(B) retire carries upgrade + 0.2.0");
+                    require(r.reason == "upgrade" && r.successorVersion == "0.2.1",
+                            "T13-1(B) retire carries upgrade + 0.2.1");
                     sawRetire.store(true);
                     session.close();
                 },
@@ -4001,13 +4001,12 @@ void wave4Pass2Fixes() {
 
         ConnectOptions o = options(f.database);
         o.startOnDemand = true;
-        o.daemonVersion = "0.2.0";
         auto client = okValue(Client::connect(o), "T13-1(B) retired older compatible daemon and launched v2");
         const FakeOutcome fakeOut = fake.finish();
         require(fakeOut.failure.empty(), "T13-1(B) fake daemon failed: " + fakeOut.failure);
         require(sawRetire.load(), "T13-1(B) client sent retire frame");
-        require(client->welcome().daemon.version == "0.2.0", "T13-1(B) now on 0.2.0 daemon");
-        require(client->stats().launches == 1, "T13-1(B) launched 0.2.0 daemon once");
+        require(client->welcome().daemon.version == "0.2.1", "T13-1(B) now on 0.2.1 daemon");
+        require(client->stats().launches == 1, "T13-1(B) launched 0.2.1 daemon once");
         close(client);
         finish(f);
     }
@@ -4040,7 +4039,7 @@ void wave4Pass2Fixes() {
                             });
         ConnectOptions o = options(db);
         o.startOnDemand = true;
-        o.daemonVersion = "0.2.0";
+        o.daemonVersion = "0.2.1";
         const auto refused = Client::connect(o);
         require(!refused && refused.error().code == Errc::Unsupported,
                 "T13-1(C) rejected retire fails with Unsupported");
@@ -4049,22 +4048,22 @@ void wave4Pass2Fixes() {
         fs::remove_all(dir);
     }
 
-    // 4. T13-1 (D) + T13-2 (chat moduleCall): Live `0.2.0` daemon retirement + 2-attempt overlapping cap
+    // 4. T13-1 (D) + T13-2 (chat moduleCall): Live `0.2.1` daemon retirement + 2-attempt overlapping cap
     //    AND `Client::moduleCall()` chat generic ops (`threads.create/update/remove`, `messages.create`).
     {
         const Fixture f = makeFixture("client-t13-live-retire-and-chat");
         auto first = connect(f.database);
         const std::string firstInstance = first->welcome().daemon.instanceId;
-        require(first->welcome().daemon.version == "0.2.0", "T13-1(D) initial live daemon is 0.2.0");
+        require(first->welcome().daemon.version == "0.2.1", "T13-1(D) initial live daemon is 0.2.1");
 
-        // Second client claims daemonVersion "0.3.0": retires running 0.2.0 daemon, relaunches 0.2.0,
+        // Second client claims daemonVersion "0.3.0": retires running 0.2.1 daemon, relaunches 0.2.1,
         // hits the 2-attempt cap, and falls back to using the compatible running daemon.
         ConnectOptions up = options(f.database);
         up.startOnDemand = true;
         up.daemonVersion = "0.3.0";
         auto upgraded = okValue(Client::connect(up), "T13-1(D) overlapping 2-attempt cap falls back to running daemon");
         require(upgraded->welcome().daemon.instanceId != firstInstance,
-                "T13-1(D) running 0.2.0 daemon actually retired and relaunched with a new instanceId");
+                "T13-1(D) running 0.2.1 daemon actually retired and relaunched with a new instanceId");
         require(upgraded->stats().launches >= 1 && upgraded->stats().launches <= 2,
                 "T13-1(D) bounded retirement launches");
 
@@ -4166,7 +4165,7 @@ void wave4Pass2Fixes() {
 
 #if !defined(_WIN32)
     // 5. T13P2-1: `lost_race` winner is an incompatible older daemon (`0.1.0`) -> routed back
-    //    through the section 6.5 retirement loop, retired via `retire`, and replaced by real v2 (`0.2.0`).
+    //    through the section 6.5 retirement loop, retired via `retire`, and replaced by real v2 (`0.2.1`).
     {
         const Fixture f = makeFixture("client-t13p2-1-lost-race-retire");
         const fs::path workDir = f.database.parent_path();
@@ -4221,7 +4220,7 @@ void wave4Pass2Fixes() {
                         const wire::Frame frame = need(session.read(), "T13P2-1 retire");
                         require(frame.type == wire::FrameType::Retire, "T13P2-1 retire frame on 2nd conn");
                         const wire::Retire r = okValue(wire::parseRetire(frame.header), "T13P2-1 parse retire");
-                        require(r.reason == "upgrade" && r.successorVersion == "0.2.0", "T13P2-1 upgrade 0.2.0");
+                        require(r.reason == "upgrade" && r.successorVersion == "0.2.1", "T13P2-1 upgrade 0.2.1");
                         sawRetire.store(true);
                         session.close();
                     },
@@ -4233,7 +4232,7 @@ void wave4Pass2Fixes() {
         ConnectOptions o = options(f.database);
         o.startOnDemand = true;
         o.daemonPath = wrapper;
-        o.daemonVersion = "0.2.0";
+        o.daemonVersion = "0.2.1";
         auto connected = Client::connect(o);
         abortWatch.store(true);
         spawnWinner.join();
@@ -4243,8 +4242,8 @@ void wave4Pass2Fixes() {
         }
         auto client = okValue(std::move(connected), "T13P2-1 retired lost_race winner and started v2");
         require(sawRetire.load(), "T13P2-1 sent retire to lost_race winner");
-        require(client->welcome().protocol == wire::kWireVersion && client->welcome().daemon.version == "0.2.0",
-                "T13P2-1 connected to v2 0.2.0 daemon after lost_race upgrade");
+        require(client->welcome().protocol == wire::kWireVersion && client->welcome().daemon.version == "0.2.1",
+                "T13P2-1 connected to v2 0.2.1 daemon after lost_race upgrade");
         close(client);
         finish(f);
     }

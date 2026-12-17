@@ -2,9 +2,9 @@
  * Premiere's Match Frame (F) and Reveal in Project (Shift+F).
  *
  * Both find the clip under the playhead on the topmost targeted track that
- * has media, and select its asset in the Assets explorer, opening its
- * folder. Match frame also opens the source monitor on that asset, parked
- * on the source frame the sequence shows at the playhead.
+ * has media, and select its asset in the Library explorer. Match frame also
+ * opens the source monitor on that asset, parked on the source frame the
+ * sequence shows at the playhead.
  */
 
 import { clipSourceMsAt, type TimelineClip } from "@nodetool-ai/timeline";
@@ -38,7 +38,7 @@ export function matchFrameTarget(
 }
 
 /**
- * Select the asset of the clip under the playhead in the Assets explorer
+ * Select the asset of the clip under the playhead in the Library explorer
  * and, for match frame, cue it in the source monitor. Resolves false when
  * there is no clip with media there or the asset cannot be loaded.
  */
@@ -61,9 +61,9 @@ export async function revealClipMedia(
     return false;
   }
   const panel = usePanelStore.getState();
-  panel.setActiveView("assets");
+  panel.setActiveView("library");
   panel.setVisibility(true);
-  revealAssetInExplorer(asset, "assets");
+  revealAssetInExplorer(asset, "library");
   if (mode === "match") {
     ui.setSourceCue({ assetId: target.assetId, timeMs: target.sourceMs });
     ui.setPanelTab("source");

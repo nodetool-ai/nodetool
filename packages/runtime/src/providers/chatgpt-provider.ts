@@ -259,6 +259,80 @@ async function attachImages(ctx: ChatGPTTabContext, images: Uint8Array[]): Promi
   if (!attached) throw new Error("ChatGPT did not take the images: no attachment preview appeared");
 }
 
+let chatgptSubmitTail: Promise<void> = Promise.resolve();
+
+/**
+ * Serialize ChatGPT composer clear/insert/click across concurrent tabs so
+ * sibling tabs never race over ChatGPT's shared `localStorage` draft while
+ * reply polling and image downloads stay parallel.
+ */
+async function withChatgptSubmitLock<T>(
+  signal: AbortSignal | undefined,
+  fn: () => Promise<T>
+): Promise<T> {
+  signal?.throwIfAborted();
+  const prev = chatgptSubmitTail;
+  let release!: () => void;
+  chatgptSubmitTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  let acquired = false;
+  try {
+    if (signal) {
+      let onAbort: (() => void) | undefined;
+      try {
+        await Promise.race([
+          prev,
+          new Promise<never>((_, reject) => {
+            onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+            signal.addEventListener("abort", onAbort, { once: true });
+          })
+        ]);
+      } finally {
+        if (onAbort) signal.removeEventListener("abort", onAbort);
+      }
+      signal.throwIfAborted();
+    } else {
+      await prev;
+    }
+    acquired = true;
+    return await fn();
+  } finally {
+    if (acquired) {
+      release();
+    } else {
+      void prev.finally(release);
+    }
+  }
+}
+
+function replaceComposerScript(text: string): string {
+  return `/*nt:send*/ (() => {
+    const composer = document.querySelector(${JSON.stringify(COMPOSER)});
+    if (!composer) throw new Error("The ChatGPT composer disappeared");
+    composer.focus();
+    const sel = window.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(composer);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("delete", false);
+    }
+    if ((composer.innerText ?? composer.textContent ?? "").trim() !== "") {
+      composer.textContent = "";
+      const ev =
+        typeof InputEvent === "function"
+          ? new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })
+          : new Event("input", { bubbles: true });
+      composer.dispatchEvent(ev);
+    }
+    document.execCommand("insertText", false, ${JSON.stringify(text)});
+    return true;
+  })()`;
+}
+
 /**
  * Type the text and click send. An attachment's preview appears before its
  * upload finishes, and a click during the upload is ignored while the button
@@ -267,28 +341,53 @@ async function attachImages(ctx: ChatGPTTabContext, images: Uint8Array[]): Promi
  * from here: Chrome throttles the timers of a page hidden for a while to one
  * wake-up a minute, so a wait inside the page could take minutes per step.
  */
-async function submit(ctx: ChatGPTTabContext, text: string, attachments: number): Promise<void> {
-  await evaluate(ctx, `/*nt:send*/ (() => {
-    const composer = document.querySelector(${JSON.stringify(COMPOSER)});
-    composer.focus();
-    document.execCommand("insertText", false, ${JSON.stringify(text)});
-    return true;
-  })()`);
-  const deadline = Date.now() + SEND_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const ready = await poll<boolean>(ctx, `/*nt:sendready*/ (() => {
-      const button = document.querySelector(${JSON.stringify(SUBMIT)});
-      return !!button && !button.disabled && document.querySelectorAll("form img").length >= ${attachments};
-    })()`, Math.max(0, deadline - Date.now()));
-    if (!ready) break;
-    await evaluate(ctx, `/*nt:click*/ (() => { document.querySelector(${JSON.stringify(SUBMIT)}).click(); return true; })()`);
-    const accepted = await poll<boolean>(ctx, `/*nt:accepted*/ (() => {
-      const box = document.querySelector(${JSON.stringify(COMPOSER)});
-      return !box || box.innerText.trim() === "";
-    })()`, SEND_ACCEPT_TIMEOUT_MS);
-    if (accepted) return;
-  }
-  throw new Error("ChatGPT did not accept the message: the send button stayed disabled or ignored the click");
+export async function submit(
+  ctx: ChatGPTTabContext,
+  text: string,
+  attachments: number
+): Promise<void> {
+  await withChatgptSubmitLock(ctx.signal, async () => {
+    const sendScript = replaceComposerScript(text);
+    await evaluate(ctx, sendScript);
+    const deadline = Date.now() + SEND_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const ready = await poll<boolean>(ctx, `/*nt:sendready*/ (() => {
+        const button = document.querySelector(${JSON.stringify(SUBMIT)});
+        return !!button && !button.disabled && document.querySelectorAll("form img").length >= ${attachments};
+      })()`, Math.max(0, deadline - Date.now()));
+      if (!ready) break;
+      const clickStatus = await evaluate<"clicked" | "stale" | "not-ready" | boolean>(
+        ctx,
+        `/*nt:click*/ (() => {
+          const normalize = (s) => (s || "").replace(/\\s+/g, " ").trim();
+          const expected = normalize(${JSON.stringify(text)});
+          const box = document.querySelector(${JSON.stringify(COMPOSER)});
+          if (box && normalize(box.innerText ?? box.textContent ?? "") !== expected) {
+            return "stale";
+          }
+          const button = document.querySelector(${JSON.stringify(SUBMIT)});
+          if (!button || button.disabled) return "not-ready";
+          button.click();
+          return "clicked";
+        })()`
+      );
+      if (clickStatus === "stale") {
+        await evaluate(ctx, sendScript);
+        await sleep(100, ctx.signal);
+        continue;
+      }
+      if (clickStatus === "not-ready") {
+        await sleep(250, ctx.signal);
+        continue;
+      }
+      const accepted = await poll<boolean>(ctx, `/*nt:accepted*/ (() => {
+        const box = document.querySelector(${JSON.stringify(COMPOSER)});
+        return !box || (box.innerText ?? box.textContent ?? "").trim() === "";
+      })()`, SEND_ACCEPT_TIMEOUT_MS);
+      if (accepted) return;
+    }
+    throw new Error("ChatGPT did not accept the message: the send button stayed disabled or ignored the click");
+  });
 }
 
 async function waitForConversationId(ctx: ChatGPTTabContext): Promise<string> {

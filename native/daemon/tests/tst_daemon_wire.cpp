@@ -483,10 +483,23 @@ void paths() {
     require(sid.has_value() && sid.value().rfind("S-1-", 0) == 0, "the user's SID");
     require(endpointKey(first.value(), sid.value()) != endpointKey(first.value()), "the SID is part of the key");
     require(!existingFolderIdentity(dir / "missing").has_value(), "a missing folder has no identity");
+    const auto userRt = userRuntimeDir();
+    require(userRt.has_value() && userRt.value().filename() == kEndpointFolderName, "user runtime folder");
 #else
     auto rtDir = runtimeDir();
     require(rtDir.has_value() && !rtDir.value().empty(), "runtime folder");
+    auto userRt = userRuntimeDir();
+    require(userRt.has_value() && userRt.value() == endpointDir(rtDir.value()), "user runtime folder");
 #endif
+    auto fromKnown = resolveUserRuntimeDir(std::filesystem::path("/known/local"), std::filesystem::path("/env/local"));
+    require(fromKnown.has_value() && fromKnown.value() == std::filesystem::path("/known/local") / kEndpointFolderName,
+            "known folder wins over LOCALAPPDATA fallback");
+    auto fromFallback = resolveUserRuntimeDir({}, std::filesystem::path("/env/local"));
+    require(fromFallback.has_value() && fromFallback.value() == std::filesystem::path("/env/local") / kEndpointFolderName,
+            "LOCALAPPDATA fallback when known folder is missing");
+    auto missingRuntime = resolveUserRuntimeDir({}, {});
+    require(!missingRuntime.has_value() && missingRuntime.error().code == Errc::Internal,
+            "empty known folder and LOCALAPPDATA fails");
     require(existingFolderIdentity(dir) == first.value(), "the identity of an existing folder");
     std::filesystem::remove_all(dir.parent_path());
 

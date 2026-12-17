@@ -467,6 +467,146 @@ describe("image_edit and image_to_video", () => {
     expect(block.type).toBe("video");
     expect((block.video as Record<string, unknown>).duration).toBe(3);
   });
+
+  it("forwards all attached images plus entity references in image_edit mode", async () => {
+    let sources: Uint8Array[] | null = null;
+    const secondImage = new Uint8Array([4, 5, 6]);
+    const entityBytes = new Uint8Array([7, 8, 9]);
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            imageToImages: async (images) => {
+              sources = images as Uint8Array[];
+              return [PNG];
+            }
+          })
+      },
+      deps: {
+        resolveReferenceMediaBytes: async () => ({
+          images: [PNG, secondImage],
+          videos: []
+        }),
+        resolveEntityReferenceImages: async () => [entityBytes]
+      }
+    });
+    await harness.handler.handleChatMessage(
+      mediaTurn("t-media-edit-multi", {
+        mode: "image_edit",
+        provider: "mock",
+        model: "nano-banana-3"
+      })
+    );
+    expect(sources).toEqual([PNG, secondImage, entityBytes]);
+  });
+
+  it("forwards attached reference images in image mode through imageToImages", async () => {
+    let sources: Uint8Array[] | null = null;
+    const refA = new Uint8Array([2, 3, 4]);
+    const refB = new Uint8Array([5, 6, 7]);
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            imageToImages: async (images) => {
+              sources = images as Uint8Array[];
+              return [PNG];
+            }
+          })
+      },
+      deps: {
+        resolveReferenceMediaBytes: async () => ({
+          images: [refA, refB],
+          videos: []
+        })
+      }
+    });
+    await harness.handler.handleChatMessage(
+      mediaTurn("t-media-image-refs", {
+        mode: "image",
+        provider: "mock",
+        model: "nano-banana-3"
+      })
+    );
+    expect(sources).toEqual([refA, refB]);
+  });
+
+  it("forwards entity reference images in video and image_to_video modes", async () => {
+    const entityBytes = new Uint8Array([11, 22, 33]);
+    const seenVideoRefs: Array<unknown> = [];
+    const entityResolver = () => ({
+      getAssetInfo: async (id: string) =>
+        id === "fox"
+          ? {
+              id: "fox",
+              name: "fox.png",
+              content_type: "image/png",
+              metadata: {
+                nodetool_entity: {
+                  kind: "character",
+                  name: "Fox",
+                  descriptor: "red fox"
+                }
+              }
+            }
+          : null
+    });
+
+    const t2vHarness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            textToVideo: async (params: { references?: unknown }) => {
+              seenVideoRefs.push(params.references);
+              return PNG;
+            }
+          })
+      },
+      deps: {
+        entityRefResolver: entityResolver,
+        resolveEntityReferenceImages: async () => [entityBytes]
+      }
+    });
+    await t2vHarness.handler.handleChatMessage(
+      mediaTurn(
+        "t-media-vid-entity",
+        { mode: "video", provider: "mock", model: "veo-3.1-fast" },
+        "entity://fox runs"
+      )
+    );
+
+    const i2vHarness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            imageToVideo: async (
+              _img: Uint8Array,
+              params: { references?: unknown }
+            ) => {
+              seenVideoRefs.push(params.references);
+              return PNG;
+            }
+          })
+      },
+      deps: {
+        entityRefResolver: entityResolver,
+        resolveSourceImageBytes: async () => PNG,
+        resolveEntityReferenceImages: async () => [entityBytes]
+      }
+    });
+    await i2vHarness.handler.handleChatMessage(
+      mediaTurn(
+        "t-media-i2v-entity",
+        { mode: "image_to_video", provider: "mock", model: "veo-3.1-fast" },
+        "entity://fox leaps"
+      )
+    );
+
+    expect(seenVideoRefs).toEqual([
+      [{ name: "Fox", image: entityBytes }],
+      [{ name: "Fox", image: entityBytes }]
+    ]);
+  });
 });
 
 describe("audio generation", () => {

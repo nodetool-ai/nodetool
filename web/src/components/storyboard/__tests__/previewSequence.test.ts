@@ -266,6 +266,7 @@ describe("preview signature inputs", () => {
     const base = board({ shots: [clipShot("a", 0), clipShot("b", 1)] });
     const graphics = board({
       shots: [
+        // SAFETY: a partial graphics block: the sequence reads only mode.
         clipShot("a", 0, { graphics: { mode: "graphics_first" } as Shot["graphics"] }),
         clipShot("b", 1)
       ]
@@ -274,6 +275,7 @@ describe("preview signature inputs", () => {
       shots: [
         clipShot("a", 0),
         clipShot("b", 1, {
+          // SAFETY: a partial coverage record: the sequence reads only shot_id and start_seconds.
           covered_by: { shot_id: "a", start_seconds: 2 } as Shot["covered_by"]
         })
       ]

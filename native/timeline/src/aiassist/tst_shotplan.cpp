@@ -58,6 +58,19 @@ private slots:
         auto twin = lockedClips.at(1).toObject(); twin.insert("locked", true); lockedClips[1] = twin; doc.insert("clips", lockedClips);
         QCOMPARE(nt::aiassist::linkShot(doc, {{"clipId", "v"}, {"boardId", "board"}, {"shotId", "shot"}}), doc);
     }
+    void unresolvedCastMembersAreReported() {
+        const QJsonObject shot{{"id", "shot"}, {"render_mode", "direct"}, {"action", "Mara runs"}, {"entity_ids", QJsonArray{"hero", "missing-prop"}}};
+        const QJsonObject board{{"id", "board"}, {"document", QJsonObject{{"entityIds", QJsonArray{"hero", "missing-prop", "unused-style"}}, {"shots", QJsonArray{shot}}}}};
+        const QJsonArray library{QJsonObject{{"id", "hero"}, {"kind", "character"}, {"name", "Mara"}, {"descriptor", "Red coat"}}};
+        const auto plan = nt::aiassist::planShotRender(board, "shot", "video", {{"id", "model"}, {"provider", "provider"}}, library);
+        QCOMPARE(plan.unresolvedEntityIds, QStringList{"missing-prop"});
+        QCOMPARE(nt::aiassist::storyboardEntityIds(board, "shot"), (QStringList{"hero", "missing-prop", "unused-style"}));
+
+        const QJsonObject implicitShot{{"id", "shot"}, {"render_mode", "direct"}, {"action", "Mara runs"}};
+        const QJsonObject implicitBoard{{"id", "board"}, {"document", QJsonObject{{"entityIds", QJsonArray{"hero", "missing-style"}}, {"shots", QJsonArray{implicitShot}}}}};
+        const auto implicitPlan = nt::aiassist::planShotRender(implicitBoard, "shot", "video", {{"id", "model"}, {"provider", "provider"}}, library);
+        QCOMPARE(implicitPlan.unresolvedEntityIds, QStringList{"missing-style"});
+    }
 };
 QTEST_GUILESS_MAIN(ShotPlanTest)
 #include "tst_shotplan.moc"

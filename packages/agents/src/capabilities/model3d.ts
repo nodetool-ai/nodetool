@@ -216,36 +216,98 @@ const listModel3ds: CapabilityExport = {
     const query = isString(params["query"]) ? params["query"].trim() : "";
 
     const listAssetsFn = await requireCapabilityMethod(run, "listAssets");
-    // Two passes, because an uploaded `.glb` often arrives typed
-    // `application/octet-stream` — the reason `normalizeAssetContentType`
-    // exists. Filtering on `model/` alone would hide exactly those, and the
-    // filter is a prefix match, so each pass over-fetches and `isGltfAsset`
-    // decides. Same rule the editor's own `isEditableModel3DAsset` applies.
-    const page = limit * 4;
-    const fetched = await Promise.all(
-      ["model", "application/octet-stream"].map(async (contentType) => {
-        if (query && run.store === undefined) {
-          const { searchAssets } = await import("@nodetool-ai/search-services");
-          return (await searchAssets(userId, query, { contentType, limit: page })).assets;
-        }
-        const listed = await listAssetsFn({
-          userId,
-          query: { content_type: contentType, page_size: page }
-        });
-        if (!query) return listed.rows;
-        const lower = query.toLowerCase();
-        return listed.rows.filter((asset) =>
-          asset.name.toLowerCase().includes(lower)
-        );
-      })
-    );
+    type ListedAsset = {
+      id: string;
+      name: string;
+      content_type: string;
+      size?: number | null;
+      created_at: string;
+      updated_at?: string;
+    };
+    const byId = new Map<string, ListedAsset>();
 
-    const byId = new Map<string, (typeof fetched)[number][number]>();
-    for (const asset of fetched.flat()) {
-      if (isGltfAsset(asset)) {
-        byId.set(asset.id, asset);
+    if (query && run.store === undefined) {
+      // The library index classifies both `model/*` and `.glb`/`.gltf` binary
+      // uploads as `model_3d`, so querying that kind avoids unrelated binary
+      // blobs while paging past non-glTF 3D formats (.obj, .stl, .fbx).
+      const { searchAssets } = await import("@nodetool-ai/search-services");
+      const pageSize = Math.min(Math.max(limit * 4, 50), 200);
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+      for (;;) {
+        const searchOptions: Parameters<typeof searchAssets>[2] = {
+          kinds: ["model_3d"],
+          limit: pageSize
+        };
+        if (cursor) {
+          searchOptions.cursor = cursor;
+        }
+        const result = await searchAssets(userId, query, searchOptions);
+        for (const asset of result.assets) {
+          if (isGltfAsset(asset) && !byId.has(asset.id)) {
+            byId.set(asset.id, asset);
+          }
+        }
+        if (
+          byId.size >= limit ||
+          !result.nextCursor ||
+          seenCursors.has(result.nextCursor)
+        ) {
+          break;
+        }
+        seenCursors.add(result.nextCursor);
+        cursor = result.nextCursor;
+      }
+    } else {
+      // Two passes, because an uploaded `.glb` often arrives typed
+      // `application/octet-stream` — the reason `normalizeAssetContentType`
+      // exists. Page each stream until it yields `limit` eligible matches or
+      // ends, so newer non-model binary files cannot hide older `.glb` assets.
+      const lower = query.toLowerCase();
+      const pageSize = Math.min(Math.max(limit * 4, 50), 500);
+      const fetched = await Promise.all(
+        ["model", "application/octet-stream"].map(async (contentType) => {
+          const matches: ListedAsset[] = [];
+          const seenCursors = new Set<string>();
+          const seenIds = new Set<string>();
+          let cursor: string | null = null;
+          for (;;) {
+            const listRequest: Parameters<typeof listAssetsFn>[0] = {
+              userId,
+              query: { content_type: contentType, page_size: pageSize }
+            };
+            if (cursor) {
+              listRequest.cursor = cursor;
+            }
+            const listed = await listAssetsFn(listRequest);
+            for (const asset of listed.rows) {
+              if (seenIds.has(asset.id)) continue;
+              seenIds.add(asset.id);
+              if (!isGltfAsset(asset)) continue;
+              if (lower && !asset.name.toLowerCase().includes(lower)) continue;
+              matches.push(asset);
+              if (matches.length >= limit) break;
+            }
+            if (
+              matches.length >= limit ||
+              !listed.next ||
+              seenCursors.has(listed.next)
+            ) {
+              break;
+            }
+            seenCursors.add(listed.next);
+            cursor = listed.next;
+          }
+          return matches;
+        })
+      );
+      for (const asset of fetched.flat()) {
+        if (!byId.has(asset.id)) {
+          byId.set(asset.id, asset);
+        }
       }
     }
+
     const models = [...byId.values()]
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, limit)

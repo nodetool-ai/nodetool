@@ -56,16 +56,17 @@ import {
   FlexColumn,
   FlexRow,
   LoadingSpinner,
+  MOTION,
   MobileBottomSheet,
   ProgressBar,
   SPACING,
   TabGroup,
+  Text,
   type TabItem,
   ToolbarIconButton,
-  ResizableDock,
-  ResizeHandle
+  ResizeHandle,
+  Z_INDEX
 } from "../ui_primitives";
-import { isElectron, isLocalhost } from "../../lib/env";
 import ReportBugButton from "../support/ReportBugButton";
 import ErrorBanner from "../support/ErrorBanner";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
@@ -77,26 +78,21 @@ import {
   exportTimelineZip
 } from "../../utils/timelineBundle";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
 import SubtitlesOutlinedIcon from "@mui/icons-material/SubtitlesOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import AnimationOutlinedIcon from "@mui/icons-material/AnimationOutlined";
-import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
 import PianoOutlinedIcon from "@mui/icons-material/PianoOutlined";
-import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
 
 import { TimelineDocumentBar } from "./TimelineDocumentBar";
+import { TimelineLayoutMenu } from "./TimelineLayoutMenu";
 import { formatActionShortcut } from "./timelineKeymap";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { isMac } from "../../utils/platform";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import { TimelineGenerateDialog } from "./TimelineGenerateDialog";
-import { BottomStatusBar } from "./BottomStatusBar";
-import { PlayheadReadout } from "./PlayheadReadout";
-import { useTimelineCostEstimate } from "../../hooks/timeline/useTimelineCostEstimate";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { AdaptFormatDialog } from "./AdaptFormatDialog";
 import { ExportVideoDialog } from "./ExportVideoDialog";
@@ -146,17 +142,27 @@ import {
   useLinkedScriptId,
   useLinkedScriptSync
 } from "../../hooks/timeline/useLinkedScript";
+import { useLinkedBoardIds } from "../../hooks/timeline/useLinkedShotTakes";
 import { useHasScript } from "../../hooks/timeline/useHasScript";
 import { useTimelineLayoutStore } from "../../stores/timeline/TimelineLayoutStore";
 import {
   TimelineSimpleModeContext,
   useTimelineEditorMode
 } from "../../stores/timeline/TimelineEditorMode";
-import { TimelineModeSwitch } from "./TimelineModeControls";
+import {
+  MAX_FIXED_TRACKS_HEIGHT_PX,
+  MAX_LEFT_PANE_WIDTH_PX,
+  MAX_RIGHT_PANE_WIDTH_PX,
+  MIN_FIXED_TRACKS_HEIGHT_PX,
+  MIN_LEFT_PANE_WIDTH_PX,
+  MIN_RIGHT_PANE_WIDTH_PX,
+  useTimelineFixedLayout,
+  type TimelineRightPaneTab,
+  type TimelineWorkspaceLayout
+} from "../../stores/timeline/TimelineFixedLayoutStore";
 import { useTimelineDockLayoutStore } from "../../stores/timeline/useTimelineDockLayoutStore";
-import { TIMELINE_SIDE_PANEL_IDS, type TimelinePanelId } from "../../stores/timeline/TimelineDockLayout";
+import type { TimelinePanelId } from "../../stores/timeline/TimelineDockLayout";
 import { DockCanvas, type DockMaximizeController } from "../dock/DockCanvas";
-import { DockLayoutMenu } from "../dock/DockLayoutMenu";
 import { useDockPresentation, type DockPanelView } from "../dock/useDockPresentation";
 import { timelinePanelRegistrations } from "./dock/timelinePanels";
 import { TimelineTracksPanel } from "./dock/TimelineTracksPanel";
@@ -175,10 +181,6 @@ import TimelineShotPanel, {
 import TimelineLinkedBoards from "./shot/TimelineLinkedBoards";
 import { useTimelineHasCode } from "../../serverState/useTimelineCode";
 import CodeIcon from "@mui/icons-material/Code";
-import {
-  useGeneratingCount,
-  useFailedCount
-} from "../../stores/timeline/TimelineGenerationStore";
 import { useTimelineClipFocus } from "../../hooks/timeline/useTimelineClipFocus";
 import { useWorkflowFreshnessCheck } from "../../hooks/timeline/useWorkflowFreshnessCheck";
 import { useTimelineGenerationSubscriptions } from "../../hooks/timeline/useGenerateClip";
@@ -199,54 +201,82 @@ import "./fonts.css";
 
 /** Phone drag handle — 6px is under any reasonable touch target. */
 const TOUCH_HANDLE_HEIGHT_PX = SPACING.xxl * 4;
-/** Phone layout only: on desktop the dock sizes the Timeline panel. */
-/** Width of Simple mode's assistant column, in px. Matches the other editors. */
-const SIMPLE_ASSISTANT_WIDTH = 340;
-
-const DEFAULT_TRACKS_HEIGHT_PX = 240;
-const MIN_TRACKS_HEIGHT_PX = 80;
-const MAX_TRACKS_HEIGHT_PX = 600;
+/** Desktop hairline divider height (1px visual, 8px hit area). */
+const HAIRLINE_DIVIDER_PX = 1;
+/** Fallback tracks height before ResizeObserver measures the editor column. */
+const DEFAULT_TRACKS_HEIGHT_PX = 320;
+const MIN_TRACKS_HEIGHT_PX = MIN_FIXED_TRACKS_HEIGHT_PX;
+const MAX_TRACKS_HEIGHT_PX = MAX_FIXED_TRACKS_HEIGHT_PX;
 /** The preview row never shrinks below this while the tracks panel grows. */
 const MIN_PREVIEW_HEIGHT_PX = 160;
-const TRACKS_HEIGHT_STORAGE_KEY = "nodetool.timeline.tracksHeight";
-/** What an archive export's failure notification calls it. */
-const clampTracksHeight = (height: number): number =>
-  Math.min(MAX_TRACKS_HEIGHT_PX, Math.max(MIN_TRACKS_HEIGHT_PX, height));
-
-function readStoredTracksHeight(): number {
-  try {
-    const raw = localStorage.getItem(TRACKS_HEIGHT_STORAGE_KEY);
-    const value = raw == null ? NaN : Number(raw);
-    return Number.isFinite(value)
-      ? clampTracksHeight(value)
-      : DEFAULT_TRACKS_HEIGHT_PX;
-  } catch {
-    return DEFAULT_TRACKS_HEIGHT_PX;
-  }
-}
-
-function writeStoredTracksHeight(height: number): void {
-  try {
-    localStorage.setItem(TRACKS_HEIGHT_STORAGE_KEY, String(Math.round(height)));
-  } catch {
-    /* ignore quota / private-mode */
-  }
-}
-
-/** Where the backend runs, for the status bar's Local / Cloud indicator. */
-const ENVIRONMENT_MODE: "local" | "cloud" =
-  isLocalhost || isElectron ? "local" : "cloud";
+/** Target tracks share of editor height so preview caps around 45% at 1280×720. */
+const AUTO_TRACKS_HEIGHT_RATIO = 0.55;
 /** Arrow-key step for keyboard resizing (px) */
 const KEYBOARD_RESIZE_STEP_PX = 20;
 /** Bottom dock height, in px, that shows an expanded instrument track's keyboard. */
 const EXPANDED_INSTRUMENT_BOTTOM_PX = 420;
 /** The panels that always have something to show, so they mount before first activation. */
 const EAGER_DOCK_PANELS: readonly TimelinePanelId[] = ["program", "tracks"];
-/**
- * Default msPerPx when zoom = 1. Matches TimelineUIStore default.
- * zoom = DEFAULT_MS_PER_PX / msPerPx  →  msPerPx = DEFAULT_MS_PER_PX / zoom
- */
-const DEFAULT_MS_PER_PX = 10;
+
+const clampTracksHeight = (height: number): number =>
+  Math.min(MAX_TRACKS_HEIGHT_PX, Math.max(MIN_TRACKS_HEIGHT_PX, Math.round(height)));
+
+const clampLeftPaneWidth = (width: number): number =>
+  Math.min(MAX_LEFT_PANE_WIDTH_PX, Math.max(MIN_LEFT_PANE_WIDTH_PX, Math.round(width)));
+
+const clampRightPaneWidth = (width: number): number =>
+  Math.min(MAX_RIGHT_PANE_WIDTH_PX, Math.max(MIN_RIGHT_PANE_WIDTH_PX, Math.round(width)));
+
+const hairlineVerticalHandleSx = (theme: Theme) => ({
+  mx: -SPACING.xs,
+  zIndex: Z_INDEX.dropdown,
+  "&::before": {
+    content: '""',
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: "50%",
+    width: "1px",
+    transform: "translateX(-50%)",
+    backgroundColor: theme.vars.palette.divider,
+    transition: MOTION.background,
+    pointerEvents: "none"
+  },
+  "&:hover::before, &[data-dragging='true']::before": {
+    width: "2px",
+    backgroundColor: theme.vars.palette.primary.main
+  }
+});
+
+const hairlineHorizontalHandleSx = (theme: Theme) => ({
+  my: -SPACING.xs,
+  zIndex: Z_INDEX.dropdown,
+  "&::before": {
+    content: '""',
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: "50%",
+    height: "1px",
+    transform: "translateY(-50%)",
+    backgroundColor: theme.vars.palette.divider,
+    transition: MOTION.background,
+    pointerEvents: "none"
+  },
+  "&:hover::before, &[data-dragging='true']::before": {
+    height: "2px",
+    backgroundColor: theme.vars.palette.primary.main
+  }
+});
+
+const fixedPaneHeaderSx = {
+  height: 36,
+  flexShrink: 0,
+  px: SPACING.md,
+  borderBottom: 1,
+  borderColor: "divider",
+  bgcolor: "background.paper"
+};
 
 const editorStyles = (theme: Theme) =>
   css({
@@ -397,10 +427,6 @@ type InspectorTab = TimelineUIState["panelTab"];
 
 const INSPECTOR_TABS = [
   { value: "inspector", label: "Inspector", icon: <TuneOutlinedIcon fontSize="small" /> },
-  { value: "effectControls", label: "Effect Controls", icon: <LayersOutlinedIcon fontSize="small" /> },
-  { value: "motion", label: "Motion", icon: <AnimationOutlinedIcon fontSize="small" /> },
-  { value: "color", label: "Color", icon: <PaletteOutlinedIcon fontSize="small" /> },
-  { value: "ai", label: "AI", icon: <AutoFixHighOutlinedIcon fontSize="small" /> },
   { value: "instrument", label: "Instruments", icon: <PianoOutlinedIcon fontSize="small" /> },
   { value: "source", label: "Source", icon: <MovieFilterOutlinedIcon fontSize="small" /> },
   { value: "agent", label: "Assistant", icon: <AutoAwesomeIcon fontSize="small" /> },
@@ -411,12 +437,6 @@ const SCRIPT_TAB = {
   value: "script",
   label: "Script",
   icon: <SubtitlesOutlinedIcon fontSize="small" />
-};
-
-const SHOT_TAB = {
-  value: "shot",
-  label: "Shot",
-  icon: <MovieCreationOutlinedIcon fontSize="small" />
 };
 
 const CODE_TAB = {
@@ -447,13 +467,11 @@ const useAvailableInspectorTabs = (
   hasScript = false,
   hasCode = false
 ): { tabs: TabItem[]; activeTab: InspectorTab } => {
-  const { hasMidiTrack, hasSourceAsset, hasShotClip } = useContextualPanelFlags();
+  const { hasMidiTrack, hasSourceAsset } = useContextualPanelFlags();
   const tabs = INSPECTOR_TABS.filter((item) =>
     (item.value !== "instrument" || hasMidiTrack) &&
     (item.value !== "source" || hasSourceAsset)
   );
-  // Shot follows the clip panels, as it does in the dock.
-  if (hasShotClip) tabs.splice(5, 0, SHOT_TAB);
   if (hasScript) tabs.push(SCRIPT_TAB);
   if (hasCode) tabs.push(CODE_TAB);
   const activeTab = tabs.some((item) => item.value === tab) ? tab : "inspector";
@@ -523,17 +541,7 @@ const MobilePanelSheet: React.FC<{
     >
       <FlexColumn fullWidth sx={{ height: "52vh", minHeight: 0 }}>
         {activeTab === "inspector" ? (
-          <TimelineInspector />
-        ) : activeTab === "effectControls" ? (
-          <TimelineEffectControlsPanel />
-        ) : activeTab === "motion" ? (
-          <TimelineMotionPanel />
-        ) : activeTab === "color" ? (
-          <TimelineColorPanel />
-        ) : activeTab === "ai" ? (
-          <TimelineAiPanel />
-        ) : activeTab === "shot" ? (
-          <TimelineShotPanel />
+          <TimelineInspector consolidated />
         ) : activeTab === "instrument" ? (
           <TimelineInstrumentsPanel />
         ) : activeTab === "source" ? (
@@ -552,44 +560,6 @@ const MobilePanelSheet: React.FC<{
   );
 });
 MobilePanelSheet.displayName = "MobilePanelSheet";
-
-/**
- * Zoom + generation-count status bar, isolated from the editor shell.
- *
- * Subscribes to `msPerPx` (changes per zoom tick) and the generation counts
- * (change per WebSocket progress message) itself, so those high-frequency
- * updates re-render only this leaf instead of the whole `TimelineEditorBody`.
- */
-const TimelineStatusBar: React.FC<{ actionSlot?: React.ReactNode }> = memo(
-  ({ actionSlot }) => {
-  const msPerPx = useTimelineUIStore((s) => s.msPerPx);
-  const setZoom = useTimelineUIStore((s) => s.setZoom);
-  // Convert msPerPx to a dimensionless ratio for ZoomControls (1 = default zoom)
-  const zoom = DEFAULT_MS_PER_PX / msPerPx;
-  const handleZoomChange = useCallback(
-    (nextZoom: number) => setZoom(DEFAULT_MS_PER_PX / nextZoom),
-    [setZoom]
-  );
-
-  const generatingCount = useGeneratingCount();
-  const failedCount = useFailedCount();
-  const costEstimate = useTimelineCostEstimate();
-
-  return (
-    <BottomStatusBar
-      mode={ENVIRONMENT_MODE}
-      zoom={zoom}
-      onZoomChange={handleZoomChange}
-      generatingCount={generatingCount}
-      failedCount={failedCount}
-      costEstimate={costEstimate}
-      actionSlot={actionSlot}
-      readoutSlot={<PlayheadReadout />}
-    />
-  );
-  }
-);
-TimelineStatusBar.displayName = "TimelineStatusBar";
 
 /** Saves now. The keyboard store sorts a combo's keys. */
 const SAVE_COMBO = isMac() ? "meta+s" : "control+s";
@@ -641,65 +611,195 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     },
     [editorMode, storeEditorMode]
   );
-  const simpleMode = editorMode === "simple";
-  /** Phones and Simple mode stack the preview over the tracks, with no dock. */
-  const stacked = isMobile || simpleMode;
-  // Simple mode docks the assistant at the right edge on desktop, as the
-  // other editors do. Phones keep the stacked editor alone.
-  const [simpleAssistantOpen, setSimpleAssistantOpen] = useState(true);
-  const toggleSimpleAssistant = useCallback(
-    () => setSimpleAssistantOpen((open) => !open),
+  const {
+    layout: workspaceLayout,
+    sizes: fixedPaneSizes,
+    setLayout: setWorkspaceLayout,
+    setPaneSize: setFixedPaneSize,
+    resetPaneSizes
+  } = useTimelineFixedLayout();
+  const dawMode = useTimelineLayoutStore((s) => s.dawMode);
+  const setDawMode = useTimelineLayoutStore((s) => s.setDawMode);
+
+  /**
+   * Effective layout for the unified shell (T1):
+   * - `custom` mounts freeform `<DockCanvas>`.
+   * - `dawMode` (from Layout -> Audio or Alt+M) shows the fixed Audio layout.
+   * - Otherwise the active fixed preset (`simple` | `edit` | `script`).
+   */
+  const effectiveLayout: TimelineWorkspaceLayout =
+    workspaceLayout === "custom"
+      ? "custom"
+      : dawMode
+        ? "audio"
+        : workspaceLayout === "audio"
+          ? "edit"
+          : workspaceLayout;
+
+  const simpleMode = effectiveLayout === "simple";
+  /** Only Custom (dockable) on desktop mounts `<DockCanvas>`. */
+  const useCustomDock = !isMobile && effectiveLayout === "custom";
+
+  const selectLayout = useCallback(
+    (next: TimelineWorkspaceLayout) => {
+      setWorkspaceLayout(next);
+      if (next === "simple") {
+        setEditorMode("simple");
+        setDawMode(false);
+        return;
+      }
+      setEditorMode("expert");
+      setDawMode(next === "audio");
+    },
+    [setDawMode, setEditorMode, setWorkspaceLayout]
+  );
+
+  // Fixed-shell right pane (T2/T3): closed by default; selecting a clip opens
+  // it on Inspector, and the labeled Assistant button toggles Assistant.
+  const [rightPaneOpen, setRightPaneOpen] = useState(false);
+  const [rightPaneTab, setRightPaneTab] =
+    useState<TimelineRightPaneTab>("inspector");
+  const autoOpenedInspectorRef = useRef(false);
+
+  // Fixed-shell left pane (T2): closed unless Script layout or explicitly opened
+  // when a script or storyboard is linked.
+  const [leftPaneOpen, setLeftPaneOpen] = useState(
+    () => effectiveLayout === "script"
+  );
+  const [leftPaneTab, setLeftPaneTab] = useState<"script" | "storyboard">(
+    "script"
+  );
+  useEffect(() => {
+    if (effectiveLayout === "script") {
+      setLeftPaneOpen(true);
+    } else if (effectiveLayout !== "custom") {
+      setLeftPaneOpen(false);
+    }
+  }, [effectiveLayout]);
+
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+  const [shortcutsTrigger, setShortcutsTrigger] = useState(0);
+  const openVersionHistory = useCallback(() => setVersionHistoryOpen(true), []);
+  const closeVersionHistory = useCallback(() => setVersionHistoryOpen(false), []);
+  const openShortcuts = useCallback(
+    () => setShortcutsTrigger((count) => count + 1),
     []
   );
-  const simpleAssistantShown = simpleMode && !isMobile && simpleAssistantOpen;
+
   const [generateOpen, setGenerateOpen] = useState(false);
   const openGenerate = useCallback(() => setGenerateOpen(true), []);
   const closeGenerate = useCallback(() => setGenerateOpen(false), []);
 
   // Phone panel sheet (Inspector / Assistant / History / Script).
   const [panelSheetOpen, setPanelSheetOpen] = useState(false);
-  // Backs the phone MobilePanelSheet's tab switcher, so a dirty-Code leave
-  // confirms exactly once. On desktop the Code panel stays mounted while
-  // another tab is active, so leaving it loses nothing.
   const { panelTab, setPanelTab, confirmDialog: codeTabConfirmDialog } =
     useGuardedPanelTab();
   const panelTabRequest = useTimelineUIStore((s) => s.panelTabRequest);
-  useEffect(() => { if (isMobile && panelTab === "instrument") setPanelSheetOpen(true); }, [isMobile, panelTab]);
+  useEffect(() => {
+    if (isMobile && panelTab === "instrument") setPanelSheetOpen(true);
+  }, [isMobile, panelTab]);
   const openPanelSheet = useCallback(() => setPanelSheetOpen(true), []);
   const closePanelSheet = useCallback(() => setPanelSheetOpen(false), []);
-  const hasSelection = useTimelineUIStore((s) => s.selectedClipIds.size > 0);
+  const selectedClipCount = useTimelineUIStore((s) => s.selectedClipIds.size);
+  const hasSelection = selectedClipCount > 0;
   const pianoRollOpen = useTimelineUIStore((s) => s.pianoRollClipId !== null);
   const pianoRollFullScreen = isMobile && pianoRollOpen;
 
+  // T2/T3: Selecting a clip opens the right pane on Inspector; clearing the
+  // selection closes it again if it was auto-opened so no empty pane lingers.
+  const prevSelectionCountRef = useRef(selectedClipCount);
+  useEffect(() => {
+    const prev = prevSelectionCountRef.current;
+    prevSelectionCountRef.current = selectedClipCount;
+    if (isMobile || useCustomDock) return;
+    if (prev === 0 && selectedClipCount > 0) {
+      if (!rightPaneOpen) {
+        setRightPaneTab("inspector");
+        setRightPaneOpen(true);
+        autoOpenedInspectorRef.current = true;
+      }
+    } else if (prev > 0 && selectedClipCount === 0) {
+      if (
+        rightPaneOpen &&
+        rightPaneTab === "inspector" &&
+        autoOpenedInspectorRef.current
+      ) {
+        setRightPaneOpen(false);
+        autoOpenedInspectorRef.current = false;
+      }
+    }
+  }, [isMobile, rightPaneOpen, rightPaneTab, selectedClipCount, useCustomDock]);
+
+  const closeRightPane = useCallback(() => {
+    setRightPaneOpen(false);
+    autoOpenedInspectorRef.current = false;
+  }, []);
+
   // The document bar's Code item — shown only when this timeline embeds authoring
-  // code, opens the Code panel (dock on desktop, sheet on phone).
+  // code, opens the Code panel (Custom dock on desktop, sheet on phone).
   const hasCode = useTimelineHasCode(sequenceId);
   const hasScript = useHasScript();
   const linkedScriptId = useLinkedScriptId(sequenceId ?? null);
-  const dawMode = useTimelineLayoutStore((s) => s.dawMode);
-  const setDawMode = useTimelineLayoutStore((s) => s.setDawMode);
+  const linkedBoardIds = useLinkedBoardIds();
+  const hasLinkedScript = hasScript || !!linkedScriptId;
+  const hasLinkedStoryboard = linkedBoardIds.length > 0;
+  const hasScriptOrBoard = hasLinkedScript || hasLinkedStoryboard;
   const { hasMidiTrack, hasSourceAsset, hasShotClip } = useContextualPanelFlags();
 
-  // Desktop dock ──────────────────────────────────────────────────────────
+  const resolvedRightPaneTab: TimelineRightPaneTab =
+    rightPaneTab === "instruments" &&
+    !(effectiveLayout === "audio" && hasMidiTrack)
+      ? "inspector"
+      : rightPaneTab;
+
+  const resolvedLeftPaneTab: "script" | "storyboard" =
+    leftPaneTab === "script" && !hasLinkedScript && hasLinkedStoryboard
+      ? "storyboard"
+      : leftPaneTab === "storyboard" && !hasLinkedStoryboard && hasLinkedScript
+        ? "script"
+        : leftPaneTab;
+
+  // Desktop dock (mounted ONLY in Custom dockable mode) ───────────────────
   const dockStore = useTimelineDockLayoutStore();
   const dockLayout = useStore(dockStore, (state) => state.layout);
   const dockHidden = dockLayout.hidden;
-  const transcriptVisible = !dockHidden.includes("transcript");
-  const sidePanelVisible = TIMELINE_SIDE_PANEL_IDS.some((id) => !dockHidden.includes(id));
-  const toggleTranscript = useCallback(
-    () => dockStore.getState().togglePanels(["transcript"]),
-    [dockStore]
-  );
-  const toggleSidePanel = useCallback(
-    () => dockStore.getState().togglePanels(TIMELINE_SIDE_PANEL_IDS),
-    [dockStore]
-  );
+  const dockAssistantVisible =
+    !dockHidden.includes("assistant") &&
+    Object.values(dockLayout.regions).some((groups) =>
+      groups.some((group) => group.activePanelId === "assistant")
+    );
+  const assistantVisible = useCustomDock
+    ? dockAssistantVisible
+    : rightPaneOpen && resolvedRightPaneTab === "assistant";
+
+  const toggleAssistant = useCallback(() => {
+    if (useCustomDock) {
+      const state = dockStore.getState();
+      if (dockAssistantVisible) {
+        state.dispatch({ type: "hide", panelId: "assistant" });
+      } else {
+        state.revealPanel("assistant");
+      }
+      return;
+    }
+    autoOpenedInspectorRef.current = false;
+    if (rightPaneOpen && resolvedRightPaneTab === "assistant") {
+      setRightPaneOpen(false);
+    } else {
+      setRightPaneTab("assistant");
+      setRightPaneOpen(true);
+    }
+  }, [
+    dockAssistantVisible,
+    dockStore,
+    resolvedRightPaneTab,
+    rightPaneOpen,
+    useCustomDock
+  ]);
   const dockRoot = useRef<HTMLDivElement>(null);
   const lastDockGroup = useRef<string | null>(null);
   const dockMaximize = useRef<DockMaximizeController | null>(null);
   const uiStoreApi = useTimelineUIStoreApi();
-  // Contextual panels have a view only while their condition holds. Written
-  // during render so the controller always reads the current set.
   const availablePanels = useRef<ReadonlySet<string>>(new Set());
 
   // Register the ui_timeline_* agent tools against this instance, addressable
@@ -865,48 +965,75 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const handleCloseAdaptFormat = useCallback(() => setAdaptFormatOpen(false), []);
   const mediaTracks = useTimelineStore((state) => state.mediaTracks);
 
-  // Tracks resize ─────────────────────────────────────────────────────────
-  // The stored height is the user's choice; the rendered height is clamped so
-  // the preview row above keeps MIN_PREVIEW_HEIGHT_PX in a short window.
-  const [tracksHeight, setTracksHeight] = useState(readStoredTracksHeight);
+  // Fixed-shell tracks height (T9): auto-fits ~55% of editor height (capping
+  // preview at ~45% so >=4 tracks stay visible at 1280x720) until the user
+  // manually drags the hairline divider, which persists per preset.
   const editorColumnRef = useRef<HTMLDivElement>(null);
-  const [maxTracksHeight, setMaxTracksHeight] = useState(MAX_TRACKS_HEIGHT_PX);
+  const [columnHeight, setColumnHeight] = useState(0);
+  const [dragTracksHeight, setDragTracksHeight] = useState<number | null>(null);
   useEffect(() => {
     const column = editorColumnRef.current;
     if (!column) return;
     const update = () => {
-      const columnHeight = column.clientHeight;
-      // An unlaid-out column (hidden tab, jsdom) measures 0: keep the cap.
-      if (columnHeight <= 0) return;
-      const available =
-        columnHeight - MIN_PREVIEW_HEIGHT_PX - TOUCH_HANDLE_HEIGHT_PX;
-      setMaxTracksHeight(
-        Math.max(MIN_TRACKS_HEIGHT_PX, Math.min(MAX_TRACKS_HEIGHT_PX, available))
-      );
+      const next = column.clientHeight;
+      if (next > 0) setColumnHeight(next);
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(column);
     return () => observer.disconnect();
-  }, [stacked]);
-  const effectiveTracksHeight = Math.min(tracksHeight, maxTracksHeight);
-  /** Apply and remember a height the user chose (drag, keys, reset). */
-  const commitTracksHeight = useCallback((height: number) => {
-    const next = clampTracksHeight(height);
-    setTracksHeight(next);
-    writeStoredTracksHeight(next);
-  }, []);
-  const expandedInstrumentTrackId = useTimelineUIStore((s) => s.expandedInstrumentTrackId);
+  }, [useCustomDock]);
+
+  const dividerHeightPx = isMobile ? TOUCH_HANDLE_HEIGHT_PX : HAIRLINE_DIVIDER_PX;
+  const maxTracksHeight =
+    columnHeight > 0
+      ? Math.max(
+          MIN_TRACKS_HEIGHT_PX,
+          Math.min(
+            MAX_TRACKS_HEIGHT_PX,
+            columnHeight - MIN_PREVIEW_HEIGHT_PX - dividerHeightPx
+          )
+        )
+      : MAX_TRACKS_HEIGHT_PX;
+  const autoTracksHeight =
+    columnHeight > 0
+      ? Math.min(
+          maxTracksHeight,
+          Math.max(
+            MIN_TRACKS_HEIGHT_PX,
+            Math.round(columnHeight * AUTO_TRACKS_HEIGHT_RATIO)
+          )
+        )
+      : DEFAULT_TRACKS_HEIGHT_PX;
+  const baseTracksHeight =
+    dragTracksHeight ?? fixedPaneSizes.tracksHeightPx ?? autoTracksHeight;
+  const effectiveTracksHeight = Math.min(baseTracksHeight, maxTracksHeight);
+
+  const commitTracksHeight = useCallback(
+    (height: number) => {
+      setDragTracksHeight(null);
+      setFixedPaneSize({ tracksHeightPx: clampTracksHeight(height) });
+    },
+    [setFixedPaneSize]
+  );
+  const expandedInstrumentTrackId = useTimelineUIStore(
+    (s) => s.expandedInstrumentTrackId
+  );
   useEffect(() => {
-    if (expandedInstrumentTrackId && !pianoRollOpen) setTracksHeight((height) => Math.max(height, 420));
-  }, [expandedInstrumentTrackId, pianoRollOpen]);
+    if (expandedInstrumentTrackId && !pianoRollOpen) {
+      setDragTracksHeight((height) => Math.max(height ?? effectiveTracksHeight, 420));
+    }
+  }, [expandedInstrumentTrackId, pianoRollOpen, effectiveTracksHeight]);
   useEffect(() => {
-    if (pianoRollOpen) setTracksHeight((height) => Math.min(height, DEFAULT_TRACKS_HEIGHT_PX));
-  }, [pianoRollOpen]);
+    if (pianoRollOpen) {
+      setDragTracksHeight((height) =>
+        Math.min(height ?? effectiveTracksHeight, DEFAULT_TRACKS_HEIGHT_PX)
+      );
+    }
+  }, [pianoRollOpen, effectiveTracksHeight]);
   const isDraggingRef = useRef(false);
   const latestHeightRef = useRef(effectiveTracksHeight);
   latestHeightRef.current = effectiveTracksHeight;
-  // Latest computed height + pending rAF id for the throttled resize below.
   const pendingHeightRef = useRef<number | null>(null);
   const resizeRafIdRef = useRef<number | null>(null);
 
@@ -917,12 +1044,6 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     }
   }, []);
 
-  /**
-   * `pointermove` fires far more often than the display refreshes, so a drag
-   * only records the latest height in a ref and schedules at most one
-   * `setTracksHeight` per animation frame — otherwise every move tick
-   * re-rendered the whole shell. Keyboard steps commit straight away.
-   */
   const handleTracksResize = useCallback(
     (delta: number) => {
       const next = clampTracksHeight(
@@ -937,7 +1058,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         resizeRafIdRef.current = requestAnimationFrame(() => {
           resizeRafIdRef.current = null;
           if (pendingHeightRef.current !== null) {
-            setTracksHeight(pendingHeightRef.current);
+            setDragTracksHeight(pendingHeightRef.current);
           }
         });
       }
@@ -948,14 +1069,11 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const handleTracksResizeStart = useCallback(() => {
     isDraggingRef.current = true;
     pendingHeightRef.current = null;
-    // Prevent text selection in adjacent regions during drag.
     document.body.style.userSelect = "none";
   }, []);
 
   const handleTracksResizeEnd = useCallback(() => {
     cancelPendingFlush();
-    // Flush the final position synchronously so a pointerup landing between
-    // animation frames doesn't leave the panel at a stale height.
     if (pendingHeightRef.current !== null) {
       commitTracksHeight(pendingHeightRef.current);
       pendingHeightRef.current = null;
@@ -972,28 +1090,38 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     [cancelPendingFlush]
   );
 
-  // Start the font fetch when the editor mounts, so the first title is drawn
-  // with its real face instead of the fallback. `TextRasterizer` also refuses
-  // to cache a bitmap until this resolves, which is what makes a slow fetch a
-  // brief flicker rather than a wrong frame that sticks.
   useEffect(() => {
     void ensureBundledFontsLoaded();
   }, []);
 
-  /** Double-click the grip to return the tracks panel to its default height. */
-  const handleResetTracksHeight = useCallback(
-    () => commitTracksHeight(DEFAULT_TRACKS_HEIGHT_PX),
-    [commitTracksHeight]
+  /** Double-click the horizontal divider to restore the auto 45%/55% split. */
+  const handleResetTracksHeight = useCallback(() => {
+    setDragTracksHeight(null);
+    setFixedPaneSize({ tracksHeightPx: null });
+  }, [setFixedPaneSize]);
+
+  const handleLeftPaneResize = useCallback(
+    (delta: number) => {
+      setFixedPaneSize({
+        leftWidthPx: clampLeftPaneWidth(fixedPaneSizes.leftWidthPx + delta)
+      });
+    },
+    [fixedPaneSizes.leftWidthPx, setFixedPaneSize]
+  );
+
+  const handleRightPaneResize = useCallback(
+    (delta: number) => {
+      setFixedPaneSize({
+        rightWidthPx: clampRightPaneWidth(fixedPaneSizes.rightWidthPx + delta)
+      });
+    },
+    [fixedPaneSizes.rightWidthPx, setFixedPaneSize]
   );
 
   /** Query finished without a usable row (disabled id, error, or empty). */
   const sequenceUnavailable = !isLoading && (isError || !sequence);
   /** Loading and error states keep the video layout, which shows them. */
-  const dawActive = dawMode && !simpleMode && !isLoading && !sequenceUnavailable;
-  // Simple mode has no DAW, so entering it leaves DAW mode.
-  useEffect(() => {
-    if (simpleMode && dawMode) setDawMode(false);
-  }, [simpleMode, dawMode, setDawMode]);
+  const dawActive = dawMode && !isLoading && !sequenceUnavailable;
 
   const { data: userTimelines } = useTimelines(undefined, {
     enabled: sequenceUnavailable
@@ -1071,7 +1199,12 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     { id: "source", node: <SourceViewerPanel />, visible: hasSourceAsset && !dawActive },
     {
       id: "tracks",
-      node: <TimelineTracksPanel onGenerate={sequenceUnavailable ? undefined : openGenerate} />,
+      node: (
+        <TimelineTracksPanel
+          onGenerate={sequenceUnavailable ? undefined : openGenerate}
+          shortcutsTrigger={shortcutsTrigger}
+        />
+      ),
       visible: !dawActive
     },
     { id: "transcript", node: <TimelineScriptPanel />, visible: (hasScript || !!linkedScriptId) && !dawActive },
@@ -1097,46 +1230,142 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     views: dockViews,
     root: dockRoot
   });
+  const fixedController = useMemo<TimelineDockController>(
+    () => ({
+      openPanel(id) {
+        if (
+          id === "inspector" ||
+          id === "effectControls" ||
+          id === "motion" ||
+          id === "color" ||
+          id === "ai" ||
+          id === "shot"
+        ) {
+          autoOpenedInspectorRef.current = false;
+          setRightPaneTab("inspector");
+          setRightPaneOpen(true);
+          return true;
+        }
+        if (id === "assistant") {
+          autoOpenedInspectorRef.current = false;
+          setRightPaneTab("assistant");
+          setRightPaneOpen(true);
+          return true;
+        }
+        if (id === "instruments") {
+          if (effectiveLayout === "audio" && hasMidiTrack) {
+            autoOpenedInspectorRef.current = false;
+            setRightPaneTab("instruments");
+            setRightPaneOpen(true);
+            return true;
+          }
+          return false;
+        }
+        if (id === "history") {
+          setVersionHistoryOpen(true);
+          return true;
+        }
+        if (id === "transcript") {
+          if (!hasLinkedScript) return false;
+          setLeftPaneTab("script");
+          setLeftPaneOpen(true);
+          return true;
+        }
+        if (id === "storyboard") {
+          if (!hasLinkedStoryboard) return false;
+          setLeftPaneTab("storyboard");
+          setLeftPaneOpen(true);
+          return true;
+        }
+        if (id === "code") {
+          if (!hasCode) return false;
+          selectLayout("custom");
+          dockStore.getState().revealPanel("code");
+          return true;
+        }
+        return false;
+      },
+      toggleMaximize() {
+        // Fixed layouts have no floating/maximizable dock groups.
+      },
+      resetWorkspace() {
+        resetPaneSizes();
+      },
+      switchWorkspace(index) {
+        if (index === 0) {
+          selectLayout("edit");
+        } else if (index === 1 && hasScriptOrBoard) {
+          selectLayout("script");
+        } else if (index === 2) {
+          autoOpenedInspectorRef.current = false;
+          setRightPaneTab("assistant");
+          setRightPaneOpen(true);
+        } else if (index === 3) {
+          setRightPaneOpen(false);
+          setLeftPaneOpen(false);
+        }
+      },
+      toggleProgramFullscreen() {
+        uiStoreApi.getState().requestPreviewFullscreen();
+      },
+      cyclePanel() {
+        return false;
+      }
+    }),
+    [
+      dockStore,
+      effectiveLayout,
+      hasCode,
+      hasLinkedScript,
+      hasLinkedStoryboard,
+      hasMidiTrack,
+      hasScriptOrBoard,
+      resetPaneSizes,
+      selectLayout,
+      uiStoreApi
+    ]
+  );
+
   const dock = useMemo<TimelineDockController | null>(
     () =>
-      stacked
+      isMobile
         ? null
-        : createTimelineDockController({
-            store: dockStore,
-            isAvailable: (id) => availablePanels.current.has(id),
-            focusedGroupId: () =>
-              findFocusedDockGroup(dockRoot.current, lastDockGroup.current),
-            focusPanel: (id) => focusDockPanel(dockRoot.current, id),
-            maximize: () => dockMaximize.current,
-            requestProgramFullscreen: () =>
-              uiStoreApi.getState().requestPreviewFullscreen(),
-            notify: (message) =>
-              useNotificationStore.getState().addNotification({
-                type: "info",
-                dismissable: true,
-                content: message
-              })
-          }),
-    [dockStore, stacked, uiStoreApi]
+        : useCustomDock
+          ? createTimelineDockController({
+              store: dockStore,
+              isAvailable: (id) => availablePanels.current.has(id),
+              focusedGroupId: () =>
+                findFocusedDockGroup(dockRoot.current, lastDockGroup.current),
+              focusPanel: (id) => focusDockPanel(dockRoot.current, id),
+              maximize: () => dockMaximize.current,
+              requestProgramFullscreen: () =>
+                uiStoreApi.getState().requestPreviewFullscreen(),
+              notify: (message) =>
+                useNotificationStore.getState().addNotification({
+                  type: "info",
+                  dismissable: true,
+                  content: message
+                })
+            })
+          : fixedController,
+    [dockStore, fixedController, isMobile, uiStoreApi, useCustomDock]
   );
-  useTimelineDockCommands(dock, dockStore);
+  useTimelineDockCommands(useCustomDock ? dock : null, dockStore);
 
   // Something asked for a panel (a double-click on a clip, Match Frame, an
-  // instrument track's keyboard): open the dock panel that goes with it. The
-  // request count a mount starts at is not a request.
+  // instrument track's keyboard): open the panel that goes with it.
   const handledPanelRequest = useRef(panelTabRequest);
   useEffect(() => {
     if (handledPanelRequest.current === panelTabRequest) return;
     handledPanelRequest.current = panelTabRequest;
     const id = PANEL_TAB_DOCK_ID[panelTab];
-    // A request comes from editing (a double-click, Match Frame), so focus
-    // stays on the timeline and Delete and the arrows keep acting there.
-    if (dock && availablePanels.current.has(id)) dock.openPanel(id);
-  }, [dock, panelTab, panelTabRequest]);
+    if (useCustomDock) {
+      if (dock && availablePanels.current.has(id)) dock.openPanel(id);
+    } else if (!isMobile && dock) {
+      dock.openPanel(id);
+    }
+  }, [dock, isMobile, panelTab, panelTabRequest, useCustomDock]);
 
-  // The tracks panel keeps its room when a clip editor or an expanded
-  // instrument needs more of it. The canvas adds the room to what it shows and
-  // takes it back when the need ends. It is never written to the saved layout.
   const expandedInstrument = useTimelineUIStore((s) => s.expandedInstrumentTrackId);
   const pianoRollHeightPx = useTimelineUIStore((s) => s.pianoRollHeightPx);
   const storedBottom = useStore(dockStore, (state) => state.layout.sizes.bottom);
@@ -1147,63 +1376,47 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       : 0;
 
   const handleOpenCode = useCallback(() => {
-    if (dock) {
-      dock.openPanel("code", { focus: true });
+    if (isMobile) {
+      setPanelTab("code");
+      setPanelSheetOpen(true);
       return;
     }
-    setPanelTab("code");
-    setPanelSheetOpen(true);
-  }, [dock, setPanelTab]);
-  // The menu lists the panels that have a view, which changes only when a
-  // contextual panel appears or goes.
+    if (!useCustomDock) {
+      selectLayout("custom");
+    }
+    dockStore.getState().revealPanel("code");
+  }, [dockStore, isMobile, selectLayout, setPanelTab, useCustomDock]);
+
   const dockPanelKey = dockViews.map((view) => view.id).join();
   const dockPanelIds = useMemo(() => dockPanelKey.split(","), [dockPanelKey]);
   const keyboardPreset = useSettingsStore(
     (s) => s.settings.timelineKeyboardPreset
   );
   const dawShortcut = formatActionShortcut(keyboardPreset, "toggleDawMode");
-  // Video or DAW, then the layouts: one Workspace menu (no phone dock).
+
   const workspaceMenu = useMemo(
     () =>
-      stacked ? undefined : (
-        <DockLayoutMenu
-          store={dockStore}
-          panels={dockRegistrations.filter((entry) =>
+      isMobile ? undefined : (
+        <TimelineLayoutMenu
+          activeLayout={effectiveLayout}
+          hasScriptOrBoard={hasScriptOrBoard}
+          dawShortcut={dawShortcut ?? undefined}
+          dockStore={dockStore}
+          dockPanels={dockRegistrations.filter((entry) =>
             dockPanelIds.includes(entry.id)
           )}
-          workspaces={
-            sequenceUnavailable
-              ? undefined
-              : [
-                  {
-                    id: "video",
-                    label: t("i18n-next6.topBar.videoEditing"),
-                    selected: !dawMode,
-                    // The shortcut toggles, so it names the other workspace.
-                    shortcut: dawMode ? dawShortcut || undefined : undefined,
-                    onSelect: () => setDawMode(false)
-                  },
-                  {
-                    id: "daw",
-                    label: t("i18n-next6.topBar.audioDaw"),
-                    selected: dawMode,
-                    shortcut: dawMode ? undefined : dawShortcut || undefined,
-                    onSelect: () => setDawMode(true)
-                  }
-                ]
-          }
+          onSelectLayout={selectLayout}
         />
       ),
     [
-      dawMode,
       dawShortcut,
-      dockStore,
-      dockRegistrations,
       dockPanelIds,
-      sequenceUnavailable,
-      setDawMode,
-      stacked,
-      t
+      dockRegistrations,
+      dockStore,
+      effectiveLayout,
+      hasScriptOrBoard,
+      isMobile,
+      selectLayout
     ]
   );
 
@@ -1213,71 +1426,111 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     allowInInputs: true
   });
 
-  // A bar shows one mode control. In a workspace tab that is View/Edit, so
-  // Simple / Expert sits in the ⋮ menu, as it does on phones. The Studio page
-  // has no View/Edit and keeps the switch.
-  const modeControls =
-    isMobile || tab ? undefined : (
-      <TimelineModeSwitch mode={editorMode} onChange={setEditorMode} />
-    );
-
-  // Simple mode keeps undo, the save state, the assistant, Export and a short
-  // ⋮ menu (the mode and Project settings). Workspaces, panel toggles and the
-  // other exports are Expert mode's.
-  const documentBar = simpleMode ? (
+  const documentBar = (
     <TimelineDocumentBar
       tab={tab}
       title={sequence?.name ?? ""}
       sequenceId={sequenceUnavailable ? undefined : sequenceId}
       isSaving={isSaving}
       showHistory={!sequenceUnavailable}
-      modeControls={modeControls}
-      editorMode={editorMode}
-      onSetEditorMode={setEditorMode}
-      onToggleAssistant={
-        isMobile || sequenceUnavailable ? undefined : toggleSimpleAssistant
-      }
-      assistantVisible={simpleAssistantOpen}
-      onExportVideo={sequenceUnavailable ? undefined : handleExportVideo}
-      isExporting={isExporting}
-      onOpenSettings={sequenceUnavailable ? undefined : handleOpenSettings}
-    />
-  ) : (
-    <TimelineDocumentBar
-      tab={tab}
-      title={sequence?.name ?? ""}
-      sequenceId={sequenceUnavailable ? undefined : sequenceId}
-      isSaving={isSaving}
-      showHistory={!sequenceUnavailable}
-      modeControls={modeControls}
-      editorMode={editorMode}
-      onSetEditorMode={setEditorMode}
       workspaceMenu={workspaceMenu}
       dawMode={dawMode}
       onSetDawMode={sequenceUnavailable ? undefined : setDawMode}
-      onToggleTranscript={
-        !isMobile && hasScript && !dawMode ? toggleTranscript : undefined
+      onToggleAssistant={
+        isMobile || sequenceUnavailable ? undefined : toggleAssistant
       }
-      transcriptVisible={transcriptVisible}
-      onToggleSidePanel={isMobile ? undefined : toggleSidePanel}
-      sidePanelVisible={sidePanelVisible}
+      assistantVisible={assistantVisible}
+      onOpenPanels={
+        isMobile && !sequenceUnavailable ? openPanelSheet : undefined
+      }
+      panelsHasSelection={hasSelection}
       onExportVideo={sequenceUnavailable ? undefined : handleExportVideo}
       isExporting={isExporting}
+      onOpenVersionHistory={
+        sequenceUnavailable ? undefined : openVersionHistory
+      }
       onOpenSettings={sequenceUnavailable ? undefined : handleOpenSettings}
-      onAdaptFormat={sequenceUnavailable ? undefined : handleOpenAdaptFormat}
-      onSaveToAssets={sequenceUnavailable ? undefined : handleSaveToAssets}
-      onExportBundle={sequenceUnavailable ? undefined : handleExportBundle}
+      onOpenShortcuts={
+        isMobile || sequenceUnavailable ? undefined : openShortcuts
+      }
+      onAdaptFormat={
+        simpleMode || sequenceUnavailable ? undefined : handleOpenAdaptFormat
+      }
+      onSaveToAssets={
+        simpleMode || sequenceUnavailable ? undefined : handleSaveToAssets
+      }
+      onExportBundle={
+        simpleMode || sequenceUnavailable ? undefined : handleExportBundle
+      }
       isExportingBundle={isExportingBundle}
-      onExportPremiere={sequenceUnavailable ? undefined : handleExportPremiere}
+      onExportPremiere={
+        simpleMode || sequenceUnavailable ? undefined : handleExportPremiere
+      }
       isExportingPremiere={isExportingPremiere}
-      onExportFinalCut={sequenceUnavailable ? undefined : handleExportFinalCut}
+      onExportFinalCut={
+        simpleMode || sequenceUnavailable ? undefined : handleExportFinalCut
+      }
       isExportingFinalCut={isExportingFinalCut}
-      onExportMedia={sequenceUnavailable ? undefined : handleExportMedia}
+      onExportMedia={
+        simpleMode || sequenceUnavailable ? undefined : handleExportMedia
+      }
       isExportingMedia={isExportingMedia}
       hasCode={!sequenceUnavailable && hasCode}
       onOpenCode={handleOpenCode}
     />
   );
+
+  const rightPaneTabs = useMemo<TabItem[]>(() => {
+    const items: TabItem[] = [
+      {
+        value: "inspector",
+        label: t("batch2_27.panels.inspector", { defaultValue: "Inspector" }),
+        icon: <TuneOutlinedIcon fontSize="small" />
+      }
+    ];
+    if (effectiveLayout === "audio" && hasMidiTrack) {
+      items.push({
+        value: "instruments",
+        label: t("batch2_27.panels.instruments", { defaultValue: "Instruments" }),
+        icon: <PianoOutlinedIcon fontSize="small" />
+      });
+    }
+    items.push({
+      value: "assistant",
+      label: t("batch2_27.panels.assistant", { defaultValue: "Assistant" }),
+      icon: <AutoAwesomeIcon fontSize="small" />
+    });
+    return items;
+  }, [effectiveLayout, hasMidiTrack, t]);
+
+  const leftPaneTabs = useMemo<TabItem[]>(() => {
+    const items: TabItem[] = [];
+    if (hasLinkedScript) {
+      items.push({
+        value: "script",
+        label: t("batch2_27.panels.script", { defaultValue: "Script" }),
+        icon: <SubtitlesOutlinedIcon fontSize="small" />
+      });
+    }
+    if (hasLinkedStoryboard) {
+      items.push({
+        value: "storyboard",
+        label: t("batch2_27.panels.storyboard", { defaultValue: "Storyboard" }),
+        icon: <DashboardOutlinedIcon fontSize="small" />
+      });
+    }
+    return items;
+  }, [hasLinkedScript, hasLinkedStoryboard, t]);
+
+  const showFixedLeftPane =
+    !isMobile &&
+    !useCustomDock &&
+    !dawActive &&
+    !sequenceUnavailable &&
+    leftPaneOpen &&
+    hasScriptOrBoard;
+  const showFixedRightPane =
+    !isMobile && !useCustomDock && !sequenceUnavailable && rightPaneOpen;
 
   // Export dialog action button — memoized so re-renders unrelated to export
   // state (e.g. the tracks-resize drag) don't allocate a fresh element that
@@ -1324,132 +1577,249 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         onSelectFolder={(folderId) => void saveAsAsset(folderId, sequence?.name)}
       />
 
-      {stacked ? (
-      <FlexRow fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-      <FlexColumn ref={editorColumnRef} sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-      {dawActive ? (
-        <DawWorkspace onGenerate={openGenerate} />
-      ) : (
-      <>
-      {/* ── Middle: preview ───────────────────────────────────────── */}
-      {/* Basis 0 (not `auto`): the middle row absorbs all leftover height via
-       *  flex-grow, but its *content* never contributes to the column's size.
-       *  Only the divider moves it. */}
-      <FlexRow
-        fullWidth
-        css={middleAreaStyles(theme)}
-        sx={{ flex: "1 1 0", minHeight: 0, overflow: "hidden" }}
-      >
-        <PreviewRegion
-          isLoading={isLoading}
-          sequenceUnavailable={sequenceUnavailable}
-          onRetryFetch={sequenceUnavailable ? handleRetrySequence : undefined}
-          onCreateNewSequence={
-            sequenceUnavailable ? handleCreateNewSequence : undefined
-          }
-          createSequencePending={createTimeline.isPending}
-          createSequenceErrorMessage={createErrorMessage}
+      {!useCustomDock ? (
+        <FlexRow
           fullWidth
-        />
-      </FlexRow>
-
-      {/* ── Horizontal drag handle (pointer + keyboard resizable) ─── */}
-      {!pianoRollFullScreen && (
-        <ResizeHandle
-          orientation="horizontal"
-          invert
-          value={effectiveTracksHeight}
-          min={MIN_TRACKS_HEIGHT_PX}
-          max={maxTracksHeight}
-          thickness={SPACING.xxl}
-          grip
-          keyboardStep={KEYBOARD_RESIZE_STEP_PX}
-          ariaLabel={t("i18n-next25.timeline.resizeTracksPanel")}
-          onResize={handleTracksResize}
-          onResizeStart={handleTracksResizeStart}
-          onResizeEnd={handleTracksResizeEnd}
-          onDoubleClick={handleResetTracksHeight}
-        />
-      )}
-
-      {/* ── Tracks ────────────────────────────────────────────────── */}
-      {/* A phone has no room to stack a clip editor under the tracks, so the
-       *  piano roll replaces them and carries a Back control of its own. */}
-      {!pianoRollFullScreen && (
-        <TracksRegion
-          heightPx={effectiveTracksHeight}
-          onGenerate={sequenceUnavailable ? undefined : openGenerate}
-        />
-      )}
-
-      {/* ── Clip editor (piano roll) ──────────────────────────────── */}
-      <PianoRollPanel fullHeight={pianoRollFullScreen} />
-      </>
-      )}
-      </FlexColumn>
-      {simpleAssistantShown && !sequenceUnavailable && (
-        <ResizableDock
-          storageKey="timeline_simple_assistant"
-          defaultWidth={SIMPLE_ASSISTANT_WIDTH}
-          ariaLabel={t("timelineSimpleMode.resizeAssistant")}
+          sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+          data-testid="timeline-fixed-shell"
         >
-          <FlexColumn
-            fullWidth
-            sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
-          >
-            <TimelineAgentPanel />
-          </FlexColumn>
-        </ResizableDock>
-      )}
-      </FlexRow>
-      ) : (
-      /* ── Desktop: the dock ─────────────────────────────────────── */
-      <FlexColumn
-        ref={dockRoot}
-        fullWidth
-        sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
-        onPointerDownCapture={(event) => {
-          // Maximize acts on the group last clicked when focus is elsewhere.
-          const group =
-            event.target instanceof Element
-              ? event.target.closest<HTMLElement>("[data-dock-group]")
-              : null;
-          if (group?.dataset.dockGroup) lastDockGroup.current = group.dataset.dockGroup;
-        }}
-      >
-        <DockCanvas
-          presentation={dockPresentation}
-          store={dockStore}
-          maximizeRef={dockMaximize}
-          eagerPanels={EAGER_DOCK_PANELS}
-          extraBottom={extraBottom}
-        />
-      </FlexColumn>
-      )}
+          {showFixedLeftPane && (
+            <>
+              <FlexColumn
+                sx={{
+                  width: fixedPaneSizes.leftWidthPx,
+                  flexShrink: 0,
+                  minHeight: 0,
+                  overflow: "hidden",
+                  bgcolor: "background.default"
+                }}
+                data-testid="timeline-left-pane"
+              >
+                <FlexRow
+                  align="center"
+                  justify="space-between"
+                  sx={fixedPaneHeaderSx}
+                >
+                  {leftPaneTabs.length > 1 ? (
+                    <TabGroup
+                      tabs={leftPaneTabs}
+                      value={resolvedLeftPaneTab}
+                      onChange={(value) =>
+                        setLeftPaneTab(value as "script" | "storyboard")
+                      }
+                      size="small"
+                    />
+                  ) : (
+                    <Text size="small" weight={500}>
+                      {leftPaneTabs[0]?.label}
+                    </Text>
+                  )}
+                  <ToolbarIconButton
+                    icon={<CloseOutlinedIcon fontSize="small" />}
+                    tooltip={t("timelineRedesign.layout.closePanel", {
+                      defaultValue: "Close panel"
+                    })}
+                    aria-label={t("timelineRedesign.layout.closePanel", {
+                      defaultValue: "Close panel"
+                    })}
+                    size="small"
+                    onClick={() => setLeftPaneOpen(false)}
+                  />
+                </FlexRow>
+                <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                  {resolvedLeftPaneTab === "storyboard" ? (
+                    <TimelineStoryboardPanel />
+                  ) : (
+                    <TimelineScriptPanel />
+                  )}
+                </FlexColumn>
+              </FlexColumn>
+              <ResizeHandle
+                orientation="vertical"
+                value={fixedPaneSizes.leftWidthPx}
+                min={MIN_LEFT_PANE_WIDTH_PX}
+                max={MAX_LEFT_PANE_WIDTH_PX}
+                thickness={SPACING.md}
+                invisible
+                keyboardStep={KEYBOARD_RESIZE_STEP_PX}
+                ariaLabel={t("timelineRedesign.layout.resizeLeftPane", {
+                  defaultValue: "Resize left panel"
+                })}
+                onResize={handleLeftPaneResize}
+                sx={hairlineVerticalHandleSx}
+              />
+            </>
+          )}
 
-      {/* ── Bottom status bar ─────────────────────────────────────── */}
-      {!simpleMode && (
-      <TimelineStatusBar
-        actionSlot={
-          isMobile ? (
-            <ToolbarIconButton
-              onClick={openPanelSheet}
-              tooltip={t("i18n-next25.timeline.panels")}
-              aria-label={t("i18n-next25.timeline.openPanels")}
-              // Tinted while a clip is selected: that's when the Inspector has
-              // something to show, and it's the only hint on a phone that
-              // tapping a clip led somewhere.
-              sx={{ color: hasSelection ? "primary.main" : undefined }}
-            >
-              <TuneOutlinedIcon fontSize="small" />
-            </ToolbarIconButton>
-          ) : undefined
-        }
-      />
+          <FlexColumn
+            ref={editorColumnRef}
+            sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}
+          >
+            {dawActive ? (
+              <DawWorkspace onGenerate={openGenerate} />
+            ) : (
+              <>
+                <FlexRow
+                  fullWidth
+                  css={middleAreaStyles(theme)}
+                  sx={{ flex: "1 1 0", minHeight: 0, overflow: "hidden" }}
+                >
+                  <PreviewRegion
+                    isLoading={isLoading}
+                    sequenceUnavailable={sequenceUnavailable}
+                    onRetryFetch={
+                      sequenceUnavailable ? handleRetrySequence : undefined
+                    }
+                    onCreateNewSequence={
+                      sequenceUnavailable ? handleCreateNewSequence : undefined
+                    }
+                    createSequencePending={createTimeline.isPending}
+                    createSequenceErrorMessage={createErrorMessage}
+                    fullWidth
+                  />
+                  {hasSourceAsset && !isMobile && (
+                    <FlexColumn
+                      sx={{
+                        flex: "1 1 40%",
+                        minWidth: 0,
+                        minHeight: 0,
+                        borderLeft: 1,
+                        borderColor: "divider",
+                        overflow: "hidden"
+                      }}
+                    >
+                      <SourceViewerPanel />
+                    </FlexColumn>
+                  )}
+                </FlexRow>
+
+                {!pianoRollFullScreen && (
+                  <ResizeHandle
+                    orientation="horizontal"
+                    invert
+                    value={effectiveTracksHeight}
+                    min={MIN_TRACKS_HEIGHT_PX}
+                    max={maxTracksHeight}
+                    thickness={isMobile ? SPACING.xxl : SPACING.md}
+                    invisible={!isMobile}
+                    grip={isMobile}
+                    keyboardStep={KEYBOARD_RESIZE_STEP_PX}
+                    ariaLabel={t("i18n-next25.timeline.resizeTracksPanel")}
+                    onResize={handleTracksResize}
+                    onResizeStart={handleTracksResizeStart}
+                    onResizeEnd={handleTracksResizeEnd}
+                    onDoubleClick={handleResetTracksHeight}
+                    sx={isMobile ? undefined : hairlineHorizontalHandleSx}
+                  />
+                )}
+
+                {!pianoRollFullScreen && (
+                  <TracksRegion
+                    heightPx={effectiveTracksHeight}
+                    onGenerate={sequenceUnavailable ? undefined : openGenerate}
+                    shortcutsTrigger={shortcutsTrigger}
+                  />
+                )}
+
+                <PianoRollPanel fullHeight={pianoRollFullScreen} />
+              </>
+            )}
+          </FlexColumn>
+
+          {showFixedRightPane && (
+            <>
+              <ResizeHandle
+                orientation="vertical"
+                invert
+                value={fixedPaneSizes.rightWidthPx}
+                min={MIN_RIGHT_PANE_WIDTH_PX}
+                max={MAX_RIGHT_PANE_WIDTH_PX}
+                thickness={SPACING.md}
+                invisible
+                keyboardStep={KEYBOARD_RESIZE_STEP_PX}
+                ariaLabel={t("timelineRedesign.layout.resizeRightPane", {
+                  defaultValue: "Resize right panel"
+                })}
+                onResize={handleRightPaneResize}
+                sx={hairlineVerticalHandleSx}
+              />
+              <FlexColumn
+                sx={{
+                  width: fixedPaneSizes.rightWidthPx,
+                  flexShrink: 0,
+                  minHeight: 0,
+                  overflow: "hidden",
+                  bgcolor: "background.default"
+                }}
+                data-testid="timeline-right-pane"
+              >
+                <FlexRow
+                  align="center"
+                  justify="space-between"
+                  sx={fixedPaneHeaderSx}
+                >
+                  <TabGroup
+                    tabs={rightPaneTabs}
+                    value={resolvedRightPaneTab}
+                    onChange={(value) => {
+                      autoOpenedInspectorRef.current = false;
+                      setRightPaneTab(value as TimelineRightPaneTab);
+                    }}
+                    size="small"
+                  />
+                  <ToolbarIconButton
+                    icon={<CloseOutlinedIcon fontSize="small" />}
+                    tooltip={t("timelineRedesign.layout.closePanel", {
+                      defaultValue: "Close panel"
+                    })}
+                    aria-label={t("timelineRedesign.layout.closePanel", {
+                      defaultValue: "Close panel"
+                    })}
+                    size="small"
+                    onClick={closeRightPane}
+                  />
+                </FlexRow>
+                <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                  {resolvedRightPaneTab === "inspector" ? (
+                    <TimelineInspector consolidated />
+                  ) : resolvedRightPaneTab === "instruments" ? (
+                    <TimelineInstrumentsPanel />
+                  ) : (
+                    <TimelineAgentPanel />
+                  )}
+                </FlexColumn>
+              </FlexColumn>
+            </>
+          )}
+        </FlexRow>
+      ) : (
+        /* ── Custom (dockable) desktop layout ──────────────────────── */
+        <FlexColumn
+          ref={dockRoot}
+          fullWidth
+          sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+          onPointerDownCapture={(event) => {
+            const group =
+              event.target instanceof Element
+                ? event.target.closest<HTMLElement>("[data-dock-group]")
+                : null;
+            if (group?.dataset.dockGroup) {
+              lastDockGroup.current = group.dataset.dockGroup;
+            }
+          }}
+        >
+          <DockCanvas
+            presentation={dockPresentation}
+            store={dockStore}
+            maximizeRef={dockMaximize}
+            eagerPanels={EAGER_DOCK_PANELS}
+            extraBottom={extraBottom}
+          />
+        </FlexColumn>
       )}
 
       {/* ── Phone panel sheet ─────────────────────────────────────── */}
-      {isMobile && !simpleMode && (
+      {isMobile && (
         <MobilePanelSheet
           open={panelSheetOpen}
           onClose={closePanelSheet}
@@ -1458,6 +1828,21 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           onTabChange={setPanelTab}
         />
       )}
+
+      {/* ── Version history dialog (T2: moved from right dock to ⋮) ── */}
+      <Dialog
+        open={versionHistoryOpen}
+        onClose={closeVersionHistory}
+        title={t("timelineRedesign.layout.versionHistory", {
+          defaultValue: "Version history"
+        })}
+        maxWidth="sm"
+        fullWidth
+      >
+        <FlexColumn fullWidth sx={{ height: 420, maxHeight: "70vh", minHeight: 0 }}>
+          <TimelineVersionHistoryPanel sequenceId={sequenceId} />
+        </FlexColumn>
+      </Dialog>
 
       {/* ── Storyboards the cut's shot clips come from ─────────────── */}
       <TimelineLinkedBoards />

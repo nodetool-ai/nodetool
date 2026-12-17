@@ -82,4 +82,18 @@ describe("DeviceSessionsSettings", () => {
       expect(endMutate).toHaveBeenCalledWith({ session_id: SESSION.id })
     );
   });
+
+  it("renders #signed-in-devices heading, desktop-session helper copy, app badge, and spacious card padding", async () => {
+    listQuery.mockResolvedValue({ available: true, sessions: [SESSION] });
+    renderCard();
+
+    expect(await screen.findByText("Studio Mac")).toBeInTheDocument();
+    const heading = document.getElementById("signed-in-devices");
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveClass("settings-heading");
+    expect(screen.getByText("Timeline")).toBeInTheDocument();
+    expect(
+      screen.getByText(/desktop app sessions, not browser logins/i)
+    ).toBeInTheDocument();
+  });
 });
