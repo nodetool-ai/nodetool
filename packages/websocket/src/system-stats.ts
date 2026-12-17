@@ -150,6 +150,28 @@ export function createSystemStatsSampler(): () => SystemStatsSnapshot {
  * image both set it to "production" while serving one user locally, which is
  * how this broadcast went blank in every packaged build once before.
  */
+let sharedSampler: (() => SystemStatsSnapshot) | null = null;
+let sharedSnapshot: { at: number; value: SystemStatsSnapshot } | null = null;
+
+/**
+ * One sampler for the process. Each connection samples every few seconds, so
+ * a private sampler per connection would run `nvidia-smi` once per window.
+ * Calls within a second reuse the last snapshot.
+ */
+export function ensureSharedSystemStatsSampler(): void {
+  sharedSampler ??= createSystemStatsSampler();
+}
+
+export function getSharedSystemStats(): SystemStatsSnapshot {
+  ensureSharedSystemStatsSampler();
+  const now = Date.now();
+  if (sharedSnapshot && now - sharedSnapshot.at < 1000) {
+    return sharedSnapshot.value;
+  }
+  sharedSnapshot = { at: now, value: (sharedSampler as () => SystemStatsSnapshot)() };
+  return sharedSnapshot.value;
+}
+
 export function systemStatsBroadcastEnabled(
   env: Record<string, string | undefined> = process.env
 ): boolean {

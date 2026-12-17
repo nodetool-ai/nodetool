@@ -10,17 +10,17 @@
 #include <QEventLoop>
 #include <QHash>
 #include <QMessageAuthenticationCode>
+#include <QMetaObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
-#include <QScopeGuard>
-#include <QSet>
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
 
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -109,55 +109,74 @@ public:
     }
 
 private:
+    struct PendingRequest {
+        QByteArray head;
+        QByteArray body;
+    };
+
+    struct ConnectionState {
+        QByteArray buffer;
+        std::deque<PendingRequest> queue;
+        bool draining = false;
+    };
+
     void accept(QTcpSocket* socket) {
         QPointer<TestHttpServer> self(this);
         QPointer<QTcpSocket> guard(socket);
         QObject::connect(socket, &QObject::destroyed, this, [this, socket]() {
-            m_buffers.remove(socket);
-            m_handling.remove(socket);
-            m_closed.remove(socket);
+            m_connections.remove(socket);
         });
-        QObject::connect(socket, &QTcpSocket::readyRead, socket, [self, guard]() {
+        QObject::connect(socket, &QTcpSocket::readyRead, this, [self, guard]() {
             if (!self || !guard) return;
-            // A handler may spin a nested event loop (QTest::qWait flushes deferred
-            // deletes). Deleting the socket there would free it inside its own
-            // readyRead emission, so a disconnect during handling deletes it after.
-            QTcpSocket* const socket = guard.data();
-            self->m_handling.insert(socket);
-            const auto done = qScopeGuard([self, guard, socket] {
-                if (!self) return;
-                self->m_handling.remove(socket);
-                if (guard && self->m_closed.remove(socket)) guard->deleteLater();
-            });
-            self->m_buffers[socket].append(guard->readAll());
-            while (self && guard) {
-                auto it = self->m_buffers.find(guard.data());
-                if (it == self->m_buffers.end()) return;
-                QByteArray& buffer = it.value();
-                const int end = buffer.indexOf("\r\n\r\n");
-                if (end < 0) return;
-                const QByteArray head = buffer.left(end);
+            auto& state = self->m_connections[guard.data()];
+            state.buffer.append(guard->readAll());
+            bool enqueued = false;
+            for (;;) {
+                const int end = state.buffer.indexOf("\r\n\r\n");
+                if (end < 0) break;
+                const QByteArray head = state.buffer.left(end);
                 qint64 length = 0;
                 for (const QByteArray& line : head.split('\n')) {
                     if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
                 }
-                if (buffer.size() < end + 4 + length) return;  // wait for the whole body
-                const QByteArray body = buffer.mid(end + 4, length);
-                buffer.remove(0, end + 4 + length);
-                // Re-lookup on the next iteration: handle() may spin a nested event loop
-                // (e.g. QTest::qWait in a test handler), which can destroy the socket or
-                // rehash m_buffers when another connection arrives.
-                self->handle(guard, head, body);
+                if (state.buffer.size() < end + 4 + length) break;  // wait for the whole body
+                const QByteArray body = state.buffer.mid(end + 4, length);
+                state.buffer.remove(0, end + 4 + length);
+                state.queue.push_back(PendingRequest{head, body});
+                enqueued = true;
+            }
+            // Never invoke test handlers synchronously inside readyRead: handlers
+            // that spin a nested event loop (e.g. QTest::qWait) can let
+            // disconnected -> deleteLater() destroy the QTcpSocket while Qt's
+            // QAbstractSocketPrivate::canReadNotification() is still on the stack
+            // and about to emit QIODevice::channelReadyRead().
+            if (enqueued && !state.draining) {
+                state.draining = true;
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, guard]() {
+                        if (self) self->drain(guard);
+                    },
+                    Qt::QueuedConnection);
             }
         });
-        QObject::connect(socket, &QTcpSocket::disconnected, this, [this, guard] {
-            if (!guard) return;
-            if (m_handling.contains(guard.data())) {
-                m_closed.insert(guard.data());
-            } else {
-                guard->deleteLater();
+        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+
+    void drain(const QPointer<QTcpSocket>& guard) {
+        QPointer<TestHttpServer> self(this);
+        while (self && guard) {
+            auto it = m_connections.find(guard.data());
+            if (it == m_connections.end() || it->queue.empty()) {
+                if (it != m_connections.end()) it->draining = false;
+                return;
             }
-        });
+            PendingRequest next = std::move(it->queue.front());
+            it->queue.pop_front();
+            // Re-lookup on the next iteration: handle() may spin a nested event
+            // loop, which can destroy the socket or rehash m_connections.
+            handle(guard, next.head, next.body);
+        }
     }
 
     void writeHead(QTcpSocket* s, int status, const char* reason, const QHash<QByteArray, QByteArray>& headers) {
@@ -213,6 +232,7 @@ private:
             guard->write(body);
             return;
         }
+        if (!guard || !guard->isOpen()) return;
         ServedFile* f = nullptr;
         {
             QMutexLocker l(&m_mutex);
@@ -286,16 +306,13 @@ private:
     }
 
     mutable QMutex m_mutex;
-    QHash<QTcpSocket*, QByteArray> m_buffers;
-    // Sockets inside their readyRead handler, and those that disconnected meanwhile.
-    QSet<QTcpSocket*> m_handling;
-    QSet<QTcpSocket*> m_closed;
+    QHash<QTcpSocket*, ConnectionState> m_connections;
     QHash<QByteArray, ServedFile> m_files;
     std::vector<RecordedRequest> m_requests;
     JsonHandler m_json;
     PostHandler m_post;
     QHash<QByteArray, QByteArray> m_headers;
     QByteArray m_instanceSecret, m_instanceProof;
-    // Declared last so child QTcpSockets are destroyed before m_buffers and handlers.
+    // Declared last so child QTcpSockets are destroyed before m_connections and handlers.
     QTcpServer m_server;
 };
