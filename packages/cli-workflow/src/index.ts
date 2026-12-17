@@ -11,12 +11,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { type Intervention } from "@nodetool-ai/protocol";
 import { workflowToDsl, workflowToScript } from "@nodetool-ai/dsl";
-import {
-  Workflow,
-  Asset,
-  Secret,
-  getSecret
-} from "@nodetool-ai/models";
+import { Workflow, Asset, Secret, getSecret } from "@nodetool-ai/models";
 import { registerExamplesCommand } from "./commands/examples.js";
 import { registerInitCommand } from "./commands/workflow-project.js";
 import { registerDslCommands } from "./commands/dsl.js";
@@ -38,6 +33,11 @@ import {
 } from "@nodetool-ai/runtime";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import type { AssetOutputMode, Workspace } from "@nodetool-ai/runtime";
+import type {
+  BundledWorkflow,
+  GraphJsonObject,
+  WorkflowGraphLike
+} from "@nodetool-ai/workflow-services";
 import { mkdirSync } from "node:fs";
 import {
   addSupervisorOptions,
@@ -878,10 +878,7 @@ export async function createProgram(): Promise<CommanderCommand> {
           let name = "";
           let description = "";
           let tags: string[] = [];
-          let graph: {
-            nodes: Record<string, unknown>[];
-            edges: Record<string, unknown>[];
-          };
+          let graph: WorkflowGraphLike;
 
           const isFile =
             idOrFile.endsWith(".json") ||
@@ -919,7 +916,8 @@ export async function createProgram(): Promise<CommanderCommand> {
             tags = Array.isArray(wf.tags)
               ? wf.tags.filter((t): t is string => typeof t === "string")
               : [];
-            graph = wf.getGraph();
+            // SAFETY: the stored graph is persisted JSON, so every node and edge field is JSON.
+            graph = wf.getGraph() as WorkflowGraphLike;
           }
 
           if (!graph?.nodes) {
@@ -1028,17 +1026,7 @@ export async function createProgram(): Promise<CommanderCommand> {
           const { packWorkflowsBundle } =
             await import("@nodetool-ai/workflow-services");
 
-          type BundleWf = {
-            name: string;
-            description?: string;
-            tags?: string[];
-            run_mode?: string | null;
-            settings?: Record<string, unknown> | null;
-            graph: {
-              nodes: Record<string, unknown>[];
-              edges: Record<string, unknown>[];
-            };
-          };
+          type BundleWf = BundledWorkflow;
 
           const toBundleWf = (raw: Record<string, unknown>): BundleWf => ({
             name: isString(raw.name) ? raw.name : "workflow",
@@ -1047,7 +1035,8 @@ export async function createProgram(): Promise<CommanderCommand> {
               ? raw.tags.filter((t): t is string => typeof t === "string")
               : [],
             run_mode: (raw.run_mode as string | null | undefined) ?? null,
-            settings: (raw.settings as Record<string, unknown> | null) ?? null,
+            // SAFETY: raw is decoded workflow JSON, so settings is a JSON object or absent.
+            settings: (raw.settings as GraphJsonObject | null) ?? null,
             graph: (raw.graph ?? raw) as BundleWf["graph"]
           });
 
@@ -1129,9 +1118,8 @@ export async function createProgram(): Promise<CommanderCommand> {
     .option("--json", "Output the created workflows as JSON")
     .action(async (bundleFile: string, opts: { json?: boolean }) => {
       try {
-        const { runImportWorkflowBundle } = await import(
-          "./commands/import-bundle.js"
-        );
+        const { runImportWorkflowBundle } =
+          await import("./commands/import-bundle.js");
         const imported = await runImportWorkflowBundle(bundleFile, () =>
           setupLocalDb()
         );
