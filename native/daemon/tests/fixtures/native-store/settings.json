@@ -926,6 +926,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "ATLARA_API_KEY",
+                  "group": "Atlara",
+                  "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ANTHROPIC_API_KEY",
                   "group": "Anthropic",
                   "description": "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys",
@@ -2588,6 +2597,15 @@
                   "env_var": "MORSE_API_KEY",
                   "group": "Morse",
                   "description": "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "ATLARA_API_KEY",
+                  "group": "Atlara",
+                  "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4338,6 +4356,15 @@
                   "env_var": "MORSE_API_KEY",
                   "group": "Morse",
                   "description": "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "ATLARA_API_KEY",
+                  "group": "Atlara",
+                  "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
                   "enum": null,
                   "value": null,
                   "is_secret": true

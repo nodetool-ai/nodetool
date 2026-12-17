@@ -561,6 +561,11 @@ sec(
   "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai"
 );
 sec(
+  "ATLARA_API_KEY",
+  "Atlara",
+  "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

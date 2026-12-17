@@ -18,6 +18,7 @@ const CLOUD = [
   "standardcompute",
   "uberllm",
   "morse",
+  "atlara",
   "fal_ai",
   "kie",
   "replicate",

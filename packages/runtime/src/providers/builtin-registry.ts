@@ -351,6 +351,11 @@ registerBuiltinProvider(
   { MORSE_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.ATLARA,
+  () => import("./atlara-provider.js").then((m) => m.AtlaraProvider),
+  { ATLARA_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

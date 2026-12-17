@@ -50,6 +50,7 @@ describe("cli settings and provider helpers", () => {
       "STANDARDCOMPUTE_API_KEY",
       "UBERLLM_API_KEY",
       "MORSE_API_KEY",
+      "ATLARA_API_KEY",
       "HF_TOKEN",
       "REPLICATE_API_TOKEN",
       "KIE_API_KEY",
