@@ -535,8 +535,12 @@ std::ptrdiff_t recvSome(Handle fd, std::span<std::byte> bytes) noexcept {
         std::memcpy(bytes.data(), s.readBuffer.data() + s.readOffset, count);
         s.readOffset += count;
         if (s.readOffset == s.readSize) {
+            // Leave the stream Idle rather than eagerly issuing a new overlapped ReadFile here:
+            // callers such as discovery::handshakeDetailed run on a temporary thread that hands the
+            // pipe off to Client's IO thread and exits, which would otherwise cancel the pending IRP
+            // with ERROR_OPERATION_ABORTED. pollStreams and the next recvSome start the read on the
+            // owning IO thread instead.
             s.read = ReadState::Idle;
-            startRead(s);
         }
         return static_cast<std::ptrdiff_t>(count);
     }
