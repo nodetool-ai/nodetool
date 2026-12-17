@@ -745,5 +745,263 @@
   ],
   "silent": [],
   "links": []
+ },
+ {
+  "id": "edge-spellings",
+  "models": [],
+  "providers": [
+   "anthropic"
+  ],
+  "sites": [
+   {
+    "nodeId": "m1",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m1",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m2",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m2",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m3",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m3",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m4",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m4",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m5",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "m5",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "snake",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "snake",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "blank",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "blank",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "modelNode",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "modelNode",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "controlled",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "controlled",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"m1\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"m2\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"m3\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"m4\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"m5\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"snake\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"blank\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"modelNode\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"controlled\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "code-node-imports",
+  "models": [],
+  "providers": [],
+  "sites": [],
+  "missing": [],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "malformed-model-refs",
+  "models": [
+   "unknown_provider bareSuffix Property \"model\" selects provider \"nope\", which is not registered. Known providers: anthropic, openai"
+  ],
+  "providers": [
+   "nope"
+  ],
+  "sites": [
+   {
+    "nodeId": "nullRef",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "nullRef",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "arrayRef",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "arrayRef",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "numberRef",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "numberRef",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "stringRef",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "stringRef",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "untagged",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "untagged",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "numericTag",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "numericTag",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "foreignTag",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "foreignTag",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "bareSuffix",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "bareSuffix",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"nullRef\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"arrayRef\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"numberRef\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"stringRef\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"untagged\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"numericTag\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"foreignTag\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"bareSuffix\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
  }
 ]

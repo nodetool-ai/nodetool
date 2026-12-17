@@ -1,0 +1,16 @@
+# code-node catalog 3
+property src Property "image" requires a image (asset, uri, or inline data)
+property code Property "image" requires a image (asset, uri, or inline data)
+property sink Property "image" requires a image (asset, uri, or inline data)
+# code-node null 3
+property src Property "image" requires a image (asset, uri, or inline data)
+property code Property "image" requires a image (asset, uri, or inline data)
+property sink Property "image" requires a image (asset, uri, or inline data)
+# code-node default 3
+property src Property "image" requires a image (asset, uri, or inline data)
+property code Property "image" requires a image (asset, uri, or inline data)
+property sink Property "image" requires a image (asset, uri, or inline data)
+# code-node-imports catalog 1
+code_package_unavailable importer Node "importer": resolved left-pad (pack "pack-of-left-pad")
+# code-node-imports null 0
+# code-node-imports default 0
