@@ -11,7 +11,10 @@ import { existsSync, promises as fsp } from "node:fs";
 import nodePath from "node:path";
 import os from "node:os";
 import { GZIP_THRESHOLD } from "./lib/compression.js";
-import { loadExampleGraph, deriveExampleAssetsDir } from "@nodetool-ai/project-services/example-workflows";
+import {
+  loadExampleGraph,
+  deriveExampleAssetsDir
+} from "@nodetool-ai/project-services/example-workflows";
 import { createLogger } from "@nodetool-ai/config";
 import { workflowToDsl } from "@nodetool-ai/dsl";
 import {
@@ -267,8 +270,17 @@ function jsonResponse(data: unknown, init?: ResponseInit): Response {
   });
 }
 
-function errorResponse(status: number, detail: string, missingPack?: import("@nodetool-ai/protocol").MissingPackDetails): Response {
-  if (missingPack) { return jsonResponse({ detail: { kind: "missing_pack", ...missingPack } }, { status: 424 }); }
+function errorResponse(
+  status: number,
+  detail: string,
+  missingPack?: import("@nodetool-ai/protocol").MissingPackDetails
+): Response {
+  if (missingPack) {
+    return jsonResponse(
+      { detail: { kind: "missing_pack", ...missingPack } },
+      { status: 424 }
+    );
+  }
   return jsonResponse({ detail }, { status });
 }
 
@@ -784,14 +796,15 @@ async function loadBundledWorkflow(
   if (!workflow.graph) {
     return { error: errorResponse(400, "Workflow has no graph to export") };
   }
+  // SAFETY: settings and graph are persisted JSON columns, so every field is JSON.
   return {
     id: workflow.id,
     name: workflow.name,
     description: workflow.description ?? "",
     tags: workflow.tags ?? [],
     run_mode: workflow.run_mode ?? null,
-    settings: workflow.settings ?? null,
-    graph: workflow.graph
+    settings: (workflow.settings as BundledWorkflow["settings"]) ?? null,
+    graph: workflow.graph as BundledWorkflow["graph"]
   };
 }
 
@@ -1500,7 +1513,10 @@ export async function handleApiRequest(
     if (request.method !== "GET") {
       return errorResponse(405, "Method not allowed");
     }
-    const bundle = getExampleAppBundle(options, decodeURIComponent(exampleApp[1]));
+    const bundle = getExampleAppBundle(
+      options,
+      decodeURIComponent(exampleApp[1])
+    );
     return bundle ? jsonResponse(bundle) : errorResponse(404, "Not found");
   }
 

@@ -54,30 +54,6 @@ export interface CanonicalModel {
 /** Models with an Artificial Analysis canonical id, from model-rankings.json. */
 export const canonicalModels: CanonicalModel[] = [
   {
-    "canonical": "bagel",
-    "name": "Bagel",
-    "creator": "Bytedance",
-    "tasks": [
-      "image_to_image",
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/bagel"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/bagel/edit"
-      },
-      {
-        "provider": "replicate",
-        "id": "bytedance/bagel"
-      }
-    ],
-    "kind": "image"
-  },
-  {
     "canonical": "boreal",
     "name": "Boreal",
     "creator": "Creatify",
@@ -108,47 +84,21 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "audio"
   },
   {
-    "canonical": "dreamina-3-1",
-    "name": "Dreamina 3.1",
-    "creator": "Bytedance",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/bytedance/dreamina/v3.1/text-to-image"
-      },
-      {
-        "provider": "replicate",
-        "id": "bytedance/dreamina-3.1"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "seedance-2-0",
-    "name": "Dreamina Seedance 2.0 720p",
+    "canonical": "seedance-2-5-flash",
+    "name": "Dreamina Seedance 2.5 Flash (720p)",
     "creator": "ByteDance Seed",
     "tasks": [
-      "image_to_video"
+      "image_to_video",
+      "text_to_video"
     ],
     "routes": [
       {
-        "provider": "atlascloud",
-        "id": "bytedance/seedance-2.0/image-to-video"
+        "provider": "fal_ai",
+        "id": "bytedance/seedance-2.5/flash/image-to-video"
       },
       {
         "provider": "fal_ai",
-        "id": "bytedance/seedance-2.0/image-to-video"
-      },
-      {
-        "provider": "kie",
-        "id": "bytedance/seedance-2"
-      },
-      {
-        "provider": "replicate",
-        "id": "bytedance/seedance-2.0"
+        "id": "bytedance/seedance-2.5/flash/text-to-video"
       }
     ],
     "kind": "video"
@@ -207,38 +157,8 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "audio"
   },
   {
-    "canonical": "ernie-image",
-    "name": "ERNIE Image",
-    "creator": "Baidu",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/ernie-image"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "ernie-image-turbo",
-    "name": "ERNIE Image Turbo",
-    "creator": "Baidu",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/ernie-image/turbo"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "bria_fibo",
-    "name": "FIBO",
+    "canonical": "fibo-2-0",
+    "name": "Fibo 2.0",
     "creator": "Bria",
     "tasks": [
       "image_to_image",
@@ -247,34 +167,11 @@ export const canonicalModels: CanonicalModel[] = [
     "routes": [
       {
         "provider": "fal_ai",
-        "id": "bria/fibo-edit/edit"
+        "id": "bria/fibo-2/edit"
       },
       {
         "provider": "fal_ai",
-        "id": "bria/fibo/generate"
-      },
-      {
-        "provider": "replicate",
-        "id": "bria/fibo"
-      },
-      {
-        "provider": "replicate",
-        "id": "bria/fibo-edit"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "bria_fibo-lite",
-    "name": "FIBO Lite",
-    "creator": "Bria",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "bria/fibo-lite/generate"
+        "id": "bria/fibo-2/generate"
       }
     ],
     "kind": "image"
@@ -303,15 +200,91 @@ export const canonicalModels: CanonicalModel[] = [
     "name": "FLUX 3",
     "creator": "Black Forest Labs",
     "tasks": [
+      "image_to_video",
       "text_to_video"
     ],
     "routes": [
       {
         "provider": "fal_ai",
+        "id": "blackforestlabs/flux-3/first-last-frame-to-video"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "blackforestlabs/flux-3/image-to-video"
+      },
+      {
+        "provider": "fal_ai",
         "id": "blackforestlabs/flux-3/text-to-video"
+      },
+      {
+        "provider": "replicate",
+        "id": "black-forest-labs/flux-3"
       }
     ],
     "kind": "video"
+  },
+  {
+    "canonical": "flux-3-image",
+    "name": "FLUX 3 Image",
+    "creator": "Black Forest Labs",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "replicate",
+        "id": "black-forest-labs/flux-3-image"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "flux-3-max",
+    "name": "FLUX 3 Max",
+    "creator": "Fal",
+    "tasks": [
+      "image_to_video",
+      "text_to_video"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "blackforestlabs/flux-3-max/image-to-video"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "blackforestlabs/flux-3-max/text-to-video"
+      }
+    ],
+    "kind": "video"
+  },
+  {
+    "canonical": "flux-1-dev",
+    "name": "FLUX.1 [dev]",
+    "creator": "Black Forest Labs",
+    "tasks": [
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "atlascloud",
+        "id": "black-forest-labs/flux-dev"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "fal-ai/flux-1/dev"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "fal-ai/flux/dev"
+      },
+      {
+        "provider": "replicate",
+        "id": "black-forest-labs/flux-dev"
+      }
+    ],
+    "kind": "image"
   },
   {
     "canonical": "flux-1-schnell",
@@ -336,61 +309,6 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "replicate",
         "id": "black-forest-labs/flux-schnell"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "flux-1-kontext-dev",
-    "name": "FLUX.1 Kontext [dev]",
-    "creator": "Black Forest Labs",
-    "tasks": [
-      "image_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "atlascloud",
-        "id": "black-forest-labs/flux-kontext-dev"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "flux-1-kontext-max",
-    "name": "FLUX.1 Kontext [max]",
-    "creator": "Black Forest Labs",
-    "tasks": [
-      "image_to_image",
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "together",
-        "id": "black-forest-labs/FLUX.1-kontext-max"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "flux-1-kontext-pro",
-    "name": "FLUX.1 Kontext [pro]",
-    "creator": "Black Forest Labs",
-    "tasks": [
-      "image_to_image",
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/flux-pro/kontext"
-      },
-      {
-        "provider": "replicate",
-        "id": "black-forest-labs/flux-kontext-pro"
-      },
-      {
-        "provider": "together",
-        "id": "black-forest-labs/FLUX.1-kontext-pro"
       }
     ],
     "kind": "image"
@@ -576,40 +494,6 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "flux1-1-pro",
-    "name": "FLUX1.1 [pro]",
-    "creator": "Black Forest Labs",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/flux-pro/v1.1"
-      },
-      {
-        "provider": "together",
-        "id": "black-forest-labs/FLUX.1.1-pro"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "flux1-1-pro-ultra",
-    "name": "FLUX1.1 [pro] Ultra",
-    "creator": "Black Forest Labs",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "replicate",
-        "id": "black-forest-labs/flux-1.1-pro-ultra"
-      }
-    ],
-    "kind": "image"
-  },
-  {
     "canonical": "gemini-3-1-tts",
     "name": "Gemini 3.1 Flash TTS",
     "creator": "Google",
@@ -655,6 +539,10 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "gemini",
         "id": "gemini-3.8-flash-tts"
+      },
+      {
+        "provider": "kie",
+        "id": "google/gemini-3-8-flash-tts"
       }
     ],
     "kind": "audio"
@@ -674,45 +562,27 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "gemini",
         "id": "gemini-3.8-flash-lite-tts"
+      },
+      {
+        "provider": "kie",
+        "id": "google/gemini-3-8-flash-lite-tts"
       }
     ],
     "kind": "audio"
-  },
-  {
-    "canonical": "gemini-omni-flash",
-    "name": "Gemini Omni Flash",
-    "creator": "Google",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "atlascloud",
-        "id": "google/gemini-omni-flash/image-to-video"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "google/gemini-omni-flash"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "google/gemini-omni-flash/image-to-video"
-      },
-      {
-        "provider": "gemini",
-        "id": "gemini-omni-1.1-flash"
-      }
-    ],
-    "kind": "video"
   },
   {
     "canonical": "gemini-omni-flash-1-1",
     "name": "Gemini Omni Flash 1.1",
     "creator": "Google",
     "tasks": [
+      "image_to_video",
       "text_to_video"
     ],
     "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "google/gemini-omni-flash/v1.1/image-to-video"
+      },
       {
         "provider": "fal_ai",
         "id": "google/gemini-omni-flash/v1.1/text-to-video"
@@ -725,56 +595,24 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "glm_glm-image",
-    "name": "GLM-Image",
-    "creator": "Z AI",
+    "canonical": "gemini-omni-flash-1-2",
+    "name": "Gemini Omni Flash 1.2",
+    "creator": "Google",
     "tasks": [
-      "image_to_image",
-      "text_to_image"
+      "image_to_video",
+      "text_to_video"
     ],
     "routes": [
       {
         "provider": "fal_ai",
-        "id": "fal-ai/glm-image"
+        "id": "google/gemini-omni-flash/v1.2/image-to-video"
       },
       {
         "provider": "fal_ai",
-        "id": "fal-ai/glm-image/image-to-image"
+        "id": "google/gemini-omni-flash/v1.2/text-to-video"
       }
     ],
-    "kind": "image"
-  },
-  {
-    "canonical": "openai-gpt_image-1-5",
-    "name": "GPT Image 1.5 (high)",
-    "creator": "OpenAI",
-    "tasks": [
-      "image_to_image",
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "atlascloud",
-        "id": "openai/gpt-image-1.5/edit"
-      },
-      {
-        "provider": "atlascloud",
-        "id": "openai/gpt-image-1.5/text-to-image"
-      },
-      {
-        "provider": "kie",
-        "id": "gpt-image/1.5-image-to-image"
-      },
-      {
-        "provider": "kie",
-        "id": "gpt-image/1.5-text-to-image"
-      },
-      {
-        "provider": "openai",
-        "id": "gpt-image-1.5"
-      }
-    ],
-    "kind": "image"
+    "kind": "video"
   },
   {
     "canonical": "gpt-image-2",
@@ -809,6 +647,142 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
+    "canonical": "gpt-image-2-5-flare",
+    "name": "GPT Image 2.5 Flare (max)",
+    "creator": "OpenAI",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "atlascloud",
+        "id": "openai/gpt-image-2.5-flare/edit"
+      },
+      {
+        "provider": "atlascloud",
+        "id": "openai/gpt-image-2.5-flare/text-to-image"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.5/flare/edit"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.5/flare/text-to-image"
+      },
+      {
+        "provider": "kie",
+        "id": "gpt-image-2-5-flare-image-to-image"
+      },
+      {
+        "provider": "kie",
+        "id": "gpt-image-2-5-flare-text-to-image"
+      },
+      {
+        "provider": "openai",
+        "id": "gpt-image-2.5-flare"
+      },
+      {
+        "provider": "replicate",
+        "id": "openai/gpt-image-2.5-flare"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "gpt-image-2-5-sunburst",
+    "name": "GPT Image 2.5 Sunburst (max)",
+    "creator": "OpenAI",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "atlascloud",
+        "id": "openai/gpt-image-2.5-sunburst/edit"
+      },
+      {
+        "provider": "atlascloud",
+        "id": "openai/gpt-image-2.5-sunburst/text-to-image"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.5/sunburst/edit"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.5/sunburst/text-to-image"
+      },
+      {
+        "provider": "kie",
+        "id": "gpt-image-2-5-sunburst-image-to-image"
+      },
+      {
+        "provider": "kie",
+        "id": "gpt-image-2-5-sunburst-text-to-image"
+      },
+      {
+        "provider": "openai",
+        "id": "gpt-image-2.5-sunburst"
+      },
+      {
+        "provider": "replicate",
+        "id": "openai/gpt-image-2.5-sunburst"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "gpt-image-2-6-flare",
+    "name": "GPT Image 2.6 Flare (max)",
+    "creator": "OpenAI",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.6/flare/edit"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.6/flare/text-to-image"
+      },
+      {
+        "provider": "openai",
+        "id": "gpt-image-2.6-flare"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "gpt-image-2-6-sunburst",
+    "name": "GPT Image 2.6 Sunburst (max)",
+    "creator": "OpenAI",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.6/sunburst/edit"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "openai/gpt-image-2.6/sunburst/text-to-image"
+      },
+      {
+        "provider": "openai",
+        "id": "gpt-image-2.6-sunburst"
+      }
+    ],
+    "kind": "image"
+  },
+  {
     "canonical": "grok-imagine-image-2-0",
     "name": "Grok Imagine Image 2.0",
     "creator": "SpaceXAI",
@@ -836,6 +810,10 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "kie",
         "id": "grok-imagine-image-2-0/text-to-image"
+      },
+      {
+        "provider": "replicate",
+        "id": "xai/grok-imagine-image-2"
       }
     ],
     "kind": "image"
@@ -877,6 +855,26 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
+    "canonical": "grok-imagine-video-1-5-lite",
+    "name": "Grok Imagine Video 1.5 Lite",
+    "creator": "SpaceXAI",
+    "tasks": [
+      "image_to_video",
+      "text_to_video"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "xai/grok-imagine-video/v1.5/lite/image-to-video"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "xai/grok-imagine-video/v1.5/lite/text-to-video"
+      }
+    ],
+    "kind": "video"
+  },
+  {
     "canonical": "grok-imagine-image",
     "name": "grok-imagine-image",
     "creator": "SpaceXAI",
@@ -909,127 +907,52 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "grok-imagine-image-quality",
-    "name": "grok-imagine-image-quality",
-    "creator": "SpaceXAI",
+    "canonical": "minimax-h3-image",
+    "name": "H3-Image",
+    "creator": "MiniMax",
     "tasks": [
       "image_to_image",
       "text_to_image"
     ],
     "routes": [
       {
-        "provider": "atlascloud",
-        "id": "xai/grok-imagine-image-quality/edit"
-      },
-      {
-        "provider": "atlascloud",
-        "id": "xai/grok-imagine-image-quality/text-to-image"
+        "provider": "fal_ai",
+        "id": "minimax/h3-image/edit"
       },
       {
         "provider": "fal_ai",
-        "id": "xai/grok-imagine-image/quality/edit"
+        "id": "minimax/h3-image/text-to-image"
       },
       {
-        "provider": "fal_ai",
-        "id": "xai/grok-imagine-image/quality/text-to-image"
-      },
-      {
-        "provider": "replicate",
-        "id": "xai/grok-imagine-image-quality"
+        "provider": "minimax",
+        "id": "MiniMax-H3-Image"
       }
     ],
     "kind": "image"
   },
   {
-    "canonical": "grok-imagine-video",
-    "name": "grok-imagine-video",
-    "creator": "SpaceXAI",
+    "canonical": "minimax-h3-image-highspeed",
+    "name": "H3-Image Highspeed",
+    "creator": "MiniMax",
     "tasks": [
-      "image_to_video"
+      "image_to_image",
+      "text_to_image"
     ],
     "routes": [
       {
         "provider": "fal_ai",
-        "id": "xai/grok-imagine-video/image-to-video"
+        "id": "minimax/h3-image/highspeed/edit"
       },
       {
-        "provider": "replicate",
-        "id": "xai/grok-imagine-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "hailuo-02-fast",
-    "name": "Hailuo 02 Fast",
-    "creator": "MiniMax",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
         "provider": "fal_ai",
-        "id": "fal-ai/minimax/hailuo-02-fast/image-to-video"
+        "id": "minimax/h3-image/highspeed/text-to-image"
       },
-      {
-        "provider": "replicate",
-        "id": "minimax/hailuo-02-fast"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "hailuo-02-pro",
-    "name": "Hailuo 02 Pro",
-    "creator": "MiniMax",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/minimax/hailuo-02/pro/image-to-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "hailuo-2-3-prompt-enhancement",
-    "name": "Hailuo 2.3",
-    "creator": "MiniMax",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
       {
         "provider": "minimax",
-        "id": "MiniMax-Hailuo-2.3"
-      },
-      {
-        "provider": "replicate",
-        "id": "minimax/hailuo-2.3"
+        "id": "MiniMax-H3-Image-Highspeed"
       }
     ],
-    "kind": "video"
-  },
-  {
-    "canonical": "hailuo-2-3-fast-prompt-enhancement",
-    "name": "Hailuo 2.3 Fast",
-    "creator": "MiniMax",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "minimax",
-        "id": "MiniMax-Hailuo-2.3-Fast"
-      },
-      {
-        "provider": "replicate",
-        "id": "minimax/hailuo-2.3-fast"
-      }
-    ],
-    "kind": "video"
+    "kind": "image"
   },
   {
     "canonical": "happyhorse-1-0",
@@ -1080,90 +1003,16 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "hidream-e1-1",
-    "name": "HiDream-E1.1",
-    "creator": "HiDream",
-    "tasks": [
-      "image_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/hidream-e1-1"
-      }
-    ],
-    "kind": "image"
-  },
-  {
     "canonical": "hidream-o1-image",
     "name": "HiDream-O1-Image",
     "creator": "HiDream",
     "tasks": [
-      "image_to_image",
       "text_to_image"
     ],
     "routes": [
       {
         "provider": "fal_ai",
         "id": "fal-ai/hidream-o1-image"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/hidream-o1-image/edit"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "hidream-o1-image-dev",
-    "name": "HiDream-O1-Image-Dev",
-    "creator": "HiDream",
-    "tasks": [
-      "image_to_image",
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/hidream-o1-image/dev"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/hidream-o1-image/dev/edit"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "i2v-01-director",
-    "name": "I2V-01-Director",
-    "creator": "MiniMax",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "minimax",
-        "id": "I2V-01-Director"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "ideogram-3-0",
-    "name": "Ideogram 3.0",
-    "creator": "Ideogram",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/ideogram/v3"
-      },
-      {
-        "provider": "replicate",
-        "id": "ideogram-ai/ideogram-v3-quality"
       }
     ],
     "kind": "image"
@@ -1233,95 +1082,24 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "kling-1-6-pro",
-    "name": "Kling 1.6 Pro",
-    "creator": "KlingAI",
+    "canonical": "ideogram-4-6",
+    "name": "Ideogram 4.6 (High)",
+    "creator": "Ideogram",
     "tasks": [
-      "image_to_video"
+      "image_to_image",
+      "text_to_image"
     ],
     "routes": [
       {
-        "provider": "replicate",
-        "id": "kwaivgi/kling-v1.6-pro"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "kling-2-0",
-    "name": "Kling 2.0",
-    "creator": "KlingAI",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "replicate",
-        "id": "kwaivgi/kling-v2.0"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "kling-2-1-master",
-    "name": "Kling 2.1 Master",
-    "creator": "KlingAI",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "kie",
-        "id": "kling/v2-1-master-image-to-video"
+        "provider": "fal_ai",
+        "id": "ideogram/v4.6"
       },
       {
-        "provider": "replicate",
-        "id": "kwaivgi/kling-v2.1-master"
-      },
-      {
-        "provider": "together",
-        "id": "kwaivgI/kling-2.1-master"
+        "provider": "fal_ai",
+        "id": "ideogram/v4.6/edit"
       }
     ],
-    "kind": "video"
-  },
-  {
-    "canonical": "kling-2-1-pro",
-    "name": "Kling 2.1 Pro",
-    "creator": "KlingAI",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "kie",
-        "id": "kling/v2-1-pro"
-      },
-      {
-        "provider": "together",
-        "id": "kwaivgI/kling-2.1-pro"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "kling-2-1-standard",
-    "name": "Kling 2.1 Standard",
-    "creator": "KlingAI",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "kie",
-        "id": "kling/v2-1-standard"
-      },
-      {
-        "provider": "together",
-        "id": "kwaivgI/kling-2.1-standard"
-      }
-    ],
-    "kind": "video"
+    "kind": "image"
   },
   {
     "canonical": "kling-3-0-pro",
@@ -1344,19 +1122,36 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "kling-image-o1",
-    "name": "Kling Image O1",
+    "canonical": "kling-4-0",
+    "name": "Kling 4.0",
     "creator": "KlingAI",
     "tasks": [
-      "image_to_image"
+      "image_to_video",
+      "text_to_video"
     ],
     "routes": [
       {
+        "provider": "atlascloud",
+        "id": "kwaivgi/kling-v4.0/image-to-video"
+      },
+      {
+        "provider": "atlascloud",
+        "id": "kwaivgi/kling-v4.0/text-to-video"
+      },
+      {
         "provider": "fal_ai",
-        "id": "fal-ai/kling-image/o1"
+        "id": "kling/v4/image-to-video"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "kling/v4/text-to-video"
+      },
+      {
+        "provider": "replicate",
+        "id": "kwaivgi/kling-v4.0"
       }
     ],
-    "kind": "image"
+    "kind": "video"
   },
   {
     "canonical": "krea-2-large",
@@ -1412,56 +1207,6 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "longcat_longcat-image",
-    "name": "LongCat Image",
-    "creator": "Meituan",
-    "tasks": [
-      "image_to_image",
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/longcat-image"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/longcat-image/edit"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "ltx-2-fast",
-    "name": "LTX-2 Fast",
-    "creator": "Lightricks",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "replicate",
-        "id": "lightricks/ltx-2-fast"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "ltx-2-pro",
-    "name": "LTX-2 Pro",
-    "creator": "Lightricks",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "replicate",
-        "id": "lightricks/ltx-2-pro"
-      }
-    ],
-    "kind": "video"
-  },
-  {
     "canonical": "ltx-2-3-fast",
     "name": "LTX-2.3 Fast",
     "creator": "Lightricks",
@@ -1494,38 +1239,20 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "luma-photon",
-    "name": "Luma Photon",
-    "creator": "Luma Labs",
+    "canonical": "ltx-2-5-fast",
+    "name": "LTX-2.5 Fast",
+    "creator": "Lightricks",
     "tasks": [
-      "text_to_image"
+      "image_to_video",
+      "text_to_video"
     ],
     "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/luma-photon"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "luma-photon-flash",
-    "name": "Luma Photon Flash",
-    "creator": "Luma Labs",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/luma-photon/flash"
-      },
       {
         "provider": "replicate",
-        "id": "luma/photon-flash"
+        "id": "lightricks/ltx-2.5-fast"
       }
     ],
-    "kind": "image"
+    "kind": "video"
   },
   {
     "canonical": "mai-image-2-5",
@@ -1596,58 +1323,69 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "minimax-h3",
-    "name": "MiniMax H3",
-    "creator": "MiniMax",
+    "canonical": "mai-image-2-7",
+    "name": "MAI-Image-2.7",
+    "creator": "Microsoft AI",
     "tasks": [
-      "image_to_video"
+      "image_to_image",
+      "text_to_image"
     ],
     "routes": [
       {
-        "provider": "atlascloud",
-        "id": "minimax/h3/image-to-video"
+        "provider": "fal_ai",
+        "id": "microsoft/mai-image-2.7/edit"
       },
       {
         "provider": "fal_ai",
-        "id": "minimax/h3/image-to-video"
-      },
-      {
-        "provider": "kie",
-        "id": "minimax-h3/image-to-video"
+        "id": "microsoft/mai-image-2.7/text-to-image"
       }
     ],
-    "kind": "video"
+    "kind": "image"
   },
   {
-    "canonical": "minimax-h3-max",
+    "canonical": "mai-image-2-7-flash",
+    "name": "MAI-Image-2.7-Flash",
+    "creator": "Microsoft AI",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "microsoft/mai-image-2.7/flash/edit"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "microsoft/mai-image-2.7/flash/text-to-image"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "minimax-h3-max-oct",
     "name": "MiniMax H3 Max",
     "creator": "Fal",
     "tasks": [
+      "image_to_video",
       "text_to_video"
     ],
     "routes": [
       {
         "provider": "atlascloud",
+        "id": "minimax/h3-max/image-to-video"
+      },
+      {
+        "provider": "atlascloud",
         "id": "minimax/h3-max/text-to-video"
       },
       {
         "provider": "fal_ai",
-        "id": "minimax/h3-max/text-to-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "motion-2-0",
-    "name": "Motion 2.0",
-    "creator": "Leonardo.Ai",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
+        "id": "minimax/h3-max/image-to-video"
+      },
       {
-        "provider": "replicate",
-        "id": "leonardoai/motion-2.0"
+        "provider": "fal_ai",
+        "id": "minimax/h3-max/text-to-video"
       }
     ],
     "kind": "video"
@@ -1756,9 +1494,9 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "omnigen-v2",
-    "name": "OmniGen V2",
-    "creator": "VectorSpaceLab",
+    "canonical": "nano-banana-2-1",
+    "name": "Nano Banana 2.1",
+    "creator": "Google",
     "tasks": [
       "image_to_image",
       "text_to_image"
@@ -1766,28 +1504,59 @@ export const canonicalModels: CanonicalModel[] = [
     "routes": [
       {
         "provider": "fal_ai",
-        "id": "fal-ai/omnigen-v2"
+        "id": "google/nano-banana-2.1"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "google/nano-banana-2.1/edit"
+      },
+      {
+        "provider": "gemini",
+        "id": "gemini-nano-banana-2.1"
+      },
+      {
+        "provider": "kie",
+        "id": "nano-banana-2-1"
       },
       {
         "provider": "replicate",
-        "id": "lucataco/omnigen2"
+        "id": "google/nano-banana-2.1"
       }
     ],
     "kind": "image"
   },
   {
-    "canonical": "pruna_p-image",
-    "name": "P-Image",
-    "creator": "Pruna AI",
+    "canonical": "nano-banana-3",
+    "name": "Nano Banana 3",
+    "creator": "Google",
     "tasks": [
       "image_to_image",
       "text_to_image"
     ],
     "routes": [
       {
-        "provider": "replicate",
-        "id": "prunaai/p-image"
+        "provider": "fal_ai",
+        "id": "google/nano-banana-3"
       },
+      {
+        "provider": "fal_ai",
+        "id": "google/nano-banana-3/edit"
+      },
+      {
+        "provider": "gemini",
+        "id": "gemini-nano-banana-3"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "pruna_p-image-edit",
+    "name": "P-Image-Edit",
+    "creator": "Pruna AI",
+    "tasks": [
+      "image_to_image"
+    ],
+    "routes": [
       {
         "provider": "replicate",
         "id": "prunaai/p-image-edit"
@@ -1800,7 +1569,6 @@ export const canonicalModels: CanonicalModel[] = [
     "name": "P-Video",
     "creator": "Pruna AI",
     "tasks": [
-      "image_to_video",
       "text_to_video"
     ],
     "routes": [
@@ -1812,88 +1580,17 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "pika-2-2",
-    "name": "Pika 2.2",
-    "creator": "Pika Art",
+    "canonical": "p-video-2-pro",
+    "name": "P-Video-2-Pro",
+    "creator": "Pruna AI",
     "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/pika/v2.2/image-to-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "pixverse-v4-5",
-    "name": "PixVerse V4.5",
-    "creator": "PixVerse",
-    "tasks": [
-      "image_to_video"
+      "image_to_video",
+      "text_to_video"
     ],
     "routes": [
       {
         "provider": "replicate",
-        "id": "pixverse/pixverse-v4.5"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "pixverse-v5",
-    "name": "PixVerse V5",
-    "creator": "PixVerse",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/pixverse/v5/image-to-video"
-      },
-      {
-        "provider": "replicate",
-        "id": "pixverse/pixverse-v5"
-      },
-      {
-        "provider": "together",
-        "id": "pixverse/pixverse-v5"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "pixverse-v5-5",
-    "name": "PixVerse V5.5",
-    "creator": "PixVerse",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/pixverse/v5.5/image-to-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "pixverse-v5-6",
-    "name": "PixVerse V5.6",
-    "creator": "PixVerse",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/pixverse/v5.6/image-to-video"
-      },
-      {
-        "provider": "replicate",
-        "id": "pixverse/pixverse-v5.6"
+        "id": "prunaai/p-video-2-pro"
       }
     ],
     "kind": "video"
@@ -1939,11 +1636,42 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
+    "canonical": "pixverse-v6-max",
+    "name": "PixVerse V6 Max",
+    "creator": "PixVerse",
+    "tasks": [
+      "image_to_video",
+      "text_to_video"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "pixverse/v6/max/image-to-video"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "pixverse/v6/max/text-to-video"
+      },
+      {
+        "provider": "kie",
+        "id": "pixverse-v6-max/image-to-video"
+      },
+      {
+        "provider": "kie",
+        "id": "pixverse-v6-max/text-to-video"
+      },
+      {
+        "provider": "replicate",
+        "id": "pixverse/pixverse-v6-max"
+      }
+    ],
+    "kind": "video"
+  },
+  {
     "canonical": "qwen-image",
     "name": "Qwen Image",
     "creator": "Alibaba",
     "tasks": [
-      "image_to_image",
       "text_to_image"
     ],
     "routes": [
@@ -1963,50 +1691,19 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "image"
   },
   {
-    "canonical": "qwen-image-edit",
-    "name": "Qwen Image Edit",
+    "canonical": "qwen-audio-3-1-tts-plus-provider-voice",
+    "name": "Qwen-Audio-3.1-TTS-Plus",
     "creator": "Alibaba",
     "tasks": [
-      "image_to_image"
+      "text_to_speech"
     ],
     "routes": [
       {
         "provider": "fal_ai",
-        "id": "fal-ai/qwen-image-edit"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/qwen-image-edit/image-to-image"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/qwen-image/image-to-image"
-      },
-      {
-        "provider": "kie",
-        "id": "qwen/image-edit"
-      },
-      {
-        "provider": "replicate",
-        "id": "qwen/qwen-image-edit"
+        "id": "alibaba/qwen-audio-3.1-tts/plus"
       }
     ],
-    "kind": "image"
-  },
-  {
-    "canonical": "qwen_qwen-image-edit-2511",
-    "name": "Qwen Image Edit Plus 2511",
-    "creator": "Alibaba",
-    "tasks": [
-      "image_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "replicate",
-        "id": "qwen/qwen-image-edit-2511"
-      }
-    ],
-    "kind": "image"
+    "kind": "audio"
   },
   {
     "canonical": "qwen-image-3-0",
@@ -2080,6 +1777,21 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "audio"
   },
   {
+    "canonical": "ray-3-2",
+    "name": "Ray 3.2",
+    "creator": "Luma Labs",
+    "tasks": [
+      "image_to_video"
+    ],
+    "routes": [
+      {
+        "provider": "replicate",
+        "id": "luma/ray-3.2"
+      }
+    ],
+    "kind": "video"
+  },
+  {
     "canonical": "realtime-tts-2",
     "name": "Realtime TTS-2",
     "creator": "Inworld",
@@ -2146,33 +1858,6 @@ export const canonicalModels: CanonicalModel[] = [
       }
     ],
     "kind": "image"
-  },
-  {
-    "canonical": "seedance-1-5-pro",
-    "name": "Seedance 1.5 pro",
-    "creator": "ByteDance Seed",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "atlascloud",
-        "id": "bytedance/seedance-v1.5-pro/image-to-video"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/bytedance/seedance/v1.5/pro/image-to-video"
-      },
-      {
-        "provider": "kie",
-        "id": "bytedance/seedance-1.5-pro"
-      },
-      {
-        "provider": "replicate",
-        "id": "bytedance/seedance-1.5-pro"
-      }
-    ],
-    "kind": "video"
   },
   {
     "canonical": "seedream-4-5",
@@ -2294,6 +1979,26 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "replicate",
         "id": "bytedance/seedream-5-pro"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "seedream-5-5",
+    "name": "Seedream 5.5",
+    "creator": "ByteDance Seed",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "bytedance/seedream/v5.5/edit"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "bytedance/seedream/v5.5/text-to-image"
       }
     ],
     "kind": "image"
@@ -2468,44 +2173,6 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "audio"
   },
   {
-    "canonical": "flux_srpo",
-    "name": "SRPO",
-    "creator": "Tencent",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/flux-1/srpo"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/flux/srpo"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "step1x-edit",
-    "name": "Step1X-Edit",
-    "creator": "StepFun",
-    "tasks": [
-      "image_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/step1x-edit"
-      },
-      {
-        "provider": "replicate",
-        "id": "zsxkib/step1x-edit"
-      }
-    ],
-    "kind": "image"
-  },
-  {
     "canonical": "tts-1",
     "name": "TTS-1",
     "creator": "OpenAI",
@@ -2565,52 +2232,6 @@ export const canonicalModels: CanonicalModel[] = [
       }
     ],
     "kind": "audio"
-  },
-  {
-    "canonical": "veo-2",
-    "name": "Veo 2",
-    "creator": "Google",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/veo2"
-      },
-      {
-        "provider": "replicate",
-        "id": "google/veo-2"
-      },
-      {
-        "provider": "together",
-        "id": "google/veo-2.0"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "veo-3-no-audio",
-    "name": "Veo 3",
-    "creator": "Google",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/veo3/image-to-video"
-      },
-      {
-        "provider": "replicate",
-        "id": "google/veo-3"
-      },
-      {
-        "provider": "together",
-        "id": "google/veo-3.0"
-      }
-    ],
-    "kind": "video"
   },
   {
     "canonical": "veo-3-1",
@@ -2725,40 +2346,6 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "vidu-q1",
-    "name": "Vidu Q1",
-    "creator": "Vidu",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/vidu/q1/image-to-video"
-      },
-      {
-        "provider": "together",
-        "id": "vidu/vidu-q1"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "vidu_vidu_q2",
-    "name": "Vidu Q2",
-    "creator": "Vidu",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/vidu/q2/text-to-image"
-      }
-    ],
-    "kind": "image"
-  },
-  {
     "canonical": "vidu-q3-pro",
     "name": "Vidu Q3 Pro",
     "creator": "Vidu",
@@ -2799,69 +2386,16 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
-    "canonical": "wan-2-2-5b",
-    "name": "Wan 2.2 5B",
-    "creator": "Alibaba",
+    "canonical": "vidu-q4-preview",
+    "name": "Vidu Q4 Preview",
+    "creator": "Vidu",
     "tasks": [
       "image_to_video"
     ],
     "routes": [
       {
         "provider": "fal_ai",
-        "id": "fal-ai/wan/v2.2-5b/image-to-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "wan-2-2-a14b",
-    "name": "Wan 2.2 A14B",
-    "creator": "Alibaba",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/wan/v2.2-a14b/image-to-video"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "wan-2-5-preview",
-    "name": "Wan 2.5 Preview",
-    "creator": "Alibaba",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "replicate",
-        "id": "wan-video/wan-2.5-t2v"
-      }
-    ],
-    "kind": "video"
-  },
-  {
-    "canonical": "wan-2-6",
-    "name": "Wan 2.6",
-    "creator": "Alibaba",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "atlascloud",
-        "id": "alibaba/wan-2.6/image-to-video"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "wan/v2.6/image-to-video"
-      },
-      {
-        "provider": "kie",
-        "id": "wan/2-6-image-to-video"
+        "id": "fal-ai/vidu/q4/image-to-video"
       }
     ],
     "kind": "video"
@@ -2904,29 +2438,6 @@ export const canonicalModels: CanonicalModel[] = [
       }
     ],
     "kind": "image"
-  },
-  {
-    "canonical": "wan-2-7-v2v",
-    "name": "Wan 2.7",
-    "creator": "Alibaba",
-    "tasks": [
-      "image_to_video"
-    ],
-    "routes": [
-      {
-        "provider": "atlascloud",
-        "id": "alibaba/wan-2.7/image-to-video"
-      },
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/wan/v2.7/image-to-video"
-      },
-      {
-        "provider": "kie",
-        "id": "wan/2-7-image-to-video"
-      }
-    ],
-    "kind": "video"
   },
   {
     "canonical": "wan-2-7-pro",
@@ -2999,21 +2510,6 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "fal_ai",
         "id": "wan/v2.6/text-to-image"
-      }
-    ],
-    "kind": "image"
-  },
-  {
-    "canonical": "alibaba_z-image-base",
-    "name": "Z-Image Base",
-    "creator": "Alibaba",
-    "tasks": [
-      "text_to_image"
-    ],
-    "routes": [
-      {
-        "provider": "fal_ai",
-        "id": "fal-ai/z-image/base"
       }
     ],
     "kind": "image"
@@ -3961,7 +3457,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1135,
+    "total": 1142,
     "providers": [
       {
         "provider": "fal_ai",
@@ -4015,12 +3511,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bria/extract-object"
           },
           {
-            "id": "bria/fibo-2/edit"
-          },
-          {
-            "id": "bria/fibo-2/generate"
-          },
-          {
             "id": "bria/fibo-bbq-preview/generate"
           },
           {
@@ -4043,6 +3533,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "bria/fibo-edit/colorize"
+          },
+          {
+            "id": "bria/fibo-edit/edit"
           },
           {
             "id": "bria/fibo-edit/erase_by_text"
@@ -4072,6 +3565,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bria/fibo-gen-1.5/text-to-image"
           },
           {
+            "id": "bria/fibo-lite/generate"
+          },
+          {
+            "id": "bria/fibo/generate"
+          },
+          {
             "id": "bria/genfill/v2"
           },
           {
@@ -4099,13 +3598,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bria/upscale/image/exact"
           },
           {
-            "id": "bytedance/seedream/v5.5/edit"
-          },
-          {
             "id": "bytedance/seedream/v5.5/layerize"
-          },
-          {
-            "id": "bytedance/seedream/v5.5/text-to-image"
           },
           {
             "id": "bytedance/seedream/v5/flash/edit"
@@ -4133,6 +3626,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/aura-sr"
+          },
+          {
+            "id": "fal-ai/bagel"
+          },
+          {
+            "id": "fal-ai/bagel/edit"
           },
           {
             "id": "fal-ai/ben/v2/image"
@@ -4184,6 +3683,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/bria/text-to-image/hd"
+          },
+          {
+            "id": "fal-ai/bytedance/dreamina/v3.1/text-to-image"
           },
           {
             "id": "fal-ai/bytedance/seedream/v3/text-to-image"
@@ -4264,10 +3766,16 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/era-3d"
           },
           {
+            "id": "fal-ai/ernie-image"
+          },
+          {
             "id": "fal-ai/ernie-image/lora"
           },
           {
             "id": "fal-ai/ernie-image/lora/turbo"
+          },
+          {
+            "id": "fal-ai/ernie-image/turbo"
           },
           {
             "id": "fal-ai/esrgan"
@@ -4381,9 +3889,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/flowedit"
           },
           {
-            "id": "fal-ai/flux-1/dev"
-          },
-          {
             "id": "fal-ai/flux-1/dev/image-to-image"
           },
           {
@@ -4400,6 +3905,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/flux-1/schnell/redux"
+          },
+          {
+            "id": "fal-ai/flux-1/srpo"
           },
           {
             "id": "fal-ai/flux-1/srpo/image-to-image"
@@ -4576,6 +4084,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/flux-lora/stream"
           },
           {
+            "id": "fal-ai/flux-pro/kontext"
+          },
+          {
             "id": "fal-ai/flux-pro/kontext/max"
           },
           {
@@ -4592,6 +4103,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/flux-pro/new"
+          },
+          {
+            "id": "fal-ai/flux-pro/v1.1"
           },
           {
             "id": "fal-ai/flux-pro/v1.1-ultra"
@@ -4636,9 +4150,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/flux-vision-upscaler"
           },
           {
-            "id": "fal-ai/flux/dev"
-          },
-          {
             "id": "fal-ai/flux/dev/image-to-image"
           },
           {
@@ -4655,6 +4166,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/flux/schnell/redux"
+          },
+          {
+            "id": "fal-ai/flux/srpo"
           },
           {
             "id": "fal-ai/flux/srpo/image-to-image"
@@ -4699,6 +4213,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/ghiblify"
           },
           {
+            "id": "fal-ai/glm-image"
+          },
+          {
+            "id": "fal-ai/glm-image/image-to-image"
+          },
+          {
             "id": "fal-ai/gpt-image-1-mini"
           },
           {
@@ -4717,6 +4237,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/gpt-image-1/text-to-image"
           },
           {
+            "id": "fal-ai/hidream-e1-1"
+          },
+          {
             "id": "fal-ai/hidream-i1-dev"
           },
           {
@@ -4727,6 +4250,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/hidream-i1-full/image-to-image"
+          },
+          {
+            "id": "fal-ai/hidream-o1-image/dev"
+          },
+          {
+            "id": "fal-ai/hidream-o1-image/dev/edit"
+          },
+          {
+            "id": "fal-ai/hidream-o1-image/edit"
           },
           {
             "id": "fal-ai/hunyuan-image/v2.1/text-to-image"
@@ -4799,6 +4331,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/ideogram/v2a/turbo/remix"
+          },
+          {
+            "id": "fal-ai/ideogram/v3"
           },
           {
             "id": "fal-ai/ideogram/v3/edit"
@@ -5014,6 +4549,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/joyai-image-edit"
           },
           {
+            "id": "fal-ai/kling-image/o1"
+          },
+          {
             "id": "fal-ai/kling-image/o3/image-to-image"
           },
           {
@@ -5062,6 +4600,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/live-portrait/image"
           },
           {
+            "id": "fal-ai/longcat-image"
+          },
+          {
+            "id": "fal-ai/longcat-image/edit"
+          },
+          {
             "id": "fal-ai/lora"
           },
           {
@@ -5069,6 +4613,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/lora/inpaint"
+          },
+          {
+            "id": "fal-ai/luma-photon"
+          },
+          {
+            "id": "fal-ai/luma-photon/flash"
           },
           {
             "id": "fal-ai/luma-photon/flash/modify"
@@ -5138,6 +4688,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/omnigen-v1"
+          },
+          {
+            "id": "fal-ai/omnigen-v2"
           },
           {
             "id": "fal-ai/ovis-image"
@@ -5245,6 +4798,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/qwen-image-2512/lora"
           },
           {
+            "id": "fal-ai/qwen-image-edit"
+          },
+          {
             "id": "fal-ai/qwen-image-edit-2509"
           },
           {
@@ -5329,6 +4885,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/qwen-image-edit-plus-lora-gallery/shirt-design"
           },
           {
+            "id": "fal-ai/qwen-image-edit/image-to-image"
+          },
+          {
             "id": "fal-ai/qwen-image-edit/inpaint"
           },
           {
@@ -5342,6 +4901,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/qwen-image-max/text-to-image"
+          },
+          {
+            "id": "fal-ai/qwen-image/image-to-image"
           },
           {
             "id": "fal-ai/realistic-vision"
@@ -5488,6 +5050,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/stable-diffusion-v35-medium"
           },
           {
+            "id": "fal-ai/step1x-edit"
+          },
+          {
             "id": "fal-ai/stepx-edit2"
           },
           {
@@ -5524,6 +5089,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/vidu/q2/reference-to-image"
           },
           {
+            "id": "fal-ai/vidu/q2/text-to-image"
+          },
+          {
             "id": "fal-ai/vidu/reference-to-image"
           },
           {
@@ -5549,6 +5117,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/workflow-utilities/pick-image-by-index"
+          },
+          {
+            "id": "fal-ai/z-image/base"
           },
           {
             "id": "fal-ai/z-image/base/lora"
@@ -5584,19 +5155,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "google/nano-banana-2-lite"
           },
           {
-            "id": "google/nano-banana-2.1"
-          },
-          {
-            "id": "google/nano-banana-2.1/edit"
-          },
-          {
-            "id": "google/nano-banana-3"
-          },
-          {
             "id": "google/nano-banana-3/dense-perception"
-          },
-          {
-            "id": "google/nano-banana-3/edit"
           },
           {
             "id": "google/nano-banana-3/layer-decomposition"
@@ -5630,12 +5189,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "ideogram/v4.5/edit"
-          },
-          {
-            "id": "ideogram/v4.6"
-          },
-          {
-            "id": "ideogram/v4.6/edit"
           },
           {
             "id": "ideogram/v4/image-to-image"
@@ -5716,58 +5269,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "meta/muse-image-2/edit"
           },
           {
-            "id": "microsoft/mai-image-2.7/edit"
-          },
-          {
-            "id": "microsoft/mai-image-2.7/flash/edit"
-          },
-          {
-            "id": "microsoft/mai-image-2.7/flash/text-to-image"
-          },
-          {
-            "id": "microsoft/mai-image-2.7/text-to-image"
-          },
-          {
-            "id": "minimax/h3-image/edit"
-          },
-          {
-            "id": "minimax/h3-image/highspeed/edit"
-          },
-          {
-            "id": "minimax/h3-image/highspeed/text-to-image"
-          },
-          {
-            "id": "minimax/h3-image/text-to-image"
-          },
-          {
             "id": "nvidia/cosmos-3-super/text-to-image"
           },
           {
             "id": "openai/gpt-image-2"
-          },
-          {
-            "id": "openai/gpt-image-2.5/flare/edit"
-          },
-          {
-            "id": "openai/gpt-image-2.5/flare/text-to-image"
-          },
-          {
-            "id": "openai/gpt-image-2.5/sunburst/edit"
-          },
-          {
-            "id": "openai/gpt-image-2.5/sunburst/text-to-image"
-          },
-          {
-            "id": "openai/gpt-image-2.6/flare/edit"
-          },
-          {
-            "id": "openai/gpt-image-2.6/flare/text-to-image"
-          },
-          {
-            "id": "openai/gpt-image-2.6/sunburst/edit"
-          },
-          {
-            "id": "openai/gpt-image-2.6/sunburst/text-to-image"
           },
           {
             "id": "openai/gpt-image-2/edit"
@@ -5885,6 +5390,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "wan/v2.6/image-to-image"
+          },
+          {
+            "id": "xai/grok-imagine-image/quality/edit"
+          },
+          {
+            "id": "xai/grok-imagine-image/quality/text-to-image"
           }
         ]
       },
@@ -5919,6 +5430,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "black-forest-labs/flux-1.1-pro"
           },
           {
+            "id": "black-forest-labs/flux-1.1-pro-ultra"
+          },
+          {
             "id": "black-forest-labs/flux-1.1-pro-ultra-finetuned"
           },
           {
@@ -5934,9 +5448,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "black-forest-labs/flux-2-klein-9b-base-lora"
           },
           {
-            "id": "black-forest-labs/flux-3-image"
-          },
-          {
             "id": "black-forest-labs/flux-canny-dev"
           },
           {
@@ -5947,9 +5458,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "black-forest-labs/flux-depth-pro"
-          },
-          {
-            "id": "black-forest-labs/flux-dev"
           },
           {
             "id": "black-forest-labs/flux-dev-lora"
@@ -5968,6 +5476,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "black-forest-labs/flux-kontext-max"
+          },
+          {
+            "id": "black-forest-labs/flux-kontext-pro"
           },
           {
             "id": "black-forest-labs/flux-krea-dev"
@@ -5994,6 +5505,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bria/expand-image"
           },
           {
+            "id": "bria/fibo"
+          },
+          {
+            "id": "bria/fibo-edit"
+          },
+          {
             "id": "bria/generate-background"
           },
           {
@@ -6018,7 +5535,13 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bria/remove-background"
           },
           {
+            "id": "bytedance/bagel"
+          },
+          {
             "id": "bytedance/dolphin"
+          },
+          {
+            "id": "bytedance/dreamina-3.1"
           },
           {
             "id": "bytedance/flux-pulid"
@@ -6267,9 +5790,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "google/nano-banana-2-lite"
           },
           {
-            "id": "google/nano-banana-2.1"
-          },
-          {
             "id": "google/nano-banana-pro"
           },
           {
@@ -6307,6 +5827,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "ideogram-ai/ideogram-v3-balanced"
+          },
+          {
+            "id": "ideogram-ai/ideogram-v3-quality"
           },
           {
             "id": "ideogram-ai/ideogram-v3-turbo"
@@ -6372,6 +5895,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "lucataco/merge-img"
           },
           {
+            "id": "lucataco/omnigen2"
+          },
+          {
             "id": "lucataco/pasd-magnify"
           },
           {
@@ -6391,6 +5917,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "luma/photon"
+          },
+          {
+            "id": "luma/photon-flash"
           },
           {
             "id": "luma/reframe-image"
@@ -6450,12 +5979,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "openai/gpt-image-2"
           },
           {
-            "id": "openai/gpt-image-2.5-flare"
-          },
-          {
-            "id": "openai/gpt-image-2.5-sunburst"
-          },
-          {
             "id": "perceptron-ai-inc/isaac-0.1"
           },
           {
@@ -6487,6 +6010,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "prunaai/hidream-l1-full"
+          },
+          {
+            "id": "prunaai/p-image"
           },
           {
             "id": "prunaai/p-image-edit-lora"
@@ -6553,6 +6079,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "qwen/qwen-image-2512"
+          },
+          {
+            "id": "qwen/qwen-image-edit"
+          },
+          {
+            "id": "qwen/qwen-image-edit-2511"
           },
           {
             "id": "qwen/qwen-image-edit-plus"
@@ -6732,7 +6264,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "wuzoobia/bruna-portrait"
           },
           {
-            "id": "xai/grok-imagine-image-2"
+            "id": "xai/grok-imagine-image-quality"
           },
           {
             "id": "xinntao/esrgan"
@@ -6763,6 +6295,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "zsxkib/instant-id"
+          },
+          {
+            "id": "zsxkib/step1x-edit"
           },
           {
             "id": "zsyoaoa/invsr"
@@ -6824,20 +6359,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Google - Nano Banana Edit"
           },
           {
-            "id": "gpt-image-2-5-flare-image-to-image",
-            "name": "GPT Image 2.5 Flare - Image To Image"
+            "id": "gpt-image/1.5-image-to-image",
+            "name": "GPT Image-1.5 - Image to Image"
           },
           {
-            "id": "gpt-image-2-5-flare-text-to-image",
-            "name": "GPT Image 2.5 Flare - Text to Image"
-          },
-          {
-            "id": "gpt-image-2-5-sunburst-image-to-image",
-            "name": "GPT Image 2.5 Sunburst - Image To Image"
-          },
-          {
-            "id": "gpt-image-2-5-sunburst-text-to-image",
-            "name": "GPT Image 2.5 Sunburst - Text to Image"
+            "id": "gpt-image/1.5-text-to-image",
+            "name": "GPT Image-1.5 - Text to Image"
           },
           {
             "id": "grok-imagine-image-2-0/image-edit",
@@ -6884,12 +6411,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Ideogram V3 Text to Image"
           },
           {
-            "id": "nano-banana-2-1",
-            "name": "Google - Nano Banana 2.1"
-          },
-          {
             "id": "nano-banana-pro",
             "name": "Google - Nano Banana Pro"
+          },
+          {
+            "id": "qwen/image-edit",
+            "name": "Qwen - Image Edit"
           },
           {
             "id": "qwen/image-to-image",
@@ -6989,8 +6516,8 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Photo Cleanup"
           },
           {
-            "id": "black-forest-labs/flux-dev",
-            "name": "FLUX.1 Dev"
+            "id": "black-forest-labs/flux-kontext-dev",
+            "name": "FLUX.1 Kontext Dev"
           },
           {
             "id": "google/nano-banana-pro/edit",
@@ -7037,28 +6564,20 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "GPT Image 1 Mini — Text to Image"
           },
           {
+            "id": "openai/gpt-image-1.5/edit",
+            "name": "GPT Image 1.5 — Edit"
+          },
+          {
+            "id": "openai/gpt-image-1.5/text-to-image",
+            "name": "GPT Image 1.5 — Text to Image"
+          },
+          {
             "id": "openai/gpt-image-1/edit",
             "name": "GPT Image 1 — Edit"
           },
           {
             "id": "openai/gpt-image-1/text-to-image",
             "name": "GPT Image 1 — Text to Image"
-          },
-          {
-            "id": "openai/gpt-image-2.5-flare/edit",
-            "name": "GPT Image 2.5 Flare — Edit"
-          },
-          {
-            "id": "openai/gpt-image-2.5-flare/text-to-image",
-            "name": "GPT Image 2.5 Flare — Text to Image"
-          },
-          {
-            "id": "openai/gpt-image-2.5-sunburst/edit",
-            "name": "GPT Image 2.5 Sunburst — Edit"
-          },
-          {
-            "id": "openai/gpt-image-2.5-sunburst/text-to-image",
-            "name": "GPT Image 2.5 Sunburst — Text to Image"
           },
           {
             "id": "qwen/qwen-image-2.0-pro/edit",
@@ -7091,6 +6610,14 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "tencent/image/upscaler",
             "name": "Tencent Image Upscaler"
+          },
+          {
+            "id": "xai/grok-imagine-image-quality/edit",
+            "name": "Grok Imagine Image Quality — Edit"
+          },
+          {
+            "id": "xai/grok-imagine-image-quality/text-to-image",
+            "name": "Grok Imagine Image Quality — Text to Image"
           },
           {
             "id": "youchuan/v8.1/blend",
@@ -7310,6 +6837,59 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "together",
+        "models": [
+          {
+            "id": "ByteDance-Seed/Seedream-3.0",
+            "name": "Seedream 3.0 — Text to Image"
+          },
+          {
+            "id": "ByteDance-Seed/Seedream-4.0",
+            "name": "Seedream 4.0 — Text to Image"
+          },
+          {
+            "id": "black-forest-labs/FLUX.1-kontext-max",
+            "name": "FLUX.1 Kontext Max — Text to Image"
+          },
+          {
+            "id": "black-forest-labs/FLUX.1-kontext-pro",
+            "name": "FLUX.1 Kontext Pro — Text to Image"
+          },
+          {
+            "id": "black-forest-labs/FLUX.1-schnell",
+            "name": "FLUX.1 Schnell — Text to Image"
+          },
+          {
+            "id": "black-forest-labs/FLUX.1.1-pro",
+            "name": "FLUX.1.1 Pro — Text to Image"
+          },
+          {
+            "id": "google/flash-image-2.5",
+            "name": "Flash Image 2.5 — Text to Image"
+          },
+          {
+            "id": "google/gemini-3-pro-image",
+            "name": "Gemini 3 Pro Image — Text to Image"
+          },
+          {
+            "id": "google/imagen-4.0-fast",
+            "name": "Imagen 4.0 Fast — Text to Image"
+          },
+          {
+            "id": "google/imagen-4.0-preview",
+            "name": "Imagen 4.0 Preview — Text to Image"
+          },
+          {
+            "id": "ideogram/ideogram-3.0",
+            "name": "Ideogram 3.0 — Text to Image"
+          },
+          {
+            "id": "stabilityai/stable-diffusion-3-medium",
+            "name": "Stable Diffusion 3 Medium — Text to Image"
+          }
+        ]
+      },
+      {
         "provider": "useapi",
         "models": [
           {
@@ -7359,47 +6939,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "google-flow/nano-banana-pro",
             "name": "Google Flow Nano Banana Pro"
-          }
-        ]
-      },
-      {
-        "provider": "together",
-        "models": [
-          {
-            "id": "ByteDance-Seed/Seedream-3.0",
-            "name": "Seedream 3.0 — Text to Image"
-          },
-          {
-            "id": "ByteDance-Seed/Seedream-4.0",
-            "name": "Seedream 4.0 — Text to Image"
-          },
-          {
-            "id": "black-forest-labs/FLUX.1-schnell",
-            "name": "FLUX.1 Schnell — Text to Image"
-          },
-          {
-            "id": "google/flash-image-2.5",
-            "name": "Flash Image 2.5 — Text to Image"
-          },
-          {
-            "id": "google/gemini-3-pro-image",
-            "name": "Gemini 3 Pro Image — Text to Image"
-          },
-          {
-            "id": "google/imagen-4.0-fast",
-            "name": "Imagen 4.0 Fast — Text to Image"
-          },
-          {
-            "id": "google/imagen-4.0-preview",
-            "name": "Imagen 4.0 Preview — Text to Image"
-          },
-          {
-            "id": "ideogram/ideogram-3.0",
-            "name": "Ideogram 3.0 — Text to Image"
-          },
-          {
-            "id": "stabilityai/stable-diffusion-3-medium",
-            "name": "Stable Diffusion 3 Medium — Text to Image"
           }
         ]
       },
@@ -7470,31 +7009,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "openai",
-        "models": [
-          {
-            "id": "gpt-image-1-mini",
-            "name": "GPT Image 1 Mini"
-          },
-          {
-            "id": "gpt-image-2.5-flare",
-            "name": "GPT Image 2.5 Flare"
-          },
-          {
-            "id": "gpt-image-2.5-sunburst",
-            "name": "GPT Image 2.5 Sunburst"
-          },
-          {
-            "id": "gpt-image-2.6-flare",
-            "name": "GPT Image 2.6 Flare"
-          },
-          {
-            "id": "gpt-image-2.6-sunburst",
-            "name": "GPT Image 2.6 Sunburst"
-          }
-        ]
-      },
-      {
         "provider": "evolink",
         "models": [
           {
@@ -7512,27 +7026,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "gpt-image-2",
             "name": "GPT Image 2"
-          }
-        ]
-      },
-      {
-        "provider": "gemini",
-        "models": [
-          {
-            "id": "gemini-3-pro-image",
-            "name": "Gemini 3 Pro Image"
-          },
-          {
-            "id": "gemini-3.1-flash-image",
-            "name": "Gemini 3.1 Flash Image"
-          },
-          {
-            "id": "gemini-nano-banana-2.1",
-            "name": "Nano Banana 2.1"
-          },
-          {
-            "id": "gemini-nano-banana-3",
-            "name": "Nano Banana 3"
           }
         ]
       },
@@ -7634,17 +7127,28 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "minimax",
+        "provider": "gemini",
         "models": [
           {
-            "id": "MiniMax-H3-Image"
+            "id": "gemini-3-pro-image",
+            "name": "Gemini 3 Pro Image"
           },
           {
-            "id": "MiniMax-H3-Image-Highspeed"
+            "id": "gemini-3.1-flash-image",
+            "name": "Gemini 3.1 Flash Image"
+          }
+        ]
+      },
+      {
+        "provider": "openai",
+        "models": [
+          {
+            "id": "gpt-image-1-mini",
+            "name": "GPT Image 1 Mini"
           },
           {
-            "id": "image-01",
-            "name": "MiniMax Image-01"
+            "id": "gpt-image-1.5",
+            "name": "GPT Image 1.5"
           }
         ]
       },
@@ -7680,6 +7184,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "minimax",
+        "models": [
+          {
+            "id": "image-01",
+            "name": "MiniMax Image-01"
+          }
+        ]
+      },
+      {
         "provider": "zai",
         "models": [
           {
@@ -7697,7 +7210,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1133,
+    "total": 1167,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7784,13 +7297,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "argil/avatars/text-to-video"
           },
           {
-            "id": "blackforestlabs/flux-3-max/image-to-video"
-          },
-          {
             "id": "blackforestlabs/flux-3-max/keyframes-to-video"
-          },
-          {
-            "id": "blackforestlabs/flux-3-max/text-to-video"
           },
           {
             "id": "blackforestlabs/flux-3.1/image-to-video"
@@ -7814,13 +7321,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "blackforestlabs/flux-3/extend-video/draft"
           },
           {
-            "id": "blackforestlabs/flux-3/first-last-frame-to-video"
-          },
-          {
             "id": "blackforestlabs/flux-3/first-last-frame-to-video/draft"
-          },
-          {
-            "id": "blackforestlabs/flux-3/image-to-video"
           },
           {
             "id": "blackforestlabs/flux-3/image-to-video/draft"
@@ -7889,6 +7390,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bytedance/seedance-2.0/fast/text-to-video"
           },
           {
+            "id": "bytedance/seedance-2.0/image-to-video"
+          },
+          {
             "id": "bytedance/seedance-2.0/mini/image-to-video"
           },
           {
@@ -7916,13 +7420,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "bytedance/seedance-2.5/draft/complete"
           },
           {
-            "id": "bytedance/seedance-2.5/flash/image-to-video"
-          },
-          {
             "id": "bytedance/seedance-2.5/flash/reference-to-video"
-          },
-          {
-            "id": "bytedance/seedance-2.5/flash/text-to-video"
           },
           {
             "id": "bytedance/seedance-2.5/image-to-video"
@@ -8022,6 +7520,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/bytedance/omnihuman/v1.5"
+          },
+          {
+            "id": "fal-ai/bytedance/seedance/v1.5/pro/image-to-video"
           },
           {
             "id": "fal-ai/bytedance/seedance/v1.5/pro/text-to-video"
@@ -8858,6 +8359,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/magi/image-to-video"
           },
           {
+            "id": "fal-ai/minimax/hailuo-02-fast/image-to-video"
+          },
+          {
+            "id": "fal-ai/minimax/hailuo-02/pro/image-to-video"
+          },
+          {
             "id": "fal-ai/minimax/hailuo-02/pro/text-to-video"
           },
           {
@@ -8940,6 +8447,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/pika/v2.1/text-to-video"
+          },
+          {
+            "id": "fal-ai/pika/v2.2/image-to-video"
           },
           {
             "id": "fal-ai/pika/v2.2/pikaframes"
@@ -9041,10 +8551,16 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/pixverse/v5.5/effects"
           },
           {
+            "id": "fal-ai/pixverse/v5.5/image-to-video"
+          },
+          {
             "id": "fal-ai/pixverse/v5.5/text-to-video"
           },
           {
             "id": "fal-ai/pixverse/v5.5/transition"
+          },
+          {
+            "id": "fal-ai/pixverse/v5.6/image-to-video"
           },
           {
             "id": "fal-ai/pixverse/v5.6/text-to-video"
@@ -9054,6 +8570,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/pixverse/v5/effects"
+          },
+          {
+            "id": "fal-ai/pixverse/v5/image-to-video"
           },
           {
             "id": "fal-ai/pixverse/v5/text-to-video"
@@ -9167,6 +8686,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/topaz/upscale/video"
           },
           {
+            "id": "fal-ai/veo2"
+          },
+          {
             "id": "fal-ai/veo3"
           },
           {
@@ -9197,6 +8719,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/veo3/fast/image-to-video"
           },
           {
+            "id": "fal-ai/veo3/image-to-video"
+          },
+          {
             "id": "fal-ai/video-as-prompt"
           },
           {
@@ -9204,6 +8729,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/vidu/image-to-video"
+          },
+          {
+            "id": "fal-ai/vidu/q1/image-to-video"
           },
           {
             "id": "fal-ai/vidu/q1/reference-to-video"
@@ -9243,9 +8771,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/vidu/q3/text-to-video/turbo"
-          },
-          {
-            "id": "fal-ai/vidu/q4/image-to-video"
           },
           {
             "id": "fal-ai/vidu/q4/reference-to-video"
@@ -9356,6 +8881,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/wan/v2.2-14b/speech-to-video"
           },
           {
+            "id": "fal-ai/wan/v2.2-5b/image-to-video"
+          },
+          {
             "id": "fal-ai/wan/v2.2-5b/text-to-video"
           },
           {
@@ -9363,6 +8891,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/wan/v2.2-5b/text-to-video/fast-wan"
+          },
+          {
+            "id": "fal-ai/wan/v2.2-a14b/image-to-video"
           },
           {
             "id": "fal-ai/wan/v2.2-a14b/image-to-video/lora"
@@ -9384,6 +8915,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "fal-ai/wan/v2.7/edit-video"
+          },
+          {
+            "id": "fal-ai/wan/v2.7/image-to-video"
           },
           {
             "id": "fal-ai/wan/v2.7/reference-to-video"
@@ -9410,16 +8944,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "fal-ai/workflow-utilities/trim-video"
           },
           {
+            "id": "google/gemini-omni-flash"
+          },
+          {
             "id": "google/gemini-omni-flash/edit"
+          },
+          {
+            "id": "google/gemini-omni-flash/image-to-video"
           },
           {
             "id": "google/gemini-omni-flash/reference-to-video"
           },
           {
             "id": "google/gemini-omni-flash/v1.1/edit"
-          },
-          {
-            "id": "google/gemini-omni-flash/v1.1/image-to-video"
           },
           {
             "id": "google/gemini-omni-flash/v1.1/reference-to-video"
@@ -9431,13 +8968,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "google/gemini-omni-flash/v1.2/extend"
           },
           {
-            "id": "google/gemini-omni-flash/v1.2/image-to-video"
-          },
-          {
             "id": "google/gemini-omni-flash/v1.2/reference-to-video"
-          },
-          {
-            "id": "google/gemini-omni-flash/v1.2/text-to-video"
           },
           {
             "id": "google/gemini-omni-flash/v1.2/upscale"
@@ -9485,13 +9016,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "kling/v4/flash/video-to-video"
           },
           {
-            "id": "kling/v4/image-to-video"
-          },
-          {
             "id": "kling/v4/reference-to-video"
-          },
-          {
-            "id": "kling/v4/text-to-video"
           },
           {
             "id": "kling/v4/video-to-video/edit"
@@ -9581,9 +9106,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "minimax/h3-max/extend-video"
           },
           {
-            "id": "minimax/h3-max/image-to-video"
-          },
-          {
             "id": "minimax/h3-max/image-to-video/lora"
           },
           {
@@ -9624,6 +9146,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "minimax/h3-max/text-to-video/lora"
+          },
+          {
+            "id": "minimax/h3/image-to-video"
           },
           {
             "id": "minimax/h3/image-to-video/lora"
@@ -9687,12 +9212,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "pixverse/music-video/vibemv"
-          },
-          {
-            "id": "pixverse/v6/max/image-to-video"
-          },
-          {
-            "id": "pixverse/v6/max/text-to-video"
           },
           {
             "id": "sand-ai/magi-2/image-to-video"
@@ -9779,6 +9298,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "veed/video-background-removal/green-screen"
           },
           {
+            "id": "wan/v2.6/image-to-video"
+          },
+          {
             "id": "wan/v2.6/image-to-video/flash"
           },
           {
@@ -9797,16 +9319,13 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "xai/grok-imagine-video/extend-video"
           },
           {
+            "id": "xai/grok-imagine-video/image-to-video"
+          },
+          {
             "id": "xai/grok-imagine-video/reference-to-video"
           },
           {
             "id": "xai/grok-imagine-video/text-to-video"
-          },
-          {
-            "id": "xai/grok-imagine-video/v1.5/lite/image-to-video"
-          },
-          {
-            "id": "xai/grok-imagine-video/v1.5/lite/text-to-video"
           },
           {
             "id": "xai/grok-imagine-video/v1.5/reference-to-video"
@@ -9830,9 +9349,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "arielreplicate/robust_video_matting"
-          },
-          {
-            "id": "black-forest-labs/flux-3"
           },
           {
             "id": "black-forest-labs/flux-video-upscale"
@@ -9866,6 +9382,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "bytedance/seedance-1-pro-fast"
+          },
+          {
+            "id": "bytedance/seedance-1.5-pro"
+          },
+          {
+            "id": "bytedance/seedance-2.0"
           },
           {
             "id": "bytedance/seedance-2.0-fast"
@@ -9913,6 +9435,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "google/gemini-omni-1.1"
           },
           {
+            "id": "google/veo-2"
+          },
+          {
+            "id": "google/veo-3"
+          },
+          {
             "id": "google/veo-3-fast"
           },
           {
@@ -9949,10 +9477,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "kwaivgi/kling-v1.5-standard"
           },
           {
+            "id": "kwaivgi/kling-v1.6-pro"
+          },
+          {
             "id": "kwaivgi/kling-v1.6-standard"
           },
           {
+            "id": "kwaivgi/kling-v2.0"
+          },
+          {
             "id": "kwaivgi/kling-v2.1"
+          },
+          {
+            "id": "kwaivgi/kling-v2.1-master"
           },
           {
             "id": "kwaivgi/kling-v2.5-turbo-pro"
@@ -9973,7 +9510,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "kwaivgi/kling-v3-video"
           },
           {
-            "id": "kwaivgi/kling-v4.0"
+            "id": "leonardoai/motion-2.0"
           },
           {
             "id": "lightricks/audio-to-video"
@@ -9982,10 +9519,13 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "lightricks/ltx-2-distilled"
           },
           {
-            "id": "lightricks/ltx-2-retake"
+            "id": "lightricks/ltx-2-fast"
           },
           {
-            "id": "lightricks/ltx-2.5-fast"
+            "id": "lightricks/ltx-2-pro"
+          },
+          {
+            "id": "lightricks/ltx-2-retake"
           },
           {
             "id": "lightricks/ltx-video"
@@ -10036,9 +9576,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "luma/ray-2-720p"
           },
           {
-            "id": "luma/ray-3.2"
-          },
-          {
             "id": "luma/ray-flash-2-540p"
           },
           {
@@ -10049,6 +9586,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "minimax/hailuo-02"
+          },
+          {
+            "id": "minimax/hailuo-02-fast"
+          },
+          {
+            "id": "minimax/hailuo-2.3"
+          },
+          {
+            "id": "minimax/hailuo-2.3-fast"
           },
           {
             "id": "minimax/video-01"
@@ -10081,16 +9627,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "pixverse/pixverse-v4"
           },
           {
-            "id": "pixverse/pixverse-v6-max"
+            "id": "pixverse/pixverse-v4.5"
+          },
+          {
+            "id": "pixverse/pixverse-v5"
+          },
+          {
+            "id": "pixverse/pixverse-v5.6"
           },
           {
             "id": "pollinations/real-basicvsr-video-superresolution"
           },
           {
             "id": "prunaai/p-video-2"
-          },
-          {
-            "id": "prunaai/p-video-2-pro"
           },
           {
             "id": "prunaai/p-video-2-pro-avatar"
@@ -10183,6 +9732,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "wan-video/wan-2.5-i2v-fast"
           },
           {
+            "id": "wan-video/wan-2.5-t2v"
+          },
+          {
             "id": "wan-video/wan-2.5-t2v-fast"
           },
           {
@@ -10225,6 +9777,9 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "xai/grok-imagine-r2v"
           },
           {
+            "id": "xai/grok-imagine-video"
+          },
+          {
             "id": "xai/grok-imagine-video-extension"
           },
           {
@@ -10238,6 +9793,14 @@ export const modelDirectory: ModelDirectoryGroup[] = [
       {
         "provider": "kie",
         "models": [
+          {
+            "id": "bytedance/seedance-1.5-pro",
+            "name": "Bytedance Seedance 1.5 Pro"
+          },
+          {
+            "id": "bytedance/seedance-2",
+            "name": "bytedance-seedance-2"
+          },
           {
             "id": "bytedance/seedance-2-5",
             "name": "Bytedance Seedance 2.5"
@@ -10401,8 +9964,20 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Kling AI Avatar Standard"
           },
           {
+            "id": "kling/v2-1-master-image-to-video",
+            "name": "Kling - V2.5 Turbo Image to Video Pro"
+          },
+          {
             "id": "kling/v2-1-master-text-to-video",
             "name": "Kling V2.1 Master Text to Video"
+          },
+          {
+            "id": "kling/v2-1-pro",
+            "name": "Kling V2.1 Pro"
+          },
+          {
+            "id": "kling/v2-1-standard",
+            "name": "Kling V2.1 Standard"
           },
           {
             "id": "kling/v2-5-turbo-image-to-video-pro",
@@ -10419,6 +9994,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "kling/v3-turbo-text-to-video",
             "name": "Kling - V3 Turbo Text to Video"
+          },
+          {
+            "id": "minimax-h3/image-to-video",
+            "name": "MiniMax H3 Image-to-Video"
           },
           {
             "id": "minimax-h3/reference-to-video",
@@ -10443,14 +10022,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "omnihuman-2-0",
             "name": "Omnihuman 2.0"
-          },
-          {
-            "id": "pixverse-v6-max/image-to-video",
-            "name": "PixVerse V6 Max Image-to-Video"
-          },
-          {
-            "id": "pixverse-v6-max/text-to-video",
-            "name": "PixVerse V6 Max Text-to-Video"
           },
           {
             "id": "pixverse-v6/extend",
@@ -10533,12 +10104,20 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Wan - 2-6-flash-video-to-video"
           },
           {
+            "id": "wan/2-6-image-to-video",
+            "name": "Wan 2.6 - Image to Video"
+          },
+          {
             "id": "wan/2-6-text-to-video",
             "name": "Wan 2.6 - Text to Video"
           },
           {
             "id": "wan/2-6-video-to-video",
             "name": "Wan 2.6 - Video to Video"
+          },
+          {
+            "id": "wan/2-7-image-to-video",
+            "name": "Wan 2.7 - Image to Video"
           },
           {
             "id": "wan/2-7-r2v",
@@ -10574,8 +10153,16 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "HappyHorse 1.1 — Reference to Video"
           },
           {
+            "id": "alibaba/wan-2.6/image-to-video",
+            "name": "Wan 2.6 — Image to Video"
+          },
+          {
             "id": "alibaba/wan-2.6/text-to-video",
             "name": "Wan 2.6 — Text to Video"
+          },
+          {
+            "id": "alibaba/wan-2.7/image-to-video",
+            "name": "Wan 2.7 — Image to Video"
           },
           {
             "id": "alibaba/wan-2.7/reference-to-video",
@@ -10638,6 +10225,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Seedance 2.0 Mini — Text to Video"
           },
           {
+            "id": "bytedance/seedance-2.0/image-to-video",
+            "name": "Seedance 2.0 — Image to Video"
+          },
+          {
             "id": "bytedance/seedance-2.0/reference-to-video",
             "name": "Seedance 2.0 — Reference to Video"
           },
@@ -10656,6 +10247,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "bytedance/seedance-2.5/text-to-video",
             "name": "Seedance 2.5 — Text to Video"
+          },
+          {
+            "id": "bytedance/seedance-v1.5-pro/image-to-video",
+            "name": "Seedance v1.5 Pro — Image to Video"
           },
           {
             "id": "bytedance/seedance-v1.5-pro/text-to-video",
@@ -10680,6 +10275,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "google/gemini-omni-1.1-flash/video-extend",
             "name": "Gemini Omni 1.1 Flash — Video Extend"
+          },
+          {
+            "id": "google/gemini-omni-flash/image-to-video",
+            "name": "Gemini Omni Flash — Image to Video"
           },
           {
             "id": "google/gemini-omni-flash/reference-to-video",
@@ -10734,16 +10333,8 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "Kling v3.0 Turbo — Text to Video"
           },
           {
-            "id": "kwaivgi/kling-v4.0/image-to-video",
-            "name": "Kling 4 — Image To Video"
-          },
-          {
             "id": "kwaivgi/kling-v4.0/reference-to-video",
             "name": "Kling 4 — Reference To Video"
-          },
-          {
-            "id": "kwaivgi/kling-v4.0/text-to-video",
-            "name": "Kling 4 — Text To Video"
           },
           {
             "id": "kwaivgi/kling-v4.0/video-edit",
@@ -10814,8 +10405,8 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "name": "MiniMax H3 Fast — Text to Video"
           },
           {
-            "id": "minimax/h3-max/image-to-video",
-            "name": "MiniMax H3 Max — Image to Video"
+            "id": "minimax/h3/image-to-video",
+            "name": "MiniMax H3 — Image to Video"
           },
           {
             "id": "minimax/h3/reference-to-video",
@@ -11153,6 +10744,71 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "together",
+        "models": [
+          {
+            "id": "ByteDance/Seedance-1.0-lite",
+            "name": "Seedance 1.0 Lite — Text to Video"
+          },
+          {
+            "id": "ByteDance/Seedance-1.0-pro",
+            "name": "Seedance 1.0 Pro — Text to Video"
+          },
+          {
+            "id": "google/veo-2.0",
+            "name": "Veo 2.0 — Text to Video"
+          },
+          {
+            "id": "google/veo-3.0",
+            "name": "Veo 3.0 — Text to Video"
+          },
+          {
+            "id": "google/veo-3.0-audio",
+            "name": "Veo 3.0 + Audio — Text to Video"
+          },
+          {
+            "id": "kwaivgI/kling-2.1-master",
+            "name": "Kling 2.1 Master — Text to Video"
+          },
+          {
+            "id": "kwaivgI/kling-2.1-pro",
+            "name": "Kling 2.1 Pro — Text to Video"
+          },
+          {
+            "id": "kwaivgI/kling-2.1-standard",
+            "name": "Kling 2.1 Standard — Text to Video"
+          },
+          {
+            "id": "minimax/hailuo-02",
+            "name": "MiniMax Hailuo 02 — Text to Video"
+          },
+          {
+            "id": "minimax/video-01-director",
+            "name": "MiniMax Video 01 Director — Text to Video"
+          },
+          {
+            "id": "openai/sora-2",
+            "name": "Sora 2 — Text to Video"
+          },
+          {
+            "id": "openai/sora-2-pro",
+            "name": "Sora 2 Pro — Text to Video"
+          },
+          {
+            "id": "pixverse/pixverse-v5",
+            "name": "PixVerse v5 — Text to Video"
+          },
+          {
+            "id": "vidu/vidu-2.0",
+            "name": "Vidu 2.0 — Text to Video"
+          },
+          {
+            "id": "vidu/vidu-q1",
+            "name": "Vidu Q1 — Text to Video"
+          }
+        ]
+      },
+      {
         "provider": "useapi",
         "models": [
           {
@@ -11259,43 +10915,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "together",
-        "models": [
-          {
-            "id": "ByteDance/Seedance-1.0-lite",
-            "name": "Seedance 1.0 Lite — Text to Video"
-          },
-          {
-            "id": "ByteDance/Seedance-1.0-pro",
-            "name": "Seedance 1.0 Pro — Text to Video"
-          },
-          {
-            "id": "google/veo-3.0-audio",
-            "name": "Veo 3.0 + Audio — Text to Video"
-          },
-          {
-            "id": "minimax/hailuo-02",
-            "name": "MiniMax Hailuo 02 — Text to Video"
-          },
-          {
-            "id": "minimax/video-01-director",
-            "name": "MiniMax Video 01 Director — Text to Video"
-          },
-          {
-            "id": "openai/sora-2",
-            "name": "Sora 2 — Text to Video"
-          },
-          {
-            "id": "openai/sora-2-pro",
-            "name": "Sora 2 Pro — Text to Video"
-          },
-          {
-            "id": "vidu/vidu-2.0",
-            "name": "Vidu 2.0 — Text to Video"
-          }
-        ]
-      },
-      {
         "provider": "evolink",
         "models": [
           {
@@ -11362,6 +10981,35 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "minimax",
+        "models": [
+          {
+            "id": "I2V-01-Director",
+            "name": "MiniMax Video-01 Director (I2V)"
+          },
+          {
+            "id": "MiniMax-Hailuo-02",
+            "name": "MiniMax Hailuo 02"
+          },
+          {
+            "id": "MiniMax-Hailuo-2.3",
+            "name": "MiniMax Hailuo 2.3"
+          },
+          {
+            "id": "MiniMax-Hailuo-2.3-Fast",
+            "name": "MiniMax Hailuo 2.3 Fast"
+          },
+          {
+            "id": "S2V-01",
+            "name": "MiniMax Video-01 Subject"
+          },
+          {
+            "id": "T2V-01-Director",
+            "name": "MiniMax Video-01 Director"
+          }
+        ]
+      },
+      {
         "provider": "vgenv",
         "models": [
           {
@@ -11379,23 +11027,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "minimax/h3-standard",
             "name": "MiniMax H3 Standard"
-          }
-        ]
-      },
-      {
-        "provider": "minimax",
-        "models": [
-          {
-            "id": "MiniMax-Hailuo-02",
-            "name": "MiniMax Hailuo 02"
-          },
-          {
-            "id": "S2V-01",
-            "name": "MiniMax Video-01 Subject"
-          },
-          {
-            "id": "T2V-01-Director",
-            "name": "MiniMax Video-01 Director"
           }
         ]
       },
@@ -11452,6 +11083,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "gemini",
+        "models": [
+          {
+            "id": "gemini-omni-1.1-flash",
+            "name": "Gemini Omni Flash"
+          }
+        ]
+      },
+      {
         "provider": "gemini_web",
         "models": [
           {
@@ -11495,7 +11135,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 277,
+    "total": 274,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11505,9 +11145,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "alibaba/qwen-audio-3.1-tts/flash"
-          },
-          {
-            "id": "alibaba/qwen-audio-3.1-tts/plus"
           },
           {
             "id": "async/tts-pro/v1.0"
@@ -12221,14 +11858,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "google/gemini-2-5-pro-tts",
             "name": "Gemini 2.5 Pro Text to Speech"
-          },
-          {
-            "id": "google/gemini-3-8-flash-lite-tts",
-            "name": "Gemini 3.8 Flash Lite Text to speech"
-          },
-          {
-            "id": "google/gemini-3-8-flash-tts",
-            "name": "Gemini 3.8 Flash Text to speech"
           },
           {
             "id": "recoveryAudio",

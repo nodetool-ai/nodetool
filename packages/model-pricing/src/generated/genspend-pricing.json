@@ -2,11 +2,11 @@
   "schemaVersion": 3,
   "source": "https://genspend.io/api/v1/export",
   "attribution": "Prices via genspend.io",
-  "updatedAt": "2026-11-30T14:04:21.850Z",
-  "catalogGeneratedAt": "2026-11-30T14:04:20.374Z",
+  "updatedAt": "2026-12-17T10:36:32.751Z",
+  "catalogGeneratedAt": "2026-12-17T10:36:30.883Z",
   "etag": "\"363cbe11286573b29e5168540f6d2da959d39eab\"",
-  "catalogModels": 188,
-  "catalogOfferings": 649,
+  "catalogModels": 199,
+  "catalogOfferings": 749,
   "providers": [
     "atlascloud",
     "elevenlabs",
@@ -19,7 +19,7 @@
     "together",
     "xai"
   ],
-  "pricedModels": 372,
+  "pricedModels": 388,
   "prices": {
     "atlascloud:alibaba/happyhorse-1.0/reference-to-video": {
       "unit_price": 0.14,
@@ -263,72 +263,6 @@
       "source_url": "https://www.atlascloud.ai/models/alibaba/wan-3.0/text-to-video",
       "clip_seconds": null
     },
-    "atlascloud:black-forest-labs/flux-2-flex/edit": {
-      "unit_price": 0.05,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "flux-2-flex",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/black-forest-labs/flux-2-flex/text-to-image"
-    },
-    "atlascloud:black-forest-labs/flux-2-flex/text-to-image": {
-      "unit_price": 0.05,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "flux-2-flex",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/black-forest-labs/flux-2-flex/text-to-image"
-    },
-    "atlascloud:black-forest-labs/flux-2-pro/edit": {
-      "unit_price": 0.03,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "flux-2-pro",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/black-forest-labs/flux-2-pro/text-to-image",
-      "tier": "pro",
-      "variants": [
-        {
-          "price_usd": 0.03,
-          "unit_class": "per-image",
-          "tier": "pro",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.03,
-          "unit_class": "per-image",
-          "tier": "pro",
-          "is_base": true
-        }
-      ]
-    },
-    "atlascloud:black-forest-labs/flux-2-pro/text-to-image": {
-      "unit_price": 0.03,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "flux-2-pro",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/black-forest-labs/flux-2-pro/text-to-image",
-      "tier": "pro",
-      "variants": [
-        {
-          "price_usd": 0.03,
-          "unit_class": "per-image",
-          "tier": "pro",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.03,
-          "unit_class": "per-image",
-          "tier": "pro",
-          "is_base": true
-        }
-      ]
-    },
     "atlascloud:black-forest-labs/flux-dev": {
       "unit_price": 0.012,
       "billing_unit": "images",
@@ -498,7 +432,7 @@
       }
     },
     "atlascloud:bytedance/seedance-2.0/image-to-video": {
-      "unit_price": 0.09,
+      "unit_price": 0.084,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-2",
@@ -511,7 +445,7 @@
       }
     },
     "atlascloud:bytedance/seedance-2.0/reference-to-video": {
-      "unit_price": 0.09,
+      "unit_price": 0.084,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-2",
@@ -524,7 +458,7 @@
       }
     },
     "atlascloud:bytedance/seedance-2.0/text-to-video": {
-      "unit_price": 0.09,
+      "unit_price": 0.084,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-2",
@@ -537,7 +471,7 @@
       }
     },
     "atlascloud:bytedance/seedance-2.5/image-to-video": {
-      "unit_price": 0.134,
+      "unit_price": 0.125,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-2.5",
@@ -556,7 +490,7 @@
       ]
     },
     "atlascloud:bytedance/seedance-2.5/reference-to-video": {
-      "unit_price": 0.134,
+      "unit_price": 0.125,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-2.5",
@@ -575,7 +509,7 @@
       ]
     },
     "atlascloud:bytedance/seedance-2.5/text-to-video": {
-      "unit_price": 0.134,
+      "unit_price": 0.125,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-2.5",
@@ -668,6 +602,63 @@
           "kind": "input_image",
           "unit_price_usd": 0.003,
           "free_allowance": 1
+        }
+      ]
+    },
+    "atlascloud:google/gemini-omni-flash/image-to-video": {
+      "unit_price": 0.112,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "gemini-omni-flash",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://www.atlascloud.ai/models/google/gemini-omni-flash/text-to-video-developer",
+      "clip_seconds": {
+        "min": 3,
+        "max": 10
+      },
+      "data_flags": [
+        {
+          "kind": "rate_mismatch",
+          "severity": "quote_wrong"
+        }
+      ]
+    },
+    "atlascloud:google/gemini-omni-flash/reference-to-video": {
+      "unit_price": 0.112,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "gemini-omni-flash",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://www.atlascloud.ai/models/google/gemini-omni-flash/text-to-video-developer",
+      "clip_seconds": {
+        "min": 3,
+        "max": 10
+      },
+      "data_flags": [
+        {
+          "kind": "rate_mismatch",
+          "severity": "quote_wrong"
+        }
+      ]
+    },
+    "atlascloud:google/gemini-omni-flash/text-to-video": {
+      "unit_price": 0.112,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "gemini-omni-flash",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://www.atlascloud.ai/models/google/gemini-omni-flash/text-to-video-developer",
+      "clip_seconds": {
+        "min": 3,
+        "max": 10
+      },
+      "data_flags": [
+        {
+          "kind": "rate_mismatch",
+          "severity": "quote_wrong"
         }
       ]
     },
@@ -1354,7 +1345,7 @@
       }
     },
     "atlascloud:kwaivgi/kling-v4.0/image-to-video": {
-      "unit_price": 0.11,
+      "unit_price": 0.091,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "kling-4.0",
@@ -1364,7 +1355,7 @@
       "clip_seconds": null
     },
     "atlascloud:kwaivgi/kling-v4.0/reference-to-video": {
-      "unit_price": 0.11,
+      "unit_price": 0.091,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "kling-4.0",
@@ -1374,7 +1365,7 @@
       "clip_seconds": null
     },
     "atlascloud:kwaivgi/kling-v4.0/text-to-video": {
-      "unit_price": 0.11,
+      "unit_price": 0.091,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "kling-4.0",
@@ -1402,24 +1393,6 @@
       "live": true,
       "source_url": "https://www.atlascloud.ai/models/kwaivgi/kling-video-o3-4k/image-to-video",
       "clip_seconds": null
-    },
-    "atlascloud:microsoft/mai-image-2.5/edit": {
-      "unit_price": 0.05,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "mai-image-2.5",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/microsoft/mai-image-2.5/text-to-image"
-    },
-    "atlascloud:microsoft/mai-image-2.5/text-to-image": {
-      "unit_price": 0.05,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "mai-image-2.5",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/microsoft/mai-image-2.5/text-to-image"
     },
     "atlascloud:minimax/h3/image-to-video": {
       "unit_price": 0.038,
@@ -1461,7 +1434,7 @@
       }
     },
     "atlascloud:minimax/hailuo-2.3/i2v-pro": {
-      "unit_price": 0.49,
+      "unit_price": 0.539,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "hailuo-2.3",
@@ -1471,31 +1444,31 @@
       "tier": "pro",
       "variants": [
         {
-          "price_usd": 0.28,
+          "price_usd": 0.308,
           "unit_class": "per-video-second",
           "tier": "standard",
           "is_base": true
         },
         {
-          "price_usd": 0.49,
+          "price_usd": 0.539,
           "unit_class": "per-video-second",
           "tier": "pro",
           "is_base": false
         },
         {
-          "price_usd": 0.28,
+          "price_usd": 0.308,
           "unit_class": "per-video-second",
           "tier": "standard",
           "is_base": false
         },
         {
-          "price_usd": 0.49,
+          "price_usd": 0.539,
           "unit_class": "per-video-second",
           "tier": "pro",
           "is_base": false
         },
         {
-          "price_usd": 0.19,
+          "price_usd": 0.209,
           "unit_class": "per-video-second",
           "tier": "fast",
           "is_base": false
@@ -1510,7 +1483,7 @@
       }
     },
     "atlascloud:minimax/hailuo-2.3/t2v-pro": {
-      "unit_price": 0.49,
+      "unit_price": 0.539,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "hailuo-2.3",
@@ -1520,31 +1493,31 @@
       "tier": "pro",
       "variants": [
         {
-          "price_usd": 0.28,
+          "price_usd": 0.308,
           "unit_class": "per-video-second",
           "tier": "standard",
           "is_base": true
         },
         {
-          "price_usd": 0.49,
+          "price_usd": 0.539,
           "unit_class": "per-video-second",
           "tier": "pro",
           "is_base": false
         },
         {
-          "price_usd": 0.28,
+          "price_usd": 0.308,
           "unit_class": "per-video-second",
           "tier": "standard",
           "is_base": false
         },
         {
-          "price_usd": 0.49,
+          "price_usd": 0.539,
           "unit_class": "per-video-second",
           "tier": "pro",
           "is_base": false
         },
         {
-          "price_usd": 0.19,
+          "price_usd": 0.209,
           "unit_class": "per-video-second",
           "tier": "fast",
           "is_base": false
@@ -1557,33 +1530,6 @@
         ],
         "max": 10
       }
-    },
-    "atlascloud:nvidia/cosmos-3-super/text-to-image": {
-      "unit_price": 0.044,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "cosmos-3-super",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/nvidia/cosmos-3-super/text-to-image"
-    },
-    "atlascloud:openai/gpt-image-1.5/edit": {
-      "unit_price": 0.005,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "gpt-image-1.5",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/openai/gpt-image-1.5/text-to-image"
-    },
-    "atlascloud:openai/gpt-image-1.5/text-to-image": {
-      "unit_price": 0.003,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "gpt-image-1.5",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.atlascloud.ai/models/openai/gpt-image-1.5/text-to-image"
     },
     "atlascloud:openai/gpt-image-2.5-flare/edit": {
       "unit_price": 0.03,
@@ -1856,6 +1802,24 @@
       "live": true,
       "source_url": "https://www.atlascloud.ai/models/qwen-image-3.0/text-to-image"
     },
+    "atlascloud:qwen/qwen-image-2.0-pro/edit": {
+      "unit_price": 0.06,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "qwen-image-2-pro",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://www.atlascloud.ai/models/qwen/qwen-image-2.0-pro/text-to-image"
+    },
+    "atlascloud:qwen/qwen-image-2.0-pro/text-to-image": {
+      "unit_price": 0.06,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "qwen-image-2-pro",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://www.atlascloud.ai/models/qwen/qwen-image-2.0-pro/text-to-image"
+    },
     "atlascloud:qwen/qwen-image-2.0/edit": {
       "unit_price": 0.028,
       "billing_unit": "images",
@@ -1901,7 +1865,7 @@
       }
     },
     "atlascloud:xai/grok-imagine-image-2.0/edit": {
-      "unit_price": 0.04,
+      "unit_price": 0.044,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "grok-imagine-image-2.0",
@@ -1910,7 +1874,7 @@
       "source_url": "https://www.atlascloud.ai/models/xai/grok-imagine-image-2.0/text-to-image"
     },
     "atlascloud:xai/grok-imagine-image-2.0/text-to-image": {
-      "unit_price": 0.04,
+      "unit_price": 0.044,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "grok-imagine-image-2.0",
@@ -2027,7 +1991,7 @@
       ]
     },
     "atlascloud:xai/grok-imagine-video-v1.5/image-to-video": {
-      "unit_price": 0.08,
+      "unit_price": 0.088,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "grok-imagine-video",
@@ -2040,7 +2004,7 @@
       }
     },
     "atlascloud:xai/grok-imagine-video-v1.5/reference-to-video": {
-      "unit_price": 0.08,
+      "unit_price": 0.088,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "grok-imagine-video",
@@ -2053,7 +2017,7 @@
       }
     },
     "atlascloud:xai/grok-imagine-video-v1.5/text-to-video": {
-      "unit_price": 0.08,
+      "unit_price": 0.088,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "grok-imagine-video",
@@ -2152,6 +2116,52 @@
         "max": 15
       }
     },
+    "fal_ai:alibaba/happy-wan/prime/extend-video": {
+      "unit_price": 0.025,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "happywan-prime",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/alibaba/happy-wan/prime/extend-video",
+      "clip_seconds": null,
+      "data_flags": [
+        {
+          "kind": "rate_mismatch",
+          "severity": "quote_wrong"
+        }
+      ]
+    },
+    "fal_ai:alibaba/happy-wan/text-to-video": {
+      "unit_price": 0.025,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "happywan",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/alibaba/happy-wan/text-to-video",
+      "variants": [
+        {
+          "price_usd": 0.025,
+          "unit_class": "per-video-second",
+          "resolution": "480p",
+          "is_base": true
+        },
+        {
+          "price_usd": 0.05,
+          "unit_class": "per-video-second",
+          "resolution": "720p",
+          "is_base": false
+        },
+        {
+          "price_usd": 0.1,
+          "unit_class": "per-video-second",
+          "resolution": "1080p",
+          "is_base": false
+        }
+      ],
+      "clip_seconds": null
+    },
     "fal_ai:alibaba/qwen-audio-3-tts": {
       "unit_price": 50,
       "billing_unit": "1m_chars",
@@ -2160,6 +2170,15 @@
       "match": "provider-id",
       "live": false,
       "source_url": "https://fal.ai/models/alibaba/qwen-audio-3-tts"
+    },
+    "fal_ai:alibaba/qwen-audio-3.1-tts/plus": {
+      "unit_price": 30,
+      "billing_unit": "1m_chars",
+      "unit_class": "per-1m-chars",
+      "model_slug": "qwen-audio-3.1-tts-plus",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/alibaba/qwen-audio-3.1-tts/plus"
     },
     "fal_ai:alibaba/wan-3.0-prime/image-to-video": {
       "unit_price": 0.05,
@@ -2222,7 +2241,7 @@
       "clip_seconds": null
     },
     "fal_ai:blackforestlabs/flux-3-max/image-to-video": {
-      "unit_price": 0.085,
+      "unit_price": 0.1105,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "flux-3-max",
@@ -2238,7 +2257,7 @@
       ]
     },
     "fal_ai:blackforestlabs/flux-3-max/text-to-video": {
-      "unit_price": 0.085,
+      "unit_price": 0.1105,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "flux-3-max",
@@ -2252,6 +2271,40 @@
           "severity": "quote_wrong"
         }
       ]
+    },
+    "fal_ai:blackforestlabs/flux-3.1/edit-image": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "flux-3.1",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/blackforestlabs/flux-3.1/edit-image"
+    },
+    "fal_ai:blackforestlabs/flux-3.1/reference-to-video": {
+      "unit_price": 0.06,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "flux-3.1-video",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/blackforestlabs/flux-3.1/reference-to-video",
+      "clip_seconds": null,
+      "data_flags": [
+        {
+          "kind": "rate_mismatch",
+          "severity": "spec_gap"
+        }
+      ]
+    },
+    "fal_ai:blackforestlabs/flux-3.1/text-to-image": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "flux-3.1",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/blackforestlabs/flux-3.1/edit-image"
     },
     "fal_ai:blackforestlabs/flux-3/edit-image": {
       "unit_price": 0.048,
@@ -2319,7 +2372,7 @@
       "unit_class": "per-1m-tokens",
       "model_slug": "seedance-2.5",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://fal.ai/models/bytedance/seedance-2.5/text-to-video",
       "clip_seconds": {
         "min": 4,
@@ -2332,7 +2385,7 @@
       "unit_class": "per-1m-tokens",
       "model_slug": "seedance-2.5",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://fal.ai/models/bytedance/seedance-2.5/text-to-video",
       "clip_seconds": {
         "min": 4,
@@ -2345,7 +2398,7 @@
       "unit_class": "per-1m-tokens",
       "model_slug": "seedance-2.5",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://fal.ai/models/bytedance/seedance-2.5/text-to-video",
       "clip_seconds": {
         "min": 4,
@@ -2673,6 +2726,15 @@
       "match": "catalog",
       "live": false,
       "source_url": "https://fal.ai/models/fal-ai/flux-2/klein/9b"
+    },
+    "fal_ai:fal-ai/flux-kontext/dev": {
+      "unit_price": 0.025,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "flux-1-kontext-dev",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/fal-ai/flux-kontext/dev"
     },
     "fal_ai:fal-ai/flux-pro/kontext": {
       "unit_price": 0.04,
@@ -3062,6 +3124,24 @@
       "match": "catalog",
       "live": false,
       "source_url": "https://fal.ai/models/fal-ai/ideogram/v2"
+    },
+    "fal_ai:fal-ai/ideogram/v2/turbo": {
+      "unit_price": 0.05,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "ideogram-v2-turbo",
+      "match": "provider-id",
+      "live": false,
+      "source_url": "https://fal.ai/models/fal-ai/ideogram/v2/turbo"
+    },
+    "fal_ai:fal-ai/ideogram/v2/turbo/edit": {
+      "unit_price": 0.05,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "ideogram-v2-turbo",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://fal.ai/models/fal-ai/ideogram/v2/turbo"
     },
     "fal_ai:fal-ai/ideogram/v2a/turbo": {
       "unit_price": 0.025,
@@ -3941,6 +4021,42 @@
       "live": true,
       "source_url": "https://fal.ai/models/fal-ai/qwen-image"
     },
+    "fal_ai:fal-ai/qwen-image-edit": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "qwen-image-edit",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://fal.ai/models/fal-ai/qwen-image-edit/image-to-image"
+    },
+    "fal_ai:fal-ai/qwen-image-edit/image-to-image": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "qwen-image-edit",
+      "match": "provider-id",
+      "live": false,
+      "source_url": "https://fal.ai/models/fal-ai/qwen-image-edit/image-to-image"
+    },
+    "fal_ai:fal-ai/qwen-image-edit/inpaint": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "qwen-image-edit",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://fal.ai/models/fal-ai/qwen-image-edit/image-to-image"
+    },
+    "fal_ai:fal-ai/qwen-image/image-to-image": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "qwen-image-edit",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://fal.ai/models/fal-ai/qwen-image-edit/image-to-image"
+    },
     "fal_ai:fal-ai/recraft-20b": {
       "unit_price": 0.022,
       "billing_unit": "images",
@@ -4497,7 +4613,7 @@
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "veo-3.1-fast",
-      "match": "receipt",
+      "match": "provider-id",
       "live": true,
       "source_url": "https://fal.ai/models/fal-ai/veo3/fast",
       "variants": [
@@ -4754,6 +4870,15 @@
         }
       ]
     },
+    "fal_ai:google/gemini-3.8-flash-tts": {
+      "unit_price": 45,
+      "billing_unit": "1m_chars",
+      "unit_class": "per-1m-chars",
+      "model_slug": "gemini-3.8-flash-tts",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/google/gemini-3.8-flash-tts"
+    },
     "fal_ai:google/gemini-omni-flash": {
       "unit_price": 0.13,
       "billing_unit": "seconds",
@@ -4806,14 +4931,68 @@
         "max": 10
       }
     },
+    "fal_ai:google/gemini-omni-flash/v1.2/edit": {
+      "unit_price": 0.0273,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "gemini-omni-flash-1.2-image-to-video",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/google/gemini-omni-flash/v1.2/image-to-video",
+      "clip_seconds": null
+    },
     "fal_ai:google/gemini-omni-flash/v1.2/image-to-video": {
       "unit_price": 0.0273,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "gemini-omni-flash-1.2-image-to-video",
-      "match": "receipt",
+      "match": "provider-id",
       "live": true,
       "source_url": "https://fal.ai/models/google/gemini-omni-flash/v1.2/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:google/gemini-omni-flash/v1.2/reference-to-video": {
+      "unit_price": 0.0273,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "gemini-omni-flash-1.2-image-to-video",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/google/gemini-omni-flash/v1.2/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:google/gemini-omni-flash/v1.2/text-to-video": {
+      "unit_price": 0.0273,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "gemini-omni-flash-1.2-image-to-video",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/google/gemini-omni-flash/v1.2/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:kling/v4.5-preview/image-to-video": {
+      "unit_price": 0.197,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "kling-4.5-preview",
+      "match": "receipt",
+      "live": true,
+      "source_url": "https://fal.ai/models/kling/v4.5-preview/image-to-video",
+      "variants": [
+        {
+          "price_usd": 0.197,
+          "unit_class": "per-video-second",
+          "resolution": "1080p",
+          "is_base": true
+        },
+        {
+          "price_usd": 0.049,
+          "unit_class": "per-video-second",
+          "resolution": "480p",
+          "is_base": false
+        }
+      ],
       "clip_seconds": null
     },
     "fal_ai:kling/v4/flash/image-to-video": {
@@ -4821,7 +5000,37 @@
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "kling-4.0-flash",
-      "match": "receipt",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/kling/v4/flash/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:kling/v4/flash/reference-to-video": {
+      "unit_price": 0.094,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "kling-4.0-flash",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/kling/v4/flash/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:kling/v4/flash/text-to-video": {
+      "unit_price": 0.094,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "kling-4.0-flash",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/kling/v4/flash/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:kling/v4/flash/video-to-video": {
+      "unit_price": 0.094,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "kling-4.0-flash",
+      "match": "catalog",
       "live": true,
       "source_url": "https://fal.ai/models/kling/v4/flash/image-to-video",
       "clip_seconds": null
@@ -5183,6 +5392,36 @@
         }
       ]
     },
+    "fal_ai:sand-ai/magi-2/image-to-video": {
+      "unit_price": 0.1,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "magi-2",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://fal.ai/models/sand-ai/magi-2/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:sand-ai/magi-2/reference-to-video": {
+      "unit_price": 0.1,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "magi-2",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/sand-ai/magi-2/image-to-video",
+      "clip_seconds": null
+    },
+    "fal_ai:sand-ai/magi-2/text-to-video": {
+      "unit_price": 0.1,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "magi-2",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://fal.ai/models/sand-ai/magi-2/image-to-video",
+      "clip_seconds": null
+    },
     "fal_ai:wan/v2.6/image-to-video": {
       "unit_price": 0.1,
       "billing_unit": "seconds",
@@ -5242,9 +5481,9 @@
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "grok-imagine",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://fal.ai/models/xai/grok-imagine-image/edit",
+      "match": "provider-id",
+      "live": false,
+      "source_url": "https://fal.ai/models/xai/grok-imagine-image",
       "surcharges": [
         {
           "kind": "input_image",
@@ -5258,9 +5497,9 @@
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "grok-imagine",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://fal.ai/models/xai/grok-imagine-image/edit",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://fal.ai/models/xai/grok-imagine-image",
       "surcharges": [
         {
           "kind": "input_image",
@@ -5639,6 +5878,35 @@
       "live": false,
       "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
     },
+    "gemini:gemini-nano-banana-3": {
+      "unit_price": 0.0336,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "nano-banana-3",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "variants": [
+        {
+          "price_usd": 0.0336,
+          "unit_class": "per-image",
+          "resolution": "1K",
+          "is_base": true
+        },
+        {
+          "price_usd": 0.0504,
+          "unit_class": "per-image",
+          "resolution": "2K",
+          "is_base": false
+        },
+        {
+          "price_usd": 0.113,
+          "unit_class": "per-image",
+          "resolution": "4K",
+          "is_base": false
+        }
+      ]
+    },
     "gemini:gemini-omni-1.1-flash": {
       "unit_price": 0.1,
       "billing_unit": "seconds",
@@ -5853,13 +6121,56 @@
         "max": 30
       }
     },
+    "kie:bytedance/seedance-2-mini": {
+      "unit_price": 0.019,
+      "billing_unit": "seconds",
+      "unit_class": "per-video-second",
+      "model_slug": "seedance-2-mini",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://kie.ai/seedance-2-0-mini",
+      "variants": [
+        {
+          "price_usd": 0.019,
+          "unit_class": "per-video-second",
+          "resolution": "480p",
+          "video_input": false,
+          "is_base": true
+        },
+        {
+          "price_usd": 0.041,
+          "unit_class": "per-video-second",
+          "resolution": "720p",
+          "video_input": false,
+          "is_base": false
+        },
+        {
+          "price_usd": 0.012,
+          "unit_class": "per-video-second",
+          "resolution": "480p",
+          "video_input": true,
+          "is_base": false
+        },
+        {
+          "price_usd": 0.025,
+          "unit_class": "per-video-second",
+          "resolution": "720p",
+          "video_input": true,
+          "is_base": false
+        }
+      ],
+      "clip_seconds": {
+        "min": 4,
+        "max": 15
+      }
+    },
     "kie:elevenlabs/text-to-speech-multilingual-v2": {
       "unit_price": 60,
       "billing_unit": "1m_chars",
       "unit_class": "per-1m-chars",
       "model_slug": "eleven-multilingual-v2",
       "match": "alias",
-      "live": true,
+      "live": false,
       "source_url": "https://kie.ai/elevenlabs-tts"
     },
     "kie:flux-2/pro-image-to-image": {
@@ -6240,85 +6551,6 @@
         }
       ]
     },
-    "kie:gpt-image/1.5-image-to-image": {
-      "unit_price": 0.02,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "gpt-image-1.5",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/gpt-image-1.5",
-      "variants": [
-        {
-          "price_usd": 0.02,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": true
-        },
-        {
-          "price_usd": 0.02,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.11,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.11,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": false
-        }
-      ]
-    },
-    "kie:gpt-image/1.5-text-to-image": {
-      "unit_price": 0.02,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "gpt-image-1.5",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://kie.ai/gpt-image-1.5",
-      "variants": [
-        {
-          "price_usd": 0.02,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": true
-        },
-        {
-          "price_usd": 0.02,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.11,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.11,
-          "unit_class": "per-image",
-          "tier": "quality",
-          "is_base": false
-        }
-      ]
-    },
-    "kie:grok-imagine-image-2-0/text-to-image": {
-      "unit_price": 0.02,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "grok-imagine-image-2.0",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/grok-imagine-image-2"
-    },
     "kie:grok-imagine-video-1-5-preview": {
       "unit_price": 0.0225,
       "billing_unit": "seconds",
@@ -6351,6 +6583,24 @@
         "min": 1,
         "max": 15
       }
+    },
+    "kie:grok-imagine/image-to-image": {
+      "unit_price": 0.02,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "grok-imagine",
+      "match": "catalog",
+      "live": true,
+      "source_url": "https://kie.ai/grok-imagine?model=grok-imagine%2Ftext-to-image"
+    },
+    "kie:grok-imagine/text-to-image": {
+      "unit_price": 0.02,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "grok-imagine",
+      "match": "provider-id",
+      "live": true,
+      "source_url": "https://kie.ai/grok-imagine?model=grok-imagine%2Ftext-to-image"
     },
     "kie:hailuo/2-3-image-to-video-standard": {
       "unit_price": 0.15,
@@ -6418,221 +6668,23 @@
         "max": 10
       }
     },
-    "kie:happyhorse-1-1/image-to-video": {
-      "unit_price": 0.1125,
-      "billing_unit": "seconds",
-      "unit_class": "per-video-second",
-      "model_slug": "happyhorse-1-1",
+    "kie:ideogram/v3-edit": {
+      "unit_price": 0.0175,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "ideogram-v3",
       "match": "catalog",
       "live": true,
-      "source_url": "https://kie.ai/happyhorse-1-1",
-      "variants": [
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": true
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        }
-      ],
-      "clip_seconds": {
-        "min": 3,
-        "max": 15
-      }
+      "source_url": "https://kie.ai/ideogram?model=ideogram%2Fv3-text-to-image"
     },
-    "kie:happyhorse-1-1/reference-to-video": {
-      "unit_price": 0.1125,
-      "billing_unit": "seconds",
-      "unit_class": "per-video-second",
-      "model_slug": "happyhorse-1-1",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/happyhorse-1-1",
-      "variants": [
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": true
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        }
-      ],
-      "clip_seconds": {
-        "min": 3,
-        "max": 15
-      }
-    },
-    "kie:happyhorse-1-1/text-to-video": {
-      "unit_price": 0.1125,
-      "billing_unit": "seconds",
-      "unit_class": "per-video-second",
-      "model_slug": "happyhorse-1-1",
+    "kie:ideogram/v3-text-to-image": {
+      "unit_price": 0.0175,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "ideogram-v3",
       "match": "provider-id",
       "live": true,
-      "source_url": "https://kie.ai/happyhorse-1-1",
-      "variants": [
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": true
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.1125,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.145,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        }
-      ],
-      "clip_seconds": {
-        "min": 3,
-        "max": 15
-      }
-    },
-    "kie:happyhorse/text-to-video": {
-      "unit_price": 0.14,
-      "billing_unit": "seconds",
-      "unit_class": "per-video-second",
-      "model_slug": "happyhorse-1",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://kie.ai/happyhorse-1-0",
-      "variants": [
-        {
-          "price_usd": 0.14,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": true
-        },
-        {
-          "price_usd": 0.24,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.14,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.24,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.14,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.24,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.14,
-          "unit_class": "per-video-second",
-          "resolution": "720p",
-          "is_base": false
-        },
-        {
-          "price_usd": 0.24,
-          "unit_class": "per-video-second",
-          "resolution": "1080p",
-          "is_base": false
-        }
-      ],
-      "clip_seconds": {
-        "min": 3,
-        "max": 15
-      }
+      "source_url": "https://kie.ai/ideogram?model=ideogram%2Fv3-text-to-image"
     },
     "kie:infinitalk/from-audio": {
       "unit_price": 0.015,
@@ -6950,42 +7002,6 @@
       "live": true,
       "source_url": "https://kie.ai/seedream-4-5"
     },
-    "kie:seedream/5-flash-image-to-image": {
-      "unit_price": 0.0162,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "seedream-5-flash",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/seedream-5-0-flash"
-    },
-    "kie:seedream/5-flash-text-to-image": {
-      "unit_price": 0.0162,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "seedream-5-flash",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/seedream-5-0-flash"
-    },
-    "kie:seedream/5-lite-image-to-image": {
-      "unit_price": 0.0275,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "seedream-5-lite",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/seedream5-0-lite"
-    },
-    "kie:seedream/5-lite-text-to-image": {
-      "unit_price": 0.0275,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "seedream-5-lite",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://kie.ai/seedream5-0-lite"
-    },
     "kie:seedream/5-pro-image-to-image": {
       "unit_price": 0.035,
       "billing_unit": "images",
@@ -7069,67 +7085,6 @@
           "free_allowance": 1
         }
       ]
-    },
-    "kie:veo-3-1": {
-      "unit_price": 1.25,
-      "billing_unit": "generations",
-      "unit_class": "per-generation",
-      "model_slug": "veo-3.1",
-      "match": "catalog",
-      "live": true,
-      "source_url": "https://kie.ai/veo-3-1",
-      "variants": [
-        {
-          "price_usd": 1.85,
-          "unit_class": "per-generation",
-          "resolution": "4K",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 1.85,
-          "unit_class": "per-generation",
-          "resolution": "4K",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 1.275,
-          "unit_class": "per-generation",
-          "resolution": "1080p",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 1.275,
-          "unit_class": "per-generation",
-          "resolution": "1080p",
-          "tier": "quality",
-          "is_base": false
-        },
-        {
-          "price_usd": 1.25,
-          "unit_class": "per-generation",
-          "resolution": "720p",
-          "tier": "quality",
-          "is_base": true
-        },
-        {
-          "price_usd": 1.25,
-          "unit_class": "per-generation",
-          "resolution": "720p",
-          "tier": "quality",
-          "is_base": false
-        }
-      ],
-      "clip_seconds": {
-        "set": [
-          4,
-          6,
-          8
-        ],
-        "max": 8
-      }
     },
     "kie:wan/2-7-image-to-video": {
       "unit_price": 0.08,
@@ -7482,15 +7437,6 @@
       "live": false,
       "source_url": "https://developers.openai.com/api/docs/models/gpt-4o-mini-tts"
     },
-    "openai:gpt-image-1.5": {
-      "unit_price": 0.009,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "gpt-image-1.5",
-      "match": "provider-id",
-      "live": false,
-      "source_url": "https://developers.openai.com/api/docs/guides/image-generation"
-    },
     "openai:gpt-image-2": {
       "unit_price": 0.006,
       "billing_unit": "images",
@@ -7632,6 +7578,35 @@
         }
       ]
     },
+    "replicate:google/nano-banana-3": {
+      "unit_price": 0.0336,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "nano-banana-3",
+      "match": "receipt",
+      "live": false,
+      "source_url": "https://replicate.com/google/nano-banana-3",
+      "variants": [
+        {
+          "price_usd": 0.0336,
+          "unit_class": "per-image",
+          "resolution": "1K",
+          "is_base": true
+        },
+        {
+          "price_usd": 0.0504,
+          "unit_class": "per-image",
+          "resolution": "2K",
+          "is_base": false
+        },
+        {
+          "price_usd": 0.1134,
+          "unit_class": "per-image",
+          "resolution": "4K",
+          "is_base": false
+        }
+      ]
+    },
     "replicate:ideogram-ai/ideogram-v3-quality": {
       "unit_price": 0.09,
       "billing_unit": "images",
@@ -7745,15 +7720,6 @@
       "live": true,
       "source_url": "https://replicate.com/resemble-ai/chatterbox"
     },
-    "replicate:stability-ai/stable-diffusion-3.5-large": {
-      "unit_price": 0.065,
-      "billing_unit": "images",
-      "unit_class": "per-image",
-      "model_slug": "sd-3.5-large",
-      "match": "provider-id",
-      "live": true,
-      "source_url": "https://replicate.com/stability-ai/stable-diffusion-3.5-large"
-    },
     "replicate:wan-video/wan-2.5-t2v": {
       "unit_price": 0.1,
       "billing_unit": "seconds",
@@ -7796,23 +7762,23 @@
       "unit_class": "per-image",
       "model_slug": "seedream-4",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://www.together.ai/pricing"
     },
     "together:ByteDance/Seedance-1.0-pro": {
-      "unit_price": 0.113,
+      "unit_price": 0.114,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "seedance-1-pro",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.together.ai/pricing",
-      "tier": "pro",
+      "match": "provider-id",
+      "live": false,
+      "source_url": "https://www.together.ai/models/bytedance-seedance-1-0-pro",
       "variants": [
         {
-          "price_usd": 0.113,
+          "price_usd": 0.114,
           "unit_class": "per-video-second",
-          "tier": "pro",
+          "resolution": "1080p",
+          "duration_seconds": 5,
           "is_base": true
         }
       ],
@@ -7821,13 +7787,22 @@
         "max": 12
       }
     },
+    "together:black-forest-labs/FLUX.1-kontext-max": {
+      "unit_price": 0.08,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "flux-1-kontext-max",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://www.together.ai/pricing"
+    },
     "together:black-forest-labs/FLUX.1-kontext-pro": {
       "unit_price": 0.04,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "flux-1-kontext-pro",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://www.together.ai/pricing",
       "tier": "pro",
       "variants": [
@@ -7845,7 +7820,7 @@
       "unit_class": "per-image",
       "model_slug": "flux-1.1-pro",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://www.together.ai/pricing",
       "tier": "pro",
       "variants": [
@@ -7857,13 +7832,31 @@
         }
       ]
     },
+    "together:black-forest-labs/FLUX.2-dev": {
+      "unit_price": 0.0154,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "flux-2-dev",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://www.together.ai/pricing"
+    },
+    "together:black-forest-labs/FLUX.2-flex": {
+      "unit_price": 0.03,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "flux-2-flex",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://www.together.ai/pricing"
+    },
     "together:black-forest-labs/FLUX.2-pro": {
       "unit_price": 0.03,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "flux-2-pro",
       "match": "variant",
-      "live": true,
+      "live": false,
       "source_url": "https://www.together.ai/pricing",
       "tier": "pro",
       "variants": [
@@ -7875,22 +7868,13 @@
         }
       ]
     },
-    "together:canopylabs/orpheus-3b-0.1-ft": {
-      "unit_price": 15,
-      "billing_unit": "1m_chars",
-      "unit_class": "per-1m-chars",
-      "model_slug": "orpheus-3b",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.together.ai/pricing"
-    },
     "together:google/gemini-3-pro-image": {
       "unit_price": 0.134,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "gemini-3-pro-image",
       "match": "provider-id",
-      "live": true,
+      "live": false,
       "source_url": "https://www.together.ai/pricing",
       "variants": [
         {
@@ -7922,14 +7906,32 @@
       "live": true,
       "source_url": "https://www.together.ai/pricing"
     },
+    "together:ideogram/ideogram-3.0": {
+      "unit_price": 0.06,
+      "billing_unit": "images",
+      "unit_class": "per-image",
+      "model_slug": "ideogram-v3",
+      "match": "catalog",
+      "live": false,
+      "source_url": "https://www.together.ai/pricing"
+    },
     "together:minimax/hailuo-02": {
-      "unit_price": 0.056,
+      "unit_price": 0.049,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "hailuo-02",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://docs.together.ai/docs/serverless-models",
+      "match": "provider-id",
+      "live": false,
+      "source_url": "https://www.together.ai/models/minimax-hailuo-02",
+      "variants": [
+        {
+          "price_usd": 0.049,
+          "unit_class": "per-video-second",
+          "resolution": "768p",
+          "duration_seconds": 10,
+          "is_base": true
+        }
+      ],
       "clip_seconds": {
         "set": [
           6,
