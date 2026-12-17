@@ -491,6 +491,113 @@ void stalledRunIsAbandoned() {
   CHECK(messages.size() == 2);
   CHECK(messages.back()["type"] == "node_update");
   CHECK(messages.back()["node_name"] == "Stall");
+  CHECK(!messages.back().contains("properties"));
+}
+
+class StatusPropertiesExecutor final : public gr::Executor {
+public:
+  explicit StatusPropertiesExecutor(bool shouldThrow) : shouldThrow_(shouldThrow) {}
+  Task<void> initialize() override { co_return; }
+  Task<void> preProcess() override { co_return; }
+  Task<void> finalize() override { co_return; }
+  Task<Json> process(Json) override {
+    if (shouldThrow_) throw std::runtime_error("boom");
+    co_return Json{{"output", 1}};
+  }
+  std::unique_ptr<gr::FrameIterator> genProcess(Json) override { return nullptr; }
+  bool hasRun() const override { return false; }
+  Task<Json> run(gr::StreamIO&) override { return emptyObjectTask(); }
+
+private:
+  static Task<Json> emptyObjectTask() { co_return Json::object(); }
+  bool shouldThrow_;
+};
+
+class StatusPropertiesCatalog final : public gr::NodeCatalog {
+public:
+  std::optional<Json> describe(const Json& node) override {
+    if (node.value("type", std::string()) == "test.Warn") {
+      return Json{{"is_streaming_input", true}};
+    }
+    return Json::object();
+  }
+  std::optional<Json> resolve(const std::string& type) override {
+    if (type != "test.Ok" && type != "test.Warn" && type != "test.Fail") return std::nullopt;
+    return Json{{"nodeType", type}, {"descriptorDefaults", {{"name", type}}}};
+  }
+  Json validate(const Json&, const std::vector<std::string>&) override {
+    return Json::array();
+  }
+  std::unique_ptr<gr::Executor> create(const Json& node) override {
+    return std::make_unique<StatusPropertiesExecutor>(node.value("type", std::string()) == "test.Fail");
+  }
+};
+
+void nodeUpdatePropertiesOnlyOnTerminalUpdates() {
+  StatusPropertiesCatalog catalog;
+  auto collectUpdates = [&](const Json& graph) {
+    std::vector<Json> updates;
+    gr::Runner runner(catalog, [&](const Json& m) {
+      if (m.value("type", std::string()) == "node_update") updates.push_back(m);
+    });
+    auto task = runner.run(graph, Json::object());
+    Loop::current().run();
+    CHECK(task.done());
+    return updates;
+  };
+  auto findByNodeAndStatus = [](const std::vector<Json>& updates, const std::string& nodeId,
+                                const std::string& status) -> const Json* {
+    for (const auto& m : updates) {
+      if (m.value("node_id", std::string()) == nodeId && m.value("status", std::string()) == status) {
+        return &m;
+      }
+    }
+    return nullptr;
+  };
+
+  // Completed and warning nodes omit properties on progress updates and include them on terminal updates.
+  const Json okAndWarnGraph = {
+      {"nodes",
+       Json::array({
+           {{"id", "ok"}, {"type", "test.Ok"}, {"properties", {{"prompt", "a long prompt"}}}},
+           {{"id", "warn"}, {"type", "test.Warn"}, {"properties", {{"prompt", "warned"}}}},
+       })},
+      {"edges",
+       Json::array({
+           {{"id", "e1"}, {"source", "ok"}, {"sourceHandle", "output"}, {"target", "warn"}, {"targetHandle", "in"}},
+       })},
+  };
+  const auto updates = collectUpdates(okAndWarnGraph);
+  const Json* okRunning = findByNodeAndStatus(updates, "ok", "running");
+  const Json* okCompleted = findByNodeAndStatus(updates, "ok", "completed");
+  const Json* warnRunning = findByNodeAndStatus(updates, "warn", "running");
+  const Json* warnWarning = findByNodeAndStatus(updates, "warn", "warning");
+  const Json* warnCompleted = findByNodeAndStatus(updates, "warn", "completed");
+  const Json expectedOkProps = {{"prompt", "a long prompt"}};
+  const Json expectedWarnProps = {{"prompt", "warned"}};
+  CHECK(okRunning && !okRunning->contains("properties"));
+  CHECK(okCompleted && okCompleted->contains("properties") &&
+        (*okCompleted)["properties"] == expectedOkProps);
+  CHECK(warnRunning && !warnRunning->contains("properties"));
+  CHECK(warnWarning && !warnWarning->contains("properties"));
+  CHECK(warnCompleted && warnCompleted->contains("properties") &&
+        (*warnCompleted)["properties"] == expectedWarnProps);
+
+  // Failed nodes omit properties on running and include them on error.
+  const Json failGraph = {
+      {"nodes",
+       Json::array({
+           {{"id", "bad"}, {"type", "test.Fail"}, {"properties", {{"prompt", "failed"}}}},
+       })},
+      {"edges", Json::array()},
+  };
+  const auto failUpdates = collectUpdates(failGraph);
+  const Json* failRunning = findByNodeAndStatus(failUpdates, "bad", "running");
+  const Json* failError = findByNodeAndStatus(failUpdates, "bad", "error");
+  const Json expectedFailProps = {{"prompt", "failed"}};
+  CHECK(failRunning && !failRunning->contains("properties"));
+  CHECK(failError && failError->contains("properties") &&
+        (*failError)["properties"] == expectedFailProps);
 }
 
 // PT11: an output of 1.5 million numbers crosses a fan-out of 4 edges. The
@@ -948,6 +1055,7 @@ int main() {
       {"normalizeMovesEditorFields", normalizeMovesEditorFields},
       {"normalizePrunesEditorOnlyNodes", normalizePrunesEditorOnlyNodes},
       {"stalledRunIsAbandoned", stalledRunIsAbandoned},
+      {"nodeUpdatePropertiesOnlyOnTerminalUpdates", nodeUpdatePropertiesOnlyOnTerminalUpdates},
       {"fanOutSharesLargeValues", fanOutSharesLargeValues},
       {"bytesHaveTheirWireText", bytesHaveTheirWireText},
       {"inboxEndsStreamWhenAllUpstreamsAreDone", inboxEndsStreamWhenAllUpstreamsAreDone},
