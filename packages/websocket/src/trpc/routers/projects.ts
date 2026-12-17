@@ -13,6 +13,7 @@
  *   documentPage   (query)    — ProjectDocumentPage (one page of cards)
  *   documents      (query)    — ProjectDocumentListEntry[] (with file state)
  *   documentByFile (query)    — ProjectFileDocument | null (by file path)
+ *   fileAsset      (mutation) — AssetResponse (the file's asset, made on first use)
  *   fileThumbnail  (query)    — ProjectFileThumbnail (a sketch file's thumbnail)
  *   restoreDocumentFile (mutation) — ProjectFileDocument (rewrites the file)
  *   unassigned     (query)    — ProjectDocumentRef[] in the loose bucket
@@ -85,7 +86,10 @@ import {
   projectResponse,
   projectListOutput
 } from "@nodetool-ai/protocol/schema-checks/projects.js";
+import { assetResponse } from "@nodetool-ai/protocol/schema-checks/assets.js";
+import { WorkspacePathError } from "@nodetool-ai/runtime";
 import { ApiErrorCode } from "../../error-codes.js";
+import { toAssetResponse } from "../../lib/asset-response.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
@@ -101,7 +105,10 @@ import {
 } from "../../lib/project-document-copy.js";
 import { planProjectFolderDelete } from "@nodetool-ai/project-services/project-delete";
 import { deleteProjectForUser } from "../../lib/project-delete.js";
-import { reconcileProjectOnOpen } from "@nodetool-ai/project-services/project-index";
+import {
+  ensureAssetForPath,
+  reconcileProjectOnOpen
+} from "@nodetool-ai/project-services/project-index";
 import {
   prepareProjectAssetMove,
   projectAssetMoveProgress
@@ -480,6 +487,40 @@ export const projectsRouter = router({
         updatedAt: found.updated_at,
         file: found.file
       };
+    }),
+
+  /**
+   * The asset of the file at `path` in the project's folder. A file that was
+   * placed in the folder outside NodeTool and is not media has no asset until
+   * it is first used, so opening it from Files makes one here (project index
+   * D9). A Markdown file needs its asset to open in the document editor.
+   */
+  fileAsset: protectedProcedure
+    .input(projectDocumentByFileInput)
+    .output(assetResponse)
+    .mutation(async ({ ctx, input }) => {
+      await prepareUser(ctx.userId);
+      const project = await loadOwned(ctx.userId, input.id);
+      try {
+        const asset = await ensureAssetForPath(
+          project.id,
+          ctx.userId,
+          input.path
+        );
+        return await toAssetResponse(asset);
+      } catch (error) {
+        if (error instanceof ProjectFolderUnavailableError) {
+          throwApiError(
+            ApiErrorCode.SERVICE_UNAVAILABLE,
+            error.message,
+            "PRECONDITION_FAILED"
+          );
+        }
+        if (error instanceof WorkspacePathError) {
+          throwApiError(ApiErrorCode.INVALID_INPUT, error.message);
+        }
+        throw error;
+      }
     }),
 
   /**

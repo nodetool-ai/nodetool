@@ -45,6 +45,7 @@ import {
   NotAnAssetError,
   assetDirectoryPath,
   assetOfFile,
+  ensureAssetOfFile,
   canCopyInto,
   canMoveInto,
   copyEntry,
@@ -500,12 +501,17 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
         kind === "model3d" ||
         kind === "markdown"
       ) {
-        const asset = await assetOfFile(projectId, itemId).catch(
-          (error: unknown) => {
-            console.warn("Could not find the asset of a file", error);
-            return null;
-          }
-        );
+        // Media files get their asset when the folder is scanned. A Markdown
+        // file put in the folder outside NodeTool has none until it is first
+        // used, so the server makes it here.
+        const asset = await (
+          kind === "markdown"
+            ? ensureAssetOfFile(projectId, itemId)
+            : assetOfFile(projectId, itemId)
+        ).catch((error: unknown) => {
+          console.warn("Could not find the asset of a file", error);
+          return null;
+        });
         const tabType = asset ? assetTabType(asset) : null;
         if (asset && tabType) {
           openTab({

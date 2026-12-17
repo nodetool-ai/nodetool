@@ -136,6 +136,8 @@ const INDEXED_MEDIA = /^(image|video|audio|model)\//;
  */
 const DOCUMENT_TYPES: Record<string, string> = {
   txt: "text/plain",
+  md: "text/markdown",
+  markdown: "text/markdown",
   csv: "text/csv",
   html: "text/html",
   json: "application/json",
