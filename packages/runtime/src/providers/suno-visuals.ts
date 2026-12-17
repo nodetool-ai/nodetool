@@ -794,16 +794,19 @@ export async function buildTextToVideoBody(
     params.resolution && spec.resolutions.includes(params.resolution)
       ? params.resolution
       : spec.defaultResolution;
-  return {
+  const body: SunoVisualGenerationBody = {
     task: "text_to_video",
     model: spec.id,
     prompt,
     takes: 1,
     aspect: resolveSunoVisualAspect(params.aspectRatio, spec.aspectRatios, "16:9"),
     durationSec: resolveSunoVideoDuration(params.durationSeconds, spec),
-    resolution,
-    ...(inputs.length > 0 ? { inputs } : {})
+    resolution
   };
+  if (inputs.length > 0) {
+    body.inputs = inputs;
+  }
+  return body;
 }
 
 export async function buildImageToVideoBody(

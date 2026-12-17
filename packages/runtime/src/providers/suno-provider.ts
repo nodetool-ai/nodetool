@@ -747,10 +747,22 @@ async function fetchBillingSnapshot(ctx: SunoTabContext): Promise<BillingSnapsho
   return snapshot;
 }
 
+function isSunoHostname(rawHost: string): boolean {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed || /[\s/@:?#\\]/.test(trimmed)) return false;
+  let hostname: string;
+  try {
+    hostname = new URL(`https://${trimmed}`).hostname;
+  } catch {
+    return false;
+  }
+  return hostname === "suno.com" || hostname.endsWith(".suno.com");
+}
+
 /** Ensure the tab is on the `suno.com` origin and signed in (for pure REST visual calls). */
 async function ensureSunoOriginReady(ctx: SunoTabContext): Promise<SunoVisualCatalog | null> {
   const host = await evaluate<string>(ctx, `/*nt:suno-host*/ location.hostname`);
-  if (!host.endsWith(HOST)) {
+  if (!isSunoHostname(host)) {
     await ctx.slot.tab.navigate(CREATE_URL, ctx.signal);
   }
   const hasSession = await evaluate<boolean>(
