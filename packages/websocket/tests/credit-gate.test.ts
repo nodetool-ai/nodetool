@@ -1,11 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
-import { initTestDb, grantCredits, Prediction } from "@nodetool-ai/models";
+import { initTestDb, grantCredits, Prediction, reservedSpendUsd } from "@nodetool-ai/models";
 import {
   admitSpend,
   releaseSpend,
-  reserveSpend,
-  reservedSpendUsd
+  admitAndReserveSpend
 } from "../src/credit-gate.js";
 
 const USER = "u1";
@@ -62,22 +61,21 @@ describe("credit gate", () => {
   it("in-flight reservations count against the balance until released", async () => {
     // Free grant = 300 credits = $3. Two concurrent $2 runs must not both
     // pass: the first reserves, the second sees the reservation and refuses.
-    const first = await admitSpend(USER, 2);
+    const first = await admitAndReserveSpend(USER, 2, [], "job-1");
     expect(first.allowed).toBe(true);
-    reserveSpend(USER, "job-1", 2);
 
     const second = await admitSpend(USER, 2);
     expect(second.allowed).toBe(false);
 
-    releaseSpend(USER, "job-1");
-    expect(reservedSpendUsd(USER)).toBe(0);
+    await releaseSpend(USER, "job-1");
+    expect(await reservedSpendUsd(USER)).toBe(0);
     const afterRelease = await admitSpend(USER, 2);
     expect(afterRelease.allowed).toBe(true);
   });
 
-  it("releasing an unknown reservation is a no-op", () => {
-    releaseSpend(USER, "never-reserved");
-    expect(reservedSpendUsd(USER)).toBe(0);
+  it("releasing an unknown reservation is a no-op", async () => {
+    await releaseSpend(USER, "never-reserved");
+    expect(await reservedSpendUsd(USER)).toBe(0);
   });
 
   it("refuses a model outside the operator's whitelist", async () => {
@@ -103,12 +101,12 @@ describe("credit gate", () => {
   });
 
   it("ignores non-finite reservations so NaN cannot poison subsequent spend checks", async () => {
-    reserveSpend(USER, "bad-nan", Number.NaN);
-    expect(reservedSpendUsd(USER)).toBe(0);
+    await admitAndReserveSpend(USER, Number.NaN, [], "bad-nan");
+    expect(await reservedSpendUsd(USER)).toBe(0);
 
     const overBudget = await admitSpend(USER, 100);
     expect(overBudget.allowed).toBe(false);
-    releaseSpend(USER, "bad-nan");
+    await releaseSpend(USER, "bad-nan");
   });
 
   it("refuses an infinite estimate instead of failing open", async () => {
@@ -131,12 +129,13 @@ describe("credit gate", () => {
   });
 
   it("sanitizes a NaN estimate in admitSpend so existing reservations still enforce the balance", async () => {
-    reserveSpend(USER, "real-job", 4);
+    await admitAndReserveSpend(USER, 2, [], "real-job");
+    await grantCredits(USER, -200, "adjustment");
     try {
       const decision = await admitSpend(USER, Number.NaN);
       expect(decision.allowed).toBe(false);
     } finally {
-      releaseSpend(USER, "real-job");
+      await releaseSpend(USER, "real-job");
     }
   });
 });

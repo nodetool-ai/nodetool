@@ -1,13 +1,8 @@
 /**
- * FIFO queue for run-job requests that arrive while a client already has the
- * maximum number of concurrent runs in flight.
+ * FIFO queue for run requests waiting on a concurrency slot.
  *
- * The {@link WebSocketClientSession} is per-connection, so this queue is
- * per-client: it caps how many workflow runs one client can execute at once
- * (configurable via the `MAX_CONCURRENT_JOBS` setting) and holds the rest
- * until a running job finishes. This prevents a single click on "Run
- * Workflow" — or a burst of clicks across tabs — from firing dozens of jobs
- * at a provider/API simultaneously.
+ * Each WebSocket connection owns its pending requests. The job execution
+ * manager coordinates the user's concurrency slots across connections.
  *
  * It is generic over the request type (only `job_id`/`workflow_id` are needed)
  * so it stays decoupled from any particular `RunJobRequest` definition, and so
@@ -42,6 +37,12 @@ export class JobConcurrencyQueue<T extends QueueableJob = QueueableJob> {
   enqueue(req: T): number {
     this.pending.push(req);
     return this.pending.length;
+  }
+
+  /** Current 1-based position, or zero once this request has left the queue. */
+  positionOf(req: T, previousPosition: number): number {
+    if (this.pending[previousPosition - 1] === req) return previousPosition;
+    return this.pending.indexOf(req) + 1;
   }
 
   /** Remove and return the next request to run (FIFO), or undefined if empty. */

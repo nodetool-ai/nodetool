@@ -116,11 +116,9 @@ export class CloudWindowDraftDriver {
   }
 
   /** Writes the editor's latest edits to the drafts store now, such as when the window closes. */
-  async flush(): Promise<void> {
+  async flush(): Promise<boolean> {
     this.notice();
-    if (this.mirror) {
-      await this.mirror.flush(this.snapshot());
-    }
+    return this.mirror ? this.mirror.flush(this.snapshot()) : !this.editor.dirty();
   }
 
   /**

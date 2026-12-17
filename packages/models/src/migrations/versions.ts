@@ -1182,6 +1182,18 @@ const SEARCH_IMAGE_EMBEDDING_COLUMNS: ReadonlyArray<readonly [string, string]> =
   ["image_embed_error", "TEXT"]
 ];
 
+const creditReservationsDdl = (dialect: string): string[] => [
+  `CREATE TABLE IF NOT EXISTS nodetool_credit_reservations (
+    user_id TEXT NOT NULL,
+    id TEXT PRIMARY KEY NOT NULL,
+    reservation_key TEXT NOT NULL,
+    estimated_microusd ${dialect === "postgres" ? "BIGINT" : "INTEGER"} NOT NULL,
+    expires_at TEXT NOT NULL
+  )`,
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_reservations_user_key ON nodetool_credit_reservations (user_id, reservation_key)",
+  "CREATE INDEX IF NOT EXISTS idx_credit_reservations_expiry ON nodetool_credit_reservations (expires_at)"
+];
+
 const GENERATION_OUTPUT_PENDING_IMPORT_DDL =
   "ALTER TABLE nodetool_generation_outputs ADD COLUMN pending_import TEXT";
 
@@ -1272,6 +1284,7 @@ export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OU
   ...SHARE_ROLE_LIMITS_DDL,
   ...DOCUMENT_MUTATIONS_DDL,
   GENERATION_OUTPUT_PENDING_IMPORT_DDL,
+  ...creditReservationsDdl("sqlite"),
   ...GENERIC_ROW_VERSION_DDL.map((change) => change.sqlite)
 ];
 
@@ -6198,6 +6211,20 @@ export const migrations: MigrationDef[] = [
     },
     async down() {
       // The column stays: dropping it would end the fence of a running daemon.
+    }
+  },
+  {
+    version: "20261213_000001",
+    name: "create_credit_reservations",
+    createsTables: ["nodetool_credit_reservations"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of creditReservationsDdl(db.dbType)) {
+        await db.execute(statement);
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS nodetool_credit_reservations");
     }
   }
 ];

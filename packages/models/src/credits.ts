@@ -14,12 +14,12 @@
  * write `topup` rows and flip `plan_id`; until then plan switches are instant
  * and top-ups are stubbed.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, lte, ne, sql } from "drizzle-orm";
 import { NODETOOL_MODELS, NODETOOL_PROVIDER_ID } from "@nodetool-ai/protocol";
 import { isCreditModelAllowed, signupGrantCredits } from "@nodetool-ai/config";
 
-import { getPortableDb } from "./db-runtime.js";
-import { creditLedger, userSubscriptions } from "./schema/credits.js";
+import { getDatabase, getPortableDb, withTransaction } from "./db-runtime.js";
+import { creditLedger, creditReservations, userSubscriptions } from "./schema/credits.js";
 import { predictions } from "./schema/predictions.js";
 import { createTimeOrderedUuid } from "./base-model.js";
 
@@ -132,17 +132,13 @@ export async function getSubscription(
   if (rows[0]) return toSubscription(rows[0]);
 
   const now = new Date().toISOString();
-  try {
-    await db.insert(userSubscriptions).values({
-      user_id: userId,
-      plan_id: DEFAULT_PLAN_ID,
-      status: "active",
-      created_at: now,
-      updated_at: now
-    });
-  } catch {
-    // Concurrent first read created it; fall through to the re-read.
-  }
+  await db.insert(userSubscriptions).values({
+    user_id: userId,
+    plan_id: DEFAULT_PLAN_ID,
+    status: "active",
+    created_at: now,
+    updated_at: now
+  }).onConflictDoNothing();
   const created = await db
     .select()
     .from(userSubscriptions)
@@ -192,19 +188,15 @@ export async function ensureMonthlyGrant(
     .where(eq(creditLedger.id, id))
     .limit(1);
   if (existing[0]) return;
-  try {
-    await db.insert(creditLedger).values({
-      id,
-      user_id: userId,
-      delta: plan.monthlyCredits,
-      kind: "plan_grant",
-      description: `${plan.name} plan — ${periodKey}`,
-      period_key: periodKey,
-      created_at: now.toISOString()
-    });
-  } catch {
-    // Lost a race with a concurrent accrual of the same id — already granted.
-  }
+  await db.insert(creditLedger).values({
+    id,
+    user_id: userId,
+    delta: plan.monthlyCredits,
+    kind: "plan_grant",
+    description: `${plan.name} plan — ${periodKey}`,
+    period_key: periodKey,
+    created_at: now.toISOString()
+  }).onConflictDoNothing();
 }
 
 /**
@@ -229,19 +221,15 @@ export async function ensureSignupGrant(userId: string): Promise<void> {
     .where(eq(creditLedger.id, id))
     .limit(1);
   if (existing[0]) return;
-  try {
-    await db.insert(creditLedger).values({
-      id,
-      user_id: userId,
-      delta: credits,
-      kind: "signup_grant",
-      description: "Welcome credits",
-      period_key: null,
-      created_at: new Date().toISOString()
-    });
-  } catch {
-    // Lost a race with a concurrent first read — already granted.
-  }
+  await db.insert(creditLedger).values({
+    id,
+    user_id: userId,
+    delta: credits,
+    kind: "signup_grant",
+    description: "Welcome credits",
+    period_key: null,
+    created_at: new Date().toISOString()
+  }).onConflictDoNothing();
 }
 
 /** Record a top-up or manual adjustment. */
@@ -310,6 +298,29 @@ export async function creditStatus(userId: string): Promise<CreditStatus> {
   };
 }
 
+const MICRO_USD_PER_USD = 1_000_000;
+const RESERVATION_TTL_MS = 2 * 60 * 60 * 1000;
+
+export async function reservedSpendUsd(userId: string, exceptKey?: string): Promise<number> {
+  const [row] = await getPortableDb()
+    .select({ total: sql<number>`coalesce(sum(${creditReservations.estimated_microusd}), 0)` })
+    .from(creditReservations)
+    .where(and(
+      eq(creditReservations.user_id, userId),
+      exceptKey ? ne(creditReservations.reservation_key, exceptKey) : undefined,
+      gt(creditReservations.expires_at, new Date().toISOString())
+    ));
+  return Number(row?.total ?? 0) / MICRO_USD_PER_USD;
+}
+
+/** Idempotent, including cancellation before the run starts. */
+export async function releaseCreditReservation(userId: string, key: string): Promise<void> {
+  await getPortableDb().delete(creditReservations).where(and(
+    eq(creditReservations.user_id, userId),
+    eq(creditReservations.reservation_key, key)
+  ));
+}
+
 /**
  * The pre-spend gate: two refusals, in the order the user can act on them.
  *
@@ -327,11 +338,51 @@ export async function creditStatus(userId: string): Promise<CreditStatus> {
 export async function checkCredits(
   userId: string,
   estimatedUsd: number,
-  models: readonly string[] = []
+  models: readonly string[] = [],
+  reservationKey?: string
 ): Promise<CreditDecision> {
   if (!Number.isFinite(estimatedUsd) || estimatedUsd < 0) {
     throw new Error("Estimated USD must be a non-negative finite number.");
   }
+  if (!reservationKey || !estimatedUsd) {
+    return decideCredits(userId, estimatedUsd + await reservedSpendUsd(userId), models);
+  }
+
+  return withTransaction(async () => {
+    // SQLite starts with BEGIN IMMEDIATE. PostgreSQL locks one subscription
+    // so attempts on different servers share the same admission order.
+    const connection = getDatabase();
+    if (connection.dialect === "postgres") {
+      await getSubscription(userId);
+      const table = connection.schema.userSubscriptions;
+      await connection.db.select({ id: table.user_id }).from(table)
+        .where(eq(table.user_id, userId)).for("update");
+    }
+    const db = getPortableDb();
+    const now = new Date();
+    await db.delete(creditReservations)
+      .where(lte(creditReservations.expires_at, now.toISOString()));
+    const held = await reservedSpendUsd(userId, reservationKey);
+    const decision = await decideCredits(userId, estimatedUsd + held, models);
+    if (decision.allowed) {
+      const hold = {
+        estimated_microusd: Math.ceil(estimatedUsd * MICRO_USD_PER_USD),
+        expires_at: new Date(now.getTime() + RESERVATION_TTL_MS).toISOString()
+      };
+      await db.insert(creditReservations).values({
+        id: createTimeOrderedUuid(), user_id: userId, reservation_key: reservationKey, ...hold
+      }).onConflictDoUpdate({
+        target: [creditReservations.user_id, creditReservations.reservation_key],
+        set: hold
+      });
+    }
+    return decision;
+  });
+}
+
+async function decideCredits(
+  userId: string, estimatedUsd: number, models: readonly string[]
+): Promise<CreditDecision> {
   const status = await creditStatus(userId);
   const refused = models.find((model) => !isCreditModelAllowed(model));
   if (refused !== undefined) {

@@ -287,6 +287,15 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
       "Raw signed provider callbacks and their processing state can contain generated output and provider identifiers. They are deleted through the person's prediction and are operational delivery records rather than portable user content."
   },
   {
+    table: "nodetool_credit_reservations",
+    schemaExport: "creditReservations",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Temporary estimates for active requests expire automatically and are removed with the account. Predictions record actual charges."
+  },
+  {
     table: "nodetool_credit_ledger",
     schemaExport: "creditLedger",
     disposition: "retain",

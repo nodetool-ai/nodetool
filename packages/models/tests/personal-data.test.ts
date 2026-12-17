@@ -577,6 +577,7 @@ describe("exportPersonalData", () => {
       "mcp_oauth_tokens",
       "nodetool_analytics_daily",
       "nodetool_analytics_events",
+      "nodetool_credit_reservations",
       "nodetool_document_admitted_files",
       "nodetool_document_ref_sets",
       "nodetool_document_refs",

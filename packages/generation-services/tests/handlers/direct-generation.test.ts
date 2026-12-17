@@ -204,7 +204,6 @@ describe("DirectGenerationService media", () => {
     const provider = new ScriptedMediaProvider("nodetool");
     const spend = {
       admit: vi.fn(async () => ({ allowed: true as const })),
-      reserve: vi.fn(),
       release: vi.fn()
     };
     const options = host(memory, provider, { spend });
@@ -215,9 +214,9 @@ describe("DirectGenerationService media", () => {
     );
 
     expect(result.asset_ids).toHaveLength(1);
-    expect(spend.admit).toHaveBeenCalledWith("u1", 0, ["unpriced-image-model"]);
-    expect(spend.reserve).toHaveBeenCalledTimes(1);
-    const [, key] = spend.reserve.mock.calls[0] as unknown as [string, string, number];
+    const key = spend.release.mock.calls[0]?.[1];
+    expect(key).toMatch(/^media:/);
+    expect(spend.admit).toHaveBeenCalledWith("u1", 0, ["unpriced-image-model"], key);
     expect(spend.release).toHaveBeenCalledWith("u1", key);
     expect(options.errors).toEqual([]);
   });
@@ -229,7 +228,6 @@ describe("DirectGenerationService media", () => {
       host(memory, provider, {
         spend: {
           admit: async () => ({ allowed: false, reason: "Out of credits" }),
-          reserve: vi.fn(),
           release: vi.fn()
         }
       })

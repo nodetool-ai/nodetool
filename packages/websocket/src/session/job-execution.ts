@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { operationTarget, parseInputStateKey } from "@nodetool-ai/app-runtime";
 import { ApiErrorCode } from "../error-codes.js";
 import { captureError } from "@nodetool-ai/error-trace-services";
-import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
+import { admitAndReserveSpend, releaseSpend } from "../credit-gate.js";
 import { admitQuota, quotaNeedsForGraph } from "../quota-gate.js";
 import { JobConcurrencyQueue } from "../job-queue.js";
 import {
@@ -338,6 +338,8 @@ export interface JobExecutionDeps {
   defaults: { provider: string; model: string };
 }
 
+const jobManagersByUser = new Map<string, Set<JobExecutionManager>>();
+
 export class JobExecutionManager {
   constructor(
     private readonly session: ClientSession,
@@ -356,13 +358,48 @@ export class JobExecutionManager {
    */
   jobQueue = new JobConcurrencyQueue<RunJobRequest>();
   private dequeuedJobs = new Set<string>();
-  /**
-   * Count of jobs that have passed the concurrency gate but haven't been added
-   * to {@link activeJobs} yet (startJob awaits graph hydration first). Counted
-   * toward the cap synchronously so two run_job commands arriving back-to-back
-   * can't both slip past `activeJobs.size` and exceed MAX_CONCURRENT_JOBS.
-   */
-  private startingJobs = 0;
+  private startingJobs = new Map<symbol, string | null>();
+  // The key stays with this particular submission, even when a client reuses a job id.
+  private readonly spendKeys = new WeakMap<RunJobRequest | ActiveJob, string>();
+  private queuePersistence = new Map<string, Promise<void>>();
+
+  /** Track only connections with work outside the running-job registry. */
+  private updateUserJobManagers(): void {
+    const userId = this.session.userId;
+    if (userId === null) return;
+    let managers = jobManagersByUser.get(userId);
+    if (
+      this.startingJobs.size > 0 ||
+      this.jobQueue.size > 0 ||
+      [...this.activeJobs.values()].some((job) => !job.runSession)
+    ) {
+      if (!managers) {
+        managers = new Set();
+        jobManagersByUser.set(userId, managers);
+      }
+      managers.add(this);
+    } else if (managers) {
+      managers.delete(this);
+      if (managers.size === 0) jobManagersByUser.delete(userId);
+    }
+  }
+
+  private userJobManagers(): Iterable<JobExecutionManager> {
+    const userId = this.session.userId;
+    return (userId === null ? undefined : jobManagersByUser.get(userId)) ?? [this];
+  }
+
+  private reserveSlot(req: RunJobRequest): () => boolean {
+    const reservation = Symbol();
+    this.startingJobs.set(reservation, req.workflow_id ?? null);
+    this.updateUserJobManagers();
+    return () => {
+      if (!this.startingJobs.delete(reservation)) return false;
+      this.updateUserJobManagers();
+      return true;
+    };
+  }
+
   /**
    * WS slot accounting, for leak accounting: after every run finishes both
    * must be back to zero. Read by the reliability harness's ws-server driver,
@@ -371,7 +408,7 @@ export class JobExecutionManager {
   get slotCounters(): { activeJobs: number; startingJobs: number } {
     return {
       activeJobs: this.activeJobs.size,
-      startingJobs: this.startingJobs
+      startingJobs: this.startingJobs.size
     };
   }
 
@@ -387,16 +424,18 @@ export class JobExecutionManager {
    */
   registerJob(jobId: string, active: ActiveJob): void {
     this.activeJobs.set(jobId, active);
+    this.updateUserJobManagers();
   }
 
   /** Drop a run without draining the queue — the caller's `finally` does that. */
   dropJob(jobId: string): void {
     this.activeJobs.delete(jobId);
+    this.updateUserJobManagers();
   }
 
   /** Drop a run and start whatever was queued behind it. */
   releaseJob(jobId: string): void {
-    this.activeJobs.delete(jobId);
+    this.dropJob(jobId);
     this.drainQueue();
   }
 
@@ -710,52 +749,33 @@ export class JobExecutionManager {
     }
   }
 
-  /**
-   * Jobs occupying a concurrency slot: live + reserved-but-not-yet-registered.
-   *
-   * The cap counts a *user's* runs, not a socket's. A run detached from a
-   * dropped connection keeps executing, so counting only `activeJobs` would
-   * let a client reconnect its way past the cap — four abandoned sockets and
-   * a fresh one is eight concurrent runs. The registry is the cross-
-   * connection count; `activeJobs` contributes only the entries it does not
-   * already cover (a chat-triggered workflow run, which registers no
-   * session), or the same run would be counted twice.
-   */
+  /** Count registered runs, startup reservations, and sessionless chat runs. */
   get inFlightJobCount(): number {
-    let sessionless = 0;
-    for (const job of this.activeJobs.values()) {
-      if (!job.runSession) sessionless += 1;
+    const userId = this.session.userId;
+    let count = userId === null ? 0 : jobRunRegistry.countRunning(userId);
+    for (const manager of this.userJobManagers()) {
+      count += manager.startingJobs.size;
+      for (const job of manager.activeJobs.values()) {
+        if (!job.runSession) count++;
+      }
     }
-    // A session with no user has no registered runs to count; the local
-    // counters are still the honest answer. Same reasoning as the registry
-    // lookups above.
-    const countUserId = this.session.userId;
-    return (
-      this.startingJobs +
-      (countUserId === null ? 0 : jobRunRegistry.countRunning(countUserId)) +
-      sessionless
-    );
+    return count;
   }
 
-  /**
-   * Number of live (unfinished) runs currently executing for a workflow. Used
-   * to enforce the per-workflow concurrency limit so non-concurrent runs stay
-   * sequential and their live node updates don't clobber each other in the
-   * editor. Counted the same way as {@link inFlightJobCount}: the registry
-   * across connections, plus this connection's sessionless entries.
-   */
+  /** Count in-flight jobs for the workflow across the user's connections. */
   countActiveJobsForWorkflow(workflowId: string | null | undefined): number {
-    if (!workflowId) {
-      return 0;
-    }
-    const workflowUserId = this.session.userId;
+    if (!workflowId) return 0;
+    const userId = this.session.userId;
     let count =
-      workflowUserId === null
-        ? 0
-        : jobRunRegistry.countRunningForWorkflow(workflowUserId, workflowId);
-    for (const job of this.activeJobs.values()) {
-      if (!job.runSession && job.workflowId === workflowId && !job.finished) {
-        count++;
+      userId === null ? 0 : jobRunRegistry.countRunningForWorkflow(userId, workflowId);
+    for (const manager of this.userJobManagers()) {
+      for (const startingWorkflow of manager.startingJobs.values()) {
+        if (startingWorkflow === workflowId) count++;
+      }
+      for (const job of manager.activeJobs.values()) {
+        if (!job.runSession && job.workflowId === workflowId && !job.finished) {
+          count++;
+        }
       }
     }
     return count;
@@ -1313,13 +1333,13 @@ export class JobExecutionManager {
     const { usesNodetool, estimatedUsd, models } =
       this.estimateNodetoolSpend(req);
     if (!usesNodetool) return true;
-    // Pin the job id now so the reservation taken here can be released at the
-    // run's terminal state (and on cancel-while-queued) under the same key.
     req.job_id ??= randomUUID();
-    const decision = await admitSpend(
+    const key = `job:${randomUUID()}`;
+    const decision = await admitAndReserveSpend(
       this.session.requireUserId(),
       estimatedUsd,
-      models
+      models,
+      key
     );
     if (!decision.allowed) {
       return this.refuseRun(
@@ -1331,8 +1351,15 @@ export class JobExecutionManager {
         decision.reason
       );
     }
-    reserveSpend(this.session.requireUserId(), req.job_id, estimatedUsd);
+    if (estimatedUsd > 0) this.spendKeys.set(req, key);
     return true;
+  }
+
+  private async releaseEstimate(owner: RunJobRequest | ActiveJob): Promise<void> {
+    const key = this.spendKeys.get(owner);
+    if (!key) return;
+    this.spendKeys.delete(owner);
+    await releaseSpend(this.session.requireUserId(), key);
   }
 
   /**
@@ -1458,31 +1485,37 @@ export class JobExecutionManager {
     if (!req) return;
     req._accepted_at_ms ??= performance.now();
     if (!(await this.admitApplicationRun(req))) return;
-    if (!(await this.admitCreditRun(req)) || !(await this.admitQuotaRun(req))) {
-      if (req.app_run_id) {
-        await settleAppRun(this.session.requireUserId(), req.app_run_id, {
-          status: "failed",
-          error: "Run refused by spending limit"
-        });
+    let handedOff = false;
+    try {
+      if (!(await this.admitCreditRun(req)) || !(await this.admitQuotaRun(req))) {
+        if (req.app_run_id) {
+          await settleAppRun(this.session.requireUserId(), req.app_run_id, {
+            status: "failed",
+            error: "Run refused by spending limit"
+          });
+        }
+        return;
       }
-      return;
+      const max = await this.deps.getMaxConcurrentJobs();
+      const perWorkflowMax = await this.perWorkflowLimitFor(req);
+      // Queue the run when over the global cap, or when this workflow already has
+      // its per-workflow limit of runs in flight — 1 for normal runs, or the
+      // configurable MAX_CONCURRENT_RUNS_PER_WORKFLOW for runs that opt into
+      // concurrency. Reserve the slot synchronously (after the awaits above) so
+      // two run_job commands can't both observe a free slot before either registers.
+      if (
+        this.inFlightJobCount >= max ||
+        this.countActiveJobsForWorkflow(req.workflow_id) >= perWorkflowMax
+      ) {
+        handedOff = true;
+        await this.enqueueJob(req);
+        return;
+      }
+      handedOff = true;
+      await this.startJob(req);
+    } finally {
+      if (!handedOff) await this.releaseEstimate(req);
     }
-    const max = await this.deps.getMaxConcurrentJobs();
-    const perWorkflowMax = await this.perWorkflowLimitFor(req);
-    // Queue the run when over the global cap, or when this workflow already has
-    // its per-workflow limit of runs in flight — 1 for normal runs, or the
-    // configurable MAX_CONCURRENT_RUNS_PER_WORKFLOW for runs that opt into
-    // concurrency. Reserve the slot synchronously (after the awaits above) so
-    // two run_job commands can't both observe a free slot before either registers.
-    if (
-      this.inFlightJobCount >= max ||
-      this.countActiveJobsForWorkflow(req.workflow_id) >= perWorkflowMax
-    ) {
-      await this.enqueueJob(req);
-      return;
-    }
-    this.startingJobs++;
-    await this.startJob(req);
   }
 
   /** Queue a run that can't start yet, persist it, and notify the client. */
@@ -1490,41 +1523,63 @@ export class JobExecutionManager {
     const jobId = req.job_id ?? randomUUID();
     req.job_id = jobId;
     const position = this.jobQueue.enqueue(req);
+    this.updateUserJobManagers();
     log.info("Job queued", { jobId, position });
-    // Persist the queued run so it shows in jobs.list (Queue panel, reload,
-    // other tabs). Best-effort, mirroring startJobInner's persistence. It flips
-    // to "running" in startJobInner when a slot frees.
+
+    // A slot can free while the queued row is being written. Wait for the
+    // write before promoting or cancelling it so statuses stay ordered.
+    const persistence = this.persistQueuedJob(req, jobId);
+    this.queuePersistence.set(jobId, persistence);
+    await persistence;
+    this.queuePersistence.delete(jobId);
+    const currentPosition = this.jobQueue.positionOf(req, position);
+    if (currentPosition > 0) {
+      this.sendQueuePosition(jobId, req.workflow_id ?? null, currentPosition);
+      this.drainLocalQueue();
+    }
+  }
+
+  private async persistQueuedJob(
+    req: RunJobRequest,
+    jobId: string
+  ): Promise<void> {
     if (
       resolveRunJobExecutionOptions(
         req.execution_options,
         req.require_terminal_result === true
-      ).persistence === "job"
+      ).persistence !== "job"
     ) {
-      try {
-        const existing = await Job.get(jobId);
-        if (!existing) {
-          await Job.create({
-            id: jobId,
-            workflow_id: req.workflow_id ?? "",
-            user_id: this.session.requireUserId(),
-            status: "queued",
-            name: req.job_name ?? "",
-            params: req.params ?? {},
-            graph: req.graph ?? { nodes: [], edges: [] }
-          });
-        }
-      } catch (err) {
-        this.session.logError("enqueue persistence failed", err);
-      }
+      return;
     }
-    this.session.sendDetached({
-      type: "job_update",
-      status: "queued",
-      job_id: jobId,
-      workflow_id: req.workflow_id ?? null,
-      queue_position: position,
-      message: `Queued (#${position})`
-    });
+
+    try {
+      const existing = await Job.get(jobId);
+      if (!existing) {
+        await Job.create({
+          id: jobId,
+          workflow_id: req.workflow_id ?? "",
+          user_id: this.session.requireUserId(),
+          status: "queued",
+          name: req.job_name ?? "",
+          params: req.params ?? {},
+          graph: req.graph ?? { nodes: [], edges: [] },
+          project_id: (await this.resolveJobProject(req)) ?? "default"
+        });
+      }
+    } catch (err) {
+      this.session.logError("enqueue persistence failed", err);
+    }
+  }
+
+  private async resolveJobProject(req: RunJobRequest): Promise<string | null> {
+    // An inline graph may use workflow_id only as a correlation id.
+    const workflow = req.workflow_id && !req.graph
+      ? await Workflow.find(this.session.requireUserId(), req.workflow_id)
+      : null;
+    if (workflow && req.project_id != null && req.project_id !== workflow.project_id) {
+      throw new Error("Workflow is owned by another project");
+    }
+    return workflow?.project_id ?? req.project_id ?? null;
   }
 
   /**
@@ -1532,6 +1587,13 @@ export class JobExecutionManager {
    * the reported positions of the runs still waiting.
    */
   drainQueue(): void {
+    for (const manager of this.userJobManagers()) {
+      manager.drainLocalQueue();
+    }
+  }
+
+  private drainLocalQueue(): void {
+    if (this.jobQueue.size === 0 || !this.deps.isSocketConnected()) return;
     void (async () => {
       const max = await this.deps
         .getMaxConcurrentJobs()
@@ -1543,11 +1605,13 @@ export class JobExecutionManager {
       // its per-workflow limit (1 for normal runs, perWorkflowMax for opted-in
       // concurrent runs). startJob registers the job before it returns, so the
       // next iteration sees it as in-flight.
-      while (this.inFlightJobCount < max) {
+      let queueChanged = false;
+      while (this.deps.isSocketConnected() && this.inFlightJobCount < max) {
         const candidate = this.jobQueue
           .positions()
           .find(
             (p) =>
+              !this.queuePersistence.has(p.jobId) &&
               this.countActiveJobsForWorkflow(p.workflowId) <
               (p.concurrent ? perWorkflowMax : 1)
           );
@@ -1558,9 +1622,7 @@ export class JobExecutionManager {
         if (!next) {
           break;
         }
-        // Reserve the slot synchronously, mirroring runJob, so a concurrent
-        // run_job/drain can't also claim it before startJob registers.
-        this.startingJobs++;
+        queueChanged = true;
         const nextId = next.job_id;
         if (nextId) {
           this.dequeuedJobs.add(nextId);
@@ -1585,35 +1647,33 @@ export class JobExecutionManager {
           }
         }
       }
-      this.broadcastQueuePositions();
+      if (queueChanged) this.broadcastQueuePositions();
     })();
   }
 
   /** Push updated queue positions to every still-waiting run. */
   private broadcastQueuePositions(): void {
     for (const { jobId, workflowId, position } of this.jobQueue.positions()) {
-      this.session.sendDetached({
-        type: "job_update",
-        status: "queued",
-        job_id: jobId,
-        workflow_id: workflowId,
-        queue_position: position,
-        message: `Queued (#${position})`
-      });
+      if (!this.queuePersistence.has(jobId)) {
+        this.sendQueuePosition(jobId, workflowId, position);
+      }
     }
   }
 
-  async startJob(req: RunJobRequest): Promise<void> {
-    // The caller (runJob/drainQueue) reserved a concurrency slot via
-    // startingJobs++. Release it exactly once here: the slot is handed off to
-    // activeJobs on successful registration, or freed on early return/throw.
-    let slotReleased = false;
-    const releaseSlot = () => {
-      if (!slotReleased) {
-        slotReleased = true;
-        this.startingJobs = Math.max(0, this.startingJobs - 1);
-      }
-    };
+  private sendQueuePosition(jobId: string, workflowId: string | null, position: number): void {
+    this.session.sendDetached({
+      type: "job_update",
+      status: "queued",
+      job_id: jobId,
+      workflow_id: workflowId,
+      queue_position: position,
+      message: `Queued (#${position})`
+    });
+  }
+
+  private async startJob(req: RunJobRequest): Promise<void> {
+    // The slot check and reservation happen in the same JavaScript turn.
+    const releaseSlot = this.reserveSlot(req);
     try {
       await this.startJobInner(req, releaseSlot);
     } catch (error) {
@@ -1628,9 +1688,11 @@ export class JobExecutionManager {
       }
       throw error;
     } finally {
-      // Safety net: if startJobInner returned/threw without registering, the
-      // slot is freed so it doesn't leak and permanently shrink the cap.
-      releaseSlot();
+      // Startup failures return the slot to every waiting connection.
+      if (releaseSlot()) {
+        this.drainQueue();
+        await this.releaseEstimate(req);
+      }
     }
   }
 
@@ -1644,29 +1706,22 @@ export class JobExecutionManager {
     const userId = this.session.requireUserId();
     const workflowId = req.workflow_id ?? null;
     const jobId = req.job_id ?? randomUUID();
-    let projectId = req.project_id ?? null;
-    // Inline graphs do not require a database lookup. This matters for
-    // hermetic callers that provide a workflow_id only as a correlation id.
-    // Saved-workflow requests still resolve the persisted project owner here.
-    if (workflowId && !req.graph) {
-      const workflow = await Workflow.find(userId, workflowId);
-      if (workflow) {
-        if (projectId !== null && projectId !== workflow.project_id) {
-          await this.emitBeforeRunFailure(
-            jobId,
-            workflowId,
-            new Error("Workflow is owned by another project"),
-            true
-          );
-          return;
-        }
-        projectId = workflow.project_id;
-      }
-    }
     const executionOptions = resolveRunJobExecutionOptions(
       req.execution_options,
       req.require_terminal_result === true
     );
+    let projectId: string | null;
+    try {
+      projectId = await this.resolveJobProject(req);
+    } catch (error) {
+      await this.emitBeforeRunFailure(
+        jobId,
+        workflowId,
+        error,
+        executionOptions.persistence === "job"
+      );
+      return;
+    }
     const acceptedAt = req._accepted_at_ms ?? performance.now();
     const preparationStartedAt = performance.now();
     let phaseStartedAt = preparationStartedAt;
@@ -1793,8 +1848,6 @@ export class JobExecutionManager {
         if (existing && existing.user_id !== userId) {
           // The client chose this job_id. Another user's row under it must
           // not be flipped to running or written with this run's results.
-          releaseSlot();
-          this.drainQueue();
           this.session.sendDetached({
             type: "job_update",
             status: "failed",
@@ -1811,13 +1864,6 @@ export class JobExecutionManager {
               await settleAppRun(userId, appRun.id, { status: "cancelled" });
             }
             log.info("Skipping start of cancelled job", { jobId });
-            // Nothing was registered in activeJobs yet — free the reserved
-            // slot and promote any queued run, matching every other slot
-            // release (streamJobMessages finally, the chat-run finally).
-            // Without it a cancelled-while-queued job leaves its slot idle
-            // and the next queued run stalls.
-            releaseSlot();
-            this.drainQueue();
             this.session.sendDetached({
               type: "job_update",
               status: "cancelled",
@@ -1833,6 +1879,9 @@ export class JobExecutionManager {
             existing.status !== "running" ||
             existing.runner_instance !== instanceId
           ) {
+            if (existing.status === "queued") {
+              existing.project_id = projectId ?? "default";
+            }
             existing.markRunning();
             existing.runner_instance = instanceId;
             await existing.save();
@@ -2002,6 +2051,11 @@ export class JobExecutionManager {
     // `streamJobMessages` handles its own failures, but nothing awaits this
     // promise — attach a terminal handler so a bug there can never surface as
     // an unhandled rejection (which Node 22 turns into a process exit).
+    const key = this.spendKeys.get(req);
+    if (key) {
+      this.spendKeys.delete(req);
+      this.spendKeys.set(active, key);
+    }
     active.streamTask = this.streamJobMessages(active, executePromise).catch(
       (error: unknown) => {
         this.session.logError("job stream task failed", error);
@@ -2085,8 +2139,8 @@ export class JobExecutionManager {
       }
       await this.persistTerminalJobStatus(active);
       await this.settleApplicationInvocation(active);
-      releaseSpend(this.session.requireUserId(), active.jobId);
     } finally {
+      await this.releaseEstimate(active);
       // Terminal: the session stops buffering and starts its retention
       // window, so a client reconnecting shortly after still gets the tail
       // (and the outcome) before the persisted row becomes the only source.
@@ -2099,8 +2153,7 @@ export class JobExecutionManager {
           active.error
         );
       }
-      this.activeJobs.delete(active.jobId);
-      this.drainQueue();
+      this.releaseJob(active.jobId);
     }
   }
 
@@ -2637,7 +2690,6 @@ export class JobExecutionManager {
 
     await this.persistTerminalJobStatus(active, finalOutputs);
     await this.settleApplicationInvocation(active);
-    releaseSpend(this.session.requireUserId(), active.jobId);
     // Slot release + queue drain happen in the streamJobMessages wrapper's
     // finally, so they run even if the drain loop above throws.
   }
@@ -2784,12 +2836,14 @@ export class JobExecutionManager {
     // and tell the client it's cancelled before it ever starts.
     const queued = this.jobQueue.remove(jobId);
     if (queued) {
+      this.updateUserJobManagers();
+      await this.releaseEstimate(queued);
+      await this.queuePersistence.get(jobId);
       if (queued.app_run_id) {
         await settleAppRun(this.session.requireUserId(), queued.app_run_id, {
           status: "cancelled"
         });
       }
-      releaseSpend(this.session.requireUserId(), jobId);
       const cancelledWorkflowId = queued.workflow_id ?? workflowId ?? null;
       // Mark the persisted queued row cancelled so it leaves the queue in
       // jobs.list too (not just the in-memory queue).
@@ -3079,20 +3133,27 @@ export class JobExecutionManager {
     // Drain runs that were still queued (never started): the client is gone,
     // so they will never run. Mark their persisted rows cancelled instead of
     // leaving them as orphaned "scheduled" jobs in jobs.list.
+    const cancelledQueue: RunJobRequest[] = [];
     for (
       let queued = this.jobQueue.dequeue();
       queued;
       queued = this.jobQueue.dequeue()
     ) {
+      cancelledQueue.push(queued);
+    }
+    this.updateUserJobManagers();
+    this.drainQueue();
+    for (const queued of cancelledQueue) {
       const queuedId = queued.job_id;
       if (!queuedId) continue;
+      await this.releaseEstimate(queued);
+      await this.queuePersistence.get(queuedId);
       try {
         if (queued.app_run_id) {
           await settleAppRun(this.session.requireUserId(), queued.app_run_id, {
             status: "cancelled"
           });
         }
-        releaseSpend(this.session.requireUserId(), queuedId);
         await Job.markCancelledIfActive(
           queuedId,
           this.session.requireUserId()

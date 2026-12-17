@@ -63,8 +63,13 @@ export const useCloudWindowTimelineDrafts = (): void => {
   const store = useTimelineStoreApi();
   useEffect(() => {
     const client = desktopCloudLocalDraftsClient();
-    if (!CLOUD_WINDOW || !client) {
+    if (!CLOUD_WINDOW) {
       return;
+    }
+    const isDirty = (sequenceId: string | null): boolean =>
+      sequenceId ? isTimelineDocumentDirty(sequenceId) : false;
+    if (!client) {
+      return registerCloudWindowFlush(async () => !isDirty(store.getState().sequenceId));
     }
     const origin = CLOUD_WINDOW;
     const drafts = new LocalDraftStore(client);
@@ -79,7 +84,7 @@ export const useCloudWindowTimelineDrafts = (): void => {
     let lastFields = documentFields(store.getState());
 
     const snapshot = (state: TimelineStoreState): EditorSnapshot => ({
-      dirty: state.sequenceId ? isTimelineDocumentDirty(state.sequenceId) : false,
+      dirty: isDirty(state.sequenceId),
       revision: state.baseUpdatedAt ?? "",
       generation,
       document: () => timelineDraftDocument(state)
@@ -137,7 +142,10 @@ export const useCloudWindowTimelineDrafts = (): void => {
     };
     const timer = window.setInterval(tick, SAVER_TICK_MS);
     const unsubscribe = store.subscribe(tick);
-    const unregister = registerCloudWindowFlush(async () => mirror?.flush(snapshot(store.getState())));
+    const unregister = registerCloudWindowFlush(async () => {
+      const current = snapshot(store.getState());
+      return mirror ? mirror.flush(current) : !current.dirty;
+    });
     return () => {
       window.clearInterval(timer);
       unsubscribe();

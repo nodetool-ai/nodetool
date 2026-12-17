@@ -100,10 +100,10 @@ export interface GenerationSpendGate {
   admit(
     userId: string,
     estimatedUsd: number,
-    models: readonly string[]
+    models: readonly string[],
+    reservationKey?: string
   ): Promise<GenerationGateDecision>;
-  reserve(userId: string, key: string, estimatedUsd: number): void;
-  release(userId: string, key: string): void;
+  release(userId: string, key: string): Promise<void>;
 }
 
 /** The quota a self-hosted server sets on the keys it pays for. */
@@ -565,10 +565,11 @@ export class DirectGenerationService {
   private admitSpend(
     userId: string,
     estimatedUsd: number,
-    models: readonly string[]
+    models: readonly string[],
+    reservationKey?: string
   ): Promise<GenerationGateDecision> {
     return this.host.spend
-      ? this.host.spend.admit(userId, estimatedUsd, models)
+      ? this.host.spend.admit(userId, estimatedUsd, models, reservationKey)
       : Promise.resolve({ allowed: true });
   }
 
@@ -638,12 +639,11 @@ export class DirectGenerationService {
     // so concurrent requests admit against each other, and record the real
     // token cost as a prediction row so the balance decrements.
     const estimatedUsd = estimateDirectTextSpend(req);
-    const decision = await this.admitSpend(userId, estimatedUsd, [req.model]);
+    const reservationKey = `text:${randomUUID()}`;
+    const decision = await this.admitSpend(userId, estimatedUsd, [req.model], reservationKey);
     if (!decision.allowed) {
       throw new Error(decision.reason);
     }
-    const reservationKey = `text:${randomUUID()}`;
-    this.host.spend?.reserve(userId, reservationKey, estimatedUsd);
     try {
       const result = await this.runDirectTextGenerationInner(req, provider);
       // The estimate deliberately over-books, so the tracked token cost is
@@ -669,7 +669,7 @@ export class DirectGenerationService {
       }
       return result;
     } finally {
-      this.host.spend?.release(userId, reservationKey);
+      await this.host.spend?.release(userId, reservationKey);
     }
   }
 
@@ -946,12 +946,11 @@ export class DirectGenerationService {
         ? unit.unit_price
         : 0;
     const estimatedUsd = unitPrice * variations;
-    const decision = await this.admitSpend(userId, estimatedUsd, [req.model]);
+    const reservationKey = `media:${randomUUID()}`;
+    const decision = await this.admitSpend(userId, estimatedUsd, [req.model], reservationKey);
     if (!decision.allowed) {
       throw new Error(decision.reason);
     }
-    const reservationKey = `media:${randomUUID()}`;
-    this.host.spend?.reserve(userId, reservationKey, estimatedUsd);
     try {
       // The generation seam writes the row (docs/media-generation-tracking-
       // design.md § 8, S5). The managed provider's charge is the larger of the
@@ -1004,7 +1003,7 @@ export class DirectGenerationService {
       }
       return result;
     } finally {
-      this.host.spend?.release(userId, reservationKey);
+      await this.host.spend?.release(userId, reservationKey);
     }
   }
 

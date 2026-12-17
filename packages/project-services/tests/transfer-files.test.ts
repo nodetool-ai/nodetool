@@ -6,12 +6,15 @@
  * an in-memory object store.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Asset,
+  addTransferPlacements,
   closeDb,
   listRecoveryCopies,
   listTransferPlacements,
+  lockProjectFiles,
+  withTransaction,
   pendingPlacementPaths
 } from "@nodetool-ai/models";
 import {
@@ -359,5 +362,47 @@ describe("transfer file operations on PostgreSQL", { timeout: 30_000 }, () => {
     expect(await text(projectId, "clip.mp4")).toBe("late clip");
     expect(await pendingPlacementPaths(projectId)).toEqual(new Set());
     expect((await Asset.get<Asset>(assetId))?.metadata).toMatchObject({ workspace_size: clip.byteLength });
+  });
+
+  it("retries a failed delete before placing a newer write at the same path", async () => {
+    const { projectId, notes } = await published();
+    const workspace = folders.get(projectId)!;
+    const remove = vi.spyOn(workspace, "delete").mockRejectedValue(new Error("Delete unavailable"));
+    const later = encoder.encode("new notes");
+
+    expect(await send(projectId, false, [
+      { op: "delete_workspace_file", path: "notes.txt", base_hash: sha(notes) }
+    ], [])).toMatchObject({ outcome: "committed" });
+    expect(await send(projectId, false, [
+      { op: "put_workspace_file", path: "notes.txt", hash: sha(later), size: later.byteLength, base_hash: null },
+      { op: "put_workspace_file", path: "other.txt", hash: sha(later), size: later.byteLength, base_hash: null }
+    ], [later])).toMatchObject({ outcome: "committed" });
+
+    expect(await text(projectId, "other.txt")).toBe("new notes");
+    const notesBeforeSweep = await text(projectId, "notes.txt");
+    remove.mockRestore();
+    const swept = await sweepTransferPlacements(server.storage, new Date(Date.now() + 31_000));
+    expect(await text(projectId, "notes.txt")).toBe("new notes");
+    expect(notesBeforeSweep).toBe("cloud notes");
+    expect(swept).toBe(2);
+    expect(await listTransferPlacements(projectId)).toEqual([]);
+  });
+
+  it("orders successive commits of the same path within one millisecond", async () => {
+    const projectId = id();
+    const now = new Date();
+    const file = { projectId, userId: OWNER, path: "notes.txt" };
+    const older = { ...file, transferId: id(), hash: null };
+    const newer = { ...file, transferId: id(), hash: sha(encoder.encode("new notes")) };
+    for (const placement of [older, newer]) {
+      await withTransaction(async () => {
+        await lockProjectFiles(projectId);
+        await addTransferPlacements([placement], now);
+      });
+    }
+
+    const [first, second] = await listTransferPlacements(projectId);
+    expect(Date.parse(second!.created_at)).toBeGreaterThan(Date.parse(first!.created_at));
+    expect([first!.transfer_id, second!.transfer_id]).toEqual([older.transferId, newer.transferId]);
   });
 });

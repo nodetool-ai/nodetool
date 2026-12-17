@@ -97,8 +97,13 @@ export function sendWhenDue(
 export const useCloudWindowWorkflowDrafts = (manager: WorkflowManagerStore): void => {
   useEffect(() => {
     const client = desktopCloudLocalDraftsClient();
-    if (!CLOUD_WINDOW || !client) {
+    if (!CLOUD_WINDOW) {
       return;
+    }
+    if (!client) {
+      return registerCloudWindowFlush(async () =>
+        Object.values(manager.getState().nodeStores).every((nodeStore) => !nodeStore.getState().workflowIsDirty)
+      );
     }
     const origin = CLOUD_WINDOW;
     const store = new LocalDraftStore(client);
@@ -174,12 +179,14 @@ export const useCloudWindowWorkflowDrafts = (manager: WorkflowManagerStore): voi
     window.addEventListener("online", reconnected);
     const unregister = registerCloudWindowFlush(async () => {
       const nodeStores = manager.getState().nodeStores;
-      await Promise.allSettled(
-        [...entries].map(([id, entry]) => {
-          const nodeStore = nodeStores[id];
-          return entry.mirror && nodeStore ? entry.mirror.flush(workflowSnapshot(nodeStore)) : Promise.resolve(true);
+      const results = await Promise.allSettled(
+        Object.entries(nodeStores).map(async ([id, nodeStore]) => {
+          const snapshot = workflowSnapshot(nodeStore);
+          const mirror = entries.get(id)?.mirror;
+          return mirror ? mirror.flush(snapshot) : !snapshot.dirty;
         })
       );
+      return results.every((result) => result.status === "fulfilled" && result.value);
     });
     return () => {
       unregister();

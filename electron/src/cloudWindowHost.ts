@@ -33,9 +33,9 @@ function windowLike(window: BrowserWindow): WindowLike {
         window.webContents.send(IpcChannels.CLOUD_WINDOW_DOCUMENT, document);
       }
     },
-    sendClosing: () => {
+    sendClosing: (requestId) => {
       if (!window.isDestroyed()) {
-        window.webContents.send(IpcChannels.CLOUD_WINDOW_CLOSING);
+        window.webContents.send(IpcChannels.CLOUD_WINDOW_CLOSING, requestId);
       }
     },
     onClosed: (listener) => {
@@ -89,7 +89,7 @@ export function hasOpenCloudWindow(): boolean {
 }
 
 export async function flushCloudWindowForQuit(
-  options: { readonly abortOnTimeout?: boolean } = {},
+  options: { readonly abortOnFailure?: boolean } = {},
 ): Promise<boolean> {
   if (!shared) {
     return true;

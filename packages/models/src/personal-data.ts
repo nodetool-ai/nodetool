@@ -66,7 +66,7 @@ import { applicationDeployments } from "./schema/application-deployments.js";
 import { appInstances } from "./schema/app-instances.js";
 import { applications, applicationVersions } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";
-import { creditLedger, userSubscriptions } from "./schema/credits.js";
+import { creditLedger, creditReservations, userSubscriptions } from "./schema/credits.js";
 import { externalIdentities } from "./schema/external-identities.js";
 import { generationAttachments } from "./schema/generation-attachments.js";
 import { generationAttempts } from "./schema/generation-attempts.js";
@@ -597,6 +597,7 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
   directStep("nodetool_memories", memories, memories.user_id),
   directStep("cloud_drafts", cloudDrafts, cloudDrafts.user_id),
   directStep("nodetool_deleted_documents", deletedDocuments, deletedDocuments.user_id),
+  directStep("nodetool_credit_reservations", creditReservations, creditReservations.user_id),
   directStep("transfer_placements", transferPlacements, transferPlacements.user_id),
   directStep("recovery_copies", recoveryCopies, recoveryCopies.user_id),
   directStep("transferred_conversations", transferredConversations, transferredConversations.user_id),

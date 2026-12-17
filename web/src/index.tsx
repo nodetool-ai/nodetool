@@ -715,8 +715,10 @@ const CloudWindowBridge = () => {
       }
     };
     const unsubscribe = cloud.onWindowDocument(show);
-    const unsubscribeClosing = cloud.onWindowClosing(() => {
-      void flushCloudWindow().finally(() => cloud.windowFlushed());
+    const unsubscribeClosing = cloud.onWindowClosing((requestId) => {
+      void flushCloudWindow()
+        .then((success) => cloud.windowFlushed(requestId, success))
+        .catch((error: unknown) => console.error("Could not report the cloud draft flush", error));
     });
     // Taken once per page: the main process hands them over only once.
     cloudWindowPending ??= cloud.windowReady();

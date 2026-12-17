@@ -1027,7 +1027,7 @@ export interface IpcRequest {
   [IpcChannels.CLOUD_SOCKET_CLOSE]: CloudSocketCloseInput;
   [IpcChannels.CLOUD_WINDOW_OPEN]: CloudDocumentRef;
   [IpcChannels.CLOUD_WINDOW_READY]: void;
-  [IpcChannels.CLOUD_WINDOW_FLUSHED]: void;
+  [IpcChannels.CLOUD_WINDOW_FLUSHED]: { requestId: number; success: boolean };
   [IpcChannels.CLOUD_LOCAL_CALL]: CloudLocalCall;
   [IpcChannels.SYSTEM_NOTIFICATION_SHOW]: SystemNotificationRequest;
 }
@@ -1170,7 +1170,7 @@ export interface IpcEvents {
   [IpcChannels.CLOUD_ACCOUNT_EVENT]: CloudAccountState;
   [IpcChannels.CLOUD_SOCKET_EVENT]: CloudSocketEvent;
   [IpcChannels.CLOUD_WINDOW_DOCUMENT]: CloudDocumentRef;
-  [IpcChannels.CLOUD_WINDOW_CLOSING]: void;
+  [IpcChannels.CLOUD_WINDOW_CLOSING]: number;
 }
 
 export type PythonPackages = string[];

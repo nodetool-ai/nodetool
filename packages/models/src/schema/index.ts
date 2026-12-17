@@ -48,7 +48,7 @@ export { workerProfiles, workerInstances } from "./workers.js";
 export { triggerInputs } from "./trigger-inputs.js";
 export { runInboxMessages } from "./run-inbox-messages.js";
 export { triggerRegistrations } from "./trigger-registrations.js";
-export { creditLedger, userSubscriptions } from "./credits.js";
+export { creditLedger, creditReservations, userSubscriptions } from "./credits.js";
 export { accessTokens } from "./access-tokens.js";
 export { externalIdentities } from "./external-identities.js";
 export { userEvents } from "./user-events.js";

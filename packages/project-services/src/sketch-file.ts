@@ -493,6 +493,38 @@ const MAX_SKETCH_ARCHIVE_BYTES = 256 * 1024 * 1024;
 /** Largest thumbnail PNG {@link sketchFileThumbnail} inflates. */
 const MAX_SKETCH_THUMBNAIL_BYTES = 16 * 1024 * 1024;
 
+/** Rewrite NodeTool metadata without rendering or changing the other entries. */
+export function rewriteSketchFileMetadata(
+  bytes: Uint8Array,
+  rewrite: (file: Json, rasterPaths: ReadonlySet<string>) => Json
+): Uint8Array {
+  let entries: Record<string, Uint8Array>;
+  let file: unknown;
+  try {
+    entries = unzipBounded(bytes, { maxBytes: MAX_SKETCH_ARCHIVE_BYTES });
+    const metadata = entries[SKETCH_DOCUMENT_ENTRY];
+    if (!metadata) return bytes;
+    file = JSON.parse(strFromU8(metadata));
+  } catch {
+    // Keep an unreadable sketch as-is, so it remains available for repair.
+    return bytes;
+  }
+  if (!isRecord(file) || file["format"] !== SKETCH_FILE_FORMAT) return bytes;
+
+  const rasterPaths = new Set(Object.keys(entries).filter((path) => IMAGE_PATH.test(path)));
+  const rewritten = rewrite(file, rasterPaths);
+  if (fileText(rewritten) === fileText(file)) return bytes;
+
+  const output: Zippable = {};
+  const mimetype = entries["mimetype"];
+  if (mimetype) output["mimetype"] = mimetype;
+  for (const [path, content] of Object.entries(entries)) {
+    if (path !== "mimetype" && path !== SKETCH_DOCUMENT_ENTRY) output[path] = content;
+  }
+  output[SKETCH_DOCUMENT_ENTRY] = [strToU8(fileText(rewritten)), { level: 6 }];
+  return zipSync(output, { level: 0, mtime: ENTRY_DATE });
+}
+
 /** The document text of a sketch zip. Throws when the bytes are no sketch file. */
 export async function decodeSketchFile(bytes: Uint8Array): Promise<string> {
   let entries: Record<string, Uint8Array>;

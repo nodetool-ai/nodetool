@@ -13,7 +13,7 @@
 import { getModelUnitPrice } from "@nodetool-ai/model-pricing";
 import { extractPricingParams } from "@nodetool-ai/node-sdk/pricing-params";
 import type { GenerationRequest, ProcessingContext } from "@nodetool-ai/runtime";
-import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
+import { admitAndReserveSpend, admitSpend, releaseSpend } from "../credit-gate.js";
 import { admitQuota, type QuotaKind } from "../quota-gate.js";
 import { isFiniteNumber } from "./wire-values.js";
 
@@ -78,20 +78,22 @@ export async function admitGenerationRequest(
   reservationKey?: string
 ): Promise<void> {
   const estimatedUsd = estimateGenerationSpend(request);
+  const key = reservationKey && estimatedUsd > 0 ? reservationKey : undefined;
   if (request.provider === "nodetool") {
-    const credit = await admitSpend(
-      userId,
-      estimatedUsd,
-      request.model ? [request.model] : []
-    );
+    const models = request.model ? [request.model] : [];
+    const credit = key
+      ? await admitAndReserveSpend(userId, estimatedUsd, models, key)
+      : await admitSpend(userId, estimatedUsd, models);
     if (!credit.allowed) throw new GenerationRefusedError(credit.reason);
   }
-  const quota = await admitQuota(userId, [
-    { kind: quotaKindOf(String(request.capability)), provider: request.provider }
-  ]);
-  if (!quota.allowed) throw new GenerationRefusedError(quota.reason);
-  if (reservationKey && estimatedUsd > 0) {
-    reserveSpend(userId, reservationKey, estimatedUsd);
+  try {
+    const quota = await admitQuota(userId, [
+      { kind: quotaKindOf(String(request.capability)), provider: request.provider }
+    ]);
+    if (!quota.allowed) throw new GenerationRefusedError(quota.reason);
+  } catch (error) {
+    if (key) await releaseSpend(userId, key);
+    throw error;
   }
 }
 
@@ -115,7 +117,7 @@ export function generationAdmissionFor(
       message.type === "prediction" &&
       TERMINAL_PREDICTION_STATUSES.has(message.status)
     ) {
-      releaseSpend(userId, keyOf(message.id));
+      void releaseSpend(userId, keyOf(message.id));
     }
   });
   return (request, generationId) =>

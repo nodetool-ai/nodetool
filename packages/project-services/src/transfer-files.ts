@@ -366,8 +366,8 @@ async function place(storage: StorageAdapter, workspace: Workspace, placement: T
 
 /**
  * Runs the pending placements of a project, oldest first, under its folder
- * lock. A placement that fails stays for the sweeper, and the ones after it
- * still run. Returns how many ran.
+ * lock. A placement that fails stays for the sweeper and holds newer
+ * placements at the same path. Other paths continue. Returns how many ran.
  */
 export async function runTransferPlacements(storage: StorageAdapter, projectId: string): Promise<number> {
   const project = await Project.get<Project>(projectId);
@@ -376,12 +376,15 @@ export async function runTransferPlacements(storage: StorageAdapter, projectId: 
     const placements = await listTransferPlacements(projectId);
     if (placements.length === 0) return 0;
     const { workspace } = await requireProjectFolder(projectId, project.user_id);
+    const blockedPaths = new Set<string>();
     let done = 0;
     for (const placement of placements) {
+      if (blockedPaths.has(placement.path)) continue;
       try {
         await place(storage, workspace, placement);
         done += 1;
       } catch (error) {
+        blockedPaths.add(placement.path);
         log.warn("A transfer placement failed", {
           projectId,
           placementId: placement.id,

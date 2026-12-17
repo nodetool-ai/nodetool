@@ -27,11 +27,14 @@ export const useCloudWindowDrafts = (
 ): void => {
   useEffect(() => {
     const client = desktopCloudLocalDraftsClient();
-    if (!CLOUD_WINDOW || !client) {
+    if (!CLOUD_WINDOW) {
       return;
     }
     const origin = CLOUD_WINDOW;
     const editor = makeEditor(documentId);
+    if (!client) {
+      return registerCloudWindowFlush(async () => !editor.dirty());
+    }
     const statusKey = cloudSyncStatusKey(editor.kind, documentId);
     let driver: CloudWindowDraftDriver | null = null;
     let disposed = false;
@@ -56,7 +59,7 @@ export const useCloudWindowDrafts = (
     };
     const timer = window.setInterval(tick, SAVER_TICK_MS);
     const unsubscribe = subscribe(tick);
-    const unregister = registerCloudWindowFlush(async () => driver?.flush());
+    const unregister = registerCloudWindowFlush(async () => driver ? driver.flush() : !editor.dirty());
     const unregisterDiscard = registerCloudWindowDraftDiscard(editor.kind, documentId, async () => driver?.discard());
     return () => {
       disposed = true;

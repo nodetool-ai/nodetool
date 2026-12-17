@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
  * Credit grants per user. Spend is not written here — it already lives in
@@ -37,3 +37,19 @@ export const userSubscriptions = sqliteTable("nodetool_user_subscriptions", {
   created_at: text("created_at").notNull(),
   updated_at: text("updated_at").notNull()
 });
+
+/** A temporary hold on an account's balance until prediction costs land. */
+export const creditReservations = sqliteTable(
+  "nodetool_credit_reservations",
+  {
+    user_id: text("user_id").notNull(),
+    id: text("id").primaryKey(),
+    reservation_key: text("reservation_key").notNull(),
+    estimated_microusd: integer("estimated_microusd").notNull(),
+    expires_at: text("expires_at").notNull()
+  },
+  (table) => [
+    uniqueIndex("idx_credit_reservations_user_key").on(table.user_id, table.reservation_key),
+    index("idx_credit_reservations_expiry").on(table.expires_at)
+  ]
+);
