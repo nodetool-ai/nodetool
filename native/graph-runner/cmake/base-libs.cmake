@@ -50,7 +50,12 @@ FetchContent_Declare(stb
   URL_HASH SHA256=1b59a668a789a28a8fd4e01ff1413eec7eaeb28688bafdc66ec7068f4e7095e1
   EXCLUDE_FROM_ALL)
 
-FetchContent_MakeAvailable(quickjs nlohmann_json sqlite_amalgamation sqlite_vec stb)
+# A parent project that already declared the JSON library shares its target.
+if(TARGET nlohmann_json::nlohmann_json)
+  FetchContent_MakeAvailable(quickjs sqlite_amalgamation sqlite_vec stb)
+else()
+  FetchContent_MakeAvailable(quickjs nlohmann_json sqlite_amalgamation sqlite_vec stb)
+endif()
 
 if(NOT TARGET gr_sqlite)
   # QuickJS-ng casts js_realloc to DynBufReallocFunc*. The cast is safe on every

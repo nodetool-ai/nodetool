@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import NodeTool.Dock
 import NodeTool.UiPrimitives as Ui
 
@@ -11,6 +12,9 @@ Item {
     property string maximizedGroup: ""
     readonly property real emptyRegionExtent: Ui.Metrics.xl * 8
     property string dragPanel: ""
+    property real dragPointerX: 0
+    property real dragPointerY: 0
+    property point overlayOrigin: Qt.point(0, 0)
     readonly property int layoutEpoch: store.layoutEpoch
     readonly property int layoutRevision: store.layoutRevision
     // Session-only side collapse state: a layout epoch reset or reveal restores it.
@@ -85,9 +89,39 @@ Item {
     onRightExtentChanged: noteGeometry()
     onBottomExtentChanged: noteGeometry()
     onMaxTChanged: noteGeometry()
+    onGeometryEpochChanged: {
+        if (dragPanel !== "") {
+            syncOverlayOrigin()
+        }
+    }
+    onVisibleChanged: {
+        if (!visible && dragPanel !== "") {
+            cancelDrag()
+        }
+    }
 
     function noteGeometry(): void {
         geometryTick.request()
+    }
+    function syncOverlayOrigin(): void {
+        const target = dragOverlayLayer.parent
+        if (!target || target === root) {
+            overlayOrigin = Qt.point(0, 0)
+            return
+        }
+        overlayOrigin = root.mapToItem(target, 0, 0)
+    }
+    function dragDestinationText(): string {
+        if (!slotReg.dragActive) {
+            return ""
+        }
+        if (slotReg.dragKind === "region") {
+            return slotReg.dragRegion
+        }
+        if (slotReg.dragKind === "tab" || slotReg.dragZone === "center") {
+            return qsTr("this group")
+        }
+        return qsTr("split %1").arg(slotReg.dragZone)
     }
     function lerp(from: real, to: real): real {
         return from + (to - from) * maxT
@@ -155,6 +189,9 @@ Item {
         maximizedGroup = maximizedGroup !== "" ? "" : groupId
     }
     function beginDrag(panelId: string): void {
+        dragPointerX = 0
+        dragPointerY = 0
+        syncOverlayOrigin()
         dragPanel = panelId
         slotReg.clearDrag()
     }
@@ -163,6 +200,12 @@ Item {
         slotReg.clearDrag()
     }
     function updateDrag(x: real, y: real): void {
+        if (dragPanel === "") {
+            return
+        }
+        syncOverlayOrigin()
+        dragPointerX = x
+        dragPointerY = y
         slotReg.updateDrag(root, store, dragPanel, x, y, tabStripHeight, emptyRegionExtent, maximizedGroup)
     }
     function finishDrag(): void {
@@ -268,16 +311,82 @@ Item {
             onResizeRequested: next => root.store.resizeRegion(modelData, next, root.width, root.height)
         }
     }
-    Rectangle {
-        objectName: "dockDropOverlay"
-        visible: slotReg.dragActive
+    // Parented to the window content item so drag previews render above sibling
+    // StablePanelHost panels while remaining beneath modal/context popups in Overlay.overlay.
+    Item {
+        id: dragOverlayLayer
+        objectName: "dockDragOverlayLayer"
+        parent: root.Window.contentItem ? root.Window.contentItem : root
+        visible: root.visible && root.dragPanel !== ""
         z: Ui.Metrics.layerOverlay
-        color: Ui.Theme.actionSelected
-        border.color: Ui.Theme.accentPrimary
-        border.width: Ui.Metrics.micro
-        x: slotReg.dragOverlayX
-        y: slotReg.dragOverlayY
-        width: slotReg.dragOverlayWidth
-        height: slotReg.dragOverlayHeight
+        x: root.overlayOrigin.x
+        y: root.overlayOrigin.y
+        width: root.width
+        height: root.height
+        onParentChanged: root.syncOverlayOrigin()
+
+        Rectangle {
+            id: dockDropOverlay
+            objectName: "dockDropOverlay"
+            visible: slotReg.dragActive && slotReg.dragOverlayWidth > 0 && slotReg.dragOverlayHeight > 0
+            color: Qt.alpha(Ui.Theme.accentPrimary, 0.18)
+            border.color: Ui.Theme.accentPrimary
+            border.width: Ui.Metrics.micro
+            radius: Ui.Metrics.radiusControl
+            x: slotReg.dragOverlayX
+            y: slotReg.dragOverlayY
+            width: slotReg.dragOverlayWidth
+            height: slotReg.dragOverlayHeight
+        }
+
+        Rectangle {
+            id: dockDragPreview
+            objectName: "dockDragPreview"
+            visible: root.dragPanel !== ""
+            readonly property string panelTitle: root.dragPanel !== "" && root.layoutRevision >= 0
+                ? root.store.panelTitle(root.dragPanel)
+                : ""
+            readonly property string panelIcon: root.dragPanel !== "" && root.layoutRevision >= 0
+                ? root.store.panelIcon(root.dragPanel)
+                : ""
+            readonly property string destination: slotReg.dragActive ? root.dragDestinationText() : ""
+            readonly property real desiredX: root.dragPointerX + Ui.Metrics.lg
+            readonly property real desiredY: root.dragPointerY + Ui.Metrics.lg
+            x: Math.max(0, Math.min(Math.max(0, dragOverlayLayer.width - dockDragPreview.width), dockDragPreview.desiredX))
+            y: Math.max(0, Math.min(Math.max(0, dragOverlayLayer.height - dockDragPreview.height), dockDragPreview.desiredY))
+            width: previewRow.implicitWidth + Ui.Metrics.md * 2
+            height: Math.max(Ui.Metrics.compact, previewRow.implicitHeight + Ui.Metrics.xs * 2)
+            radius: Ui.Metrics.radiusOverlay
+            color: Ui.Theme.surfaceOverlay
+            border.color: Ui.Theme.accentPrimary
+            border.width: Ui.Metrics.border
+
+            Row {
+                id: previewRow
+                anchors.centerIn: parent
+                spacing: Ui.Metrics.sm
+
+                Ui.Icon {
+                    id: previewIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: dockDragPreview.panelIcon
+                    visible: previewIcon.name !== ""
+                    tone: Ui.Text.Primary
+                }
+                Ui.Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: dockDragPreview.panelTitle
+                    role: Ui.Typography.SansLabel
+                    tone: Ui.Text.Primary
+                }
+                Ui.Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: dockDragPreview.destination !== ""
+                    text: "→ " + dockDragPreview.destination
+                    role: Ui.Typography.SansCaption
+                    tone: Ui.Text.Secondary
+                }
+            }
+        }
     }
 }

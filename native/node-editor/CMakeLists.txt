@@ -343,7 +343,7 @@ add_library(node_editor_core STATIC
  src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
  src/mcp/EditorMcpJson.h src/mcp/EditorMcpProxy.cpp src/mcp/EditorMcpProxy.h
  src/mcp/EditorMcpHost.cpp src/mcp/EditorMcpHost.h
- src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/TriggerTestDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/TriggerTestDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/host/PanelBindings.cpp src/host/PanelBindings.h
  src/library/LocalAssetPreviews.cpp src/library/LocalAssetPreviews.h
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
@@ -354,7 +354,7 @@ qt_add_shaders(node_editor_core "node_editor_canvas_shaders"
     PREFIX "/nodetool/nodeeditor"
     BASE src/canvas
     FILES src/canvas/shaders/grid.vert src/canvas/shaders/grid.frag)
-target_include_directories(node_editor_core PUBLIC src third_party)
+target_include_directories(node_editor_core PUBLIC src third_party ${CMAKE_CURRENT_SOURCE_DIR}/../commands/src)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(NODE_EDITOR_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)

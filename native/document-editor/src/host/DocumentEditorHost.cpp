@@ -123,6 +123,9 @@ QString versionRouterFor(DocumentKind kind) {
         return QStringLiteral("image_document");
     case DocumentKind::Timeline:
         return QStringLiteral("timeline");
+    case DocumentKind::NativeGame:
+        // openDocument refuses games, so no version list is asked for one.
+        return {};
     case DocumentKind::JsScript:
         return QStringLiteral("jsscript");
     case DocumentKind::Application:
@@ -652,6 +655,11 @@ void DocumentEditorHost::detachChatSession() {
 }
 
 void DocumentEditorHost::openDocument(const QString &documentId, DocumentKind kind) {
+    if (kind == DocumentKind::NativeGame) {
+        emit documentOpenFailed(documentId,
+                                QStringLiteral("The document editor does not open native games."));
+        return;
+    }
     open(documentId, kind, false);
 }
 
@@ -811,7 +819,7 @@ void DocumentEditorHost::resolveEmbedPreview(const QString &embedSrc) {
 
 
 void DocumentEditorHost::refreshDocumentMetadata() {
-    if (!m_backend || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
         return;
     }
     const QString docId = m_documentId;
@@ -824,7 +832,7 @@ void DocumentEditorHost::refreshDocumentMetadata() {
 }
 
 void DocumentEditorHost::refreshSnapshots() {
-    if (!m_backend || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
         return;
     }
     QPointer<DocumentEditorHost> self(this);

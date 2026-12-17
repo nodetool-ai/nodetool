@@ -6,8 +6,11 @@ namespace nodetool::game {
 // Thread affinity: single simulation thread only.
 class PhysicsWorld final : public SpatialWorld {
 public:
-  explicit PhysicsWorld(std::span<const RuntimeEntity3D> entities,
-                        Vec3 gravity = {0.0, -9.81, 0.0});
+  explicit PhysicsWorld(
+      std::span<const RuntimeEntity3D> entities,
+      Vec3 gravity = {0.0, -9.81, 0.0},
+      std::span<const schema::NativeGamePhysicsMaterial> materials = {},
+      std::span<const schema::NativeGameJoint3D> joints = {});
   ~PhysicsWorld() override;
   PhysicsWorld(PhysicsWorld &&) noexcept;
   PhysicsWorld &operator=(PhysicsWorld &&) noexcept;
@@ -21,6 +24,11 @@ public:
   SpatialQueryResult queryTyped(const SpatialQuery &query) const override;
   PhysicsSnapshot snapshotTyped() const override;
   void restoreTyped(const PhysicsSnapshot &saved) override;
+
+  void applyTorqueTyped(const std::string &entityId, const Vec3 &torque) override;
+  void setAngularVelocityTyped(const std::string &entityId, const Vec3 &omega) override;
+  std::optional<Vec3> angularVelocityTyped(const std::string &entityId) const override;
+  void setJointsTyped(std::span<const schema::NativeGameJoint3D> joints) override;
 
 private:
   struct Impl;

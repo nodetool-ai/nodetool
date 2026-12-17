@@ -74,6 +74,15 @@ AudioDevice::AudioDevice(Backend backend, std::uint32_t rate)
     return;
   }
   impl_->initialized = true;
+}
+void AudioDevice::start() {
+  if (!impl_->initialized || impl_->active) {
+    return;
+  }
+  // The callback can run inside ma_device_start. Prime the zero-filled
+  // stereo ring with two 60 Hz ticks before handing it to the device.
+  impl_->write.store(std::size_t{2} * (impl_->rate / 30),
+                     std::memory_order_release);
   const auto started = ma_device_start(&impl_->device);
   if (started != MA_SUCCESS) {
     impl_->error = "Audio output start failed: " + std::to_string(started);
@@ -106,6 +115,21 @@ std::size_t AudioDevice::submit(std::span<const float> stereo) {
   impl_->write.store(w + n, std::memory_order_release);
   return n / 2;
 }
+
+std::size_t AudioDevice::framesToRefill(std::size_t framesPerTick) const noexcept {
+  if (!impl_->active || impl_->backend == Backend::Null) {
+    return framesPerTick;
+  }
+  if (impl_->flush.load(std::memory_order_acquire)) {
+    return 0;
+  }
+  const auto written = impl_->write.load(std::memory_order_relaxed);
+  const auto read = impl_->read.load(std::memory_order_acquire);
+  const auto buffered = (written - read) / 2;
+  const auto target = 2 * framesPerTick;
+  return buffered < target ? target - buffered : 0;
+}
+
 void AudioDevice::clear() {
   if (impl_->backend == Backend::System) {
     impl_->flush.store(true, std::memory_order_release);

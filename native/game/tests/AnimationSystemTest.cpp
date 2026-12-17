@@ -6,13 +6,17 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <mutex>
 #include <new>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 
 #if defined(__has_feature)
@@ -84,9 +88,80 @@ void operator delete(void *memory, std::size_t, std::align_val_t) noexcept {
 }
 #endif
 
+namespace nodetool::game {
+
+struct WorkerPoolTestAccess {
+  template <typename HookFn, typename BodyFn>
+  static void withSpawnHook(std::size_t workerCount, HookFn &&hook,
+                            BodyFn &&body) {
+    auto &callable = hook;
+    using Callable = std::remove_reference_t<decltype(callable)>;
+    const auto trampoline = [](void *context, std::size_t workerIndex) {
+      (*static_cast<Callable *>(context))(workerIndex);
+    };
+    WorkerPool pool(workerCount, trampoline, &callable);
+    body(pool);
+  }
+};
+
+} // namespace nodetool::game
+
 namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
+
+// Thread affinity: thread-safe (synchronized by mutex_ and cv_).
+class ReusableBarrier {
+public:
+  explicit ReusableBarrier(std::size_t participantCount)
+      : participantCount_(participantCount) {}
+
+  void arriveAndWait() {
+    std::unique_lock lock(mutex_);
+    const std::uint64_t gen = generation_;
+    if (++arrived_ == participantCount_) {
+      arrived_ = 0;
+      ++generation_;
+      cv_.notify_all();
+    } else {
+      cv_.wait(lock, [this, gen] { return generation_ != gen; });
+    }
+  }
+
+private:
+  std::size_t participantCount_ = 1;
+  std::size_t arrived_ = 0;
+  std::uint64_t generation_ = 0;
+  std::mutex mutex_;
+  std::condition_variable cv_;
+};
+
+// Thread affinity: thread-safe (synchronized by mutex_ and cv_).
+class ResettableEvent {
+public:
+  void reset() {
+    std::scoped_lock lock(mutex_);
+    signaled_ = false;
+  }
+
+  void signal() {
+    {
+      std::scoped_lock lock(mutex_);
+      signaled_ = true;
+    }
+    cv_.notify_all();
+  }
+
+  void wait() {
+    std::unique_lock lock(mutex_);
+    cv_.wait(lock, [this] { return signaled_; });
+  }
+
+private:
+  bool signaled_ = false;
+  std::mutex mutex_;
+  std::condition_variable cv_;
+};
 
 void check(bool condition, const std::string &message) {
   if (!condition) {
@@ -371,6 +446,560 @@ void testWorkerPool() {
     });
     afterRecovery = recoveryCount.load();
     check(afterRecovery == 64, "WorkerPool reusable after exception");
+  }
+}
+
+void testWorkerPoolConcurrentExternalSerialization() {
+  auto runConcurrentPair = [](WorkerPool &pool, std::size_t countA,
+                              std::size_t batchA, std::size_t countB,
+                              std::size_t batchB, bool expectOnlyWorker0,
+                              const std::string &label) {
+    constexpr std::size_t kRounds = 64;
+    ReusableBarrier roundStart(2);
+    ReusableBarrier roundEnd(2);
+    ResettableEvent worker0Entered;
+
+    std::atomic<int> worker0Active{0};
+    std::atomic<bool> overlapDetected{false};
+    std::atomic<bool> unexpectedWorkerIndex{false};
+    std::atomic<std::size_t> worker0Entries{0};
+
+    // Non-atomic per-worker scratch storage: any concurrent entry on worker 0
+    // corrupts counts and triggers a ThreadSanitizer data race.
+    std::uint64_t worker0Scratch = 0;
+    std::vector<std::uint64_t> perWorkerItems(pool.workerCount(), 0);
+
+    auto exerciseWorker0 = [&]() {
+      const int prev = worker0Active.fetch_add(1, std::memory_order_acq_rel);
+      if (prev != 0) {
+        overlapDetected.store(true, std::memory_order_relaxed);
+      }
+      worker0Entries.fetch_add(1, std::memory_order_relaxed);
+      std::uint64_t acc = worker0Scratch;
+      for (int step = 0; step < 512; ++step) {
+        acc += 1;
+        if (worker0Active.load(std::memory_order_acquire) != 1) {
+          overlapDetected.store(true, std::memory_order_relaxed);
+        }
+      }
+      worker0Scratch = acc;
+      const int beforeSub =
+          worker0Active.fetch_sub(1, std::memory_order_acq_rel);
+      if (beforeSub != 1) {
+        overlapDetected.store(true, std::memory_order_relaxed);
+      }
+    };
+
+    auto runCaller = [&](bool isCallerA) {
+      const std::size_t myCount = isCallerA ? countA : countB;
+      const std::size_t myBatch = isCallerA ? batchA : batchB;
+      for (std::size_t round = 0; round < kRounds; ++round) {
+        const bool iSignalFirst = ((round % 2 == 0) == isCallerA);
+        if (isCallerA) {
+          worker0Entered.reset();
+        }
+        roundStart.arriveAndWait();
+
+        if (!iSignalFirst) {
+          worker0Entered.wait();
+        }
+
+        std::atomic<bool> signaledThisRound{false};
+        pool.parallelForIndexed(
+            myCount, myBatch,
+            [&](std::size_t workerIndex, std::size_t begin, std::size_t end) {
+              if (workerIndex >= perWorkerItems.size() ||
+                  (expectOnlyWorker0 && workerIndex != 0)) {
+                unexpectedWorkerIndex.store(true, std::memory_order_relaxed);
+                return;
+              }
+              if (workerIndex == 0) {
+                if (iSignalFirst &&
+                    !signaledThisRound.exchange(true,
+                                                 std::memory_order_acq_rel)) {
+                  // Enter worker 0, wake the peer while holding callMutex_,
+                  // then complete bounded non-atomic scratch work.
+                  const int prev =
+                      worker0Active.fetch_add(1, std::memory_order_acq_rel);
+                  if (prev != 0) {
+                    overlapDetected.store(true, std::memory_order_relaxed);
+                  }
+                  worker0Entries.fetch_add(1, std::memory_order_relaxed);
+                  worker0Entered.signal();
+                  std::uint64_t acc = worker0Scratch;
+                  for (int step = 0; step < 512; ++step) {
+                    acc += 1;
+                    if (worker0Active.load(std::memory_order_acquire) != 1) {
+                      overlapDetected.store(true, std::memory_order_relaxed);
+                    }
+                  }
+                  worker0Scratch = acc;
+                  const int beforeSub =
+                      worker0Active.fetch_sub(1, std::memory_order_acq_rel);
+                  if (beforeSub != 1) {
+                    overlapDetected.store(true, std::memory_order_relaxed);
+                  }
+                } else {
+                  exerciseWorker0();
+                }
+              }
+              perWorkerItems[workerIndex] += static_cast<std::uint64_t>(end - begin);
+            });
+
+        // Guarantee the peer wakes even if background workers consumed every
+        // batch of a multi-batch dispatch before worker 0 claimed one.
+        if (iSignalFirst) {
+          worker0Entered.signal();
+        }
+        roundEnd.arriveAndWait();
+      }
+    };
+
+    {
+      std::jthread threadA([&] { runCaller(true); });
+      std::jthread threadB([&] { runCaller(false); });
+    }
+
+    check(!overlapDetected.load(std::memory_order_acquire),
+          label + ": worker 0 overlapped between concurrent external callers");
+    check(!unexpectedWorkerIndex.load(std::memory_order_acquire),
+          label + ": unexpected worker index observed");
+    const std::size_t entries = worker0Entries.load(std::memory_order_acquire);
+    check(entries > 0, label + ": worker 0 executed at least once");
+    check(worker0Scratch == static_cast<std::uint64_t>(entries) * 512u,
+          label + ": non-atomic worker 0 scratch count mismatch");
+    const std::uint64_t totalItems = std::accumulate(
+        perWorkerItems.begin(), perWorkerItems.end(), std::uint64_t{0});
+    check(totalItems == static_cast<std::uint64_t>(kRounds) *
+                            static_cast<std::uint64_t>(countA + countB),
+          label + ": total processed items mismatch");
+  };
+
+  // (a1) Multi-batch + single-batch concurrent external dispatches on WorkerPool(4).
+  {
+    WorkerPool pool(4);
+    runConcurrentPair(pool, 128, 4, 8, 16, false,
+                      "WorkerPool(4) multi-batch + single-batch");
+  }
+
+  // (a2) Single-batch + single-batch concurrent external dispatches on WorkerPool(4).
+  {
+    WorkerPool pool(4);
+    runConcurrentPair(pool, 8, 16, 12, 16, true,
+                      "WorkerPool(4) single-batch + single-batch");
+  }
+
+  // (a3) Concurrent external dispatches on WorkerPool(1).
+  {
+    WorkerPool pool(1);
+    runConcurrentPair(pool, 64, 8, 8, 16, true,
+                      "WorkerPool(1) multi-batch + single-batch");
+    runConcurrentPair(pool, 8, 16, 12, 16, true,
+                      "WorkerPool(1) single-batch + single-batch");
+  }
+
+  // (a4) 4-thread mixed stress on WorkerPool(4) and WorkerPool(1).
+  for (const std::size_t poolWorkers : {std::size_t{4}, std::size_t{1}}) {
+    WorkerPool pool(poolWorkers);
+    constexpr std::size_t kCallers = 4;
+    constexpr std::size_t kRounds = 48;
+    ReusableBarrier barrier(kCallers);
+    std::atomic<int> worker0Active{0};
+    std::atomic<bool> overlapDetected{false};
+    std::uint64_t worker0Scratch = 0;
+    std::vector<std::uint64_t> perWorkerItems(pool.workerCount(), 0);
+    std::atomic<std::size_t> worker0Entries{0};
+
+    {
+      std::vector<std::jthread> callers;
+      callers.reserve(kCallers);
+      for (std::size_t tid = 0; tid < kCallers; ++tid) {
+        callers.emplace_back([&, tid] {
+          const bool singleBatch = (tid % 2 == 1);
+          const std::size_t count = singleBatch ? 8 : 64;
+          const std::size_t batch = singleBatch ? 16 : 8;
+          for (std::size_t round = 0; round < kRounds; ++round) {
+            barrier.arriveAndWait();
+            pool.parallelForIndexed(
+                count, batch,
+                [&](std::size_t workerIndex, std::size_t begin,
+                    std::size_t end) {
+                  if (workerIndex == 0) {
+                    const int prev =
+                        worker0Active.fetch_add(1, std::memory_order_acq_rel);
+                    if (prev != 0) {
+                      overlapDetected.store(true, std::memory_order_relaxed);
+                    }
+                    worker0Entries.fetch_add(1, std::memory_order_relaxed);
+                    for (int step = 0; step < 128; ++step) {
+                      worker0Scratch += 1;
+                    }
+                    const int beforeSub =
+                        worker0Active.fetch_sub(1, std::memory_order_acq_rel);
+                    if (beforeSub != 1) {
+                      overlapDetected.store(true, std::memory_order_relaxed);
+                    }
+                  }
+                  perWorkerItems[workerIndex] +=
+                      static_cast<std::uint64_t>(end - begin);
+                });
+          }
+        });
+      }
+    }
+
+    check(!overlapDetected.load(std::memory_order_acquire),
+          "4-thread mixed stress worker 0 overlap on WorkerPool(" +
+              std::to_string(poolWorkers) + ")");
+    check(worker0Scratch ==
+              static_cast<std::uint64_t>(
+                  worker0Entries.load(std::memory_order_acquire)) *
+                  128u,
+          "4-thread mixed stress worker 0 scratch mismatch on WorkerPool(" +
+              std::to_string(poolWorkers) + ")");
+    const std::uint64_t totalItems = std::accumulate(
+        perWorkerItems.begin(), perWorkerItems.end(), std::uint64_t{0});
+    check(totalItems == static_cast<std::uint64_t>(kRounds) * (64u * 2u + 8u * 2u),
+          "4-thread mixed stress total items mismatch on WorkerPool(" +
+              std::to_string(poolWorkers) + ")");
+  }
+}
+
+void testWorkerPoolReentrantInlineAndRecovery() {
+  // (b1) Re-entrant multi-batch and single-batch from inside single-batch on WorkerPool(4).
+  {
+    WorkerPool pool(4);
+    std::vector<int> nestedMultiHits(32, 0);
+    std::vector<int> nestedSingleHits(4, 0);
+    std::size_t nestedParallelForTotal = 0;
+    bool allIndicesPreserved = true;
+
+    pool.parallelForIndexed(
+        4, 16, [&](std::size_t outerIdx, std::size_t ob, std::size_t oe) {
+          allIndicesPreserved = allIndicesPreserved && (outerIdx == 0);
+          (void)ob;
+          (void)oe;
+
+          // Nested multi-batch dispatch: would deadlock on callMutex_ if
+          // ActivePoolGuard(this, 0) were not installed before the inline path.
+          pool.parallelForIndexed(
+              nestedMultiHits.size(), 4,
+              [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                allIndicesPreserved =
+                    allIndicesPreserved && (innerIdx == outerIdx);
+                for (std::size_t i = ib; i < ie; ++i) {
+                  nestedMultiHits[i] += 1;
+                }
+              });
+
+          // Nested single-batch dispatch.
+          pool.parallelForIndexed(
+              nestedSingleHits.size(), 16,
+              [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                allIndicesPreserved =
+                    allIndicesPreserved && (innerIdx == outerIdx);
+                for (std::size_t i = ib; i < ie; ++i) {
+                  nestedSingleHits[i] += 1;
+                }
+              });
+
+          // Nested parallelFor.
+          pool.parallelFor(16, 4, [&](std::size_t ib, std::size_t ie) {
+            nestedParallelForTotal += (ie - ib);
+          });
+        });
+
+    check(allIndicesPreserved,
+          "WorkerPool(4) single-batch re-entrant calls preserved worker index 0");
+    for (const int h : nestedMultiHits) {
+      check(h == 1, "WorkerPool(4) single-batch nested multi-batch hit once");
+    }
+    for (const int h : nestedSingleHits) {
+      check(h == 1, "WorkerPool(4) single-batch nested single-batch hit once");
+    }
+    check(nestedParallelForTotal == 16,
+          "WorkerPool(4) single-batch nested parallelFor completed");
+  }
+
+  // (b2) Re-entrant dispatches from inside WorkerPool(1) (both multi-batch and single-batch).
+  {
+    WorkerPool pool(1);
+    bool allIndicesPreserved = true;
+    std::vector<int> outerHits(16, 0);
+    std::size_t nestedMultiTotal = 0;
+    std::size_t nestedSingleTotal = 0;
+
+    pool.parallelForIndexed(
+        outerHits.size(), 4,
+        [&](std::size_t outerIdx, std::size_t ob, std::size_t oe) {
+          allIndicesPreserved = allIndicesPreserved && (outerIdx == 0);
+          for (std::size_t i = ob; i < oe; ++i) {
+            outerHits[i] += 1;
+          }
+          pool.parallelForIndexed(
+              24, 4, [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                allIndicesPreserved =
+                    allIndicesPreserved && (innerIdx == outerIdx);
+                nestedMultiTotal += (ie - ib);
+              });
+          pool.parallelForIndexed(
+              4, 16, [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                allIndicesPreserved =
+                    allIndicesPreserved && (innerIdx == outerIdx);
+                nestedSingleTotal += (ie - ib);
+              });
+        });
+
+    check(allIndicesPreserved,
+          "WorkerPool(1) multi-batch re-entrant calls preserved worker index 0");
+    for (const int h : outerHits) {
+      check(h == 1, "WorkerPool(1) outer element visited once");
+    }
+    check(nestedMultiTotal == std::size_t{4} * std::size_t{24},
+          "WorkerPool(1) nested multi-batch item count");
+    check(nestedSingleTotal == std::size_t{4} * std::size_t{4},
+          "WorkerPool(1) nested single-batch item count");
+
+    // Outer single-batch on WorkerPool(1) -> nested multi-batch.
+    std::size_t singleOuterNestedTotal = 0;
+    pool.parallelForIndexed(
+        4, 16, [&](std::size_t outerIdx, std::size_t, std::size_t) {
+          allIndicesPreserved = allIndicesPreserved && (outerIdx == 0);
+          pool.parallelForIndexed(
+              20, 5, [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                allIndicesPreserved =
+                    allIndicesPreserved && (innerIdx == outerIdx);
+                singleOuterNestedTotal += (ie - ib);
+              });
+        });
+    check(allIndicesPreserved && singleOuterNestedTotal == 20,
+          "WorkerPool(1) single-batch re-entrant multi-batch succeeded");
+  }
+
+  // (b3) Re-entrant dispatches from inside multi-batch on WorkerPool(4) preserve each worker's index,
+  // and nested dispatch onto a second WorkerPool restores the outer pool's worker index.
+  {
+    WorkerPool poolA(4);
+    WorkerPool poolB(2);
+    std::atomic<bool> mismatch{false};
+    std::atomic<std::size_t> totalNested{0};
+
+    poolA.parallelForIndexed(
+        128, 4, [&](std::size_t outerIdx, std::size_t ob, std::size_t oe) {
+          (void)ob;
+          (void)oe;
+          poolA.parallelForIndexed(
+              16, 4, [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                if (innerIdx != outerIdx) {
+                  mismatch.store(true, std::memory_order_relaxed);
+                }
+                totalNested.fetch_add(ie - ib, std::memory_order_relaxed);
+              });
+          poolA.parallelForIndexed(
+              3, 8, [&](std::size_t innerIdx, std::size_t ib, std::size_t ie) {
+                if (innerIdx != outerIdx) {
+                  mismatch.store(true, std::memory_order_relaxed);
+                }
+                totalNested.fetch_add(ie - ib, std::memory_order_relaxed);
+              });
+          // Cross-pool dispatch into poolB must get worker index 0 on poolB
+          // and restore poolA's active worker context on return.
+          poolB.parallelForIndexed(
+              4, 16, [&](std::size_t bIdx, std::size_t, std::size_t) {
+                if (bIdx != 0) {
+                  mismatch.store(true, std::memory_order_relaxed);
+                }
+              });
+          poolA.parallelForIndexed(
+              4, 16, [&](std::size_t restoredIdx, std::size_t, std::size_t) {
+                if (restoredIdx != outerIdx) {
+                  mismatch.store(true, std::memory_order_relaxed);
+                }
+              });
+        });
+
+    check(!mismatch.load(std::memory_order_acquire),
+          "WorkerPool(4) multi-batch and cross-pool re-entrancy preserved worker index");
+    check(totalNested.load(std::memory_order_acquire) ==
+              std::size_t{32} * std::size_t{16 + 3},
+          "WorkerPool(4) multi-batch nested item count");
+  }
+
+  // (b4) Exception from inline external dispatch releases callMutex_ and restores TLS guard.
+  for (const std::size_t workers : {std::size_t{4}, std::size_t{1}}) {
+    WorkerPool pool(workers);
+    bool caught = false;
+    try {
+      pool.parallelForIndexed(
+          4, 16, [&](std::size_t, std::size_t, std::size_t) {
+            throw std::runtime_error("inline dispatch failure");
+          });
+    } catch (const std::runtime_error &err) {
+      caught = (std::string(err.what()) == "inline dispatch failure");
+    }
+    check(caught, "Inline external dispatch propagated exception");
+
+    // Verify another thread can acquire callMutex_ and dispatch without deadlock.
+    std::atomic<std::size_t> otherThreadCount{0};
+    {
+      std::jthread other([&] {
+        pool.parallelForIndexed(
+            32, 4, [&](std::size_t, std::size_t begin, std::size_t end) {
+              otherThreadCount.fetch_add(end - begin, std::memory_order_relaxed);
+            });
+      });
+    }
+    check(otherThreadCount.load() == 32,
+          "WorkerPool remained usable from another thread after inline exception");
+
+    // Verify same thread can dispatch cleanly too.
+    std::atomic<std::size_t> sameThreadCount{0};
+    pool.parallelForIndexed(
+        32, 4, [&](std::size_t, std::size_t begin, std::size_t end) {
+          sameThreadCount.fetch_add(end - begin, std::memory_order_relaxed);
+        });
+    check(sameThreadCount.load() == 32,
+          "WorkerPool remained usable from same thread after inline exception");
+  }
+
+  // (b5) A2-F6: Nested cross-pool A -> B -> A re-entry preserves pool A's worker index
+  // without deadlocking on single-worker and multi-worker pools.
+  for (const std::size_t workers : {std::size_t{1}, std::size_t{4}}) {
+    WorkerPool poolA(workers);
+    WorkerPool poolB(1);
+    std::atomic<bool> idxMismatch{false};
+    std::atomic<std::size_t> deepCount{0};
+
+    poolA.parallelForIndexed(
+        16, 4, [&](std::size_t idxA, std::size_t, std::size_t) {
+          poolB.parallelForIndexed(
+              4, 4, [&](std::size_t, std::size_t, std::size_t) {
+                poolA.parallelForIndexed(
+                    8, 4, [&](std::size_t reenteredIdxA, std::size_t b, std::size_t e) {
+                      if (reenteredIdxA != idxA) {
+                        idxMismatch.store(true, std::memory_order_relaxed);
+                      }
+                      deepCount.fetch_add(e - b, std::memory_order_relaxed);
+                    });
+              });
+        });
+    check(!idxMismatch.load(std::memory_order_acquire),
+          "A2-F6: A -> B -> A nested dispatch preserved pool A worker index");
+    check(deepCount.load(std::memory_order_acquire) == 4 * 8,
+          "A2-F6: A -> B -> A nested dispatch completed all inner work");
+  }
+
+  // (b6) A2-F6: Concurrent cross-pool AB / BA callbacks do not AB/BA deadlock.
+  {
+    WorkerPool poolA(2);
+    WorkerPool poolB(2);
+    std::atomic<std::size_t> completed{0};
+    for (int iter = 0; iter < 40; ++iter) {
+      std::atomic<int> arrived{0};
+      std::jthread t1([&] {
+        poolA.parallelForIndexed(
+            4, 4, [&](std::size_t, std::size_t, std::size_t) {
+              arrived.fetch_add(1, std::memory_order_acq_rel);
+              while (arrived.load(std::memory_order_acquire) < 2) {
+                std::this_thread::yield();
+              }
+              poolB.parallelForIndexed(
+                  8, 4, [&](std::size_t, std::size_t b, std::size_t e) {
+                    completed.fetch_add(e - b, std::memory_order_relaxed);
+                  });
+            });
+      });
+      std::jthread t2([&] {
+        poolB.parallelForIndexed(
+            4, 4, [&](std::size_t, std::size_t, std::size_t) {
+              arrived.fetch_add(1, std::memory_order_acq_rel);
+              while (arrived.load(std::memory_order_acquire) < 2) {
+                std::this_thread::yield();
+              }
+              poolA.parallelForIndexed(
+                  8, 4, [&](std::size_t, std::size_t b, std::size_t e) {
+                    completed.fetch_add(e - b, std::memory_order_relaxed);
+                  });
+            });
+      });
+    }
+    check(completed.load(std::memory_order_acquire) == 40 * 16,
+          "A2-F6: concurrent cross-pool AB/BA dispatches completed without deadlock");
+  }
+}
+
+void testWorkerPoolPartialConstructionFailure() {
+  // (c1) Failure at worker 1 (0 background threads started), 2, 3, and 4
+  // across repeated iterations to exercise workers both before and after
+  // entering workCv_.wait().
+  for (std::size_t failAt = 1; failAt <= 4; ++failAt) {
+    const std::size_t iterations = (failAt == 1) ? 2 : 16;
+    for (std::size_t iter = 0; iter < iterations; ++iter) {
+      bool bodyRan = false;
+      bool caughtExpected = false;
+      std::size_t hookCalls = 0;
+
+      try {
+        WorkerPoolTestAccess::withSpawnHook(
+            5,
+            [&](std::size_t workerIndex) {
+              ++hookCalls;
+              if (workerIndex == failAt) {
+                throw std::system_error(
+                    std::make_error_code(
+                        std::errc::resource_unavailable_try_again),
+                    "simulated worker thread spawn failure");
+              }
+            },
+            [&](WorkerPool &) { bodyRan = true; });
+      } catch (const std::system_error &err) {
+        caughtExpected =
+            (err.code() == std::errc::resource_unavailable_try_again);
+      }
+
+      check(caughtExpected,
+            "Partial worker creation propagated std::system_error at worker " +
+                std::to_string(failAt));
+      check(!bodyRan,
+            "Partial worker creation did not enter pool body on failure");
+      check(hookCalls == failAt,
+            "Partial worker creation invoked hook expected number of times");
+    }
+  }
+
+  // (c2) Arbitrary non-system_error exception also cleans up started workers cleanly.
+  {
+    bool caught = false;
+    try {
+      WorkerPoolTestAccess::withSpawnHook(
+          4,
+          [](std::size_t workerIndex) {
+            if (workerIndex == 3) {
+              throw std::runtime_error("simulated non-system_error failure");
+            }
+          },
+          [](WorkerPool &) {});
+    } catch (const std::runtime_error &err) {
+      caught = (std::string(err.what()) ==
+                "simulated non-system_error failure");
+    }
+    check(caught, "Partial worker creation propagated std::runtime_error");
+  }
+
+  // (c3) Sanity check: non-throwing hook produces a healthy pool.
+  {
+    std::size_t spawned = 0;
+    std::atomic<std::size_t> total{0};
+    WorkerPoolTestAccess::withSpawnHook(
+        4, [&](std::size_t) { ++spawned; },
+        [&](WorkerPool &pool) {
+          check(pool.workerCount() == 4, "Hooked WorkerPool(4) count");
+          pool.parallelFor(64, 8, [&](std::size_t begin, std::size_t end) {
+            total.fetch_add(end - begin, std::memory_order_relaxed);
+          });
+        });
+    check(spawned == 3, "Hook observed all 3 background worker spawns");
+    check(total.load() == 64, "Hooked WorkerPool executed all items");
   }
 }
 
@@ -984,6 +1613,9 @@ void testBenchmark1000Characters24Joints() {
 int main() {
   try {
     testWorkerPool();
+    testWorkerPoolConcurrentExternalSerialization();
+    testWorkerPoolReentrantInlineAndRecovery();
+    testWorkerPoolPartialConstructionFailure();
     testSampleModelParity();
     testInterpolationAndAntipodalNlerp();
     testCursorCacheBitIdentical();

@@ -321,6 +321,7 @@ const DOCUMENT_MUTATIONS_DDL: readonly string[] = [
     schema_version INTEGER NOT NULL,
     stripped_json TEXT NOT NULL,
     left_file_json TEXT,
+    result_digest TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_document_mutations_entry
@@ -687,6 +688,15 @@ const CLOUD_TRANSFERS_DDL: readonly string[] = [
  */
 const DOCUMENT_MUTATION_LEFT_FILE_DDL =
   "ALTER TABLE document_mutations ADD COLUMN left_file_json TEXT";
+
+/**
+ * The digest of the content a save committed, for a kind whose candidate is
+ * stored apart from its row (a native game source). A replay compares it, so
+ * a reused mutation id with another candidate is a conflict. Applied by the
+ * `add_document_mutation_result_digest` migration.
+ */
+const DOCUMENT_MUTATION_RESULT_DIGEST_DDL =
+  "ALTER TABLE document_mutations ADD COLUMN result_digest TEXT";
 
 const CLOUD_TRANSFER_MANIFEST_FILES_DDL =
   "ALTER TABLE cloud_transfers ADD COLUMN manifest_files TEXT";
@@ -6198,6 +6208,22 @@ export const migrations: MigrationDef[] = [
     },
     async down() {
       // The column stays: dropping it would end the fence of a running daemon.
+    }
+  },
+  // A replay of a native game save compares the source digest it committed.
+  {
+    version: "20261213_000001",
+    name: "add_document_mutation_result_digest",
+    createsTables: [],
+    modifiesTables: ["document_mutations"],
+    async up(db) {
+      if (!(await db.tableExists("document_mutations"))) return;
+      if (!(await db.columnExists("document_mutations", "result_digest"))) {
+        await db.execute(DOCUMENT_MUTATION_RESULT_DIGEST_DDL);
+      }
+    },
+    async down() {
+      // The column stays: a replay of a recorded save would lose its digest.
     }
   }
 ];

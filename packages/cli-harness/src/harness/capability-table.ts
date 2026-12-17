@@ -3212,7 +3212,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "native_cpp_game_create",
     module: "native-cpp-game",
     impl: "packages/agents/src/capabilities/native-cpp-game.ts",
-    contract: "aec2ba526b20",
+    contract: "29f1ece3cb99",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-native-cpp-game.test.ts",

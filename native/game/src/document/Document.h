@@ -37,6 +37,17 @@ Json validateDocument(Json document);
 schema::NativeGameDocument validateDocumentTyped(const Json& rawDocument);
 schema::NativeGameDocument validateDocumentTyped(schema::NativeGameDocument document);
 
+// Text boundary for stores that hold documents as UTF-8 JSON bytes.
+// Parses and validates a stored document. Throws on malformed or invalid text.
+schema::NativeGameDocument parseDocumentText(std::string_view text);
+// Serializes a document. indent < 0 writes compact text.
+std::string documentText(const schema::NativeGameDocument& document, int indent = -1);
+// Validates the document and writes the save input {"document": candidate}
+// with the candidate's revision set to `revision`. Throws when invalid.
+std::string documentSaveText(const schema::NativeGameDocument& document, std::int64_t revision);
+// The message of a validation failure, with its structured details when present.
+std::string describeDocumentError(const std::exception& error);
+
 ComponentAttachResult canAttachComponent(
     const schema::NativeGameDocument& document,
     std::string_view sceneId,

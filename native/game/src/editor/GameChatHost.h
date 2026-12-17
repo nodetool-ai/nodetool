@@ -76,7 +76,7 @@ private:
 
   QVariantMap execGetState(const QVariantMap &args);
   QVariantMap execGetDocument(const QVariantMap &args);
-  QVariantMap execDocumentIo(const QVariantMap &args);
+  QVariantMap execDocumentIo(const QVariantMap &args, const QString &callId);
   QVariantMap execHistory(const QVariantMap &args);
   QVariantMap execTransact(const QVariantMap &args);
   QVariantMap execSettings(const QVariantMap &args);
@@ -98,7 +98,7 @@ private:
   QVariantMap execProfiler(const QVariantMap &args);
   QVariantMap execLayout(const QVariantMap &args);
   QVariantMap execListCommands(const QVariantMap &args);
-  QVariantMap execRunCommand(const QVariantMap &args);
+  QVariantMap execRunCommand(const QVariantMap &args, const QString &callId);
   QVariantMap execShortcuts(const QVariantMap &args);
 
   QVariantMap captureViewportNow(const QString &target, int width, bool restoreOverlays,

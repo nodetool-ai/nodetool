@@ -30,6 +30,8 @@ export interface DocumentMutationResult {
   schemaVersion: number;
   /** The file a save that moved the document left in its source project. */
   leftFile?: DocumentFileLocation | null;
+  /** The digest of the content the save committed, for a kind that records one. */
+  digest?: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,12 +84,16 @@ export const DocumentMutations = {
         return null;
       }
       const leftFile = parseDocumentFileLocation(body.leftFile);
-      return {
+      const result: DocumentMutationResult = {
         updatedAt: typeof body.updatedAt === "string" ? body.updatedAt : "",
         schemaVersion:
           typeof body.schemaVersion === "number" ? body.schemaVersion : 0,
         leftFile
       };
+      if (typeof body.digest === "string") {
+        result.digest = body.digest;
+      }
+      return result;
     }
     const [row] = await getPortableDb()
       .select()
@@ -100,7 +106,7 @@ export const DocumentMutations = {
       )
       .limit(1);
     if (!row) return null;
-    return {
+    const result: DocumentMutationResult = {
       updatedAt: row.result_updated_at,
       schemaVersion: row.schema_version,
       leftFile:
@@ -108,6 +114,10 @@ export const DocumentMutations = {
           ? null
           : (JSON.parse(row.left_file_json) as DocumentFileLocation)
     };
+    if (row.result_digest !== null) {
+      result.digest = row.result_digest;
+    }
+    return result;
   },
 
   /** Record the result of a save. Call it in the transaction of the save. */
@@ -119,7 +129,7 @@ export const DocumentMutations = {
     now: Date = new Date()
   ): Promise<void> {
     if (isDaemonDb()) {
-      await callDaemonInTx("mutations.record", {
+      const params: Record<string, unknown> = {
         kind,
         documentId,
         mutationId,
@@ -127,7 +137,11 @@ export const DocumentMutations = {
         schemaVersion: result.schemaVersion,
         leftFile: result.leftFile ?? null,
         createdAt: now.toISOString()
-      });
+      };
+      if (result.digest !== undefined && result.digest !== null) {
+        params.digest = result.digest;
+      }
+      await callDaemonInTx("mutations.record", params);
       return;
     }
     await getPortableDb()
@@ -142,6 +156,7 @@ export const DocumentMutations = {
         // Saves are strict now, so no save drops a field.
         stripped_json: "[]",
         left_file_json: result.leftFile ? JSON.stringify(result.leftFile) : null,
+        result_digest: result.digest ?? null,
         created_at: now.toISOString()
       });
   },

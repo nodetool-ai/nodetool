@@ -15,6 +15,7 @@ Item {
     signal jsonExported(string jsonText)
 
     readonly property ProfilerSampleModel samples: editor.profilerSampleModel
+    readonly property MultiplayerPlayerModel multiplayerPlayers: editor.multiplayerPlayerModel
     readonly property real ceilingMs: Math.max(samples.budgetMs, samples.maxFrameMs) * 1.1
 
     function rebuildSparkline(): void {
@@ -224,6 +225,171 @@ Item {
                 role: Ui.Typography.MonoCaption
                 tone: Ui.Text.Warning
                 tight: true
+            }
+        }
+
+        Ui.Separator {
+            Layout.fillWidth: true
+        }
+
+        ColumnLayout {
+            id: multiplayerDiagnosticsSection
+            objectName: "multiplayerDiagnosticsSection"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.topMargin: Ui.Metrics.xs
+            Layout.bottomMargin: Ui.Metrics.xs
+            spacing: Ui.Metrics.xs
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Ui.Metrics.xs
+
+                Ui.Text {
+                    text: qsTr("Multiplayer")
+                    role: Ui.Typography.SansCaption
+                    weight: Font.DemiBold
+                    tight: true
+                }
+
+                Ui.Chip {
+                    objectName: "multiplayerStatusChip"
+                    variant: Ui.Chip.Tone
+                    tone: root.editor.multiplayerRunning
+                        ? (root.editor.multiplayerPort > 0 ? Ui.Text.Success : Ui.Text.Info)
+                        : Ui.Text.Secondary
+                    text: root.editor.multiplayerRunning
+                        ? (root.editor.multiplayerPort > 0
+                            ? qsTr("Live %1/%2 · :%3")
+                                .arg(root.editor.multiplayerConnectedPlayers)
+                                .arg(root.editor.multiplayerPlayerCount)
+                                .arg(root.editor.multiplayerPort)
+                            : qsTr("Starting %1P…").arg(root.editor.multiplayerPlayerCount))
+                        : qsTr("Idle")
+                }
+
+                Ui.EditorButton {
+                    objectName: "profilerLaunch2pButton"
+                    density: Ui.EditorButton.Compact
+                    variant: Ui.EditorButton.Outlined
+                    text: qsTr("Launch 2P")
+                    enabled: root.editor.hasDocument && !root.editor.multiplayerRunning
+                    onClicked: root.editor.launchLocalMultiplayer(2)
+                }
+
+                Ui.EditorButton {
+                    objectName: "profilerLaunch4pButton"
+                    density: Ui.EditorButton.Compact
+                    variant: Ui.EditorButton.Outlined
+                    text: qsTr("Launch 4P")
+                    enabled: root.editor.hasDocument && !root.editor.multiplayerRunning
+                    onClicked: root.editor.launchLocalMultiplayer(4)
+                }
+
+                Ui.EditorButton {
+                    objectName: "profilerStopMpButton"
+                    visible: root.editor.multiplayerRunning
+                    density: Ui.EditorButton.Compact
+                    variant: Ui.EditorButton.Destructive
+                    text: qsTr("Stop")
+                    onClicked: root.editor.stopLocalMultiplayer()
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                Ui.Text {
+                    text: qsTr("Impairment")
+                    role: Ui.Typography.SansCaption
+                    tone: Ui.Text.Secondary
+                    tight: true
+                }
+
+                Ui.Select {
+                    objectName: "multiplayerImpairmentSelect"
+                    Layout.preferredWidth: Ui.Metrics.xxxl * 4
+                    density: Ui.EditorButton.Compact
+                    accessibleName: qsTr("Network impairment profile")
+                    value: root.editor.multiplayerImpairmentProfile
+                    options: [
+                        { label: qsTr("None (0 ms / 0%)"), value: "none" },
+                        { label: qsTr("LAN (4 ms / 0%)"), value: "lan" },
+                        { label: qsTr("Mobile 4G (100 ms / 20 ms / 2%)"), value: "mobile4g" },
+                        { label: qsTr("Poor (200 ms / 5%)"), value: "poor" }
+                    ]
+                    onValueCommitted: nextProfile => {
+                        root.editor.multiplayerImpairmentProfile = String(nextProfile)
+                    }
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                visible: root.editor.multiplayerRunning
+                spacing: Ui.Metrics.md
+
+                Ui.Text {
+                    objectName: "mpAuthTickStat"
+                    text: qsTr("Auth Tick %1").arg(root.editor.multiplayerAuthoritativeTick)
+                    role: Ui.Typography.MonoCaption
+                    tone: Ui.Text.Primary
+                    tight: true
+                }
+
+                Ui.Text {
+                    objectName: "mpRttStat"
+                    text: qsTr("RTT %1 ms").arg(root.editor.multiplayerAvgRttMs.toFixed(1))
+                    role: Ui.Typography.MonoCaption
+                    tone: Ui.Text.Primary
+                    tight: true
+                }
+
+                Ui.Text {
+                    objectName: "mpBandwidthStat"
+                    text: qsTr("Down %1 KiB/s").arg(root.editor.multiplayerDownstreamKibPerSec.toFixed(1))
+                    role: Ui.Typography.MonoCaption
+                    tone: Ui.Text.Primary
+                    tight: true
+                }
+
+                Ui.Text {
+                    objectName: "mpCorrectionStat"
+                    text: qsTr("Correction %1 m (max %2 m)")
+                        .arg(root.editor.multiplayerCorrectionMeters.toFixed(3))
+                        .arg(root.editor.multiplayerMaxCorrectionMeters.toFixed(3))
+                    role: Ui.Typography.MonoCaption
+                    tone: root.editor.multiplayerMaxCorrectionMeters > 0.05 ? Ui.Text.Warning : Ui.Text.Primary
+                    tight: true
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                visible: root.editor.multiplayerRunning && root.multiplayerPlayers.count > 0
+                spacing: Ui.Metrics.xs
+
+                Repeater {
+                    model: root.multiplayerPlayers
+
+                    delegate: Ui.Chip {
+                        required property int slotIndex
+                        required property bool joined
+                        required property string controlledEntityId
+                        required property real rttMs
+                        required property real downstreamKibPerSec
+                        variant: Ui.Chip.Tone
+                        tone: joined ? Ui.Text.Info : Ui.Text.Secondary
+                        text: qsTr("P%1 (%2) · %3 ms · %4 KiB/s")
+                            .arg(slotIndex + 1)
+                            .arg(controlledEntityId.length > 0
+                                ? controlledEntityId
+                                : qsTr("unassigned"))
+                            .arg(rttMs.toFixed(0))
+                            .arg(downstreamKibPerSec.toFixed(1))
+                    }
+                }
             }
         }
 

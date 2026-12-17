@@ -36,6 +36,8 @@ To write a save, return `{ kind: "save", slot: "progress", data: { best: 12 } }`
 
 ## Where saves are stored
 
-Saves are stored in the player's browser, so they stay on that device and browser. The editor's play mode keeps them separately from an exported game. If the browser blocks storage, the player reports a save error and play continues without saving.
+In the browser-based engine, saves are stored in the player's browser, so they stay on that device and browser. The editor's play mode keeps them separately from an exported game. If the browser blocks storage, the player reports a save error and play continues without saving.
+
+In `native-cpp-1` games, `game-player` writes versioned JSON save files atomically under its application data directory, browser WASM exports store them in IndexedDB, and `game-editor` play uses temporary memory. See [Native C++ Engine: Luau scripting](/game-engine/native#luau-scripting).
 
 To test scripts that read saves without a browser, see [Game Testing and Replay](/developer/game-testing).

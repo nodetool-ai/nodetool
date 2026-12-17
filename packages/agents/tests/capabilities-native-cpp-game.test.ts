@@ -138,3 +138,54 @@ it("keeps2D authoring defaults and schema discovery on the native route", async 
   expect(await run.invoke("native_cpp_game_edit", { game_id: created.game_id, expected_revision: 1, operations: [{ kind: "addEntity", sceneId: "course", entity: { id: "wrong", transform: { position: [0,0,0] } } }] })).toMatchObject({ status: "error" });
   expect(await run.invoke("native_cpp_game_get", { game_id: created.game_id })).toMatchObject({ revision: 1, dimension: "2d" });
 });
+
+it("authors multiplayer and physics-expansion documents through native_cpp_game_create", async () => {
+  const run = agent();
+  const document = nativeGameDocument.parse({
+    schemaVersion: 4,
+    engine: "native-cpp-1",
+    dimension: "3d",
+    id: "mp-physics",
+    title: "Multiplayer Physics",
+    initialSceneId: "arena",
+    multiplayer: { enabled: true, maxPlayers: 4, tickRate: 60, snapshotRate: 20, reconnectGraceSeconds: 30 },
+    physicsMaterials: [{ id: "bouncy", friction: 0.4, restitution: 0.7, linearDamping: 0.05, angularDamping: 0.1 }],
+    touchControls: { enabled: true, layout: "twin_stick", deadzone: 0.15, buttons: [{ action: "jump", label: "Jump" }] },
+    scenes: [{
+      id: "arena",
+      joints: [{ id: "door_hinge", kind: "hinge", entityA: "frame", entityB: "leaf", anchorA: [0, 1, 0], anchorB: [0, 1, 0], axisA: [0, 1, 0], axisB: [0, 1, 0] }],
+      entities: [
+        { id: "spawn_0", playerSpawn: { slot: 0, team: "alpha" } },
+        { id: "frame", body: { type: "static" }, collider: { shape: "box", halfExtents: [0.5, 1, 0.5] } },
+        {
+          id: "leaf",
+          transform: { position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          body: { type: "dynamic", mass: 2, materialId: "bouncy", angularVelocity: [0, 1, 0], ccd: true },
+          collider: { shape: "compound", shapes: [{ shape: "box", halfExtents: [0.5, 0.5, 0.1] }, { shape: "sphere", position: [0.5, 0, 0], radius: 0.25 }] },
+          replication: { replicated: true, ownerMode: "server", priority: 10, properties: [{ key: "opened", valueType: "bool", audience: "all" }] }
+        }
+      ]
+    }]
+  });
+  const created = createdReply.parse(await run.invoke("native_cpp_game_create", { project_id: PROJECT, workspace_id: workspaceId, document }));
+  expect(await run.invoke("native_cpp_game_get", { game_id: created.game_id, view: "document" })).toMatchObject({
+    revision: 0,
+    document: {
+      multiplayer: { enabled: true, maxPlayers: 4 },
+      physicsMaterials: [{ id: "bouncy", restitution: 0.7 }],
+      touchControls: { enabled: true, layout: "twin_stick" },
+      scenes: [{
+        id: "arena",
+        joints: [{ id: "door_hinge", kind: "hinge", entityA: "frame", entityB: "leaf" }],
+        entities: expect.arrayContaining([
+          expect.objectContaining({ id: "spawn_0", playerSpawn: { slot: 0, team: "alpha" } }),
+          expect.objectContaining({ id: "leaf", collider: expect.objectContaining({ shape: "compound" }), replication: expect.objectContaining({ replicated: true, ownerMode: "server" }) })
+        ])
+      }]
+    }
+  });
+  expect(await run.invoke("native_cpp_game_simulate", { game_id: created.game_id, ticks: 4, verify_replay: true })).toMatchObject({
+    revision: 0,
+    report: { valid: true, replayVerified: true }
+  });
+});

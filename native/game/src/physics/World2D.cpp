@@ -1,5 +1,6 @@
 #include "World2D.h"
 #include "core/Error.h"
+#include "physics/CharacterMotor.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -652,17 +653,19 @@ void World2D::stepTyped(const std::map<std::string, MovementIntent> &intents) {
     starts[i] = s.box();
     if (s.actor && s.active) {
       actors.push_back(i);
+      std::optional<schema::NativeGame2dVector> moveIntent;
       if (auto it = intents.find(s.id); it != intents.end()) {
         if (const auto *m =
                 std::get_if<schema::NativeGame2dVector>(&it->second.move)) {
-          s.vx = finiteBound(m->x);
-          s.vy = finiteBound(m->y);
+          moveIntent = schema::NativeGame2dVector{finiteBound(m->x),
+                                                  finiteBound(m->y)};
         }
       }
-      s.vx += w.gravity.x * s.gravityScale * w.dt;
-      s.vy += w.gravity.y * s.gravityScale * w.dt;
-      finiteBound(s.vx);
-      finiteBound(s.vy);
+      const auto stepped = CharacterMotor::step2D(
+          schema::NativeGame2dVector{s.vx, s.vy}, moveIntent, w.gravity,
+          s.gravityScale, w.dt);
+      s.vx = finiteBound(stepped.velocity.x);
+      s.vy = finiteBound(stepped.velocity.y);
       if (s.hasCollider) {
         actorGrid.insert(i, s.box());
       }

@@ -41,6 +41,7 @@ const ALLOWED_JSON_FILES = new Set([
   "src/browser/Model.cpp",
   "src/editor/EditorController.h",
   "src/editor/EditorController.cpp",
+  "src/editor/host/FileGameStore.cpp",
   // Authenticated JSON snapshot envelope codecs (Decision D2)
   "src/core/Session.h",
   "src/core/Session.cpp"

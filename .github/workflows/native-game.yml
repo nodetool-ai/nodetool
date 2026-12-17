@@ -7,6 +7,39 @@ on:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/game/**"
+      - "native/commands/**"
+      - "native/log-panel/**"
+      # Every directory native/game/cmake/Editor.cmake builds into the editor.
+      - "native/ui_primitives/**"
+      - "native/dock/**"
+      - "native/files/**"
+      - "native/project-folder/**"
+      - "native/media/**"
+      - "native/code-editor/**"
+      - "native/core/**"
+      - "native/media-player/**"
+      - "native/chat/**"
+      - "native/chat-local/**"
+      - "native/model-picker/**"
+      - "native/net/**"
+      - "native/qt-bridge/**"
+      - "native/providers/**"
+      - "native/secrets/**"
+      - "native/settings/**"
+      - "native/documents/**"
+      # Transitive add_subdirectory closure of the chat panel and documents.
+      - "native/media-store/**"
+      - "native/graph-runner/**"
+      - "native/jobs/**"
+      - "native/kernels/**"
+      - "native/realtime/**"
+      - "native/audio-io/**"
+      - "native/account/**"
+      - "native/server-session/**"
+      - "native/protocol/**"
+      - "native/app-host/**"
+      - "native/datastore/**"
+      - "docker/ci-native/**"
       - "packages/game-runtime/src/native*"
       - "packages/game-runtime/scripts/*native*"
       - "packages/game-runtime/tests/native*"
@@ -42,6 +75,13 @@ defaults:
 
 env:
   QT_VERSION: "6.12.0"
+  VIPS_VERSION: "8.18.7"
+  VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+  WEBP_VERSION: "1.6.0"
+  WEBP_SHA256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+  TESSERACT_VERSION: "5.5.3"
+  TESSERACT_SHA256: 9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+  DEPS_PREFIX: /opt/nt-graph-runner-deps
 
 jobs:
   ci-image:
@@ -191,6 +231,8 @@ jobs:
         with:
           name: native-game-packages-dist
           path: packages
+      - name: Pinned graph runner dependencies
+        uses: ./.github/actions/graph-runner-deps
       - name: Configure graphics and Qt
         run: | # zizmor: ignore[github-env]
           if [[ -d "/opt/qt/$QT_VERSION/gcc_64" ]]; then
@@ -398,3 +440,126 @@ jobs:
           QT_RHI_DEBUG_LAYER: "1"
           QSG_RHI_DEBUG_LAYER: "1"
         run: node scripts/check-native-game-gpu-validation.mjs native/game/build-player
+
+  editor-sanitizers:
+    name: Editor sanitizers (${{ matrix.sanitizer }})
+    needs: [ci-image, ts-dist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001 --privileged
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: asan-ubsan
+            cmake_flags: >-
+              -DGAME_SANITIZERS=ON
+              -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+              -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
+            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/game/tools/lsan.supp
+          - sanitizer: tsan
+            cmake_flags: >-
+              "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
+              "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -fuse-ld=lld"
+              "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread -fuse-ld=lld"
+            env_options: TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/game/tools/tsan.supp
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up dependencies
+        uses: ./.github/actions/setup-build
+        with:
+          build-packages: "false"
+          package-media: "false"
+          turbo: "off"
+          cache: read-only
+          free-disk: background
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-game-packages-dist
+          path: packages
+      - name: Pinned graph runner dependencies
+        uses: ./.github/actions/graph-runner-deps
+      - name: Configure Qt
+        run: | # zizmor: ignore[github-env]
+          if [[ -d "/opt/qt/$QT_VERSION/gcc_64" ]]; then
+            echo "NODETOOL_GAME_QT_PREFIX=/opt/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          else
+            pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
+            echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          fi
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-game/Linux/${{ matrix.sanitizer }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+      - name: Build editor test targets
+        run: |
+          cmake -S native/game -B native/game/build-san -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGAME_BUILD_EDITOR=ON \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            ${{ matrix.cmake_flags }}
+          cmake --build native/game/build-san --parallel "$(nproc)" --target game-editor-tests game-chat-host-tests game-workspace-menus-tests game-store-tests game-asset-stage-tests game-player
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+      - name: Run editor tests under the sanitizer
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export ${{ matrix.env_options }}
+          xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|workspace-menus|store|asset-stage)$'
+
+  editor-libraries:
+    name: Editor libraries (commands, log panel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [commands, log-panel]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools and Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libgl1-mesa-dev libxkbcommon-dev \
+            libfontconfig1-dev libegl1
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/qt"
+          echo "NODETOOL_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+      - name: Configure and build ${{ matrix.library }}
+        run: |
+          cmake -S native/${{ matrix.library }} -B native/${{ matrix.library }}/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_QT_PREFIX"
+          cmake --build native/${{ matrix.library }}/build --parallel 4
+      - name: Run ${{ matrix.library }} tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir native/${{ matrix.library }}/build --output-on-failure --no-tests=error

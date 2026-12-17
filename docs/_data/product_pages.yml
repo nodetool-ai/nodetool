@@ -22,6 +22,7 @@
 "/game-editor": { title: "Game development", url: "https://nodetool.ai/gamedev" }
 "/game-engine/": { title: "Game development", url: "https://nodetool.ai/gamedev" }
 "/game-engine/quick-start": { title: "Game development", url: "https://nodetool.ai/gamedev" }
+"/game-engine/native": { title: "Game development", url: "https://nodetool.ai/gamedev" }
 "/mcp-server": { title: "MCP server", url: "https://nodetool.ai/mcp" }
 "/mcp-production": { title: "MCP server", url: "https://nodetool.ai/mcp" }
 "/models-and-providers": { title: "Supported models", url: "https://nodetool.ai/models" }

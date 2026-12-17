@@ -1,0 +1,721 @@
+{
+  "schemaVersion": 4,
+  "engine": "native-cpp-1",
+  "dimension": "3d",
+  "id": "multiplayer-playground",
+  "title": "Multiplayer 3D Physics Playground Baseline",
+  "revision": 0,
+  "initialSceneId": "playground",
+  "gravity": [0, -9.81, 0],
+  "camera": {
+    "kind": "firstPerson",
+    "targetId": "player_1",
+    "offset": [0, 0.7, 0],
+    "yaw": 0,
+    "pitch": -0.1,
+    "sensitivity": 0.0025,
+    "minPitch": -1.3,
+    "maxPitch": 1.3,
+    "fov": 75,
+    "near": 0.05,
+    "far": 200
+  },
+  "inputActions": [
+    {
+      "id": "jump",
+      "bindings": ["Space"]
+    },
+    {
+      "id": "interact",
+      "bindings": ["KeyE"]
+    },
+    {
+      "id": "switch_scene",
+      "bindings": ["KeyT"]
+    }
+  ],
+  "hud": [
+    {
+      "kind": "text",
+      "id": "hud_title",
+      "bounds": [0.02, 0.02, 0.42, 0.06],
+      "text": "Multiplayer 3D Playground (v4 Baseline)"
+    },
+    {
+      "kind": "text",
+      "id": "hud_status",
+      "bounds": [0.02, 0.09, 0.42, 0.05],
+      "text": "4 spawns | 1 shared input"
+    },
+    {
+      "kind": "button",
+      "id": "hud_switch_scene",
+      "bounds": [0.78, 0.02, 0.2, 0.07],
+      "text": "Switch Arena",
+      "action": "switch_scene"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "platform_mover",
+      "language": "luau",
+      "source": "local cos = math.cos\nreturn function(ctx)\n  local vx = cos(ctx.tick * 0.05) * 2.4\n  return {\n    state = { lastTick = ctx.tick, vx = vx },\n    commands = {\n      { kind = 'setVelocity', velocity = { vx, 0, 0 } }\n    }\n  }\nend",
+      "stateVersion": 1
+    },
+    {
+      "id": "scene_controller",
+      "language": "luau",
+      "source": "return function(ctx)\n  local st = ctx.state\n  local prevSwitch = type(st) == 'table' and st.prevSwitch == true\n  local actions = ctx.input and ctx.input.actions\n  local pressed = type(actions) == 'table' and actions.switch_scene == true\n  local cmds = ctx.array()\n  if pressed and not prevSwitch then\n    local target = ctx.props and ctx.props.targetScene\n    if type(target) == 'string' and #target > 0 then\n      table.insert(cmds, { kind = 'transition', sceneId = target })\n    end\n  end\n  return {\n    state = { prevSwitch = pressed, ticks = (type(st) == 'table' and st.ticks or 0) + 1 },\n    commands = cmds\n  }\nend",
+      "stateVersion": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "playground",
+      "name": "Primary Physics Playground",
+      "entities": [
+        {
+          "id": "floor",
+          "name": "Arena Floor",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [25, 0.5, 25]
+          },
+          "transform": {
+            "position": [0, -0.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [50, 1, 50],
+            "color": [0.35, 0.37, 0.4, 1]
+          }
+        },
+        {
+          "id": "wall_north",
+          "name": "North Curb",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [25, 1.5, 0.5]
+          },
+          "transform": {
+            "position": [0, 1.5, -25.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [50, 3, 1],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "wall_south",
+          "name": "South Curb",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [25, 1.5, 0.5]
+          },
+          "transform": {
+            "position": [0, 1.5, 25.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [50, 3, 1],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "wall_east",
+          "name": "East Curb",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.5, 1.5, 25]
+          },
+          "transform": {
+            "position": [25.5, 1.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1, 3, 50],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "wall_west",
+          "name": "West Curb",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.5, 1.5, 25]
+          },
+          "transform": {
+            "position": [-25.5, 1.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1, 3, 50],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "ramp",
+          "name": "15-Degree Ramp",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [3, 0.25, 2]
+          },
+          "transform": {
+            "position": [7, 0.53, -4],
+            "rotation": [0, 0, 0.1305261922, 0.9914448614],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [6, 0.5, 4],
+            "color": [0.55, 0.48, 0.35, 1]
+          },
+          "props": {
+            "surfaceKind": "ramp",
+            "slopeDegrees": 15
+          }
+        },
+        {
+          "id": "upper_deck",
+          "name": "Upper Deck",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [2.5, 0.75, 3]
+          },
+          "transform": {
+            "position": [12, 0.75, -4],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [5, 1.5, 6],
+            "color": [0.46, 0.46, 0.5, 1]
+          }
+        },
+        {
+          "id": "moving_platform",
+          "name": "Moving Platform",
+          "body": {
+            "type": "kinematic",
+            "velocity": [0, 0, 0]
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [1.5, 0.25, 1.5]
+          },
+          "transform": {
+            "position": [0, 0.25, -6],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [3, 0.5, 3],
+            "color": [0.2, 0.65, 0.8, 1]
+          },
+          "behaviors": [
+            {
+              "id": "oscillate",
+              "scriptId": "platform_mover"
+            }
+          ]
+        },
+        {
+          "id": "crate",
+          "name": "Pushable Dynamic Crate",
+          "body": {
+            "type": "dynamic",
+            "mass": 8,
+            "velocity": [0, 0, 0]
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.6, 0.6, 0.6]
+          },
+          "transform": {
+            "position": [1.9, 0.6, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1.2, 1.2, 1.2],
+            "color": [0.76, 0.52, 0.24, 1]
+          },
+          "props": {
+            "plannedMaterial": "wood_crate"
+          }
+        },
+        {
+          "id": "sphere",
+          "name": "Rolling Sphere",
+          "body": {
+            "type": "dynamic",
+            "mass": 3,
+            "velocity": [0, 0, 0]
+          },
+          "collider": {
+            "shape": "sphere",
+            "radius": 0.5
+          },
+          "transform": {
+            "position": [8, 2.1, -4],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "sphere",
+            "size": [1, 1, 1],
+            "color": [0.9, 0.3, 0.25, 1]
+          },
+          "props": {
+            "plannedMaterial": "bouncy_rubber"
+          }
+        },
+        {
+          "id": "door_frame",
+          "name": "Door Hinge Post",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.15, 1.25, 0.15]
+          },
+          "transform": {
+            "position": [-5, 1.25, -2],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [0.3, 2.5, 0.3],
+            "color": [0.3, 0.3, 0.35, 1]
+          }
+        },
+        {
+          "id": "door_leaf",
+          "name": "Hinged Door Placeholder",
+          "body": {
+            "type": "kinematic",
+            "velocity": [0, 0, 0]
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.75, 1.15, 0.08]
+          },
+          "transform": {
+            "position": [-4.1, 1.25, -2],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1.5, 2.3, 0.16],
+            "color": [0.62, 0.34, 0.18, 1]
+          },
+          "props": {
+            "placeholderFor": "hinge_joint",
+            "anchorEntityId": "door_frame",
+            "hingeAxis": [0, 1, 0],
+            "minAngleRad": 0,
+            "maxAngleRad": 1.5707963
+          }
+        },
+        {
+          "id": "spawn_p1",
+          "name": "Spawn Marker P1",
+          "transform": {
+            "position": [0, 1.1, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [0.6, 0.05, 0.6],
+            "color": [0.9, 0.2, 0.2, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 0
+          }
+        },
+        {
+          "id": "spawn_p2",
+          "name": "Spawn Marker P2",
+          "transform": {
+            "position": [-2, 1.1, 2.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [0.6, 0.05, 0.6],
+            "color": [0.2, 0.75, 0.3, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 1
+          }
+        },
+        {
+          "id": "spawn_p3",
+          "name": "Spawn Marker P3",
+          "transform": {
+            "position": [0, 1.6, -6],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [0.6, 0.05, 0.6],
+            "color": [0.2, 0.45, 0.9, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 2
+          }
+        },
+        {
+          "id": "spawn_p4",
+          "name": "Spawn Marker P4",
+          "transform": {
+            "position": [-3, 1.1, -3.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [0.6, 0.05, 0.6],
+            "color": [0.9, 0.8, 0.2, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 3
+          }
+        },
+        {
+          "id": "player_1",
+          "name": "Player 1 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [0, 1.1, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.2, 0.2, 1]
+          },
+          "props": {
+            "spawnSlot": 0
+          }
+        },
+        {
+          "id": "player_2",
+          "name": "Player 2 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [-2, 1.1, 2.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.2, 0.75, 0.3, 1]
+          },
+          "props": {
+            "spawnSlot": 1
+          }
+        },
+        {
+          "id": "player_3",
+          "name": "Player 3 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [0, 1.6, -6],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.2, 0.45, 0.9, 1]
+          },
+          "props": {
+            "spawnSlot": 2
+          }
+        },
+        {
+          "id": "player_4",
+          "name": "Player 4 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [-3, 1.1, -3.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.8, 0.2, 1]
+          },
+          "props": {
+            "spawnSlot": 3
+          }
+        },
+        {
+          "id": "scene_manager",
+          "name": "Scene Transition Controller",
+          "behaviors": [
+            {
+              "id": "controller",
+              "scriptId": "scene_controller",
+              "props": {
+                "targetScene": "playground_b"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "playground_b",
+      "name": "Secondary Transition Arena",
+      "entities": [
+        {
+          "id": "floor_b",
+          "name": "Secondary Floor",
+          "body": {
+            "type": "static"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [15, 0.5, 15]
+          },
+          "transform": {
+            "position": [0, -0.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [30, 1, 30],
+            "color": [0.3, 0.36, 0.42, 1]
+          }
+        },
+        {
+          "id": "spawn_p1",
+          "name": "Secondary Spawn P1",
+          "transform": {
+            "position": [0, 1.1, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 0
+          }
+        },
+        {
+          "id": "spawn_p2",
+          "name": "Secondary Spawn P2",
+          "transform": {
+            "position": [-2, 1.1, 2],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 1
+          }
+        },
+        {
+          "id": "spawn_p3",
+          "name": "Secondary Spawn P3",
+          "transform": {
+            "position": [2, 1.1, -2],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 2
+          }
+        },
+        {
+          "id": "spawn_p4",
+          "name": "Secondary Spawn P4",
+          "transform": {
+            "position": [-2, 1.1, -2],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 3
+          }
+        },
+        {
+          "id": "player_1",
+          "name": "Secondary Player 1",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [0, 1.1, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.2, 0.2, 1]
+          },
+          "props": {
+            "spawnSlot": 0
+          }
+        },
+        {
+          "id": "crate_b",
+          "name": "Secondary Dynamic Crate",
+          "body": {
+            "type": "dynamic",
+            "mass": 6,
+            "velocity": [0, 0, 0]
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.5, 0.5, 0.5]
+          },
+          "transform": {
+            "position": [2, 0.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1, 1, 1],
+            "color": [0.7, 0.55, 0.3, 1]
+          }
+        },
+        {
+          "id": "scene_manager_b",
+          "name": "Secondary Scene Controller",
+          "behaviors": [
+            {
+              "id": "controller",
+              "scriptId": "scene_controller",
+              "props": {
+                "targetScene": "playground"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "prefabs": [],
+  "assets": []
+}

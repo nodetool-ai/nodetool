@@ -4,7 +4,7 @@ title: "Game Editor"
 description: "Build, play, publish, and export 2D and 3D games in NodeTool's built-in engine."
 ---
 
-A game in NodeTool is either 2D or 3D for its whole life. The editor builds it, plays it, and exports it as a web player, desktop app, or mobile app. For engine features and runtime limits, see the [Native Game Engine guide](/game-engine/).
+A game in NodeTool is either 2D or 3D for its whole life. The browser Game Editor builds it, plays it, and exports it as a web player, desktop app, or mobile app. For engine features and runtime limits, see the [Game Engine guide](/game-engine/). For the standalone Qt Quick `game-editor` and C++20/Luau/Jolt runtime (`native-cpp-1`), see [Native C++ Engine](/game-engine/native#native-game-editor).
 
 ![Game Editor with the Kindle example open: the scene tree, the title scene in the viewport, the asset browser, and the inspector](assets/screenshots/game-editor.png)
 
@@ -201,7 +201,7 @@ A game made by a generating script keeps that script and its inputs, so you can 
 ## Limits
 
 - A game is 2D or 3D. It cannot change dimension, and mixed 2D and 3D scenes are not supported.
-- Multiplayer, terrain streaming, navigation meshes, vehicles, ragdolls, retargeting, and root motion are outside this release.
+- In the browser engine, multiplayer, terrain streaming, navigation meshes, vehicles, ragdolls, retargeting, and root motion are outside this release. Authoritative multiplayer runs in the [Native C++ Engine](/game-engine/native#authoritative-multiplayer) via `game-server`.
 - A script error stops the session. Restart it or load a play state saved before the error.
 - A game allows up to 8 render effects, 32 collision layer names, and 32 lights and backgrounds per scene. A sprite has up to 5 visual animation tracks.
 - The engine limits events and spawned instances. Exceeding a limit stops the session.

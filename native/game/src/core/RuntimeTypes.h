@@ -36,6 +36,42 @@ struct TickInput {
   bool operator==(const TickInput &) const = default;
 };
 
+using PlayerId = std::uint32_t;
+inline constexpr PlayerId kNoPlayerId = 0;
+
+enum class PlayerConnectionState : std::uint8_t {
+  Connected,
+  DisconnectedGrace,
+};
+
+struct PlayerInputFrame {
+  PlayerId playerId = kNoPlayerId;
+  std::uint32_t sequence = 0;
+  TickInput input;
+  bool operator==(const PlayerInputFrame &) const = default;
+};
+
+struct MultiplayerTickInput {
+  std::vector<PlayerInputFrame> players;
+  bool headlessServerMode = false;
+  bool operator==(const MultiplayerTickInput &) const = default;
+};
+
+enum class PlayerLifecycleEventKind : std::uint8_t {
+  Join,
+  Leave,
+  Resume,
+};
+
+struct PlayerLifecycleEvent {
+  PlayerLifecycleEventKind kind = PlayerLifecycleEventKind::Join;
+  PlayerId playerId = kNoPlayerId;
+  std::uint32_t spawnSlot = 0;
+  std::string controlledEntityId;
+  std::string team;
+  bool operator==(const PlayerLifecycleEvent &) const = default;
+};
+
 struct MovementIntent {
   std::variant<Vec3, schema::NativeGame2dVector> move = Vec3{0.0, 0.0, 0.0};
   bool jump = false;
@@ -50,8 +86,10 @@ struct RuntimeEntity3D {
   std::uint64_t spawnTick = 0;
   std::uint64_t runtimeAge = 0;
   std::optional<Vec3> velocity;
+  std::optional<Vec3> angularVelocity;
   std::optional<bool> grounded;
   std::optional<schema::NativeGame3dVisualOverride> visualOverride;
+  PlayerId ownerPlayerId = kNoPlayerId;
   bool operator==(const RuntimeEntity3D &) const = default;
 };
 
@@ -64,6 +102,7 @@ struct RuntimeEntity2D {
   std::optional<schema::NativeGame2dVisualOverride> visualOverride;
   std::optional<std::string> animation;
   std::optional<std::uint64_t> animationTick;
+  PlayerId ownerPlayerId = kNoPlayerId;
   bool operator==(const RuntimeEntity2D &) const = default;
 };
 
@@ -75,6 +114,7 @@ struct SpatialEntityState {
   std::string id;
   std::variant<schema::NativeGameTransform, schema::NativeGame2dTransform> transform;
   std::optional<std::variant<Vec3, schema::NativeGame2dVector>> velocity;
+  std::optional<Vec3> angularVelocity;
   std::optional<schema::NativeFrameEntity2DTouching> touching;
   std::optional<bool> grounded;
   bool operator==(const SpatialEntityState &) const = default;
@@ -164,6 +204,7 @@ struct ScriptLifecycle {
   bool lateUpdate = false;
   bool destroy = false;
   std::vector<ContactEvent> contacts;
+  std::vector<PlayerLifecycleEvent> playerEvents;
   bool operator==(const ScriptLifecycle &) const = default;
 };
 
@@ -220,6 +261,14 @@ struct ScriptCall {
   std::uint32_t rngState = 1;
   std::vector<TimerEntry> timers;
   TickInput input;
+  // Multiplayer owner metadata and per-player rising edges (zero hot-path JSON).
+  bool hasMultiplayerInput = false;
+  PlayerId ownerPlayerId = kNoPlayerId;
+  std::uint32_t ownerSpawnSlot = 0;
+  std::string ownerTeam;
+  bool inputJumpEdge = false;
+  std::map<std::string, bool> inputActionEdges;
+  std::vector<std::string> inputJustPressed;
   ScriptLimits limits;
 };
 
@@ -466,6 +515,22 @@ struct UiWidgetOverride {
   bool operator==(const UiWidgetOverride &) const = default;
 };
 
+struct PlayerRosterEntry {
+  PlayerId playerId = kNoPlayerId;
+  std::uint32_t spawnSlot = 0;
+  std::string controlledEntityId;
+  std::string team;
+  TickInput previousInput;
+  std::uint32_t lastProcessedSeq = 0;
+  PlayerConnectionState connectionState = PlayerConnectionState::Connected;
+  std::uint64_t reconnectDeadlineTick = 0;
+  std::uint8_t missingInputTicks = 0;
+  std::optional<std::pair<double, double>> cameraYawPitch;
+  double playerScore = 0.0;
+  std::map<std::string, UiWidgetOverride> privateUiOverrides;
+  bool operator==(const PlayerRosterEntry &) const = default;
+};
+
 struct SessionInspection {
   std::uint64_t tick = 0;
   std::uint64_t generation = 1;
@@ -493,13 +558,18 @@ struct SessionSnapshot {
   std::vector<SpatialQueryResult> queries;
   TickInput previousInput;
   std::vector<RuntimeEntity> removed;
-  std::vector<MusicVoiceState> music;
+  std::vector<schema::NativePresentationEvent> music;
   double score = 0.0;
   std::set<std::string> usedIds;
   PhysicsSnapshot physics;
   std::optional<std::pair<double, double>> cameraYawPitch;
   std::map<std::string, UiWidgetOverride> uiOverrides;
   std::optional<ParticleSnapshot3D> particlePresentation;
+  std::map<PlayerId, PlayerRosterEntry> roster;
+  std::map<std::string, PlayerId> entityOwners;
+  std::uint32_t nextPlayerId = 1;
+  std::uint32_t matchEpoch = 1;
+  std::vector<PlayerLifecycleEvent> pendingPlayerEvents;
   bool operator==(const SessionSnapshot &) const = default;
 };
 

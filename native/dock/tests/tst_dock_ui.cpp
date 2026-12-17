@@ -409,6 +409,109 @@ private slots:
         h.sendMouse(QEvent::MouseButtonRelease, start + QPoint(0, 30), Qt::LeftButton, Qt::NoButton);
         h.render();
     }
+
+    // Dragging a panel tab over sibling StablePanelHost panels must show both the
+    // drop-zone overlay and floating drag preview above the panels, track the pointer,
+    // and hide cleanly on Escape cancel or drop.
+    void panelDragShowsPreviewAboveSiblingPanelsAndHidesOnCancelOrDrop() {
+        DockHarness h;
+        QVERIFY2(h.rootObject != nullptr, qPrintable(h.error));
+
+        QQuickItem *hierarchyTab = named(h.root(), QStringLiteral("dockTab_hierarchy"));
+        QQuickItem *hierarchyPanel = named(h.root(), QStringLiteral("panel_hierarchy"));
+        QQuickItem *inspectorPanel = named(h.root(), QStringLiteral("panel_inspector"));
+        QQuickItem *dropOverlay = named(h.window.contentItem(), QStringLiteral("dockDropOverlay"));
+        QQuickItem *dragPreview = named(h.window.contentItem(), QStringLiteral("dockDragPreview"));
+        QVERIFY(hierarchyTab && hierarchyPanel && inspectorPanel && dropOverlay && dragPreview);
+
+        // Give the inspector panel a solid dark fill so framebuffer checks prove
+        // the drag overlay paints on top of sibling StablePanelHost panels.
+        inspectorPanel->setProperty("color", QColor(QStringLiteral("#101113")));
+        h.render();
+
+        QVERIFY(!dropOverlay->isVisible());
+        QVERIFY(!dragPreview->isVisible());
+
+        const QPoint tabStart = hierarchyTab->mapToScene(
+            QPointF(hierarchyTab->width() / 2.0, hierarchyTab->height() / 2.0)).toPoint();
+        const QPoint inspectorTop = inspectorPanel->mapToScene(
+            QPointF(inspectorPanel->width() / 2.0, inspectorPanel->height() * 0.15)).toPoint();
+        const QPoint inspectorBottom = inspectorPanel->mapToScene(
+            QPointF(inspectorPanel->width() / 2.0, inspectorPanel->height() * 0.85)).toPoint();
+
+        h.sendMouse(QEvent::MouseButtonPress, tabStart, Qt::LeftButton, Qt::LeftButton);
+        h.sendMouse(QEvent::MouseMove, inspectorTop, Qt::NoButton, Qt::LeftButton);
+        h.render();
+
+        QVERIFY(dropOverlay->isVisible());
+        QVERIFY(dragPreview->isVisible());
+        QVERIFY(dropOverlay->width() > 0.0 && dropOverlay->height() > 0.0);
+        QVERIFY(dragPreview->width() > 0.0 && dragPreview->height() > 0.0);
+
+        const QPointF previewAtTop = dragPreview->mapToScene(QPointF(0.0, 0.0));
+        const double topOverlayY = dropOverlay->mapToScene(QPointF(0.0, 0.0)).y();
+        const double topOverlayHeight = dropOverlay->height();
+        QVERIFY(topOverlayHeight < inspectorPanel->height() * 0.6);
+
+        // Check rendered pixels along the top edge of the drop overlay inside the
+        // inspector panel to confirm the accent border paints above the opaque panel.
+        const QPointF overlaySceneOrigin = dropOverlay->mapToScene(QPointF(0.0, 0.0));
+        const int sampleX = qRound(overlaySceneOrigin.x() + dropOverlay->width() / 2.0);
+        const int sampleY = qRound(overlaySceneOrigin.y() + 1.0);
+        const QColor borderPixel = h.image.pixelColor(sampleX, sampleY);
+        QVERIFY2(borderPixel.blue() > borderPixel.red() + 40,
+            qPrintable(QStringLiteral("Expected accent border pixel above inspector panel at (%1,%2), got %3")
+                .arg(sampleX).arg(sampleY).arg(borderPixel.name())));
+
+        // Move to the inspector tab strip: preview stays visible and drop overlay
+        // covers the full inspector body.
+        QQuickItem *inspectorTab = named(h.root(), QStringLiteral("dockTab_inspector"));
+        QVERIFY(inspectorTab);
+        const QPoint inspectorTabCenter = inspectorTab->mapToScene(
+            QPointF(inspectorTab->width() / 2.0, inspectorTab->height() / 2.0)).toPoint();
+        h.sendMouse(QEvent::MouseMove, inspectorTabCenter, Qt::NoButton, Qt::LeftButton);
+        h.render();
+        QVERIFY(dropOverlay->isVisible());
+        QVERIFY(dragPreview->isVisible());
+        QCOMPARE(dropOverlay->height(), inspectorPanel->height());
+
+        // Move to the bottom split zone of the inspector panel: preview tracks pointer
+        // and drop overlay moves to the lower half.
+        h.sendMouse(QEvent::MouseMove, inspectorBottom, Qt::NoButton, Qt::LeftButton);
+        h.render();
+
+        QVERIFY(dropOverlay->isVisible());
+        QVERIFY(dragPreview->isVisible());
+        const QPointF previewAtBottom = dragPreview->mapToScene(QPointF(0.0, 0.0));
+        const double bottomOverlayY = dropOverlay->mapToScene(QPointF(0.0, 0.0)).y();
+        QVERIFY(previewAtBottom.y() > previewAtTop.y() + 50.0);
+        QVERIFY(bottomOverlayY > topOverlayY + topOverlayHeight * 0.5);
+
+        // Escape cancels drag, hides both previews, and leaves layout unchanged.
+        QTest::keyClick(&h.window, Qt::Key_Escape);
+        h.render();
+        QVERIFY(!dropOverlay->isVisible());
+        QVERIFY(!dragPreview->isVisible());
+        h.sendMouse(QEvent::MouseButtonRelease, inspectorBottom, Qt::LeftButton, Qt::NoButton);
+        h.render();
+        QCOMPARE(h.store.regionOfGroup(h.store.groupIdOfPanel(QStringLiteral("hierarchy"))),
+                 QStringLiteral("left"));
+
+        // Drag again and drop onto inspector's bottom zone: previews hide and panel moves.
+        h.sendMouse(QEvent::MouseButtonPress, tabStart, Qt::LeftButton, Qt::LeftButton);
+        h.sendMouse(QEvent::MouseMove, inspectorBottom, Qt::NoButton, Qt::LeftButton);
+        h.render();
+        QVERIFY(dropOverlay->isVisible());
+        QVERIFY(dragPreview->isVisible());
+
+        h.sendMouse(QEvent::MouseButtonRelease, inspectorBottom, Qt::LeftButton, Qt::NoButton);
+        h.render();
+        QVERIFY(!dropOverlay->isVisible());
+        QVERIFY(!dragPreview->isVisible());
+        QCOMPARE(h.store.regionOfGroup(h.store.groupIdOfPanel(QStringLiteral("hierarchy"))),
+                 QStringLiteral("right"));
+        QCOMPARE(named(h.root(), QStringLiteral("panel_hierarchy")), hierarchyPanel);
+    }
 };
 
 QTEST_MAIN(TestDockUi)

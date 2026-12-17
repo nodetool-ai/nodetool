@@ -16,15 +16,21 @@ namespace nodetool::game {
  * Stateless fork-join worker pool for parallel headless work chunks.
  *
  * Thread affinity: Thread-safe for concurrent top-level parallelFor() and
- * parallelForIndexed() dispatches (serialized by callMutex_). Job publication,
- * completion, shutdown, and exception capture are synchronized by stateMutex_,
- * workCv_, and doneCv_; batch claiming uses atomic nextBatch_ and
- * hasException_. Re-entrant calls from a pool worker execute inline on that
- * worker without deadlocking. Destruction must occur after all external callers
- * have returned from parallelFor().
+ * parallelForIndexed() dispatches (all external dispatches, including
+ * single-batch and single-threaded dispatches, are serialized by callMutex_ so
+ * worker index 0 never executes concurrently). Job publication, completion,
+ * shutdown, and exception capture are synchronized by stateMutex_, workCv_,
+ * and doneCv_; batch claiming uses atomic nextBatch_ and hasException_.
+ * Re-entrant calls from an active pool worker (including ancestor pools across
+ * nested cross-pool dispatches) execute inline on that pool's worker index
+ * without deadlocking. Nested cross-pool dispatches acquire callMutex_
+ * nonblockingly and fall back to inline execution on contention so concurrent
+ * cross-pool callbacks cannot AB/BA deadlock. Destruction must occur after all
+ * external callers have returned from parallelFor().
  *
  * Ownership: WorkerPool exclusively owns its background std::jthread instances
- * and joins all of them in ~WorkerPool() before any member is destroyed.
+ * and joins all of them in ~WorkerPool() (and on partial construction failure
+ * before unwinding) before any member is destroyed.
  */
 class WorkerPool {
 public:
@@ -72,8 +78,11 @@ public:
   }
 
 private:
+  friend struct WorkerPoolTestAccess;
+
   using BatchFn = void (*)(void *context, std::size_t workerIndex,
                            std::size_t begin, std::size_t end);
+  using SpawnHook = void (*)(void *context, std::size_t workerIndex);
 
   struct Job {
     void *context = nullptr;
@@ -83,6 +92,8 @@ private:
     std::size_t numBatches = 0;
   };
 
+  WorkerPool(std::size_t workerCount, SpawnHook beforeSpawn, void *hookContext);
+  void shutdownWorkers() noexcept;
   void dispatch(std::size_t count, std::size_t batchSize, void *context,
                 BatchFn invoke);
   void workerLoop(std::size_t workerIndex);

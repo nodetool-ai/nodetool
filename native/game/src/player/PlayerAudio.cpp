@@ -49,6 +49,7 @@ PlayerAudio::PlayerAudio(PreparedAssets &assets,
       }
     }
   }
+  device_.start();
   const auto dev = device_.diagnosticTyped();
   if (!dev.available) {
     diagnostic(dev.error.empty() ? std::string("Audio output unavailable")
@@ -116,7 +117,9 @@ void PlayerAudio::consumeFrameTyped(const schema::NativeFrame &frame) {
     return;
   }
   if (!initialized_ || generation != generation_ || tick < tick_) {
-    device_.clear();
+    if (initialized_) {
+      device_.clear();
+    }
     try {
       std::vector<MusicVoiceState> restored;
       restored.reserve(musicEvents->size());
@@ -216,12 +219,18 @@ void PlayerAudio::consumeFrameTyped(const schema::NativeFrame &frame) {
   }
 }
 
-std::vector<float> PlayerAudio::mixTick() {
-  if (!pending_) {
+std::vector<float> PlayerAudio::mixTick(Clock clock) {
+  if (!initialized_ || (clock == Clock::Simulation && !pending_)) {
     return {};
   }
   pending_ = false;
-  auto pcm = mixer_.mix(800);
+  constexpr std::size_t framesPerTick = 48000 / 60;
+  const auto frames = clock == Clock::Client ? device_.framesToRefill(framesPerTick)
+                                              : framesPerTick;
+  if (frames == 0) {
+    return {};
+  }
+  auto pcm = mixer_.mix(frames);
   device_.submit(pcm);
   return pcm;
 }

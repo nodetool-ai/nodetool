@@ -13,6 +13,8 @@ Rectangle {
     required property Dock.DockLayoutStore dockStore
     property bool hierarchyVisible: true
     property bool inspectorVisible: true
+    property bool filesVisible: false
+    property bool libraryVisible: false
     property bool scriptsVisible: true
     property bool assetsVisible: false
     property bool consoleVisible: false
@@ -21,12 +23,15 @@ Rectangle {
     property bool assistantVisible: false
 
     signal openRequested()
+    signal openProjectFolderRequested()
     signal saveRequested()
     signal launchExternalPlayerRequested()
     signal savePlayStateRequested()
     signal loadPlayStateRequested()
     signal toggleHierarchyRequested()
     signal toggleInspectorRequested()
+    signal toggleFilesRequested()
+    signal toggleLibraryRequested()
     signal toggleScriptsRequested()
     signal toggleAssetsRequested()
     signal toggleConsoleRequested()
@@ -53,6 +58,16 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: Ui.Metrics.micro
+
+            ProjectSelector {
+                workspace: root.editor.workspace
+                onOpenFolderRequested: root.openProjectFolderRequested()
+            }
+
+            Ui.Separator {
+                orientation: Qt.Vertical
+                Layout.preferredHeight: Ui.Metrics.iconMd
+            }
 
             Ui.Icon {
                 name: "viewInAr"
@@ -177,6 +192,51 @@ Rectangle {
                 Layout.preferredHeight: Ui.Metrics.iconMd
             }
 
+            Ui.EditorButton {
+                objectName: "multiplayer2pButton"
+                density: Ui.EditorButton.Compact
+                variant: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 2
+                    ? Ui.EditorButton.Destructive
+                    : Ui.EditorButton.Outlined
+                text: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 2
+                    ? qsTr("Stop 2P")
+                    : qsTr("2P")
+                accessibleName: qsTr("Launch or stop local 2-player multiplayer session")
+                enabled: root.editor.hasDocument
+                onClicked: {
+                    if (root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 2) {
+                        root.editor.stopLocalMultiplayer()
+                    } else {
+                        root.editor.launchLocalMultiplayer(2)
+                    }
+                }
+            }
+
+            Ui.EditorButton {
+                objectName: "multiplayer4pButton"
+                density: Ui.EditorButton.Compact
+                variant: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 4
+                    ? Ui.EditorButton.Destructive
+                    : Ui.EditorButton.Outlined
+                text: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 4
+                    ? qsTr("Stop 4P")
+                    : qsTr("4P")
+                accessibleName: qsTr("Launch or stop local 4-player multiplayer session")
+                enabled: root.editor.hasDocument
+                onClicked: {
+                    if (root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 4) {
+                        root.editor.stopLocalMultiplayer()
+                    } else {
+                        root.editor.launchLocalMultiplayer(4)
+                    }
+                }
+            }
+
+            Ui.Separator {
+                orientation: Qt.Vertical
+                Layout.preferredHeight: Ui.Metrics.iconMd
+            }
+
             Ui.ToolbarIconButton {
                 objectName: "savePlayStateButton"
                 iconName: "fileDownload"
@@ -227,6 +287,22 @@ Rectangle {
                 accessibleName: qsTr("Toggle inspector panel")
                 active: root.inspectorVisible
                 onClicked: root.toggleInspectorRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleFilesButton"
+                iconName: "folderOutlined"
+                accessibleName: qsTr("Toggle files panel")
+                active: root.filesVisible
+                onClicked: root.toggleFilesRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleLibraryButton"
+                iconName: "collectionsOutlined"
+                accessibleName: qsTr("Toggle library panel")
+                active: root.libraryVisible
+                onClicked: root.toggleLibraryRequested()
             }
 
             Ui.ToolbarIconButton {

@@ -363,12 +363,121 @@ public:
       cacheOrder_.pop_front();
     }
   }
+
+  bool isSession2D(const std::string &sessionId) const {
+    if (sessionId.empty() || sessionId.size() > 128) {
+      throw Error("validation_error", "Invalid session id");
+    }
+    const auto session = sessions_.find(sessionId);
+    if (session == sessions_.end()) {
+      throw Error("not_found", "Session does not exist");
+    }
+    return is2DDocument(session->second.typed());
+  }
+
+  schema::NativeFrame stepSessionTyped(const std::string &sessionId,
+                                       const TickInput &input) {
+    if (sessionId.empty() || sessionId.size() > 128) {
+      throw Error("validation_error", "Invalid session id");
+    }
+    const auto session = sessions_.find(sessionId);
+    if (session == sessions_.end()) {
+      throw Error("not_found", "Session does not exist");
+    }
+    const auto game = games_.find(sessionId);
+    if (game == games_.end()) {
+      throw Error("unavailable_capability",
+                  "Start simulation before gameplay operations");
+    }
+    const bool is2D = is2DDocument(session->second.typed());
+    const auto validScalar = [](double v) {
+      return std::isfinite(v) && std::abs(v) <= 1000000.0;
+    };
+    if (input.move.has_value()) {
+      if (is2D) {
+        const auto *mv2 = std::get_if<schema::NativeGame2dVector>(&*input.move);
+        if (!mv2 || !validScalar(mv2->x) || !validScalar(mv2->y)) {
+          throw Error(
+              "validation_error",
+              "2D input.move must be an {x,y} object with finite bounded numbers",
+              "input.move");
+        }
+      } else {
+        const auto *mv3 = std::get_if<Vec3>(&*input.move);
+        if (!mv3 || !validScalar((*mv3)[0]) || !validScalar((*mv3)[1]) ||
+            !validScalar((*mv3)[2])) {
+          throw Error(
+              "validation_error",
+              "3D input.move must be a three-number tuple with finite bounded numbers",
+              "input.move");
+        }
+      }
+    }
+    if (input.look.has_value()) {
+      if (!validScalar(input.look->x) || !validScalar(input.look->y)) {
+        throw Error("validation_error",
+                    "input.look must contain finite bounded numbers",
+                    "input.look");
+      }
+    }
+    if (!input.loaded.empty()) {
+      validateLoadedSaves(input.loaded);
+    }
+    for (const auto &[key, raw] : input.extras) {
+      if (key.empty() || key.size() > 128 || raw.raw.size() > 65536) {
+        throw Error("validation_error", "Input extra exceeds limits");
+      }
+      Json parsed;
+      try {
+        parsed = Json::parse(raw.raw);
+      } catch (const Json::exception &) {
+        throw Error("validation_error", "Malformed input extra JSON");
+      }
+      finiteTree(parsed);
+    }
+    try {
+      return game->second->stepTyped(input);
+    } catch (const Error &) {
+      if (game->second->irrecoverable()) {
+        games_.erase(game);
+        sessions_.erase(session);
+      }
+      throw;
+    }
+  }
+
+  schema::NativeFrame frameSessionTyped(const std::string &sessionId) const {
+    if (sessionId.empty() || sessionId.size() > 128) {
+      throw Error("validation_error", "Invalid session id");
+    }
+    const auto session = sessions_.find(sessionId);
+    if (session == sessions_.end()) {
+      throw Error("not_found", "Session does not exist");
+    }
+    const auto game = games_.find(sessionId);
+    if (game == games_.end()) {
+      throw Error("unavailable_capability",
+                  "Start simulation before gameplay operations");
+    }
+    return game->second->frameTyped();
+  }
 };
 
 Dispatcher::Dispatcher() : impl_(std::make_unique<Impl>()) {}
 Dispatcher::~Dispatcher() = default;
 Json Dispatcher::dispatch(const Json &request) {
   return impl_->dispatch(request);
+}
+bool Dispatcher::isSession2D(const std::string &sessionId) const {
+  return impl_->isSession2D(sessionId);
+}
+schema::NativeFrame Dispatcher::stepSessionTyped(const std::string &sessionId,
+                                                 const TickInput &input) {
+  return impl_->stepSessionTyped(sessionId, input);
+}
+schema::NativeFrame
+Dispatcher::frameSessionTyped(const std::string &sessionId) const {
+  return impl_->frameSessionTyped(sessionId);
 }
 
 } // namespace nodetool::game

@@ -76,14 +76,19 @@ struct VariantMeta {
 namespace detail {
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameBodyType = {std::string_view("static"), std::string_view("dynamic"), std::string_view("kinematic")};
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameColliderOption0Shape = {std::string_view("box"), std::string_view("sphere"), std::string_view("capsule")};
+inline constexpr std::array<std::string_view, 3> kEnum_NativeGameColliderSubShapeShape = {std::string_view("box"), std::string_view("sphere"), std::string_view("capsule")};
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameVisualPrimitiveShape = {std::string_view("box"), std::string_view("sphere"), std::string_view("capsule")};
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameMaterial3DAlphaMode = {std::string_view("opaque"), std::string_view("mask"), std::string_view("blend")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGameParticleEmitterSpace = {std::string_view("world"), std::string_view("local")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGameParticleEmitterBlend = {std::string_view("normal"), std::string_view("additive")};
+inline constexpr std::array<std::string_view, 3> kEnum_NativeGameReplicationOwnerMode = {std::string_view("server"), std::string_view("player"), std::string_view("none")};
+inline constexpr std::array<std::string_view, 3> kEnum_NativeGameReplicationPropertyValueType = {std::string_view("bool"), std::string_view("number"), std::string_view("string")};
+inline constexpr std::array<std::string_view, 2> kEnum_NativeGameReplicationPropertyAudience = {std::string_view("all"), std::string_view("owner")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGameScriptLanguage = {std::string_view("js"), std::string_view("luau")};
 inline constexpr std::array<std::string_view, 6> kEnum_NativeGameAssetKind = {std::string_view("model"), std::string_view("image"), std::string_view("audio"), std::string_view("font"), std::string_view("collider"), std::string_view("buffer")};
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameUiTreeNodesItemTextAlign = {std::string_view("left"), std::string_view("center"), std::string_view("right")};
 inline constexpr std::array<std::string_view, 4> kEnum_NativeGameUiTreeNodesItemBarDirection = {std::string_view("leftToRight"), std::string_view("rightToLeft"), std::string_view("bottomToTop"), std::string_view("topToBottom")};
+inline constexpr std::array<std::string_view, 2> kEnum_NativeGameTouchControlsLayout = {std::string_view("twin_stick"), std::string_view("dpad_buttons")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGame2dEntityBody2dType = {std::string_view("static"), std::string_view("kinematic")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGame2dEntitySpriteBlend = {std::string_view("normal"), std::string_view("additive")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGame2dEntitySpriteFaceMotion = {std::string_view("left"), std::string_view("right")};
@@ -155,6 +160,21 @@ inline constexpr std::array<FieldMeta, 6> kFields_NativeGameEnvironment3D = {{
     {"sky", "sky", FieldKind::Variant, "NativeGameEnvironment3DSky", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"postProcessing", "postProcessing", FieldKind::Struct, "NativeGameEnvironment3DPostProcessing", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
 }};
+inline constexpr std::array<FieldMeta, 13> kFields_NativeGameJoint3D = {{
+    {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
+    {"kind", "kind", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
+    {"entityA", "entityA", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 2},
+    {"entityB", "entityB", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
+    {"anchorA", "anchorA", FieldKind::Tuple, "double", false, false, true, "[0,0,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 3},
+    {"anchorB", "anchorB", FieldKind::Tuple, "double", false, false, true, "[0,0,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 4},
+    {"axisA", "axisA", FieldKind::Tuple, "double", false, false, true, "[0,1,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 5},
+    {"axisB", "axisB", FieldKind::Tuple, "double", false, false, true, "[0,1,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 6},
+    {"minAngle", "minAngle", FieldKind::Double, "double", true, false, false, "", true, -6.283185307179586, false, true, 6.283185307179586, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"maxAngle", "maxAngle", FieldKind::Double, "double", true, false, false, "", true, -6.283185307179586, false, true, 6.283185307179586, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"motorEnabled", "motorEnabled", FieldKind::Bool, "bool", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"motorTargetVelocity", "motorTargetVelocity", FieldKind::Double, "double", true, false, false, "", true, -1000.0, false, true, 1000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"maxMotorTorque", "maxMotorTorque", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+}};
 inline constexpr std::array<FieldMeta, 3> kFields_NativeGameTransform = {{
     {"position", "position", FieldKind::Tuple, "double", false, false, true, "[0,0,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 0},
     {"rotation", "rotation", FieldKind::Tuple, "double", false, false, true, "[0,0,0,1]", false, 0.0, false, false, 0.0, false, -1, -1, 4, "", std::span<const std::string_view>{}, 1},
@@ -177,10 +197,18 @@ inline constexpr std::array<FieldMeta, 6> kFields_NativeGamePrefabOverride = {{
     {"behaviors", "behaviors", FieldKind::Array, "NativeGameBehavior", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, -1},
     {"assetIds", "assetIds", FieldKind::Array, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, -1},
 }};
-inline constexpr std::array<FieldMeta, 3> kFields_NativeGameBody = {{
+inline constexpr std::array<FieldMeta, 11> kFields_NativeGameBody = {{
     {"type", "type", FieldKind::Enum, "NativeGameBodyType", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameBodyType, 0},
     {"mass", "mass", FieldKind::Double, "double", false, false, true, "1", true, 0.0, true, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
     {"velocity", "velocity", FieldKind::Tuple, "double", false, false, true, "[0,0,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 2},
+    {"materialId", "materialId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
+    {"friction", "friction", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 100.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"restitution", "restitution", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"linearDamping", "linearDamping", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"angularDamping", "angularDamping", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"density", "density", FieldKind::Double, "double", true, false, false, "", true, 0.0, true, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"angularVelocity", "angularVelocity", FieldKind::Tuple, "double", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, -1},
+    {"ccd", "ccd", FieldKind::Bool, "bool", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
 }};
 inline constexpr std::array<FieldMeta, 7> kFields_NativeGameColliderOption0 = {{
     {"shape", "shape", FieldKind::Enum, "NativeGameColliderOption0Shape", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameColliderOption0Shape, 0},
@@ -199,11 +227,34 @@ inline constexpr std::array<FieldMeta, 6> kFields_NativeGameColliderOption1 = {{
     {"layer", "layer", FieldKind::Int, "int64_t", false, false, true, "0", true, 0.0, false, true, 15.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
     {"mask", "mask", FieldKind::Int, "int64_t", false, false, true, "65535", true, 0.0, false, true, 65535.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 5},
 }};
-inline constexpr std::array<FieldMeta, 4> kFields_NativeGameCharacter = {{
+inline constexpr std::array<FieldMeta, 6> kFields_NativeGameColliderSubShape = {{
+    {"shape", "shape", FieldKind::Enum, "NativeGameColliderSubShapeShape", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameColliderSubShapeShape, 0},
+    {"position", "position", FieldKind::Tuple, "double", false, false, true, "[0,0,0]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 1},
+    {"rotation", "rotation", FieldKind::Tuple, "double", false, false, true, "[0,0,0,1]", false, 0.0, false, false, 0.0, false, -1, -1, 4, "", std::span<const std::string_view>{}, 2},
+    {"halfExtents", "halfExtents", FieldKind::Tuple, "double", false, false, true, "[0.5,0.5,0.5]", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, 3},
+    {"radius", "radius", FieldKind::Double, "double", false, false, true, "0.5", true, 0.0, true, true, 10000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
+    {"halfHeight", "halfHeight", FieldKind::Double, "double", false, false, true, "0.5", true, 0.0, true, true, 10000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 5},
+}};
+inline constexpr std::array<FieldMeta, 5> kFields_NativeGameColliderOption2 = {{
+    {"shape", "shape", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
+    {"shapes", "shapes", FieldKind::Array, "NativeGameColliderSubShape", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 64, -1, "", std::span<const std::string_view>{}, 1},
+    {"sensor", "sensor", FieldKind::Bool, "bool", false, false, true, "false", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
+    {"layer", "layer", FieldKind::Int, "int64_t", false, false, true, "0", true, 0.0, false, true, 15.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
+    {"mask", "mask", FieldKind::Int, "int64_t", false, false, true, "65535", true, 0.0, false, true, 65535.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
+}};
+inline constexpr std::array<FieldMeta, 5> kFields_NativeGameCharacterMotor = {{
+    {"acceleration", "acceleration", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"braking", "braking", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"airControl", "airControl", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"maxSlopeDegrees", "maxSlopeDegrees", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 89.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"inheritPlatformVelocity", "inheritPlatformVelocity", FieldKind::Bool, "bool", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 5> kFields_NativeGameCharacter = {{
     {"speed", "speed", FieldKind::Double, "double", false, false, true, "5", true, 0.0, false, true, 1000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
     {"jumpSpeed", "jumpSpeed", FieldKind::Double, "double", false, false, true, "6", true, 0.0, false, true, 1000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
     {"maxSlopeDegrees", "maxSlopeDegrees", FieldKind::Double, "double", false, false, true, "45", true, 0.0, false, true, 89.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
     {"stepHeight", "stepHeight", FieldKind::Double, "double", false, false, true, "0.3", true, 0.0, false, true, 10.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
+    {"motor", "motor", FieldKind::Struct, "NativeGameCharacterMotor", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
 }};
 inline constexpr std::array<FieldMeta, 4> kFields_NativeGameGameplay = {{
     {"health", "health", FieldKind::Double, "double", false, false, true, "100", true, 0.0, false, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
@@ -389,7 +440,23 @@ inline constexpr std::array<FieldMeta, 25> kFields_NativeGameParticleEmitter = {
 inline constexpr std::array<FieldMeta, 1> kFields_NativeGameParticles = {{
     {"emitters", "emitters", FieldKind::Array, "NativeGameParticleEmitter", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 8, -1, "", std::span<const std::string_view>{}, 0},
 }};
-inline constexpr std::array<FieldMeta, 19> kFields_NativeGameEntity = {{
+inline constexpr std::array<FieldMeta, 2> kFields_NativeGamePlayerSpawn = {{
+    {"slot", "slot", FieldKind::Int, "int64_t", false, false, false, "", true, 0.0, false, true, 255.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
+    {"team", "team", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, 1, 64, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 4> kFields_NativeGameReplicationProperty = {{
+    {"key", "key", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 64, -1, "", std::span<const std::string_view>{}, 0},
+    {"valueType", "valueType", FieldKind::Enum, "NativeGameReplicationPropertyValueType", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameReplicationPropertyValueType, 1},
+    {"audience", "audience", FieldKind::Enum, "NativeGameReplicationPropertyAudience", false, false, true, "\"all\"", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameReplicationPropertyAudience, 2},
+    {"maxBytes", "maxBytes", FieldKind::Int, "int64_t", true, false, false, "", true, 1.0, false, true, 4096.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 4> kFields_NativeGameReplication = {{
+    {"replicated", "replicated", FieldKind::Bool, "bool", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"ownerMode", "ownerMode", FieldKind::Enum, "NativeGameReplicationOwnerMode", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameReplicationOwnerMode, -1},
+    {"priority", "priority", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"properties", "properties", FieldKind::Array, "NativeGameReplicationProperty", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, 64, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 21> kFields_NativeGameEntity = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Entity\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
     {"parentId", "parentId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
@@ -406,16 +473,19 @@ inline constexpr std::array<FieldMeta, 19> kFields_NativeGameEntity = {{
     {"decal3d", "decal3d", FieldKind::Struct, "NativeGameDecal3D", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"particles", "particles", FieldKind::Struct, "NativeGameParticles", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"transform", "transform", FieldKind::Struct, "NativeGameTransform", false, false, true, "{\"position\":[0,0,0],\"rotation\":[0,0,0,1],\"scale\":[1,1,1]}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
+    {"playerSpawn", "playerSpawn", FieldKind::Struct, "NativeGamePlayerSpawn", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"replication", "replication", FieldKind::Struct, "NativeGameReplication", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"props", "props", FieldKind::Map, "json", false, false, true, "{}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
     {"assetIds", "assetIds", FieldKind::Array, "string", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 5},
     {"behaviors", "behaviors", FieldKind::Array, "NativeGameBehavior", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 6},
 }};
-inline constexpr std::array<FieldMeta, 6> kFields_NativeGameScene = {{
+inline constexpr std::array<FieldMeta, 7> kFields_NativeGameScene = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Scene\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
     {"gravity", "gravity", FieldKind::Tuple, "double", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, 3, "", std::span<const std::string_view>{}, -1},
     {"environment", "environment", FieldKind::Struct, "NativeGameEnvironment3D", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"activeCameraId", "activeCameraId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
+    {"joints", "joints", FieldKind::Array, "NativeGameJoint3D", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, 1024, -1, "", std::span<const std::string_view>{}, -1},
     {"entities", "entities", FieldKind::Array, "NativeGameEntity", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 100000, -1, "", std::span<const std::string_view>{}, 2},
 }};
 inline constexpr std::array<FieldMeta, 3> kFields_NativeGamePrefab = {{
@@ -546,7 +616,38 @@ inline constexpr std::array<FieldMeta, 5> kFields_NativeGameHudWidgetButton = {{
     {"text", "text", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 3},
     {"action", "action", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 4},
 }};
-inline constexpr std::array<FieldMeta, 17> kFields_NativeGame3dDocument = {{
+inline constexpr std::array<FieldMeta, 6> kFields_NativeGameMultiplayerConfig = {{
+    {"enabled", "enabled", FieldKind::Bool, "bool", false, false, true, "false", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
+    {"maxPlayers", "maxPlayers", FieldKind::Int, "int64_t", false, false, true, "4", true, 1.0, false, true, 16.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
+    {"tickRate", "tickRate", FieldKind::Int, "int64_t", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"snapshotRate", "snapshotRate", FieldKind::Int, "int64_t", false, false, true, "20", true, 1.0, false, true, 60.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
+    {"reconnectGraceSeconds", "reconnectGraceSeconds", FieldKind::Double, "double", false, false, true, "30", true, 0.0, false, true, 300.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
+    {"endpoint", "endpoint", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, 1, 2048, -1, "^(wss?|https?):\\/\\/\\S+$", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 5> kFields_NativeGamePhysicsMaterial = {{
+    {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
+    {"friction", "friction", FieldKind::Double, "double", false, false, true, "0.5", true, 0.0, false, true, 100.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
+    {"restitution", "restitution", FieldKind::Double, "double", false, false, true, "0", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
+    {"linearDamping", "linearDamping", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"angularDamping", "angularDamping", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 2> kFields_NativeGameTouchButtonPosition = {{
+    {"x", "x", FieldKind::Double, "double", false, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
+    {"y", "y", FieldKind::Double, "double", false, false, false, "", true, 0.0, false, true, 1.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
+}};
+inline constexpr std::array<FieldMeta, 3> kFields_NativeGameTouchButton = {{
+    {"action", "action", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
+    {"label", "label", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 64, -1, "", std::span<const std::string_view>{}, 1},
+    {"position", "position", FieldKind::Struct, "NativeGameTouchButtonPosition", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 5> kFields_NativeGameTouchControls = {{
+    {"enabled", "enabled", FieldKind::Bool, "bool", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"layout", "layout", FieldKind::Enum, "NativeGameTouchControlsLayout", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameTouchControlsLayout, -1},
+    {"deadzone", "deadzone", FieldKind::Double, "double", true, false, false, "", true, 0.0, false, true, 0.95, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"lookSensitivity", "lookSensitivity", FieldKind::Double, "double", true, false, false, "", true, 0.0, true, true, 100.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"buttons", "buttons", FieldKind::Array, "NativeGameTouchButton", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, 16, -1, "", std::span<const std::string_view>{}, -1},
+}};
+inline constexpr std::array<FieldMeta, 20> kFields_NativeGame3dDocument = {{
     {"schemaVersion", "schemaVersion", FieldKind::Int, "int64_t", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
     {"engine", "engine", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
     {"dimension", "dimension", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
@@ -564,6 +665,9 @@ inline constexpr std::array<FieldMeta, 17> kFields_NativeGame3dDocument = {{
     {"presentation", "presentation", FieldKind::Struct, "NativeGamePresentation", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"ui", "ui", FieldKind::Struct, "NativeGameUiTree", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"hud", "hud", FieldKind::Array, "NativeGameHudWidget", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 12},
+    {"multiplayer", "multiplayer", FieldKind::Struct, "NativeGameMultiplayerConfig", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"physicsMaterials", "physicsMaterials", FieldKind::Array, "NativeGamePhysicsMaterial", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, -1},
+    {"touchControls", "touchControls", FieldKind::Struct, "NativeGameTouchControls", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
 }};
 inline constexpr std::array<FieldMeta, 5> kFields_NativeGame2dTransform = {{
     {"x", "x", FieldKind::Double, "double", false, false, true, "0", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
@@ -656,7 +760,7 @@ inline constexpr std::array<FieldMeta, 5> kFields_NativeGame2dEntityLight2d = {{
     {"falloff", "falloff", FieldKind::Double, "double", false, false, true, "1", true, 0.5, false, true, 4.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
     {"offset", "offset", FieldKind::Struct, "NativeGame2dEntityBody2dVelocity", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
 }};
-inline constexpr std::array<FieldMeta, 17> kFields_NativeGame2dEntity = {{
+inline constexpr std::array<FieldMeta, 19> kFields_NativeGame2dEntity = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Entity\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
     {"parentId", "parentId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
@@ -671,6 +775,8 @@ inline constexpr std::array<FieldMeta, 17> kFields_NativeGame2dEntity = {{
     {"camera2d", "camera2d", FieldKind::Struct, "NativeGame2dEntityCamera2d", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"light2d", "light2d", FieldKind::Struct, "NativeGame2dEntityLight2d", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"gameplay", "gameplay", FieldKind::Struct, "NativeGameGameplay", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"playerSpawn", "playerSpawn", FieldKind::Struct, "NativeGamePlayerSpawn", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"replication", "replication", FieldKind::Struct, "NativeGameReplication", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"props", "props", FieldKind::Map, "json", false, false, true, "{}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
     {"assetIds", "assetIds", FieldKind::Array, "string", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 5},
     {"behaviors", "behaviors", FieldKind::Array, "NativeGameBehavior", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 6},
@@ -748,7 +854,7 @@ inline constexpr std::array<FieldMeta, 10> kFields_NativeGame2dAsset = {{
     {"pivot", "pivot", FieldKind::Struct, "NativeGame2dAssetPivot", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"trim", "trim", FieldKind::Struct, "NativeGame2dAssetTrim", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
 }};
-inline constexpr std::array<FieldMeta, 18> kFields_NativeGame2dDocument = {{
+inline constexpr std::array<FieldMeta, 20> kFields_NativeGame2dDocument = {{
     {"schemaVersion", "schemaVersion", FieldKind::Int, "int64_t", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
     {"engine", "engine", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 1},
     {"dimension", "dimension", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
@@ -762,6 +868,8 @@ inline constexpr std::array<FieldMeta, 18> kFields_NativeGame2dDocument = {{
     {"assets", "assets", FieldKind::Array, "NativeGame2dAsset", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 100000, -1, "", std::span<const std::string_view>{}, 10},
     {"inputActions", "inputActions", FieldKind::Array, "NativeGameInputAction", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 11},
     {"hud", "hud", FieldKind::Array, "NativeGameHudWidget", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 12},
+    {"multiplayer", "multiplayer", FieldKind::Struct, "NativeGameMultiplayerConfig", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"touchControls", "touchControls", FieldKind::Struct, "NativeGameTouchControls", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"gravity", "gravity", FieldKind::Struct, "NativeGame2dVector", false, false, true, "{\"x\":0,\"y\":-9.81}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 13},
     {"healthEntityId", "healthEntityId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
     {"camera2d", "camera2d", FieldKind::Struct, "NativeGame2dEntityCamera2d", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
@@ -1141,7 +1249,7 @@ inline constexpr std::array<FieldMeta, 4> kFields_NativeFrameEntity2DTouching = 
     {"left", "left", FieldKind::Bool, "bool", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
     {"right", "right", FieldKind::Bool, "bool", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
 }};
-inline constexpr std::array<FieldMeta, 25> kFields_NativeFrameEntity2D = {{
+inline constexpr std::array<FieldMeta, 27> kFields_NativeFrameEntity2D = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Entity\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
     {"parentId", "parentId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
@@ -1156,6 +1264,8 @@ inline constexpr std::array<FieldMeta, 25> kFields_NativeFrameEntity2D = {{
     {"camera2d", "camera2d", FieldKind::Struct, "NativeGame2dEntityCamera2d", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"light2d", "light2d", FieldKind::Struct, "NativeGame2dEntityLight2d", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"gameplay", "gameplay", FieldKind::Struct, "NativeGameGameplay", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"playerSpawn", "playerSpawn", FieldKind::Struct, "NativeGamePlayerSpawn", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"replication", "replication", FieldKind::Struct, "NativeGameReplication", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"props", "props", FieldKind::Map, "json", false, false, true, "{}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
     {"assetIds", "assetIds", FieldKind::Array, "string", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 5},
     {"behaviors", "behaviors", FieldKind::Array, "NativeGameBehavior", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 6},
@@ -1240,7 +1350,7 @@ inline constexpr std::array<FieldMeta, 8> kFields_NativeFrameEntity3DVisualModel
 inline constexpr std::array<FieldMeta, 1> kFields_NativeGame3dVisualOverride = {{
     {"rotation", "rotation", FieldKind::Tuple, "double", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, 4, "", std::span<const std::string_view>{}, 0},
 }};
-inline constexpr std::array<FieldMeta, 24> kFields_NativeFrameEntity3D = {{
+inline constexpr std::array<FieldMeta, 26> kFields_NativeFrameEntity3D = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Entity\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
     {"parentId", "parentId", FieldKind::String, "string", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, -1},
@@ -1257,6 +1367,8 @@ inline constexpr std::array<FieldMeta, 24> kFields_NativeFrameEntity3D = {{
     {"decal3d", "decal3d", FieldKind::Struct, "NativeGameDecal3D", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"particles", "particles", FieldKind::Struct, "NativeGameParticles", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"transform", "transform", FieldKind::Struct, "NativeGameTransform", false, false, true, "{\"position\":[0,0,0],\"rotation\":[0,0,0,1],\"scale\":[1,1,1]}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
+    {"playerSpawn", "playerSpawn", FieldKind::Struct, "NativeGamePlayerSpawn", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
+    {"replication", "replication", FieldKind::Struct, "NativeGameReplication", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},
     {"props", "props", FieldKind::Map, "json", false, false, true, "{}", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 4},
     {"assetIds", "assetIds", FieldKind::Array, "string", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 5},
     {"behaviors", "behaviors", FieldKind::Array, "NativeGameBehavior", false, false, true, "[]", false, 0.0, false, false, 0.0, false, -1, 128, -1, "", std::span<const std::string_view>{}, 6},
@@ -1302,9 +1414,11 @@ inline constexpr std::array<VariantOptionMeta, 2> kVariantOptions_NativeGameEnvi
 }};
 inline constexpr std::array<std::string_view, 3> kVariantDisc_NativeGameCollider_0 = {std::string_view("box"), std::string_view("sphere"), std::string_view("capsule")};
 inline constexpr std::array<std::string_view, 1> kVariantDisc_NativeGameCollider_1 = {std::string_view("mesh")};
-inline constexpr std::array<VariantOptionMeta, 2> kVariantOptions_NativeGameCollider = {{
+inline constexpr std::array<std::string_view, 1> kVariantDisc_NativeGameCollider_2 = {std::string_view("compound")};
+inline constexpr std::array<VariantOptionMeta, 3> kVariantOptions_NativeGameCollider = {{
     {"NativeGameColliderOption0", kVariantDisc_NativeGameCollider_0},
     {"NativeGameColliderOption1", kVariantDisc_NativeGameCollider_1},
+    {"NativeGameColliderOption2", kVariantDisc_NativeGameCollider_2},
 }};
 inline constexpr std::array<std::string_view, 1> kVariantDisc_NativeGameVisual_0 = {std::string_view("primitive")};
 inline constexpr std::array<std::string_view, 1> kVariantDisc_NativeGameVisual_1 = {std::string_view("model")};
@@ -1547,17 +1661,22 @@ inline constexpr std::array<VariantOptionMeta, 2> kVariantOptions_NativeFrame = 
     {"NativeFrame3D", kVariantDisc_NativeFrame_1},
 }};
 
-inline constexpr std::array<EnumMeta, 19> kAllEnums = {{
+inline constexpr std::array<EnumMeta, 24> kAllEnums = {{
     {"NativeGameBodyType", kEnum_NativeGameBodyType},
     {"NativeGameColliderOption0Shape", kEnum_NativeGameColliderOption0Shape},
+    {"NativeGameColliderSubShapeShape", kEnum_NativeGameColliderSubShapeShape},
     {"NativeGameVisualPrimitiveShape", kEnum_NativeGameVisualPrimitiveShape},
     {"NativeGameMaterial3DAlphaMode", kEnum_NativeGameMaterial3DAlphaMode},
     {"NativeGameParticleEmitterSpace", kEnum_NativeGameParticleEmitterSpace},
     {"NativeGameParticleEmitterBlend", kEnum_NativeGameParticleEmitterBlend},
+    {"NativeGameReplicationOwnerMode", kEnum_NativeGameReplicationOwnerMode},
+    {"NativeGameReplicationPropertyValueType", kEnum_NativeGameReplicationPropertyValueType},
+    {"NativeGameReplicationPropertyAudience", kEnum_NativeGameReplicationPropertyAudience},
     {"NativeGameScriptLanguage", kEnum_NativeGameScriptLanguage},
     {"NativeGameAssetKind", kEnum_NativeGameAssetKind},
     {"NativeGameUiTreeNodesItemTextAlign", kEnum_NativeGameUiTreeNodesItemTextAlign},
     {"NativeGameUiTreeNodesItemBarDirection", kEnum_NativeGameUiTreeNodesItemBarDirection},
+    {"NativeGameTouchControlsLayout", kEnum_NativeGameTouchControlsLayout},
     {"NativeGame2dEntityBody2dType", kEnum_NativeGame2dEntityBody2dType},
     {"NativeGame2dEntitySpriteBlend", kEnum_NativeGame2dEntitySpriteBlend},
     {"NativeGame2dEntitySpriteFaceMotion", kEnum_NativeGame2dEntitySpriteFaceMotion},
@@ -1569,7 +1688,7 @@ inline constexpr std::array<EnumMeta, 19> kAllEnums = {{
     {"NativeGameParticleSampleBlend", kEnum_NativeGameParticleSampleBlend},
 }};
 
-inline constexpr std::array<StructMeta, 171> kAllStructs = {{
+inline constexpr std::array<StructMeta, 183> kAllStructs = {{
     {"NativeGameEnvironment3DAmbient", true, kFields_NativeGameEnvironment3DAmbient},
     {"NativeGameEnvironment3DFog", true, kFields_NativeGameEnvironment3DFog},
     {"NativeGameEnvironment3DShadowsCascades", true, kFields_NativeGameEnvironment3DShadowsCascades},
@@ -1580,12 +1699,16 @@ inline constexpr std::array<StructMeta, 171> kAllStructs = {{
     {"NativeGameEnvironment3DPostProcessingVignette", true, kFields_NativeGameEnvironment3DPostProcessingVignette},
     {"NativeGameEnvironment3DPostProcessing", true, kFields_NativeGameEnvironment3DPostProcessing},
     {"NativeGameEnvironment3D", true, kFields_NativeGameEnvironment3D},
+    {"NativeGameJoint3D", true, kFields_NativeGameJoint3D},
     {"NativeGameTransform", true, kFields_NativeGameTransform},
     {"NativeGameBehavior", true, kFields_NativeGameBehavior},
     {"NativeGamePrefabOverride", true, kFields_NativeGamePrefabOverride},
     {"NativeGameBody", true, kFields_NativeGameBody},
     {"NativeGameColliderOption0", true, kFields_NativeGameColliderOption0},
     {"NativeGameColliderOption1", true, kFields_NativeGameColliderOption1},
+    {"NativeGameColliderSubShape", true, kFields_NativeGameColliderSubShape},
+    {"NativeGameColliderOption2", true, kFields_NativeGameColliderOption2},
+    {"NativeGameCharacterMotor", true, kFields_NativeGameCharacterMotor},
     {"NativeGameCharacter", true, kFields_NativeGameCharacter},
     {"NativeGameGameplay", true, kFields_NativeGameGameplay},
     {"NativeGameMaterial3D", true, kFields_NativeGameMaterial3D},
@@ -1618,6 +1741,9 @@ inline constexpr std::array<StructMeta, 171> kAllStructs = {{
     {"NativeGameParticleRenderMesh", true, kFields_NativeGameParticleRenderMesh},
     {"NativeGameParticleEmitter", true, kFields_NativeGameParticleEmitter},
     {"NativeGameParticles", true, kFields_NativeGameParticles},
+    {"NativeGamePlayerSpawn", true, kFields_NativeGamePlayerSpawn},
+    {"NativeGameReplicationProperty", true, kFields_NativeGameReplicationProperty},
+    {"NativeGameReplication", true, kFields_NativeGameReplication},
     {"NativeGameEntity", true, kFields_NativeGameEntity},
     {"NativeGameScene", true, kFields_NativeGameScene},
     {"NativeGamePrefab", true, kFields_NativeGamePrefab},
@@ -1636,6 +1762,11 @@ inline constexpr std::array<StructMeta, 171> kAllStructs = {{
     {"NativeGameUiTree", true, kFields_NativeGameUiTree},
     {"NativeGameHudWidgetText", true, kFields_NativeGameHudWidgetText},
     {"NativeGameHudWidgetButton", true, kFields_NativeGameHudWidgetButton},
+    {"NativeGameMultiplayerConfig", true, kFields_NativeGameMultiplayerConfig},
+    {"NativeGamePhysicsMaterial", true, kFields_NativeGamePhysicsMaterial},
+    {"NativeGameTouchButtonPosition", true, kFields_NativeGameTouchButtonPosition},
+    {"NativeGameTouchButton", true, kFields_NativeGameTouchButton},
+    {"NativeGameTouchControls", true, kFields_NativeGameTouchControls},
     {"NativeGame3dDocument", true, kFields_NativeGame3dDocument},
     {"NativeGame2dTransform", true, kFields_NativeGame2dTransform},
     {"NativeGame2dPrefabOverride", true, kFields_NativeGame2dPrefabOverride},

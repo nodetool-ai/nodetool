@@ -1,12 +1,16 @@
 #include "Effects3D.h"
-#include <QFile>
+#include "render/Scene3DPassTypes.h"
+#include <QVector>
 #include <QVector2D>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <type_traits>
 #include <variant>
 namespace nodetool::game {
 namespace {
@@ -20,17 +24,6 @@ QVector3D vector(const std::array<double, 3> &value) {
   return {static_cast<float>(value[0]), static_cast<float>(value[1]),
           static_cast<float>(value[2])};
 }
-QShader shader(const char *path) {
-  QFile file(QString::fromUtf8(path));
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", "Particle shader unavailable");
-  }
-  auto result = QShader::fromSerialized(file.readAll());
-  if (!result.isValid()) {
-    throw Error("render", "Invalid particle shader");
-  }
-  return result;
-}
 struct Sample {
   const schema::NativeGameParticleSample *value;
   float depth;
@@ -43,13 +36,89 @@ struct BatchKey {
   std::size_t boundary = 0;
   bool operator==(const BatchKey &) const = default;
 };
+
+// 64-bit FNV-1a over the exact bytes of every particle field, with lengths and
+// variant tags so adjacent fields cannot alias.
+class ParticleHasher {
+public:
+  void bytes(const void *data, std::size_t size) noexcept {
+    const auto *p = static_cast<const unsigned char *>(data);
+    for (std::size_t i = 0; i < size; ++i) {
+      hash_ = (hash_ ^ p[i]) * 0x100000001b3ULL;
+    }
+  }
+  void u64(std::uint64_t value) noexcept { bytes(&value, sizeof(value)); }
+  void f64(double value) noexcept { u64(std::bit_cast<std::uint64_t>(value)); }
+  void vec3(const std::array<double, 3> &value) noexcept {
+    f64(value[0]);
+    f64(value[1]);
+    f64(value[2]);
+  }
+  void str(const std::string &value) noexcept {
+    u64(static_cast<std::uint64_t>(value.size()));
+    bytes(value.data(), value.size());
+  }
+  [[nodiscard]] std::uint64_t value() const noexcept { return hash_; }
+
+private:
+  std::uint64_t hash_ = 0xcbf29ce484222325ULL;
+};
+
+std::uint64_t
+hashParticles(std::span<const schema::NativeGameParticleSample> particles) {
+  if (particles.empty()) {
+    return 0;
+  }
+  ParticleHasher hasher;
+  hasher.u64(static_cast<std::uint64_t>(particles.size()));
+  for (const auto &p : particles) {
+    hasher.str(p.entityId);
+    hasher.str(p.emitterId);
+    hasher.vec3(p.position);
+    hasher.vec3(p.velocity);
+    hasher.vec3(p.color);
+    hasher.f64(p.opacity);
+    hasher.f64(p.size);
+    hasher.f64(p.rotation);
+    hasher.f64(p.softness);
+    hasher.u64(static_cast<std::uint64_t>(p.blend));
+    hasher.u64(p.unlit ? 1ULL : 0ULL);
+    hasher.u64(static_cast<std::uint64_t>(p.render.index()));
+    std::visit(
+        [&](const auto &render) {
+          using T = std::decay_t<decltype(render)>;
+          if constexpr (std::is_same_v<
+                            T, schema::NativeGameParticleRenderBillboard>) {
+            hasher.str(render.kind);
+          } else if constexpr (std::is_same_v<
+                                   T,
+                                   schema::NativeGameParticleRenderStretched>) {
+            hasher.str(render.kind);
+            hasher.f64(render.length);
+            hasher.f64(render.speedScale);
+          } else if constexpr (std::is_same_v<
+                                   T, schema::NativeGameParticleRenderMesh>) {
+            hasher.str(render.kind);
+            hasher.str(render.shape);
+            hasher.str(render.align);
+          } else if constexpr (std::is_same_v<T, schema::OpaqueJson>) {
+            hasher.str(render.raw);
+          }
+        },
+        p.render);
+  }
+  return hasher.value();
+}
 } // namespace
 struct Effects3D::State {
   QRhi *rhi = nullptr;
-  QRhiTexture *depth = nullptr;
-  QRhiSampler *sampler = nullptr;
-  QRhiRenderPassDescriptor *pass = nullptr;
+  quint64 depthId = 0;
+  quint64 samplerId = 0;
+  QVector<quint32> passFormat;
   std::unique_ptr<QRhiBuffer> vertices, uniforms;
+  // Device-lifetime layout-only SRB declared before pipelines so resizing and
+  // rebuilding `bindings` never leaves pipeline SRB pointers dangling.
+  std::unique_ptr<QRhiShaderResourceBindings> layoutSrb;
   std::unique_ptr<QRhiShaderResourceBindings> bindings;
   std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> pipelines;
   std::vector<Vertex> data;
@@ -57,20 +126,32 @@ struct Effects3D::State {
   std::vector<MeshParticleBatch3D> meshes;
   QSize size;
   bool cached = false;
+  bool softParticles = false;
   std::uint64_t tick = 0, generation = 0;
   std::string scene;
+  std::size_t cachedParticleCount = 0;
+  std::uint64_t cachedParticlesHash = 0;
   ParticleCamera3D previousCamera;
-  QRhiRenderPassDescriptor *cachedPass = nullptr;
+  quint64 cachedDepthId = 0;
+  quint64 cachedSamplerId = 0;
+  quint64 cachedPassId = 0;
+
+  static quint64 resourceId(const QRhiResource *res) noexcept {
+    return res ? res->globalResourceId() : 0;
+  }
 
   bool matchesCache(std::uint64_t nextTick, std::uint64_t nextGeneration,
-                    const std::string &nextScene,
+                    const std::string &nextScene, std::size_t nextParticleCount,
+                    std::uint64_t nextParticlesHash,
                     QRhiRenderPassDescriptor *nextPass,
                     const ParticleCamera3D &camera) const {
     const auto &previous = previousCamera;
     return cached && tick == nextTick && generation == nextGeneration &&
-           scene == nextScene && cachedPass == nextPass &&
-           previous.linearDepth == camera.linearDepth &&
-           previous.depthSampler == camera.depthSampler &&
+           scene == nextScene && cachedParticleCount == nextParticleCount &&
+           cachedParticlesHash == nextParticlesHash &&
+           cachedPassId == resourceId(nextPass) &&
+           cachedDepthId == resourceId(camera.linearDepth) &&
+           cachedSamplerId == resourceId(camera.depthSampler) &&
            previous.view == camera.view &&
            previous.viewProjection == camera.viewProjection &&
            previous.pixelSize == camera.pixelSize &&
@@ -82,15 +163,20 @@ struct Effects3D::State {
   }
 
   void remember(std::uint64_t nextTick, std::uint64_t nextGeneration,
-                const std::string &nextScene,
+                const std::string &nextScene, std::size_t nextParticleCount,
+                std::uint64_t nextParticlesHash,
                 QRhiRenderPassDescriptor *nextPass,
                 const ParticleCamera3D &camera) {
     cached = true;
     tick = nextTick;
     generation = nextGeneration;
     scene = nextScene;
+    cachedParticleCount = nextParticleCount;
+    cachedParticlesHash = nextParticlesHash;
     previousCamera = camera;
-    cachedPass = nextPass;
+    cachedDepthId = resourceId(camera.linearDepth);
+    cachedSamplerId = resourceId(camera.depthSampler);
+    cachedPassId = resourceId(nextPass);
   }
 
   void upload(QRhi *targetRhi, QRhiResourceUpdateBatch *updates,
@@ -102,6 +188,9 @@ struct Effects3D::State {
     if (!camera.linearDepth || !camera.depthSampler) {
       throw Error("render", "Particle pass requires scene linear depth");
     }
+    if (!updates) {
+      throw Error("render", "Particle pass requires resource update batch");
+    }
     if (!vertices) {
       vertices.reset(
           targetRhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
@@ -112,17 +201,26 @@ struct Effects3D::State {
         throw Error("render", "Particle buffer allocation failed");
       }
     }
-    if (depth != camera.linearDepth || sampler != camera.depthSampler ||
-        pass != targetPass) {
-      for (auto &pipeline : pipelines) {
-        pipeline.reset();
+    if (!layoutSrb) {
+      layoutSrb.reset(targetRhi->newShaderResourceBindings());
+      layoutSrb->setBindings(
+          {QRhiShaderResourceBinding::uniformBuffer(
+               0,
+               QRhiShaderResourceBinding::VertexStage |
+                   QRhiShaderResourceBinding::FragmentStage,
+               nullptr),
+           QRhiShaderResourceBinding::sampledTexture(
+               1, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr)});
+      if (!layoutSrb->create()) {
+        throw Error("render", "Particle layout bindings unavailable");
       }
-      bindings.reset();
-      depth = camera.linearDepth;
-      sampler = camera.depthSampler;
-      pass = targetPass;
     }
-    if (!bindings) {
+    const quint64 nextDepthId = resourceId(camera.linearDepth);
+    const quint64 nextSamplerId = resourceId(camera.depthSampler);
+    if (!bindings || depthId != nextDepthId || samplerId != nextSamplerId) {
+      bindings.reset();
+      depthId = nextDepthId;
+      samplerId = nextSamplerId;
       bindings.reset(targetRhi->newShaderResourceBindings());
       bindings->setBindings(
           {QRhiShaderResourceBinding::uniformBuffer(
@@ -131,18 +229,25 @@ struct Effects3D::State {
                    QRhiShaderResourceBinding::FragmentStage,
                uniforms.get()),
            QRhiShaderResourceBinding::sampledTexture(
-               1, QRhiShaderResourceBinding::FragmentStage, depth, sampler)});
+               1, QRhiShaderResourceBinding::FragmentStage, camera.linearDepth,
+               camera.depthSampler)});
       if (!bindings->create()) {
         throw Error("render", "Particle bindings unavailable");
       }
+    }
+    const auto nextPassFormat =
+        targetPass ? targetPass->serializedFormat() : QVector<quint32>{};
+    if (!pipelines[0] || !pipelines[1] || passFormat != nextPassFormat) {
+      passFormat = nextPassFormat;
+      const auto vertShader =
+          loadSceneShader(":/game/shaders/particles.vert.qsb");
+      const auto fragShader =
+          loadSceneShader(":/game/shaders/particles.frag.qsb");
       for (int i = 0; i < 2; ++i) {
         auto &pipeline = pipelines[i];
         pipeline.reset(targetRhi->newGraphicsPipeline());
-        pipeline->setShaderStages(
-            {{QRhiShaderStage::Vertex,
-              shader(":/game/shaders/particles.vert.qsb")},
-             {QRhiShaderStage::Fragment,
-              shader(":/game/shaders/particles.frag.qsb")}});
+        pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertShader},
+                                   {QRhiShaderStage::Fragment, fragShader}});
         QRhiVertexInputLayout layout;
         layout.setBindings({{sizeof(Vertex)}});
         layout.setAttributes(
@@ -156,15 +261,8 @@ struct Effects3D::State {
         pipeline->setDepthTest(true);
         pipeline->setDepthWrite(false);
         pipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
-        QRhiGraphicsPipeline::TargetBlend blend;
-        blend.enable = true;
-        blend.srcColor = QRhiGraphicsPipeline::One;
-        blend.dstColor = i ? QRhiGraphicsPipeline::One
-                           : QRhiGraphicsPipeline::OneMinusSrcAlpha;
-        blend.srcAlpha = QRhiGraphicsPipeline::One;
-        blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-        pipeline->setTargetBlends({blend});
-        pipeline->setShaderResourceBindings(bindings.get());
+        pipeline->setTargetBlends({makePremultipliedTargetBlend(i != 0)});
+        pipeline->setShaderResourceBindings(layoutSrb.get());
         pipeline->setRenderPassDescriptor(targetPass);
         if (!pipeline->create()) {
           throw Error("render", "Particle pipeline unavailable");
@@ -198,6 +296,7 @@ void Effects3D::prepareGeometryTyped(
     const ParticleCamera3D &camera) {
   auto &s = *state_;
   s.cached = false;
+  s.softParticles = false;
   s.data.clear();
   s.draws.clear();
   s.meshes.clear();
@@ -235,7 +334,6 @@ void Effects3D::prepareGeometryTyped(
   for (const auto &sample : sorted) {
     const auto &p = *sample.value;
     const auto position = vector(p.position);
-    const auto velocity = vector(p.velocity);
     const auto *billboard =
         std::get_if<schema::NativeGameParticleRenderBillboard>(&p.render);
     const auto *stretchedRender =
@@ -297,39 +395,42 @@ void Effects3D::prepareGeometryTyped(
         s.draws.push_back({static_cast<int>(s.data.size()), 0, sample.depth,
                            additive, p.entityId + ":" + p.emitterId});
       }
-      const auto viewVelocity = camera.view * QVector4D(velocity, 0);
-      QVector2D along(viewVelocity.x(), viewVelocity.y());
-      if (along.length() <= 1e-5F) {
-        along = {0, 1};
-      } else {
-        along.normalize();
-      }
-      const QVector2D across(along.y(), -along.x());
-      const float length =
-          stretchedRender != nullptr
-              ? static_cast<float>(stretchedRender->length)
-              : 1.F;
-      const float speedScale =
-          stretchedRender != nullptr
-              ? static_cast<float>(stretchedRender->speedScale)
-              : .1F;
-      const float stretched =
-                      std::max(size * length + velocity.length() * speedScale,
-                               1e-4F),
-                  c = std::cos(angle), sn = std::sin(angle);
       const float softness = static_cast<float>(p.softness);
-      for (const auto &corner : corners) {
-        const auto offset =
-            stretchedRender != nullptr
-                ? across * corner.x() * size + along * corner.y() * stretched
-                : QVector2D(c * corner.x() - sn * corner.y(),
-                            sn * corner.x() + c * corner.y()) *
-                      size;
+      s.softParticles = s.softParticles || softness > 0.F;
+      const auto pushCorner = [&](const QVector2D &corner,
+                                  const QVector2D &offset) {
         const auto point =
             position + camera.right * offset.x() + camera.up * offset.y();
         s.data.push_back({point.x(), point.y(), point.z(), corner.x() + .5F,
                           corner.y() + .5F, red, green, blue, opacity,
                           softness});
+      };
+      if (stretchedRender != nullptr) {
+        const auto velocity = vector(p.velocity);
+        const auto viewVelocity = camera.view * QVector4D(velocity, 0);
+        QVector2D along(viewVelocity.x(), viewVelocity.y());
+        if (along.length() <= 1e-5F) {
+          along = {0, 1};
+        } else {
+          along.normalize();
+        }
+        const QVector2D across(along.y(), -along.x());
+        const float length = static_cast<float>(stretchedRender->length);
+        const float speedScale =
+            static_cast<float>(stretchedRender->speedScale);
+        const float stretched = std::max(
+            size * length + velocity.length() * speedScale, 1e-4F);
+        for (const auto &corner : corners) {
+          pushCorner(corner, across * corner.x() * size +
+                                 along * corner.y() * stretched);
+        }
+      } else {
+        const float c = std::cos(angle), sn = std::sin(angle);
+        for (const auto &corner : corners) {
+          pushCorner(corner, QVector2D(c * corner.x() - sn * corner.y(),
+                                       sn * corner.x() + c * corner.y()) *
+                                 size);
+        }
       }
       s.draws.back().count += 6;
     }
@@ -362,12 +463,17 @@ void Effects3D::prepareTyped(QRhi *rhi, QRhiResourceUpdateBatch *updates,
   auto &s = *state_;
   const auto tick = static_cast<std::uint64_t>(frame.tick);
   const auto generation = static_cast<std::uint64_t>(frame.generation);
-  if (s.matchesCache(tick, generation, frame.sceneId, pass, camera)) {
+  const std::size_t particleCount = frame.particles.size();
+  const std::uint64_t particlesHash =
+      particleCount <= MaxParticles ? hashParticles(frame.particles) : 0;
+  if (s.matchesCache(tick, generation, frame.sceneId, particleCount,
+                     particlesHash, pass, camera)) {
     return;
   }
   prepareGeometryTyped(frame.particles, camera);
   s.upload(rhi, updates, pass, camera);
-  s.remember(tick, generation, frame.sceneId, pass, camera);
+  s.remember(tick, generation, frame.sceneId, particleCount, particlesHash, pass,
+             camera);
 }
 const std::vector<ParticleBatch3D> &Effects3D::batches() const {
   return state_->draws;
@@ -378,19 +484,42 @@ const std::vector<MeshParticleBatch3D> &Effects3D::meshBatches() const {
 const std::vector<ParticleVertex3D> &Effects3D::quadVertices() const {
   return state_->data;
 }
+bool Effects3D::particlesRequireLinearDepth(
+    std::span<const schema::NativeGameParticleSample> particles) noexcept {
+  for (const auto &p : particles) {
+    if (p.size <= 0.0 || p.opacity <= 0.0) {
+      continue;
+    }
+    if (!std::holds_alternative<schema::NativeGameParticleRenderMesh>(
+            p.render) &&
+        static_cast<float>(p.softness) > 0.F) {
+      return true;
+    }
+  }
+  return false;
+}
+bool Effects3D::requiresLinearDepth() const { return state_->softParticles; }
 std::size_t Effects3D::vertexBytes() const {
   return state_->vertices ? MaxVertices * sizeof(Vertex) : 0;
 }
 void Effects3D::drawBatch(QRhiCommandBuffer *commands,
                           std::size_t index) const {
+  const auto &batch = state_->draws.at(index);
+  drawBatchRange(commands, batch.first, batch.count, batch.additive);
+}
+void Effects3D::drawBatchRange(QRhiCommandBuffer *commands, int firstVertex,
+                               int vertexCount, bool additive) const {
+  if (vertexCount <= 0) {
+    return;
+  }
   const auto &s = *state_;
-  const auto &batch = s.draws.at(index);
-  commands->setGraphicsPipeline(s.pipelines[batch.additive ? 1 : 0].get());
+  commands->setGraphicsPipeline(s.pipelines[additive ? 1 : 0].get());
   commands->setViewport({0, 0, static_cast<float>(s.size.width()),
                          static_cast<float>(s.size.height())});
   commands->setShaderResources(s.bindings.get());
   const QRhiCommandBuffer::VertexInput input(s.vertices.get(), 0);
   commands->setVertexInput(0, 1, &input);
-  commands->draw(batch.count, 1, batch.first);
+  commands->draw(static_cast<quint32>(vertexCount), 1,
+                 static_cast<quint32>(firstVertex));
 }
 } // namespace nodetool::game

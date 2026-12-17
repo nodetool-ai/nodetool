@@ -3,6 +3,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 using namespace nodetool::game;
 namespace {
@@ -1675,6 +1676,321 @@ int main() {
       require(langDoc.inspect().at("scripts").size() == 4 &&
                   langDoc.inspect().at("scripts")[3].at("language") == "luau",
               "M1: redo must restore luau script language");
+    }
+
+    // Phase 0: Multiplayer, 3D physics extensions, compound colliders, joints, and touch controls
+    {
+      auto baseMp3d = [&]() {
+        auto d = minimal();
+        d["multiplayer"] = {
+            {"enabled", true},
+            {"maxPlayers", 4},
+            {"tickRate", 60},
+            {"snapshotRate", 20},
+            {"reconnectGraceSeconds", 30.0},
+            {"endpoint", "wss://match.example.com/room1"},
+        };
+        d["physicsMaterials"] = Json::array({
+            {{"id", "ice"},
+             {"friction", 0.05},
+             {"restitution", 0.1},
+             {"linearDamping", 0.02},
+             {"angularDamping", 0.04}},
+            {{"id", "rubber"}, {"friction", 1.2}, {"restitution", 0.85}},
+        });
+        d["touchControls"] = {
+            {"enabled", true},
+            {"layout", "twin_stick"},
+            {"deadzone", 0.15},
+            {"lookSensitivity", 1.2},
+            {"buttons",
+             Json::array({{{"action", "jump"},
+                           {"label", "Jump"},
+                           {"position", {{"x", 0.85}, {"y", 0.8}}}}})},
+        };
+        d["scenes"][0]["entities"] = Json::array({
+            {{"id", "p0"},
+             {"transform", {{"position", {0.0, 1.0, 0.0}}}},
+             {"character",
+              {{"speed", 5.0},
+               {"motor",
+                {{"acceleration", 20.0},
+                 {"braking", 16.0},
+                 {"airControl", 0.4},
+                 {"maxSlopeDegrees", 50.0},
+                 {"inheritPlatformVelocity", true}}}}},
+             {"collider", {{"shape", "capsule"}, {"radius", 0.4}, {"halfHeight", 0.5}}},
+             {"playerSpawn", {{"slot", 0}, {"team", "red"}}},
+             {"replication",
+              {{"replicated", true},
+               {"ownerMode", "player"},
+               {"priority", 5.0},
+               {"properties",
+                Json::array({{{"key", "ammo"},
+                              {"valueType", "number"},
+                              {"audience", "owner"},
+                              {"maxBytes", 16}}})}}}},
+            {{"id", "p1"},
+             {"transform", {{"position", {2.0, 1.0, 0.0}}}},
+             {"playerSpawn", {{"slot", 1}, {"team", "blue"}}}},
+            {{"id", "frame"},
+             {"transform", {{"position", {5.0, 1.0, 0.0}}}},
+             {"body", {{"type", "static"}, {"materialId", "ice"}}},
+             {"collider", {{"shape", "box"}, {"halfExtents", {0.2, 1.0, 0.2}}}}},
+            {{"id", "door"},
+             {"transform", {{"position", {6.0, 1.0, 0.0}}}},
+             {"body",
+              {{"type", "dynamic"},
+               {"density", 400.0},
+               {"materialId", "rubber"},
+               {"friction", 0.3},
+               {"restitution", 0.2},
+               {"linearDamping", 0.05},
+               {"angularDamping", 0.1},
+               {"angularVelocity", {0.0, 0.2, 0.0}},
+               {"ccd", true}}},
+             {"collider",
+              {{"shape", "compound"},
+               {"shapes",
+                Json::array({{{"shape", "box"},
+                              {"position", {0.0, 0.0, 0.0}},
+                              {"rotation", {0.0, 0.0, 0.0, 1.0}},
+                              {"halfExtents", {0.5, 1.0, 0.1}}},
+                             {{"shape", "sphere"},
+                              {"position", {0.4, 0.0, 0.1}},
+                              {"rotation", {0.0, 0.0, 0.0, 1.0}},
+                              {"radius", 0.08}}})}}}},
+        });
+        d["scenes"][0]["joints"] = Json::array({
+            {{"id", "door_hinge"},
+             {"kind", "hinge"},
+             {"entityA", "door"},
+             {"entityB", "frame"},
+             {"anchorA", {-0.5, 0.0, 0.0}},
+             {"anchorB", {0.5, 0.0, 0.0}},
+             {"axisA", {0.0, 1.0, 0.0}},
+             {"axisB", {0.0, 1.0, 0.0}},
+             {"minAngle", -1.5},
+             {"maxAngle", 1.5},
+             {"motorEnabled", true},
+             {"motorTargetVelocity", 1.5},
+             {"maxMotorTorque", 25.0}},
+        });
+        return d;
+      };
+
+      // Valid full 3D multiplayer + physics + joints + touchControls document passes
+      const auto valid3d = validateDocumentTyped(baseMp3d());
+      const auto &doc3d = std::get<schema::NativeGame3dDocument>(valid3d);
+      require(doc3d.scenes[0].entities[3].body.has_value() &&
+                  doc3d.scenes[0].entities[3].body->omittedFields_.test(
+                      schema::NativeGameBody::kOmitted_mass),
+              "Density-only body must preserve kOmitted_mass so runtime derives mass from density");
+
+      // Legacy single-player document keeps zero multiplayer/physicsMaterials/touchControls/joints
+      const auto legacyNorm = validateDocument(minimal());
+      require(!legacyNorm.contains("multiplayer") && !legacyNorm.contains("physicsMaterials") &&
+                  !legacyNorm.contains("touchControls") &&
+                  !legacyNorm.at("scenes")[0].contains("joints"),
+              "Legacy single-player document must not gain optional multiplayer/physics fields");
+
+      // Invalid physics material reference rejected
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][2]["body"]["materialId"] = "nonexistent";
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Duplicate physics material id rejected
+      {
+        auto bad = baseMp3d();
+        bad["physicsMaterials"].push_back({{"id", "ice"}, {"friction", 0.1}, {"restitution", 0.0}});
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Invalid material ranges rejected (negative friction, restitution > 1, damping < 0 or > 1)
+      {
+        auto bad = baseMp3d();
+        bad["physicsMaterials"][0]["friction"] = -0.1;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["physicsMaterials"][0]["restitution"] = 1.1;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["physicsMaterials"][0]["linearDamping"] = 1.5;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Invalid body ranges rejected (negative density, negative friction, restitution > 1, NaN)
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][3]["body"]["density"] = 0.0;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][3]["body"]["friction"] = -1.0;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][3]["body"]["restitution"] = -0.01;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto badTyped = doc3d;
+        badTyped.scenes[0].entities[3].body->friction = std::numeric_limits<double>::quiet_NaN();
+        rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badTyped}); });
+      }
+      // Density on non-volume mesh collider WITHOUT explicit mass rejected
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"].push_back(Json{
+            {"id", "meshNoMass"},
+            {"body", {{"type", "static"}, {"density", 500.0}}},
+            {"collider",
+             {{"shape", "mesh"},
+              {"vertices", Json::array({{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}})},
+              {"indices", Json::array({0, 1, 2})}}},
+        });
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Density on mesh collider WITH explicit mass is allowed (explicit mass takes precedence)
+      {
+        auto ok = baseMp3d();
+        ok["scenes"][0]["entities"].push_back(Json{
+            {"id", "meshWithMass"},
+            {"body", {{"type", "static"}, {"mass", 10.0}, {"density", 500.0}}},
+            {"collider",
+             {{"shape", "mesh"},
+              {"vertices", Json::array({{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}})},
+              {"indices", Json::array({0, 1, 2})}}},
+        });
+        const auto res = validateDocumentTyped(ok);
+        const auto &d = std::get<schema::NativeGame3dDocument>(res);
+        require(!d.scenes[0].entities.back().body->omittedFields_.test(
+                    schema::NativeGameBody::kOmitted_mass),
+                "Explicit mass must not set kOmitted_mass");
+      }
+      // Density without explicit mass and with NO collider rejected
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"].push_back(Json{
+            {"id", "noColliderDensity"},
+            {"body", {{"type", "dynamic"}, {"density", 100.0}}},
+        });
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Invalid hinge joint cases rejected
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["joints"][0]["minAngle"] = 2.0;
+        bad["scenes"][0]["joints"][0]["maxAngle"] = 1.0;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["joints"][0]["axisA"] = {0.0, 0.0, 0.0};
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["joints"][0]["entityB"] = "door"; // self-joint
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["joints"][0]["entityA"] = "missing_entity";
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["joints"][0]["entityB"] = "p0"; // character entity cannot be hinged
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // World-anchored hinge (entityB omitted) is valid
+      {
+        auto ok = baseMp3d();
+        ok["scenes"][0]["joints"][0].erase("entityB");
+        (void)validateDocument(ok);
+      }
+      // Duplicate playerSpawn.slot rejected when multiplayer.enabled is true
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][1]["playerSpawn"]["slot"] = 0;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // playerSpawn.slot >= multiplayer.maxPlayers rejected when multiplayer.enabled is true
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][1]["playerSpawn"]["slot"] = 4;
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Duplicate playerSpawn.slot allowed when multiplayer.enabled is false
+      {
+        auto ok = baseMp3d();
+        ok["multiplayer"]["enabled"] = false;
+        ok["scenes"][0]["entities"][1]["playerSpawn"]["slot"] = 0;
+        (void)validateDocument(ok);
+      }
+      // Invalid compound collider sub-shape rotation (unnormalized) rejected
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][3]["collider"]["shapes"][0]["rotation"] = {0.0, 0.0, 0.0, 2.0};
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Duplicate replicated property key rejected
+      {
+        auto bad = baseMp3d();
+        bad["scenes"][0]["entities"][0]["replication"]["properties"].push_back(
+            {{"key", "ammo"}, {"valueType", "number"}, {"audience", "all"}});
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // Invalid endpoint URL rejected
+      {
+        auto bad = baseMp3d();
+        bad["multiplayer"]["endpoint"] = "ftp://invalid.example.com";
+        rejects([&] { (void)validateDocument(bad); });
+      }
+      // 2D multiplayer + touchControls + playerSpawn slot validation
+      {
+        Json doc2dMp = {
+            {"schemaVersion", 5},
+            {"engine", "native-cpp-1"},
+            {"dimension", "2d"},
+            {"id", "mp-2d"},
+            {"title", "Multiplayer 2D"},
+            {"initialSceneId", "main"},
+            {"multiplayer",
+             {{"enabled", true},
+              {"maxPlayers", 2},
+              {"snapshotRate", 20},
+              {"reconnectGraceSeconds", 15}}},
+            {"touchControls",
+             {{"enabled", true}, {"layout", "dpad_buttons"}, {"deadzone", 0.2}}},
+            {"scenes",
+             Json::array({{
+                 {"id", "main"},
+                 {"entities",
+                  Json::array({
+                      {{"id", "p0"},
+                       {"playerSpawn", {{"slot", 0}}},
+                       {"replication", {{"replicated", true}, {"ownerMode", "player"}}}},
+                      {{"id", "p1"}, {"playerSpawn", {{"slot", 1}}}},
+                  })},
+             }})},
+        };
+        (void)validateDocument(doc2dMp);
+
+        auto dup2d = doc2dMp;
+        dup2d["scenes"][0]["entities"][1]["playerSpawn"]["slot"] = 0;
+        rejects([&] { (void)validateDocument(dup2d); });
+
+        auto oob2d = doc2dMp;
+        oob2d["scenes"][0]["entities"][1]["playerSpawn"]["slot"] = 2;
+        rejects([&] { (void)validateDocument(oob2d); });
+      }
     }
 
     std::cout << "Document transactions, history, references, prefabs, large hierarchy and typed "

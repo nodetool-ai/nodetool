@@ -2,7 +2,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import NodeTool.Game 1.0
+import NodeTool.Media as Media
 import NodeTool.UiPrimitives as Ui
 
 Item {
@@ -27,6 +29,35 @@ Item {
     property string selectedRowTab: "assets"
 
     readonly property bool wideLayout: width >= 560
+    readonly property bool assetsTab: root.editor.assetBrowserModel.activeTab === "assets"
+
+    // Presents AssetBrowserModel as the browser object NodeTool.Media expects.
+    // The game document has no folders, favorites or tags, so those members are inert.
+    QtObject {
+        id: mediaBrowser
+        readonly property AssetBrowserModel assetModel: root.editor.assetBrowserModel
+        // false keeps the Library empty state hidden, the panel shows its own.
+        readonly property bool configured: false
+        readonly property bool busy: false
+        readonly property string searchText: root.editor.assetBrowserModel.searchText
+        readonly property string typeFilter: root.editor.assetBrowserModel.kindFilter
+        readonly property string tagFilter: ""
+        readonly property bool favoritesOnly: false
+        readonly property string folderId: ""
+        readonly property list<string> breadcrumbs: []
+        function mediaType(asset: var): string {
+            const kind = asset ? String(asset.kind || "") : ""
+            if (kind === "image" || kind === "hdri") {
+                return "image"
+            }
+            return kind === "audio" ? "audio" : "other"
+        }
+        function mediaUrl(path: string): string {
+            return path
+        }
+        function openFolder(id: string): void {}
+        function moveAsset(id: string, parentId: string): void {}
+    }
 
     function iconForKind(kind: string): string {
         if (kind === "image" || kind === "hdri") {
@@ -129,6 +160,14 @@ Item {
         function onFilterChanged(): void {
             root.syncSelectionFromModel()
         }
+        // A row edited in place keeps the count. The detail pane still
+        // shows its new values.
+        function onDataChanged(): void {
+            root.syncSelectionFromModel()
+        }
+        function onModelReset(): void {
+            root.syncSelectionFromModel()
+        }
     }
 
     Rectangle {
@@ -200,6 +239,7 @@ Item {
             }
 
             Ui.ToolbarIconButton {
+                visible: !root.assetsTab
                 objectName: "assetsListViewButton"
                 iconName: "formatAlignLeft"
                 active: root.viewMode === "list"
@@ -208,6 +248,7 @@ Item {
             }
 
             Ui.ToolbarIconButton {
+                visible: !root.assetsTab
                 objectName: "assetsGridViewButton"
                 iconName: "apps"
                 active: root.viewMode === "grid"
@@ -231,187 +272,229 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                ListView {
-                    id: assetListView
-                    objectName: "assetsListView"
+                // Only the active tab's view exists, so hidden views hold no delegates or decoded images.
+                Loader {
                     anchors.fill: parent
-                    visible: root.viewMode === "list" && root.editor.assetBrowserModel.count > 0
-                    clip: true
-                    reuseItems: true
-                    model: root.editor.assetBrowserModel
-                    ScrollBar.vertical: Ui.ScrollBar {}
+                    active: !root.assetsTab && root.viewMode === "list" && root.editor.assetBrowserModel.count > 0
+                    sourceComponent: Component {
+                        ListView {
+                            id: assetListView
+                            objectName: "assetsListView"
+                            clip: true
+                            reuseItems: true
+                            model: root.editor.assetBrowserModel
+                            ScrollBar.vertical: Ui.ScrollBar {}
 
-                    delegate: Ui.ListRow {
-                        id: listRow
-                        required property int index
-                        required property string itemId
-                        required property string name
-                        required property string kind
-                        required property string path
-                        required property url thumbnailUrl
-                        required property int usageCount
-                        required property string usedBySummary
+                            delegate: Ui.ListRow {
+                                id: listRow
+                                required property int index
+                                required property string itemId
+                                required property string name
+                                required property string kind
+                                required property string path
+                                required property url thumbnailUrl
+                                required property int usageCount
+                                required property string usedBySummary
 
-                        objectName: "assetRow-" + itemId
-                        width: assetListView.width
-                        height: Math.max(Ui.Metrics.touch, assetRowContent.implicitHeight + Ui.Metrics.sm)
-                        flat: true
-                        active: itemId === root.selectedItemId
-                        accessibleName: name
-                        onClicked: root.selectRowIndex(index)
+                                objectName: "assetRow-" + itemId
+                                width: assetListView.width
+                                height: Math.max(Ui.Metrics.touch, assetRowContent.implicitHeight + Ui.Metrics.sm)
+                                flat: true
+                                active: itemId === root.selectedItemId
+                                accessibleName: name
+                                onClicked: root.selectRowIndex(index)
 
-                        RowLayout {
-                            id: assetRowContent
-                            anchors.fill: parent
-                            anchors.leftMargin: Ui.Metrics.md
-                            anchors.rightMargin: Ui.Metrics.md
-                            spacing: Ui.Metrics.sm
-
-                            Rectangle {
-                                Layout.preferredWidth: Ui.Metrics.standard
-                                Layout.preferredHeight: Ui.Metrics.standard
-                                radius: Ui.Metrics.radiusControl
-                                color: Ui.Theme.surfaceInput
-                                border.width: Ui.Metrics.border
-                                border.color: Ui.Theme.borderSubtle
-                                clip: true
-
-                                Image {
+                                RowLayout {
+                                    id: assetRowContent
                                     anchors.fill: parent
-                                    asynchronous: true
-                                    cache: true
-                                    fillMode: Image.PreserveAspectFit
-                                    visible: listRow.thumbnailUrl.toString().length > 0 && status === Image.Ready
-                                    source: listRow.thumbnailUrl
+                                    anchors.leftMargin: Ui.Metrics.md
+                                    anchors.rightMargin: Ui.Metrics.md
+                                    spacing: Ui.Metrics.sm
+
+                                    Rectangle {
+                                        Layout.preferredWidth: Ui.Metrics.standard
+                                        Layout.preferredHeight: Ui.Metrics.standard
+                                        radius: Ui.Metrics.radiusControl
+                                        color: Ui.Theme.surfaceInput
+                                        border.width: Ui.Metrics.border
+                                        border.color: Ui.Theme.borderSubtle
+                                        clip: true
+
+                                        Image {
+                                            anchors.fill: parent
+                                            asynchronous: true
+                                            cache: true
+                                            fillMode: Image.PreserveAspectFit
+                                            sourceSize.width: Ui.Metrics.standard * Screen.devicePixelRatio
+                                            sourceSize.height: Ui.Metrics.standard * Screen.devicePixelRatio
+                                            visible: listRow.thumbnailUrl.toString().length > 0 && status === Image.Ready
+                                            source: listRow.thumbnailUrl
+                                        }
+
+                                        Ui.Icon {
+                                            anchors.centerIn: parent
+                                            visible: listRow.thumbnailUrl.toString().length === 0
+                                            name: root.iconForKind(listRow.kind)
+                                            size: Ui.Metrics.iconSm
+                                            tone: Ui.Text.Secondary
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Ui.Metrics.micro
+
+                                        Ui.Text {
+                                            Layout.fillWidth: true
+                                            text: listRow.name
+                                            role: Ui.Typography.SansLabel
+                                            weight: listRow.active ? Font.DemiBold : Font.Normal
+                                            tight: true
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Ui.Text {
+                                            Layout.fillWidth: true
+                                            text: listRow.path.length > 0 ? listRow.path : listRow.usedBySummary
+                                            visible: text.length > 0
+                                            role: Ui.Typography.MonoCaption
+                                            tone: Ui.Text.Secondary
+                                            tight: true
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+
+                                    Ui.Chip {
+                                        variant: Ui.Chip.Tone
+                                        text: listRow.kind
+                                    }
+
+                                    Ui.Chip {
+                                        visible: listRow.usageCount > 0
+                                        variant: Ui.Chip.Tone
+                                        tone: Ui.Text.Info
+                                        text: qsTr("%1 refs").arg(listRow.usageCount)
+                                    }
                                 }
-
-                                Ui.Icon {
-                                    anchors.centerIn: parent
-                                    visible: listRow.thumbnailUrl.toString().length === 0
-                                    name: root.iconForKind(listRow.kind)
-                                    size: Ui.Metrics.iconSm
-                                    tone: Ui.Text.Secondary
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: Ui.Metrics.micro
-
-                                Ui.Text {
-                                    Layout.fillWidth: true
-                                    text: listRow.name
-                                    role: Ui.Typography.SansLabel
-                                    weight: listRow.active ? Font.DemiBold : Font.Normal
-                                    tight: true
-                                    elide: Text.ElideRight
-                                }
-
-                                Ui.Text {
-                                    Layout.fillWidth: true
-                                    text: listRow.path.length > 0 ? listRow.path : listRow.usedBySummary
-                                    visible: text.length > 0
-                                    role: Ui.Typography.MonoCaption
-                                    tone: Ui.Text.Secondary
-                                    tight: true
-                                    elide: Text.ElideMiddle
-                                }
-                            }
-
-                            Ui.Chip {
-                                variant: Ui.Chip.Tone
-                                text: listRow.kind
-                            }
-
-                            Ui.Chip {
-                                visible: listRow.usageCount > 0
-                                variant: Ui.Chip.Tone
-                                tone: Ui.Text.Info
-                                text: qsTr("%1 refs").arg(listRow.usageCount)
                             }
                         }
                     }
                 }
 
-                GridView {
-                    id: assetGridView
-                    objectName: "assetsGridView"
+                Loader {
                     anchors.fill: parent
                     anchors.margins: Ui.Metrics.xs
-                    visible: root.viewMode === "grid" && root.editor.assetBrowserModel.count > 0
-                    clip: true
-                    cellWidth: Ui.Metrics.xxxl * 4
-                    cellHeight: Ui.Metrics.xxxl * 4
-                    model: root.editor.assetBrowserModel
-                    ScrollBar.vertical: Ui.ScrollBar {}
+                    active: !root.assetsTab && root.viewMode === "grid" && root.editor.assetBrowserModel.count > 0
+                    sourceComponent: Component {
+                        GridView {
+                            id: assetGridView
+                            objectName: "assetsGridView"
+                            clip: true
+                            cellWidth: Ui.Metrics.xxxl * 4
+                            cellHeight: Ui.Metrics.xxxl * 4
+                            model: root.editor.assetBrowserModel
+                            ScrollBar.vertical: Ui.ScrollBar {}
 
-                    delegate: Item {
-                        id: gridCell
-                        required property int index
-                        required property string itemId
-                        required property string name
-                        required property string kind
-                        required property url thumbnailUrl
+                            delegate: Item {
+                                id: gridCell
+                                required property int index
+                                required property string itemId
+                                required property string name
+                                required property string kind
+                                required property url thumbnailUrl
 
-                        width: assetGridView.cellWidth
-                        height: assetGridView.cellHeight
+                                width: assetGridView.cellWidth
+                                height: assetGridView.cellHeight
 
-                        Ui.ListRow {
-                            objectName: "assetGrid-" + gridCell.itemId
-                            anchors.fill: parent
-                            anchors.margins: Ui.Metrics.xs
-                            flat: true
-                            active: gridCell.itemId === root.selectedItemId
-                            accessibleName: gridCell.name
-                            onClicked: root.selectRowIndex(gridCell.index)
+                                Ui.ListRow {
+                                    objectName: "assetGrid-" + gridCell.itemId
+                                    anchors.fill: parent
+                                    anchors.margins: Ui.Metrics.xs
+                                    flat: true
+                                    active: gridCell.itemId === root.selectedItemId
+                                    accessibleName: gridCell.name
+                                    onClicked: root.selectRowIndex(gridCell.index)
 
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: Ui.Metrics.sm
-                                spacing: Ui.Metrics.xs
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    radius: Ui.Metrics.radiusControl
-                                    color: Ui.Theme.surfaceInput
-                                    border.width: Ui.Metrics.border
-                                    border.color: Ui.Theme.borderSubtle
-                                    clip: true
-
-                                    Image {
+                                    ColumnLayout {
                                         anchors.fill: parent
-                                        asynchronous: true
-                                        cache: true
-                                        fillMode: Image.PreserveAspectFit
-                                        visible: gridCell.thumbnailUrl.toString().length > 0 && status === Image.Ready
-                                        source: gridCell.thumbnailUrl
+                                        anchors.margins: Ui.Metrics.sm
+                                        spacing: Ui.Metrics.xs
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            radius: Ui.Metrics.radiusControl
+                                            color: Ui.Theme.surfaceInput
+                                            border.width: Ui.Metrics.border
+                                            border.color: Ui.Theme.borderSubtle
+                                            clip: true
+
+                                            Image {
+                                                anchors.fill: parent
+                                                asynchronous: true
+                                                cache: true
+                                                fillMode: Image.PreserveAspectFit
+                                                sourceSize.width: width * Screen.devicePixelRatio
+                                                sourceSize.height: height * Screen.devicePixelRatio
+                                                visible: gridCell.thumbnailUrl.toString().length > 0 && status === Image.Ready
+                                                source: gridCell.thumbnailUrl
+                                            }
+
+                                            Ui.Icon {
+                                                anchors.centerIn: parent
+                                                visible: gridCell.thumbnailUrl.toString().length === 0
+                                                name: root.iconForKind(gridCell.kind)
+                                                size: Ui.Metrics.iconLg
+                                                tone: Ui.Text.Secondary
+                                            }
+                                        }
+
+                                        Ui.Text {
+                                            Layout.fillWidth: true
+                                            text: gridCell.name
+                                            role: Ui.Typography.SansCaption
+                                            weight: Font.Medium
+                                            tight: true
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignHCenter
+                                        }
+
+                                        Ui.Chip {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            variant: Ui.Chip.Tone
+                                            text: gridCell.kind
+                                        }
                                     }
-
-                                    Ui.Icon {
-                                        anchors.centerIn: parent
-                                        visible: gridCell.thumbnailUrl.toString().length === 0
-                                        name: root.iconForKind(gridCell.kind)
-                                        size: Ui.Metrics.iconLg
-                                        tone: Ui.Text.Secondary
-                                    }
                                 }
+                            }
+                        }
+                    }
+                }
 
-                                Ui.Text {
-                                    Layout.fillWidth: true
-                                    text: gridCell.name
-                                    role: Ui.Typography.SansCaption
-                                    weight: Font.Medium
-                                    tight: true
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignHCenter
+                Loader {
+                    anchors.fill: parent
+                    active: root.assetsTab && root.editor.assetBrowserModel.count > 0
+                    sourceComponent: Component {
+                        Media.AssetGrid {
+                            id: assetMediaGrid
+                            objectName: "assetsMediaGrid"
+                            browser: mediaBrowser
+                            // The old game grid named every tile. No game target accepts an asset
+                            // drop and the game has no asset actions menu, so both are off.
+                            captionAtRest: true
+                            tileDragEnabled: false
+                            tileActionsEnabled: false
+                            onSelectedIdChanged: {
+                                if (selectedId !== root.selectedItemId) {
+                                    root.selectRowIndex(root.editor.assetBrowserModel.rowForId(selectedId))
                                 }
+                            }
 
-                                Ui.Chip {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    variant: Ui.Chip.Tone
-                                    text: gridCell.kind
-                                }
+                            // A click in the grid replaces selectedId, so the panel selection is pushed back here.
+                            Binding {
+                                target: assetMediaGrid
+                                property: "selectedId"
+                                value: root.selectedItemId
                             }
                         }
                     }
@@ -480,6 +563,7 @@ Item {
                             }
 
                             Ui.ToolbarIconButton {
+                                objectName: "assetDetailClose"
                                 iconName: "close"
                                 accessibleName: qsTr("Close details")
                                 onClicked: root.clearSelectedItem()
@@ -502,6 +586,8 @@ Item {
                                 asynchronous: true
                                 cache: true
                                 fillMode: Image.PreserveAspectFit
+                                sourceSize.width: width * Screen.devicePixelRatio
+                                sourceSize.height: height * Screen.devicePixelRatio
                                 source: root.selectedThumbnailUrl
                             }
                         }

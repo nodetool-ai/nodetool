@@ -1,0 +1,1219 @@
+{
+  "schemaVersion": 4,
+  "engine": "native-cpp-1",
+  "dimension": "3d",
+  "id": "multiplayer-playground-full",
+  "title": "Multiplayer 3D Physics Playground (Full A4+A8)",
+  "revision": 0,
+  "initialSceneId": "playground",
+  "gravity": [0, -9.81, 0],
+  "multiplayer": {
+    "enabled": true,
+    "maxPlayers": 4,
+    "tickRate": 60,
+    "snapshotRate": 20,
+    "reconnectGraceSeconds": 30
+  },
+  "physicsMaterials": [
+    {
+      "id": "ice",
+      "friction": 0.04,
+      "restitution": 0.08,
+      "linearDamping": 0.02,
+      "angularDamping": 0.03
+    },
+    {
+      "id": "rubber",
+      "friction": 1.1,
+      "restitution": 0.82,
+      "linearDamping": 0.05,
+      "angularDamping": 0.08
+    },
+    {
+      "id": "wood",
+      "friction": 0.55,
+      "restitution": 0.12,
+      "linearDamping": 0.12,
+      "angularDamping": 0.15
+    }
+  ],
+  "touchControls": {
+    "enabled": true,
+    "layout": "twin_stick",
+    "deadzone": 0.15,
+    "lookSensitivity": 1.15,
+    "buttons": [
+      {
+        "action": "jump",
+        "label": "Jump",
+        "position": { "x": 0.84, "y": 0.78 }
+      },
+      {
+        "action": "interact",
+        "label": "Use",
+        "position": { "x": 0.72, "y": 0.84 }
+      },
+      {
+        "action": "switch_scene",
+        "label": "Arena",
+        "position": { "x": 0.88, "y": 0.14 }
+      }
+    ]
+  },
+  "camera": {
+    "kind": "firstPerson",
+    "targetId": "player_1",
+    "offset": [0, 0.7, 0],
+    "yaw": 0,
+    "pitch": -0.1,
+    "sensitivity": 0.0025,
+    "minPitch": -1.3,
+    "maxPitch": 1.3,
+    "fov": 75,
+    "near": 0.05,
+    "far": 200
+  },
+  "inputActions": [
+    {
+      "id": "jump",
+      "bindings": ["Space"]
+    },
+    {
+      "id": "interact",
+      "bindings": ["KeyE"]
+    },
+    {
+      "id": "switch_scene",
+      "bindings": ["KeyT"]
+    }
+  ],
+  "presentation": {
+    "aspectRatio": 1.7777777778,
+    "hudWidth": 1280,
+    "hudHeight": 720
+  },
+  "ui": {
+    "nodes": [
+      {
+        "id": "hud_title",
+        "kind": "text",
+        "text": "Multiplayer 3D Playground (Full)"
+      },
+      {
+        "id": "hud_status",
+        "kind": "text",
+        "text": "Waiting for players..."
+      }
+    ]
+  },
+  "hud": [
+    {
+      "kind": "text",
+      "id": "hud_title",
+      "bounds": [0.02, 0.02, 0.48, 0.06],
+      "text": "Multiplayer 3D Playground (Full)"
+    },
+    {
+      "kind": "text",
+      "id": "hud_status",
+      "bounds": [0.02, 0.09, 0.48, 0.05],
+      "text": "Waiting for players..."
+    },
+    {
+      "kind": "button",
+      "id": "hud_switch_scene",
+      "bounds": [0.78, 0.02, 0.2, 0.07],
+      "text": "Switch Arena",
+      "action": "switch_scene"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "platform_mover",
+      "language": "luau",
+      "source": "local cos = math.cos\nreturn function(ctx)\n  local vx = cos(ctx.tick * 0.05) * 2.4\n  return {\n    state = { lastTick = ctx.tick, vx = vx },\n    commands = {\n      { kind = 'setVelocity', velocity = { vx, 0, 0 } }\n    }\n  }\nend",
+      "stateVersion": 1
+    },
+    {
+      "id": "match_director",
+      "language": "luau",
+      "source": "return {\n  onStart = function(ctx)\n    ctx.state.joins = 0\n    ctx.state.leaves = 0\n    ctx.state.resumes = 0\n    ctx.state.lastEvent = 'ready'\n  end,\n  onPlayerJoin = function(ctx)\n    ctx.state.joins = (ctx.state.joins or 0) + 1\n    ctx.state.lastEvent = 'join:' .. tostring(ctx.player.slot)\n    ctx.command({ kind = 'ui', id = 'hud_title', text = 'Playground | joins=' .. tostring(ctx.state.joins) .. ' resumes=' .. tostring(ctx.state.resumes) })\n    ctx.command({ kind = 'audio', assetId = 'player_join_sfx', volume = 0.7, loop = false, bus = 'sfx', music = false })\n  end,\n  onPlayerResume = function(ctx)\n    ctx.state.resumes = (ctx.state.resumes or 0) + 1\n    ctx.state.lastEvent = 'resume:' .. tostring(ctx.player.slot)\n    ctx.command({ kind = 'ui', id = 'hud_title', text = 'Playground | joins=' .. tostring(ctx.state.joins) .. ' resumes=' .. tostring(ctx.state.resumes) })\n  end,\n  onPlayerLeave = function(ctx)\n    ctx.state.leaves = (ctx.state.leaves or 0) + 1\n    ctx.state.lastEvent = 'leave:' .. tostring(ctx.player.slot)\n    ctx.command({ kind = 'ui', id = 'hud_title', text = 'Playground | joins=' .. tostring(ctx.state.joins) .. ' leaves=' .. tostring(ctx.state.leaves) })\n  end,\n  onFixedUpdate = function(ctx)\n    if ctx.tick == 1 then\n      ctx.command({ kind = 'audio', assetId = 'arena_theme', volume = 0.65, loop = true, bus = 'music', music = true })\n      ctx.command({ kind = 'audio', assetId = 'match_horn_early', volume = 1.0, loop = false, bus = 'sfx', music = false })\n    end\n    if ctx.tick == 40 then\n      ctx.command({ kind = 'audio', assetId = 'checkpoint_chime', volume = 0.9, loop = false, bus = 'sfx', music = false })\n    end\n  end\n}",
+      "stateVersion": 1
+    },
+    {
+      "id": "player_controller",
+      "language": "luau",
+      "source": "return {\n  onStart = function(ctx)\n    ctx.state.interactCount = 0\n    ctx.state.jumpEdges = 0\n    ctx.state.prevSwitch = false\n  end,\n  onFixedUpdate = function(ctx)\n    if ctx.input and ctx.input.jumpEdge then\n      ctx.state.jumpEdges = (ctx.state.jumpEdges or 0) + 1\n    end\n    if ctx.input and ctx.input.actionEdges and ctx.input.actionEdges.interact then\n      ctx.state.interactCount = (ctx.state.interactCount or 0) + 1\n      ctx.command({ kind = 'score', amount = 10 })\n    end\n    local actions = ctx.input and ctx.input.actions\n    local pressedSwitch = type(actions) == 'table' and actions.switch_scene == true\n    local switchEdge = (ctx.input and ctx.input.actionEdges and ctx.input.actionEdges.switch_scene == true) or (pressedSwitch and ctx.state.prevSwitch ~= true)\n    ctx.state.prevSwitch = pressedSwitch\n    if switchEdge then\n      local target = ctx.props and ctx.props.targetScene\n      if type(target) == 'string' and #target > 0 then\n        ctx.command({ kind = 'transition', sceneId = target })\n      end\n    end\n    if ctx.player then\n      ctx.command({ kind = 'ui', id = 'hud_status', text = 'P' .. tostring(ctx.player.slot) .. ' | jumps=' .. tostring(ctx.state.jumpEdges or 0) .. ' uses=' .. tostring(ctx.state.interactCount or 0) })\n    end\n  end\n}",
+      "stateVersion": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "playground",
+      "name": "Primary Physics Playground",
+      "environment": {
+        "background": "#1d2633",
+        "ambient": {
+          "color": "#a8bbd4",
+          "intensity": 0.45
+        },
+        "sky": {
+          "kind": "procedural",
+          "turbidity": 3.0,
+          "rayleigh": 1.6,
+          "groundColor": "#3a4048",
+          "intensity": 0.9,
+          "sunEntityId": "sun_light"
+        },
+        "shadows": {
+          "enabled": true,
+          "mapSize": 2048,
+          "extent": 28,
+          "cascades": {
+            "count": 4,
+            "split": 0.5,
+            "maxDistance": 80
+          }
+        },
+        "postProcessing": {
+          "enabled": true,
+          "toneMapping": "agx",
+          "antialias": "smaa",
+          "exposure": 1.0,
+          "bloom": {
+            "threshold": 1.1,
+            "intensity": 0.3,
+            "radius": 0.6,
+            "softness": 0.5
+          },
+          "vignette": {
+            "intensity": 0.15,
+            "radius": 0.82,
+            "softness": 0.35
+          }
+        }
+      },
+      "entities": [
+        {
+          "id": "sun_light",
+          "name": "Arena Sun",
+          "transform": {
+            "position": [12, 24, 14],
+            "rotation": [-0.3696438106, 0.2391176184, 0.0990457605, 0.8923991008],
+            "scale": [1, 1, 1]
+          },
+          "light3d": {
+            "kind": "directional",
+            "color": "#fff5e4",
+            "intensity": 2.4,
+            "castShadow": true,
+            "shadowBias": 0.001
+          }
+        },
+        {
+          "id": "lamp_light",
+          "name": "Crate Bay Point Light",
+          "transform": {
+            "position": [2.0, 4.5, 0.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "light3d": {
+            "kind": "point",
+            "color": "#ffd2a1",
+            "intensity": 12.0,
+            "range": 16.0,
+            "decay": 2.0,
+            "castShadow": true,
+            "shadowBias": 0.002
+          }
+        },
+        {
+          "id": "floor",
+          "name": "Arena Floor",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [25, 0.5, 25]
+          },
+          "transform": {
+            "position": [0, -0.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [50, 1, 50],
+            "color": [0.35, 0.37, 0.4, 1]
+          }
+        },
+        {
+          "id": "ice_pad",
+          "name": "Ice Surface Pad",
+          "body": {
+            "type": "static",
+            "materialId": "ice"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [3.0, 0.05, 3.0]
+          },
+          "transform": {
+            "position": [5.5, 0.05, 4.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [6.0, 0.1, 6.0],
+            "color": [0.62, 0.85, 0.96, 1]
+          }
+        },
+        {
+          "id": "rubber_pad",
+          "name": "Rubber Bounce Pad",
+          "body": {
+            "type": "static",
+            "materialId": "rubber"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [2.5, 0.05, 2.5]
+          },
+          "transform": {
+            "position": [-5.5, 0.05, 4.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [5.0, 0.1, 5.0],
+            "color": [0.24, 0.26, 0.32, 1]
+          }
+        },
+        {
+          "id": "wall_north",
+          "name": "North Curb",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [25, 1.5, 0.5]
+          },
+          "transform": {
+            "position": [0, 1.5, -25.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [50, 3, 1],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "wall_south",
+          "name": "South Curb",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [25, 1.5, 0.5]
+          },
+          "transform": {
+            "position": [0, 1.5, 25.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [50, 3, 1],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "wall_east",
+          "name": "East Curb",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.5, 1.5, 25]
+          },
+          "transform": {
+            "position": [25.5, 1.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1, 3, 50],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "wall_west",
+          "name": "West Curb",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.5, 1.5, 25]
+          },
+          "transform": {
+            "position": [-25.5, 1.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1, 3, 50],
+            "color": [0.25, 0.27, 0.3, 1]
+          }
+        },
+        {
+          "id": "ramp",
+          "name": "15-Degree Ramp",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [3, 0.25, 2]
+          },
+          "transform": {
+            "position": [7, 0.53, -4],
+            "rotation": [0, 0, 0.1305261922, 0.9914448614],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [6, 0.5, 4],
+            "color": [0.55, 0.48, 0.35, 1]
+          }
+        },
+        {
+          "id": "upper_deck",
+          "name": "Upper Deck",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [2.5, 0.75, 3]
+          },
+          "transform": {
+            "position": [12, 0.75, -4],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [5, 1.5, 6],
+            "color": [0.46, 0.46, 0.5, 1]
+          }
+        },
+        {
+          "id": "moving_platform",
+          "name": "Moving Platform",
+          "body": {
+            "type": "kinematic",
+            "velocity": [0, 0, 0],
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [1.5, 0.25, 1.5]
+          },
+          "transform": {
+            "position": [0, 0.25, -6],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [3, 0.5, 3],
+            "color": [0.2, 0.65, 0.8, 1]
+          },
+          "behaviors": [
+            {
+              "id": "oscillate",
+              "scriptId": "platform_mover"
+            }
+          ]
+        },
+        {
+          "id": "crate",
+          "name": "Pushable Wood Crate",
+          "body": {
+            "type": "dynamic",
+            "mass": 8,
+            "velocity": [0, 0, 0],
+            "materialId": "wood",
+            "linearDamping": 0.12,
+            "angularDamping": 0.15
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.6, 0.6, 0.6]
+          },
+          "transform": {
+            "position": [1.8, 0.6, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1.2, 1.2, 1.2],
+            "color": [0.76, 0.52, 0.24, 1]
+          }
+        },
+        {
+          "id": "ice_crate",
+          "name": "Pushable Ice Crate",
+          "body": {
+            "type": "dynamic",
+            "mass": 6,
+            "velocity": [0, 0, 0],
+            "materialId": "ice",
+            "linearDamping": 0.02,
+            "angularDamping": 0.03
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.55, 0.55, 0.55]
+          },
+          "transform": {
+            "position": [5.5, 0.66, 4.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1.1, 1.1, 1.1],
+            "color": [0.55, 0.86, 0.98, 1]
+          }
+        },
+        {
+          "id": "sphere",
+          "name": "Rolling Rubber Sphere",
+          "body": {
+            "type": "dynamic",
+            "mass": 3,
+            "velocity": [0, 0, 0],
+            "angularVelocity": [0, 3.0, 1.5],
+            "materialId": "rubber",
+            "ccd": true
+          },
+          "collider": {
+            "shape": "sphere",
+            "radius": 0.5
+          },
+          "transform": {
+            "position": [8, 2.2, -4],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "sphere",
+            "size": [1, 1, 1],
+            "color": [0.9, 0.3, 0.25, 1]
+          }
+        },
+        {
+          "id": "rubber_sphere",
+          "name": "Bouncy Pad Sphere",
+          "body": {
+            "type": "dynamic",
+            "mass": 2.5,
+            "velocity": [0, 0, 0],
+            "materialId": "rubber",
+            "ccd": true
+          },
+          "collider": {
+            "shape": "sphere",
+            "radius": 0.45
+          },
+          "transform": {
+            "position": [-5.5, 2.8, 4.5],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "sphere",
+            "size": [0.9, 0.9, 0.9],
+            "color": [0.95, 0.55, 0.18, 1]
+          }
+        },
+        {
+          "id": "door_frame",
+          "name": "Door Hinge Post",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.15, 1.25, 0.15]
+          },
+          "transform": {
+            "position": [-5.0, 1.25, -2.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [0.3, 2.5, 0.3],
+            "color": [0.3, 0.3, 0.35, 1]
+          }
+        },
+        {
+          "id": "door_leaf",
+          "name": "Hinged Door Leaf",
+          "body": {
+            "type": "dynamic",
+            "mass": 10,
+            "velocity": [0, 0, 0],
+            "materialId": "wood",
+            "linearDamping": 0.05,
+            "angularDamping": 0.1
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.75, 1.15, 0.08]
+          },
+          "transform": {
+            "position": [-4.0, 1.25, -2.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1.5, 2.3, 0.16],
+            "color": [0.62, 0.34, 0.18, 1]
+          }
+        },
+        {
+          "id": "player_1",
+          "name": "Player 1 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [0.0, 1.1, -0.3],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.2, 0.2, 1]
+          },
+          "playerSpawn": {
+            "slot": 0,
+            "team": "red"
+          },
+          "replication": {
+            "replicated": true,
+            "ownerMode": "player",
+            "priority": 10,
+            "properties": [
+              {
+                "key": "public_role",
+                "valueType": "string",
+                "audience": "all",
+                "maxBytes": 32
+              },
+              {
+                "key": "owner_secret",
+                "valueType": "string",
+                "audience": "owner",
+                "maxBytes": 64
+              }
+            ]
+          },
+          "props": {
+            "public_role": "runner_1",
+            "owner_secret": "PRIVATE_P1"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground_b"
+              }
+            }
+          ]
+        },
+        {
+          "id": "player_2",
+          "name": "Player 2 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [0.0, 1.1, 0.55],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.2, 0.75, 0.3, 1]
+          },
+          "playerSpawn": {
+            "slot": 1,
+            "team": "blue"
+          },
+          "replication": {
+            "replicated": true,
+            "ownerMode": "player",
+            "priority": 10,
+            "properties": [
+              {
+                "key": "public_role",
+                "valueType": "string",
+                "audience": "all",
+                "maxBytes": 32
+              },
+              {
+                "key": "owner_secret",
+                "valueType": "string",
+                "audience": "owner",
+                "maxBytes": 64
+              }
+            ]
+          },
+          "props": {
+            "public_role": "runner_2",
+            "owner_secret": "PRIVATE_P2"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground_b"
+              }
+            }
+          ]
+        },
+        {
+          "id": "player_3",
+          "name": "Player 3 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [0.0, 1.6, -6.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.2, 0.45, 0.9, 1]
+          },
+          "playerSpawn": {
+            "slot": 2,
+            "team": "red"
+          },
+          "replication": {
+            "replicated": true,
+            "ownerMode": "player",
+            "priority": 10,
+            "properties": [
+              {
+                "key": "public_role",
+                "valueType": "string",
+                "audience": "all",
+                "maxBytes": 32
+              },
+              {
+                "key": "owner_secret",
+                "valueType": "string",
+                "audience": "owner",
+                "maxBytes": 64
+              }
+            ]
+          },
+          "props": {
+            "public_role": "runner_3",
+            "owner_secret": "PRIVATE_P3"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground_b"
+              }
+            }
+          ]
+        },
+        {
+          "id": "player_4",
+          "name": "Player 4 Character",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [-3.8, 1.1, -3.1],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.8, 0.2, 1]
+          },
+          "playerSpawn": {
+            "slot": 3,
+            "team": "blue"
+          },
+          "replication": {
+            "replicated": true,
+            "ownerMode": "player",
+            "priority": 10,
+            "properties": [
+              {
+                "key": "public_role",
+                "valueType": "string",
+                "audience": "all",
+                "maxBytes": 32
+              },
+              {
+                "key": "owner_secret",
+                "valueType": "string",
+                "audience": "owner",
+                "maxBytes": 64
+              }
+            ]
+          },
+          "props": {
+            "public_role": "runner_4",
+            "owner_secret": "PRIVATE_P4"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground_b"
+              }
+            }
+          ]
+        },
+        {
+          "id": "match_director_entity",
+          "name": "Match Lifecycle Director",
+          "transform": {
+            "position": [0, 5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "behaviors": [
+            {
+              "id": "director",
+              "scriptId": "match_director"
+            }
+          ]
+        }
+      ],
+      "joints": [
+        {
+          "id": "door_hinge",
+          "kind": "hinge",
+          "entityA": "door_leaf",
+          "entityB": "door_frame",
+          "anchorA": [-0.85, 0, 0],
+          "anchorB": [0.15, 0, 0],
+          "axisA": [0, 1, 0],
+          "axisB": [0, 1, 0],
+          "minAngle": -1.5707963,
+          "maxAngle": 1.5707963
+        }
+      ]
+    },
+    {
+      "id": "playground_b",
+      "name": "Secondary Transition Arena",
+      "environment": {
+        "background": "#16202c",
+        "ambient": {
+          "color": "#9db4d0",
+          "intensity": 0.45
+        },
+        "shadows": {
+          "enabled": true,
+          "mapSize": 1024,
+          "extent": 20,
+          "cascades": {
+            "count": 2,
+            "split": 0.5,
+            "maxDistance": 50
+          }
+        },
+        "postProcessing": {
+          "enabled": true,
+          "toneMapping": "agx",
+          "antialias": "smaa",
+          "exposure": 1.0
+        }
+      },
+      "entities": [
+        {
+          "id": "sun_light_b",
+          "name": "Secondary Sun",
+          "transform": {
+            "position": [10, 20, 10],
+            "rotation": [-0.3696438106, 0.2391176184, 0.0990457605, 0.8923991008],
+            "scale": [1, 1, 1]
+          },
+          "light3d": {
+            "kind": "directional",
+            "color": "#f4f8ff",
+            "intensity": 2.0,
+            "castShadow": true,
+            "shadowBias": 0.001
+          }
+        },
+        {
+          "id": "floor_b",
+          "name": "Secondary Floor",
+          "body": {
+            "type": "static",
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [15, 0.5, 15]
+          },
+          "transform": {
+            "position": [0, -0.5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [30, 1, 30],
+            "color": [0.3, 0.36, 0.42, 1]
+          }
+        },
+        {
+          "id": "player_1",
+          "name": "Secondary Player 1",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [-3.0, 1.1, 0.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.2, 0.2, 1]
+          },
+          "playerSpawn": {
+            "slot": 0,
+            "team": "red"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl_b",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground"
+              }
+            }
+          ]
+        },
+        {
+          "id": "player_2",
+          "name": "Secondary Player 2",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [-1.0, 1.1, 2.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.2, 0.75, 0.3, 1]
+          },
+          "playerSpawn": {
+            "slot": 1,
+            "team": "blue"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl_b",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground"
+              }
+            }
+          ]
+        },
+        {
+          "id": "player_3",
+          "name": "Secondary Player 3",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [1.0, 1.1, -2.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.2, 0.45, 0.9, 1]
+          },
+          "playerSpawn": {
+            "slot": 2,
+            "team": "red"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl_b",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground"
+              }
+            }
+          ]
+        },
+        {
+          "id": "player_4",
+          "name": "Secondary Player 4",
+          "character": {
+            "speed": 5,
+            "jumpSpeed": 6,
+            "maxSlopeDegrees": 45,
+            "stepHeight": 0.35,
+            "motor": {
+              "acceleration": 30.0,
+              "braking": 35.0,
+              "airControl": 0.4,
+              "maxSlopeDegrees": 45.0,
+              "inheritPlatformVelocity": true
+            }
+          },
+          "collider": {
+            "shape": "capsule",
+            "radius": 0.4,
+            "halfHeight": 0.6
+          },
+          "transform": {
+            "position": [3.0, 1.1, 2.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "capsule",
+            "color": [0.9, 0.8, 0.2, 1]
+          },
+          "playerSpawn": {
+            "slot": 3,
+            "team": "blue"
+          },
+          "behaviors": [
+            {
+              "id": "player_ctrl_b",
+              "scriptId": "player_controller",
+              "props": {
+                "targetScene": "playground"
+              }
+            }
+          ]
+        },
+        {
+          "id": "crate_b",
+          "name": "Secondary Dynamic Crate",
+          "body": {
+            "type": "dynamic",
+            "mass": 6,
+            "velocity": [0, 0, 0],
+            "materialId": "wood"
+          },
+          "collider": {
+            "shape": "box",
+            "halfExtents": [0.5, 0.5, 0.5]
+          },
+          "transform": {
+            "position": [2.0, 0.5, 0.0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "visual": {
+            "kind": "primitive",
+            "shape": "box",
+            "size": [1, 1, 1],
+            "color": [0.7, 0.55, 0.3, 1]
+          }
+        },
+        {
+          "id": "match_director_b",
+          "name": "Secondary Match Director",
+          "transform": {
+            "position": [0, 5, 0],
+            "rotation": [0, 0, 0, 1],
+            "scale": [1, 1, 1]
+          },
+          "behaviors": [
+            {
+              "id": "director_b",
+              "scriptId": "match_director"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "prefabs": [],
+  "assets": []
+}

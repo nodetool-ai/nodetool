@@ -57,3 +57,5 @@ Set `audioSource.spatial: true` to make a sound come from a position. The active
 In 3D, a source can have a cone that points along its -Z axis. The sound is loudest inside the cone and quieter outside it. 2D ignores the cone. The event that triggers a sound carries the emitter's position, so a collectible can disappear and still sound from where it was.
 
 Listen on both headphones and speakers, and test after exporting the game.
+
+For the deterministic C++ `AudioMixer` and `miniaudio` `AudioDevice` used by `native-cpp-1` games, see [Native C++ Engine: Audio](/game-engine/native#audio).

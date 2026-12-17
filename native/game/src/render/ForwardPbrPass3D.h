@@ -17,7 +17,10 @@ public:
   ForwardPbrPass3D(const ForwardPbrPass3D &) = delete;
   ForwardPbrPass3D &operator=(const ForwardPbrPass3D &) = delete;
 
-  void resize(QRhi *rhi, QSize dimensions);
+  void resize(QRhi *rhi, QSize dimensions, bool needLinearDepth = false);
+  // Clears cached SRBs while keeping compatible pipelines alive. Use when
+  // bound textures or buffers are replaced without changing layouts/formats.
+  void invalidateBindings();
   void invalidatePipelinesAndBindings();
   void reset();
 
@@ -39,6 +42,7 @@ public:
   [[nodiscard]] QRhiTexture *depthTexture() const;
   [[nodiscard]] QRhiRenderPassDescriptor *hdrPassDescriptor() const;
   [[nodiscard]] QRhiRenderPassDescriptor *transparentPassDescriptor() const;
+  [[nodiscard]] bool linearDepthActive() const;
   [[nodiscard]] std::size_t pipelineCount() const;
 
 private:

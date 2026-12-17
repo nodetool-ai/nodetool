@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QGuiApplication>
+#include <QQmlApplicationEngine>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -155,6 +156,162 @@ private slots:
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     QVERIFY(editor.endDrag());
   }
+  // The Assets tab renders through NodeTool.Media AssetGrid. Set
+  // NODETOOL_ASSETS_SCREENSHOT to a PNG path to save the rendered window.
+  void assetsTabRendersMediaGrid() {
+    QTemporaryDir dir;
+    const auto imagePath = dir.filePath("red.png");
+    QImage image(32, 32, QImage::Format_RGBA8888);
+    image.fill(Qt::red);
+    QVERIFY(image.save(imagePath));
+    QFile file(imagePath);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto bytes = file.readAll();
+    EditorController editor;
+    editor.setOverlaysMask(0);
+    const Json doc{
+        {"engine", "native-cpp-1"},
+        {"schemaVersion", 5},
+        {"dimension", "2d"},
+        {"id", "assets"},
+        {"title", "Assets"},
+        {"initialSceneId", "scene"},
+        {"assets",
+         Json::array({{{"id", "red"},
+                       {"kind", "image"},
+                       {"path", "red.png"},
+                       {"size", bytes.size()},
+                       {"digest", QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)
+                                      .toHex()
+                                      .toStdString()}}})},
+        {"scenes",
+         Json::array({{{"id", "scene"},
+                       {"entities",
+                        Json::array({{{"id", "sprite"},
+                                      {"sprite", {{"assetId", "red"}, {"width", 1}, {"height", 1}}}}})}}})}};
+    editor.openDocument(doc, dir.filePath("game.json"));
+    QQmlEngine engine;
+    OffscreenRenderHost host;
+#if QT_CONFIG(vulkan)
+    QVERIFY(host.initialize(QSize(1280, 800), vulkan_));
+#else
+    QVERIFY(host.initialize(QSize(1280, 800)));
+#endif
+    auto content = loadGameEditorContent(engine, *host.window(), editor);
+    QVERIFY(content != nullptr);
+    host.renderFrame();
+    QVERIFY(QMetaObject::invokeMethod(content.get(), "revealPanelInDock",
+                                      Q_ARG(QString, QStringLiteral("assets"))));
+    QQuickItem *grid = nullptr;
+    QQuickItem *tile = nullptr;
+    for (int i = 0; i < 40 && !tile; ++i) {
+      host.renderFrame();
+      QCoreApplication::processEvents();
+      grid = visualChild(host.window()->contentItem(), QStringLiteral("assetsMediaGrid"));
+      tile = visualChild(host.window()->contentItem(), QStringLiteral("libraryAsset_red"));
+    }
+    QVERIFY(grid);
+    QVERIFY(grid->isVisible());
+    QVERIFY(tile);
+    // Hidden views are not loaded, so they hold no delegates or decoded images.
+    QVERIFY(!visualChild(host.window()->contentItem(), QStringLiteral("assetsListView")));
+    QVERIFY(!visualChild(host.window()->contentItem(), QStringLiteral("assetsGridView")));
+    // Game tiles name themselves at rest.
+    QQuickItem *caption = visualChild(tile, QStringLiteral("assetName"));
+    QVERIFY(caption && caption->isVisible());
+    const auto pump = [&] {
+      host.renderFrame();
+      QCoreApplication::processEvents();
+    };
+    const auto clickItem = [&](QQuickItem *item) {
+      QTest::mouseClick(host.window(), Qt::LeftButton, Qt::NoModifier,
+                        item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+      for (int i = 0; i < 10; ++i) {
+        pump();
+      }
+    };
+    QQuickItem *panel = visualChild(host.window()->contentItem(), QStringLiteral("assetsPanel"));
+    QVERIFY(panel);
+    // A click selects the asset and opens the game detail pane with digest and usage.
+    clickItem(tile);
+    QVERIFY(tile->property("selected").toBool());
+    QQuickItem *detail = visualChild(host.window()->contentItem(), QStringLiteral("assetDetailPane"));
+    QVERIFY(detail && detail->isVisible());
+    QCOMPARE(panel->property("selectedItemId").toString(), QStringLiteral("red"));
+    if (const auto out = qEnvironmentVariable("NODETOOL_ASSETS_SCREENSHOT"); !out.isEmpty()) {
+      QQuickItem *poster = visualChild(tile, QStringLiteral("assetPosterImage"));
+      QVERIFY(poster);
+      QTRY_VERIFY_WITH_TIMEOUT((pump(), poster->opacity() >= 1.0), 3000);
+      QVERIFY(host.grabImage().save(out));
+    }
+    // Closing the detail pane clears the tile selection.
+    QQuickItem *close = visualChild(host.window()->contentItem(), QStringLiteral("assetDetailClose"));
+    QVERIFY(close);
+    clickItem(close);
+    QVERIFY(panel->property("selectedItemId").toString().isEmpty());
+    QVERIFY(!detail->isVisible());
+    QVERIFY(!tile->property("selected").toBool());
+    // A tab switch with an equal row count drops the stale asset from the detail pane.
+    clickItem(tile);
+    QCOMPARE(panel->property("selectedItemId").toString(), QStringLiteral("red"));
+    QCOMPARE(editor.assetBrowserModel()->rowCount(), 1);
+    editor.assetBrowserModel()->setActiveTab(QStringLiteral("scenes"));
+    for (int i = 0; i < 5; ++i) {
+      pump();
+    }
+    QCOMPARE(editor.assetBrowserModel()->rowCount(), 1);
+    QVERIFY(panel->property("selectedItemId").toString() != QStringLiteral("red"));
+    QVERIFY(panel->property("selectedName").toString() != QStringLiteral("red"));
+  }
+  // Editor.qml and EditorContent.qml own the close path. Each check fails
+  // when one handler is deleted.
+  void closeWaitsForTheSaveAndFollowsTheCloseDialog() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    const Json document{{"id", "game"},          {"engine", "native-cpp-1"},
+                        {"schemaVersion", 4},    {"dimension", "3d"},
+                        {"title", "Closing"},    {"initialSceneId", "scene"},
+                        {"scenes", Json::array({{{"id", "scene"}}})}};
+    {
+      EditorController editor;
+      editor.setOverlaysMask(0);
+      editor.openDocument(document, path);
+      QQmlApplicationEngine engine;
+      QVERIFY(loadGameEditorWindow(engine, editor));
+      auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+      QVERIFY(window && window->isVisible());
+      // Editor.qml onClosing: a close during a save keeps the window open.
+      QVERIFY(editor.save(path));
+      QVERIFY(editor.saving());
+      window->close();
+      QVERIFY(window->isVisible());
+      // EditorContent.qml onIdleForClose: the save landed, the clean document closes.
+      QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 10000);
+      QVERIFY(QFile::exists(path));
+    }
+    {
+      EditorController editor;
+      editor.setOverlaysMask(0);
+      editor.openDocument(document, path);
+      QQmlApplicationEngine engine;
+      QVERIFY(loadGameEditorWindow(engine, editor));
+      auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+      QVERIFY(window && window->isVisible());
+      const auto title = QString::fromStdString(
+          Json::array({{{"kind", "setTitle"}, {"title", "Edited"}}}).dump());
+      QVERIFY(editor.transact(title, editor.revision()));
+      QVERIFY(editor.dirty());
+      // Editor.qml onClosing: a dirty document opens the dialog instead.
+      window->close();
+      QVERIFY(window->isVisible());
+      // EditorContent.qml onCloseReady: the dialog's action finished.
+      emit editor.closeReady(false);
+      QCoreApplication::processEvents();
+      QVERIFY(window->isVisible());
+      emit editor.closeReady(true);
+      QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 10000);
+    }
+  }
   void pointerKeyboardAndAgentConflict_data() {
     QTest::addColumn<bool>("is2D");
     QTest::newRow("native3d") << false;
@@ -188,7 +345,12 @@ private slots:
       const auto transform = editor.document()["scenes"][0]["entities"][0]["transform"];
       return is2D ? transform["x"].get<double>() : transform["position"][0].get<double>();
     };
-    QVERIFY(editor.save(dir.filePath("game.json")));
+    {
+      std::optional<bool> saved;
+      editor.save(dir.filePath("game.json"), [&saved](bool ok) { saved = ok; });
+      QTRY_VERIFY_WITH_TIMEOUT(saved.has_value(), 10000);
+      QVERIFY(*saved);
+    }
     QQmlEngine engine;
     OffscreenRenderHost host;
 #if QT_CONFIG(vulkan)
@@ -244,7 +406,109 @@ private slots:
     QCOMPARE(editor.revision(), 4ULL);
     QVERIFY(editor.diagnostic().contains("revision", Qt::CaseInsensitive));
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
-    QVERIFY(!editor.dirty());
+    QTRY_VERIFY_WITH_TIMEOUT(!editor.saving() && !editor.dirty(), 10000);
+  }
+
+  void panelDragShowsPreviewAndTracksPointerInEditor() {
+    EditorController editor;
+    editor.setOverlaysMask(0);
+    editor.newDocument(false);
+    QQmlEngine engine;
+    OffscreenRenderHost host;
+#if QT_CONFIG(vulkan)
+    QVERIFY(host.initialize(QSize(1280, 800), vulkan_));
+#else
+    QVERIFY(host.initialize(QSize(1280, 800)));
+#endif
+    QVERIFY(host.rhi() != nullptr);
+    auto content = loadGameEditorContent(engine, *host.window(), editor);
+    QVERIFY(content != nullptr);
+    auto *window = host.window();
+    activateOffscreenWindow(window);
+
+    QQuickItem *hierarchyTab = nullptr;
+    QQuickItem *inspectorHost = nullptr;
+    QQuickItem *viewport = nullptr;
+    for (int i = 0; i < 20; ++i) {
+      host.renderFrame();
+      hierarchyTab = visualChild(window->contentItem(), QStringLiteral("dockTab_hierarchy"));
+      inspectorHost = visualChild(window->contentItem(), QStringLiteral("host_inspector"));
+      viewport = visualChild(window->contentItem(), QStringLiteral("editorViewport"));
+      if (hierarchyTab && inspectorHost && viewport && hierarchyTab->width() > 0 &&
+          inspectorHost->width() > 0 && viewport->width() > 0) {
+        break;
+      }
+    }
+    QVERIFY(hierarchyTab);
+    QVERIFY(inspectorHost);
+    QVERIFY(viewport);
+
+    QQuickItem *dropOverlay = visualChild(window->contentItem(), QStringLiteral("dockDropOverlay"));
+    QQuickItem *dragPreview = visualChild(window->contentItem(), QStringLiteral("dockDragPreview"));
+    QVERIFY(dropOverlay);
+    QVERIFY(dragPreview);
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+
+    auto sendMouse = [&](QEvent::Type type, QPoint pos, Qt::MouseButton button,
+                         Qt::MouseButtons buttons) {
+      QMouseEvent event(type, QPointF(pos), QPointF(pos), button, buttons, Qt::NoModifier);
+      QCoreApplication::sendEvent(window, &event);
+      QCoreApplication::processEvents();
+      host.renderFrame();
+    };
+
+    const QPoint tabStart =
+        hierarchyTab->mapToScene(QPointF(hierarchyTab->width() / 2.0, hierarchyTab->height() / 2.0))
+            .toPoint();
+    const QPoint overViewport =
+        viewport->mapToScene(QPointF(viewport->width() * 0.5, viewport->height() * 0.5)).toPoint();
+    const QPoint overInspectorBottom =
+        inspectorHost
+            ->mapToScene(QPointF(inspectorHost->width() * 0.5, inspectorHost->height() * 0.85))
+            .toPoint();
+
+    // Drag across viewport: both previews become visible with non-empty geometry.
+    sendMouse(QEvent::MouseButtonPress, tabStart, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, overViewport, Qt::NoButton, Qt::LeftButton);
+
+    QVERIFY(dropOverlay->isVisible());
+    QVERIFY(dragPreview->isVisible());
+    QVERIFY(dropOverlay->width() > 0.0 && dropOverlay->height() > 0.0);
+    QVERIFY(dragPreview->width() > 0.0 && dragPreview->height() > 0.0);
+    const QPointF previewAtViewport = dragPreview->mapToScene(QPointF(0.0, 0.0));
+
+    // Move onto inspector bottom zone: floating preview tracks the pointer rightward/downward
+    // and the drop overlay moves onto the inspector panel's lower half.
+    sendMouse(QEvent::MouseMove, overInspectorBottom, Qt::NoButton, Qt::LeftButton);
+
+    QVERIFY(dropOverlay->isVisible());
+    QVERIFY(dragPreview->isVisible());
+    const QPointF previewAtInspector = dragPreview->mapToScene(QPointF(0.0, 0.0));
+    QVERIFY(previewAtInspector.x() > previewAtViewport.x() + 50.0);
+    const QPointF overlayOrigin = dropOverlay->mapToScene(QPointF(0.0, 0.0));
+    const QPointF inspectorOrigin = inspectorHost->mapToScene(QPointF(0.0, 0.0));
+    QVERIFY(overlayOrigin.x() >= inspectorOrigin.x() - 1.0);
+    QVERIFY(overlayOrigin.y() > inspectorOrigin.y() + inspectorHost->height() * 0.3);
+
+    // Escape cancels the drag and hides both previews.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    host.renderFrame();
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+    sendMouse(QEvent::MouseButtonRelease, overInspectorBottom, Qt::LeftButton, Qt::NoButton);
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+
+    // Drag and drop onto inspector's bottom zone: previews hide cleanly after drop.
+    sendMouse(QEvent::MouseButtonPress, tabStart, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, overInspectorBottom, Qt::NoButton, Qt::LeftButton);
+    QVERIFY(dropOverlay->isVisible());
+    QVERIFY(dragPreview->isVisible());
+    sendMouse(QEvent::MouseButtonRelease, overInspectorBottom, Qt::LeftButton, Qt::NoButton);
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
   }
 
 #if QT_CONFIG(vulkan)

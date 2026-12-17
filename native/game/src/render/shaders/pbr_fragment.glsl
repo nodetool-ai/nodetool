@@ -1,12 +1,18 @@
+// Forward PBR fragment body shared by the opaque and transparent entry points.
+// An entry point selects its output and descriptor contract with:
+//   PBR_WRITE_LINEAR_DEPTH  writes view depth to colour attachment 1.
+//   PBR_SAMPLE_GTAO         modulates indirect light by the GTAO map at binding 11.
+// Without PBR_SAMPLE_GTAO the ambient occlusion factor is 1.0.
 #include "pbr_scene.glsl"
 #include "sky_ibl.glsl"
 #include "anisotropic3d.glsl"
+#include "scene_fog.glsl"
 layout(location=0) in vec3 worldPosition;
 layout(location=1) in vec3 worldNormal;
 layout(location=2) in vec2 texcoord;
 layout(location=3) in vec4 vertexColor;
 layout(location=0) out vec4 hdrColor;
-#ifndef PBR_TRANSPARENT
+#ifdef PBR_WRITE_LINEAR_DEPTH
 layout(location=1) out float linearDepth;
 #endif
 layout(binding=2) uniform sampler2D baseMap;
@@ -17,23 +23,51 @@ layout(binding=6) uniform sampler2D environmentSpecular;
 layout(binding=7) uniform sampler2D environmentDiffuse;
 layout(binding=8) uniform sampler2D metallicRoughnessMap;
 layout(binding=9) uniform sampler2D dfgMap;
+#ifdef PBR_SAMPLE_GTAO
+layout(binding=11) uniform sampler2D gtaoMap;
+#endif
 const float PI=3.14159265358979323846;
 float sat(float x) { return clamp(x,0.0,1.0); }
 vec3 schlick(vec3 f0,float dotVH) {
  float fresnel=exp2((-5.55473*dotVH-6.98316)*dotVH);
  return (1.0-f0)*fresnel+f0;
 }
-vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 f0,float roughness) {
- vec3 h=normalize(l+v);float nl=sat(dot(n,l)),nv=sat(dot(n,v)),nh=sat(dot(n,h)),vh=sat(dot(v,h));
- float alpha=roughness*roughness,a2=alpha*alpha;
- float gv=nl*sqrt(a2+(1.0-a2)*nv*nv),gl=nv*sqrt(a2+(1.0-a2)*nl*nl);
+// The DFG LUT has one level. Explicit LOD keeps lookups defined inside the
+// per-light branches, and matches implicit sampling under the linear sampler.
+vec2 dfg(float roughness,float cosine) { return textureLod(dfgMap,vec2(roughness,cosine),0.0).rg; }
+// View-dependent BRDF terms. They are constant across the light loop.
+struct ViewTerms {
+ float nv;
+ float roughness;
+ float a2;
+ float geometryV;
+ vec2 dfgV;
+ vec3 fV;
+ float emsV;
+ vec3 favg;
+};
+ViewTerms viewTerms(vec3 n,vec3 v,vec3 f0,float roughness) {
+ ViewTerms t;
+ t.nv=sat(dot(n,v));
+ t.roughness=roughness;
+ float alpha=roughness*roughness;t.a2=alpha*alpha;
+ t.geometryV=sqrt(t.a2+(1.0-t.a2)*t.nv*t.nv);
+ t.dfgV=dfg(roughness,t.nv);
+ t.fV=f0*t.dfgV.x+t.dfgV.y;
+ t.emsV=1.0-t.dfgV.x-t.dfgV.y;
+ t.favg=f0+(1.0-f0)*.047619;
+ return t;
+}
+vec3 brdf(ViewTerms t,vec3 n,vec3 v,vec3 l,float nl,vec3 f0) {
+ vec3 h=normalize(l+v);float nh=sat(dot(n,h)),vh=sat(dot(v,h));
+ float a2=t.a2;
+ float gv=nl*t.geometryV,gl=t.nv*sqrt(a2+(1.0-a2)*nl*nl);
  float visibility=.5/max(gv+gl,1e-6),denom=nh*nh*(a2-1.0)+1.0;
  float distribution=a2/(PI*denom*denom);
- vec2 dfgV=texture(dfgMap,vec2(roughness,nv)).rg,dfgL=texture(dfgMap,vec2(roughness,nl)).rg;
- vec3 fV=f0*dfgV.x+dfgV.y,fL=f0*dfgL.x+dfgL.y;
- float emsV=1.0-dfgV.x-dfgV.y,emsL=1.0-dfgL.x-dfgL.y;
- vec3 favg=f0+(1.0-f0)*.047619;
- vec3 multi=fV*fL*favg/max(vec3(1e-6),1.0-emsV*emsL*favg)*(emsV*emsL);
+ vec2 dfgL=dfg(t.roughness,nl);
+ vec3 fL=f0*dfgL.x+dfgL.y;
+ float emsL=1.0-dfgL.x-dfgL.y;
+ vec3 multi=t.fV*fL*t.favg/max(vec3(1e-6),1.0-t.emsV*emsL*t.favg)*(t.emsV*emsL);
  return schlick(f0,vh)*(visibility*distribution)+multi;
 }
 vec3 normalFromMap(vec3 n) {
@@ -114,16 +148,13 @@ float visibility(int light,vec3 position,vec3 n,float viewDepth) {
  }
  return shadowTap(index,position+n*settings.z);
 }
-vec2 dfg(float roughness,float nv) { return texture(dfgMap,vec2(roughness,nv)).rg; }
 void multiscattering(vec3 f0,vec2 fab,out vec3 singleScatter,out vec3 multiScatter) {
  singleScatter=f0*fab.x+fab.y;
  float ems=1.0-fab.x-fab.y;
  vec3 favg=f0+(1.0-f0)*.047619;
  multiScatter=singleScatter*favg/(1.0-ems*favg)*ems;
 }
-void main() {
- vec4 base=material.baseColor*vertexColor*(material.sampling.x>.5?sampleAnisotropic16(baseMap,texcoord):texture(baseMap,texcoord));
- if(material.surface.w>.5&&material.surface.w<1.5&&base.a<material.surface.z) discard;
+vec3 litColor(vec4 base,float depth) {
  vec3 n=normalize(worldNormal);
  if(material.flags.z>.5&&!gl_FrontFacing) n=-n;
  vec3 geometryNormal=n;
@@ -135,53 +166,76 @@ void main() {
  float geometryRoughness=max(max(abs(dFdx(geometryNormal)).x,abs(dFdx(geometryNormal)).y),max(abs(dFdx(geometryNormal)).z,max(max(abs(dFdy(geometryNormal)).x,abs(dFdy(geometryNormal)).y),abs(dFdy(geometryNormal)).z)));
  float roughness=min(1.0,max(material.surface.y*metallicRoughness.x,.0525)+geometryRoughness);
  vec3 diffuse=base.rgb*(1.0-metalness),f0=mix(vec3(.04),base.rgb,metalness);
- float depth=-(scene.view*vec4(worldPosition,1.0)).z;
+ ViewTerms view=viewTerms(n,v,f0,roughness);
  vec3 outgoing=material.emissiveNormalScale.xyz;
+ // Lights that cannot add energy are skipped before shadow and BRDF work.
+ // Each skipped light would add exactly zero, so accumulation is unchanged.
  for(int i=0;i<int(scene.ambientCount.w);++i) {
+   float intensity=scene.lightColorIntensity[i].a;
+   if(intensity<=0.0) continue;
+   vec3 lightRadiance=scene.lightColorIntensity[i].rgb*intensity;
+   if(all(equal(lightRadiance,vec3(0.0)))) continue;
    vec4 source=scene.lightPositionRange[i];vec3 l;float attenuation=1.0;
    if(source.w<0.0) l=normalize(scene.lightDirectionDecay[i].xyz);
    else {
-     vec3 delta=source.xyz-worldPosition;float distance=length(delta);l=delta/max(distance,1e-8);
+     vec3 delta=source.xyz-worldPosition;
+     float distSq=dot(delta,delta);
+     // At or beyond the range the window term below is exactly zero.
+     if(distSq>=source.w*source.w) continue;
+     float distance=sqrt(distSq);
+     l=delta/max(distance,1e-8);
      attenuation=1.0/max(pow(distance,scene.lightDirectionDecay[i].w),.01);
      attenuation*=pow(sat(1.0-pow(distance/source.w,4.0)),2.0);
    }
-   vec3 irradiance=scene.lightColorIntensity[i].rgb*scene.lightColorIntensity[i].a*attenuation*sat(dot(n,l));
-   irradiance*=visibility(i,worldPosition,geometryNormal,depth);
-   outgoing+=irradiance*(diffuse/PI+brdf(n,v,l,f0,roughness));
+   float nl=dot(n,l);
+   if(!(nl>0.0)) continue;
+   nl=min(nl,1.0);
+   float vis=visibility(i,worldPosition,geometryNormal,depth);
+   if(vis<=0.0) continue;
+   vec3 irradiance=lightRadiance*attenuation*nl;
+   irradiance*=vis;
+   outgoing+=irradiance*(diffuse/PI+brdf(view,n,v,l,nl,f0));
  }
+#ifdef PBR_SAMPLE_GTAO
+ // Screen-space ambient occlusion from GtaoPass3D (1x1 white fallback = 1.0 when disabled).
+ vec2 gtaoUv=gl_FragCoord.xy/max(scene.backend.zw,vec2(1.0));
+ float gtao=texture(gtaoMap,gtaoUv).r;
+#else
+ float gtao=1.0;
+#endif
  // Ambient diffuse is independent of the environment's multiscattering path.
- outgoing+=diffuse*scene.ambientCount.rgb/PI;
- vec3 irradiance=vec3(0.0);
- vec3 radiance=vec3(0.0);
+ outgoing+=diffuse*scene.ambientCount.rgb/PI*gtao;
  if(scene.environment.x>.5) {
-   irradiance+=PI*skyTextureCubeUV(environmentDiffuse,n,1.0).rgb*scene.environment.y;
+   vec3 irradiance=PI*skyTextureCubeUV(environmentDiffuse,n,1.0).rgb*scene.environment.y;
    vec3 reflection=reflect(-v,n);
    reflection=normalize(mix(reflection,n,pow(roughness,4.0)));
-   radiance=skyTextureCubeUV(environmentSpecular,reflection,roughness).rgb*scene.environment.y;
+   vec3 radiance=skyTextureCubeUV(environmentSpecular,reflection,roughness).rgb*scene.environment.y;
+   vec3 dielectricSingle,dielectricMulti,metallicSingle,metallicMulti;
+   multiscattering(vec3(.04),view.dfgV,dielectricSingle,dielectricMulti);
+   multiscattering(base.rgb,view.dfgV,metallicSingle,metallicMulti);
+   vec3 singleScatter=mix(dielectricSingle,metallicSingle,metalness);
+   vec3 multiScatter=mix(dielectricMulti,metallicMulti,metalness);
+   vec3 dielectricTotal=dielectricSingle+dielectricMulti;
+   outgoing+=(radiance*singleScatter+multiScatter*irradiance/PI)*gtao;
+   outgoing+=diffuse*(1.0-dielectricTotal)*irradiance/PI*gtao;
  }
- vec2 fab=dfg(roughness,sat(dot(n,v)));
- vec3 dielectricSingle,dielectricMulti,metallicSingle,metallicMulti;
- multiscattering(vec3(.04),fab,dielectricSingle,dielectricMulti);
- multiscattering(base.rgb,fab,metallicSingle,metallicMulti);
- vec3 singleScatter=mix(dielectricSingle,metallicSingle,metalness);
- vec3 multiScatter=mix(dielectricMulti,metallicMulti,metalness);
- vec3 dielectricTotal=dielectricSingle+dielectricMulti;
- outgoing+=radiance*singleScatter+multiScatter*irradiance/PI;
- outgoing+=diffuse*(1.0-dielectricTotal)*irradiance/PI;
+ return outgoing;
+}
+void main() {
+ vec4 base=material.baseColor*vertexColor*(material.sampling.x>.5?sampleAnisotropic16(baseMap,texcoord):texture(baseMap,texcoord));
+ if(material.surface.w>.5&&material.surface.w<1.5&&base.a<material.surface.z) discard;
+ float depth=-(scene.view*vec4(worldPosition,1.0)).z;
+ // Unlit materials (mesh particles) skip lighting entirely.
+ vec3 outgoing;
  if(material.flags.w>.5) outgoing=base.rgb+material.emissiveNormalScale.xyz;
- if(scene.fogColorEnabled.w>.5) {
-   float distance=length(worldPosition-scene.cameraNear.xyz),delta=scene.fogSettings.z*abs(worldPosition.y-scene.cameraNear.y);
-   float average=delta<.001?1.0-delta*.5+delta*delta/6.0:(1.0-exp(-min(60.0,delta)))/delta;
-   float exponent=clamp(-scene.fogSettings.z*(min(worldPosition.y,scene.cameraNear.y)-scene.fogSettings.y),-60.0,60.0);
-   float opacity=min(scene.fogSettings.w,1.0-exp(-min(80.0,scene.fogSettings.x*distance*exp(exponent)*average)));
-   outgoing=mix(outgoing,scene.fogColorEnabled.rgb,opacity);
- }
+ else outgoing=litColor(base,depth);
+ if(scene.fogColorEnabled.w>.5) outgoing=applyHeightFog(outgoing,worldPosition,scene.cameraNear.xyz,scene.fogColorEnabled.rgb,scene.fogSettings);
  // Keep HDR writes representable in the RGBA16F scene target.
  for(int channel=0;channel<3;++channel) {
    outgoing[channel]=isnan(outgoing[channel])?0.0:clamp(outgoing[channel],0.0,65504.0);
  }
  hdrColor=vec4(outgoing,material.surface.w>1.5?base.a:1.0);
-#ifndef PBR_TRANSPARENT
+#ifdef PBR_WRITE_LINEAR_DEPTH
  linearDepth=depth;
 #endif
 }

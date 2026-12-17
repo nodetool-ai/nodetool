@@ -3,7 +3,7 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
   message(FATAL_ERROR "Native game QRhi renderer requires the tested Qt 6.12 minor version")
 endif()
 set(CMAKE_AUTOMOC ON)
-add_library(game_render src/render/GameViewport.cpp src/render/GameViewport.h src/render/Scene2D.cpp src/render/Scene2D.h)
+add_library(game_render src/render/GameViewport.cpp src/render/GameViewport.h src/render/RenderCommon.h src/render/RenderProfile.cpp src/render/RenderProfile.h src/render/Scene2D.cpp src/render/Scene2D.h)
 target_include_directories(game_render PUBLIC src)
 target_link_libraries(game_render PUBLIC game_document Qt6::Quick Qt6::GuiPrivate)
 qt_add_shaders(game_render game_shaders PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
@@ -14,7 +14,7 @@ endif()
 if(TARGET game_animation)
   target_link_libraries(game_render PUBLIC game_animation)
 endif()
-add_executable(game-player src/player/Main.cpp)
+add_executable(game-player src/player/Main.cpp src/player/BlacksiteCup.cpp)
 target_link_libraries(game-player PRIVATE game_render game_core game_player_audio game_assets Qt6::Qml Threads::Threads)
 if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -22,6 +22,30 @@ if(BUILD_TESTING)
   target_link_libraries(game-render-tests PRIVATE game_render Qt6::Test)
   add_test(NAME native-game-player-unit COMMAND game-render-tests)
   set_tests_properties(native-game-player-unit PROPERTIES LABELS player ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(game-viewport-tests tests/GameViewportTest.cpp)
+  target_link_libraries(game-viewport-tests PRIVATE game_render Qt6::Test)
+  add_test(NAME native-game-viewport COMMAND game-viewport-tests)
+  if(APPLE)
+    set_tests_properties(native-game-viewport PROPERTIES LABELS "player;visual")
+  else()
+    set_tests_properties(native-game-viewport PROPERTIES LABELS "player;visual" ENVIRONMENT "QT_QPA_PLATFORM=xcb;QT_XCB_GL_INTEGRATION=xcb_egl;LIBGL_ALWAYS_SOFTWARE=1")
+  endif()
+  add_executable(game-render-profile-tests tests/RenderProfileTest.cpp)
+  target_link_libraries(game-render-profile-tests PRIVATE game_render game_core Qt6::Test)
+  target_compile_definitions(game-render-profile-tests PRIVATE
+    GAME_PLAYGROUND_FULL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-playground-full.json")
+  add_test(NAME native-game-render-profile COMMAND game-render-profile-tests)
+  if(APPLE)
+    set_tests_properties(native-game-render-profile PROPERTIES LABELS "player;visual")
+  else()
+    set_tests_properties(native-game-render-profile PROPERTIES LABELS "player;visual" ENVIRONMENT "QT_QPA_PLATFORM=xcb;QT_XCB_GL_INTEGRATION=xcb_egl;LIBGL_ALWAYS_SOFTWARE=1")
+  endif()
+  add_executable(game-blacksite-presentation-tests
+    tests/BlacksitePresentationTest.cpp src/player/BlacksiteCup.cpp)
+  target_link_libraries(game-blacksite-presentation-tests PRIVATE game_replication Qt6::Gui)
+  add_test(NAME native-game-blacksite-presentation COMMAND game-blacksite-presentation-tests)
+  set_tests_properties(native-game-blacksite-presentation PROPERTIES LABELS "player;network")
+
   add_executable(game-player-input-tests tests/PlayerInputTest.cpp)
   target_link_libraries(game-player-input-tests PRIVATE game_document Threads::Threads)
   add_test(NAME native-game-player-input COMMAND game-player-input-tests)
@@ -60,10 +84,10 @@ target_sources(game_render PRIVATE
   src/render/PostFX3D.cpp src/render/PostFX3D.h)
 qt_add_shaders(game_render game_pbr_shaders GLSL "300 es,330" PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
   src/render/shaders/sky_filter.vert src/render/shaders/sky_cube_to_uv.frag src/render/shaders/sky_pmrem.frag
-  src/render/shaders/sky_background.vert src/render/shaders/sky_background.frag
-  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr_instanced.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
+  src/render/shaders/sky_background.vert src/render/shaders/sky_background.frag src/render/shaders/sky_background_color.frag
+  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr_instanced.vert src/render/shaders/pbr.frag src/render/shaders/pbr_opaque.frag src/render/shaders/pbr_transparent.frag
   src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow_skinned.vert src/render/shaders/pbr_shadow_instanced.vert src/render/shaders/pbr_shadow.frag
-  src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id.frag
+  src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id_instanced.vert src/render/shaders/entity_id.frag
   src/render/shaders/gtao.frag src/render/shaders/gtao_denoise.frag
   src/render/shaders/scene_copy.vert src/render/shaders/scene_copy.frag src/render/shaders/scene_hud.frag
   src/render/shaders/particles.vert src/render/shaders/particles.frag

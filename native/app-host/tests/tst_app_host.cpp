@@ -162,6 +162,7 @@ private slots:
 
         // readOnly opens beside the lock holder and leaves it the writer.
         LocalOptions viewer;
+        viewer.owner = LocalOwner::InProcess;
         viewer.dataDir = toFsPath(dir.path());
         viewer.appName = "nodetool-app-host-viewer";
         viewer.readOnly = true;

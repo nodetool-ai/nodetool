@@ -5,7 +5,7 @@ permalink: /developer/game-player-delivery
 description: "How game exports are built and verified, how the mobile app gets a play session, what the player page may do, and the device test plan."
 ---
 
-This page is for developers who change the game export, the play route, or the mobile player. For the user steps see [Publish and Export](/game-engine/publishing) and [Play on a Phone](/game-engine/mobile-player).
+This page is for developers who change the browser game engine's HTML, Tauri, and Expo export, the play route, or the mobile WebView player. For the user steps see [Publish and Export](/game-engine/publishing) and [Play on a Phone](/game-engine/mobile-player). For `native-cpp-1` desktop, WASM, iOS, Android, and Linux dedicated server exports, see [Native C++ Engine: Export targets and platforms](/game-engine/native#export-targets-and-platforms).
 
 ## Export build internals
 

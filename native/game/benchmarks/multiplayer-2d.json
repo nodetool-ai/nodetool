@@ -1,0 +1,408 @@
+{
+  "schemaVersion": 5,
+  "engine": "native-cpp-1",
+  "dimension": "2d",
+  "id": "multiplayer-2d",
+  "title": "Multiplayer 2D Baseline",
+  "revision": 0,
+  "initialSceneId": "arena",
+  "gravity": {
+    "x": 0,
+    "y": -9.81
+  },
+  "camera2d": {
+    "zoom": 1,
+    "width": 20,
+    "height": 12
+  },
+  "inputActions": [
+    {
+      "id": "jump",
+      "bindings": ["Space"]
+    },
+    {
+      "id": "interact",
+      "bindings": ["KeyE"]
+    },
+    {
+      "id": "switch_scene",
+      "bindings": ["KeyT"]
+    }
+  ],
+  "hud": [
+    {
+      "kind": "text",
+      "id": "hud_title_2d",
+      "bounds": [0.02, 0.02, 0.42, 0.06],
+      "text": "Multiplayer 2D Arena (v5 Baseline)"
+    },
+    {
+      "kind": "button",
+      "id": "hud_switch_scene_2d",
+      "bounds": [0.78, 0.02, 0.2, 0.07],
+      "text": "Switch Arena",
+      "action": "switch_scene"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "platform_mover_2d",
+      "language": "luau",
+      "source": "local cos = math.cos\nreturn function(ctx)\n  local vx = cos(ctx.tick * 0.06) * 2.0\n  return {\n    state = { lastTick = ctx.tick, vx = vx },\n    commands = {\n      { kind = 'move', direction = { x = vx, y = 0 } }\n    }\n  }\nend",
+      "stateVersion": 1
+    },
+    {
+      "id": "scene_controller_2d",
+      "language": "luau",
+      "source": "return function(ctx)\n  local st = ctx.state\n  local prevSwitch = type(st) == 'table' and st.prevSwitch == true\n  local actions = ctx.input and ctx.input.actions\n  local pressed = type(actions) == 'table' and actions.switch_scene == true\n  local cmds = ctx.array()\n  if pressed and not prevSwitch then\n    local target = ctx.props and ctx.props.targetScene\n    if type(target) == 'string' and #target > 0 then\n      table.insert(cmds, { kind = 'transition', sceneId = target })\n    end\n  end\n  return {\n    state = { prevSwitch = pressed, ticks = (type(st) == 'table' and st.ticks or 0) + 1 },\n    commands = cmds\n  }\nend",
+      "stateVersion": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "arena",
+      "name": "Primary 2D Arena",
+      "entities": [
+        {
+          "id": "floor_2d",
+          "name": "Arena Floor",
+          "transform": {
+            "x": 0,
+            "y": -1,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "static"
+          },
+          "collider2d": {
+            "width": 24,
+            "height": 1
+          }
+        },
+        {
+          "id": "wall_left",
+          "name": "Left Boundary",
+          "transform": {
+            "x": -12.5,
+            "y": 3,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "static"
+          },
+          "collider2d": {
+            "width": 1,
+            "height": 9
+          }
+        },
+        {
+          "id": "wall_right",
+          "name": "Right Boundary",
+          "transform": {
+            "x": 12.5,
+            "y": 3,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "static"
+          },
+          "collider2d": {
+            "width": 1,
+            "height": 9
+          }
+        },
+        {
+          "id": "ledge_2d",
+          "name": "One-Way Ledge",
+          "transform": {
+            "x": 4,
+            "y": 1.5,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "static"
+          },
+          "collider2d": {
+            "width": 4,
+            "height": 0.5,
+            "oneWay": true
+          }
+        },
+        {
+          "id": "moving_platform_2d",
+          "name": "Moving 2D Platform",
+          "transform": {
+            "x": -3,
+            "y": 1.2,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "kinematic",
+            "velocity": {
+              "x": 0,
+              "y": 0
+            },
+            "gravityScale": 0
+          },
+          "collider2d": {
+            "width": 3,
+            "height": 0.4
+          },
+          "behaviors": [
+            {
+              "id": "oscillate",
+              "scriptId": "platform_mover_2d"
+            }
+          ]
+        },
+        {
+          "id": "goal_sensor_2d",
+          "name": "Goal Sensor",
+          "transform": {
+            "x": 6,
+            "y": 2.5,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "collider2d": {
+            "width": 1.5,
+            "height": 1.5,
+            "sensor": true
+          }
+        },
+        {
+          "id": "spawn_p1",
+          "name": "Spawn Marker P1",
+          "transform": {
+            "x": -2,
+            "y": 0.1,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 0
+          }
+        },
+        {
+          "id": "spawn_p2",
+          "name": "Spawn Marker P2",
+          "transform": {
+            "x": 2,
+            "y": 0.1,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 1
+          }
+        },
+        {
+          "id": "player_1",
+          "name": "Player 1 Character",
+          "transform": {
+            "x": -2,
+            "y": 0.1,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "kinematic",
+            "velocity": {
+              "x": 0,
+              "y": 0
+            },
+            "gravityScale": 1
+          },
+          "collider2d": {
+            "width": 0.8,
+            "height": 1.2
+          },
+          "props": {
+            "role": "player",
+            "spawnSlot": 0
+          }
+        },
+        {
+          "id": "player_2",
+          "name": "Player 2 Character",
+          "transform": {
+            "x": 2,
+            "y": 0.1,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "kinematic",
+            "velocity": {
+              "x": 0,
+              "y": 0
+            },
+            "gravityScale": 1
+          },
+          "collider2d": {
+            "width": 0.8,
+            "height": 1.2
+          },
+          "props": {
+            "role": "player",
+            "spawnSlot": 1
+          }
+        },
+        {
+          "id": "scene_manager_2d",
+          "name": "Scene Transition Controller",
+          "behaviors": [
+            {
+              "id": "controller",
+              "scriptId": "scene_controller_2d",
+              "props": {
+                "targetScene": "arena_b"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "arena_b",
+      "name": "Secondary 2D Arena",
+      "entities": [
+        {
+          "id": "floor_b",
+          "name": "Secondary Floor",
+          "transform": {
+            "x": 0,
+            "y": -1,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "static"
+          },
+          "collider2d": {
+            "width": 20,
+            "height": 1
+          }
+        },
+        {
+          "id": "spawn_p1",
+          "name": "Secondary Spawn P1",
+          "transform": {
+            "x": -2,
+            "y": 0.25,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 0
+          }
+        },
+        {
+          "id": "spawn_p2",
+          "name": "Secondary Spawn P2",
+          "transform": {
+            "x": 2,
+            "y": 0.25,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "props": {
+            "role": "playerSpawn",
+            "slot": 1
+          }
+        },
+        {
+          "id": "player_1",
+          "name": "Secondary Player 1",
+          "transform": {
+            "x": -2,
+            "y": 0.25,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "kinematic",
+            "velocity": {
+              "x": 0,
+              "y": 0
+            },
+            "gravityScale": 1
+          },
+          "collider2d": {
+            "width": 0.8,
+            "height": 1.2
+          },
+          "props": {
+            "role": "player",
+            "spawnSlot": 0
+          }
+        },
+        {
+          "id": "player_2",
+          "name": "Secondary Player 2",
+          "transform": {
+            "x": 2,
+            "y": 0.25,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "body2d": {
+            "type": "kinematic",
+            "velocity": {
+              "x": 0,
+              "y": 0
+            },
+            "gravityScale": 1
+          },
+          "collider2d": {
+            "width": 0.8,
+            "height": 1.2
+          },
+          "props": {
+            "role": "player",
+            "spawnSlot": 1
+          }
+        },
+        {
+          "id": "scene_manager_2d_b",
+          "name": "Secondary Scene Controller",
+          "behaviors": [
+            {
+              "id": "controller",
+              "scriptId": "scene_controller_2d",
+              "props": {
+                "targetScene": "arena"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "prefabs": [],
+  "assets": [],
+  "backgrounds": []
+}

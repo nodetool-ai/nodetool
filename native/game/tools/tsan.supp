@@ -1,0 +1,15 @@
+# The CI Qt comes prebuilt from aqtinstall without TSan instrumentation, so
+# TSan cannot see the QMutex, QWaitCondition and atomic reference counts
+# inside Qt. Races it reports in those frames are lock calls it never saw.
+# Only Qt's own frames are ignored: a race in editor code that calls Qt still
+# reports, because the editor code is instrumented.
+called_from_lib:libQt6Core.so
+called_from_lib:libQt6Gui.so
+called_from_lib:libQt6Qml.so
+called_from_lib:libQt6Quick.so
+called_from_lib:libQt6Network.so
+
+# fontconfig and GLib load fonts on their own threads for Qt's font database.
+# They are uninstrumented system libraries, as in native/graph-runner/tools/tsan.supp.
+called_from_lib:libfontconfig.so
+called_from_lib:libglib-2.0.so

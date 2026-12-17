@@ -27,6 +27,7 @@ target_include_directories(game_boundary_json PRIVATE "${CMAKE_CURRENT_BINARY_DI
 target_link_libraries(game_boundary_json PUBLIC game_types nlohmann_json::nlohmann_json)
 
 add_library(game_physics STATIC
+  ${GAME_SOURCE_DIR}/src/physics/CharacterMotor.cpp
   ${GAME_SOURCE_DIR}/src/physics/World.cpp
   ${GAME_SOURCE_DIR}/src/physics/WorldRtti.cpp
   ${GAME_SOURCE_DIR}/src/physics/SpatialWorld.cpp
@@ -66,16 +67,33 @@ target_link_libraries(game_core PUBLIC
 add_library(game_service STATIC ${GAME_SOURCE_DIR}/src/service/Dispatcher.cpp)
 target_link_libraries(game_service PUBLIC game_core)
 
+# Portable multiplayer wire protocol, replication codec, prediction, interpolation, and client
+# (zero Qt, zero GPU, zero JSON, zero POSIX sockets, zero native threads).
+add_library(game_multiplayer_client STATIC
+  ${GAME_SOURCE_DIR}/src/network/Protocol.cpp
+  ${GAME_SOURCE_DIR}/src/replication/ReplicationCodec.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/ClockSync.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/ClientPredictor.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/RemoteInterpolator.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/MultiplayerClient.cpp)
+target_link_libraries(game_multiplayer_client PUBLIC game_types game_physics)
+
 add_library(game_browser_bridge STATIC
+  ${GAME_SOURCE_DIR}/src/browser/BinaryFrame.cpp
   ${GAME_SOURCE_DIR}/src/browser/Bridge.cpp
   ${GAME_SOURCE_DIR}/src/browser/Model.cpp)
-target_link_libraries(game_browser_bridge PUBLIC game_service)
+target_link_libraries(game_browser_bridge PUBLIC game_service game_multiplayer_client)
 
 if(BUILD_TESTING)
   add_executable(game-scene-registry-tests ${GAME_SOURCE_DIR}/tests/SceneRegistryTest.cpp)
   target_link_libraries(game-scene-registry-tests PRIVATE game_scene)
   add_test(NAME native-game-scene-registry COMMAND game-scene-registry-tests)
   set_tests_properties(native-game-scene-registry PROPERTIES LABELS "core;scene")
+
+  add_executable(game-physics-expansion-tests ${GAME_SOURCE_DIR}/tests/PhysicsExpansionTest.cpp)
+  target_link_libraries(game-physics-expansion-tests PRIVATE game_physics)
+  add_test(NAME native-game-physics-expansion COMMAND game-physics-expansion-tests)
+  set_tests_properties(native-game-physics-expansion PROPERTIES LABELS "core;physics")
 
   add_executable(game-particles3d-tests ${GAME_SOURCE_DIR}/tests/Particles3DTest.cpp)
   target_link_libraries(game-particles3d-tests PRIVATE game_presentation game_boundary_json)

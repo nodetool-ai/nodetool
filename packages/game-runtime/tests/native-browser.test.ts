@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNativeBrowserSession, NativeBrowserInput, NativeFixedTickClock, NativeJsonSaveHost,
-  createNativeMemorySaveStorage, stepNativeExactly, nativeAssetPath, NativeInputRecording, type NativeBrowserWorkerTransport } from "../src/native-browser/index.js";
+  createNativeMemorySaveStorage, stepNativeExactly, nativeAssetPath, NativeInputRecording,
+  BinaryFrameBufferPool, NATIVE_BINARY_FRAME_HEADER_BYTES, NATIVE_BINARY_FRAME_MAGIC,
+  NATIVE_BINARY_FRAME_VERSION, NATIVE_BINARY_INPUT_HEADER_BYTES, NATIVE_BINARY_INPUT_MAGIC,
+  NATIVE_BINARY_INPUT_VERSION, NATIVE_BINARY_SECTION_COUNT,
+  type NativeBrowserWorkerTransport } from "../src/native-browser/index.js";
 import { NativeWasmDispatcher, nativeWasmResponse, type NativeWasmModule } from "../src/native-browser/wasm.js";
 
 class Transport implements NativeBrowserWorkerTransport {
@@ -214,5 +218,111 @@ describe("native WASM ABI", () => {
   it("rejects unsafe staging paths", () => {
     for (const path of ["../secret", "/absolute", "a\\b", "https://remote/x", "a/%2e", "a//b"]) { expect(() => nativeAssetPath(path)).toThrow(); }
     expect(nativeAssetPath("textures/one.png")).toBe("/assets/textures/one.png");
+  });
+  it("handles binary step heap growth, pool exhaustion, and packet hooks cleanly", () => {
+    const makeFrame = (seq: number, tick: number): Uint8Array => {
+      const sBytes = new TextEncoder().encode("scene");
+      const strIdx = new Uint8Array(8);
+      new DataView(strIdx.buffer).setUint32(0, 0, true);
+      new DataView(strIdx.buffer).setUint32(4, sBytes.byteLength, true);
+      const out = new Uint8Array(NATIVE_BINARY_FRAME_HEADER_BYTES + 16);
+      const view = new DataView(out.buffer);
+      view.setUint32(0, NATIVE_BINARY_FRAME_MAGIC, true);
+      view.setUint32(4, NATIVE_BINARY_FRAME_VERSION, true);
+      view.setUint32(8, 3, true);
+      view.setUint32(12, 0, true);
+      view.setBigUint64(16, BigInt(seq), true);
+      view.setBigUint64(24, BigInt(tick), true);
+      view.setBigUint64(32, 1n, true);
+      view.setFloat64(40, 0, true);
+      view.setFloat64(48, 100, true);
+      view.setUint32(56, 0, true);
+      view.setUint32(60, out.byteLength, true);
+      // StringIndex at +0, StringData at +8
+      view.setUint32(64, NATIVE_BINARY_FRAME_HEADER_BYTES, true);
+      view.setUint32(68, 8, true);
+      view.setUint32(72, 8, true);
+      view.setUint32(76, 1, true);
+      view.setUint32(80, NATIVE_BINARY_FRAME_HEADER_BYTES + 8, true);
+      view.setUint32(84, sBytes.byteLength, true);
+      view.setUint32(88, 1, true);
+      view.setUint32(92, sBytes.byteLength, true);
+      for (let i = 2; i < NATIVE_BINARY_SECTION_COUNT; i += 1) {
+        view.setUint32(64 + i * 16, out.byteLength, true);
+      }
+      out.set(strIdx, NATIVE_BINARY_FRAME_HEADER_BYTES);
+      out.set(sBytes, NATIVE_BINARY_FRAME_HEADER_BYTES + 8);
+      return out;
+    };
+    const makeInput = (): Uint8Array => {
+      const sid = new TextEncoder().encode("s");
+      const out = new Uint8Array(NATIVE_BINARY_INPUT_HEADER_BYTES + sid.byteLength);
+      const v = new DataView(out.buffer);
+      v.setUint32(0, NATIVE_BINARY_INPUT_MAGIC, true);
+      v.setUint32(4, NATIVE_BINARY_INPUT_VERSION, true);
+      v.setUint32(8, out.byteLength, true);
+      v.setUint32(56, sid.byteLength, true);
+      out.set(sid, NATIVE_BINARY_INPUT_HEADER_BYTES);
+      return out;
+    };
+
+    let raw = new ArrayBuffer(2048);
+    let heap = new Uint8Array(raw);
+    let seq = 0;
+    let fLen = 0;
+    const packets: Uint8Array[] = [];
+    const module: NativeWasmModule = {
+      get HEAPU8() { return heap; },
+      _malloc: () => 32,
+      _free: () => {},
+      _ng_create: () => 1,
+      _ng_dispatch: () => 0,
+      _ng_response_pointer: () => 0,
+      _ng_response_length: () => 0,
+      _ng_destroy: vi.fn(),
+      _ng_step_binary: () => {
+        const next = new ArrayBuffer(raw.byteLength + 2048);
+        structuredClone(raw, { transfer: [raw] });
+        raw = next;
+        heap = new Uint8Array(raw);
+        seq += 1;
+        const frame = makeFrame(seq, seq);
+        heap.set(frame, 256);
+        fLen = frame.byteLength;
+        return 0;
+      },
+      _ng_frame_binary: () => 0,
+      _ng_binary_frame_pointer: () => 256,
+      _ng_binary_frame_length: () => fLen,
+      _ng_binary_frame_seq: () => seq,
+      _ng_push_packet: (_ctx, ptr, len) => { packets.push(heap.slice(ptr, ptr + len)); return 0; },
+      _ng_pop_packet: () => {
+        if (!packets.length) { return 0; }
+        const p = packets.shift()!;
+        heap.set(p, 512);
+        fLen = p.byteLength;
+        return 1;
+      },
+      _ng_packet_pointer: () => 512,
+      _ng_packet_length: () => fLen,
+      FS: { mkdirTree() {}, writeFile() {}, unlink() {} }
+    };
+
+    const dispatcher = new NativeWasmDispatcher(module);
+    expect(dispatcher.supportsBinary()).toBe(true);
+    const pool = new BinaryFrameBufferPool(1, 1024);
+    const r1 = dispatcher.stepBinary(makeInput(), (n) => pool.acquire(n));
+    expect(r1.status === "ok" && !r1.visualSkipped && r1.frameSeq === 1).toBe(true);
+    const r2 = dispatcher.stepBinary(makeInput(), (n) => pool.acquire(n));
+    expect(r2.status === "ok" && r2.visualSkipped && r2.frameSeq === 2 && r2.sideEffectBuffer === null).toBe(true);
+    if (r1.status === "ok" && !r1.visualSkipped) { pool.release(r1.buffer); }
+    const r3 = dispatcher.stepBinary(makeInput(), (n) => pool.acquire(n));
+    expect(r3.status === "ok" && !r3.visualSkipped && r3.frameSeq === 3).toBe(true);
+    dispatcher.pushPacket(new Uint8Array([7, 8, 9]));
+    const popped = dispatcher.popPacket();
+    expect(popped).not.toBeNull();
+    expect(Array.from(new Uint8Array(popped!))).toEqual([7, 8, 9]);
+    expect(dispatcher.popPacket()).toBeNull();
+    dispatcher.close();
   });
 });

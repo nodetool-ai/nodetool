@@ -7,6 +7,8 @@ import { pgTable, text, integer, index, uniqueIndex } from "drizzle-orm/pg-core"
  * records none. `stripped_json` is the list of input paths the save dropped.
  * `left_file_json` is the file a save that moved the document left in its
  * source project, so a replay after a crash still removes it.
+ * `result_digest` is the digest of the content the save committed, for a kind
+ * whose content is stored apart from its row.
  */
 export const documentMutations = pgTable(
   "document_mutations",
@@ -19,6 +21,7 @@ export const documentMutations = pgTable(
     schema_version: integer("schema_version").notNull(),
     stripped_json: text("stripped_json").notNull(),
     left_file_json: text("left_file_json"),
+    result_digest: text("result_digest"),
     created_at: text("created_at").notNull()
   },
   (table) => [

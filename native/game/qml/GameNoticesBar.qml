@@ -11,6 +11,7 @@ Item {
     required property EditorController editor
     property string conflictMessage: ""
     property bool diagnosticDismissed: false
+    property bool readOnlyDismissed: false
 
     signal restartPlayRequested()
     signal dismissConflictRequested()
@@ -18,7 +19,8 @@ Item {
     readonly property bool hasDiagnostic: !diagnosticDismissed && editor.diagnostic.length > 0
     readonly property bool hasConflict: conflictMessage.length > 0
     readonly property bool hasRestartNotice: editor.needsPlayRestart
-    readonly property bool hasAnyNotice: hasDiagnostic || hasConflict || hasRestartNotice
+    readonly property bool hasReadOnlyNotice: !readOnlyDismissed && editor.readOnlyNotice.length > 0
+    readonly property bool hasAnyNotice: hasDiagnostic || hasConflict || hasRestartNotice || hasReadOnlyNotice
 
     visible: hasAnyNotice
     implicitHeight: hasAnyNotice ? column.implicitHeight + Ui.Metrics.md : 0
@@ -27,6 +29,9 @@ Item {
         target: root.editor
         function onDiagnosticChanged() {
             root.diagnosticDismissed = false
+        }
+        function onStorageChanged() {
+            root.readOnlyDismissed = false
         }
     }
 
@@ -38,6 +43,16 @@ Item {
         anchors.leftMargin: Ui.Metrics.md
         anchors.rightMargin: Ui.Metrics.md
         spacing: Ui.Metrics.xs
+
+        Ui.Banner {
+            objectName: "readOnlyBanner"
+            Layout.fillWidth: true
+            visible: root.hasReadOnlyNotice
+            status: Ui.Status.Warning
+            message: root.editor.readOnlyNotice
+            actionText: qsTr("Dismiss")
+            onActionTriggered: root.readOnlyDismissed = true
+        }
 
         Ui.Banner {
             objectName: "diagnosticBanner"

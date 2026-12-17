@@ -5,16 +5,125 @@
 #include <cmath>
 #include <cstring>
 #include <map>
-#include <string>
 #include <vector>
 
 namespace nodetool::game {
+namespace {
+
+// World-space axis-aligned bounds. `valid` is false for geometry whose
+// extent is unknown, which is then never culled.
+struct ShadowBounds {
+  std::array<float, 3> min{};
+  std::array<float, 3> max{};
+  bool valid = false;
+};
+
+bool alphaMasked(const SceneDraw3D &draw) {
+  return draw.material.surface[3] > .5F && draw.material.surface[3] < 1.5F;
+}
+
+// Bounds of the local box [lo, hi] under an affine column-major matrix.
+ShadowBounds transformBounds(const std::array<float, 16> &m, const QVector3D &lo,
+                             const QVector3D &hi) {
+  ShadowBounds result;
+  if (!(lo.x() <= hi.x() && lo.y() <= hi.y() && lo.z() <= hi.z())) {
+    return result;
+  }
+  for (int row = 0; row < 3; ++row) {
+    float minimum = m[12 + row];
+    float maximum = minimum;
+    for (int column = 0; column < 3; ++column) {
+      const float factor = m[column * 4 + row];
+      const float a = factor * lo[column];
+      const float b = factor * hi[column];
+      minimum += std::min(a, b);
+      maximum += std::max(a, b);
+    }
+    result.min[row] = minimum;
+    result.max[row] = maximum;
+  }
+  result.valid = std::isfinite(result.min[0]) && std::isfinite(result.min[1]) &&
+                 std::isfinite(result.min[2]) && std::isfinite(result.max[0]) &&
+                 std::isfinite(result.max[1]) && std::isfinite(result.max[2]);
+  return result;
+}
+
+void merge(ShadowBounds &into, const ShadowBounds &other) {
+  if (!other.valid) {
+    into.valid = false;
+    return;
+  }
+  for (int axis = 0; axis < 3; ++axis) {
+    into.min[axis] = std::min(into.min[axis], other.min[axis]);
+    into.max[axis] = std::max(into.max[axis], other.max[axis]);
+  }
+}
+
+// True when every corner of the box lies strictly outside one clip plane of
+// the target's light-space volume (standard OpenGL [-w, w] clip cube before
+// backend clip-space correction), so the rasterizer would emit no fragment.
+// The margin keeps boxes that merely touch a plane.
+bool outsideClipVolume(const std::array<float, 16> &m,
+                       const ShadowBounds &box) {
+  std::array<int, 6> outside{};
+  for (int corner = 0; corner < 8; ++corner) {
+    const float x = (corner & 1) != 0 ? box.max[0] : box.min[0];
+    const float y = (corner & 2) != 0 ? box.max[1] : box.min[1];
+    const float z = (corner & 4) != 0 ? box.max[2] : box.min[2];
+    const float cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const float cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const float cz = m[2] * x + m[6] * y + m[10] * z + m[14];
+    const float cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+    const float margin = 1e-4F * (std::abs(cw) + 1.F);
+    outside[0] += cx - cw > margin ? 1 : 0;
+    outside[1] += -cx - cw > margin ? 1 : 0;
+    outside[2] += cy - cw > margin ? 1 : 0;
+    outside[3] += -cy - cw > margin ? 1 : 0;
+    outside[4] += cz - cw > margin ? 1 : 0;
+    outside[5] += -cz - cw > margin ? 1 : 0;
+  }
+  return std::ranges::any_of(outside, [](int count) { return count == 8; });
+}
+
+std::array<float, 16> columnMajor(const QMatrix4x4 &matrix) {
+  std::array<float, 16> result{};
+  std::copy_n(matrix.constData(), 16, result.begin());
+  return result;
+}
+
+} // namespace
 
 struct ShadowPass3D::State {
   struct ShadowTarget {
     std::unique_ptr<QRhiTextureRenderTarget> target;
-    QMatrix4x4 matrix;
+    std::array<float, 16> matrix{};
     int uniform = 0;
+  };
+
+  // Typed binding key: base texture resource ID, sampler tuple, skin palette.
+  struct BindingKey {
+    quint64 textureId = 0;
+    SceneSamplerKey3D sampler;
+    bool skinned = false;
+    auto operator<=>(const BindingKey &) const = default;
+  };
+
+  // One caster submission resolved once per frame and replayed per target.
+  struct Item {
+    const SceneDraw3D *draw = nullptr;
+    QRhiGraphicsPipeline *pipeline = nullptr;
+    QRhiShaderResourceBindings *bindings = nullptr;
+    ShadowBounds bounds;
+    quint32 instanceOffsetBytes = 0;
+    quint32 instanceCount = 0;
+    bool instanced = false;
+  };
+
+  // Resources referenced by every shadow SRB. A change drops the bindings.
+  struct SharedResources {
+    quint64 materialBufferId = 0;
+    quint64 skinPaletteBufferId = 0;
+    bool operator==(const SharedResources &) const = default;
   };
 
   QRhi *rhi = nullptr;
@@ -22,74 +131,113 @@ struct ShadowPass3D::State {
   int passStride = 0;
   std::unique_ptr<QRhiTexture> directionalDepth;
   std::unique_ptr<QRhiTexture> pointDepth;
+  // Every shadow target is a single D32F layer, so one descriptor and two
+  // layout-only SRBs serve all pipelines across resizes and binding clears.
+  // Declared before directionalTargets/pointTargets so render targets are
+  // destroyed before the render pass descriptor they reference.
+  std::unique_ptr<QRhiRenderPassDescriptor> shadowPass;
   std::vector<ShadowTarget> directionalTargets;
   std::vector<ShadowTarget> pointTargets;
-  std::unique_ptr<QRhiRenderPassDescriptor> shadowPass;
-  std::map<std::string, std::unique_ptr<QRhiShaderResourceBindings>>
+  std::unique_ptr<QRhiShaderResourceBindings> layoutStatic;
+  std::unique_ptr<QRhiShaderResourceBindings> layoutSkinned;
+  std::map<BindingKey, std::unique_ptr<QRhiShaderResourceBindings>>
       shadowBindings;
   std::map<std::uint32_t, std::unique_ptr<QRhiGraphicsPipeline>>
       shadowPipelines;
+  SharedResources boundResources;
   int directionalSize = 1;
   int pointSize = 1;
   std::vector<QMatrix4x4> shadowMatrices;
+  std::vector<Item> items;
 
-  bool ensureTargets(int directionalCount, int pointCount, int mapSize) {
-    const int localSize = std::min(1024, mapSize);
-    if (static_cast<int>(directionalTargets.size()) == directionalCount &&
-        static_cast<int>(pointTargets.size()) == pointCount &&
-        directionalSize == mapSize && pointSize == localSize) {
+  // Reallocates one shadow class. An inactive class keeps a 1x1 single-layer
+  // placeholder so the forward pass always has a valid array to sample.
+  bool ensureClass(std::unique_ptr<QRhiTexture> &texture,
+                   std::vector<ShadowTarget> &targets, int &currentSize,
+                   int count, int requestedSize) {
+    const int size = count > 0 ? requestedSize : 1;
+    if (texture && static_cast<int>(targets.size()) == count &&
+        currentSize == size) {
       return false;
     }
-    shadowPipelines.clear();
-    shadowBindings.clear();
-    directionalTargets.clear();
-    pointTargets.clear();
-    shadowPass.reset();
-    directionalSize = mapSize;
-    pointSize = localSize;
-    directionalDepth.reset(
-        rhi->newTextureArray(QRhiTexture::D32F, std::max(1, directionalCount),
-                             {mapSize, mapSize}, 1, QRhiTexture::RenderTarget));
-    pointDepth.reset(rhi->newTextureArray(
-        QRhiTexture::D32F, std::max(1, pointCount), {localSize, localSize}, 1,
-        QRhiTexture::RenderTarget));
-    if (!directionalDepth->create() || !pointDepth->create()) {
+    targets.clear();
+    texture.reset(rhi->newTextureArray(QRhiTexture::D32F, std::max(1, count),
+                                       {size, size}, 1,
+                                       QRhiTexture::RenderTarget));
+    if (!texture->create()) {
       throw Error("render", "Scene shadow arrays allocation failed");
     }
-    const auto create = [&](std::vector<ShadowTarget> &targets,
-                            QRhiTexture *texture, int count) {
-      for (int layer = 0; layer < count; ++layer) {
-        QRhiTextureRenderTargetDescription description;
-        description.setDepthTexture(texture);
-        description.setDepthLayer(layer);
-        ShadowTarget result;
-        result.target.reset(rhi->newTextureRenderTarget(description));
-        if (!shadowPass) {
-          shadowPass.reset(result.target->newCompatibleRenderPassDescriptor());
-        }
-        result.target->setRenderPassDescriptor(shadowPass.get());
-        if (!result.target->create()) {
-          throw Error("render", "Scene shadow layer target creation failed");
-        }
-        targets.push_back(std::move(result));
+    currentSize = size;
+    for (int layer = 0; layer < count; ++layer) {
+      QRhiTextureRenderTargetDescription description;
+      description.setDepthTexture(texture.get());
+      description.setDepthLayer(layer);
+      ShadowTarget result;
+      result.target.reset(rhi->newTextureRenderTarget(description));
+      if (!shadowPass) {
+        shadowPass.reset(result.target->newCompatibleRenderPassDescriptor());
       }
-    };
-    create(directionalTargets, directionalDepth.get(), directionalCount);
-    create(pointTargets, pointDepth.get(), pointCount);
+      result.target->setRenderPassDescriptor(shadowPass.get());
+      if (!result.target->create()) {
+        throw Error("render", "Scene shadow layer target creation failed");
+      }
+      targets.push_back(std::move(result));
+    }
     return true;
   }
 
+  bool ensureTargets(int directionalCount, int pointCount, int mapSize) {
+    const bool directional = ensureClass(directionalDepth, directionalTargets,
+                                         directionalSize, directionalCount,
+                                         mapSize);
+    const bool point = ensureClass(pointDepth, pointTargets, pointSize,
+                                   pointCount, std::min(1024, mapSize));
+    return directional || point;
+  }
+
+  QRhiShaderResourceBindings *layoutSrb(bool skinned) {
+    auto &slot = skinned ? layoutSkinned : layoutStatic;
+    if (slot) {
+      return slot.get();
+    }
+    auto value = std::unique_ptr<QRhiShaderResourceBindings>(
+        rhi->newShaderResourceBindings());
+    QVarLengthArray<QRhiShaderResourceBinding, 4> entries{
+        QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+            1,
+            QRhiShaderResourceBinding::VertexStage |
+                QRhiShaderResourceBinding::FragmentStage,
+            nullptr, sizeof(MaterialUniform3D)),
+        QRhiShaderResourceBinding::sampledTexture(
+            2, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+            8, QRhiShaderResourceBinding::VertexStage, nullptr, 64)};
+    if (skinned) {
+      entries.append(QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+          kSkinPaletteBinding, QRhiShaderResourceBinding::VertexStage, nullptr,
+          static_cast<int>(kSkinPaletteBlockBytes)));
+    }
+    value->setBindings(entries.cbegin(), entries.cend());
+    if (!value->create()) {
+      throw Error("render", "Scene shadow layout bindings creation failed");
+    }
+    slot = std::move(value);
+    return slot.get();
+  }
+
   QRhiShaderResourceBindings *
-  shadowBinding(const ShadowPassExecuteInput3D &input,
-                const SceneDraw3D &draw) {
-    const std::string key = draw.base + ":" +
-                            std::to_string(draw.baseSampler.wrapS) + ":" +
-                            std::to_string(draw.baseSampler.wrapT) + ":" +
-                            std::to_string(draw.baseSampler.minFilter) + ":" +
-                            std::to_string(draw.baseSampler.magFilter) +
-                            (draw.skinned ? ":skin" : "");
-    if (shadowBindings.contains(key)) {
-      return shadowBindings.at(key).get();
+  shadowBinding(const ShadowPassExecuteInput3D &input, const SceneDraw3D &draw,
+                QRhiTexture *fallbackTexture) {
+    // Only alpha-masked materials sample the base map, so every other
+    // material shares one canonical binding.
+    const bool masked = alphaMasked(draw) || fallbackTexture == nullptr;
+    const ModelSampler fallbackSampler;
+    const ModelSampler &sampler = masked ? draw.baseSampler : fallbackSampler;
+    QRhiTexture *texture = masked ? draw.baseTexture : fallbackTexture;
+    const BindingKey key{texture ? texture->globalResourceId() : 0,
+                         makeSceneSamplerKey(sampler), draw.skinned};
+    if (auto found = shadowBindings.find(key); found != shadowBindings.end()) {
+      return found->second.get();
     }
     auto value = std::unique_ptr<QRhiShaderResourceBindings>(
         rhi->newShaderResourceBindings());
@@ -100,9 +248,8 @@ struct ShadowPass3D::State {
                 QRhiShaderResourceBinding::FragmentStage,
             input.materialBuffer, sizeof(MaterialUniform3D)),
         QRhiShaderResourceBinding::sampledTexture(
-            2, QRhiShaderResourceBinding::FragmentStage,
-            input.textures->at(draw.base).value.get(),
-            input.samplers->getOrCreate(rhi, draw.baseSampler)),
+            2, QRhiShaderResourceBinding::FragmentStage, texture,
+            input.samplers->getOrCreate(rhi, sampler)),
         QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
             8, QRhiShaderResourceBinding::VertexStage, passBuffer.get(), 64)};
     if (draw.skinned) {
@@ -120,14 +267,16 @@ struct ShadowPass3D::State {
     return shadowBindings.emplace(key, std::move(value)).first->second.get();
   }
 
-  QRhiGraphicsPipeline *shadowPipeline(const ShadowPassExecuteInput3D &input,
-                                       const SceneDraw3D &draw,
-                                       bool instanced = false) {
+  // Pipelines take their layout from device-scoped layout-only SRBs, so they
+  // outlive binding invalidation and shadow array reallocation.
+  QRhiGraphicsPipeline *shadowPipeline(const SceneDraw3D &draw,
+                                       bool instanced) {
     const std::uint32_t key =
         (draw.material.flags[2] > .5F ? 1U : 0U) | (draw.mirrored ? 2U : 0U) |
         (draw.skinned ? 4U : 0U) | (instanced ? 8U : 0U);
-    if (shadowPipelines.contains(key)) {
-      return shadowPipelines.at(key).get();
+    if (auto found = shadowPipelines.find(key);
+        found != shadowPipelines.end()) {
+      return found->second.get();
     }
     auto value =
         std::unique_ptr<QRhiGraphicsPipeline>(rhi->newGraphicsPipeline());
@@ -147,43 +296,80 @@ struct ShadowPass3D::State {
         {{QRhiShaderStage::Vertex, loadSceneShader(vertexShaderPath)},
          {QRhiShaderStage::Fragment,
           loadSceneShader(":/game/shaders/pbr_shadow.frag.qsb")}});
-    QRhiVertexInputLayout layout;
-    if (draw.skinned) {
-      layout.setBindings(
-          {{sizeof(SceneVertex3D)}, {sizeof(SceneSkinVertex3D)}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
-           {1, 4, QRhiVertexInputAttribute::Float4, 0},
-           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)}});
-    } else if (instanced) {
-      layout.setBindings(
-          {{sizeof(SceneVertex3D)},
-           {sizeof(SceneInstanceData3D), QRhiVertexInputBinding::PerInstance,
-            1}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
-           {1, 4, QRhiVertexInputAttribute::Float4, 0},
-           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)},
-           {1, 6, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
-           {1, 7, QRhiVertexInputAttribute::Float4, 12 * sizeof(float)}});
-    } else {
-      layout.setBindings({{sizeof(SceneVertex3D)}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)}});
-    }
-    value->setVertexInputLayout(layout);
-    value->setShaderResourceBindings(shadowBinding(input, draw));
+    value->setVertexInputLayout(makeSceneVertexLayout(
+        draw.skinned ? SceneVertexStreams3D::Skinned
+                     : (instanced ? SceneVertexStreams3D::Instanced
+                                  : SceneVertexStreams3D::Static),
+        false));
+    value->setShaderResourceBindings(layoutSrb(draw.skinned));
     value->setRenderPassDescriptor(shadowPass.get());
     if (!value->create()) {
       throw Error("render", "Scene shadow pipeline creation failed");
     }
     return shadowPipelines.emplace(key, std::move(value)).first->second.get();
+  }
+
+  void buildItems(const ShadowPassExecuteInput3D &input) {
+    items.clear();
+    const SharedResources shared{
+        input.materialBuffer ? input.materialBuffer->globalResourceId() : 0,
+        input.skinPaletteBuffer ? input.skinPaletteBuffer->globalResourceId()
+                                : 0};
+    if (shared != boundResources) {
+      shadowBindings.clear();
+      boundResources = shared;
+    }
+    QRhiTexture *fallbackTexture = input.whiteTexture;
+    for (const auto &draw : *input.draws) {
+      if (!draw.cast || draw.decal || draw.instanced) {
+        continue;
+      }
+      Item item;
+      item.draw = &draw;
+      item.bindings = shadowBinding(input, draw, fallbackTexture);
+      item.pipeline = shadowPipeline(draw, false);
+      // Skinned vertices move away from the bind-pose bounds.
+      if (!draw.skinned) {
+        item.bounds = transformBounds(draw.material.model.values,
+                                      draw.mesh->boundsMin, draw.mesh->boundsMax);
+      }
+      items.push_back(item);
+    }
+    if (!input.instancedBatches || !input.instanceBuffer) {
+      return;
+    }
+    for (const auto &batch : *input.instancedBatches) {
+      if (batch.castInstanceCount == 0) {
+        continue;
+      }
+      const auto &draw = (*input.draws)[batch.representativeDraw];
+      Item item;
+      item.draw = &draw;
+      item.bindings = shadowBinding(input, draw, fallbackTexture);
+      item.pipeline = shadowPipeline(draw, true);
+      item.instanced = true;
+      item.instanceOffsetBytes = batch.instanceOffsetBytes;
+      item.instanceCount = batch.castInstanceCount;
+      const std::size_t first =
+          batch.instanceOffsetBytes / sizeof(SceneInstanceData3D);
+      if (input.instanceData &&
+          first + batch.castInstanceCount <= input.instanceData->size()) {
+        for (quint32 i = 0; i < batch.castInstanceCount; ++i) {
+          const auto bounds = transformBounds(
+              (*input.instanceData)[first + i].model.values,
+              draw.mesh->boundsMin, draw.mesh->boundsMax);
+          if (i == 0) {
+            item.bounds = bounds;
+          } else {
+            merge(item.bounds, bounds);
+          }
+          if (!item.bounds.valid) {
+            break;
+          }
+        }
+      }
+      items.push_back(item);
+    }
   }
 };
 
@@ -212,7 +398,7 @@ void ShadowPass3D::initialize(QRhi *rhi) {
 void ShadowPass3D::reset() { state_ = std::make_unique<State>(); }
 
 void ShadowPass3D::invalidateBindings() {
-  state_->shadowPipelines.clear();
+  state_->items.clear();
   state_->shadowBindings.clear();
 }
 
@@ -230,6 +416,11 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
       (hasCascades && !settings.cascades->omittedFields_.test(0))
           ? static_cast<int>(settings.cascades->count)
           : 1;
+  // Profile policy can drop point-light shadow maps; the lights keep their
+  // packed indices and illumination.
+  const auto pointCastsShadow = [&](const schema::NativeGameLight3DPoint &pt) {
+    return input.localPointShadowsEnabled && pt.castShadow.value_or(false);
+  };
   int directionalCount = 0;
   int pointCount = 0;
   int directionalCasters = 0;
@@ -247,7 +438,7 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
       ++directionalCasters;
     } else if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(
                    &*entity.light3d)) {
-      if (!pt->castShadow.value_or(false)) {
+      if (!pointCastsShadow(*pt)) {
         continue;
       }
       pointCount += 6;
@@ -283,8 +474,9 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
   int lightIndex = 0;
   int directionalLayer = 0;
   int pointLayer = 0;
-  const auto append = [&](QMatrix4x4 matrix, int layer, bool point,
+  const auto append = [&](QMatrix4x4 lightViewProj, int layer, bool point,
                           float bias) {
+    const QMatrix4x4 matrix = s.rhi->clipSpaceCorrMatrix() * lightViewProj;
     const int index = static_cast<int>(s.shadowMatrices.size());
     s.shadowMatrices.push_back(matrix);
     // Shaders map clip y to texture v as y*.5+.5. Where clip y points up
@@ -298,7 +490,7 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
         float(layer), point ? 1.F : 0.F,
         1.F / float(point ? s.pointSize : s.directionalSize), bias};
     auto &target = (point ? s.pointTargets : s.directionalTargets).at(layer);
-    target.matrix = matrix;
+    target.matrix = columnMajor(lightViewProj);
     target.uniform = index;
   };
   const float shadowExtent =
@@ -320,8 +512,7 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
     if (lightIndex >= kMaxSceneLights) {
       break;
     }
-    const bool castsShadow =
-        dir ? dir->castShadow : pt->castShadow.value_or(false);
+    const bool castsShadow = dir ? dir->castShadow : pointCastsShadow(*pt);
     if (!castsShadow) {
       ++lightIndex;
       continue;
@@ -357,8 +548,7 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
                                          directions[face][1],
                                          directions[face][2]),
                     QVector3D(ups[face][0], ups[face][1], ups[face][2]));
-        append(s.rhi->clipSpaceCorrMatrix() * perspective * look, pointLayer++,
-               true, bias);
+        append(perspective * look, pointLayer++, true, bias);
       }
     } else {
       const float bias = static_cast<float>(dir->shadowBias.value_or(0.0));
@@ -414,8 +604,7 @@ bool ShadowPass3D::plan(const ShadowPassPlanInput3D &input,
           look.lookAt(lightPos, lightPos - direction, up);
           ortho.ortho(-radius, radius, -radius, radius, 1, margin + far * 4);
         }
-        append(s.rhi->clipSpaceCorrMatrix() * ortho * look, directionalLayer++,
-               false, bias);
+        append(ortho * look, directionalLayer++, false, bias);
       }
     }
     ++lightIndex;
@@ -442,25 +631,30 @@ ShadowPassStats3D ShadowPass3D::execute(const ShadowPassExecuteInput3D &input,
   if (s.shadowMatrices.empty()) {
     return result;
   }
+  s.buildItems(input);
   for (auto *targets : {&s.directionalTargets, &s.pointTargets}) {
     for (auto &target : *targets) {
       input.cb->beginPass(target.target.get(), Qt::black, {1, 0}, updates);
       updates = nullptr;
       const auto dimensions = target.target->pixelSize();
-      for (const auto &draw : *input.draws) {
-        if (!draw.cast || draw.decal || draw.instanced) {
+      const QRhiViewport viewport(0, 0, float(dimensions.width()),
+                                  float(dimensions.height()));
+      const auto passOffset = quint32(target.uniform * s.passStride);
+      for (const auto &item : s.items) {
+        if (item.bounds.valid &&
+            outsideClipVolume(target.matrix, item.bounds)) {
           continue;
         }
-        input.cb->setGraphicsPipeline(s.shadowPipeline(input, draw));
-        input.cb->setViewport(
-            {0, 0, float(dimensions.width()), float(dimensions.height())});
+        const auto &draw = *item.draw;
+        input.cb->setGraphicsPipeline(item.pipeline);
+        input.cb->setViewport(viewport);
+        const auto materialOffset = quint32(draw.uniform * input.materialStride);
         if (draw.skinned) {
           const QRhiCommandBuffer::DynamicOffset offsets[] = {
-              {1, quint32(draw.uniform * input.materialStride)},
-              {8, quint32(target.uniform * s.passStride)},
+              {1, materialOffset},
+              {8, passOffset},
               {kSkinPaletteBinding, draw.skinPaletteOffset}};
-          input.cb->setShaderResources(s.shadowBinding(input, draw), 3,
-                                       offsets);
+          input.cb->setShaderResources(item.bindings, 3, offsets);
           const QRhiCommandBuffer::VertexInput vertexInputs[] = {
               {draw.mesh->vertices.get(), 0},
               {draw.mesh->skinWeights.get(), 0}};
@@ -468,59 +662,39 @@ ShadowPassStats3D ShadowPass3D::execute(const ShadowPassExecuteInput3D &input,
                                    0, QRhiCommandBuffer::IndexUInt32);
         } else {
           const QRhiCommandBuffer::DynamicOffset offsets[] = {
-              {1, quint32(draw.uniform * input.materialStride)},
-              {8, quint32(target.uniform * s.passStride)}};
-          input.cb->setShaderResources(s.shadowBinding(input, draw), 2,
-                                       offsets);
-          const QRhiCommandBuffer::VertexInput vertexInput(
-              draw.mesh->vertices.get(), 0);
-          input.cb->setVertexInput(0, 1, &vertexInput, draw.mesh->indices.get(),
-                                   0, QRhiCommandBuffer::IndexUInt32);
+              {1, materialOffset}, {8, passOffset}};
+          input.cb->setShaderResources(item.bindings, 2, offsets);
+          if (item.instanced) {
+            // The batch byte offset keeps firstInstance at 0 on every backend.
+            const QRhiCommandBuffer::VertexInput vertexInputs[] = {
+                {draw.mesh->vertices.get(), 0},
+                {input.instanceBuffer, item.instanceOffsetBytes}};
+            input.cb->setVertexInput(0, 2, vertexInputs,
+                                     draw.mesh->indices.get(), 0,
+                                     QRhiCommandBuffer::IndexUInt32);
+          } else {
+            const QRhiCommandBuffer::VertexInput vertexInput(
+                draw.mesh->vertices.get(), 0);
+            input.cb->setVertexInput(0, 1, &vertexInput,
+                                     draw.mesh->indices.get(), 0,
+                                     QRhiCommandBuffer::IndexUInt32);
+          }
         }
+        const quint32 instances = item.instanced ? item.instanceCount : 1;
         if (draw.mesh->indexCount) {
-          input.cb->drawIndexed(draw.mesh->indexCount);
+          input.cb->drawIndexed(static_cast<quint32>(draw.mesh->indexCount),
+                                instances, 0, 0, 0);
         } else {
-          input.cb->draw(draw.mesh->vertexCount);
+          input.cb->draw(static_cast<quint32>(draw.mesh->vertexCount),
+                         instances, 0, 0);
         }
         ++result.drawCalls;
-        result.triangles += (draw.mesh->indexCount ? draw.mesh->indexCount
-                                                   : draw.mesh->vertexCount) /
-                            3;
-      }
-      if (input.instancedBatches && input.instanceBuffer) {
-        for (const auto &batch : *input.instancedBatches) {
-          if (!batch.cast || batch.instanceCount == 0) {
-            continue;
-          }
-          const auto &draw = (*input.draws)[batch.representativeDraw];
-          input.cb->setGraphicsPipeline(s.shadowPipeline(input, draw, true));
-          input.cb->setViewport(
-              {0, 0, float(dimensions.width()), float(dimensions.height())});
-          const QRhiCommandBuffer::DynamicOffset offsets[] = {
-              {1, quint32(draw.uniform * input.materialStride)},
-              {8, quint32(target.uniform * s.passStride)}};
-          input.cb->setShaderResources(s.shadowBinding(input, draw), 2,
-                                       offsets);
-          const QRhiCommandBuffer::VertexInput vertexInputs[] = {
-              {draw.mesh->vertices.get(), 0},
-              {input.instanceBuffer, batch.instanceOffsetBytes}};
-          input.cb->setVertexInput(0, 2, vertexInputs, draw.mesh->indices.get(),
-                                   0, QRhiCommandBuffer::IndexUInt32);
-          if (draw.mesh->indexCount) {
-            input.cb->drawIndexed(static_cast<quint32>(draw.mesh->indexCount),
-                                  batch.instanceCount, 0, 0, 0);
-          } else {
-            input.cb->draw(static_cast<quint32>(draw.mesh->vertexCount),
-                           batch.instanceCount, 0, 0);
-          }
-          ++result.drawCalls;
-          result.triangles +=
-              static_cast<std::size_t>(batch.instanceCount) *
-              static_cast<std::size_t>(
-                  (draw.mesh->indexCount ? draw.mesh->indexCount
-                                         : draw.mesh->vertexCount) /
-                  3);
-        }
+        result.triangles +=
+            static_cast<std::size_t>(instances) *
+            static_cast<std::size_t>((draw.mesh->indexCount
+                                          ? draw.mesh->indexCount
+                                          : draw.mesh->vertexCount) /
+                                     3);
       }
       input.cb->endPass();
     }

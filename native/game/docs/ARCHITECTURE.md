@@ -8,6 +8,8 @@ Related design specs:
 
 - [Component System Specification](COMPONENT_SYSTEM.md)
 - [Rendering and Animation Design](RENDERING_DESIGN.md)
+- [Binary Match Protocol (NGMP v1)](PROTOCOL.md)
+- [Multiplayer Release Qualification](MULTIPLAYER_QUALIFICATION.md)
 - [Quality, Testing, and Verification](QUALITY_AND_TESTING.md)
 - [Native Game Contributor Rules](../AGENTS.md)
 - [Native C++ and Qt Memory/Thread Rules](../../AGENTS.md)
@@ -16,24 +18,29 @@ Related design specs:
 ## 1. Guiding Principles
 
 1. **Headless-first determinism.** Simulation, document transactions, physics,
-   scripting, and audio mixing compile and run with no Qt or GPU dependency
-   (`-DGAME_BUILD_PLAYER=OFF -DGAME_BUILD_EDITOR=OFF`). The same engine compiles
-   for desktop native players, the headless `game-worker`, and Emscripten WASM.
+   scripting, networking, replication, and audio mixing compile and run with no
+   Qt or GPU dependency (`-DGAME_BUILD_PLAYER=OFF -DGAME_BUILD_EDITOR=OFF`).
+   The same portable engine compiles for desktop native players, the headless
+   `game-worker`, the dedicated `game-server`, native iOS/Android hosts, and
+   Emscripten WASM.
 2. **Single schema source of truth.** Authored document, transaction, command,
    save, and frame contracts live in TypeScript Zod v4 schemas under
    [packages/protocol/src/native-game.ts](../../../packages/protocol/src/native-game.ts).
    C++ types (`NativeGameTypes.h`), reflection metadata
-   (`NativeGameReflection.h`), authored component descriptors (target
-   `NativeGameComponents.h`), and JSON codecs (`NativeGameJsonCodec.h`) are
+   (`NativeGameReflection.h`), authored component descriptors
+   (`NativeGameComponents.h`), and JSON codecs (`NativeGameJsonCodec.h`) are
    generated directly from those schemas.
 3. **Boundary-only JSON.** Internal engine modules exchange typed C++20 structs
-   from `NativeGameTypes.h` and `src/core/RuntimeTypes.h`, and copy-on-write
+   from `NativeGameTypes.h` and `src/core/RuntimeTypes.h`, copy-on-write
    `ScriptValue` trees (`native/game/src/core/ScriptValue.h`) for Luau hot-path
-   state, props, events, and checkpoints. JSON exists only at
-   external I/O edges: disk files, JSON-Schema ingress, MsgPack/JSON wire RPC,
-   browser WASM bridge, authenticated snapshot envelopes, and
-   opt-in raw-JSON editor/CLI surfaces. `game_scripts` (`ScriptHost.cpp`,
-   `LuauBackend.cpp`) is completely JSON-free. Enforced by
+   state, props, events, and checkpoints, binary NGMP v1 packets (`game_network`
+   and `game_replication`), and versioned `BinaryFrame` (`NGBF` v1 / `NGBI` v1)
+   buffers for browser frame transfer. JSON exists only at external I/O edges:
+   disk files, JSON-Schema ingress, MsgPack/JSON wire RPC, browser admission
+   and diagnostic calls, authenticated snapshot envelopes, and opt-in raw-JSON
+   editor/CLI surfaces. `game_scripts` (`ScriptHost.cpp`, `LuauBackend.cpp`),
+   `game_network`, `game_replication`, `game_multiplayer_client`, and
+   `BinaryFrame.{h,cpp}` are JSON-free. Enforced by
    `node native/game/scripts/check-no-internal-json.mjs` (see remaining open
    allowlist debt below).
 4. **Unidirectional module layers.** Lower layers never include headers from or
@@ -56,21 +63,25 @@ depend on each other.
 
 ```mermaid
 flowchart TB
-    Hosts["Hosts: game-player, game-editor, game-worker, game-bench, browser WASM"]
-    Render["Render (QRhi, Qt Quick): Scene3D, Scene2D, Sky3D, PostFX3D, Effects3D, Decals3D, Hud3D, GameViewport"]
-    Service["Boundary & Service: Dispatcher, Bridge, Model, RuntimeJsonCodec, ComponentJsonCodec, NativeGameJsonCodec"]
-    Runtime["Runtime: Session (tick loop, rollback, snapshots, hierarchy teardown)"]
+    Hosts["Hosts: game-player, game-editor, game-worker, game-server, game-bench, browser WASM, iOS, Android"]
+    Render["Render (QRhi, Qt Quick): Scene3D, Scene2D, Sky3D, PostFX3D, Effects3D, Decals3D, Hud3D, RenderProfile, GameViewport"]
+    ServerHost["Server & Editor Host: game_server_lib (MatchServer), EditorMultiplayerHost, Platform Adapters (iOS/Android)"]
+    Service["Boundary & Browser Bridge: Dispatcher, Bridge, BinaryFrame (NGBF/NGBI v1), Model, RuntimeJsonCodec, NativeGameJsonCodec"]
+    Multiplayer["Network & Replication: game_network (NGMP v1, WebSocket/InMemory), game_replication, game_multiplayer_client"]
+    Runtime["Runtime: Session (tick loop, multiplayer roster, rollback, snapshots, hierarchy teardown)"]
     Scripting["Scripting: ScriptHost (Luau 0.748 VM + CodeGen, ScriptValue bridge)"]
-    Physics["Physics: SpatialWorld, PhysicsWorld (Jolt 3D), World2D"]
+    Physics["Physics: SpatialWorld, PhysicsWorld (Jolt 3D, CharacterMotor, Hinges), World2D"]
     Audio["Audio: AudioMixer, AudioDevice (miniaudio), PlayerAudio"]
-    Animation["Animation & Presentation: AnimationSystem (target), Particles3D, VisualHierarchy3D"]
+    Animation["Animation & Presentation: AnimationSystem (WorkerPool), Particles3D, VisualHierarchy3D"]
     DocAssets["Document & Assets: Typed Document, Schema (ingress), PreparedAssets (glTF/PNG/WAV/fonts)"]
-    Scene["Scene (Target, Play-Mode EnTT): SceneRegistry, ComponentRegistry"]
-    Core["Core & Types: Error, RuntimeTypes, NativeGameTypes, NativeGameReflection, NativeGameComponents, WorkerPool (target)"]
+    Scene["Scene (Play-Mode EnTT): SceneRegistry, ComponentRegistry"]
+    Core["Core & Types: Error, RuntimeTypes, NativeGameTypes, NativeGameReflection, NativeGameComponents, WorkerPool"]
 
-    Hosts --> Render & Service
+    Hosts --> Render & ServerHost & Service & Multiplayer
     Render --> Animation & DocAssets & Core
-    Service --> Runtime & DocAssets & Core
+    ServerHost --> Runtime & Multiplayer & Core
+    Service --> Runtime & Multiplayer & DocAssets & Core
+    Multiplayer --> Physics & Core
     Runtime --> Scripting & Physics & Audio & Animation & DocAssets & Scene & Core
     Scripting --> Core
     Physics --> Scene & Core
@@ -86,19 +97,26 @@ This table is the single canonical CMake target contract for `native/game/`.
 
 | Layer | CMake Target | Allowed Dependencies | Must Not Depend On |
 |---|---|---|---|
-| Core & generated POD types | `game_types` (target split from `game_document`) | STL only | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
-| Play-mode ECS & component registry | `game_scene` (target, [COMPONENT_SYSTEM.md](COMPONENT_SYSTEM.md)) | `game_types`, `EnTT::EnTT` | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
-| Boundary JSON codecs & schema ingress | `game_boundary_json` (target split) | `game_types`, `nlohmann_json` (`PRIVATE`) | Qt, Jolt, Luau, QuickJS, `game_core` |
-| Document, prefabs, & unified validator | `game_document` | `game_types`, `game_boundary_json` (ingress/export only) | Qt, Jolt, Luau, QuickJS, physics, render, `game_scene` |
-| Assets | `game_assets` | `game_types`, `nlohmann_json` (`PRIVATE` for glTF) | Qt, Jolt, Luau, QuickJS, `game_core` |
+| Core & generated POD types | `game_types` | STL only | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
+| Play-mode ECS & component registry | `game_scene` ([COMPONENT_SYSTEM.md](COMPONENT_SYSTEM.md)) | `game_types`, `EnTT::EnTT` | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
+| Boundary JSON codecs & schema ingress | `game_boundary_json` | `game_types`, `nlohmann_json` (`PRIVATE` target) | Qt, Jolt, Luau, QuickJS, `game_core` |
+| Document, prefabs, & unified validator | `game_document` | `game_types`, `game_boundary_json` (ingress/export only) | Qt, Jolt, Luau, QuickJS, render, `game_scene` |
+| Assets | `game_assets` | `game_types`, `nlohmann_json` (`PRIVATE` target for glTF) | Qt, Jolt, Luau, QuickJS, `game_core` |
 | Headless audio mixer | `game_audio` | `game_types`, miniaudio | `nlohmann_json`, `game_assets`, Qt, Jolt, Luau, QuickJS |
 | Player audio host | `game_player_audio` | `game_audio`, `game_assets` | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
-| Physics & hierarchy | `game_physics` (target split from `game_document`/`game_core`) | `game_types`, `game_scene` (RTTI adapter only), Jolt (`-fno-rtti` `World.cpp`) | Qt, Luau, QuickJS, `game_render` |
-| Animation & presentation | `game_presentation` (target split) | `game_types`, `game_scene`, `game_assets` | Qt, Jolt, Luau, QuickJS |
+| Animation & parallel skinning | `game_animation` (`cmake/Animation.cmake`) | `game_types`, `game_assets`, `Threads::Threads` | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
+| Physics & character motor | `game_physics` (`CharacterMotor.cpp`, `World.cpp`, `WorldRtti.cpp`, `SpatialWorld.cpp`, `World2D.cpp`) | `game_types`, Jolt (`-fno-rtti` `World.cpp`) | `nlohmann_json`, Qt, Luau, QuickJS, `game_scene`, `game_render` |
+| Presentation | `game_presentation` (`VisualHierarchy3D.cpp`, `Particles3D.cpp`) | `game_types` | `nlohmann_json`, Qt, Jolt, Luau, QuickJS |
 | Scripting | `game_scripts` | `game_document`, `game_luau` (`Luau.Common`/`Ast`/`Bytecode`/`Compiler`/`VM` + allowlisted desktop `Luau.CodeGen`) | Qt, Jolt, `game_core`, `game_scene` |
 | Simulation runtime | `game_core` | `game_scene`, `game_document`, `game_physics`, `game_presentation`, `game_scripts`, `game_assets` | Qt, `game_render` |
-| Service & browser bridge | `game_service`, `game_browser_bridge` | `game_core`, `game_boundary_json` | Qt, `game_render` |
-| Desktop render & editor | `game_render`, `game_editor_model` | `game_types`, `game_assets`, Qt6 (`Core`/`Gui`/`Quick`/`Qml`), plus `game_core`/`game_render`/`game_boundary_json` in `game_editor_model` only | `nlohmann_json` in `game_render`, `game_scene` in `game_editor_model` |
+| Binary match protocol & transports | `game_network` (`cmake/Multiplayer.cmake`: `Protocol`, `InMemoryTransport`, `WebSocketTransport`) | `game_types`, `Threads::Threads` (`ws2_32` on Windows) | `nlohmann_json`, Qt, Jolt, Luau, `game_core`, `game_render` |
+| Portable multiplayer client (WASM & mobile) | `game_multiplayer_client` (`cmake/Portable.cmake`: `Protocol`, `ReplicationCodec`, `ClockSync`, `ClientPredictor`, `RemoteInterpolator`, `MultiplayerClient`) | `game_types`, `game_physics` | `nlohmann_json`, Qt, Luau, `game_core`, `game_render`, POSIX sockets, native threads |
+| Replication & client prediction | `game_replication` (`cmake/Multiplayer.cmake`: `ReplicationCodec`, `ServerReplicator`, `ClockSync`, `ClientPredictor`, `RemoteInterpolator`, `MultiplayerClient`) | `game_network`, `game_physics` | `nlohmann_json`, Qt, Luau, `game_core`, `game_render` |
+| Authoritative dedicated server | `game_server_lib` (`MatchServer`), `game-server` (`src/server/main.cpp`) | `game_replication`, `game_network`, `game_core`, `Threads::Threads` | Qt, `game_render` |
+| Service & browser bridge | `game_service`, `game_browser_bridge` (`Dispatcher`, `BinaryFrame`, `Bridge`, `Model`) | `game_core`, `game_multiplayer_client`, `game_boundary_json` | Qt, `game_render` |
+| Native mobile host adapters | `nodetool_game_ios_runtime` / `NodeToolGameIOS` (`ios/CMakeLists.txt`), `game_platform_android` (`src/platform/android/CMakeLists.txt`) | `game_core`, native platform frameworks (Metal/UIKit/AVFoundation/GameController on iOS; NDK/JNI on Android) | Qt desktop widgets, `game_editor_*`, `Luau.CodeGen` on iOS |
+| Editor host seam | `game_editor_host` (`src/editor/host`: `GameStore`, `GameAssetStage`, `GameHost`, `EditorMultiplayerHost`, mode selection, file helpers) | `game_core`, `game_replication`, `nodetool_core`, `nodetool_net`, `nodetool_server_session`, `nodetool_documents`, `nodetool_media_store`, `nodetool_app_host`, Qt6 `Core`/`Gui`/`Network`, SQLite | Qt Quick, QML, `game_render` |
+| Desktop render & editor | `game_render` (`RenderProfile`, `GameViewport`, `Scene3D`, `Scene2D`, `Sky3D`, `PostFX3D`, `Effects3D`, `Decals3D`, `Hud3D`), `game_editor_model` | `game_types`, `game_document`, `game_assets`, `game_animation`, Qt6 (`Core`/`Gui`/`Quick`/`Qml`), plus `game_core`/`game_editor_host`/`game_render` in `game_editor_model`; `game-player` also links `game_replication` | `nlohmann_json` in `game_render`, `game_scene` in `game_editor_model` |
 
 ### Known Layer and JSON Cleanups Still Open
 
@@ -266,12 +284,15 @@ This module inherits all memory, RAII, and thread rules from
 
 | Thread | Exclusive Owners | Cross-Thread Handoff |
 |---|---|---|
-| **Simulation thread** (`game-player`, `EditorController` playback) | `Session`, `SceneRegistry` (target, play mode only), `SpatialWorld`, `ScriptHost`, `ParticlePresentation3D`, `PlayerAudio` (`AudioMixer`) | Reads `InputState` under mutex, publishes immutable `std::shared_ptr<const schema::NativeFrame>` to `FrameMailbox`, submits `NativeSaveRequest` to `JsonSaveWorker`, and submits mixed PCM to the `AudioDevice` ring buffer. |
-| **Qt GUI thread** | `GameViewport` (`QQuickRhiItem`), `EditorController` (`QObject`), `Document`, `QLocalServer`, `RenderFonts` preparation | Receives keyboard/pointer input, drives typed `Document` transactions, reads the latest published `NativeFrame` when paused, calls `GameViewport::setDocumentTyped`, and signals QML via Qt signals. Never touches play-mode `SceneRegistry`. |
-| **Qt RHI Render thread** | `GameViewportRenderer`, `Scene3D`, `Scene2D`, `Sky3D`, `PostFX3D`, `Effects3D`, `Decals3D`, all `QRhi*` GPU resources | Reads `FrameMailbox::latestTyped()` in `synchronize()`, updates typed `RenderReport`, and owns and destroys all GPU buffers, textures, and pipelines exclusively on the render thread. |
+| **Simulation thread** (`game-player` offline or `--server`, `EditorController` playback) | Offline: `Session`, `SceneRegistry` (play mode only), `SpatialWorld`, `ScriptHost`, `ParticlePresentation3D`, `PlayerAudio` (`AudioMixer`). Online (`game-player --server`): `WebSocketClientTransport` and `MultiplayerClient` (`ClientPredictor`, `RemoteInterpolator`, `ClockSync`) declared in reverse destruction order on the simulation `std::jthread`. | Reads `InputState` under mutex, publishes immutable `std::shared_ptr<const schema::NativeFrame>` to `FrameMailbox`, submits `NativeSaveRequest` to `JsonSaveWorker`, and submits mixed PCM to the `AudioDevice` ring buffer. |
+| **Dedicated server match thread** (`game-server` / `MatchServer`) | `SessionMatchSimulation` (`Session`, Jolt world, Luau VM, RNG), `ServerReplicator`, `WebSocketServerTransport` poll loop | Drains bounded per-peer NGMP v1 input queues at 60 Hz tick boundaries, emits `SnapshotBaseline` and `SnapshotDelta` packets at 20 Hz with pre-send replaceable coalescing, and disconnects stalled peers without delaying the match loop. |
+| **Qt GUI thread** | `GameViewport` (`QQuickRhiItem`), `EditorController` (`QObject`), `EditorMultiplayerHost` (`src/editor/host/`), `Document`, `QLocalServer`, `RenderFonts` preparation | Receives keyboard/pointer input, drives typed `Document` transactions, manages local 2-player/4-player `game-server` and `MultiplayerClient` sessions in `EditorMultiplayerHost` (`QTimer` + `QProcess`), calls `GameViewport::setDocumentTyped`, `setRenderProfile`, and `suspendGraphics`/`resumeGraphics`, and signals QML via Qt signals. Never touches play-mode `SceneRegistry`. |
+| **Qt RHI Render thread** | `GameViewportRenderer`, `Scene3D`, `Scene2D`, `Sky3D`, `PostFX3D`, `Effects3D`, `Decals3D`, `RenderProfile`, `DynamicResolutionController`, all `QRhi*` GPU resources | Unconditionally refreshes `framePtr_` from `FrameMailbox::latestTyped()` in `synchronize()` (clearing stale frames on mailbox disconnect, empty replacement, or epoch/scene change), submits transactional `QRhiResourceUpdateBatch` uploads via `ResourceUpdateBatchGuard`, tears down GPU state cleanly in `Scene3D::suspendGpuResources()`, and updates typed `RenderReport`. |
+| **Browser WASM worker thread** (`native-game`) | `Bridge` `Context`, `BinaryFrame` (`NGBF`/`NGBI` v1) scratch buffers, `MultiplayerClient`, JS `BinaryFrameBufferPool` | Single-threaded module worker (`__EMSCRIPTEN_PTHREADS__` disallowed). Copies encoded frames into pooled transferable `ArrayBuffer`s (`postMessage(..., [buf])`) returned by the main thread after rendering; drops visual frames when the pool is empty without stalling simulation or side effects. |
+| **Mobile host adapters** (`IosPlatformAdapter`, `AndroidPlatformAdapter`) | Fixed 60 Hz step accumulator, touch/gamepad input adapters (`IosInputAdapter`, `AndroidInputAdapter`), single-stream audio interruption state machines (`IosAudioSession`, `AndroidAudioAdapter`), GPU surface hosts (`IosMetalHost`, `AndroidGraphicsHost`) | Clamps frame delta on resume (zero suspended catch-up ticks), cancels active touches/inputs on suspend, invokes multiplayer transport callbacks outside adapter state locks, and rebuilds GPU surfaces explicitly on foreground return. |
 | **Audio Device callback thread** (OS realtime thread) | `AudioDevice` miniaudio callback | Lock-free SPSC ring buffer read only. Zero heap allocations, zero locks, zero file or JSON I/O. |
 | **Save Worker thread** | `JsonSaveWorker` (`JsonSaveHost.h`) | Mutex + condition variable queue for bounded save/load file I/O (`progress` / `settings` scopes, <= 16 KiB per slot). |
-| **WorkerPool** (target) | Stateless parallel jobs (skeletal pose evaluation chunks, offline baking) | Fork-join per phase. Jobs read immutable inputs, write disjoint output slices, and never call into Qt or Luau. |
+| **WorkerPool** | Stateless parallel jobs (skeletal pose evaluation chunks, offline baking) | Serializes external dispatches (inline and parallel) under `callMutex_`, preserves re-entrant worker indices without deadlock, cleans up partial worker construction cleanly, and never calls into Qt or Luau. |
 | **Worker RPC threads** (`game-worker`) | Main thread owns stdin MsgPack framing, processor thread exclusively owns `Dispatcher` | Mutex-guarded request queue plus `std::shared_ptr<std::atomic_bool>` per-request cancellation flags. |
 
 ### Portability and Error Discipline

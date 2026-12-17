@@ -2,10 +2,15 @@
 #include "boundary/RuntimeJsonCodec.h"
 #include "core/PlayerInput.h"
 #include "core/Session.h"
+#include "document/Document.h"
+#include "multiplayer/MultiplayerClient.h"
+#include "network/WebSocketTransport.h"
+#include "player/BlacksiteCup.h"
 #include "player/JsonSaveHost.h"
 #include "player/PlayerAudio.h"
 #include "player/QtPlayerInput.h"
 #include "render/GameViewport.h"
+#include "render/RenderProfile.h"
 #include <QCommandLineParser>
 #include <QFile>
 #include <QGuiApplication>
@@ -29,7 +34,9 @@
 #include <mutex>
 #include <rhi/qrhi.h>
 #include <set>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 
 using namespace nodetool::game;
 using player::InputState;
@@ -88,6 +95,268 @@ Json serializeAudioReport(const PlayerAudioReport &audio, const JsonSaveHostRepo
                             {"diagnostics", std::move(diags)}};
   return out;
 }
+
+struct ParsedWsEndpoint {
+  std::string host;
+  std::uint16_t port = 0;
+  std::string path = "/";
+};
+
+ParsedWsEndpoint parseWsEndpoint(std::string_view rawUrl) {
+  if (rawUrl.rfind("wss://", 0) == 0) {
+    throw Error("argument",
+                "Direct TLS WebSocket (wss://) is not supported by game-player; use ws://");
+  }
+  if (rawUrl.rfind("ws://", 0) != 0) {
+    throw Error("argument", "Server URL must begin with ws://");
+  }
+  std::string_view rest = rawUrl.substr(5);
+  std::string_view path = "/";
+  if (const std::size_t slash = rest.find('/'); slash != std::string_view::npos) {
+    path = rest.substr(slash);
+    rest = rest.substr(0, slash);
+  }
+  if (rest.empty()) {
+    throw Error("argument", "Server URL is missing host");
+  }
+  const std::size_t colon = rest.rfind(':');
+  if (colon == std::string_view::npos || colon == 0 || colon + 1 >= rest.size()) {
+    throw Error("argument", "Server URL must specify ws://host:port");
+  }
+  const std::string host(rest.substr(0, colon));
+  const std::string portStr(rest.substr(colon + 1));
+  std::uint32_t portVal = 0;
+  for (const char ch : portStr) {
+    if (ch < '0' || ch > '9') {
+      throw Error("argument", "Server URL port must be numeric");
+    }
+    portVal = portVal * 10u + static_cast<std::uint32_t>(ch - '0');
+    if (portVal > 65535u) {
+      throw Error("argument", "Server URL port out of range");
+    }
+  }
+  if (portVal == 0u) {
+    throw Error("argument", "Server URL port must be 1..65535");
+  }
+  return ParsedWsEndpoint{host, static_cast<std::uint16_t>(portVal), std::string(path)};
+}
+
+std::string sha256OfString(std::string_view text) {
+  std::vector<std::uint8_t> bytes(text.begin(), text.end());
+  return assetDigest(bytes);
+}
+
+std::string computeAssetManifestDigestFromDoc(const schema::NativeGameDocument &doc) {
+  return std::visit(
+      [](const auto &typed) -> std::string {
+        using T = std::decay_t<decltype(typed)>;
+        if constexpr (std::is_same_v<T, schema::NativeGame3dDocument> ||
+                      std::is_same_v<T, schema::NativeGame2dDocument>) {
+          if (typed.assets.empty()) {
+            return sha256OfString("[]");
+          }
+          std::vector<std::string> lines;
+          lines.reserve(typed.assets.size());
+          for (const auto &asset : typed.assets) {
+            std::string entry = asset.id;
+            entry.push_back('|');
+            entry.append(asset.path);
+            entry.push_back('|');
+            entry.append(asset.digest);
+            entry.push_back('|');
+            entry.append(std::to_string(asset.size));
+            lines.push_back(std::move(entry));
+          }
+          std::sort(lines.begin(), lines.end());
+          std::string canonical;
+          for (const auto &line : lines) {
+            canonical.append(line);
+            canonical.push_back('\n');
+          }
+          return sha256OfString(canonical);
+        }
+        return sha256OfString("[]");
+      },
+      doc);
+}
+
+const schema::NativeGameScene *findScene3D(const schema::NativeGame3dDocument &doc,
+                                           const std::string &sceneId) {
+  for (const auto &scene : doc.scenes) {
+    if (scene.id == sceneId) {
+      return &scene;
+    }
+  }
+  for (const auto &scene : doc.scenes) {
+    if (scene.id == doc.initialSceneId) {
+      return &scene;
+    }
+  }
+  return doc.scenes.empty() ? nullptr : &doc.scenes.front();
+}
+
+struct MultiplayerEnrichCache {
+  struct Scene3DEntry {
+    const schema::NativeGameScene *scene = nullptr;
+    std::unordered_map<std::string_view, const schema::NativeGameEntity *> entitiesById;
+  };
+  struct Scene2DEntry {
+    const schema::NativeGame2dScene *scene = nullptr;
+    std::unordered_map<std::string_view, const schema::NativeGame2dEntity *> entitiesById;
+  };
+
+  std::unordered_map<std::string_view, Scene3DEntry> scenes3d;
+  const Scene3DEntry *fallbackScene3d = nullptr;
+  std::unordered_map<std::string_view, Scene2DEntry> scenes2d;
+  const Scene2DEntry *fallbackScene2d = nullptr;
+
+  explicit MultiplayerEnrichCache(const schema::NativeGameDocument &doc) {
+    if (const auto *d3 = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      scenes3d.reserve(d3->scenes.size());
+      for (const auto &scene : d3->scenes) {
+        Scene3DEntry entry;
+        entry.scene = &scene;
+        entry.entitiesById.reserve(scene.entities.size());
+        for (const auto &ent : scene.entities) {
+          entry.entitiesById.emplace(ent.id, &ent);
+        }
+        auto [it, inserted] = scenes3d.emplace(scene.id, std::move(entry));
+        if (scene.id == d3->initialSceneId) {
+          fallbackScene3d = &it->second;
+        }
+      }
+      if (!fallbackScene3d && !d3->scenes.empty()) {
+        if (const auto it = scenes3d.find(d3->scenes.front().id); it != scenes3d.end()) {
+          fallbackScene3d = &it->second;
+        }
+      }
+    } else if (const auto *d2 = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+      scenes2d.reserve(d2->scenes.size());
+      for (const auto &scene : d2->scenes) {
+        Scene2DEntry entry;
+        entry.scene = &scene;
+        entry.entitiesById.reserve(scene.entities.size());
+        for (const auto &ent : scene.entities) {
+          entry.entitiesById.emplace(ent.id, &ent);
+        }
+        auto [it, inserted] = scenes2d.emplace(scene.id, std::move(entry));
+        if (scene.id == d2->initialSceneId) {
+          fallbackScene2d = &it->second;
+        }
+      }
+      if (!fallbackScene2d && !d2->scenes.empty()) {
+        if (const auto it = scenes2d.find(d2->scenes.front().id); it != scenes2d.end()) {
+          fallbackScene2d = &it->second;
+        }
+      }
+    }
+  }
+
+  [[nodiscard]] const Scene3DEntry *find3D(std::string_view sceneId) const noexcept {
+    if (const auto it = scenes3d.find(sceneId); it != scenes3d.end()) {
+      return &it->second;
+    }
+    return fallbackScene3d;
+  }
+
+  [[nodiscard]] const Scene2DEntry *find2D(std::string_view sceneId) const noexcept {
+    if (const auto it = scenes2d.find(sceneId); it != scenes2d.end()) {
+      return &it->second;
+    }
+    return fallbackScene2d;
+  }
+};
+
+schema::NativeFrame enrichNetworkFrameForPresentation(schema::NativeFrame frame,
+                                                      const schema::NativeGameDocument &doc,
+                                                      const MultiplayerEnrichCache &enrichCache,
+                                                      const std::string &controlledEntityId,
+                                                      double cameraYaw, double cameraPitch) {
+  if (auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
+    const auto *d3 = std::get_if<schema::NativeGame3dDocument>(&doc);
+    if (!d3) {
+      return frame;
+    }
+    const auto *sceneEntry = enrichCache.find3D(f3->sceneId);
+    if (sceneEntry != nullptr && sceneEntry->scene != nullptr) {
+      const auto *scene = sceneEntry->scene;
+      if (scene->environment.has_value() && !f3->environment.has_value()) {
+        f3->environment = scene->environment;
+      }
+      const auto &authoredById = sceneEntry->entitiesById;
+      for (auto &fe : f3->entities) {
+        const auto it = authoredById.find(fe.id);
+        if (it == authoredById.end()) {
+          continue;
+        }
+        const auto &authored = *it->second;
+        if (!fe.visual.has_value() && authored.visual.has_value()) {
+          if (const auto *prim =
+                  std::get_if<schema::NativeGameVisualPrimitive>(&*authored.visual)) {
+            fe.visual = *prim;
+          } else if (const auto *vm =
+                         std::get_if<schema::NativeGameVisualModel>(&*authored.visual)) {
+            schema::NativeFrameEntity3DVisualModel fm;
+            fm.kind = "model";
+            fm.assetId = vm->assetId;
+            fm.castShadow = vm->castShadow;
+            fm.receiveShadow = vm->receiveShadow;
+            fm.cameraRelative = vm->cameraRelative;
+            fe.visual = std::move(fm);
+          }
+        }
+        if (!fe.light3d.has_value() && authored.light3d.has_value()) {
+          fe.light3d = authored.light3d;
+        }
+        if (!fe.decal3d.has_value() && authored.decal3d.has_value()) {
+          fe.decal3d = authored.decal3d;
+        }
+      }
+    }
+    if (d3->camera.has_value()) {
+      if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*d3->camera)) {
+        std::array<double, 3> targetPos{0.0, 1.1, 0.0};
+        for (const auto &fe : f3->entities) {
+          if (fe.id == controlledEntityId) {
+            targetPos = fe.transform.position;
+            break;
+          }
+        }
+        schema::NativeGameFixedCamera cam;
+        cam.position = {targetPos[0] + fp->offset[0], targetPos[1] + fp->offset[1],
+                        targetPos[2] + fp->offset[2]};
+        const double cosPitch = std::cos(cameraPitch);
+        const double dirX = std::sin(cameraYaw) * cosPitch;
+        const double dirY = std::sin(cameraPitch);
+        const double dirZ = -std::cos(cameraYaw) * cosPitch;
+        cam.target = {cam.position[0] + dirX, cam.position[1] + dirY, cam.position[2] + dirZ};
+        cam.up = std::array<double, 3>{0.0, 1.0, 0.0};
+        cam.fov = fp->fov;
+        cam.near = fp->near;
+        cam.far = fp->far;
+        cam.omittedFields_.reset();
+        f3->camera = cam;
+      } else if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*d3->camera)) {
+        f3->camera = *fc;
+      }
+    }
+  } else if (auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
+    const auto *sceneEntry = enrichCache.find2D(f2->sceneId);
+    if (sceneEntry != nullptr) {
+      const auto &authoredById = sceneEntry->entitiesById;
+      for (auto &fe : f2->entities) {
+        const auto it = authoredById.find(fe.id);
+        if (it == authoredById.end()) {
+          continue;
+        }
+        if (!fe.sprite.has_value() && it->second->sprite.has_value()) {
+          fe.sprite = it->second->sprite;
+        }
+      }
+    }
+  }
+  return frame;
+}
 int capture(GameViewport &item, QQuickRenderControl &control, QQuickWindow &window, QSize size,
             const QString &path, std::size_t benchmarkFrames, Json &captureTimings) {
   item.setParentItem(window.contentItem());
@@ -139,7 +408,7 @@ int capture(GameViewport &item, QQuickRenderControl &control, QQuickWindow &wind
                 .count());
       }
     }
-    if (!item.renderError().isEmpty()) {
+    if (!item.renderError().isEmpty() && (!item.isRetryingRenderError() || frame + 1 == count)) {
       throw Error("render", item.renderError().toStdString());
     }
   }
@@ -184,6 +453,7 @@ int main(int argc, char **argv) {
                        {"dimensions", Json::array({"3d", "2d"})},
                        {"qt", QT_VERSION_STR},
                        {"player", true},
+                       {"multiplayerDirectJoin", true},
                        {"capture", true},
                        {"graphicsProbed", false},
                        {"snapshotRestoreScope", "same-session"}})
@@ -211,7 +481,13 @@ int main(int argc, char **argv) {
        {"assets-dir", "Root of the prepared asset manifest", "path"},
        {"audio-capture", "Write offline stereo WAV while capturing", "path"},
        {"benchmark-frames", "Measure synchronized render frames after 30 warmup frames", "count",
-        "0"}});
+        "0"},
+       {"server", "Connect to an authoritative multiplayer match server (ws://host:port[/path])",
+        "url"},
+       {"render-profile",
+        "Scalable rendering quality preset (desktop-high, desktop-medium, mobile-baseline, "
+        "mobile-low)",
+        "preset"}});
   parser.process(app);
   try {
     if (parser.positionalArguments().size() != 1) {
@@ -234,9 +510,28 @@ int main(int argc, char **argv) {
     if (parser.isSet("verify-restore") && !parser.isSet("capture")) {
       throw Error("argument", "Restore verification requires capture");
     }
+    RenderProfile renderProfile = makeRenderProfile(RenderProfilePreset::DesktopHigh);
+    if (parser.isSet("render-profile")) {
+      const auto parsedPreset =
+          parseRenderProfilePreset(parser.value("render-profile").toStdString());
+      if (!parsedPreset.has_value()) {
+        throw Error("argument", "Invalid render profile preset; expected desktop-high, "
+                                "desktop-medium, mobile-baseline, or mobile-low");
+      }
+      renderProfile = makeRenderProfile(*parsedPreset);
+    }
+    const std::optional<ParsedWsEndpoint> serverEndpoint =
+        parser.isSet("server")
+            ? std::optional<ParsedWsEndpoint>(parseWsEndpoint(parser.value("server").toStdString()))
+            : std::nullopt;
+    if (serverEndpoint.has_value() && parser.isSet("verify-restore")) {
+      throw Error("argument", "Restore verification is only supported in local offline mode");
+    }
     const auto assetStarted = std::chrono::steady_clock::now();
-    // Boundary ingress: decode document and recorded inputs JSON once.
-    const auto typedDoc = validateDocumentTyped(readJson(parser.positionalArguments().front()));
+    // Boundary ingress: decode immutable document once and share across threads (R3-1).
+    const auto typedDocPtr = std::make_shared<const schema::NativeGameDocument>(
+        validateDocumentTyped(readJson(parser.positionalArguments().front())));
+    const auto &typedDoc = *typedDocPtr;
     std::vector<TickInput> typedInputs;
     if (parser.isSet("inputs")) {
       const auto rawInputs = readJson(parser.value("inputs"));
@@ -339,6 +634,14 @@ int main(int argc, char **argv) {
     JsonSaveHostReport typedSaveReport;
     Json simulationFailure = Json::object();
     std::vector<float> audioCapture;
+    const auto captureAudio = [&](const std::vector<float> &pcm) {
+      if (parser.isSet("audio-capture")) {
+        if (audioCapture.size() + pcm.size() > std::size_t{48'000} * 2 * 300) {
+          throw Error("resource_limit", "Audio capture exceeds five minutes");
+        }
+        audioCapture.insert(audioCapture.end(), pcm.begin(), pcm.end());
+      }
+    };
     const auto mailbox = std::make_shared<FrameMailbox>();
     InputState input;
     input.recording = parser.isSet("record-inputs");
@@ -348,36 +651,241 @@ int main(int argc, char **argv) {
     const bool offscreen = parser.isSet("capture");
     std::jthread simulation([&](std::stop_token stop) {
       try {
+        if (serverEndpoint.has_value()) {
+          const auto nowMs = []() -> std::uint64_t {
+            return static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch())
+                    .count());
+          };
+          net::WebSocketClientTransport transport;
+          const std::uint64_t connectStartMs = nowMs();
+          if (!transport.connect(serverEndpoint->host, serverEndpoint->port, serverEndpoint->path,
+                                 connectStartMs)) {
+            throw Error("network", "Failed to connect to match server: " + transport.lastError());
+          }
+          multiplayer::MultiplayerClientConfig mpConfig;
+          mpConfig.buildIdentity = std::string(Session::buildIdentity());
+          mpConfig.documentDigest = sha256OfString(documentText(typedDoc, -1));
+          mpConfig.assetManifestDigest = computeAssetManifestDigestFromDoc(typedDoc);
+
+          std::optional<player::BlacksiteCup> cup;
+          if (doc3d && doc3d->id == "blacksite-cup") {
+            cup.emplace(*doc3d, mpConfig.predictor);
+          }
+          multiplayer::MultiplayerClient client(mpConfig, transport,
+                                                transport.serverConnectionId());
+          bool joinSent = false;
+          const std::uint64_t joinDeadlineMs = connectStartMs + 10'000ULL;
+          while (!stop.stop_requested()) {
+            const std::uint64_t tMs = nowMs();
+            transport.poll(tMs);
+            if (!joinSent && transport.isConnected(transport.serverConnectionId())) {
+              joinSent = client.beginJoin(tMs);
+            }
+            if (joinSent) {
+              client.poll(tMs, 1.0F / 60.0F);
+              if (client.connectionState() == multiplayer::ClientConnectionState::Rejected) {
+                throw Error("network", "Match server rejected join: " + client.lastErrorMessage());
+              }
+              if (client.isJoined() && client.presentation().valid) {
+                break;
+              }
+            }
+            if (tMs >= joinDeadlineMs) {
+              throw Error("network", "Timed out waiting for match server baseline");
+            }
+            (void)transport.waitForActivity(10);
+          }
+          if (stop.stop_requested()) {
+            throw Error("cancelled", "Multiplayer player preparation cancelled");
+          }
+
+          double cameraYaw = 0.0;
+          double cameraPitch = -0.1;
+          double cameraSensitivity = 0.0025;
+          double minPitch = -1.3;
+          double maxPitch = 1.3;
+          if (doc3d && doc3d->camera.has_value()) {
+            if (const auto *fp =
+                    std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d->camera)) {
+              cameraYaw = fp->yaw;
+              cameraPitch = fp->pitch;
+              cameraSensitivity = fp->sensitivity;
+              minPitch = fp->minPitch;
+              maxPitch = fp->maxPitch;
+            }
+          }
+
+          std::string syncedSceneId;
+          std::uint32_t syncedEpoch = client.matchEpoch();
+          const auto syncStaticCollidersForScene = [&](const std::string &sceneId) {
+            if (!doc3d || sceneId == syncedSceneId) {
+              return;
+            }
+            syncedSceneId = sceneId;
+            if (const auto *scene = findScene3D(*doc3d, sceneId)) {
+              client.mutablePredictor().setStaticColliders(
+                  multiplayer::MultiplayerClient::extractStaticColliders(*scene));
+            }
+          };
+          syncStaticCollidersForScene(client.presentation().sceneId);
+
+          const MultiplayerEnrichCache enrichCache(typedDoc);
+          PlayerAudio audio(assets, typedDoc, offscreen);
+          const auto present = [&] {
+            auto frame = enrichNetworkFrameForPresentation(
+                client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
+                cameraYaw, cameraPitch);
+            if (cup) {
+              cup->present(frame, client.presentation());
+            }
+            return frame;
+          };
+          auto initialFrame = present();
+          audio.consumeFrameTyped(initialFrame);
+
+          if (offscreen) {
+            // Complete the entire multiplayer offscreen step loop and final audio
+            // report BEFORE signaling prepared so capture never races with simulation (R3-21).
+            schema::NativeFrame finalFrame = std::move(initialFrame);
+            for (std::uint64_t step = 0; step < ticks && !stop.stop_requested(); ++step) {
+              const std::uint64_t tMs = nowMs();
+              const TickInput scripted =
+                  step < typedInputs.size() ? typedInputs[step] : TickInput{};
+              std::array<float, 3> move{0.0F, 0.0F, 0.0F};
+              if (scripted.move.has_value()) {
+                if (const auto *v3 = std::get_if<Vec3>(&*scripted.move)) {
+                  move = {static_cast<float>((*v3)[0]), static_cast<float>((*v3)[1]),
+                          static_cast<float>((*v3)[2])};
+                } else if (const auto *v2 =
+                               std::get_if<schema::NativeGame2dVector>(&*scripted.move)) {
+                  move = {static_cast<float>(v2->x), static_cast<float>(v2->y), 0.0F};
+                }
+              }
+              std::array<float, 2> look{0.0F, 0.0F};
+              if (scripted.look.has_value()) {
+                look = {static_cast<float>(scripted.look->x), static_cast<float>(scripted.look->y)};
+                cameraYaw += scripted.look->x * cameraSensitivity;
+                cameraPitch = std::clamp(cameraPitch - scripted.look->y * cameraSensitivity,
+                                         minPitch, maxPitch);
+              }
+              std::vector<net::ActionInput> netActions;
+              netActions.reserve(scripted.actions.size());
+              for (const auto &[k, v] : scripted.actions) {
+                netActions.push_back(net::ActionInput{k, v});
+              }
+              if (cup) {
+                const auto scores = std::ranges::find(netActions, "scores", &net::ActionInput::name);
+                cup->input(move, cameraYaw, scores != netActions.end() && scores->pressed);
+              }
+              (void)client.submitLocalInput(move, look, scripted.jump, netActions, tMs);
+              (void)transport.waitForActivity(16);
+              client.poll(nowMs(), 1.0F / 60.0F);
+              syncStaticCollidersForScene(client.presentation().sceneId);
+              auto frame = present();
+              audio.consumeFrameTyped(frame);
+              captureAudio(audio.mixTick(PlayerAudio::Clock::Client));
+              finalFrame = std::move(frame);
+            }
+            transport.disconnect(transport.serverConnectionId(),
+                                 net::DisconnectReason::ClientRequested, "capture_done");
+            transport.poll(nowMs());
+            mailbox->publishTyped(std::move(finalFrame));
+            typedAudioReport = audio.reportTyped();
+            prepared.set_value();
+            return;
+          }
+
+          mailbox->publishTyped(std::move(initialFrame));
+          typedAudioReport = audio.reportTyped();
+          prepared.set_value();
+
+          auto deadline = std::chrono::steady_clock::now();
+          while (!stop.stop_requested()) {
+            deadline += std::chrono::microseconds(16667);
+            const std::uint64_t tMs = nowMs();
+            if (!input.paused.load()) {
+              auto value = player::consumeInputTyped(input);
+              const auto lookOpt = value.look;
+              value = movementInputTyped(value.actions, is2D);
+              std::array<float, 3> move{0.0F, 0.0F, 0.0F};
+              if (value.move.has_value()) {
+                if (const auto *v3 = std::get_if<Vec3>(&*value.move)) {
+                  move = {static_cast<float>((*v3)[0]), static_cast<float>((*v3)[1]),
+                          static_cast<float>((*v3)[2])};
+                } else if (const auto *v2 =
+                               std::get_if<schema::NativeGame2dVector>(&*value.move)) {
+                  move = {static_cast<float>(v2->x), static_cast<float>(v2->y), 0.0F};
+                }
+              }
+              std::array<float, 2> look{0.0F, 0.0F};
+              if (lookOpt.has_value()) {
+                look = {static_cast<float>(lookOpt->x), static_cast<float>(lookOpt->y)};
+                cameraYaw += lookOpt->x * cameraSensitivity;
+                cameraPitch = std::clamp(cameraPitch - lookOpt->y * cameraSensitivity, minPitch,
+                                         maxPitch);
+              }
+              std::vector<net::ActionInput> netActions;
+              netActions.reserve(value.actions.size());
+              for (const auto &[k, v] : value.actions) {
+                netActions.push_back(net::ActionInput{k, v});
+              }
+              if (cup) {
+                const auto scores = std::ranges::find(netActions, "scores", &net::ActionInput::name);
+                cup->input(move, cameraYaw, scores != netActions.end() && scores->pressed);
+              }
+              (void)client.submitLocalInput(move, look, value.jump, netActions, tMs);
+            }
+            client.poll(tMs, 1.0F / 60.0F);
+            if (client.matchEpoch() != syncedEpoch) {
+              syncedEpoch = client.matchEpoch();
+              player::clearInput(input);
+            }
+            syncStaticCollidersForScene(client.presentation().sceneId);
+            if (client.presentation().valid) {
+              auto frame = present();
+              audio.consumeFrameTyped(frame);
+              mailbox->publishTyped(std::move(frame));
+            }
+            audio.mixTick(PlayerAudio::Clock::Client);
+            std::this_thread::sleep_until(deadline);
+            if (std::chrono::steady_clock::now() - deadline > std::chrono::milliseconds(250)) {
+              deadline = std::chrono::steady_clock::now();
+            }
+          }
+          transport.disconnect(transport.serverConnectionId(),
+                               net::DisconnectReason::ClientRequested, "player_exit");
+          transport.poll(nowMs());
+          typedAudioReport = audio.reportTyped();
+          return;
+        }
         Session session(typedDoc);
         JsonSaveHost jsonSaves(gameId, true, parser.isSet("replay-saves"));
         PlayerAudio audio(assets, typedDoc, offscreen);
-        audio.consumeFrameTyped(session.frameTyped());
+        // Reuse committed frame from initial/final step instead of rebuilding frameTyped() (R3-4).
+        schema::NativeFrame currentFrame = session.frameTyped();
+        audio.consumeFrameTyped(currentFrame);
         for (std::uint64_t tick = 0; tick < ticks; ++tick) {
           if (stop.stop_requested()) {
             throw Error("cancelled", "Player preparation cancelled");
           }
-          const auto stepped = jsonSaves.stepTyped(
+          currentFrame = jsonSaves.stepTyped(
               session, tick < typedInputs.size() ? typedInputs[tick] : TickInput{});
-          audio.consumeFrameTyped(stepped);
-          const auto pcm = audio.mixTick();
-          if (parser.isSet("audio-capture")) {
-            if (audioCapture.size() + pcm.size() > 48'000 * 2 * 300) {
-              throw Error("resource_limit", "Audio capture exceeds five minutes");
-            }
-            audioCapture.insert(audioCapture.end(), pcm.begin(), pcm.end());
-          }
+          audio.consumeFrameTyped(currentFrame);
+          captureAudio(audio.mixTick());
         }
         if (parser.isSet("verify-restore")) {
-          const auto committed = session.frameTyped();
           const auto checkpoint = session.snapshotTyped();
           session.stepTyped({});
           session.restoreTyped(checkpoint);
-          const auto restored = session.frameTyped();
-          if (!presentationMatches(restored, committed)) {
+          auto restored = session.frameTyped();
+          if (!presentationMatches(restored, currentFrame)) {
             throw Error("snapshot_error", "Restored committed presentation differs");
           }
+          currentFrame = std::move(restored);
         }
-        mailbox->publishTyped(session.frameTyped());
+        mailbox->publishTyped(std::move(currentFrame));
         jsonSaves.drain();
         typedAudioReport = audio.reportTyped();
         typedSaveReport = jsonSaves.reportTyped();
@@ -457,6 +965,11 @@ int main(int argc, char **argv) {
     }
 #endif
     if (offscreen) {
+      // Join the completed simulation preparation worker before capture and
+      // report serialization so mailbox and audio/save reports are fully synchronized (R3-21).
+      if (simulation.joinable()) {
+        simulation.join();
+      }
       QQuickRenderControl control;
       QQuickWindow window(&control);
 #if QT_CONFIG(vulkan)
@@ -465,7 +978,8 @@ int main(int argc, char **argv) {
       }
 #endif
       GameViewport item;
-      item.setDocumentTyped(typedDoc);
+      item.setRenderProfile(renderProfile);
+      item.setDocumentTyped(typedDocPtr);
       item.setModels(renderModels);
       item.setImages(renderImages);
       item.setFonts(renderFonts);
@@ -508,9 +1022,10 @@ int main(int argc, char **argv) {
         QString::fromStdString(gameTitle.empty() ? std::string("NodeTool game") : gameTitle));
     window.resize(width, height);
     GameViewport item;
+    item.setRenderProfile(renderProfile);
     item.setParentItem(window.contentItem());
     item.setSize({double(width), double(height)});
-    item.setDocumentTyped(typedDoc);
+    item.setDocumentTyped(typedDocPtr);
     item.setModels(renderModels);
     item.setImages(renderImages);
     item.setFonts(renderFonts);
@@ -522,15 +1037,23 @@ int main(int argc, char **argv) {
                      [&]() { item.setWidth(window.width()); });
     QObject::connect(&window, &QQuickWindow::heightChanged, &item,
                      [&]() { item.setHeight(window.height()); });
+    // Gate interactive redraws on mailbox publication serial so paused local playback
+    // stops requesting redundant 62.5 Hz renders while multiplayer/resumed updates
+    // redraw immediately (R3-6). Keep quit-after and terminal render error checks independent (R3-17).
+    std::uint64_t lastScheduledSerial = mailbox->publicationSerial();
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &item, [&]() {
-      item.update();
+      const std::uint64_t serial = mailbox->publicationSerial();
+      if (serial != lastScheduledSerial) {
+        lastScheduledSerial = serial;
+        item.update();
+      }
       const auto latestFrame = mailbox->latestTyped();
       if (parser.isSet("quit-after") && item.reportTyped().vertices.has_value() && latestFrame &&
           frameTick(*latestFrame) >= parser.value("quit-after").toULongLong()) {
         app.quit();
       }
-      if (!item.renderError().isEmpty()) {
+      if (!item.renderError().isEmpty() && !item.isRetryingRenderError()) {
         std::cerr << item.renderError().toStdString() << '\n';
         app.exit(1);
       }

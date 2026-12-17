@@ -1,5 +1,5 @@
 #include "../support/OverlayProbe.h"
-#include "ui/CommandScore.h"
+#include "CommandScore.h"
 #include "ui/EditorWindow.h"
 #include "../graph/BodyConnectionFixture.h"
 #include "canvas/CanvasStyle.h"
@@ -162,7 +162,7 @@ private slots:
         QVERIFY(inspected > 0);
     }
     void commandScoreMatchesCmdkBehavior() {
-        using nodetool::command_menu::commandScore;
+        using nodetool::commands::commandScore;
         QCOMPARE(commandScore("Delete", ""), 1.0);
         QCOMPARE(commandScore("Delete", "Delete"), 1.0);
         QVERIFY(commandScore("Delete", "del") > commandScore("Disable selected", "del"));

@@ -82,6 +82,16 @@ export class NativeJsonSaveHost {
     }
   }
 
+  peekLoaded(generation: number): readonly { readonly scope: NativeSaveScope; readonly slot: string; readonly data: NativeJsonSaveRecord["data"] | null }[] {
+    if (generation !== this.generation || this.options.replay) { return []; }
+    return this.completed.slice(0, MAX_GAME_SAVE_LOADS_PER_FRAME).map(({ scope, slot, data }) => ({ scope, slot, data }));
+  }
+
+  consumeLoaded(generation: number, count: number): void {
+    if (generation !== this.generation || this.options.replay || count <= 0) { return; }
+    this.completed.splice(0, Math.min(count, MAX_GAME_SAVE_LOADS_PER_FRAME));
+  }
+
   takeLoaded(generation: number): readonly { readonly scope: NativeSaveScope; readonly slot: string; readonly data: NativeJsonSaveRecord["data"] | null }[] {
     if (generation !== this.generation || this.options.replay) { return []; }
     return this.completed.splice(0, MAX_GAME_SAVE_LOADS_PER_FRAME).map(({ scope, slot, data }) => ({ scope, slot, data }));
