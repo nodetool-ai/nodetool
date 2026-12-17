@@ -12,12 +12,11 @@
  * The Create view opened before tabs had sessions has no thread, and always
  * shows every take.
  */
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 
-import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useEditVideoAsset } from "../../hooks/useEditVideoAsset";
 import { useOnboardingStore } from "../../stores/OnboardingStore";
@@ -59,6 +58,7 @@ import {
   TYPOGRAPHY,
   Z_INDEX
 } from "../ui_primitives";
+import CreateFeedViewer from "./CreateFeedViewer";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
 import {
@@ -76,7 +76,6 @@ import HomeStarters from "../simple_mode/HomeStarters";
 import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
-const AssetViewer = lazy(() => import("../assets/AssetViewer"));
 
 /** Narrowest tile before the grid drops a column. */
 const TILE_MIN_WIDTH = 200;
@@ -712,11 +711,7 @@ const CreateSurface = ({
         </>
       )}
       {viewing && (
-        <ContextMenuProvider active={false}>
-          <Suspense fallback={null}>
-            <AssetViewer asset={viewing} open onClose={handleClose} />
-          </Suspense>
-        </ContextMenuProvider>
+        <CreateFeedViewer items={items} asset={viewing} onClose={handleClose} />
       )}
     </FlexColumn>
   );
