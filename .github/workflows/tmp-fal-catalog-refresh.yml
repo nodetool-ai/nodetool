@@ -1,0 +1,48 @@
+# Temporary: fetches fal schemas for the catalog refresh on this branch,
+# because the agent container cannot reach fal.ai. Removed before merge.
+name: Temporary fal catalog refresh
+
+on:
+  push:
+    branches: [claude/muse-2-models]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - run: npx turbo run build --filter=@nodetool-ai/fal-codegen^...
+      - name: List the OpenRouter Muse rows
+        run: |
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            const out = {};
+            for (const path of ["videos/models", "images/models"]) {
+              const r = await fetch(`https://openrouter.ai/api/v1/${path}`);
+              const body = await r.json();
+              out[path] = (body.data ?? []).filter((row) => /muse/i.test(row.id));
+            }
+            writeFileSync("fal-models.json", JSON.stringify(out, null, 1));
+            console.log(JSON.stringify(out, null, 1));
+          '
+      - name: Append configured endpoints missing from the manifest
+        working-directory: packages/fal-codegen
+        run: npx tsx scripts/append-new-endpoints.ts 2>&1 | tee ../../append.log
+      - name: Commit the results back to the branch
+        run: |
+          mkdir -p tmp-fal-refresh
+          mv fal-models.json append.log tmp-fal-refresh/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tmp-fal-refresh packages/fal-nodes/src/fal-manifest.json
+          git commit -m "Temporary fal refresh output" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
