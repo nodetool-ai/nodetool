@@ -10,7 +10,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { concatSegments, type ConcatSegment } from "../media/concat.js";
+import type { ConcatSegment } from "../media/concat.js";
 import { probeMedia } from "../media/probe.js";
 
 export const MUSE_VIDEO_MODEL = "muse-video-2.0";
@@ -149,6 +149,9 @@ async function encode(
   signal?: AbortSignal
 ): Promise<Uint8Array> {
   const outPath = path.join(dir, "out.mp4");
+  // Loaded on use: the ffmpeg modules read `process` at load, and browser
+  // bundles of the runtime import this provider.
+  const { concatSegments } = await import("../media/concat.js");
   await concatSegments({
     outPath,
     width,

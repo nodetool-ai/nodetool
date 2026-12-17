@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { concatSegments, type ConcatSegment } from "../media/concat.js";
+import type { ConcatSegment } from "../media/concat.js";
 import { probeMedia } from "../media/probe.js";
 
 /** Endpoints whose continuation output holds only the new footage. */
@@ -50,6 +50,9 @@ export async function appendContinuation(
       { kind: "video", filePath: second, durationSec: clipSec, withAudio: true }
     ];
     const outPath = path.join(dir, "joined.mp4");
+      // Loaded on use: the ffmpeg modules read `process` at load, and browser
+    // bundles of the runtime import this provider.
+    const { concatSegments } = await import("../media/concat.js");
     await concatSegments({
       outPath,
       width,
