@@ -16,7 +16,9 @@ import {
   MOTION,
   SPACING,
   Text,
-  ICON_SIZE
+  ICON_SIZE,
+  getSpacingPx,
+  snapSpacing
 } from "../ui_primitives";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useTheme } from "@mui/material/styles";
@@ -107,6 +109,8 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
     }
   }, [rowItems, toggleGroup]);
 
+  const itemPadding = getSpacingPx(snapSpacing(itemSpacing / 4));
+
   if (rowItems.length === 0) {
     return null;
   }
@@ -141,7 +145,7 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
         style={{
           ...style,
           height: DIVIDER_HEIGHT,
-          padding: `0 ${itemSpacing}px`,
+          padding: `0 ${itemPadding}`,
           boxSizing: "border-box"
         }}
       >
@@ -203,7 +207,7 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
             style={{
               width: "100%",
               height: `${gridDimensions.itemHeight}px`,
-              padding: `${itemSpacing}px`,
+              padding: itemPadding,
               boxSizing: "border-box"
             }}
           >

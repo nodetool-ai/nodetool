@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "클립 {{number}} 전체 화면 보기",
         "viewFullscreen": "전체 화면으로 보기",
         "viewStillFullscreen": "{{number}} 전체 화면으로 계속 보기",
-        "viewTakes": "테이크 보기"
+        "viewTakes": "테이크 보기",
+        "takeActions": "테이크 작업",
+        "takeActionsNumbered": "테이크 {{number}} 작업",
+        "setAsCurrent": "현재 항목으로 설정",
+        "openAsWorkflow": "워크플로로 열기"
       },
       "shotInspector": {
         "appearsIn": "다음에 나타납니다",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "NodeTool 브라우저 확장 프로그램을 사용하면 Live Browser Agent가 로그인된 Chrome 탭을 제어하고 결과를 에셋으로 저장하거나 페이지에 업로드할 수 있습니다.",
       "connectedHint": "Chrome에 연결되었습니다. 연결할 탭에서 NodeTool 확장 프로그램을 클릭하세요.",
       "setupStepsHeading": "설치 및 재설치 단계",
-      "developerDetails": "개발자 세부 정보"
+      "developerDetails": "개발자 세부 정보",
+      "connectedHintWithVersion": "Chrome에 연결되었습니다 (v{{version}}). 연결할 탭에서 NodeTool 확장 프로그램을 클릭하세요.",
+      "updateAvailable": "업데이트 가능",
+      "updateAvailableHint": "확장 프로그램 v{{current}} 연결됨 · v{{latest}} 사용 가능",
+      "updateAvailableLegacyHint": "이전 확장 프로그램 연결됨 · v{{latest}} 사용 가능",
+      "updateAvailableGenericHint": "NodeTool 확장 프로그램의 새 버전을 사용할 수 있습니다.",
+      "updateSteps": {
+        "downloadOrReveal": "업데이트된 확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 빌드 폴더 열기를 사용하세요.",
+        "downloadOrCopyPath": "업데이트된 확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 로컬 빌드 경로를 복사하세요.",
+        "downloadOnly": "업데이트된 확장 프로그램을 다운로드해 압축을 푸세요.",
+        "openExtensions": "Chrome에서 chrome://extensions를 여세요.",
+        "reloadOrReplace": "기존 폴더를 덮어썼다면 NodeTool 확장 프로그램의 새로고침 아이콘을 클릭하거나, 이전 항목을 제거한 뒤 “압축해제된 파일 로드”를 클릭해 새 폴더를 선택하세요."
+      },
+      "versionMismatch": "버전 불일치",
+      "reconnectRequired": "다시 연결 필요",
+      "aheadHint": "확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다",
+      "aheadGenericHint": "연결된 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다.",
+      "hostOutdatedHint": "브라우저 브리지가 이전 호스트 프로세스로 실행 중입니다",
+      "hostOutdatedSteps": {
+        "reconnect": "아래의 “크롬에 연결”을 클릭하여 NodeTool 브라우저 브리지 등록을 새로 고치세요.",
+        "reload": "Chrome이 업데이트된 브리지를 다시 시작하도록 NodeTool 확장 프로그램의 새로고침 아이콘을 클릭하세요.",
+        "upgradeOrRepair": "번들된 확장 프로그램으로 업데이트하세요(또는 아래 개발자 세부 정보의 “네이티브 브리지 복구” 사용).",
+        "reloadAndConnect": "NodeTool 확장 프로그램의 새로고침 아이콘을 클릭한 뒤 아래의 “확장 프로그램 연결”을 클릭하세요."
+      },
+      "aheadSteps": {
+        "choose": "Chrome 확장 프로그램에 맞게 NodeTool을 업데이트하거나 아래에서 현재 NodeTool 버전에 포함된 확장 프로그램을 불러오세요.",
+        "replace": "최신 확장 프로그램 항목을 제거한 뒤 “압축해제된 파일 로드”를 클릭해 일치하는 폴더를 선택하세요."
+      },
+      "wsDescription": "NodeTool 브라우저 확장 프로그램을 사용하면 라이브 브라우저 에이전트가 로그인된 Chrome 탭을 제어해 미디어 생성, 결과를 에셋으로 저장, 페이지에 에셋 업로드 작업을 수행할 수 있습니다. 확장 프로그램을 한 번 설치한 뒤 “확장 프로그램 연결”을 클릭하세요.",
+      "wsInstallHint": "Chrome에 확장 프로그램을 설치한 다음 아래의 “확장 프로그램 연결”을 클릭하세요.",
+      "connectExtension": "확장 프로그램 연결",
+      "pairedSuccess": "Chrome 확장 프로그램이 연결되었습니다.",
+      "pairPageOpened": "확장 프로그램 연결을 완료하기 위해 Chrome을 열었습니다.",
+      "pairFailed": "브라우저 확장 프로그램을 페어링할 수 없습니다",
+      "wsSteps": {
+        "installOrReveal": "확장 프로그램을 다운로드해 압축을 풀고(또는 개발자 세부 정보에서 번들 폴더 열기) 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "installOrCopyPath": "확장 프로그램을 다운로드해 압축을 풀고(또는 개발자 세부 정보에서 로컬 빌드 경로 복사) 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "installOnly": "확장 프로그램을 다운로드해 압축을 푼 뒤 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "connect": "아래의 “확장 프로그램 연결”을 클릭해 한 번의 클릭으로 Chrome을 이 NodeTool 서버와 페어링하세요.",
+        "attach": "자동화할 사이트를 열고 NodeTool 확장 프로그램을 클릭해 필요할 때 탭을 연결하세요.",
+        "pairAfterUpgrade": "새로고침 후 아래의 “확장 프로그램 연결”을 클릭해 직접 로컬 브리지로 페어링하세요."
+      },
+      "manualPairingHeading": "수동 페어링",
+      "manualPairingHint": "원클릭 페어링이 Chrome에 연결되지 않으면 확장 프로그램 팝업의 연결 설정에 아래 값을 붙여 넣으세요.",
+      "serverUrlLabel": "서버 URL",
+      "copyServerUrl": "서버 URL 복사",
+      "pairingTokenLabel": "페어링 토큰",
+      "copyPairingToken": "페어링 토큰 복사",
+      "legacyBridgeHint": "레거시 네이티브 메시징 브리지(3.0 이전 확장 프로그램에만 필요).",
+      "repairNativeBridge": "네이티브 브리지 복구"
     },
     "apiKeys": {
       "unavailable": "이용 불가",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "렌더링된 클립",
         "playLabel": "장면 클립",
-        "downloadClip": "클립 다운로드"
+        "downloadClip": "클립 다운로드",
+        "countSummary_one": "장면 클립 {{count}}개",
+        "countSummary_other": "장면 클립 {{count}}개"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "{{number}} 샷의 마지막 프레임을 사용할 수 없습니다. {{error}}",
         "deleteTitle": "샷을 삭제하시겠습니까?",
         "delete": "삭제",
-        "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다."
+        "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다.",
+        "generateStill": "스틸 생성",
+        "generateStillTooltip": "스틸을 생성하고 모델 선택",
+        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "중복 촬영",
         "moveEarlier": "더 일찍 이동하세요",
         "moveLater": "나중에 이동",
-        "deleteShot": "샷 삭제"
+        "deleteShot": "샷 삭제",
+        "editShot": "샷 편집",
+        "play": "재생",
+        "uploadStill": "스틸 업로드",
+        "openAsWorkflow": "워크플로로 열기"
       },
       "shotInsertPoint": {
         "insert": "샷 삽입",
@@ -10523,7 +10585,13 @@
         "takes": "소요"
       },
       "title": "장면 {{scene}}, 샷 {{shot}}",
-      "untitledEntity": "제목 없는 레퍼런스"
+      "untitledEntity": "제목 없는 레퍼런스",
+      "closeEditor": "샷 편집기 닫기",
+      "generateStill": "스틸 생성",
+      "editStill": "스틸 편집",
+      "closeEditStill": "스틸 편집기 닫기",
+      "iterate": "클립 반복 개선…",
+      "deleteShot": "샷 삭제"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "소리",
         "placeholder": "소리나 분위기 설명하기"
-      }
+      },
+      "moreDirection": "+ 추가 연출",
+      "cameraDetails": "카메라 세부 설정"
     },
     "shotEditViewer": {
       "clip": "클립",
@@ -10663,7 +10733,10 @@
       "still": "아직도",
       "stillAlt": "아직 촬영용 {{shot}}",
       "stillName": "샷 {{shot}}",
-      "versionPosition": "{{total}}의 버전 {{current}}"
+      "versionPosition": "{{total}}의 버전 {{current}}",
+      "noClip": "아직 렌더링된 클립이 없습니다.",
+      "zoomMenu": "확대/축소",
+      "stageActions": "스테이지 작업"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6발",
       "shotCountOption_8": "8발",
       "shotCountOption_10": "10발",
-      "shotCountOption_12": "12발"
+      "shotCountOption_12": "12발",
+      "briefAndStyle": "브리프 및 스타일",
+      "closeBriefAndStyle": "브리프 및 스타일 닫기",
+      "closeSearch": "검색 닫기",
+      "renderStillsCount_one": "스틸 {{count}}개 렌더링",
+      "renderStillsCount_other": "스틸 {{count}}개 렌더링",
+      "renderClipsCount_one": "클립 {{count}}개 렌더링",
+      "renderClipsCount_other": "클립 {{count}}개 렌더링"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "chrome://extensions를 열고 개발자 모드를 켠 다음 압축이 풀린 항목 로드를 클릭하고 해당 폴더를 선택합니다.",
       "copyAddress": "주소 복사",
       "extensionAddressHelp": "Chrome은 링크에서 이 주소를 열지 않으므로 주소 표시줄에 붙여넣습니다. NodeTool이 이미 목록에 있으면 대신 다시 로드 버튼을 클릭하세요.",
-      "step4": "Chrome에서 ChatGPT 및 Gemini에 로그인하고 해당 탭을 열어두세요."
+      "step4": "Chrome에서 ChatGPT 및 Gemini에 로그인하고 해당 탭을 열어두세요.",
+      "updateExtension": "확장 프로그램 업데이트",
+      "updateAvailable": "확장 프로그램 업데이트 가능",
+      "updateAvailableWithVersions": "확장 프로그램 업데이트 가능 (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "확장 프로그램 업데이트 가능 (v{{latest}})",
+      "reconnectExtension": "확장 프로그램 다시 연결",
+      "aheadWithVersions": "확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다",
+      "aheadGeneric": "연결된 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다",
+      "hostOutdated": "NodeTool 업데이트 후 브라우저 브리지를 다시 연결해야 합니다",
+      "notice": {
+        "outdatedWithVersions": "Chrome 확장 프로그램 업데이트 가능 (v{{current}} → v{{latest}}). 브라우저 공급자가 동기화되도록 Chrome에서 확장 프로그램을 새로고침하세요.",
+        "outdatedGeneric": "NodeTool Chrome 확장 프로그램의 새 버전을 사용할 수 있습니다.",
+        "legacyWithVersion": "연결된 Chrome 확장 프로그램이 이전 빌드입니다 (v{{latest}} 사용 가능). 설정 → 브라우저 확장에서 업데이트하세요.",
+        "legacyGeneric": "연결된 Chrome 확장 프로그램이 이전 빌드입니다. 설정 → 브라우저 확장에서 업데이트하세요.",
+        "aheadWithVersions": "Chrome 확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다. NodeTool을 업데이트하거나 일치하는 번들 확장 프로그램을 불러오세요.",
+        "aheadGeneric": "연결된 Chrome 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다.",
+        "hostOutdated": "NodeTool의 브라우저 브리지가 이전 호스트 프로세스로 실행 중입니다. 브라우저 확장 설정에서 “크롬에 연결”을 클릭하고 확장 프로그램을 새로고침하세요."
+      }
     },
     "groupNode": {
       "defaultTitle": "그룹",
@@ -15717,11 +15814,6 @@
       "newFolderName": "새 폴더 이름",
       "newFolder": "새 폴더…",
       "createError": "폴더를 생성할 수 없습니다: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "워크플로",
-      "searchPlaceholder": "워크플로 검색",
-      "noWorkflows": "워크플로 없음"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "아직 즐겨찾기가 없습니다.",
           "description": "어떤 폴더에서든 여기에서 찾으려면 에셋에 별표를 표시하세요."
-        },
-        "workflow": {
-          "title": "아직 이 워크플로의 출력이 없습니다.",
-          "description": "워크플로를 실행하여 에셋을 생성하거나 여기에 파일을 놓아 입력을 추가하세요."
         },
         "folder": {
           "title": "이 폴더는 비어 있습니다.",
@@ -22557,7 +22645,6 @@
       "appSecondary": "누구나 실행할 수 있는 간단한 화면입니다.",
       "startFromExample": "예시로 시작하기",
       "newGame": "새 게임",
-      "blankTypesSecondary": "스케치, 텍스트, 3D 모델, 스크립트",
       "gameLabel": "게임",
       "gameSecondary": "2D 또는 3D 게임을 만들고 플레이테스트하세요."
     },
@@ -22715,6 +22802,47 @@
         "grid": "그리드 보기",
         "list": "목록 보기"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "간편",
+      "edit": "편집",
+      "script": "스크립트",
+      "audio": "오디오",
+      "custom": "사용자 지정",
+      "customDockable": "사용자 지정(도킹 가능)",
+      "saveLayoutAs": "레이아웃 다른 이름으로 저장…",
+      "resetLayout": "레이아웃 재설정",
+      "resizeLeftPane": "왼쪽 패널 크기 조절",
+      "resizeRightPane": "오른쪽 패널 크기 조절",
+      "closePanel": "패널 닫기",
+      "versionHistory": "버전 기록"
+    },
+    "preview": {
+      "moreOptions": "미리보기 옵션",
+      "stepFrameHint": "←/→ 프레임 이동",
+      "volume": "볼륨"
+    },
+    "toolbar": {
+      "moreTools": "추가 도구",
+      "view": "보기",
+      "barsRuler": "마디 눈금자",
+      "trackHeight": "트랙 높이"
+    },
+    "trackHeader": {
+      "moreActions": "트랙 작업",
+      "targetTrack": "대상 트랙",
+      "syncLock": "동기화 잠금",
+      "effectsChain": "이펙트 체인",
+      "automation": "오토메이션"
+    },
+    "inspector": {
+      "effectControls": "이펙트 컨트롤",
+      "motion": "모션",
+      "color": "색상",
+      "ai": "AI",
+      "shot": "샷"
     }
   }
 }

@@ -3284,7 +3284,11 @@
         "viewClipFullscreen": "Ver clipe {{number}} em tela cheia",
         "viewFullscreen": "Ver em tela cheia",
         "viewStillFullscreen": "Ver ainda {{number}} em tela cheia",
-        "viewTakes": "Ver tomadas"
+        "viewTakes": "Ver tomadas",
+        "takeActions": "Ações do take",
+        "takeActionsNumbered": "Ações do take {{number}}",
+        "setAsCurrent": "Definir como atual",
+        "openAsWorkflow": "Abrir como fluxo de trabalho"
       },
       "shotInspector": {
         "appearsIn": "Aparece em",
@@ -8050,7 +8054,56 @@
       "connectedDescription": "A extensão de navegador do NodeTool permite que o Live Browser Agent controle suas abas conectadas do Chrome, salve resultados como ativos e envie ativos para páginas.",
       "connectedHint": "Conectado ao Chrome. Clique na extensão do NodeTool em qualquer aba para conectá-la.",
       "setupStepsHeading": "Etapas de configuração e reinstalação",
-      "developerDetails": "Detalhes para desenvolvedores"
+      "developerDetails": "Detalhes para desenvolvedores",
+      "connectedHintWithVersion": "Conectado ao Chrome (v{{version}}). Clique na extensão do NodeTool em qualquer aba para conectá-la.",
+      "updateAvailable": "Atualização disponível",
+      "updateAvailableHint": "Extensão v{{current}} conectada · v{{latest}} está disponível",
+      "updateAvailableLegacyHint": "Extensão antiga conectada · v{{latest}} está disponível",
+      "updateAvailableGenericHint": "Há uma versão mais recente da extensão do NodeTool disponível.",
+      "updateSteps": {
+        "downloadOrReveal": "Baixe e descompacte a extensão atualizada, ou use «Mostrar pasta de build» em Detalhes para desenvolvedores abaixo.",
+        "downloadOrCopyPath": "Baixe e descompacte a extensão atualizada, ou copie o caminho local do build em Detalhes para desenvolvedores abaixo.",
+        "downloadOnly": "Baixe e descompacte a extensão atualizada.",
+        "openExtensions": "Abra chrome://extensions no Chrome.",
+        "reloadOrReplace": "Clique no ícone de recarregar na extensão do NodeTool se você substituiu a pasta no mesmo local, ou remova a entrada antiga e clique em “Carregar descompactado” para selecionar a nova pasta."
+      },
+      "versionMismatch": "Incompatibilidade de versão",
+      "reconnectRequired": "Reconexão necessária",
+      "aheadHint": "A extensão v{{current}} é mais recente que esta compilação do NodeTool (v{{latest}})",
+      "aheadGenericHint": "A extensão conectada é mais recente que esta compilação do NodeTool.",
+      "hostOutdatedHint": "A ponte do navegador está executando um processo host antigo",
+      "hostOutdatedSteps": {
+        "reconnect": "Clique em “Conecte-se ao Chrome” abaixo para atualizar o registro da ponte do navegador do NodeTool.",
+        "reload": "Clique no ícone de recarregar na extensão do NodeTool para que o Chrome reinicie a ponte atualizada.",
+        "upgradeOrRepair": "Atualize para a extensão incluída (ou use “Reparar ponte nativa” em Detalhes para desenvolvedores abaixo).",
+        "reloadAndConnect": "Clique no ícone de recarregar na extensão do NodeTool e depois clique em “Conectar extensão” abaixo."
+      },
+      "aheadSteps": {
+        "choose": "Atualize o NodeTool para corresponder à sua extensão do Chrome, ou carregue abaixo a extensão incluída nesta versão do NodeTool.",
+        "replace": "Remova a entrada da extensão mais recente e clique em “Carregar descompactado” para selecionar a pasta correspondente."
+      },
+      "wsDescription": "A extensão do navegador do NodeTool permite que o Agente de navegador ao vivo controle suas abas logadas do Chrome para geração de mídia, salvar resultados como ativos e enviar ativos para páginas. Instale a extensão uma vez e clique em “Conectar extensão”.",
+      "wsInstallHint": "Instale a extensão no Chrome e clique em “Conectar extensão” abaixo.",
+      "connectExtension": "Conectar extensão",
+      "pairedSuccess": "Extensão do Chrome conectada.",
+      "pairPageOpened": "Chrome aberto para concluir a conexão da extensão.",
+      "pairFailed": "Não foi possível parear a extensão do navegador",
+      "wsSteps": {
+        "installOrReveal": "Baixe e descompacte a extensão (ou abra a pasta incluída em Detalhes para desenvolvedores) e carregue-a descompactada em chrome://extensions com o Modo do desenvolvedor ativado.",
+        "installOrCopyPath": "Baixe e descompacte a extensão (ou copie o caminho local do build em Detalhes para desenvolvedores) e carregue-a descompactada em chrome://extensions com o Modo do desenvolvedor ativado.",
+        "installOnly": "Baixe e descompacte a extensão e carregue-a descompactada em chrome://extensions com o Modo do desenvolvedor ativado.",
+        "connect": "Clique em “Conectar extensão” abaixo para parear o Chrome com este servidor NodeTool em um clique.",
+        "attach": "Abra um site para automatizar, clique na extensão do NodeTool e conecte uma aba quando necessário.",
+        "pairAfterUpgrade": "Clique em “Conectar extensão” abaixo após recarregar para parear pela ponte local direta."
+      },
+      "manualPairingHeading": "Pareamento manual",
+      "manualPairingHint": "Cole estes valores no popup da extensão em Configurações de conexão se o pareamento com um clique não conseguir alcançar o Chrome.",
+      "serverUrlLabel": "URL do servidor",
+      "copyServerUrl": "Copiar URL do servidor",
+      "pairingTokenLabel": "Token de pareamento",
+      "copyPairingToken": "Copiar token de pareamento",
+      "legacyBridgeHint": "Ponte nativa legada (necessária apenas para extensões anteriores à 3.0).",
+      "repairNativeBridge": "Reparar ponte nativa"
     },
     "apiKeys": {
       "unavailable": "Indisponível",
@@ -8424,7 +8477,10 @@
         "playLabel": "Clipe de cena",
         "downloadClip": "Baixar clipe",
         "shot_many": "Tiro {{number}}",
-        "shots_many": "{{number}} tiros"
+        "shots_many": "{{number}} tiros",
+        "countSummary_one": "{{count}} clipe de cena",
+        "countSummary_many": "{{count}} clipes de cena",
+        "countSummary_other": "{{count}} clipes de cena"
       }
     }
   },
@@ -8490,7 +8546,10 @@
         "deleteTitle": "Excluir foto?",
         "delete": "Excluir",
         "deleteDescription": "Remova “{{shot}}” do quadro. As fotos e os clipes gerados permanecem na sua biblioteca de ativos.",
-        "duration_many": "{{countLabel}} segundos"
+        "duration_many": "{{countLabel}} segundos",
+        "generateStill": "Gerar quadro",
+        "generateStillTooltip": "Gerar um quadro e escolher o modelo",
+        "generateStillPricedTooltip": "Gerar um quadro e escolher o modelo · cerca de {{cost}}"
       }
     }
   },
@@ -8539,7 +8598,11 @@
         "duplicateShot": "Foto duplicada",
         "moveEarlier": "Mova-se mais cedo",
         "moveLater": "Mover mais tarde",
-        "deleteShot": "Excluir foto"
+        "deleteShot": "Excluir foto",
+        "editShot": "Editar cena",
+        "play": "Reproduzir",
+        "uploadStill": "Enviar quadro",
+        "openAsWorkflow": "Abrir como fluxo de trabalho"
       },
       "shotInsertPoint": {
         "insert": "Insira uma foto",
@@ -10678,7 +10741,13 @@
         "takes": "Leva"
       },
       "title": "Cena {{scene}}, Cena {{shot}}",
-      "untitledEntity": "Referência sem título"
+      "untitledEntity": "Referência sem título",
+      "closeEditor": "Fechar editor de cena",
+      "generateStill": "Gerar quadro",
+      "editStill": "Editar quadro",
+      "closeEditStill": "Fechar editor de quadro",
+      "iterate": "Iterar sobre o clipe…",
+      "deleteShot": "Excluir cena"
     },
     "shotEditTable": {
       "camera": {
@@ -10784,7 +10853,9 @@
       "sound": {
         "label": "Som",
         "placeholder": "Descreva o som ou ambiente"
-      }
+      },
+      "moreDirection": "+ Mais direção",
+      "cameraDetails": "Detalhes da câmera"
     },
     "shotEditViewer": {
       "clip": "Clipe",
@@ -10818,7 +10889,10 @@
       "still": "Ainda assim",
       "stillAlt": "Ainda para filmagem {{shot}}",
       "stillName": "Tiro {{shot}}",
-      "versionPosition": "Versão {{current}} de {{total}}"
+      "versionPosition": "Versão {{current}} de {{total}}",
+      "noClip": "Nenhum clipe foi renderizado ainda.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Ações do palco"
     }
   },
   "i18n-cont-game-06": {
@@ -11314,7 +11388,16 @@
       "shotCountOption_6": "6 tiros",
       "shotCountOption_8": "8 tiros",
       "shotCountOption_10": "10 tiros",
-      "shotCountOption_12": "12 tiros"
+      "shotCountOption_12": "12 tiros",
+      "briefAndStyle": "Briefing e estilo",
+      "closeBriefAndStyle": "Fechar briefing e estilo",
+      "closeSearch": "Fechar busca",
+      "renderStillsCount_one": "Renderizar {{count}} quadro",
+      "renderStillsCount_many": "Renderizar {{count}} quadros",
+      "renderStillsCount_other": "Renderizar {{count}} quadros",
+      "renderClipsCount_one": "Renderizar {{count}} clipe",
+      "renderClipsCount_many": "Renderizar {{count}} clipes",
+      "renderClipsCount_other": "Renderizar {{count}} clipes"
     },
     "storyboard": {
       "errors": {
@@ -13634,7 +13717,24 @@
       "step3": "Abra chrome://extensions, ative o modo Desenvolvedor, clique em Carregar descompactado e escolha essa pasta.",
       "copyAddress": "Copiar endereço",
       "extensionAddressHelp": "O Chrome não abre este endereço a partir de um link, então cole-o na barra de endereço. Se o NodeTool já estiver na lista, clique no botão recarregar.",
-      "step4": "Faça login no ChatGPT e Gemini no Chrome e mantenha essas guias abertas."
+      "step4": "Faça login no ChatGPT e Gemini no Chrome e mantenha essas guias abertas.",
+      "updateExtension": "Atualizar extensão",
+      "updateAvailable": "Atualização da extensão disponível",
+      "updateAvailableWithVersions": "Atualização da extensão disponível (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Atualização da extensão disponível (v{{latest}})",
+      "reconnectExtension": "Reconectar extensão",
+      "aheadWithVersions": "A extensão v{{current}} é mais recente que esta compilação do NodeTool (v{{latest}})",
+      "aheadGeneric": "A extensão conectada é mais recente que esta compilação do NodeTool",
+      "hostOutdated": "A ponte do navegador precisa reconectar após a atualização do NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Atualização da extensão do Chrome disponível (v{{current}} → v{{latest}}). Recarregue a extensão no Chrome para manter os provedores do navegador sincronizados.",
+        "outdatedGeneric": "Há uma versão mais recente da extensão do NodeTool para Chrome disponível.",
+        "legacyWithVersion": "Sua extensão do Chrome conectada é uma compilação antiga (v{{latest}} está disponível). Atualize-a em Configurações → Extensão do navegador.",
+        "legacyGeneric": "Sua extensão do Chrome conectada é uma compilação antiga. Atualize-a em Configurações → Extensão do navegador.",
+        "aheadWithVersions": "A extensão do Chrome v{{current}} é mais recente que esta compilação do NodeTool (v{{latest}}). Atualize o NodeTool ou carregue a extensão incluída correspondente.",
+        "aheadGeneric": "Sua extensão do Chrome conectada é mais recente que esta compilação do NodeTool.",
+        "hostOutdated": "A ponte do navegador do NodeTool está executando um processo host antigo. Clique em “Conecte-se ao Chrome” nas configurações de Extensão do navegador e recarregue a extensão."
+      }
     },
     "groupNode": {
       "defaultTitle": "Grupo",
@@ -15986,11 +16086,6 @@
       "newFolderName": "Novo nome de pasta",
       "newFolder": "Nova pasta…",
       "createError": "Não foi possível criar a pasta: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Fluxos de trabalho",
-      "searchPlaceholder": "Fluxos de trabalho de pesquisa",
-      "noWorkflows": "Sem fluxos de trabalho"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16029,10 +16124,6 @@
         "favorites": {
           "title": "Ainda não há favoritos",
           "description": "Marque um ativo com estrela para encontrá-lo aqui em qualquer pasta."
-        },
-        "workflow": {
-          "title": "Nenhuma saída deste fluxo de trabalho ainda",
-          "description": "Execute o fluxo de trabalho para gerar ativos ou solte arquivos aqui para adicionar entradas."
         },
         "folder": {
           "title": "Esta pasta está vazia",
@@ -22891,7 +22982,6 @@
       "appSecondary": "Uma tela simples que qualquer pessoa pode executar.",
       "startFromExample": "Começar de um exemplo",
       "newGame": "Novo jogo",
-      "blankTypesSecondary": "Esboço, texto, modelo 3D, script",
       "gameLabel": "Jogo",
       "gameSecondary": "Crie e teste um jogo 2D ou 3D."
     },
@@ -23052,6 +23142,47 @@
         "grid": "Visualização em grade",
         "list": "Visualização em lista"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Simples",
+      "edit": "Edição",
+      "script": "Roteiro",
+      "audio": "Áudio",
+      "custom": "Personalizado",
+      "customDockable": "Personalizado (encaixável)",
+      "saveLayoutAs": "Salvar layout como…",
+      "resetLayout": "Redefinir layout",
+      "resizeLeftPane": "Redimensionar painel esquerdo",
+      "resizeRightPane": "Redimensionar painel direito",
+      "closePanel": "Fechar painel",
+      "versionHistory": "Histórico de versões"
+    },
+    "preview": {
+      "moreOptions": "Opções de visualização",
+      "stepFrameHint": "←/→ quadro a quadro",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Mais ferramentas",
+      "view": "Visualizar",
+      "barsRuler": "Régua de compassos",
+      "trackHeight": "Altura da faixa"
+    },
+    "trackHeader": {
+      "moreActions": "Ações da faixa",
+      "targetTrack": "Faixa de destino",
+      "syncLock": "Bloqueio de sincronização",
+      "effectsChain": "Cadeia de efeitos",
+      "automation": "Automação"
+    },
+    "inspector": {
+      "effectControls": "Controles de efeitos",
+      "motion": "Movimento",
+      "color": "Cor",
+      "ai": "IA",
+      "shot": "Cena"
     }
   }
 }

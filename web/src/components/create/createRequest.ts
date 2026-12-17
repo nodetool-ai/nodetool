@@ -67,10 +67,20 @@ const compact = (request: Record<string, unknown>): GenerateMediaRequest =>
     )
   ) as GenerateMediaRequest;
 
+/** Extra capability flags that alter how `wireRequest` packages references. */
+export interface WireRequestOptions {
+  /**
+   * Forward attached image references on `mode: "image"` requests. Enable only
+   * when the chosen image model supports `image_to_image`.
+   */
+  imageReferences?: boolean;
+}
+
 /** The `generate_media` payload for one composer request and its references. */
 export const wireRequest = (
   request: MediaGenerationRequest,
-  references: readonly CreateReference[]
+  references: readonly CreateReference[],
+  options?: WireRequestOptions
 ): GenerateMediaRequest => {
   const { mode, extend_direction: extendDirection, ...settings } = request;
   const { images, videos } = splitReferences(references);
@@ -78,6 +88,13 @@ export const wireRequest = (
   const base = { ...settings, variations: 1 };
   switch (mode) {
     case "image":
+      if (options?.imageReferences && images.length > 0) {
+        return compact({
+          ...base,
+          mode: "image",
+          reference_images: imageRefs(images)
+        });
+      }
       return compact({ ...base, mode: "image" });
     case "image_edit":
       return compact({
@@ -126,9 +143,10 @@ export const wireRequest = (
 export const createSettingsRequest = (
   mode: CreateMode,
   settings: CreateSettings,
-  references: readonly CreateReference[] = []
+  references: readonly CreateReference[] = [],
+  options?: WireRequestOptions
 ): GenerateMediaRequest =>
-  wireRequest(buildMediaGenerationRequest(mode, settings), references);
+  wireRequest(buildMediaGenerationRequest(mode, settings), references, options);
 
 /** One request per take, each with its own seed. */
 export const buildCreateBatch = (
@@ -137,9 +155,10 @@ export const buildCreateBatch = (
   prompt: string,
   count: number,
   references: readonly CreateReference[] = [],
-  seeds: readonly number[] = batchSeeds(count)
+  seeds: readonly number[] = batchSeeds(count),
+  options?: WireRequestOptions
 ): CreateRequestData[] => {
-  const base = createSettingsRequest(mode, settings, references);
+  const base = createSettingsRequest(mode, settings, references, options);
   return Array.from({ length: count }, (_, index) => ({
     ...base,
     prompt,
@@ -164,7 +183,7 @@ const MODE_SLICE: Record<CreateMode, keyof Omit<CreateSettings, "presetIds">> = 
 export const createModelFor = (
   mode: CreateMode,
   settings: CreateSettings
-): { id?: string | null; provider?: string | null } | null =>
+): { id?: string | null; provider?: string | null; supported_tasks?: string[] } | null =>
   settings[MODE_SLICE[mode]].model ?? null;
 
 /** What each mode needs attached before it can run. */

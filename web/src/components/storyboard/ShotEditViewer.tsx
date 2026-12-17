@@ -21,17 +21,23 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import CheckIcon from "@mui/icons-material/Check";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import FlipIcon from "@mui/icons-material/Flip";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 
 import {
   Box,
   Caption,
   EditorButton,
+  EditorMenu,
   FlexColumn,
   FlexRow,
   MagicGenerationFill,
+  MenuItemPrimitive,
+  Popover,
   ResponsiveImage,
   ToggleGroup,
   ToggleOption,
@@ -59,9 +65,15 @@ import { isShotGenerating } from "./ShotStatusPill";
 import { copiedStill, flippedStill } from "./shotImageEdits";
 import { syncShotClipToTimeline } from "../../stores/storyboard/timelineSync";
 
+export type ShotEditMedium = "still" | "clip";
+
 interface ShotEditViewerProps {
   boardId: string;
   shot: Shot;
+  /** Controlled active stage medium (synced with ShotEditPanel's header CTA and takes strip). */
+  medium?: ShotEditMedium;
+  /** Called whenever the viewer switches between still and clip. */
+  onMediumChange?: (medium: ShotEditMedium) => void;
   /** Hides every edit on a board that cannot be changed. */
   readOnly?: boolean;
   /** Closes the dialog when an action moves the creator to another tab. */
@@ -70,7 +82,7 @@ interface ShotEditViewerProps {
   onBeforeImageEditor?: () => Promise<boolean>;
 }
 
-type Medium = "still" | "clip";
+type Medium = ShotEditMedium;
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
@@ -150,7 +162,7 @@ const initialPreviewState = (shot: Shot): PreviewState => ({
   clip: currentIndex(versionsOf(shot, "clip"), shot.clip)
 });
 
-const defaultMedium = (shot: Shot): Medium =>
+export const defaultShotEditMedium = (shot: Shot): Medium =>
   shot.clip || (!shot.keyframe && versionsOf(shot, "clip").length > 0)
     ? "clip"
     : "still";
@@ -158,6 +170,8 @@ const defaultMedium = (shot: Shot): Medium =>
 const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
   boardId,
   shot,
+  medium: controlledMedium,
+  onMediumChange,
   readOnly,
   onLeave,
   onBeforeImageEditor
@@ -166,16 +180,31 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language);
   const stillVersions = stillVersionsOf(shot);
   const clipVersions = clipVersionsOf(shot);
-  const hasClip =
-    clipVersions.length > 0 &&
+  const isMotionGraphicsOnly =
     resolveEffectiveProductionRequirement(undefined, shot.production)
-      ?.media_strategy !== "still_motion_graphics";
+      ?.media_strategy === "still_motion_graphics";
+  const hasClip = clipVersions.length > 0 && !isMotionGraphicsOnly;
+  const allowClipTab = !isMotionGraphicsOnly && (!readOnly || hasClip);
   const [mediumState, setMediumState] = useState(() => ({
     shotId: shot.id,
-    value: defaultMedium(shot)
+    value: defaultShotEditMedium(shot)
   }));
+  const [zoomAnchor, setZoomAnchor] = useState<HTMLElement | null>(null);
+  const [stageMenuAnchor, setStageMenuAnchor] = useState<HTMLElement | null>(
+    null
+  );
+  const setActiveMedium = useCallback(
+    (next: Medium) => {
+      setMediumState({ shotId: shot.id, value: next });
+      onMediumChange?.(next);
+    },
+    [shot.id, onMediumChange]
+  );
   const medium =
-    mediumState.shotId === shot.id ? mediumState.value : defaultMedium(shot);
+    controlledMedium ??
+    (mediumState.shotId === shot.id
+      ? mediumState.value
+      : defaultShotEditMedium(shot));
   const [previewState, setPreviewState] = useState(() =>
     initialPreviewState(shot)
   );
@@ -197,6 +226,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
         still: newest
       }));
       setMediumState({ shotId: shot.id, value: "still" });
+      onMediumChange?.("still");
     }
   }
   // A take made current outside the viewer, such as a click in the takes
@@ -236,6 +266,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
             : currentIndex(clipVersions, shot.clip)
       }));
       setMediumState({ shotId: shot.id, value: shownMedium });
+      onMediumChange?.(shownMedium);
     }
   }
   const [zoom, setZoom] = useState(1);
@@ -259,7 +290,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
   const uploadAsset = useAssetUpload((state) => state.uploadAsset);
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
 
-  const shown: Medium = hasClip ? medium : "still";
+  const shown: Medium = allowClipTab ? medium : "still";
   const versions = shown === "clip" ? clipVersions : stillVersions;
   const current = shown === "clip" ? shot.clip : shot.keyframe;
   const effectivePreview =
@@ -366,10 +397,10 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
   const handleMedium = useCallback(
     (_event: React.MouseEvent<HTMLElement>, next: Medium | null) => {
       if (next) {
-        setMediumState({ shotId: shot.id, value: next });
+        setActiveMedium(next);
       }
     },
-    [shot.id]
+    [setActiveMedium]
   );
 
   /** Upload a rendered still and make it the shot's current still. */
@@ -568,6 +599,12 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
               alt={t("screens4_16.shotEditViewer.stillAlt", { shot: localizedShotNumber })}
               fit="contain"
             />
+          ) : shown === "clip" ? (
+            <Caption color="muted">
+              {t("screens4_16.shotEditViewer.noClip", {
+                defaultValue: "No clip has been rendered yet."
+              })}
+            </Caption>
           ) : (
             <Caption color="muted">{t("screens4_16.shotEditViewer.noStill")}</Caption>
           )}
@@ -581,7 +618,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
       </Box>
 
       <FlexRow align="center" gap={SPACING.sm} wrap>
-        {hasClip && (
+        {allowClipTab && (
           <ToggleGroup
             exclusive
             size="small"
@@ -594,129 +631,177 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
             <ToggleOption value="clip">{t("screens4_16.shotEditViewer.clip")}</ToggleOption>
           </ToggleGroup>
         )}
-        <ToolbarIconButton
-          icon={<ChevronLeftIcon fontSize="inherit" />}
-          tooltip={t("screens4_16.shotEditViewer.previousVersion")}
-          ariaLabel={t("screens4_16.shotEditViewer.previousVersion")}
-          onClick={handlePrevious}
-          disabled={index <= 0}
-        />
-        <Box sx={pagerSx} data-testid="shot-version-pager">
-          {versions.length > 0
-            ? t("screens4_16.shotEditViewer.versionPosition", {
-                current: numberFormat.format(index + 1),
-                total: numberFormat.format(versions.length)
-              })
-            : t("screens4_16.shotEditViewer.noVersions")}
-        </Box>
-        <ToolbarIconButton
-          icon={<ChevronRightIcon fontSize="inherit" />}
-          tooltip={t("screens4_16.shotEditViewer.nextVersion")}
-          ariaLabel={t("screens4_16.shotEditViewer.nextVersion")}
-          onClick={handleNext}
-          disabled={index >= versions.length - 1}
-        />
-        <ZoomControls
-          zoom={zoom}
-          onZoomChange={handleZoom}
-          minZoom={MIN_ZOOM}
-          maxZoom={MAX_ZOOM}
-          buttonSize="small"
-        />
-        {/* Fingers drag the zoomed take directly; the buttons are for
-            pointers and keyboards. */}
-        <FlexRow
-          role="group"
-          aria-label={t("screens4_16.shotEditViewer.panControls")}
-          gap={SPACING.micro}
-          sx={{ "@media (pointer: coarse)": { display: "none" } }}
-        >
-          <ToolbarIconButton
-            icon={<ArrowUpwardIcon fontSize="inherit" />}
-            tooltip={t("screens4_16.shotEditViewer.panUp")}
-            ariaLabel={t("screens4_16.shotEditViewer.panUp")}
-            onClick={() => nudgePan(0, -PAN_STEP)}
-            disabled={!previewed}
-          />
-          <ToolbarIconButton
-            icon={<ArrowDownwardIcon fontSize="inherit" />}
-            tooltip={t("screens4_16.shotEditViewer.panDown")}
-            ariaLabel={t("screens4_16.shotEditViewer.panDown")}
-            onClick={() => nudgePan(0, PAN_STEP)}
-            disabled={!previewed}
-          />
-          <ToolbarIconButton
-            icon={<ArrowBackIcon fontSize="inherit" />}
-            tooltip={t("screens4_16.shotEditViewer.panLeft")}
-            ariaLabel={t("screens4_16.shotEditViewer.panLeft")}
-            onClick={() => nudgePan(-PAN_STEP, 0)}
-            disabled={!previewed}
-          />
-          <ToolbarIconButton
-            icon={<ArrowForwardIcon fontSize="inherit" />}
-            tooltip={t("screens4_16.shotEditViewer.panRight")}
-            ariaLabel={t("screens4_16.shotEditViewer.panRight")}
-            onClick={() => nudgePan(PAN_STEP, 0)}
-            disabled={!previewed}
-          />
-        </FlexRow>
-        {versions.length > 0 && (
-          <Caption color="secondary">
-            {isCurrent
-              ? t("screens4_16.shotEditViewer.currentTake", {
-                  take: numberFormat.format(index + 1),
-                  type: shown === "clip"
-                    ? t("screens4_16.shotEditViewer.clip")
-                    : t("screens4_16.shotEditViewer.still")
-                })
-              : current
-                ? t("screens4_16.shotEditViewer.previewingTakeWithCurrent", {
-                    take: numberFormat.format(index + 1),
-                    currentTake: numberFormat.format(acceptedIndex + 1),
-                    type: shown === "clip"
-                      ? t("screens4_16.shotEditViewer.clip")
-                      : t("screens4_16.shotEditViewer.still")
-                  })
-                : t("screens4_16.shotEditViewer.previewingTakeNoCurrent", {
-                    take: numberFormat.format(index + 1),
-                    type: shown === "clip"
-                      ? t("screens4_16.shotEditViewer.clip")
-                      : t("screens4_16.shotEditViewer.still")
-                  })}
-          </Caption>
-        )}
-        {!readOnly && previewed && !isCurrent && (
-          <EditorButton
-            size="small"
-            onClick={handleAccept}
-            aria-label={t("screens4_16.shotEditViewer.setCurrentAriaLabel", {
-              type: shown === "clip"
-                ? t("screens4_16.shotEditViewer.clip")
-                : t("screens4_16.shotEditViewer.still"),
-              take: numberFormat.format(index + 1)
-            })}
-          >
-            {t("screens4_16.shotEditViewer.setCurrent")}
-          </EditorButton>
-        )}
-        <Box sx={{ flex: 1 }} />
-        {!readOnly && (
+        {versions.length > 1 && (
           <>
             <ToolbarIconButton
-              icon={<FlipIcon fontSize="inherit" />}
-              tooltip={t("screens4_16.shotEditViewer.flipTooltip")}
-              ariaLabel={t("screens4_16.shotEditViewer.flip")}
-              onClick={() => void handleFlip()}
-              disabled={!canEditStill}
+              icon={<ChevronLeftIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.previousVersion")}
+              ariaLabel={t("screens4_16.shotEditViewer.previousVersion")}
+              onClick={handlePrevious}
+              disabled={index <= 0}
             />
-            <EditorButton
-              size="small"
-              onClick={() => void handleOpenImageEditor()}
-              disabled={!canEditStill}
-              tooltip={t("screens4_16.shotEditViewer.openEditorTooltip")}
+            <Box sx={pagerSx} data-testid="shot-version-pager">
+              {t("screens4_16.shotEditViewer.versionPosition", {
+                current: numberFormat.format(index + 1),
+                total: numberFormat.format(versions.length)
+              })}
+            </Box>
+            <ToolbarIconButton
+              icon={<ChevronRightIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.nextVersion")}
+              ariaLabel={t("screens4_16.shotEditViewer.nextVersion")}
+              onClick={handleNext}
+              disabled={index >= versions.length - 1}
+            />
+            <Caption color="secondary">
+              {isCurrent
+                ? t("screens4_16.shotEditViewer.currentTake", {
+                    take: numberFormat.format(index + 1),
+                    type:
+                      shown === "clip"
+                        ? t("screens4_16.shotEditViewer.clip")
+                        : t("screens4_16.shotEditViewer.still")
+                  })
+                : current
+                  ? t("screens4_16.shotEditViewer.previewingTakeWithCurrent", {
+                      take: numberFormat.format(index + 1),
+                      currentTake: numberFormat.format(acceptedIndex + 1),
+                      type:
+                        shown === "clip"
+                          ? t("screens4_16.shotEditViewer.clip")
+                          : t("screens4_16.shotEditViewer.still")
+                    })
+                  : t("screens4_16.shotEditViewer.previewingTakeNoCurrent", {
+                      take: numberFormat.format(index + 1),
+                      type:
+                        shown === "clip"
+                          ? t("screens4_16.shotEditViewer.clip")
+                          : t("screens4_16.shotEditViewer.still")
+                    })}
+            </Caption>
+          </>
+        )}
+        {zoom > 1 && (
+          <FlexRow
+            role="group"
+            aria-label={t("screens4_16.shotEditViewer.panControls")}
+            gap={SPACING.micro}
+            sx={{ "@media (pointer: coarse)": { display: "none" } }}
+          >
+            <ToolbarIconButton
+              icon={<ArrowUpwardIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.panUp")}
+              ariaLabel={t("screens4_16.shotEditViewer.panUp")}
+              onClick={() => nudgePan(0, -PAN_STEP)}
+              disabled={!previewed}
+            />
+            <ToolbarIconButton
+              icon={<ArrowDownwardIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.panDown")}
+              ariaLabel={t("screens4_16.shotEditViewer.panDown")}
+              onClick={() => nudgePan(0, PAN_STEP)}
+              disabled={!previewed}
+            />
+            <ToolbarIconButton
+              icon={<ArrowBackIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.panLeft")}
+              ariaLabel={t("screens4_16.shotEditViewer.panLeft")}
+              onClick={() => nudgePan(-PAN_STEP, 0)}
+              disabled={!previewed}
+            />
+            <ToolbarIconButton
+              icon={<ArrowForwardIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.panRight")}
+              ariaLabel={t("screens4_16.shotEditViewer.panRight")}
+              onClick={() => nudgePan(PAN_STEP, 0)}
+              disabled={!previewed}
+            />
+          </FlexRow>
+        )}
+        <Box sx={{ flex: 1 }} />
+        <EditorButton
+          size="small"
+          onClick={(event) => setZoomAnchor(event.currentTarget)}
+          aria-label={t("screens4_16.shotEditViewer.zoomMenu", {
+            defaultValue: "Zoom"
+          })}
+          aria-haspopup="dialog"
+          aria-expanded={zoomAnchor !== null}
+          data-testid="shot-stage-zoom-trigger"
+        >
+          {`${Math.round(zoom * 100)}%`}
+        </EditorButton>
+        <Popover
+          open={zoomAnchor !== null}
+          anchorEl={zoomAnchor}
+          onClose={() => setZoomAnchor(null)}
+          placement="top-right"
+        >
+          <Box sx={{ p: SPACING.sm }}>
+            <ZoomControls
+              zoom={zoom}
+              onZoomChange={handleZoom}
+              minZoom={MIN_ZOOM}
+              maxZoom={MAX_ZOOM}
+              buttonSize="small"
+            />
+          </Box>
+        </Popover>
+        {!readOnly &&
+          Boolean((previewed && !isCurrent) || (shown === "still" && previewed)) && (
+          <>
+            <ToolbarIconButton
+              icon={<MoreVertIcon fontSize="inherit" />}
+              tooltip={t("screens4_16.shotEditViewer.stageActions", {
+                defaultValue: "Stage actions"
+              })}
+              ariaLabel={t("screens4_16.shotEditViewer.stageActions", {
+                defaultValue: "Stage actions"
+              })}
+              aria-haspopup="menu"
+              aria-expanded={stageMenuAnchor !== null}
+              onClick={(event) => setStageMenuAnchor(event.currentTarget)}
+            />
+            <EditorMenu
+              open={stageMenuAnchor !== null}
+              anchorEl={stageMenuAnchor}
+              onClose={() => setStageMenuAnchor(null)}
+              anchorOrigin={{ vertical: "top", horizontal: "right" }}
+              transformOrigin={{ vertical: "bottom", horizontal: "right" }}
             >
-              {t("screens4_16.shotEditViewer.openEditor")}
-            </EditorButton>
+              {previewed && !isCurrent && (
+                <MenuItemPrimitive
+                  icon={<CheckIcon fontSize="small" />}
+                  label={t("screens4_16.shotEditViewer.setCurrent")}
+                  onClick={() => {
+                    setStageMenuAnchor(null);
+                    handleAccept();
+                  }}
+                />
+              )}
+              {shown === "still" && (
+                <MenuItemPrimitive
+                  icon={<FlipIcon fontSize="small" />}
+                  label={t("screens4_16.shotEditViewer.flip")}
+                  disabled={!canEditStill}
+                  onClick={() => {
+                    setStageMenuAnchor(null);
+                    void handleFlip();
+                  }}
+                />
+              )}
+              {shown === "still" && (
+                <MenuItemPrimitive
+                  icon={<EditOutlinedIcon fontSize="small" />}
+                  label={t("screens4_16.shotEditViewer.openEditor")}
+                  disabled={!canEditStill}
+                  onClick={() => {
+                    setStageMenuAnchor(null);
+                    void handleOpenImageEditor();
+                  }}
+                />
+              )}
+            </EditorMenu>
           </>
         )}
       </FlexRow>

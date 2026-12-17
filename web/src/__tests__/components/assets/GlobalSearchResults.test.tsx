@@ -47,12 +47,41 @@ jest.mock("../../../stores/ContextMenuStore", () => ({
   }
 }));
 
+const mockSetGlobalSearchResults = jest.fn();
+const mockSearchAssets = jest.fn();
+const mockSetGlobalSearchPagination = jest.fn();
+const mockSetGlobalSearchLoadingMore = jest.fn();
+let mockPagination = {
+  query: "test",
+  scopeKey: "project-a",
+  nextCursor: null as string | null,
+  totalCount: null as number | null,
+  isSearching: false,
+  isLoadingMore: false
+};
+
+jest.mock("../../../serverState/useAssetSearch", () => ({
+  GLOBAL_SEARCH_PAGE_SIZE: 100,
+  useAssetSearch: () => ({
+    searchAssets: mockSearchAssets,
+    isSearching: false,
+    scopeKey: "project-a",
+    pagination: mockPagination,
+    setGlobalSearchPagination: mockSetGlobalSearchPagination,
+    setGlobalSearchLoadingMore: mockSetGlobalSearchLoadingMore
+  })
+}));
+
 jest.mock("../../../stores/AssetGridStore", () => ({
   useAssetGridStore: (
-    selector: (state: { globalSearchQuery: string }) => unknown
+    selector: (state: {
+      globalSearchQuery: string;
+      setGlobalSearchResults: jest.Mock;
+    }) => unknown
   ) => {
     const mockState = {
-      globalSearchQuery: "test"
+      globalSearchQuery: "test",
+      setGlobalSearchResults: mockSetGlobalSearchResults
     };
     return selector(mockState);
   }
@@ -63,6 +92,18 @@ const renderWithTheme = (component: React.ReactElement) => {
 };
 
 describe("GlobalSearchResults - Stability", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPagination = {
+      query: "test",
+      scopeKey: "project-a",
+      nextCursor: null,
+      totalCount: null,
+      isSearching: false,
+      isLoadingMore: false
+    };
+  });
+
   const mockAssets: AssetWithPath[] = [
     {
       id: "1",
@@ -162,5 +203,51 @@ describe("GlobalSearchResults - Stability", () => {
     expect(() => {
       renderWithTheme(<GlobalSearchResults results={largeAssetList} />);
     }).not.toThrow();
+  });
+
+  it("displays server total separately from loaded count and loads the next page", async () => {
+    mockPagination = {
+      query: "test",
+      scopeKey: "project-a",
+      nextCursor: "cursor-2",
+      totalCount: 250,
+      isSearching: false,
+      isLoadingMore: false
+    };
+    const nextAsset: AssetWithPath = {
+      ...mockAssets[0],
+      id: "2",
+      name: "page2-image.jpg"
+    };
+    mockSearchAssets.mockResolvedValueOnce({
+      assets: [mockAssets[0], nextAsset],
+      next_cursor: "cursor-3",
+      total_count: 250
+    });
+
+    renderWithTheme(<GlobalSearchResults results={mockAssets} />);
+
+    expect(screen.getByTestId("global-search-results-count")).toHaveTextContent(
+      /250 results for "test" · 1 of 250/i
+    );
+
+    await userEvent.click(screen.getByTestId("global-search-load-more"));
+
+    expect(mockSearchAssets).toHaveBeenCalledWith(
+      "test",
+      undefined,
+      100,
+      "cursor-2",
+      expect.any(AbortSignal)
+    );
+    expect(mockSetGlobalSearchResults).toHaveBeenCalledWith([
+      mockAssets[0],
+      nextAsset
+    ]);
+    expect(mockSetGlobalSearchPagination).toHaveBeenCalledWith({
+      query: "test",
+      nextCursor: "cursor-3",
+      totalCount: 250
+    });
   });
 });

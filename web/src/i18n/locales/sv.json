@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Visa klippet {{number}} i helskärmsläge",
         "viewFullscreen": "Visa helskärm",
         "viewStillFullscreen": "Visa stillbild {{number}} helskärm",
-        "viewTakes": "Utsikten tar"
+        "viewTakes": "Utsikten tar",
+        "takeActions": "Tagningsåtgärder",
+        "takeActionsNumbered": "Åtgärder för tagning {{number}}",
+        "setAsCurrent": "Ange som aktuell",
+        "openAsWorkflow": "Öppna som arbetsflöde"
       },
       "shotInspector": {
         "appearsIn": "Visas i",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "Webbläsartillägget NodeTool låter Live Browser Agent styra dina inloggade Chrome-flikar, spara resultat som tillgångar och ladda upp tillgångar på sidor.",
       "connectedHint": "Ansluten till Chrome. Klicka på NodeTool-tillägget på valfri flik för att koppla den.",
       "setupStepsHeading": "Steg för installation och ominstallation",
-      "developerDetails": "Utvecklardetaljer"
+      "developerDetails": "Utvecklardetaljer",
+      "connectedHintWithVersion": "Ansluten till Chrome (v{{version}}). Klicka på NodeTool-tillägget på valfri flik för att koppla den.",
+      "updateAvailable": "Uppdatering tillgänglig",
+      "updateAvailableHint": "Tillägg v{{current}} anslutet · v{{latest}} är tillgänglig",
+      "updateAvailableLegacyHint": "Äldre tillägg anslutet · v{{latest}} är tillgänglig",
+      "updateAvailableGenericHint": "En nyare version av NodeTool-tillägget är tillgänglig.",
+      "updateSteps": {
+        "downloadOrReveal": "Ladda ner och packa upp det uppdaterade tillägget, eller använd ”Visa byggmapp” under Utvecklardetaljer nedan.",
+        "downloadOrCopyPath": "Ladda ner och packa upp det uppdaterade tillägget, eller kopiera den lokala byggsökvägen under Utvecklardetaljer nedan.",
+        "downloadOnly": "Ladda ner och packa upp det uppdaterade tillägget.",
+        "openExtensions": "Öppna chrome://extensions i Chrome.",
+        "reloadOrReplace": "Klicka på uppdatera-ikonen på NodeTool-tillägget om du ersatte mappen på plats, eller ta bort den gamla posten och klicka på ”Ladda uppackad” för att välja den nya mappen."
+      },
+      "versionMismatch": "Versionskonflikt",
+      "reconnectRequired": "Återanslutning krävs",
+      "aheadHint": "Tillägget v{{current}} är nyare än den här NodeTool-versionen (v{{latest}})",
+      "aheadGenericHint": "Det anslutna tillägget är nyare än den här NodeTool-versionen.",
+      "hostOutdatedHint": "Webbläsarbryggan kör en äldre värdprocess",
+      "hostOutdatedSteps": {
+        "reconnect": "Klicka på ”Anslut till Chrome” nedan för att uppdatera registreringen av NodeTools webbläsarbrygga.",
+        "reload": "Klicka på uppdatera-ikonen på NodeTool-tillägget så att Chrome startar om den uppdaterade bryggan.",
+        "upgradeOrRepair": "Uppdatera till det medföljande tillägget (eller använd ”Reparera lokal brygga” under Utvecklardetaljer nedan).",
+        "reloadAndConnect": "Klicka på uppdatera-ikonen på NodeTool-tillägget och klicka sedan på ”Anslut tillägg” nedan."
+      },
+      "aheadSteps": {
+        "choose": "Uppdatera NodeTool så att det matchar ditt Chrome-tillägg, eller ladda tillägget som följer med den här NodeTool-versionen nedan.",
+        "replace": "Ta bort den nyare tilläggsposten och klicka på ”Ladda uppackad” för att välja rätt mapp."
+      },
+      "wsDescription": "Webbläsartillägget för NodeTool låter Live-webbläsaragenten styra dina inloggade Chrome-flikar för mediagenerering, spara resultat som resurser och ladda upp resurser på sidor. Installera tillägget en gång och klicka sedan på ”Anslut tillägg”.",
+      "wsInstallHint": "Installera tillägget i Chrome och klicka sedan på ”Anslut tillägg” nedan.",
+      "connectExtension": "Anslut tillägg",
+      "pairedSuccess": "Chrome-tillägget anslutet.",
+      "pairPageOpened": "Öppnade Chrome för att slutföra anslutningen av tillägget.",
+      "pairFailed": "Det gick inte att parkoppla webbläsartillägget",
+      "wsSteps": {
+        "installOrReveal": "Ladda ner och packa upp tillägget (eller öppna den medföljande mappen under Utvecklardetaljer) och ladda det sedan uppackat på chrome://extensions med utvecklarläge på.",
+        "installOrCopyPath": "Ladda ner och packa upp tillägget (eller kopiera den lokala byggsökvägen under Utvecklardetaljer) och ladda det sedan uppackat på chrome://extensions med utvecklarläge på.",
+        "installOnly": "Ladda ner och packa upp tillägget och ladda det sedan uppackat på chrome://extensions med utvecklarläge på.",
+        "connect": "Klicka på ”Anslut tillägg” nedan för att parkoppla Chrome med den här NodeTool-servern med ett klick.",
+        "attach": "Öppna en webbplats att automatisera, klicka på NodeTool-tillägget och koppla en flik vid behov.",
+        "pairAfterUpgrade": "Klicka på ”Anslut tillägg” nedan efter omladdning för att parkoppla över den direkta lokala bryggan."
+      },
+      "manualPairingHeading": "Manuell parkoppling",
+      "manualPairingHint": "Klistra in dessa i tilläggets popup under Anslutningsinställningar om parkoppling med ett klick inte når Chrome.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Kopiera server-URL",
+      "pairingTokenLabel": "Parkopplingstoken",
+      "copyPairingToken": "Kopiera parkopplingstoken",
+      "legacyBridgeHint": "Äldre native messaging-brygga (behövs bara för tillägg före 3.0).",
+      "repairNativeBridge": "Reparera lokal brygga"
     },
     "apiKeys": {
       "unavailable": "Ej tillgänglig",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "Rensat klipp",
         "playLabel": "Scenklipp",
-        "downloadClip": "Ladda ner klipp"
+        "downloadClip": "Ladda ner klipp",
+        "countSummary_one": "{{count}} scenklipp",
+        "countSummary_other": "{{count}} scenklipp"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "Den sista bilden av bilden {{number}} kunde inte användas. {{error}}",
         "deleteTitle": "Ta bort bilden?",
         "delete": "Ta bort",
-        "deleteDescription": "Ta bort \"{{shot}}\" från kortet. Genererade stillbilder och klipp finns kvar i ditt tillgångsbibliotek."
+        "deleteDescription": "Ta bort \"{{shot}}\" från kortet. Genererade stillbilder och klipp finns kvar i ditt tillgångsbibliotek.",
+        "generateStill": "Skapa stillbild",
+        "generateStillTooltip": "Skapa en stillbild och välj modell",
+        "generateStillPricedTooltip": "Skapa en stillbild och välj modell · ca {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "Dubblettbild",
         "moveEarlier": "Flytta tidigare",
         "moveLater": "Flytta senare",
-        "deleteShot": "Ta bort bild"
+        "deleteShot": "Ta bort bild",
+        "editShot": "Redigera tagning",
+        "play": "Spela",
+        "uploadStill": "Ladda upp stillbild",
+        "openAsWorkflow": "Öppna som arbetsflöde"
       },
       "shotInsertPoint": {
         "insert": "Sätt in ett skott",
@@ -10523,7 +10585,13 @@
         "takes": "Tar"
       },
       "title": "Scen {{scene}}, bild {{shot}}",
-      "untitledEntity": "Namnlös referens"
+      "untitledEntity": "Namnlös referens",
+      "closeEditor": "Stäng tagningsredigerare",
+      "generateStill": "Skapa stillbild",
+      "editStill": "Redigera stillbild",
+      "closeEditStill": "Stäng stillbildsredigerare",
+      "iterate": "Vidareutveckla klipp…",
+      "deleteShot": "Ta bort tagning"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "Ljud",
         "placeholder": "Beskriv ljud eller atmosfär"
-      }
+      },
+      "moreDirection": "+ Mer regi",
+      "cameraDetails": "Kameradetaljer"
     },
     "shotEditViewer": {
       "clip": "Klipp",
@@ -10663,7 +10733,10 @@
       "still": "Ändå",
       "stillAlt": "Fortfarande för skott {{shot}}",
       "stillName": "Skott {{shot}}",
-      "versionPosition": "Version {{current}} av {{total}}"
+      "versionPosition": "Version {{current}} av {{total}}",
+      "noClip": "Inget klipp har renderats än.",
+      "zoomMenu": "Zooma",
+      "stageActions": "Visningsåtgärder"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6 skott",
       "shotCountOption_8": "8 skott",
       "shotCountOption_10": "10 skott",
-      "shotCountOption_12": "12 skott"
+      "shotCountOption_12": "12 skott",
+      "briefAndStyle": "Brief och stil",
+      "closeBriefAndStyle": "Stäng brief och stil",
+      "closeSearch": "Stäng sökning",
+      "renderStillsCount_one": "Rendera {{count}} stillbild",
+      "renderStillsCount_other": "Rendera {{count}} stillbilder",
+      "renderClipsCount_one": "Rendera {{count}} klipp",
+      "renderClipsCount_other": "Rendera {{count}} klipp"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "Öppna chrome://extensions, aktivera utvecklarläget, klicka på Ladda upp packat och välj den mappen.",
       "copyAddress": "Kopiera adress",
       "extensionAddressHelp": "Chrome öppnar inte den här adressen från en länk, så klistra in den i adressfältet. Om NodeTool redan finns i listan, klicka på dess återladdningsknapp istället.",
-      "step4": "Logga in på ChatGPT och Gemini i Chrome och håll flikarna öppna."
+      "step4": "Logga in på ChatGPT och Gemini i Chrome och håll flikarna öppna.",
+      "updateExtension": "Uppdatera tillägg",
+      "updateAvailable": "Tilläggsuppdatering tillgänglig",
+      "updateAvailableWithVersions": "Tilläggsuppdatering tillgänglig (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Tilläggsuppdatering tillgänglig (v{{latest}})",
+      "reconnectExtension": "Återanslut tillägg",
+      "aheadWithVersions": "Tillägget v{{current}} är nyare än den här NodeTool-versionen (v{{latest}})",
+      "aheadGeneric": "Det anslutna tillägget är nyare än den här NodeTool-versionen",
+      "hostOutdated": "Webbläsarbryggan behöver återanslutas efter NodeTool-uppdatering",
+      "notice": {
+        "outdatedWithVersions": "Uppdatering för Chrome-tillägget är tillgänglig (v{{current}} → v{{latest}}). Ladda om tillägget i Chrome så att webbläsarleverantörerna hålls synkroniserade.",
+        "outdatedGeneric": "En nyare version av NodeTools Chrome-tillägg är tillgänglig.",
+        "legacyWithVersion": "Ditt anslutna Chrome-tillägg är en äldre version (v{{latest}} är tillgänglig). Uppdatera det under Inställningar → Webbläsartillägg.",
+        "legacyGeneric": "Ditt anslutna Chrome-tillägg är en äldre version. Uppdatera det under Inställningar → Webbläsartillägg.",
+        "aheadWithVersions": "Chrome-tillägget v{{current}} är nyare än den här NodeTool-versionen (v{{latest}}). Uppdatera NodeTool eller ladda det matchande medföljande tillägget.",
+        "aheadGeneric": "Ditt anslutna Chrome-tillägg är nyare än den här NodeTool-versionen.",
+        "hostOutdated": "NodeTools webbläsarbrygga kör en äldre värdprocess. Klicka på ”Anslut till Chrome” i inställningarna för Webbläsartillägg och ladda om tillägget."
+      }
     },
     "groupNode": {
       "defaultTitle": "Grupp",
@@ -15717,11 +15814,6 @@
       "newFolderName": "Nytt mappnamn",
       "newFolder": "Ny mapp...",
       "createError": "Kunde inte skapa mappen: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Arbetsflöden",
-      "searchPlaceholder": "Sök arbetsflöden",
-      "noWorkflows": "Inga arbetsflöden"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "Inga favoriter än",
           "description": "Stjärnmärk en tillgång för att hitta den här från valfri mapp."
-        },
-        "workflow": {
-          "title": "Inga utdata från detta arbetsflöde ännu",
-          "description": "Kör arbetsflödet för att generera tillgångar, eller släpp filer här för att lägga till indata."
         },
         "folder": {
           "title": "Den här mappen är tom",
@@ -22557,7 +22645,6 @@
       "appSecondary": "En enkel vy som vem som helst kan köra.",
       "startFromExample": "Börja från ett exempel",
       "newGame": "Nytt spel",
-      "blankTypesSecondary": "Skiss, text, 3D-modell, skript",
       "gameLabel": "Spel",
       "gameSecondary": "Bygg och speltesta ett 2D- eller 3D-spel."
     },
@@ -22715,6 +22802,47 @@
         "grid": "Rutnätsvy",
         "list": "Listvy"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Enkel",
+      "edit": "Redigera",
+      "script": "Manus",
+      "audio": "Ljud",
+      "custom": "Anpassad",
+      "customDockable": "Anpassad (dockningsbar)",
+      "saveLayoutAs": "Spara layout som…",
+      "resetLayout": "Återställ layout",
+      "resizeLeftPane": "Ändra storlek på vänster panel",
+      "resizeRightPane": "Ändra storlek på höger panel",
+      "closePanel": "Stäng panel",
+      "versionHistory": "Versionshistorik"
+    },
+    "preview": {
+      "moreOptions": "Förhandsgranskningsalternativ",
+      "stepFrameHint": "←/→ bildruta",
+      "volume": "Volym"
+    },
+    "toolbar": {
+      "moreTools": "Fler verktyg",
+      "view": "Visa",
+      "barsRuler": "Taktlinjal",
+      "trackHeight": "Spårhöjd"
+    },
+    "trackHeader": {
+      "moreActions": "Spåråtgärder",
+      "targetTrack": "Målspår",
+      "syncLock": "Synklås",
+      "effectsChain": "Effektkedja",
+      "automation": "Automatisering"
+    },
+    "inspector": {
+      "effectControls": "Effektkontroller",
+      "motion": "Rörelse",
+      "color": "Färg",
+      "ai": "AI",
+      "shot": "Tagning"
     }
   }
 }

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
@@ -22,15 +22,15 @@ const renderSidebar = (
   );
 
 describe("QuickAccessSidebar", () => {
-  it("shows Documents, References, divider, Chats, Library, More, and Nodes last", () => {
+  it("shows Docs, Refs, divider, Chats, Library, More, and Nodes last", () => {
     renderSidebar();
     expect(
       screen
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label"))
     ).toEqual([
-      "Documents",
-      "References",
+      "Docs",
+      "Refs",
       "Chats",
       "Library",
       "More",
@@ -52,18 +52,32 @@ describe("QuickAccessSidebar", () => {
     }
   });
 
-  it("shows each destination's label as visible text", () => {
+  it("shows each destination's concise 1-word label as visible text and exposes the full label and description in its tooltip", async () => {
+    const user = userEvent.setup();
     renderSidebar();
 
-    for (const label of [
-      "Documents",
-      "References",
-      "Chats",
-      "Library",
-      "More"
-    ]) {
+    for (const label of ["Docs", "Refs", "Chats", "Library", "More", "Nodes"]) {
       expect(screen.getByText(label, { exact: true })).toBeVisible();
     }
+
+    const docsButton = screen.getByRole("button", { name: "Docs" });
+    await user.hover(docsButton);
+    const docsTooltip = await screen.findByRole("tooltip");
+    expect(docsTooltip).toHaveTextContent("Documents");
+    expect(docsTooltip).toHaveTextContent(
+      "Browse every document in the current project."
+    );
+    await user.unhover(docsButton);
+    await waitFor(() => {
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    await user.hover(screen.getByRole("button", { name: "Refs" }));
+    const refsTooltip = await screen.findByRole("tooltip");
+    expect(refsTooltip).toHaveTextContent("References");
+    expect(refsTooltip).toHaveTextContent(
+      "Reusable characters, locations, styles, and props for prompts and shots."
+    );
   });
 
   it("marks only the active view selected", () => {
@@ -153,7 +167,7 @@ describe("QuickAccessSidebar", () => {
     const onCategoryClick = jest.fn();
     renderSidebar(onCategoryClick);
 
-    await user.click(screen.getByRole("button", { name: "Documents" }));
+    await user.click(screen.getByRole("button", { name: "Docs" }));
     await user.click(screen.getByRole("button", { name: "Chats" }));
     await user.click(screen.getByRole("button", { name: "More" }));
 

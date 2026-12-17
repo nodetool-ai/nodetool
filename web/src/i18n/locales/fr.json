@@ -3284,7 +3284,11 @@
         "viewClipFullscreen": "Voir le clip {{number}} en plein écran",
         "viewFullscreen": "Afficher en plein écran",
         "viewStillFullscreen": "Afficher toujours {{number}} en plein écran",
-        "viewTakes": "Voir les prises"
+        "viewTakes": "Voir les prises",
+        "takeActions": "Actions de la prise",
+        "takeActionsNumbered": "Actions de la prise {{number}}",
+        "setAsCurrent": "Définir comme actuelle",
+        "openAsWorkflow": "Ouvrir en workflow"
       },
       "shotInspector": {
         "appearsIn": "Apparaît dans",
@@ -8050,7 +8054,56 @@
       "connectedDescription": "L'extension de navigateur NodeTool permet au Live Browser Agent de piloter vos onglets Chrome connectés, d'enregistrer des résultats comme actifs et de téléverser des actifs sur des pages.",
       "connectedHint": "Connecté à Chrome. Cliquez sur l'extension NodeTool dans n'importe quel onglet pour l'associer.",
       "setupStepsHeading": "Étapes d'installation et de réinstallation",
-      "developerDetails": "Détails développeur"
+      "developerDetails": "Détails développeur",
+      "connectedHintWithVersion": "Connecté à Chrome (v{{version}}). Cliquez sur l'extension NodeTool dans n'importe quel onglet pour l'associer.",
+      "updateAvailable": "Mise à jour disponible",
+      "updateAvailableHint": "Extension v{{current}} connectée · v{{latest}} est disponible",
+      "updateAvailableLegacyHint": "Ancienne extension connectée · v{{latest}} est disponible",
+      "updateAvailableGenericHint": "Une version plus récente de l'extension NodeTool est disponible.",
+      "updateSteps": {
+        "downloadOrReveal": "Téléchargez et décompressez l'extension mise à jour, ou utilisez « Afficher le dossier de build » sous Détails développeur ci-dessous.",
+        "downloadOrCopyPath": "Téléchargez et décompressez l'extension mise à jour, ou copiez le chemin de build local sous Détails développeur ci-dessous.",
+        "downloadOnly": "Téléchargez et décompressez l'extension mise à jour.",
+        "openExtensions": "Ouvrez chrome://extensions dans Chrome.",
+        "reloadOrReplace": "Cliquez sur l'icône de rechargement de l'extension NodeTool si vous avez remplacé le dossier au même emplacement, ou supprimez l'ancienne entrée puis cliquez sur « Charger décompressé » pour sélectionner le nouveau dossier."
+      },
+      "versionMismatch": "Incompatibilité de version",
+      "reconnectRequired": "Reconnexion requise",
+      "aheadHint": "L'extension v{{current}} est plus récente que cette version de NodeTool (v{{latest}})",
+      "aheadGenericHint": "L'extension connectée est plus récente que cette version de NodeTool.",
+      "hostOutdatedHint": "Le pont navigateur exécute un processus hôte plus ancien",
+      "hostOutdatedSteps": {
+        "reconnect": "Cliquez sur « Connectez-vous à Chrome » ci-dessous pour actualiser l'enregistrement du pont navigateur de NodeTool.",
+        "reload": "Cliquez sur l'icône de rechargement de l'extension NodeTool afin que Chrome redémarre le pont mis à jour.",
+        "upgradeOrRepair": "Passez à l'extension fournie (ou utilisez « Réparer le pont natif » sous Détails développeur ci-dessous).",
+        "reloadAndConnect": "Cliquez sur l'icône de rechargement de l'extension NodeTool, puis cliquez sur « Connecter l'extension » ci-dessous."
+      },
+      "aheadSteps": {
+        "choose": "Mettez à jour NodeTool pour qu'il corresponde à votre extension Chrome, ou chargez ci-dessous l'extension fournie avec cette version de NodeTool.",
+        "replace": "Supprimez l'entrée de l'extension plus récente puis cliquez sur « Charger décompressé » pour sélectionner le dossier correspondant."
+      },
+      "wsDescription": "L'extension de navigateur NodeTool permet à l'agent de navigateur en direct de piloter vos onglets Chrome connectés pour la génération de médias, l'enregistrement des résultats en ressources et le téléversement de ressources sur les pages. Installez l'extension une fois, puis cliquez sur « Connecter l'extension ».",
+      "wsInstallHint": "Installez l'extension dans Chrome, puis cliquez sur « Connecter l'extension » ci-dessous.",
+      "connectExtension": "Connecter l'extension",
+      "pairedSuccess": "Extension Chrome connectée.",
+      "pairPageOpened": "Chrome a été ouvert pour terminer la connexion de l'extension.",
+      "pairFailed": "Impossible d'associer l'extension de navigateur",
+      "wsSteps": {
+        "installOrReveal": "Téléchargez et décompressez l'extension (ou ouvrez le dossier fourni sous Détails développeur), puis chargez-la décompressée dans chrome://extensions avec le mode développeur activé.",
+        "installOrCopyPath": "Téléchargez et décompressez l'extension (ou copiez le chemin de build local sous Détails développeur), puis chargez-la décompressée dans chrome://extensions avec le mode développeur activé.",
+        "installOnly": "Téléchargez et décompressez l'extension, puis chargez-la décompressée dans chrome://extensions avec le mode développeur activé.",
+        "connect": "Cliquez sur « Connecter l'extension » ci-dessous pour associer Chrome à ce serveur NodeTool en un clic.",
+        "attach": "Ouvrez un site à automatiser, cliquez sur l'extension NodeTool et associez un onglet lorsque nécessaire.",
+        "pairAfterUpgrade": "Cliquez sur « Connecter l'extension » ci-dessous après le rechargement pour vous associer via le pont local direct."
+      },
+      "manualPairingHeading": "Association manuelle",
+      "manualPairingHint": "Collez ces valeurs dans la fenêtre contextuelle de l'extension sous Paramètres de connexion si l'association en un clic ne peut pas joindre Chrome.",
+      "serverUrlLabel": "URL du serveur",
+      "copyServerUrl": "Copier l'URL du serveur",
+      "pairingTokenLabel": "Jeton d'association",
+      "copyPairingToken": "Copier le jeton d'association",
+      "legacyBridgeHint": "Ancien pont de messagerie native (uniquement requis pour les extensions antérieures à 3.0).",
+      "repairNativeBridge": "Réparer le pont natif"
     },
     "apiKeys": {
       "unavailable": "Indisponible",
@@ -8424,7 +8477,10 @@
         "playLabel": "Extrait de scène",
         "downloadClip": "Télécharger le clip",
         "shot_many": "Tir {{number}}",
-        "shots_many": "{{number}} coups"
+        "shots_many": "{{number}} coups",
+        "countSummary_one": "{{count}} clip de scène",
+        "countSummary_many": "{{count}} clips de scène",
+        "countSummary_other": "{{count}} clips de scène"
       }
     }
   },
@@ -8490,7 +8546,10 @@
         "deleteTitle": "Supprimer le plan ?",
         "delete": "Supprimer",
         "deleteDescription": "Supprimez « {{shot}} » du tableau. Les images fixes et les clips générés restent dans votre bibliothèque de ressources.",
-        "duration_many": "{{countLabel}} secondes"
+        "duration_many": "{{countLabel}} secondes",
+        "generateStill": "Générer une image",
+        "generateStillTooltip": "Générer une image fixe et choisir son modèle",
+        "generateStillPricedTooltip": "Générer une image fixe et choisir son modèle · env. {{cost}}"
       }
     }
   },
@@ -8539,7 +8598,11 @@
         "duplicateShot": "Prise de vue en double",
         "moveEarlier": "Déplacez-vous plus tôt",
         "moveLater": "Déménager plus tard",
-        "deleteShot": "Supprimer le plan"
+        "deleteShot": "Supprimer le plan",
+        "editShot": "Modifier le plan",
+        "play": "Lire",
+        "uploadStill": "Importer une image",
+        "openAsWorkflow": "Ouvrir en workflow"
       },
       "shotInsertPoint": {
         "insert": "Insérer une photo",
@@ -10678,7 +10741,13 @@
         "takes": "Prend"
       },
       "title": "Scène {{scene}}, plan {{shot}}",
-      "untitledEntity": "Référence sans titre"
+      "untitledEntity": "Référence sans titre",
+      "closeEditor": "Fermer l'éditeur de plan",
+      "generateStill": "Générer une image",
+      "editStill": "Modifier l'image",
+      "closeEditStill": "Fermer l'éditeur d'image",
+      "iterate": "Itérer sur le clip…",
+      "deleteShot": "Supprimer le plan"
     },
     "shotEditTable": {
       "camera": {
@@ -10784,7 +10853,9 @@
       "sound": {
         "label": "Son",
         "placeholder": "Décrire le son ou l'ambiance"
-      }
+      },
+      "moreDirection": "+ Plus de mise en scène",
+      "cameraDetails": "Détails caméra"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10818,7 +10889,10 @@
       "still": "Encore",
       "stillAlt": "Toujours pour la photo {{shot}}",
       "stillName": "Tir {{shot}}",
-      "versionPosition": "Version {{current}} de {{total}}"
+      "versionPosition": "Version {{current}} de {{total}}",
+      "noClip": "Aucun clip n'a encore été rendu.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Actions de la scène"
     }
   },
   "i18n-cont-game-06": {
@@ -11314,7 +11388,16 @@
       "shotCountOption_6": "6 coups",
       "shotCountOption_8": "8 coups",
       "shotCountOption_10": "10 coups",
-      "shotCountOption_12": "12 coups"
+      "shotCountOption_12": "12 coups",
+      "briefAndStyle": "Brief et style",
+      "closeBriefAndStyle": "Fermer brief et style",
+      "closeSearch": "Fermer la recherche",
+      "renderStillsCount_one": "Rendre {{count}} image fixe",
+      "renderStillsCount_many": "Rendre {{count}} images fixes",
+      "renderStillsCount_other": "Rendre {{count}} images fixes",
+      "renderClipsCount_one": "Rendre {{count}} clip",
+      "renderClipsCount_many": "Rendre {{count}} clips",
+      "renderClipsCount_other": "Rendre {{count}} clips"
     },
     "storyboard": {
       "errors": {
@@ -13634,7 +13717,24 @@
       "step3": "Ouvrez chrome://extensions, activez le mode développeur, cliquez sur Charger décompressé et choisissez ce dossier.",
       "copyAddress": "Copier l'adresse",
       "extensionAddressHelp": "Chrome n'ouvre pas cette adresse à partir d'un lien, collez-la donc dans la barre d'adresse. Si NodeTool est déjà dans la liste, cliquez plutôt sur son bouton de rechargement.",
-      "step4": "Connectez-vous à ChatGPT et Gemini dans Chrome et gardez ces onglets ouverts."
+      "step4": "Connectez-vous à ChatGPT et Gemini dans Chrome et gardez ces onglets ouverts.",
+      "updateExtension": "Mettre à jour l'extension",
+      "updateAvailable": "Mise à jour de l'extension disponible",
+      "updateAvailableWithVersions": "Mise à jour de l'extension disponible (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Mise à jour de l'extension disponible (v{{latest}})",
+      "reconnectExtension": "Reconnecter l'extension",
+      "aheadWithVersions": "L'extension v{{current}} est plus récente que cette version de NodeTool (v{{latest}})",
+      "aheadGeneric": "L'extension connectée est plus récente que cette version de NodeTool",
+      "hostOutdated": "Le pont navigateur doit être reconnecté après la mise à jour de NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Mise à jour de l'extension Chrome disponible (v{{current}} → v{{latest}}). Rechargez l'extension dans Chrome pour garder les fournisseurs navigateur synchronisés.",
+        "outdatedGeneric": "Une version plus récente de l'extension Chrome NodeTool est disponible.",
+        "legacyWithVersion": "Votre extension Chrome connectée est une ancienne version (v{{latest}} est disponible). Mettez-la à jour dans Paramètres → Extension de navigateur.",
+        "legacyGeneric": "Votre extension Chrome connectée est une ancienne version. Mettez-la à jour dans Paramètres → Extension de navigateur.",
+        "aheadWithVersions": "L'extension Chrome v{{current}} est plus récente que cette version de NodeTool (v{{latest}}). Mettez à jour NodeTool ou chargez l'extension fournie correspondante.",
+        "aheadGeneric": "Votre extension Chrome connectée est plus récente que cette version de NodeTool.",
+        "hostOutdated": "Le pont navigateur de NodeTool exécute un processus hôte plus ancien. Cliquez sur « Connectez-vous à Chrome » dans les paramètres Extension de navigateur et rechargez l'extension."
+      }
     },
     "groupNode": {
       "defaultTitle": "Groupe",
@@ -15986,11 +16086,6 @@
       "newFolderName": "Nouveau nom de dossier",
       "newFolder": "Nouveau dossier…",
       "createError": "Impossible de créer le dossier : {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Flux de travail",
-      "searchPlaceholder": "Flux de travail de recherche",
-      "noWorkflows": "Aucun flux de travail"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16029,10 +16124,6 @@
         "favorites": {
           "title": "Pas encore de favoris",
           "description": "Ajoutez une étoile à un actif pour le trouver ici à partir de n'importe quel dossier."
-        },
-        "workflow": {
-          "title": "Aucune sortie de ce workflow pour l'instant",
-          "description": "Exécutez le workflow pour générer des actifs ou déposez des fichiers ici pour ajouter des entrées."
         },
         "folder": {
           "title": "Ce dossier est vide",
@@ -22891,7 +22982,6 @@
       "appSecondary": "Un écran simple que tout le monde peut exécuter.",
       "startFromExample": "Partir d'un exemple",
       "newGame": "Nouveau jeu",
-      "blankTypesSecondary": "Croquis, texte, modèle 3D, script",
       "gameLabel": "Jeu",
       "gameSecondary": "Créez et testez un jeu 2D ou 3D."
     },
@@ -23052,6 +23142,47 @@
         "grid": "Vue grille",
         "list": "Vue liste"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Simple",
+      "edit": "Montage",
+      "script": "Script",
+      "audio": "Audio",
+      "custom": "Personnalisé",
+      "customDockable": "Personnalisé (ancrable)",
+      "saveLayoutAs": "Enregistrer la disposition sous…",
+      "resetLayout": "Réinitialiser la disposition",
+      "resizeLeftPane": "Redimensionner le panneau gauche",
+      "resizeRightPane": "Redimensionner le panneau droit",
+      "closePanel": "Fermer le panneau",
+      "versionHistory": "Historique des versions"
+    },
+    "preview": {
+      "moreOptions": "Options d'aperçu",
+      "stepFrameHint": "←/→ image par image",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Plus d'outils",
+      "view": "Affichage",
+      "barsRuler": "Règle des mesures",
+      "trackHeight": "Hauteur des pistes"
+    },
+    "trackHeader": {
+      "moreActions": "Actions de piste",
+      "targetTrack": "Piste cible",
+      "syncLock": "Verrouillage synchro",
+      "effectsChain": "Chaîne d'effets",
+      "automation": "Automation"
+    },
+    "inspector": {
+      "effectControls": "Options d'effets",
+      "motion": "Mouvement",
+      "color": "Couleur",
+      "ai": "IA",
+      "shot": "Plan"
     }
   }
 }

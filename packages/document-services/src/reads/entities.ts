@@ -10,8 +10,8 @@ import { Asset, entityFromAsset } from "@nodetool-ai/models/reads";
 import type { Entity } from "@nodetool-ai/protocol";
 import { inIdOrder } from "./scope.js";
 
-/** How many of the caller's image assets a list reads (ENTITY_ASSET_LIMIT of the server). */
-const ENTITY_ASSET_LIMIT = 1000;
+/** Image assets read per page while collecting matching entities. */
+const ENTITY_ASSET_PAGE_SIZE = 1000;
 
 /** The filters of an entity list. Every one is optional. */
 export interface EntityListQuery {
@@ -38,23 +38,55 @@ export async function getEntities(userId: string, ids: readonly string[]): Promi
   return out;
 }
 
+function normalizeEntityLimit(limit: number | undefined): number | undefined {
+  if (limit === undefined) {
+    return undefined;
+  }
+  if (!Number.isFinite(limit)) {
+    return limit > 0 ? undefined : 0;
+  }
+  return Math.max(Math.trunc(limit), 0);
+}
+
 /** The caller's entities, newest first, of one project or all. */
 export async function listEntities(userId: string, query: EntityListQuery): Promise<Entity[]> {
-  const [assets] = await Asset.paginate(userId, {
-    contentType: "image",
-    projectId: query.projectId,
-    limit: ENTITY_ASSET_LIMIT
-  });
-  const matched = assets
-    .map((asset) => entityFromAsset(asset))
-    .filter((entity): entity is Entity => entity !== null)
-    .filter((entity) => {
-      if (query.kind && entity.kind !== query.kind) return false;
+  const maxResults = normalizeEntityLimit(query.limit);
+  if (maxResults === 0) return [];
+  const matched: Entity[] = [];
+  const seenCursors = new Set<string>();
+  const seenIds = new Set<string>();
+  let startKey: string | undefined;
+
+  for (;;) {
+    const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+      contentType: "image",
+      projectId: query.projectId,
+      limit: ENTITY_ASSET_PAGE_SIZE
+    };
+    if (startKey) {
+      paginateOptions.startKey = startKey;
+    }
+    const [assets, nextKey] = await Asset.paginate(userId, paginateOptions);
+    for (const asset of assets) {
+      if (seenIds.has(asset.id)) continue;
+      seenIds.add(asset.id);
+      const entity = entityFromAsset(asset);
+      if (!entity) continue;
+      if (query.kind && entity.kind !== query.kind) continue;
       if (query.tags && query.tags.length > 0) {
         const own = entity.tags ?? [];
-        if (!query.tags.every((tag) => own.includes(tag))) return false;
+        if (!query.tags.every((tag) => own.includes(tag))) continue;
       }
-      return true;
-    });
-  return query.limit !== undefined ? matched.slice(0, Math.max(query.limit, 0)) : matched;
+      matched.push(entity);
+      if (maxResults !== undefined && matched.length >= maxResults) {
+        return matched;
+      }
+    }
+    if (!nextKey || seenCursors.has(nextKey)) {
+      break;
+    }
+    seenCursors.add(nextKey);
+    startKey = nextKey;
+  }
+  return matched;
 }

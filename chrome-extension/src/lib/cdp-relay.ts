@@ -1,11 +1,8 @@
 /**
- * CDP relay: the heart of the thin proxy.
+ * CDP relay: direct MV3 WebSocket conduit between Chrome and a local NodeTool
+ * server (`ws://127.0.0.1:<port>/ws/extension?token=...`).
  *
- * Maintains a native messaging port to the Nodetool native host (see
- * `packages/browser/src/extension/native-host.ts`). The host exposes a local
- * unix socket, so the backend and the CLI reach this relay with no server in
- * between. When the user explicitly attaches a tab, the relay bridges JSON wire
- * frames to the `chrome.debugger` API:
+ * Bridges JSON wire frames to the `chrome.debugger` API:
  *
  *   host {kind:"cdp"}        -> chrome.debugger.sendCommand -> {kind:"cdp_result"}
  *   chrome.debugger.onEvent  -> {kind:"cdp_event"}                       host
@@ -14,9 +11,7 @@
  *   host {kind:"ping"}       -> {kind:"pong"}
  *   chrome.debugger.onDetach -> {kind:"error"} (fatal) + teardown
  *
- * The relay never originates CDP commands; it is a pure conduit. Attach is
- * driven by a user gesture in the popup (`attachActiveTab`), never
- * automatically.
+ * The relay never originates CDP commands; it is a pure conduit.
  */
 
 import {
@@ -28,8 +23,18 @@ import {
   type ErrorFrame,
   type ExtensionExtToHostFrame,
   type ExtensionFrame,
+  type HelloFrame,
+  type PingFrame,
   type PongFrame,
+  parseExtensionFrame,
 } from "./protocol.js";
+import {
+  type PairingConfig,
+  loadAvailableVersion,
+  loadPairingConfig,
+  saveAvailableVersion,
+  savePairingConfig,
+} from "./settings.js";
 
 /** One host-owned multi-session debugger attachment. */
 interface RelaySession {
@@ -44,32 +49,126 @@ const CREATED_TAB_READY_TIMEOUT_MS = 15_000;
 /** CDP protocol version requested when attaching the debugger. */
 const CDP_PROTOCOL_VERSION = "1.3";
 
+/** WebSocket wire protocol revision advertised in `hello`. */
+export const EXTENSION_PROTOCOL_VERSION = 2;
+
+/** Base capabilities always advertised in `hello`. */
+export const EXTENSION_CAPABILITIES = ["cdp", "multi-session"] as const;
+
+/** Whether Chrome's tab grouping APIs (`tabGroups` permission) are available. */
+function supportsTabGroups(): boolean {
+  return (
+    typeof chrome.tabs?.group === "function" &&
+    typeof chrome.tabGroups?.query === "function"
+  );
+}
+
+/** Dynamic capabilities advertised in `hello` based on active Chrome APIs. */
+export function currentExtensionCapabilities(): string[] {
+  const capabilities: string[] = [...EXTENSION_CAPABILITIES];
+  if (supportsTabGroups()) {
+    capabilities.push("tab-groups");
+  }
+  return capabilities;
+}
+
+/** Tab group title and color for NodeTool-managed provider/batch tabs. */
+export const NODETOOL_TAB_GROUP_TITLE = "NodeTool";
+export const NODETOOL_TAB_GROUP_COLOR: chrome.tabGroups.ColorEnum = "cyan";
+
+/** Server close codes that stop automatic reconnection until re-paired. */
+export const WS_CLOSE_UNAUTHORIZED = 4001;
+export const WS_CLOSE_FORBIDDEN = 4003;
+
+/** Standard WebSocket.OPEN numeric state (safe even under minimal stubs). */
+const WS_READY_STATE_OPEN = 1;
+const WS_READY_STATE_CONNECTING = 0;
+
 /** Connection lifecycle for the popup to render. */
 export type RelayConnectionState =
+  | "unpaired"
   | "disconnected"
   | "connecting"
   | "connected"
+  | "auth_error"
   | "error";
 
-/** A snapshot of relay state for the popup. */
+/** A snapshot of relay state for the popup and external status queries. */
 export interface RelayStatus {
   connection: RelayConnectionState;
-  /** The tab id the debugger is attached to, or null when detached. */
+  /** Whether a validated localhost WebSocket URL and pairing token are stored. */
+  paired: boolean;
+  /** Configured local WebSocket URL when paired, otherwise null. */
+  wsUrl: string | null;
+  /** Primary attached tab id (user/legacy tab or first active session), or null. */
   attachedTabId: number | null;
+  /** All currently attached Chrome tab ids across single-tab and multi-session relays. */
+  attachedTabIds: number[];
   /** Last error message, if any. */
   lastError: string | null;
+  /** Manifest version of the running extension, when available. */
+  version?: string | null;
+  /** Newer bundled version reported by the NodeTool host, or null when up to date. */
+  availableVersion?: string | null;
 }
 
-/** Native messaging host name. Must match `NATIVE_HOST_NAME` in `@nodetool-ai/browser`. */
-export const NATIVE_HOST_NAME = "ai.nodetool.browser_bridge";
+const UPDATE_BADGE_TEXT = "!";
+const UPDATE_BADGE_COLOR = "#D97706";
+
+export function readManifestVersion(): string | null {
+  try {
+    const raw = chrome.runtime.getManifest?.()?.version;
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function compareVersions(a: string, b: string): number {
+  const toParts = (v: string): number[] =>
+    v
+      .trim()
+      .replace(/^v/i, "")
+      .split("-")[0]!
+      .split(".")
+      .map((part) => {
+        const n = Number.parseInt(part, 10);
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      });
+  const left = toParts(a);
+  const right = toParts(b);
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i++) {
+    const l = left[i] ?? 0;
+    const r = right[i] ?? 0;
+    if (l < r) return -1;
+    if (l > r) return 1;
+  }
+  return 0;
+}
+
+function updateActionBadge(availableVersion: string | null): void {
+  const action = chrome.action;
+  if (!action) return;
+  try {
+    if (availableVersion) {
+      void action.setBadgeText?.({ text: UPDATE_BADGE_TEXT });
+      void action.setBadgeBackgroundColor?.({ color: UPDATE_BADGE_COLOR });
+    } else {
+      void action.setBadgeText?.({ text: "" });
+    }
+  } catch {
+    // Ignore badge API unavailability in tests or restricted contexts.
+  }
+}
 
 /** Reconnect backoff bounds (ms). */
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 
-/** Keepalive alarm name and period. Service workers idle out after ~30s. */
+/** Keepalive alarm name and period (~25s, under Chrome MV3's 30s idle cutoff). */
 const KEEPALIVE_ALARM = "nodetool-cdp-keepalive";
-const KEEPALIVE_PERIOD_MINUTES = 0.4; // ~24s, under the 30s idle threshold.
+const KEEPALIVE_PERIOD_MINUTES = 25 / 60;
 
 type StatusListener = (status: RelayStatus) => void;
 
@@ -77,15 +176,18 @@ type StatusListener = (status: RelayStatus) => void;
  * Singleton relay. The service worker constructs exactly one of these.
  */
 export class CdpRelay {
-  private port: chrome.runtime.Port | null = null;
-  private portGeneration = 0;
-  private connection: RelayConnectionState = "disconnected";
+  private socket: WebSocket | null = null;
+  private socketGeneration = 0;
+  private pairing: PairingConfig | null = null;
+  private connection: RelayConnectionState = "unpaired";
   private attachedTabId: number | null = null;
   private hostOwnsTab = false;
   private readonly sessions = new Map<string, RelaySession>();
   private readonly hostCreatedTabIds = new Set<number>();
+  private readonly tabGroupLocks = new Map<number, Promise<void>>();
   private controlQueue: Promise<void> = Promise.resolve();
   private lastError: string | null = null;
+  private availableVersion: string | null = null;
   private reconnectDelay = RECONNECT_MIN_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
@@ -93,13 +195,11 @@ export class CdpRelay {
 
   /**
    * The `chrome.debugger` onEvent/onDetach handlers are bound once and kept so
-   * they can be removed on teardown.
+   * they stay registered for the service worker's lifetime.
    */
-  private readonly onDebuggerEvent = (
-    source: chrome.debugger.Debuggee,
-    method: string,
-    params?: object,
-  ): void => {
+  private readonly onDebuggerEvent: Parameters<
+    typeof chrome.debugger.onEvent.addListener
+  >[0] = (source, method, params): void => {
     if (source.tabId === this.attachedTabId) {
       const frame: CdpEventFrame = {
         kind: "cdp_event",
@@ -147,31 +247,58 @@ export class CdpRelay {
   };
 
   /**
-   * Open the native messaging port. Idempotent: safe to call from the service
-   * worker's top-level boot, `onInstalled`, and `onStartup`. The one-time
-   * listener/alarm setup runs once; subsequent calls only ensure the port is
-   * (re)connecting.
+   * Initialize listeners, load saved pairing settings, and connect when paired.
+   * Idempotent: safe to call from top-level boot, `onInstalled`, and `onStartup`.
    */
   async start(): Promise<void> {
-    if (!this.started) {
-      this.started = true;
-      chrome.debugger.onEvent.addListener(this.onDebuggerEvent);
-      chrome.debugger.onDetach.addListener(this.onDebuggerDetach);
-      chrome.tabs.onRemoved?.addListener((tabId) => {
-        this.hostCreatedTabIds.delete(tabId);
-      });
-      this.ensureKeepalive();
+    this.ensureInitialized();
+    try {
+      const stored = await loadPairingConfig();
+      this.pairing = stored;
+    } catch {
+      this.pairing = null;
+    }
+    if (!this.pairing) {
+      this.cancelReconnect();
+      this.lastError = null;
+      this.setConnection("unpaired");
+      return;
+    }
+    if (this.connection === "auth_error") {
+      return;
     }
     this.connect();
   }
 
+  /**
+   * Save validated pairing credentials and immediately open (or replace) the
+   * local WebSocket connection.
+   */
+  async pair(wsUrl: string, token: string): Promise<RelayStatus> {
+    this.ensureInitialized();
+    const config = await savePairingConfig(wsUrl, token);
+    this.pairing = config;
+    this.cancelReconnect();
+    this.reconnectDelay = RECONNECT_MIN_MS;
+    this.lastError = null;
+    this.closeActiveSocket("Re-pairing");
+    this.connect();
+    return this.getStatus();
+  }
+
   /** Current status snapshot. */
   getStatus(): RelayStatus {
+    const tabIds = Array.from(this.activeTabIds());
     const firstSessionTab = this.sessions.values().next().value?.tabId ?? null;
     return {
       connection: this.connection,
+      paired: this.pairing !== null,
+      wsUrl: this.pairing?.wsUrl ?? null,
       attachedTabId: this.attachedTabId ?? firstSessionTab,
+      attachedTabIds: tabIds,
       lastError: this.lastError,
+      version: readManifestVersion(),
+      availableVersion: this.availableVersion,
     };
   }
 
@@ -187,12 +314,13 @@ export class CdpRelay {
   /**
    * Attach the debugger to the currently active tab. Driven by an explicit
    * user gesture in the popup. Resolves to the attached tab id.
-   *
-   * The user picked this tab, so an undebuggable one is an error with the
-   * reason spelled out — not a silent jump to some other tab.
    */
   async attachActiveTab(): Promise<number> {
-    if (this.hostOwnsTab || this.sessions.size > 0) throw new Error("A browser client owns the tab. Stop its request before attaching another tab.");
+    if (this.hostOwnsTab || this.sessions.size > 0) {
+      throw new Error(
+        "A browser client owns the tab. Stop its request before attaching another tab.",
+      );
+    }
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
@@ -206,7 +334,11 @@ export class CdpRelay {
         `Cannot attach to the active tab: ${reason} Switch to a normal web page, then attach again.`,
       );
     }
-    if (this.hostOwnsTab || this.sessions.size > 0) throw new Error("A browser client owns the tab. Stop its request before attaching another tab.");
+    if (this.hostOwnsTab || this.sessions.size > 0) {
+      throw new Error(
+        "A browser client owns the tab. Stop its request before attaching another tab.",
+      );
+    }
     await this.attachTab(tab.id);
     return tab.id;
   }
@@ -221,76 +353,241 @@ export class CdpRelay {
     this.emitStatus();
   }
 
-  /** Reply to a keepalive alarm by reconnecting a dropped port. */
+  /**
+   * Handle the 25s MV3 keepalive alarm: send a `{kind:"ping", ts}` heartbeat
+   * when connected, reconnect when paired and dropped, and stay silent when
+   * unpaired or rejected with an auth error.
+   */
   handleKeepalive(): void {
+    if (!this.pairing) {
+      return;
+    }
+    if (this.connection === "auth_error") {
+      return;
+    }
+    if (
+      this.connection === "connected" &&
+      this.socket &&
+      this.socket.readyState === WS_READY_STATE_OPEN
+    ) {
+      this.send<PingFrame>({ kind: "ping", ts: Date.now() });
+      return;
+    }
     if (this.connection === "disconnected" || this.connection === "error") {
       this.connect();
     }
   }
 
-  private connect(): void {
-    if (this.port) {
+  private ensureInitialized(): void {
+    if (this.started) {
       return;
     }
+    this.started = true;
+    chrome.debugger.onEvent.addListener(this.onDebuggerEvent);
+    chrome.debugger.onDetach.addListener(this.onDebuggerDetach);
+    chrome.tabs.onRemoved?.addListener((tabId) => {
+      this.hostCreatedTabIds.delete(tabId);
+    });
+    this.ensureKeepalive();
+    void this.restoreAvailableVersion();
+  }
+
+  private closeActiveSocket(reason: string): void {
+    const existing = this.socket;
+    this.socket = null;
+    this.socketGeneration += 1;
+    if (existing) {
+      try {
+        existing.close(1000, reason);
+      } catch {
+        // Ignore close errors on already-closed sockets.
+      }
+    }
+  }
+
+  private connect(): void {
+    if (!this.pairing) {
+      this.setConnection("unpaired");
+      return;
+    }
+    if (
+      this.socket &&
+      (this.socket.readyState === WS_READY_STATE_CONNECTING ||
+        this.socket.readyState === WS_READY_STATE_OPEN)
+    ) {
+      return;
+    }
+    this.cancelReconnect();
     this.setConnection("connecting");
 
-    let port: chrome.runtime.Port;
+    const wsTarget = `${this.pairing.wsUrl}?token=${encodeURIComponent(this.pairing.token)}`;
+    let socket: WebSocket;
     try {
-      port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
+      socket = new WebSocket(wsTarget);
     } catch (err) {
       this.lastError = errorMessage(err);
       this.setConnection("error");
       this.scheduleReconnect();
       return;
     }
-    this.port = port;
-    const expectedGeneration = ++this.portGeneration;
+    this.socket = socket;
+    const expectedGeneration = ++this.socketGeneration;
 
-    port.onMessage.addListener((message: unknown) => {
-      if (this.port !== port || this.portGeneration !== expectedGeneration) {
+    socket.addEventListener("open", () => {
+      if (this.socket !== socket || this.socketGeneration !== expectedGeneration) {
         return;
       }
-      const frame = asFrame(message);
-      if (frame?.kind === "attach" || frame?.kind === "detach") {
+      this.reconnectDelay = RECONNECT_MIN_MS;
+      this.lastError = null;
+      const manifestVersion = readManifestVersion();
+      if (manifestVersion) {
+        this.send<HelloFrame>({
+          kind: "hello",
+          version: manifestVersion,
+          protocolVersion: EXTENSION_PROTOCOL_VERSION,
+          capabilities: currentExtensionCapabilities(),
+        });
+      }
+      this.setConnection("connected");
+    });
+
+    socket.addEventListener("message", (event: MessageEvent) => {
+      if (this.socket !== socket || this.socketGeneration !== expectedGeneration) {
+        return;
+      }
+      if (typeof event.data !== "string") {
+        return;
+      }
+      const frame = parseExtensionFrame(event.data);
+      if (!frame) {
+        return;
+      }
+      if (frame.kind === "attach" || frame.kind === "detach") {
         this.controlQueue = this.controlQueue
           .then(() => {
-            if (this.port !== port || this.portGeneration !== expectedGeneration) return;
-            return this.handleMessage(message, expectedGeneration);
+            if (
+              this.socket !== socket ||
+              this.socketGeneration !== expectedGeneration
+            ) {
+              return;
+            }
+            return this.handleMessage(frame, expectedGeneration);
           })
           .catch((error) => {
-            if (this.port !== port || this.portGeneration !== expectedGeneration) return;
+            if (
+              this.socket !== socket ||
+              this.socketGeneration !== expectedGeneration
+            ) {
+              return;
+            }
             if (frame.sessionId) {
-              this.send<ErrorFrame>({ kind: "error", sessionId: frame.sessionId, message: errorMessage(error) });
+              this.send<ErrorFrame>({
+                kind: "error",
+                sessionId: frame.sessionId,
+                message: errorMessage(error),
+              });
             } else {
               this.sendFatal(errorMessage(error));
             }
           });
       } else {
-        void this.handleMessage(message, expectedGeneration);
+        void this.handleMessage(frame, expectedGeneration);
       }
     });
 
-    port.onDisconnect.addListener(() => {
-      // Chrome reports a missing or forbidden host here, as `lastError`.
-      const reason = chrome.runtime.lastError?.message ?? null;
-      if (this.port === port) {
-        this.port = null;
-        this.portGeneration += 1;
+    socket.addEventListener("error", () => {
+      // Browser WebSockets always follow `error` with `close`; teardown and
+      // backoff run in the `close` listener to avoid duplicate transitions.
+    });
+
+    socket.addEventListener("close", (event: CloseEvent) => {
+      if (this.socket !== socket || this.socketGeneration !== expectedGeneration) {
+        return;
+      }
+      this.socket = null;
+      this.socketGeneration += 1;
+
+      if (this.hostOwnsTab) {
+        this.hostOwnsTab = false;
+        void this.teardownDebugger("WebSocket disconnected", false);
       }
       for (const session of [...this.sessions.values()]) {
-        void this.teardownSession(session.sessionId, "Native host disconnected", false, false);
+        void this.teardownSession(
+          session.sessionId,
+          "WebSocket disconnected",
+          false,
+          false,
+        );
       }
-      this.lastError = reason;
-      this.setConnection(reason ? "error" : "disconnected");
+
+      if (
+        event.code === WS_CLOSE_UNAUTHORIZED ||
+        event.code === WS_CLOSE_FORBIDDEN
+      ) {
+        this.cancelReconnect();
+        const defaultReason =
+          event.code === WS_CLOSE_UNAUTHORIZED
+            ? "Pairing token rejected by NodeTool. Re-pair from NodeTool Settings."
+            : "NodeTool refused the extension connection. Re-pair with your local server.";
+        this.lastError = event.reason?.trim() ? event.reason.trim() : defaultReason;
+        this.setConnection("auth_error");
+        return;
+      }
+
+      this.lastError = event.reason?.trim() ? event.reason.trim() : null;
+      if (!this.pairing) {
+        this.setConnection("unpaired");
+        return;
+      }
+      this.setConnection("disconnected");
       this.scheduleReconnect();
     });
+  }
 
-    this.reconnectDelay = RECONNECT_MIN_MS;
-    this.lastError = null;
-    this.setConnection("connected");
+  private async restoreAvailableVersion(): Promise<void> {
+    try {
+      const stored = await loadAvailableVersion();
+      if (!stored) return;
+      const current = readManifestVersion();
+      if (current && compareVersions(current, stored) >= 0) {
+        this.applyAvailableVersion(null);
+        return;
+      }
+      this.availableVersion = stored;
+      updateActionBadge(stored);
+      this.emitStatus();
+    } catch {
+      // Storage unavailable in minimal test stubs.
+    }
+  }
+
+  private applyAvailableVersion(rawVersion: string | null): void {
+    const candidate =
+      typeof rawVersion === "string" && rawVersion.trim().length > 0
+        ? rawVersion.trim()
+        : null;
+    const current = readManifestVersion();
+    const next =
+      candidate && current && compareVersions(current, candidate) >= 0
+        ? null
+        : candidate;
+    this.availableVersion = next;
+    updateActionBadge(next);
+    void saveAvailableVersion(next).catch(() => undefined);
+    this.emitStatus();
+  }
+
+  private cancelReconnect(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
   }
 
   private scheduleReconnect(): void {
+    if (!this.pairing || this.connection === "auth_error") {
+      return;
+    }
     if (this.reconnectTimer !== null) {
       return;
     }
@@ -302,24 +599,29 @@ export class CdpRelay {
     }, delay);
   }
 
-  private async handleMessage(raw: unknown, expectedGeneration: number): Promise<void> {
-    if (this.portGeneration !== expectedGeneration) {
-      return;
-    }
-    const frame = asFrame(raw);
-    if (!frame) {
+  private async handleMessage(
+    frame: ExtensionFrame,
+    expectedGeneration: number,
+  ): Promise<void> {
+    if (this.socketGeneration !== expectedGeneration) {
       return;
     }
     switch (frame.kind) {
       case "cdp":
-        await this.handleCdpCommand(frame.id, frame.method, frame.params, frame.sessionId, expectedGeneration);
+        await this.handleCdpCommand(
+          frame.id,
+          frame.method,
+          frame.params,
+          frame.sessionId,
+          expectedGeneration,
+        );
         break;
       case "attach":
         if (frame.sessionId) {
           await this.handleSessionAttachRequest(frame, expectedGeneration);
         } else {
           this.hostOwnsTab = true;
-          await this.handleAttachRequest(frame.urlMatch, expectedGeneration);
+          await this.handleAttachRequest(frame, expectedGeneration);
         }
         break;
       case "detach":
@@ -334,16 +636,22 @@ export class CdpRelay {
         } else {
           this.hostOwnsTab = false;
           await this.teardownDebugger(frame.reason ?? "Host detached", false);
-          this.send<DetachFrame>({ kind: "detach", reason: frame.reason ?? "Host detached" });
+          this.send<DetachFrame>({
+            kind: "detach",
+            reason: frame.reason ?? "Host detached",
+          });
           this.emitStatus();
         }
         break;
       case "ping":
         this.send<PongFrame>({ kind: "pong", ts: frame.ts });
         break;
+      case "pong":
+        break;
+      case "update_available":
+        this.applyAvailableVersion(frame.bundledVersion);
+        break;
       default:
-        // asset_chunk and other host→ext frames are handled by future
-        // upload/capture features; the relay ignores unknown kinds.
         break;
     }
   }
@@ -355,38 +663,66 @@ export class CdpRelay {
     sessionId?: string,
     expectedGeneration?: number,
   ): Promise<void> {
-    const tabId = sessionId ? (this.sessions.get(sessionId)?.tabId ?? null) : this.attachedTabId;
+    const tabId = sessionId
+      ? (this.sessions.get(sessionId)?.tabId ?? null)
+      : this.attachedTabId;
     if (tabId === null) {
-      if (expectedGeneration !== undefined && this.portGeneration !== expectedGeneration) return;
-      this.send<CdpResultFrame>({
+      if (
+        expectedGeneration !== undefined &&
+        this.socketGeneration !== expectedGeneration
+      ) {
+        return;
+      }
+      const frame: CdpResultFrame = {
         kind: "cdp_result",
         id,
-        ...(sessionId ? { sessionId } : {}),
         error: { message: "Debugger is not attached to any tab." },
-      });
+      };
+      if (sessionId) frame.sessionId = sessionId;
+      this.send<CdpResultFrame>(frame);
       return;
     }
     try {
-      const result = await chrome.debugger.sendCommand(
-        { tabId },
-        method,
-        params ?? {},
-      );
-      if (expectedGeneration !== undefined && this.portGeneration !== expectedGeneration) return;
-      this.send<CdpResultFrame>({
+      let result: unknown;
+      if (method === "Page.bringToFront") {
+        // Activate only the tab inside its Chrome window so Chrome delivers
+        // trusted CDP input without raising or focusing Chrome's OS window.
+        await chrome.tabs.update?.(tabId, { active: true });
+        result = {};
+      } else {
+        result = await chrome.debugger.sendCommand(
+          { tabId },
+          method,
+          params ?? {},
+        );
+      }
+      if (
+        expectedGeneration !== undefined &&
+        this.socketGeneration !== expectedGeneration
+      ) {
+        return;
+      }
+      const frame: CdpResultFrame = {
         kind: "cdp_result",
         id,
-        ...(sessionId ? { sessionId } : {}),
         result: (result ?? {}) as Record<string, unknown>,
-      });
+      };
+      if (sessionId) frame.sessionId = sessionId;
+      this.send<CdpResultFrame>(frame);
     } catch (err) {
-      if (expectedGeneration !== undefined && this.portGeneration !== expectedGeneration) return;
-      this.send<CdpResultFrame>({
+      if (
+        expectedGeneration !== undefined &&
+        this.socketGeneration !== expectedGeneration
+      ) {
+        return;
+      }
+      const frame: CdpResultFrame = {
         kind: "cdp_result",
         id,
-        ...(sessionId ? { sessionId } : {}),
         error: { message: errorMessage(err) },
-      });
+      };
+      if (sessionId) frame.sessionId = sessionId;
+      this.send<CdpResultFrame>(frame);
     }
   }
 
@@ -407,12 +743,101 @@ export class CdpRelay {
     return used;
   }
 
+  /**
+   * Place a NodeTool-managed tab into this window's `"NodeTool"` tab group.
+   *
+   * Serialized per Chrome window so concurrent batch attaches never create
+   * duplicate `"NodeTool"` groups. Strictly best-effort: skips pinned tabs and
+   * tabs that already belong to a user tab group, and never throws.
+   */
+  async ensureTabInNodeToolGroup(tabId: number): Promise<void> {
+    if (!supportsTabGroups()) {
+      console.warn(
+        "[nodetool] tab group skipped: chrome.tabGroups API unavailable",
+        { tabId },
+      );
+      return;
+    }
+    let initialTab: chrome.tabs.Tab;
+    try {
+      initialTab = await chrome.tabs.get(tabId);
+    } catch {
+      return;
+    }
+    const windowId = initialTab.windowId;
+    if (typeof windowId !== "number" || !this.canGroupTab(initialTab)) {
+      return;
+    }
+
+    const previous = this.tabGroupLocks.get(windowId) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const queued = previous.then(() => next);
+    this.tabGroupLocks.set(windowId, queued);
+
+    await previous;
+    try {
+      const currentTab = await chrome.tabs.get(tabId);
+      if (currentTab.windowId !== windowId || !this.canGroupTab(currentTab)) {
+        return;
+      }
+      const existingGroups = await chrome.tabGroups.query({
+        windowId,
+        title: NODETOOL_TAB_GROUP_TITLE,
+      });
+      const existing = existingGroups[0];
+      if (existing) {
+        await chrome.tabs.group({
+          groupId: existing.id,
+          tabIds: [tabId],
+        });
+      } else {
+        const groupId = await chrome.tabs.group({
+          createProperties: { windowId },
+          tabIds: [tabId],
+        });
+        if (typeof chrome.tabGroups.update === "function") {
+          await chrome.tabGroups.update(groupId, {
+            title: NODETOOL_TAB_GROUP_TITLE,
+            color: NODETOOL_TAB_GROUP_COLOR,
+          });
+        }
+      }
+    } catch (err) {
+      // Grouping is best-effort and must never break tab creation or attach.
+      console.warn("[nodetool] tab group failed", {
+        tabId,
+        windowId,
+        error: errorMessage(err),
+      });
+    } finally {
+      release();
+      if (this.tabGroupLocks.get(windowId) === queued) {
+        this.tabGroupLocks.delete(windowId);
+      }
+    }
+  }
+
+  private canGroupTab(tab: chrome.tabs.Tab): boolean {
+    if (tab.pinned === true) {
+      return false;
+    }
+    const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1;
+    if (typeof tab.groupId === "number" && tab.groupId !== noneGroupId) {
+      return false;
+    }
+    return true;
+  }
+
   private async handleSessionAttachRequest(
     frame: AttachFrame,
     expectedGeneration: number,
   ): Promise<void> {
     const sessionId = frame.sessionId!;
-    const isStale = (): boolean => this.portGeneration !== expectedGeneration;
+    const shouldGroup = Boolean(frame.urlMatch || frame.createUrl);
+    const isStale = (): boolean => this.socketGeneration !== expectedGeneration;
     try {
       if (isStale()) return;
       const existing = this.sessions.get(sessionId);
@@ -424,10 +849,23 @@ export class CdpRelay {
         );
         if (isStale()) return;
         if (stillMatches) {
-          this.send<AttachedFrame>({ kind: "attached", sessionId, tabId: existing.tabId });
+          if (shouldGroup || existing.createdByHost) {
+            await this.ensureTabInNodeToolGroup(existing.tabId);
+            if (isStale()) return;
+          }
+          this.send<AttachedFrame>({
+            kind: "attached",
+            sessionId,
+            tabId: existing.tabId,
+          });
           return;
         }
-        await this.teardownSession(sessionId, "Re-attaching to a new tab", false, false);
+        await this.teardownSession(
+          sessionId,
+          "Re-attaching to a new tab",
+          false,
+          false,
+        );
         if (isStale()) return;
       }
 
@@ -436,19 +874,25 @@ export class CdpRelay {
 
       // 1. Prefer the exact requested tab id when still open, matching, and unowned.
       if (frame.tabId !== undefined && !excluded.has(frame.tabId)) {
-        const reusable = await this.tabMatchesRequest(frame.tabId, frame.urlMatch, frame.tabId);
+        const reusable = await this.tabMatchesRequest(
+          frame.tabId,
+          frame.urlMatch,
+          frame.tabId,
+        );
         if (isStale()) return;
         if (reusable) {
           try {
-            await this.attachSessionTab(sessionId, frame.tabId, false, expectedGeneration);
+            await this.attachSessionTab(
+              sessionId,
+              frame.tabId,
+              false,
+              expectedGeneration,
+              shouldGroup,
+            );
             return;
-          } catch (err) {
-            if (!(err instanceof ForeignFrameError)) {
-              // Tab may have closed or become unattachable; fall through to search/create.
-              excluded.add(frame.tabId);
-            } else {
-              excluded.add(frame.tabId);
-            }
+          } catch {
+            // Tab may have closed or become unattachable; fall through to search/create.
+            excluded.add(frame.tabId);
           }
         }
       }
@@ -458,7 +902,13 @@ export class CdpRelay {
       while (tab) {
         if (isStale()) return;
         try {
-          await this.attachSessionTab(sessionId, tab.id, false, expectedGeneration);
+          await this.attachSessionTab(
+            sessionId,
+            tab.id,
+            false,
+            expectedGeneration,
+            shouldGroup,
+          );
           return;
         } catch (err) {
           if (!(err instanceof ForeignFrameError)) {
@@ -473,28 +923,25 @@ export class CdpRelay {
 
       // 3. When no unowned tab is open and `createUrl` was supplied, open a new background tab.
       if (frame.createUrl) {
-        const blocked = attachBlockReason(frame.createUrl);
-        if (blocked) {
-          throw new Error(`Cannot open background tab ${frame.createUrl}: ${blocked}`);
-        }
-        const created = await chrome.tabs.create({ url: frame.createUrl, active: false });
-        if (created.id === undefined) {
-          throw new Error("Chrome did not return a tab id for the newly created tab.");
-        }
-        if (isStale()) {
-          await chrome.tabs.remove(created.id).catch(() => undefined);
+        const createdId = await this.openBackgroundTab(
+          frame.createUrl,
+          frame.urlMatch,
+          isStale,
+        );
+        if (createdId === null) {
           return;
         }
         try {
-          await waitForCreatedTabReady(created.id, frame.urlMatch);
-          if (isStale()) {
-            await chrome.tabs.remove(created.id).catch(() => undefined);
-            return;
-          }
-          await this.attachSessionTab(sessionId, created.id, true, expectedGeneration);
+          await this.attachSessionTab(
+            sessionId,
+            createdId,
+            true,
+            expectedGeneration,
+            true,
+          );
           return;
         } catch (err) {
-          await chrome.tabs.remove(created.id).catch(() => undefined);
+          await chrome.tabs.remove(createdId).catch(() => undefined);
           throw err;
         }
       }
@@ -525,6 +972,7 @@ export class CdpRelay {
     if (expectedTabId !== undefined && tabId !== expectedTabId) return false;
     try {
       const tab = await chrome.tabs.get(tabId);
+      if (isTabInactive(tab)) return false;
       if (attachBlockReason(tab.url)) return false;
       if (urlMatch && !tab.url?.includes(urlMatch)) return false;
       return true;
@@ -538,8 +986,9 @@ export class CdpRelay {
     tabId: number,
     createdByHost: boolean,
     expectedGeneration: number,
+    groupInNodeTool = false,
   ): Promise<void> {
-    if (this.portGeneration !== expectedGeneration) {
+    if (this.socketGeneration !== expectedGeneration) {
       if (createdByHost) {
         await chrome.tabs.remove(tabId).catch(() => undefined);
       }
@@ -553,7 +1002,7 @@ export class CdpRelay {
       }
       throw err;
     }
-    if (this.portGeneration !== expectedGeneration) {
+    if (this.socketGeneration !== expectedGeneration) {
       await chrome.debugger.detach({ tabId }).catch(() => undefined);
       if (createdByHost) {
         await chrome.tabs.remove(tabId).catch(() => undefined);
@@ -563,11 +1012,18 @@ export class CdpRelay {
     if (createdByHost) {
       this.hostCreatedTabIds.add(tabId);
     }
+    const ownedByHost = createdByHost || this.hostCreatedTabIds.has(tabId);
     this.sessions.set(sessionId, {
       sessionId,
       tabId,
-      createdByHost: createdByHost || this.hostCreatedTabIds.has(tabId),
+      createdByHost: ownedByHost,
     });
+    if (groupInNodeTool || ownedByHost) {
+      await this.ensureTabInNodeToolGroup(tabId);
+      if (this.socketGeneration !== expectedGeneration) {
+        return;
+      }
+    }
     this.lastError = null;
     this.send<AttachedFrame>({ kind: "attached", sessionId, tabId });
     this.emitStatus();
@@ -587,7 +1043,10 @@ export class CdpRelay {
       } catch {
         // Tab may already be gone; detaching is best-effort.
       }
-      if (closeTab && (session.createdByHost || this.hostCreatedTabIds.has(session.tabId))) {
+      if (
+        closeTab &&
+        (session.createdByHost || this.hostCreatedTabIds.has(session.tabId))
+      ) {
         this.hostCreatedTabIds.delete(session.tabId);
         await chrome.tabs.remove(session.tabId).catch(() => undefined);
       }
@@ -598,22 +1057,76 @@ export class CdpRelay {
   }
 
   /**
-   * Host-initiated attach. The host cannot pick the tab, so the relay picks
-   * one: the active tab when Chrome allows debugging it, otherwise the most
-   * recently used tab that it does allow.
-   *
-   * The active tab is often not attachable — another extension's page, the
-   * Web Store, a `chrome://` page — and `chrome.debugger.attach` then fails
-   * with a bare Chrome string ("Cannot access a chrome-extension:// URL of
-   * different extension") that reaches the agent as an unexplained tool
-   * error. Falling back to a real web page is what the host asked for anyway.
+   * Open a new background tab and wait until it commits an attachable URL.
+   * Returns `null` (and removes the tab) if the socket dropped while waiting.
    */
-  private async handleAttachRequest(urlMatch?: string, expectedGeneration?: number): Promise<void> {
+  private async openBackgroundTab(
+    createUrl: string,
+    urlMatch: string | undefined,
+    isStale: () => boolean,
+  ): Promise<number | null> {
+    const blocked = attachBlockReason(createUrl);
+    if (blocked) {
+      throw new Error(`Cannot open background tab ${createUrl}: ${blocked}`);
+    }
+    const created = await chrome.tabs.create({
+      url: createUrl,
+      active: false,
+    });
+    if (created.id === undefined) {
+      throw new Error(
+        "Chrome did not return a tab id for the newly created tab.",
+      );
+    }
+    if (isStale()) {
+      await chrome.tabs.remove(created.id).catch(() => undefined);
+      return null;
+    }
+    await this.ensureTabInNodeToolGroup(created.id);
+    if (isStale()) {
+      await chrome.tabs.remove(created.id).catch(() => undefined);
+      return null;
+    }
+    try {
+      await waitForCreatedTabReady(created.id, urlMatch);
+      if (isStale()) {
+        await chrome.tabs.remove(created.id).catch(() => undefined);
+        return null;
+      }
+      return created.id;
+    } catch (err) {
+      await chrome.tabs.remove(created.id).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /**
+   * Host-initiated single-tab attach: uses the active tab when debuggable,
+   * otherwise the most recently used debuggable tab. Honors `excludeTabIds`,
+   * `tabId`, and `createUrl` so failover never loops onto an excluded/dead tab.
+   */
+  private async handleAttachRequest(
+    frame: AttachFrame,
+    expectedGeneration?: number,
+  ): Promise<void> {
+    const shouldGroup = Boolean(frame.urlMatch || frame.createUrl);
     const isStale = (): boolean =>
-      expectedGeneration !== undefined && this.portGeneration !== expectedGeneration;
+      expectedGeneration !== undefined &&
+      this.socketGeneration !== expectedGeneration;
     if (isStale()) return;
-    if (this.attachedTabId !== null && (await this.attachedTabMatches(urlMatch))) {
+
+    const refused = new Set<number>(frame.excludeTabIds ?? []);
+    if (
+      this.attachedTabId !== null &&
+      !refused.has(this.attachedTabId) &&
+      (frame.tabId === undefined || this.attachedTabId === frame.tabId) &&
+      (await this.attachedTabMatches(frame.urlMatch))
+    ) {
       if (isStale()) return;
+      if (shouldGroup || this.hostCreatedTabIds.has(this.attachedTabId)) {
+        await this.ensureTabInNodeToolGroup(this.attachedTabId);
+        if (isStale()) return;
+      }
       this.send<AttachedFrame>({
         kind: "attached",
         tabId: this.attachedTabId,
@@ -621,62 +1134,116 @@ export class CdpRelay {
       return;
     }
     try {
-      // A web page can still refuse the debugger when another extension
-      // embeds a frame in it, so a refused tab moves the search to the next.
-      const refused = new Set<number>();
-      let tab = await findAttachableTab(urlMatch, refused);
-      if (isStale()) return;
-      if (!tab) {
-        if (urlMatch) {
-          throw new Error(
-            `No open tab matches ${urlMatch}. Open it in Chrome, sign in, and try again.`,
-          );
-        }
-        throw new Error(
-          "No debuggable tab is open. Chrome blocks debugging of its own pages, other extensions' pages and the Web Store — open a normal web page and try again.",
+      if (frame.tabId !== undefined && !refused.has(frame.tabId)) {
+        const reusable = await this.tabMatchesRequest(
+          frame.tabId,
+          frame.urlMatch,
+          frame.tabId,
         );
+        if (isStale()) return;
+        if (reusable) {
+          try {
+            await this.attachTab(frame.tabId, expectedGeneration, shouldGroup);
+            return;
+          } catch {
+            refused.add(frame.tabId);
+          }
+        }
       }
-      for (;;) {
+
+      let tab = await findAttachableTab(frame.urlMatch, refused);
+      if (isStale()) return;
+      let lastForeignFrameError: ForeignFrameError | null = null;
+      while (tab) {
         if (isStale()) return;
         try {
-          await this.attachTab(tab.id, expectedGeneration);
+          await this.attachTab(tab.id, expectedGeneration, shouldGroup);
           return;
         } catch (err) {
           if (!(err instanceof ForeignFrameError)) {
             throw err;
           }
+          lastForeignFrameError = err;
           refused.add(tab.id);
-          const next = await findAttachableTab(urlMatch, refused);
-          if (!next) {
-            throw err;
-          }
-          tab = next;
+          tab = await findAttachableTab(frame.urlMatch, refused);
         }
       }
+
+      if (isStale()) return;
+
+      if (frame.createUrl) {
+        const createdId = await this.openBackgroundTab(
+          frame.createUrl,
+          frame.urlMatch,
+          isStale,
+        );
+        if (createdId === null) {
+          return;
+        }
+        try {
+          await this.attachTab(createdId, expectedGeneration, true);
+          if (this.attachedTabId === createdId) {
+            this.hostCreatedTabIds.add(createdId);
+          } else {
+            await chrome.tabs.remove(createdId).catch(() => undefined);
+          }
+          return;
+        } catch (err) {
+          await chrome.tabs.remove(createdId).catch(() => undefined);
+          throw err;
+        }
+      }
+
+      if (lastForeignFrameError) {
+        throw lastForeignFrameError;
+      }
+      if (frame.urlMatch) {
+        throw new Error(
+          `No open tab matches ${frame.urlMatch}. Open it in Chrome, sign in, and try again.`,
+        );
+      }
+      throw new Error(
+        "No debuggable tab is open. Chrome blocks debugging of its own pages, other extensions' pages and the Web Store — open a normal web page and try again.",
+      );
     } catch (err) {
       if (isStale()) return;
       this.sendFatal(errorMessage(err));
     }
   }
 
-  /** Whether the attached tab satisfies the host's URL hint, if it gave one. */
+  /** Whether the attached tab is still live and satisfies the host's URL hint. */
   private async attachedTabMatches(urlMatch?: string): Promise<boolean> {
-    if (!urlMatch || this.attachedTabId === null) {
+    if (this.attachedTabId === null) {
       return true;
     }
     try {
       const tab = await chrome.tabs.get(this.attachedTabId);
+      if (isTabInactive(tab)) {
+        return false;
+      }
+      if (!urlMatch) {
+        return true;
+      }
       return tab.url?.includes(urlMatch) ?? false;
     } catch {
       return false;
     }
   }
 
-  private async attachTab(tabId: number, expectedGeneration?: number): Promise<void> {
+  private async attachTab(
+    tabId: number,
+    expectedGeneration?: number,
+    groupInNodeTool = false,
+  ): Promise<void> {
     const isStale = (): boolean =>
-      expectedGeneration !== undefined && this.portGeneration !== expectedGeneration;
+      expectedGeneration !== undefined &&
+      this.socketGeneration !== expectedGeneration;
     if (isStale()) return;
     if (this.attachedTabId === tabId) {
+      if (groupInNodeTool) {
+        await this.ensureTabInNodeToolGroup(tabId);
+        if (isStale()) return;
+      }
       this.send<AttachedFrame>({ kind: "attached", tabId });
       this.emitStatus();
       return;
@@ -699,6 +1266,10 @@ export class CdpRelay {
       return;
     }
     this.attachedTabId = tabId;
+    if (groupInNodeTool) {
+      await this.ensureTabInNodeToolGroup(tabId);
+      if (isStale()) return;
+    }
     this.lastError = null;
     this.send<AttachedFrame>({ kind: "attached", tabId });
     this.emitStatus();
@@ -727,8 +1298,15 @@ export class CdpRelay {
     }
   }
 
-  private send<T extends ExtensionExtToHostFrame>(frame: T): void {
-    this.port?.postMessage(frame);
+  private send<T extends ExtensionExtToHostFrame | PingFrame>(frame: T): void {
+    if (!this.socket || this.socket.readyState !== WS_READY_STATE_OPEN) {
+      return;
+    }
+    try {
+      this.socket.send(JSON.stringify(frame));
+    } catch {
+      // Socket closed concurrently; the close handler triggers cleanup/reconnect.
+    }
   }
 
   private sendFatal(message: string): void {
@@ -757,12 +1335,6 @@ export class CdpRelay {
 
 /**
  * Why Chrome refuses to let this extension debug `url`, or null when it does.
- *
- * `chrome.debugger.attach` enforces these itself, but only after the fact and
- * with a message that says nothing about what to do. Checking first turns the
- * failure into an instruction and lets the host-initiated path pick another
- * tab. Own-extension pages stay allowed: Chrome only blocks *other*
- * extensions.
  */
 export function attachBlockReason(url: string | undefined): string | null {
   if (!url) {
@@ -784,14 +1356,12 @@ export function attachBlockReason(url: string | undefined): string | null {
 
 /**
  * Chrome refuses to debug a tab when any frame in it belongs to another
- * extension, even when the tab itself is an ordinary web page. Password
- * managers, screen recorders and AI sidebars embed such frames. The tab URL
- * does not show this, so only the attach itself detects it.
+ * extension, even when the tab itself is an ordinary web page.
  */
 export class ForeignFrameError extends Error {
   constructor() {
     super(
-      "Chrome refused to debug this tab because another extension embeds a frame in it (password managers and screen recorders do this). Set that extension's site access to \"On click\" for this site, or use a different tab.",
+      'Chrome refused to debug this tab because another extension embeds a frame in it (password managers and screen recorders do this). Set that extension\'s site access to "On click" for this site, or use a different tab.',
     );
     this.name = "ForeignFrameError";
   }
@@ -812,25 +1382,45 @@ const WEB_STORE_HOSTS = [
   "chromewebstore.google.com",
 ];
 
+/** Chrome 132+ adds `frozen` on `chrome.tabs.Tab` alongside `discarded`. */
+type ChromeTabWithLifecycle = chrome.tabs.Tab & { frozen?: boolean };
+
+/** True when Chrome Memory Saver has discarded or frozen the tab's renderer. */
+function isTabInactive(tab: ChromeTabWithLifecycle): boolean {
+  return tab.discarded === true || tab.frozen === true;
+}
+
 /**
- * The tab a host-initiated attach should use: the active one when it is
- * debuggable, else the most recently used tab that is.
+ * The tab a host-initiated attach should use: the active live tab when it is
+ * debuggable, else the most recently accessed live tab that is. Discarded and
+ * frozen tabs are skipped so Chrome Memory Saver never stalls CDP commands.
  */
 export async function findAttachableTab(
   urlMatch?: string,
   exclude: ReadonlySet<number> = new Set(),
 ): Promise<{ id: number } | null> {
-  const usable = (tab: chrome.tabs.Tab): boolean =>
-    tab.id !== undefined && !exclude.has(tab.id) && !attachBlockReason(tab.url);
+  const usable = (tab: ChromeTabWithLifecycle): boolean =>
+    tab.id !== undefined &&
+    !exclude.has(tab.id) &&
+    !isTabInactive(tab) &&
+    !attachBlockReason(tab.url);
   if (urlMatch) {
     const all = await chrome.tabs.query({});
     const matches = all.filter(
       (tab) => usable(tab) && tab.url?.includes(urlMatch),
     );
-    const best = matches.find((tab) => tab.active) ?? matches[0];
+    matches.sort((a, b) => {
+      const activeDelta = Number(Boolean(b.active)) - Number(Boolean(a.active));
+      if (activeDelta !== 0) return activeDelta;
+      return (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0);
+    });
+    const best = matches[0];
     return best?.id !== undefined ? { id: best.id } : null;
   }
-  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [active] = await chrome.tabs.query({
+    active: true,
+    currentWindow: true,
+  });
   if (active && usable(active)) {
     return { id: active.id as number };
   }
@@ -839,11 +1429,9 @@ export async function findAttachableTab(
   if (candidates.length === 0) {
     return null;
   }
-  // `lastAccessed` is only on newer Chrome; without it the active tab of the
-  // most recent window is the best guess, and tabs.query returns tabs in
-  // window order with the active one flagged.
   const best = candidates.reduce((a, b) =>
-    (b.lastAccessed ?? (b.active ? 1 : 0)) > (a.lastAccessed ?? (a.active ? 1 : 0))
+    (b.lastAccessed ?? (b.active ? 1 : 0)) >
+    (a.lastAccessed ?? (a.active ? 1 : 0))
       ? b
       : a,
   );
@@ -852,8 +1440,7 @@ export async function findAttachableTab(
 
 /**
  * Wait until a newly opened background tab has committed a non-blocked URL
- * (and, if `urlMatch` is given, matches it or finishes loading) before
- * attaching `chrome.debugger` so `location.hostname` sees the target host.
+ * before attaching `chrome.debugger`.
  */
 async function waitForCreatedTabReady(
   tabId: number,
@@ -881,7 +1468,11 @@ async function waitForCreatedTabReady(
       chrome.tabs.onUpdated?.removeListener(onUpdated);
       chrome.tabs.onRemoved?.removeListener(onRemoved);
     };
-    const onUpdated = (updatedId: number, _info: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab): void => {
+    const onUpdated = (
+      updatedId: number,
+      _info: chrome.tabs.TabChangeInfo,
+      tab: chrome.tabs.Tab,
+    ): void => {
       if (updatedId !== tabId) return;
       if (isReady(tab)) {
         cleanup();
@@ -905,18 +1496,6 @@ async function waitForCreatedTabReady(
 /** The keepalive alarm name, exported for the service worker's alarm router. */
 export const KEEPALIVE_ALARM_NAME = KEEPALIVE_ALARM;
 
-/** A native message is a parsed JSON object; accept it when it has a string `kind`. */
-function asFrame(value: unknown): ExtensionFrame | null {
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { kind?: unknown }).kind === "string"
-  ) {
-    return value as ExtensionFrame;
-  }
-  return null;
-}
-
 function errorMessage(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
@@ -924,7 +1503,6 @@ function errorMessage(err: unknown): string {
   if (typeof err === "string") {
     return err;
   }
-  // chrome.runtime.lastError-style objects expose a `message` string.
   if (
     typeof err === "object" &&
     err !== null &&
@@ -935,6 +1513,4 @@ function errorMessage(err: unknown): string {
   return "Unknown error.";
 }
 
-// Re-export the frame union for consumers that want the type without reaching
-// into protocol directly.
 export type { ExtensionFrame };

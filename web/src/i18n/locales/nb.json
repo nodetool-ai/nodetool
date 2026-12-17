@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Se klippet {{number}} fullskjerm",
         "viewFullscreen": "Se fullskjerm",
         "viewStillFullscreen": "Vis stillbilde {{number}} fullskjerm",
-        "viewTakes": "Utsikten tar"
+        "viewTakes": "Utsikten tar",
+        "takeActions": "Opptakshandlinger",
+        "takeActionsNumbered": "Handlinger for opptak {{number}}",
+        "setAsCurrent": "Bruk som gjeldende",
+        "openAsWorkflow": "Åpne som arbeidsflyt"
       },
       "shotInspector": {
         "appearsIn": "Vises i",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "NodeTool-nettleserutvidelsen lar Live Browser Agent styre innloggede Chrome-faner, lagre resultater som ressurser og laste opp ressurser til sider.",
       "connectedHint": "Koblet til Chrome. Klikk på NodeTool-utvidelsen i en fane for å koble den til.",
       "setupStepsHeading": "Trinn for oppsett og ny installasjon",
-      "developerDetails": "Utviklerdetaljer"
+      "developerDetails": "Utviklerdetaljer",
+      "connectedHintWithVersion": "Koblet til Chrome (v{{version}}). Klikk på NodeTool-utvidelsen i en fane for å koble den til.",
+      "updateAvailable": "Oppdatering tilgjengelig",
+      "updateAvailableHint": "Utvidelse v{{current}} tilkoblet · v{{latest}} er tilgjengelig",
+      "updateAvailableLegacyHint": "Eldre utvidelse tilkoblet · v{{latest}} er tilgjengelig",
+      "updateAvailableGenericHint": "En nyere versjon av NodeTool-utvidelsen er tilgjengelig.",
+      "updateSteps": {
+        "downloadOrReveal": "Last ned og pakk ut den oppdaterte utvidelsen, eller bruk «Vis byggmappe» under Utviklerdetaljer nedenfor.",
+        "downloadOrCopyPath": "Last ned og pakk ut den oppdaterte utvidelsen, eller kopier den lokale byggstien under Utviklerdetaljer nedenfor.",
+        "downloadOnly": "Last ned og pakk ut den oppdaterte utvidelsen.",
+        "openExtensions": "Åpne chrome://extensions i Chrome.",
+        "reloadOrReplace": "Klikk på oppdater-ikonet på NodeTool-utvidelsen hvis du erstattet mappen på plass, eller fjern den gamle oppføringen og klikk «Load unpacked» for å velge den nye mappen."
+      },
+      "versionMismatch": "Versjonskonflikt",
+      "reconnectRequired": "Ny tilkobling kreves",
+      "aheadHint": "Utvidelse v{{current}} er nyere enn dette NodeTool-bygget (v{{latest}})",
+      "aheadGenericHint": "Den tilkoblede utvidelsen er nyere enn dette NodeTool-bygget.",
+      "hostOutdatedHint": "Nettleserbroen kjører en eldre vertsprosess",
+      "hostOutdatedSteps": {
+        "reconnect": "Klikk på «Koble til Chrome» nedenfor for å oppdatere registreringen av NodeTools nettleserbro.",
+        "reload": "Klikk på oppdater-ikonet på NodeTool-utvidelsen slik at Chrome starter den oppdaterte broen på nytt.",
+        "upgradeOrRepair": "Oppdater til den medfølgende utvidelsen (eller bruk «Reparer lokal bro» under Utviklerdetaljer nedenfor).",
+        "reloadAndConnect": "Klikk på oppdater-ikonet på NodeTool-utvidelsen, og klikk deretter på «Koble til utvidelse» nedenfor."
+      },
+      "aheadSteps": {
+        "choose": "Oppdater NodeTool så det samsvarer med Chrome-utvidelsen din, eller last inn utvidelsen som følger med denne NodeTool-versjonen nedenfor.",
+        "replace": "Fjern den nyere utvidelsesoppføringen og klikk på «Load unpacked» for å velge riktig mappe."
+      },
+      "wsDescription": "NodeTool-nettleserutvidelsen lar Live Browser Agent styre innloggede Chrome-faner for mediegenerering, lagre resultater som ressurser og laste opp ressurser til nettsider. Installer utvidelsen én gang, og klikk deretter på «Koble til utvidelse».",
+      "wsInstallHint": "Installer utvidelsen i Chrome, og klikk deretter på «Koble til utvidelse» nedenfor.",
+      "connectExtension": "Koble til utvidelse",
+      "pairedSuccess": "Chrome-utvidelse tilkoblet.",
+      "pairPageOpened": "Åpnet Chrome for å fullføre tilkoblingen av utvidelsen.",
+      "pairFailed": "Kunne ikke koble sammen nettleserutvidelsen",
+      "wsSteps": {
+        "installOrReveal": "Last ned og pakk ut utvidelsen (eller åpne den medfølgende mappen under Utviklerdetaljer), og last den deretter inn som utpakket i chrome://extensions med utviklermodus på.",
+        "installOrCopyPath": "Last ned og pakk ut utvidelsen (eller kopier den lokale byggstien under Utviklerdetaljer), og last den deretter inn som utpakket i chrome://extensions med utviklermodus på.",
+        "installOnly": "Last ned og pakk ut utvidelsen, og last den deretter inn som utpakket i chrome://extensions med utviklermodus på.",
+        "connect": "Klikk på «Koble til utvidelse» nedenfor for å koble Chrome til denne NodeTool-serveren med ett klikk.",
+        "attach": "Åpne et nettsted som skal automatiseres, klikk på NodeTool-utvidelsen, og koble til en fane ved behov.",
+        "pairAfterUpgrade": "Klikk på «Koble til utvidelse» nedenfor etter ny innlasting for å koble over den direkte lokale broen."
+      },
+      "manualPairingHeading": "Manuell sammenkobling",
+      "manualPairingHint": "Lim inn disse i utvidelsens popup under Tilkoblingsinnstillinger hvis ettklikks sammenkobling ikke når Chrome.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Kopier server-URL",
+      "pairingTokenLabel": "Sammenkoblingstoken",
+      "copyPairingToken": "Kopier sammenkoblingstoken",
+      "legacyBridgeHint": "Eldre native messaging-bro (kun nødvendig for utvidelser før 3.0).",
+      "repairNativeBridge": "Reparer lokal bro"
     },
     "apiKeys": {
       "unavailable": "Utilgjengelig",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "Gjengitt klipp",
         "playLabel": "Sceneklipp",
-        "downloadClip": "Last ned klipp"
+        "downloadClip": "Last ned klipp",
+        "countSummary_one": "{{count}} sceneklipp",
+        "countSummary_other": "{{count}} sceneklipp"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "Den siste rammen av bildet {{number}} kunne ikke brukes. {{error}}",
         "deleteTitle": "Vil du slette bildet?",
         "delete": "Slett",
-        "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt."
+        "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt.",
+        "generateStill": "Generer stillbilde",
+        "generateStillTooltip": "Generer et stillbilde og velg modell",
+        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "Duplikatbilde",
         "moveEarlier": "Flytt tidligere",
         "moveLater": "Flytt senere",
-        "deleteShot": "Slett bildet"
+        "deleteShot": "Slett bildet",
+        "editShot": "Rediger bildeutsnitt",
+        "play": "Spill av",
+        "uploadStill": "Last opp stillbilde",
+        "openAsWorkflow": "Åpne som arbeidsflyt"
       },
       "shotInsertPoint": {
         "insert": "Sett inn et skudd",
@@ -10523,7 +10585,13 @@
         "takes": "Tar"
       },
       "title": "Scene {{scene}}, opptak {{shot}}",
-      "untitledEntity": "Referanse uten navn"
+      "untitledEntity": "Referanse uten navn",
+      "closeEditor": "Lukk bildeutsnitt-editor",
+      "generateStill": "Generer stillbilde",
+      "editStill": "Rediger stillbilde",
+      "closeEditStill": "Lukk stillbilde-editor",
+      "iterate": "Videreutvikle klipp…",
+      "deleteShot": "Slett bildeutsnitt"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "Lyd",
         "placeholder": "Beskriv lyd eller stemning"
-      }
+      },
+      "moreDirection": "+ Mer regi",
+      "cameraDetails": "Kameradetaljer"
     },
     "shotEditViewer": {
       "clip": "Klipp",
@@ -10663,7 +10733,10 @@
       "still": "Likevel",
       "stillAlt": "Fortsatt til skudd {{shot}}",
       "stillName": "Skudd {{shot}}",
-      "versionPosition": "Versjon {{current}} av {{total}}"
+      "versionPosition": "Versjon {{current}} av {{total}}",
+      "noClip": "Ingen klipp er rendret ennå.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Visningshandlinger"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6 skudd",
       "shotCountOption_8": "8 skudd",
       "shotCountOption_10": "10 skudd",
-      "shotCountOption_12": "12 skudd"
+      "shotCountOption_12": "12 skudd",
+      "briefAndStyle": "Brief og stil",
+      "closeBriefAndStyle": "Lukk brief og stil",
+      "closeSearch": "Lukk søk",
+      "renderStillsCount_one": "Rendrer {{count}} stillbilde",
+      "renderStillsCount_other": "Rendrer {{count}} stillbilder",
+      "renderClipsCount_one": "Rendrer {{count}} klipp",
+      "renderClipsCount_other": "Rendrer {{count}} klipp"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "Åpne chrome://extensions, slå på utviklermodus, klikk på Last ut pakket og velg den mappen.",
       "copyAddress": "Kopier adresse",
       "extensionAddressHelp": "Chrome åpner ikke denne adressen fra en kobling, så lim den inn i adressefeltet. Hvis NodeTool allerede er på listen, klikker du på dens reload-knapp i stedet.",
-      "step4": "Logg på ChatGPT og Gemini i Chrome og hold disse fanene åpne."
+      "step4": "Logg på ChatGPT og Gemini i Chrome og hold disse fanene åpne.",
+      "updateExtension": "Oppdater utvidelse",
+      "updateAvailable": "Utvidelsesoppdatering tilgjengelig",
+      "updateAvailableWithVersions": "Utvidelsesoppdatering tilgjengelig (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Utvidelsesoppdatering tilgjengelig (v{{latest}})",
+      "reconnectExtension": "Koble til utvidelsen på nytt",
+      "aheadWithVersions": "Utvidelse v{{current}} er nyere enn dette NodeTool-bygget (v{{latest}})",
+      "aheadGeneric": "Tilkoblet utvidelse er nyere enn dette NodeTool-bygget",
+      "hostOutdated": "Nettleserbroen må kobles til på nytt etter NodeTool-oppdatering",
+      "notice": {
+        "outdatedWithVersions": "Oppdatering til Chrome-utvidelsen er tilgjengelig (v{{current}} → v{{latest}}). Last inn utvidelsen på nytt i Chrome så nettleserleverandørene holder seg synkronisert.",
+        "outdatedGeneric": "En nyere versjon av NodeTool Chrome-utvidelsen er tilgjengelig.",
+        "legacyWithVersion": "Den tilkoblede Chrome-utvidelsen din er et eldre bygg (v{{latest}} er tilgjengelig). Oppdater den under Innstillinger → Nettleserutvidelse.",
+        "legacyGeneric": "Den tilkoblede Chrome-utvidelsen din er et eldre bygg. Oppdater den under Innstillinger → Nettleserutvidelse.",
+        "aheadWithVersions": "Chrome-utvidelse v{{current}} er nyere enn dette NodeTool-bygget (v{{latest}}). Oppdater NodeTool eller last inn den samsvarende medfølgende utvidelsen.",
+        "aheadGeneric": "Den tilkoblede Chrome-utvidelsen din er nyere enn dette NodeTool-bygget.",
+        "hostOutdated": "NodeTools nettleserbro kjører en eldre vertsprosess. Klikk på «Koble til Chrome» i innstillingene for Nettleserutvidelse og last inn utvidelsen på nytt."
+      }
     },
     "groupNode": {
       "defaultTitle": "Gruppe",
@@ -15717,11 +15814,6 @@
       "newFolderName": "Nytt mappenavn",
       "newFolder": "Ny mappe...",
       "createError": "Kunne ikke opprette mappen: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Arbeidsflyter",
-      "searchPlaceholder": "Søk arbeidsflyter",
-      "noWorkflows": "Ingen arbeidsflyter"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "Ingen favoritter ennå",
           "description": "Stjernemerk et innholdselement for å finne det her fra en hvilken som helst mappe."
-        },
-        "workflow": {
-          "title": "Ingen utganger fra denne arbeidsflyten ennå",
-          "description": "Kjør arbeidsflyten for å generere eiendeler, eller slipp filer her for å legge til input."
         },
         "folder": {
           "title": "Denne mappen er tom",
@@ -22557,7 +22645,6 @@
       "appSecondary": "En enkel skjerm hvem som helst kan kjøre.",
       "startFromExample": "Start fra et eksempel",
       "newGame": "Nytt spill",
-      "blankTypesSecondary": "Skisse, tekst, 3D-modell, skript",
       "gameLabel": "Spill",
       "gameSecondary": "Bygg og spilltest et 2D- eller 3D-spill."
     },
@@ -22715,6 +22802,47 @@
         "grid": "Rutenettvisning",
         "list": "Listevisning"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Enkel",
+      "edit": "Rediger",
+      "script": "Manus",
+      "audio": "Lyd",
+      "custom": "Tilpasset",
+      "customDockable": "Tilpasset (dokkbar)",
+      "saveLayoutAs": "Lagre oppsett som…",
+      "resetLayout": "Tilbakestill oppsett",
+      "resizeLeftPane": "Endre størrelse på venstre panel",
+      "resizeRightPane": "Endre størrelse på høyre panel",
+      "closePanel": "Lukk panel",
+      "versionHistory": "Versjonshistorikk"
+    },
+    "preview": {
+      "moreOptions": "Forhåndsvisningsvalg",
+      "stepFrameHint": "←/→ bilde for bilde",
+      "volume": "Volum"
+    },
+    "toolbar": {
+      "moreTools": "Flere verktøy",
+      "view": "Vis",
+      "barsRuler": "Taktlinjal",
+      "trackHeight": "Sporhøyde"
+    },
+    "trackHeader": {
+      "moreActions": "Sporhandlinger",
+      "targetTrack": "Målspor",
+      "syncLock": "Synklås",
+      "effectsChain": "Effektkjede",
+      "automation": "Automasjon"
+    },
+    "inspector": {
+      "effectControls": "Effektkontroller",
+      "motion": "Bevegelse",
+      "color": "Farge",
+      "ai": "KI",
+      "shot": "Bildeutsnitt"
     }
   }
 }

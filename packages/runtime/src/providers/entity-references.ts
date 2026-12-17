@@ -18,7 +18,11 @@
  *     `imageToImages` fallback calling `imageToImage`) never applies twice.
  */
 
-import type { EntityReference } from "./types.js";
+import type {
+  EntityReference,
+  NamedReferenceImage,
+  ReferenceToVideoInputs
+} from "./types.js";
 
 /** Methods whose first argument is a `Uint8Array[]` that accepts references. */
 const IMAGE_LIST_METHODS = new Set([
@@ -30,7 +34,8 @@ const IMAGE_LIST_METHODS = new Set([
 
 /**
  * Position of the params argument per entity-bearing method. Video edits use
- * separate reference images. Image-to-video keeps its source frame unchanged.
+ * separate reference images. Image-to-video keeps its source frame unchanged
+ * and attaches entity images on `params.references`.
  */
 const PARAMS_INDEX: Record<string, number> = {
   textToImage: 0,
@@ -49,7 +54,16 @@ interface EntityBearingParams {
   prompt?: string | null;
   entities?: EntityReference[] | null;
   referenceImages?: readonly Uint8Array[];
+  references?: NamedReferenceImage[] | null;
 }
+
+const isReferenceToVideoInputs = (
+  value: unknown
+): value is ReferenceToVideoInputs =>
+  !!value &&
+  typeof value === "object" &&
+  Array.isArray((value as ReferenceToVideoInputs).images) &&
+  Array.isArray((value as ReferenceToVideoInputs).videos);
 
 const hasEntityParams = (value: unknown): value is EntityBearingParams =>
   !!value &&
@@ -77,10 +91,43 @@ export const injectEntityDescriptors = (
   );
 
 /**
+ * Append entity reference images onto an existing image list, attributing each
+ * image by its 1-based position in the final list.
+ */
+function appendAttributedEntityImages(
+  existingImages: Uint8Array[],
+  entities: EntityReference[],
+  basePrompt: string
+): { prompt: string; appended: Uint8Array[] } {
+  const appended: Uint8Array[] = [];
+  const lines: string[] = [];
+  for (const entity of entities) {
+    const image =
+      entity.image instanceof Uint8Array && entity.image.length > 0
+        ? entity.image
+        : null;
+    const descriptor = entity.descriptor?.trim();
+    if (image) {
+      appended.push(image);
+      const position = existingImages.length + appended.length;
+      lines.push(
+        `- Image ${position} (${entity.name})${descriptor ? `: ${descriptor}` : ""}`
+      );
+    } else if (descriptor) {
+      lines.push(`- ${entity.name}: ${descriptor}`);
+    }
+  }
+  return {
+    prompt: appendConsistencyBlock(basePrompt, lines),
+    appended
+  };
+}
+
+/**
  * Expand `params.entities` in a modality method's call arguments. Returns the
  * original array untouched when the method doesn't take entities or none are
  * attached; otherwise returns a new args array with the prompt expanded, the
- * reference images appended for image and video edits, and `entities`
+ * reference images appended for image and video methods, and `entities`
  * stripped from the params.
  */
 export function applyEntityReferences(
@@ -96,30 +143,26 @@ export function applyEntityReferences(
   const next = [...args];
   let prompt: string;
   if (IMAGE_LIST_METHODS.has(method)) {
-    // Appended reference images are attributed in the prompt by their 1-based
-    // position in the final image list, counting the caller's own images.
     const images = Array.isArray(args[0]) ? (args[0] as Uint8Array[]) : [];
-    const appended: Uint8Array[] = [];
-    const lines: string[] = [];
-    for (const entity of entities) {
-      const image =
-        entity.image instanceof Uint8Array && entity.image.length > 0
-          ? entity.image
-          : null;
-      const descriptor = entity.descriptor?.trim();
-      if (image) {
-        appended.push(image);
-        const position = images.length + appended.length;
-        lines.push(
-          `- Image ${position} (${entity.name})${descriptor ? `: ${descriptor}` : ""}`
-        );
-      } else if (descriptor) {
-        lines.push(`- ${entity.name}: ${descriptor}`);
-      }
+    const attributed = appendAttributedEntityImages(
+      images,
+      entities,
+      params.prompt ?? ""
+    );
+    prompt = attributed.prompt;
+    if (attributed.appended.length > 0) {
+      next[0] = [...images, ...attributed.appended];
     }
-    prompt = appendConsistencyBlock(params.prompt ?? "", lines);
-    if (appended.length > 0) {
-      next[0] = [...images, ...appended];
+  } else if (method === "referenceToVideo" && isReferenceToVideoInputs(args[0])) {
+    const inputs = args[0];
+    const attributed = appendAttributedEntityImages(
+      inputs.images,
+      entities,
+      params.prompt ?? ""
+    );
+    prompt = attributed.prompt;
+    if (attributed.appended.length > 0) {
+      next[0] = { ...inputs, images: [...inputs.images, ...attributed.appended] };
     }
   } else {
     prompt = injectEntityDescriptors(params.prompt ?? "", entities);
@@ -132,6 +175,16 @@ export function applyEntityReferences(
     );
     if (images.length) {
       nextParams.referenceImages = [...(params.referenceImages ?? []), ...images];
+    }
+  } else if (method === "textToVideo" || method === "imageToVideo") {
+    const refs: NamedReferenceImage[] = [];
+    for (const entity of entities) {
+      if (entity.image instanceof Uint8Array && entity.image.length > 0) {
+        refs.push({ name: entity.name, image: entity.image });
+      }
+    }
+    if (refs.length > 0) {
+      nextParams.references = [...(params.references ?? []), ...refs];
     }
   }
   delete nextParams.entities;

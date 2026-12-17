@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "क्लिप देखें {{number}} पूर्ण स्क्रीन",
         "viewFullscreen": "फुलस्क्रीन देखें",
         "viewStillFullscreen": "अभी देखें {{number}} पूर्ण स्क्रीन",
-        "viewTakes": "देखें"
+        "viewTakes": "देखें",
+        "takeActions": "टेक क्रियाएँ",
+        "takeActionsNumbered": "टेक {{number}} क्रियाएँ",
+        "setAsCurrent": "वर्तमान के रूप में सेट करें",
+        "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें"
       },
       "shotInspector": {
         "appearsIn": "में दिखाई देता है",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "NodeTool ब्राउज़र एक्सटेंशन Live Browser Agent को आपके लॉग-इन Chrome टैब चलाने, परिणामों को संपत्ति के रूप में सहेजने और पृष्ठों पर संपत्ति अपलोड करने देता है।",
       "connectedHint": "Chrome से कनेक्टेड। किसी भी टैब को जोड़ने के लिए उस पर NodeTool एक्सटेंशन पर क्लिक करें।",
       "setupStepsHeading": "सेटअप और पुनः इंस्टॉल चरण",
-      "developerDetails": "डेवलपर विवरण"
+      "developerDetails": "डेवलपर विवरण",
+      "connectedHintWithVersion": "Chrome से कनेक्टेड (v{{version}})। किसी भी टैब को जोड़ने के लिए उस पर NodeTool एक्सटेंशन पर क्लिक करें।",
+      "updateAvailable": "अपडेट उपलब्ध है",
+      "updateAvailableHint": "एक्सटेंशन v{{current}} कनेक्टेड है · v{{latest}} उपलब्ध है",
+      "updateAvailableLegacyHint": "पुराना एक्सटेंशन कनेक्टेड है · v{{latest}} उपलब्ध है",
+      "updateAvailableGenericHint": "NodeTool एक्सटेंशन का नया संस्करण उपलब्ध है।",
+      "updateSteps": {
+        "downloadOrReveal": "अपडेट किया गया एक्सटेंशन डाउनलोड और अनज़िप करें, या नीचे डेवलपर विवरण के अंतर्गत बिल्ड फ़ोल्डर दिखाएँ का उपयोग करें।",
+        "downloadOrCopyPath": "अपडेट किया गया एक्सटेंशन डाउनलोड और अनज़िप करें, या नीचे डेवलपर विवरण के अंतर्गत स्थानीय बिल्ड पथ कॉपी करें।",
+        "downloadOnly": "अपडेट किया गया एक्सटेंशन डाउनलोड और अनज़िप करें।",
+        "openExtensions": "Chrome में chrome://extensions खोलें।",
+        "reloadOrReplace": "यदि आपने उसी फ़ोल्डर को बदला है तो NodeTool एक्सटेंशन पर रीलोड आइकन क्लिक करें, या पुरानी प्रविष्टि हटाकर नया फ़ोल्डर चुनने के लिए “Load unpacked” पर क्लिक करें।"
+      },
+      "versionMismatch": "संस्करण मेल नहीं खाता",
+      "reconnectRequired": "पुनः कनेक्ट आवश्यक है",
+      "aheadHint": "एक्सटेंशन v{{current}} इस NodeTool बिल्ड (v{{latest}}) से नया है",
+      "aheadGenericHint": "कनेक्ट किया गया एक्सटेंशन इस NodeTool बिल्ड से नया है।",
+      "hostOutdatedHint": "ब्राउज़र ब्रिज पुराने होस्ट प्रोसेस पर चल रहा है",
+      "hostOutdatedSteps": {
+        "reconnect": "NodeTool के ब्राउज़र ब्रिज पंजीकरण को रीफ़्रेश करने के लिए नीचे “क्रोम से कनेक्ट” पर क्लिक करें।",
+        "reload": "NodeTool एक्सटेंशन पर रीलोड आइकन पर क्लिक करें ताकि Chrome अपडेटेड ब्रिज को पुनः प्रारंभ करे।",
+        "upgradeOrRepair": "बंडल किए गए एक्सटेंशन पर अपडेट करें (या नीचे डेवलपर विवरण के अंतर्गत “नेटिव ब्रिज रिपेयर करें” का उपयोग करें)।",
+        "reloadAndConnect": "NodeTool एक्सटेंशन पर रीलोड आइकन क्लिक करें, फिर नीचे “एक्सटेंशन कनेक्ट करें” पर क्लिक करें।"
+      },
+      "aheadSteps": {
+        "choose": "अपने Chrome एक्सटेंशन से मेल खाने के लिए NodeTool को अपडेट करें, या नीचे इस NodeTool संस्करण के साथ बंडल किया गया एक्सटेंशन लोड करें।",
+        "replace": "नए एक्सटेंशन की प्रविष्टि हटाएँ और मेल खाने वाला फ़ोल्डर चुनने के लिए “Load unpacked” पर क्लिक करें।"
+      },
+      "wsDescription": "NodeTool ब्राउज़र एक्सटेंशन लाइव ब्राउज़र एजेंट को मीडिया जनरेशन, परिणामों को एसेट के रूप में सहेजने और पेजों पर एसेट अपलोड करने के लिए आपके लॉग-इन Chrome टैब चलाने देता है। एक बार एक्सटेंशन इंस्टॉल करें, फिर “एक्सटेंशन कनेक्ट करें” पर क्लिक करें।",
+      "wsInstallHint": "Chrome में एक्सटेंशन इंस्टॉल करें, फिर नीचे “एक्सटेंशन कनेक्ट करें” पर क्लिक करें।",
+      "connectExtension": "एक्सटेंशन कनेक्ट करें",
+      "pairedSuccess": "Chrome एक्सटेंशन कनेक्ट हो गया।",
+      "pairPageOpened": "एक्सटेंशन कनेक्ट करना पूरा करने के लिए Chrome खोला गया।",
+      "pairFailed": "ब्राउज़र एक्सटेंशन पेयर नहीं किया जा सका",
+      "wsSteps": {
+        "installOrReveal": "एक्सटेंशन डाउनलोड और अनज़िप करें (या डेवलपर विवरण के अंतर्गत बंडल फ़ोल्डर खोलें), फिर डेवलपर मोड चालू करके chrome://extensions में इसे अनपैक्ड लोड करें।",
+        "installOrCopyPath": "एक्सटेंशन डाउनलोड और अनज़िप करें (या डेवलपर विवरण के अंतर्गत स्थानीय बिल्ड पथ कॉपी करें), फिर डेवलपर मोड चालू करके chrome://extensions में इसे अनपैक्ड लोड करें।",
+        "installOnly": "एक्सटेंशन डाउनलोड और अनज़िप करें, फिर डेवलपर मोड चालू करके chrome://extensions में इसे अनपैक्ड लोड करें।",
+        "connect": "एक क्लिक में Chrome को इस NodeTool सर्वर से पेयर करने के लिए नीचे “एक्सटेंशन कनेक्ट करें” पर क्लिक करें।",
+        "attach": "ऑटोमेट करने के लिए कोई साइट खोलें, NodeTool एक्सटेंशन पर क्लिक करें और आवश्यकता होने पर टैब अटैच करें।",
+        "pairAfterUpgrade": "डायरेक्ट लोकल ब्रिज से पेयर करने के लिए रीलोड करने के बाद नीचे “एक्सटेंशन कनेक्ट करें” पर क्लिक करें।"
+      },
+      "manualPairingHeading": "मैनुअल पेयरिंग",
+      "manualPairingHint": "यदि वन-क्लिक पेयरिंग Chrome तक नहीं पहुँच पा रही हो, तो इन्हें एक्सटेंशन पॉपअप में कनेक्शन सेटिंग्स के अंतर्गत पेस्ट करें।",
+      "serverUrlLabel": "सर्वर URL",
+      "copyServerUrl": "सर्वर URL कॉपी करें",
+      "pairingTokenLabel": "पेयरिंग टोकन",
+      "copyPairingToken": "पेयरिंग टोकन कॉपी करें",
+      "legacyBridgeHint": "लेगेसी नेटिव मैसेजिंग ब्रिज (केवल 3.0 से पहले के एक्सटेंशन के लिए आवश्यक)।",
+      "repairNativeBridge": "नेटिव ब्रिज रिपेयर करें"
     },
     "apiKeys": {
       "unavailable": "अनुपलब्ध",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "रेंडर क्लिप",
         "playLabel": "दृश्य क्लिप",
-        "downloadClip": "डाउनलोड क्लिप"
+        "downloadClip": "डाउनलोड क्लिप",
+        "countSummary_one": "{{count}} सीन क्लिप",
+        "countSummary_other": "{{count}} सीन क्लिप"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "शॉट का अंतिम फ्रेम {{number}} इस्तेमाल नहीं किया जा सकता। {{error}}",
         "deleteTitle": "गोली मार दी?",
         "delete": "हटाएँ",
-        "deleteDescription": "\" निकालें\"{{shot}}बोर्ड से। उत्पन्न हुआ और क्लिप आपके परिसंपत्ति पुस्तकालय में रहती हैं।"
+        "deleteDescription": "\" निकालें\"{{shot}}बोर्ड से। उत्पन्न हुआ और क्लिप आपके परिसंपत्ति पुस्तकालय में रहती हैं।",
+        "generateStill": "स्टिल बनाएँ",
+        "generateStillTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें",
+        "generateStillPricedTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें · लगभग {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "डुप्लिकेट शॉट",
         "moveEarlier": "पहले कदम",
         "moveLater": "बाद में चलें",
-        "deleteShot": "गोली मारना"
+        "deleteShot": "गोली मारना",
+        "editShot": "शॉट संपादित करें",
+        "play": "चलाएँ",
+        "uploadStill": "स्टिल अपलोड करें",
+        "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें"
       },
       "shotInsertPoint": {
         "insert": "एक शॉट डालें",
@@ -10523,7 +10585,13 @@
         "takes": "लेना"
       },
       "title": "दृश्य {{scene}}, शॉट {{shot}}",
-      "untitledEntity": "बिना नाम का संदर्भ"
+      "untitledEntity": "बिना नाम का संदर्भ",
+      "closeEditor": "शॉट एडिटर बंद करें",
+      "generateStill": "स्टिल बनाएँ",
+      "editStill": "स्टिल संपादित करें",
+      "closeEditStill": "स्टिल एडिटर बंद करें",
+      "iterate": "क्लिप पर नया संस्करण बनाएँ…",
+      "deleteShot": "शॉट हटाएँ"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "ध्वनि",
         "placeholder": "ध्वनि या अस्पष्टता का वर्णन करें"
-      }
+      },
+      "moreDirection": "+ अतिरिक्त निर्देशन",
+      "cameraDetails": "कैमरा विवरण"
     },
     "shotEditViewer": {
       "clip": "क्लिप",
@@ -10663,7 +10733,10 @@
       "still": "अभी भी",
       "stillAlt": "अभी भी शॉट के लिए {{shot}}",
       "stillName": "शॉट {{shot}}",
-      "versionPosition": "संस्करण {{current}} of {{total}}"
+      "versionPosition": "संस्करण {{current}} of {{total}}",
+      "noClip": "अभी तक कोई क्लिप रेंडर नहीं हुई है।",
+      "zoomMenu": "ज़ूम",
+      "stageActions": "व्यूअर क्रियाएँ"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6 शॉट्स",
       "shotCountOption_8": "8 शॉट्स",
       "shotCountOption_10": "10 शॉट्स",
-      "shotCountOption_12": "12 शॉट्स"
+      "shotCountOption_12": "12 शॉट्स",
+      "briefAndStyle": "ब्रीफ़ और स्टाइल",
+      "closeBriefAndStyle": "ब्रीफ़ और स्टाइल बंद करें",
+      "closeSearch": "खोज बंद करें",
+      "renderStillsCount_one": "{{count}} स्टिल रेंडर करें",
+      "renderStillsCount_other": "{{count}} स्टिल रेंडर करें",
+      "renderClipsCount_one": "{{count}} क्लिप रेंडर करें",
+      "renderClipsCount_other": "{{count}} क्लिप रेंडर करें"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "ओपन क्रोम://extensions, डेवलपर मोड पर बारी, लोड unpacked क्लिक करें और उस फ़ोल्डर को चुनें।",
       "copyAddress": "पता कॉपी करें",
       "extensionAddressHelp": "क्रोम इस पते को एक लिंक से नहीं खोलता है, इसलिए इसे एड्रेस बार में पेस्ट करें। यदि नोडटूल पहले से ही सूची में है, तो इसके बजाय इसके पुनः लोड बटन पर क्लिक करें।",
-      "step4": "क्रोम में चैटजीपीटी और मिथुन पर हस्ताक्षर करें और उन टैबों को खुला रखें।"
+      "step4": "क्रोम में चैटजीपीटी और मिथुन पर हस्ताक्षर करें और उन टैबों को खुला रखें।",
+      "updateExtension": "एक्सटेंशन अपडेट करें",
+      "updateAvailable": "एक्सटेंशन अपडेट उपलब्ध है",
+      "updateAvailableWithVersions": "एक्सटेंशन अपडेट उपलब्ध है (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "एक्सटेंशन अपडेट उपलब्ध है (v{{latest}})",
+      "reconnectExtension": "एक्सटेंशन पुनः कनेक्ट करें",
+      "aheadWithVersions": "एक्सटेंशन v{{current}} इस NodeTool बिल्ड (v{{latest}}) से नया है",
+      "aheadGeneric": "कनेक्ट किया गया एक्सटेंशन इस NodeTool बिल्ड से नया है",
+      "hostOutdated": "NodeTool अपडेट के बाद ब्राउज़र ब्रिज को पुनः कनेक्ट करना आवश्यक है",
+      "notice": {
+        "outdatedWithVersions": "Chrome एक्सटेंशन अपडेट उपलब्ध है (v{{current}} → v{{latest}})। ब्राउज़र प्रदाताओं को सिंक में रखने के लिए Chrome में एक्सटेंशन रीलोड करें।",
+        "outdatedGeneric": "NodeTool Chrome एक्सटेंशन का नया संस्करण उपलब्ध है।",
+        "legacyWithVersion": "आपका कनेक्टेड Chrome एक्सटेंशन पुराना बिल्ड है (v{{latest}} उपलब्ध है)। इसे सेटिंग्स → ब्राउज़र एक्सटेंशन में अपडेट करें।",
+        "legacyGeneric": "आपका कनेक्टेड Chrome एक्सटेंशन पुराना बिल्ड है। इसे सेटिंग्स → ब्राउज़र एक्सटेंशन में अपडेट करें।",
+        "aheadWithVersions": "Chrome एक्सटेंशन v{{current}} इस NodeTool बिल्ड (v{{latest}}) से नया है। NodeTool अपडेट करें या मेल खाने वाला बंडल एक्सटेंशन लोड करें।",
+        "aheadGeneric": "आपका कनेक्टेड Chrome एक्सटेंशन इस NodeTool बिल्ड से नया है।",
+        "hostOutdated": "NodeTool का ब्राउज़र ब्रिज पुराने होस्ट प्रोसेस पर चल रहा है। ब्राउज़र एक्सटेंशन सेटिंग्स में “क्रोम से कनेक्ट” पर क्लिक करें और एक्सटेंशन रीलोड करें।"
+      }
     },
     "groupNode": {
       "defaultTitle": "समूह",
@@ -15717,11 +15814,6 @@
       "newFolderName": "नया फ़ोल्डर नाम",
       "newFolder": "नया फ़ोल्डर...",
       "createError": "फ़ोल्डर नहीं बना सकता: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "वर्कफ़्लो",
-      "searchPlaceholder": "वर्कफ़्लोज़ खोजें",
-      "noWorkflows": "कोई वर्कफ़्लो"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "अभी तक कोई पसंदीदा नहीं",
           "description": "किसी भी फ़ोल्डर से इसे खोजने के लिए एक परिसंपत्ति स्टार करें।"
-        },
-        "workflow": {
-          "title": "इस वर्कफ़्लो से अभी तक कोई आउटपुट नहीं है",
-          "description": "कार्यप्रवाह को परिसंपत्तियों को उत्पन्न करने के लिए चलाएं, या यहां फ़ाइलों को इनपुट जोड़ने के लिए छोड़ दें।"
         },
         "folder": {
           "title": "यह फ़ोल्डर खाली है",
@@ -22557,7 +22645,6 @@
       "appSecondary": "एक सरल स्क्रीन जिसे कोई भी चला सकता है।",
       "startFromExample": "किसी उदाहरण से शुरू करें",
       "newGame": "नया गेम",
-      "blankTypesSecondary": "स्केच, टेक्स्ट, 3D मॉडल, स्क्रिप्ट",
       "gameLabel": "गेम",
       "gameSecondary": "2D या 3D गेम बनाएँ और प्लेटेस्ट करें।"
     },
@@ -22715,6 +22802,47 @@
         "grid": "ग्रिड दृश्य",
         "list": "सूची दृश्य"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "सरल",
+      "edit": "संपादन",
+      "script": "स्क्रिप्ट",
+      "audio": "ऑडियो",
+      "custom": "कस्टम",
+      "customDockable": "कस्टम (डॉक करने योग्य)",
+      "saveLayoutAs": "लेआउट इस रूप में सहेजें…",
+      "resetLayout": "लेआउट रीसेट करें",
+      "resizeLeftPane": "बाएँ पैनल का आकार बदलें",
+      "resizeRightPane": "दाएँ पैनल का आकार बदलें",
+      "closePanel": "पैनल बंद करें",
+      "versionHistory": "संस्करण इतिहास"
+    },
+    "preview": {
+      "moreOptions": "प्रीव्यू विकल्प",
+      "stepFrameHint": "←/→ फ़्रेम दर फ़्रेम",
+      "volume": "वॉल्यूम"
+    },
+    "toolbar": {
+      "moreTools": "अधिक टूल",
+      "view": "दृश्य",
+      "barsRuler": "बार रूलर",
+      "trackHeight": "ट्रैक ऊँचाई"
+    },
+    "trackHeader": {
+      "moreActions": "ट्रैक क्रियाएँ",
+      "targetTrack": "लक्ष्य ट्रैक",
+      "syncLock": "सिंक लॉक",
+      "effectsChain": "इफ़ेक्ट्स श्रृंखला",
+      "automation": "ऑटोमेशन"
+    },
+    "inspector": {
+      "effectControls": "इफ़ेक्ट नियंत्रण",
+      "motion": "मोशन",
+      "color": "रंग",
+      "ai": "AI",
+      "shot": "शॉट"
     }
   }
 }

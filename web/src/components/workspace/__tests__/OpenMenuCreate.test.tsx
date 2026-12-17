@@ -79,6 +79,7 @@ describe("OpenMenu create into the selected project", () => {
   it("offers no chat mode submenu and no separate Create row", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
+    await user.click(screen.getByText("More formats"));
     await user.click(screen.getByText("Blank document"));
     // Generating media starts from Image or video, which opens Create;
     // a chat is only a chat.
@@ -87,11 +88,10 @@ describe("OpenMenu create into the selected project", () => {
     expect(screen.queryByText("Generate videos")).not.toBeInTheDocument();
   });
 
-  it("opens a new sketch in the selected project", async () => {
+  it("opens a new sketch directly from the root menu", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
-    await user.click(screen.getByText("Blank document"));
-    await user.click(screen.getByText("New sketch"));
+    await user.click(screen.getByText("Sketch"));
 
     await waitFor(() =>
       expect(mockOpenMenu.createAsset).toHaveBeenCalledWith(

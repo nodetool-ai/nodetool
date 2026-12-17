@@ -185,7 +185,14 @@ function hookShutdown(): void {
   process.once("exit", onExit);
 }
 
-async function ensureState(): Promise<BrowserState> {
+interface ExtensionAttachOptions {
+  urlMatch?: string;
+  createUrl?: string;
+}
+
+async function ensureState(
+  attachOptions?: ExtensionAttachOptions
+): Promise<BrowserState> {
   if (state) return state;
   const transport = resolveTransport();
   const consoleMessages: BrowserConsoleMessage[] = [];
@@ -197,9 +204,16 @@ async function ensureState(): Promise<BrowserState> {
     });
     let handle: Awaited<ReturnType<typeof createExtensionPage>>;
     try {
-      handle = await createExtensionPage(undefined, {
+      const pageOptions: NonNullable<Parameters<typeof createExtensionPage>[1]> = {
         viewport: { width: 1280, height: 900 }
-      });
+      };
+      if (attachOptions?.urlMatch) {
+        pageOptions.urlMatch = attachOptions.urlMatch;
+      }
+      if (attachOptions?.createUrl) {
+        pageOptions.createUrl = attachOptions.createUrl;
+      }
+      handle = await createExtensionPage(undefined, pageOptions);
       log.info("Extension attached; CDP page ready");
     } catch (err) {
       log.error(
@@ -340,8 +354,11 @@ export async function browserRestart(
     }
     state = null;
   }
-  const s = await ensureState();
-  if (input.url) {
+  const attachOptions: ExtensionAttachOptions | undefined = input.url_match
+    ? { urlMatch: input.url_match, createUrl: input.url }
+    : undefined;
+  const s = await ensureState(attachOptions);
+  if (input.url && !input.url_match) {
     await s.page.goto(input.url, { waitUntil: "load" });
   }
   return { url: s.page.url(), transport: s.transport };
@@ -372,7 +389,8 @@ export async function browserStatus(): Promise<BrowserStatusOutput> {
     hint = BRIDGE_UNAVAILABLE_MESSAGE;
   }
 
-  if (!state) {
+  const active = state;
+  if (!active) {
     return {
       transport,
       session_open: false,
@@ -382,14 +400,30 @@ export async function browserStatus(): Promise<BrowserStatusOutput> {
       hint
     };
   }
-  return {
-    transport: state.transport,
-    session_open: true,
-    extension_connected: connected,
-    url: state.page.url(),
-    title: await state.page.title(),
-    hint
-  };
+  try {
+    const title = await active.page.title();
+    return {
+      transport: active.transport,
+      session_open: true,
+      extension_connected: connected,
+      url: active.page.url(),
+      title,
+      hint
+    };
+  } catch {
+    if (state === active) {
+      state = null;
+    }
+    await active.close().catch(() => undefined);
+    return {
+      transport,
+      session_open: false,
+      extension_connected: connected,
+      url: null,
+      title: null,
+      hint
+    };
+  }
 }
 
 export async function browserClick(

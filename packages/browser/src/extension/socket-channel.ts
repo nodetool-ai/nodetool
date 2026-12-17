@@ -10,17 +10,27 @@ import path from "node:path";
 import { bridgeSocketDir, bridgePipeName, isPrivateToCurrentUser } from "./bridge-paths.js";
 import type { ExtensionChannel } from "./client.js";
 import { parseExtensionFrame, type ExtensionFrame, type ExtensionHostToExtFrame } from "./protocol.js";
+import {
+  BRIDGE_UNAVAILABLE_MESSAGE,
+  compareSemver,
+  detectExtensionVersionMismatch,
+  getRegisteredExtensionHub,
+  type BridgeStatus,
+  type ExtensionBridgeTransport,
+  type ExtensionVersionMismatch
+} from "./ws-hub.js";
+
+export {
+  BRIDGE_UNAVAILABLE_MESSAGE,
+  compareSemver,
+  detectExtensionVersionMismatch,
+  type BridgeStatus,
+  type ExtensionBridgeTransport,
+  type ExtensionVersionMismatch
+};
 
 /** Overrides socket discovery with an explicit path. */
 const SOCKET_ENV = "NODETOOL_BROWSER_BRIDGE_SOCKET";
-
-export const BRIDGE_UNAVAILABLE_MESSAGE =
-  "The NodeTool browser extension is not connected. Set it up in Settings → Integrations → Browser extension:\n" +
-    "1. Click Connect to Chrome.\n" +
-    "2. Download and unzip the extension, or reveal its bundled folder.\n" +
-    "3. Open chrome://extensions, enable Developer mode, and choose Load unpacked. Select the extension folder.\n" +
-    "4. Open the site in Chrome, sign in, then click the NodeTool extension and Attach to this tab.\n" +
-    "If it is already installed, reload it in chrome://extensions and attach again.";
 
 /** Socket paths of running hosts, newest first. */
 export function listBridgeSockets(): string[] {
@@ -67,8 +77,126 @@ async function connectToHost(): Promise<net.Socket> {
   throw new Error(BRIDGE_UNAVAILABLE_MESSAGE);
 }
 
-/** Whether a native host is accepting connections right now. */
+const BRIDGE_STATUS_TIMEOUT_MS = 500;
+
+/**
+ * Query the live extension bridge (preferring the in-process WebSocket hub when
+ * connected, else falling back to the legacy native-messaging unix socket).
+ */
+export async function getBridgeStatus(): Promise<BridgeStatus> {
+  const hub = getRegisteredExtensionHub();
+  if (hub?.isConnected()) {
+    return hub.getStatus();
+  }
+  let socket: net.Socket;
+  try {
+    socket = await connectToHost();
+  } catch {
+    return {
+      connected: false,
+      version: null,
+      hostSupportsVersion: false,
+      transport: null
+    };
+  }
+  return new Promise<BridgeStatus>((resolve) => {
+    let settled = false;
+    let buffered = "";
+    const finish = (version: string | null, hostSupportsVersion: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve({
+        connected: true,
+        version,
+        hostSupportsVersion,
+        transport: "native"
+      });
+    };
+    const timer = setTimeout(() => finish(null, false), BRIDGE_STATUS_TIMEOUT_MS);
+    timer.unref?.();
+    socket.setEncoding("utf8");
+    socket.on("data", (text: string) => {
+      buffered += text;
+      for (let newline = buffered.indexOf("\n"); newline >= 0; newline = buffered.indexOf("\n")) {
+        const frame = parseExtensionFrame(buffered.slice(0, newline));
+        buffered = buffered.slice(newline + 1);
+        if (!frame) continue;
+        if (frame.kind === "bridge_status_result") {
+          const trimmed =
+            typeof frame.version === "string" && frame.version.trim().length > 0
+              ? frame.version.trim()
+              : null;
+          finish(trimmed, true);
+          return;
+        }
+        if (frame.kind === "pong") {
+          finish(null, false);
+          return;
+        }
+      }
+    });
+    socket.on("error", () => finish(null, false));
+    socket.on("close", () => finish(null, false));
+    socket.write(
+      `${JSON.stringify({ kind: "bridge_status" })}\n${JSON.stringify({ kind: "ping", ts: 0 })}\n`
+    );
+  });
+}
+
+/**
+ * Best-effort notification telling the connected extension whether a newer
+ * bundled build is available (`null` clears any previously surfaced notice).
+ * Never throws; returns `true` when delivered to a live bridge.
+ */
+export async function notifyBridgeUpdate(bundledVersion: string | null): Promise<boolean> {
+  const hub = getRegisteredExtensionHub();
+  if (hub?.isConnected()) {
+    return hub.notifyUpdate(bundledVersion);
+  }
+  let socket: net.Socket;
+  try {
+    socket = await connectToHost();
+  } catch {
+    return false;
+  }
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let buffered = "";
+    const finish = (delivered: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(delivered);
+    };
+    const timer = setTimeout(() => finish(true), BRIDGE_STATUS_TIMEOUT_MS);
+    timer.unref?.();
+    socket.setEncoding("utf8");
+    socket.on("data", (text: string) => {
+      buffered += text;
+      for (let newline = buffered.indexOf("\n"); newline >= 0; newline = buffered.indexOf("\n")) {
+        const frame = parseExtensionFrame(buffered.slice(0, newline));
+        buffered = buffered.slice(newline + 1);
+        if (frame?.kind === "pong") {
+          finish(true);
+          return;
+        }
+      }
+    });
+    socket.on("error", () => finish(false));
+    socket.on("close", () => finish(true));
+    socket.write(
+      `${JSON.stringify({ kind: "update_available", bundledVersion })}\n${JSON.stringify({ kind: "ping", ts: 0 })}\n`
+    );
+  });
+}
+
+/** Whether a live extension bridge (WebSocket hub or legacy native host) is connected right now. */
 export async function isBridgeAvailable(): Promise<boolean> {
+  const hub = getRegisteredExtensionHub();
+  if (hub?.isConnected()) return true;
   try {
     (await connectToHost()).destroy();
     return true;
@@ -78,11 +206,15 @@ export async function isBridgeAvailable(): Promise<boolean> {
 }
 
 /**
- * A channel that connects on creation. Frames sent before the connection is up
- * are buffered. A failed connection, or a later disconnect, reaches the handler
- * as an `error` frame, which makes pending attaches and commands reject.
+ * Create a channel to the connected extension, preferring the in-process
+ * WebSocket hub when live and otherwise falling back to the legacy native
+ * messaging unix socket.
  */
 export function createSocketChannel(): ExtensionChannel {
+  const hub = getRegisteredExtensionHub();
+  if (hub?.isConnected()) {
+    return hub.createChannel();
+  }
   let handler: ((frame: ExtensionFrame) => void) | null = null;
   let pendingError: ExtensionFrame | null = null;
   let socket: net.Socket | null = null;

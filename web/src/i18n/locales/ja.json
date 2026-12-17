@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "クリップ {{number}} を全画面で表示",
         "viewFullscreen": "全画面表示",
         "viewStillFullscreen": "静止画 {{number}} 全画面表示",
-        "viewTakes": "テイクを表示する"
+        "viewTakes": "テイクを表示する",
+        "takeActions": "テイク操作",
+        "takeActionsNumbered": "テイク {{number}} の操作",
+        "setAsCurrent": "現在に設定",
+        "openAsWorkflow": "ワークフローとして開く"
       },
       "shotInspector": {
         "appearsIn": "に登場",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "NodeTool ブラウザー拡張機能を使うと、Live Browser Agent がログイン済みの Chrome タブを操作し、結果をアセットとして保存したりページへアップロードしたりできます。",
       "connectedHint": "Chrome に接続されています。任意のタブで NodeTool 拡張機能をクリックして接続してください。",
       "setupStepsHeading": "セットアップと再インストール手順",
-      "developerDetails": "開発者向け詳細"
+      "developerDetails": "開発者向け詳細",
+      "connectedHintWithVersion": "Chrome に接続されています (v{{version}})。任意のタブで NodeTool 拡張機能をクリックして接続してください。",
+      "updateAvailable": "アップデートがあります",
+      "updateAvailableHint": "拡張機能 v{{current}} に接続中 · v{{latest}} が利用可能です",
+      "updateAvailableLegacyHint": "古い拡張機能に接続中 · v{{latest}} が利用可能です",
+      "updateAvailableGenericHint": "NodeTool 拡張機能の新しいバージョンが利用可能です。",
+      "updateSteps": {
+        "downloadOrReveal": "更新された拡張機能をダウンロードして解凍するか、下の「開発者向け詳細」からビルドフォルダーを表示してください。",
+        "downloadOrCopyPath": "更新された拡張機能をダウンロードして解凍するか、下の「開発者向け詳細」からローカルのビルドパスをコピーしてください。",
+        "downloadOnly": "更新された拡張機能をダウンロードして解凍してください。",
+        "openExtensions": "Chrome で chrome://extensions を開きます。",
+        "reloadOrReplace": "フォルダーを上書きした場合は NodeTool 拡張機能の再読み込みアイコンをクリックするか、古い項目を削除して「解凍してロード」をクリックし新しいフォルダーを選択してください。"
+      },
+      "versionMismatch": "バージョンの不一致",
+      "reconnectRequired": "再接続が必要です",
+      "aheadHint": "拡張機能 v{{current}} はこの NodeTool ビルド (v{{latest}}) より新しいバージョンです",
+      "aheadGenericHint": "接続中の拡張機能はこの NodeTool ビルドより新しいバージョンです。",
+      "hostOutdatedHint": "ブラウザブリッジが古いホストプロセスで実行されています",
+      "hostOutdatedSteps": {
+        "reconnect": "下の「Chromeに接続する」をクリックして、NodeTool のブラウザブリッジ登録を更新してください。",
+        "reload": "NodeTool 拡張機能の再読み込みアイコンをクリックして、Chrome が更新後のブリッジを再起動するようにしてください。",
+        "upgradeOrRepair": "同梱の拡張機能に更新してください（または下の「開発者向け詳細」にある「ネイティブブリッジを修復」を使用してください）。",
+        "reloadAndConnect": "NodeTool 拡張機能の再読み込みアイコンをクリックし、続けて下の「拡張機能を接続」をクリックしてください。"
+      },
+      "aheadSteps": {
+        "choose": "Chrome 拡張機能に合わせて NodeTool を更新するか、下からこの NodeTool バージョンに同梱された拡張機能を読み込んでください。",
+        "replace": "新しい拡張機能の項目を削除し、「解凍してロード」をクリックして対応するフォルダーを選択してください。"
+      },
+      "wsDescription": "NodeTool ブラウザ拡張機能を使うと、ライブブラウザエージェントがログイン済みの Chrome タブを操作してメディア生成や結果のアセット保存、ページへのアセットアップロードを行えます。拡張機能を一度インストールし、「拡張機能を接続」をクリックしてください。",
+      "wsInstallHint": "Chrome に拡張機能をインストールしてから、下の「拡張機能を接続」をクリックしてください。",
+      "connectExtension": "拡張機能を接続",
+      "pairedSuccess": "Chrome 拡張機能が接続されました。",
+      "pairPageOpened": "拡張機能の接続を完了するため Chrome を開きました。",
+      "pairFailed": "ブラウザ拡張機能をペアリングできませんでした",
+      "wsSteps": {
+        "installOrReveal": "拡張機能をダウンロードして解凍するか（「開発者向け詳細」から同梱フォルダーを開くこともできます）、chrome://extensions でデベロッパーモードをオンにして解凍してロードしてください。",
+        "installOrCopyPath": "拡張機能をダウンロードして解凍するか（「開発者向け詳細」からローカルのビルドパスをコピーすることもできます）、chrome://extensions でデベロッパーモードをオンにして解凍してロードしてください。",
+        "installOnly": "拡張機能をダウンロードして解凍し、chrome://extensions でデベロッパーモードをオンにして解凍してロードしてください。",
+        "connect": "下の「拡張機能を接続」をクリックすると、ワンクリックで Chrome とこの NodeTool サーバーがペアリングされます。",
+        "attach": "自動化するサイトを開き、NodeTool 拡張機能をクリックして必要に応じてタブを接続してください。",
+        "pairAfterUpgrade": "再読み込み後、下の「拡張機能を接続」をクリックして直接ローカルブリッジでペアリングしてください。"
+      },
+      "manualPairingHeading": "手動ペアリング",
+      "manualPairingHint": "ワンクリックペアリングが Chrome に届かない場合は、拡張機能ポップアップの接続設定にこれらを貼り付けてください。",
+      "serverUrlLabel": "サーバー URL",
+      "copyServerUrl": "サーバー URL をコピー",
+      "pairingTokenLabel": "ペアリングトークン",
+      "copyPairingToken": "ペアリングトークンをコピー",
+      "legacyBridgeHint": "レガシーネイティブメッセージングブリッジ（3.0 未満の拡張機能のみ必要）。",
+      "repairNativeBridge": "ネイティブブリッジを修復"
     },
     "apiKeys": {
       "unavailable": "利用不可",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "レンダリングされたクリップ",
         "playLabel": "シーンクリップ",
-        "downloadClip": "クリップをダウンロード"
+        "downloadClip": "クリップをダウンロード",
+        "countSummary_one": "シーンクリップ {{count}}件",
+        "countSummary_other": "シーンクリップ {{count}}件"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "ショット {{number}} の最後のフレームは使用できませんでした。 {{error}}",
         "deleteTitle": "ショットを削除しますか?",
         "delete": "削除",
-        "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。"
+        "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。",
+        "generateStill": "静止画を生成",
+        "generateStillTooltip": "モデルを選んで静止画を生成",
+        "generateStillPricedTooltip": "モデルを選んで静止画を生成 · 約 {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "重複ショット",
         "moveEarlier": "早めに移動する",
         "moveLater": "後で移動",
-        "deleteShot": "ショットの削除"
+        "deleteShot": "ショットの削除",
+        "editShot": "ショットを編集",
+        "play": "再生",
+        "uploadStill": "静止画をアップロード",
+        "openAsWorkflow": "ワークフローとして開く"
       },
       "shotInsertPoint": {
         "insert": "ショットを挿入する",
@@ -10523,7 +10585,13 @@
         "takes": "かかる"
       },
       "title": "シーン {{scene}}、ショット {{shot}}",
-      "untitledEntity": "無題のリファレンス"
+      "untitledEntity": "無題のリファレンス",
+      "closeEditor": "ショットエディターを閉じる",
+      "generateStill": "静止画を生成",
+      "editStill": "静止画を編集",
+      "closeEditStill": "静止画エディターを閉じる",
+      "iterate": "クリップを再生成・調整…",
+      "deleteShot": "ショットを削除"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "サウンド",
         "placeholder": "音や雰囲気を説明する"
-      }
+      },
+      "moreDirection": "+ 演出の詳細",
+      "cameraDetails": "カメラ詳細"
     },
     "shotEditViewer": {
       "clip": "クリップ",
@@ -10663,7 +10733,10 @@
       "still": "それでも",
       "stillAlt": "まだショット用 {{shot}}",
       "stillName": "ショット {{shot}}",
-      "versionPosition": "{{total}} のバージョン {{current}}"
+      "versionPosition": "{{total}} のバージョン {{current}}",
+      "noClip": "クリップはまだレンダリングされていません。",
+      "zoomMenu": "ズーム",
+      "stageActions": "ステージ操作"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6ショット",
       "shotCountOption_8": "8ショット",
       "shotCountOption_10": "10ショット",
-      "shotCountOption_12": "12ショット"
+      "shotCountOption_12": "12ショット",
+      "briefAndStyle": "ブリーフとスタイル",
+      "closeBriefAndStyle": "ブリーフとスタイルを閉じる",
+      "closeSearch": "検索を閉じる",
+      "renderStillsCount_one": "{{count}}枚の静止画をレンダリング",
+      "renderStillsCount_other": "{{count}}枚の静止画をレンダリング",
+      "renderClipsCount_one": "{{count}}本のクリップをレンダリング",
+      "renderClipsCount_other": "{{count}}本のクリップをレンダリング"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "chrome://extensions を開き、開発者モードをオンにして、「解凍してロード」をクリックして、そのフォルダーを選択します。",
       "copyAddress": "アドレスをコピーする",
       "extensionAddressHelp": "Chrome ではこのアドレスをリンクから開くことはできないため、アドレス バーに貼り付けてください。 NodeTool がすでにリストにある場合は、代わりにそのリロード ボタンをクリックします。",
-      "step4": "Chrome で ChatGPT と Gemini にサインインし、これらのタブを開いたままにしておきます。"
+      "step4": "Chrome で ChatGPT と Gemini にサインインし、これらのタブを開いたままにしておきます。",
+      "updateExtension": "拡張機能を更新",
+      "updateAvailable": "拡張機能のアップデートがあります",
+      "updateAvailableWithVersions": "拡張機能のアップデートがあります (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "拡張機能のアップデートがあります (v{{latest}})",
+      "reconnectExtension": "拡張機能を再接続",
+      "aheadWithVersions": "拡張機能 v{{current}} はこの NodeTool ビルド (v{{latest}}) より新しいバージョンです",
+      "aheadGeneric": "接続中の拡張機能はこの NodeTool ビルドより新しいバージョンです",
+      "hostOutdated": "NodeTool の更新後、ブラウザブリッジの再接続が必要です",
+      "notice": {
+        "outdatedWithVersions": "Chrome 拡張機能のアップデートがあります (v{{current}} → v{{latest}})。ブラウザプロバイダーの同期を保つため、Chrome で拡張機能を再読み込みしてください。",
+        "outdatedGeneric": "NodeTool Chrome 拡張機能の新しいバージョンが利用可能です。",
+        "legacyWithVersion": "接続中の Chrome 拡張機能は古いビルドです (v{{latest}} が利用可能)。設定 → ブラウザ拡張機能 から更新してください。",
+        "legacyGeneric": "接続中の Chrome 拡張機能は古いビルドです。設定 → ブラウザ拡張機能 から更新してください。",
+        "aheadWithVersions": "Chrome 拡張機能 v{{current}} はこの NodeTool ビルド (v{{latest}}) より新しいバージョンです。NodeTool を更新するか、対応する同梱拡張機能を読み込んでください。",
+        "aheadGeneric": "接続中の Chrome 拡張機能はこの NodeTool ビルドより新しいバージョンです。",
+        "hostOutdated": "NodeTool のブラウザブリッジが古いホストプロセスで実行されています。ブラウザ拡張機能の設定で「Chromeに接続する」をクリックし、拡張機能を再読み込みしてください。"
+      }
     },
     "groupNode": {
       "defaultTitle": "グループ",
@@ -15717,11 +15814,6 @@
       "newFolderName": "新しいフォルダー名",
       "newFolder": "新しいフォルダ…",
       "createError": "フォルダーを作成できませんでした: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "ワークフロー",
-      "searchPlaceholder": "ワークフローを検索",
-      "noWorkflows": "ワークフローなし"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "まだお気に入りはありません",
           "description": "アセットにスターを付けると、どのフォルダーからでもここでアセットを見つけることができます。"
-        },
-        "workflow": {
-          "title": "このワークフローからの出力はまだありません",
-          "description": "ワークフローを実行してアセットを生成するか、ここにファイルをドロップして入力を追加します。"
         },
         "folder": {
           "title": "このフォルダは空です",
@@ -22557,7 +22645,6 @@
       "appSecondary": "誰でも実行できるシンプルな画面。",
       "startFromExample": "サンプルから始める",
       "newGame": "新しいゲーム",
-      "blankTypesSecondary": "スケッチ、テキスト、3D モデル、スクリプト",
       "gameLabel": "ゲーム",
       "gameSecondary": "2D または 3D ゲームを作成してプレイテストします。"
     },
@@ -22715,6 +22802,47 @@
         "grid": "グリッド表示",
         "list": "リスト表示"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "シンプル",
+      "edit": "編集",
+      "script": "スクリプト",
+      "audio": "オーディオ",
+      "custom": "カスタム",
+      "customDockable": "カスタム（ドッキング可）",
+      "saveLayoutAs": "レイアウトを別名で保存…",
+      "resetLayout": "レイアウトをリセット",
+      "resizeLeftPane": "左パネルのサイズを変更",
+      "resizeRightPane": "右パネルのサイズを変更",
+      "closePanel": "パネルを閉じる",
+      "versionHistory": "バージョン履歴"
+    },
+    "preview": {
+      "moreOptions": "プレビューオプション",
+      "stepFrameHint": "←/→ コマ送り",
+      "volume": "音量"
+    },
+    "toolbar": {
+      "moreTools": "その他のツール",
+      "view": "表示",
+      "barsRuler": "小節ルーラー",
+      "trackHeight": "トラックの高さ"
+    },
+    "trackHeader": {
+      "moreActions": "トラック操作",
+      "targetTrack": "ターゲットトラック",
+      "syncLock": "同期ロック",
+      "effectsChain": "エフェクトチェーン",
+      "automation": "オートメーション"
+    },
+    "inspector": {
+      "effectControls": "エフェクトコントロール",
+      "motion": "モーション",
+      "color": "カラー",
+      "ai": "AI",
+      "shot": "ショット"
     }
   }
 }

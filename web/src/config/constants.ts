@@ -1,9 +1,12 @@
 // APP
-export const VERSION = "0.8.21";
-
 // Build provenance injected by Vite at build time (see web/vite.config.ts).
 // In non-Vite contexts (e.g. Jest), the defines are absent — fall back to a
 // stable placeholder so the About dialog still renders.
+// VERSION comes from web/package.json, which the release workflow sets to the
+// release tag. Analytics reports it as app_version.
+declare const __APP_VERSION__: string;
+export const VERSION =
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0";
 declare const __GIT_COMMIT_HASH__: string;
 declare const __BUILD_NUMBER__: string;
 export const GIT_COMMIT_HASH =

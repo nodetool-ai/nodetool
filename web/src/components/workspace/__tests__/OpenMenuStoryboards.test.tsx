@@ -40,6 +40,7 @@ describe("OpenMenu storyboards and examples", () => {
   it("omits duplicate New storyboard and New app rows from Blank document", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
+    await user.click(screen.getByText("More formats"));
     await user.click(screen.getByText("Blank document"));
 
     expect(screen.queryByText("New storyboard…")).toBeNull();

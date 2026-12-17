@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Bekijk clip {{number}} op volledig scherm",
         "viewFullscreen": "Bekijk volledig scherm",
         "viewStillFullscreen": "Bekijk nog steeds {{number}} op volledig scherm",
-        "viewTakes": "Bekijk neemt"
+        "viewTakes": "Bekijk neemt",
+        "takeActions": "Take-acties",
+        "takeActionsNumbered": "Acties voor take {{number}}",
+        "setAsCurrent": "Als huidig instellen",
+        "openAsWorkflow": "Openen als workflow"
       },
       "shotInspector": {
         "appearsIn": "Verschijnt binnen",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "Met de NodeTool-browserextensie kan de Live Browser Agent je ingelogde Chrome-tabbladen aansturen, resultaten als assets opslaan en assets naar pagina's uploaden.",
       "connectedHint": "Verbonden met Chrome. Klik op de NodeTool-extensie op een tabblad om dit te koppelen.",
       "setupStepsHeading": "Stappen voor installatie en herinstallatie",
-      "developerDetails": "Ontwikkelaarsdetails"
+      "developerDetails": "Ontwikkelaarsdetails",
+      "connectedHintWithVersion": "Verbonden met Chrome (v{{version}}). Klik op de NodeTool-extensie op een tabblad om dit te koppelen.",
+      "updateAvailable": "Update beschikbaar",
+      "updateAvailableHint": "Extensie v{{current}} verbonden · v{{latest}} is beschikbaar",
+      "updateAvailableLegacyHint": "Oudere extensie verbonden · v{{latest}} is beschikbaar",
+      "updateAvailableGenericHint": "Er is een nieuwere versie van de NodeTool-extensie beschikbaar.",
+      "updateSteps": {
+        "downloadOrReveal": "Download en pak de bijgewerkte extensie uit, of gebruik ‘Buildmap tonen’ onder Ontwikkelaarsdetails hieronder.",
+        "downloadOrCopyPath": "Download en pak de bijgewerkte extensie uit, of kopieer het lokale buildpad onder Ontwikkelaarsdetails hieronder.",
+        "downloadOnly": "Download en pak de bijgewerkte extensie uit.",
+        "openExtensions": "Open chrome://extensions in Chrome.",
+        "reloadOrReplace": "Klik op het herlaadpictogram bij de NodeTool-extensie als je de map op dezelfde plek hebt vervangen, of verwijder het oude item en klik op ‘Uitgepakt laden’ om de nieuwe map te kiezen."
+      },
+      "versionMismatch": "Versieverschil",
+      "reconnectRequired": "Opnieuw verbinden vereist",
+      "aheadHint": "Extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}})",
+      "aheadGenericHint": "De verbonden extensie is nieuwer dan deze NodeTool-build.",
+      "hostOutdatedHint": "De browserbridge draait nog op een ouder hostproces",
+      "hostOutdatedSteps": {
+        "reconnect": "Klik hieronder op ‘Maak verbinding met Chrome’ om de registratie van de NodeTool-browserbridge te vernieuwen.",
+        "reload": "Klik op het herlaadpictogram bij de NodeTool-extensie zodat Chrome de bijgewerkte bridge opnieuw start.",
+        "upgradeOrRepair": "Werk bij naar de meegeleverde extensie (of gebruik ‘Native bridge herstellen’ onder Ontwikkelaarsdetails hieronder).",
+        "reloadAndConnect": "Klik op het herlaadpictogram bij de NodeTool-extensie en klik daarna hieronder op ‘Extensie verbinden’."
+      },
+      "aheadSteps": {
+        "choose": "Werk NodeTool bij zodat deze overeenkomt met je Chrome-extensie, of laad hieronder de extensie die met deze NodeTool-versie wordt meegeleverd.",
+        "replace": "Verwijder het nieuwere extensie-item en klik op ‘Uitgepakt laden’ om de bijbehorende map te selecteren."
+      },
+      "wsDescription": "Met de NodeTool-browserextensie kan de Live Browser Agent je ingelogde Chrome-tabbladen aansturen voor mediageneratie, resultaten opslaan als assets en assets uploaden naar pagina's. Installeer de extensie eenmalig en klik daarna op ‘Extensie verbinden’.",
+      "wsInstallHint": "Installeer de extensie in Chrome en klik hieronder op ‘Extensie verbinden’.",
+      "connectExtension": "Extensie verbinden",
+      "pairedSuccess": "Chrome-extensie verbonden.",
+      "pairPageOpened": "Chrome is geopend om het verbinden van de extensie af te ronden.",
+      "pairFailed": "Kan browserextensie niet koppelen",
+      "wsSteps": {
+        "installOrReveal": "Download en pak de extensie uit (of open de meegeleverde map onder Ontwikkelaarsdetails) en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "installOrCopyPath": "Download en pak de extensie uit (of kopieer het lokale buildpad onder Ontwikkelaarsdetails) en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "installOnly": "Download en pak de extensie uit en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "connect": "Klik hieronder op ‘Extensie verbinden’ om Chrome met één klik aan deze NodeTool-server te koppelen.",
+        "attach": "Open een site om te automatiseren, klik op de NodeTool-extensie en koppel zo nodig een tabblad.",
+        "pairAfterUpgrade": "Klik na het herladen hieronder op ‘Extensie verbinden’ om te koppelen via de directe lokale bridge."
+      },
+      "manualPairingHeading": "Handmatig koppelen",
+      "manualPairingHint": "Plak deze gegevens in de extensie-popup onder Verbindingsinstellingen als koppelen met één klik Chrome niet kan bereiken.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Server-URL kopiëren",
+      "pairingTokenLabel": "Koppelingstoken",
+      "copyPairingToken": "Koppelingstoken kopiëren",
+      "legacyBridgeHint": "Verouderde native messaging-bridge (alleen nodig voor extensies vóór 3.0).",
+      "repairNativeBridge": "Native bridge herstellen"
     },
     "apiKeys": {
       "unavailable": "Niet beschikbaar",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "Teruggegeven clip",
         "playLabel": "Scèneclip",
-        "downloadClip": "Clip downloaden"
+        "downloadClip": "Clip downloaden",
+        "countSummary_one": "{{count}} scèneclip",
+        "countSummary_other": "{{count}} scèneclips"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "Het laatste frame van opname {{number}} kon niet worden gebruikt. {{error}}",
         "deleteTitle": "Schot verwijderen?",
         "delete": "Verwijderen",
-        "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek."
+        "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek.",
+        "generateStill": "Still genereren",
+        "generateStillTooltip": "Genereer een still en kies het model",
+        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "Dubbele opname",
         "moveEarlier": "Beweeg eerder",
         "moveLater": "Verhuis later",
-        "deleteShot": "Schot verwijderen"
+        "deleteShot": "Schot verwijderen",
+        "editShot": "Shot bewerken",
+        "play": "Afspelen",
+        "uploadStill": "Still uploaden",
+        "openAsWorkflow": "Openen als workflow"
       },
       "shotInsertPoint": {
         "insert": "Plaats een schot",
@@ -10523,7 +10585,13 @@
         "takes": "Neemt"
       },
       "title": "Scène {{scene}}, opname {{shot}}",
-      "untitledEntity": "Naamloze referentie"
+      "untitledEntity": "Naamloze referentie",
+      "closeEditor": "Shoteditor sluiten",
+      "generateStill": "Still genereren",
+      "editStill": "Still bewerken",
+      "closeEditStill": "Stilleditor sluiten",
+      "iterate": "Clip verfijnen…",
+      "deleteShot": "Shot verwijderen"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "Geluid",
         "placeholder": "Beschrijf geluid of sfeer"
-      }
+      },
+      "moreDirection": "+ Meer regie",
+      "cameraDetails": "Cameradetails"
     },
     "shotEditViewer": {
       "clip": "Klem",
@@ -10663,7 +10733,10 @@
       "still": "Nog steeds",
       "stillAlt": "Nog steeds voor opname {{shot}}",
       "stillName": "Schot {{shot}}",
-      "versionPosition": "Versie {{current}} van {{total}}"
+      "versionPosition": "Versie {{current}} van {{total}}",
+      "noClip": "Er is nog geen clip gerenderd.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Voorbeeldacties"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6 schoten",
       "shotCountOption_8": "8 schoten",
       "shotCountOption_10": "10 schoten",
-      "shotCountOption_12": "12 schoten"
+      "shotCountOption_12": "12 schoten",
+      "briefAndStyle": "Briefing en stijl",
+      "closeBriefAndStyle": "Briefing en stijl sluiten",
+      "closeSearch": "Zoeken sluiten",
+      "renderStillsCount_one": "{{count}} still renderen",
+      "renderStillsCount_other": "{{count}} stills renderen",
+      "renderClipsCount_one": "{{count}} clip renderen",
+      "renderClipsCount_other": "{{count}} clips renderen"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "Open chrome://extensions, schakel de ontwikkelaarsmodus in, klik op Uitgepakt laden en kies die map.",
       "copyAddress": "Kopieer adres",
       "extensionAddressHelp": "Chrome opent dit adres niet via een link, dus plak het in de adresbalk. Als NodeTool al in de lijst staat, klik dan op de herlaadknop.",
-      "step4": "Log in bij ChatGPT en Gemini in Chrome en houd die tabbladen open."
+      "step4": "Log in bij ChatGPT en Gemini in Chrome en houd die tabbladen open.",
+      "updateExtension": "Extensie bijwerken",
+      "updateAvailable": "Extensie-update beschikbaar",
+      "updateAvailableWithVersions": "Extensie-update beschikbaar (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Extensie-update beschikbaar (v{{latest}})",
+      "reconnectExtension": "Extensie opnieuw verbinden",
+      "aheadWithVersions": "Extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}})",
+      "aheadGeneric": "Verbonden extensie is nieuwer dan deze NodeTool-build",
+      "hostOutdated": "Browserbridge moet opnieuw worden verbonden na NodeTool-update",
+      "notice": {
+        "outdatedWithVersions": "Chrome-extensie-update beschikbaar (v{{current}} → v{{latest}}). Herlaad de extensie in Chrome zodat browserproviders synchroon blijven.",
+        "outdatedGeneric": "Er is een nieuwere versie van de NodeTool Chrome-extensie beschikbaar.",
+        "legacyWithVersion": "Je verbonden Chrome-extensie is een oudere build (v{{latest}} is beschikbaar). Werk deze bij via Instellingen → Browser-extensie.",
+        "legacyGeneric": "Je verbonden Chrome-extensie is een oudere build. Werk deze bij via Instellingen → Browser-extensie.",
+        "aheadWithVersions": "Chrome-extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}}). Werk NodeTool bij of laad de bijbehorende meegeleverde extensie.",
+        "aheadGeneric": "Je verbonden Chrome-extensie is nieuwer dan deze NodeTool-build.",
+        "hostOutdated": "De browserbridge van NodeTool draait op een ouder hostproces. Klik op ‘Maak verbinding met Chrome’ in de instellingen van Browser-extensie en herlaad de extensie."
+      }
     },
     "groupNode": {
       "defaultTitle": "Groep",
@@ -15717,11 +15814,6 @@
       "newFolderName": "Nieuwe mapnaam",
       "newFolder": "Nieuwe map…",
       "createError": "Kon map niet aanmaken: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Werkstromen",
-      "searchPlaceholder": "Zoekwerkstromen",
-      "noWorkflows": "Geen werkstromen"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "Nog geen favorieten",
           "description": "Geef een item een ster om het hier vanuit elke map te vinden."
-        },
-        "workflow": {
-          "title": "Nog geen uitvoer van deze workflow",
-          "description": "Voer de workflow uit om assets te genereren, of zet hier bestanden neer om invoer toe te voegen."
         },
         "folder": {
           "title": "Deze map is leeg",
@@ -22557,7 +22645,6 @@
       "appSecondary": "Een eenvoudig scherm dat iedereen kan uitvoeren.",
       "startFromExample": "Begin met een voorbeeld",
       "newGame": "Nieuwe game",
-      "blankTypesSecondary": "Schets, tekst, 3D-model, script",
       "gameLabel": "Game",
       "gameSecondary": "Bouw en test een 2D- of 3D-game."
     },
@@ -22715,6 +22802,47 @@
         "grid": "Rasterweergave",
         "list": "Lijstweergave"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Eenvoudig",
+      "edit": "Bewerken",
+      "script": "Script",
+      "audio": "Audio",
+      "custom": "Aangepast",
+      "customDockable": "Aangepast (koppelbaar)",
+      "saveLayoutAs": "Indeling opslaan als…",
+      "resetLayout": "Indeling herstellen",
+      "resizeLeftPane": "Linkerpaneel vergroten of verkleinen",
+      "resizeRightPane": "Rechterpaneel vergroten of verkleinen",
+      "closePanel": "Paneel sluiten",
+      "versionHistory": "Versiegeschiedenis"
+    },
+    "preview": {
+      "moreOptions": "Voorbeeldopties",
+      "stepFrameHint": "←/→ per frame",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Meer gereedschappen",
+      "view": "Weergave",
+      "barsRuler": "Matenliniaal",
+      "trackHeight": "Spoorhoogte"
+    },
+    "trackHeader": {
+      "moreActions": "Spooracties",
+      "targetTrack": "Doelspoor",
+      "syncLock": "Synchronisatievergrendeling",
+      "effectsChain": "Effectketen",
+      "automation": "Automatisering"
+    },
+    "inspector": {
+      "effectControls": "Effectregelaars",
+      "motion": "Beweging",
+      "color": "Kleur",
+      "ai": "AI",
+      "shot": "Shot"
     }
   }
 }

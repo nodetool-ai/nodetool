@@ -620,7 +620,9 @@ describe("OpenAICompatProvider inherits OpenAI's catalog guard", () => {
     const p = new MetaProvider({ META_API_KEY: "k" });
     expect(await p.getAvailableTTSModels()).toEqual([]);
     expect(await p.getAvailableEmbeddingModels()).toEqual([]);
-    expect(await p.getAvailableVideoModels()).toEqual([]);
+    expect((await p.getAvailableVideoModels()).map((m) => m.id)).toEqual([
+      "muse-video-2.0"
+    ]);
     const ids = [
       ...(await p.getAvailableImageModels()),
       ...(await p.getAvailableASRModels())

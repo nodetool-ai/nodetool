@@ -12,12 +12,11 @@
  * The Create view opened before tabs had sessions has no thread, and always
  * shows every take.
  */
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 
-import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useEditVideoAsset } from "../../hooks/useEditVideoAsset";
 import { useOnboardingStore } from "../../stores/OnboardingStore";
@@ -59,9 +58,16 @@ import {
   TYPOGRAPHY,
   Z_INDEX
 } from "../ui_primitives";
+import CreateFeedViewer from "./CreateFeedViewer";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
-import { generationToWorkflowGraph, referenceFromItem, retakeRequest } from "./createActions";
+import {
+  applyTakeToPrompt,
+  canOpenAsWorkflow,
+  generationToWorkflowGraph,
+  referenceFromItem,
+  retakeRequest
+} from "./createActions";
 import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
@@ -70,7 +76,6 @@ import HomeStarters from "../simple_mode/HomeStarters";
 import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
-const AssetViewer = lazy(() => import("../assets/AssetViewer"));
 
 /** Narrowest tile before the grid drops a column. */
 const TILE_MIN_WIDTH = 200;
@@ -146,13 +151,27 @@ const CreateSurface = ({
       : authUserId
         ? `personal:${authUserId}`
         : LOOSE_PROJECT_ID;
-  const scopedProjectId = home ? (projectId ?? activeProjectId) : undefined;
+  const scopedProjectId =
+    projectId ??
+    (workspaceProjectId && workspaceProjectId !== LOOSE_PROJECT_ID
+      ? workspaceProjectId
+      : home
+        ? activeProjectId
+        : undefined);
   const effectiveProjectId = projectId ?? scopedProjectId;
   const showsSession = sessionId !== null && scope === "session";
+  // Both Home and Create's "All takes" merge generated takes with the project's
+  // Library assets so every result lands in one unified media feed.
   const feed = useCreateFeed(showsSession ? sessionId : null, {
-    includeUploads: home,
+    includeUploads: !showsSession,
     projectId: scopedProjectId
   });
+  const focusRequest = useCreateViewStore((s) => (home ? s.focusRequest : 0));
+  useEffect(() => {
+    if (home && focusRequest > 0) {
+      promptRef.current?.focus();
+    }
+  }, [home, focusRequest]);
   const floatingPrompt = home;
   // Home only: show one kind of media, or all of it. Reset when switching projects.
   const [kindFilter, setKindFilter] = useState<CreateKind | "all">("all");
@@ -168,11 +187,15 @@ const CreateSurface = ({
         : feed.items.filter((item) => item.kind === kindFilter),
     [feed.items, kindFilter]
   );
-  // A finished take in this tab is a first result, as a chat reply is: it
-  // retires Home's first-run starters (UX review, Home F1). Only this tab's
-  // own takes count, never the older library assets the "All takes" view lists.
+  // A finished take in this tab — or a freshly generated take on Home — is a
+  // first result: it retires Home's first-run starters (UX review, Home F1).
+  // Older library uploads (which carry no live `generation`) never trigger it.
   const hasFinishedTake =
-    showsSession && feed.items.some((item) => item.status === "generated");
+    (showsSession && feed.items.some((item) => item.status === "generated")) ||
+    (home &&
+      feed.items.some(
+        (item) => item.generation !== null && item.status === "generated"
+      ));
   useEffect(() => {
     if (hasFinishedTake) {
       noteFirstResult("create");
@@ -221,6 +244,55 @@ const CreateSurface = ({
     () => ({
       onOpen: (item) => {
         void loadAsset(item).then((asset) => asset && setViewing(asset));
+      },
+      onUse: (item) => {
+        if (item.request !== null) {
+          applyTakeToPrompt(item, draftId);
+        } else {
+          const reference = referenceFromItem(item, t);
+          if (reference) {
+            useCreateViewStore.getState().addReferences(draftId, [reference]);
+          } else if (item.prompt) {
+            useCreateViewStore.getState().setPrompt(draftId, item.prompt);
+          }
+        }
+        promptRef.current?.focus();
+      },
+      onEdit: (item) => {
+        if (canOpenAsWorkflow(item)) {
+          void (async () => {
+            try {
+              const targetProjectId = creationProjectId();
+              const workflow = await createWorkflow(targetProjectId, {
+                name: item.prompt?.slice(0, 60) || t("create_view.item.workflowName"),
+                graph: generationToWorkflowGraph(item)
+              });
+              openForegroundTab({
+                type: "workflow",
+                ref: workflow.id,
+                mode: "edit",
+                title: workflow.name,
+                projectId: targetProjectId
+              });
+            } catch (cause) {
+              fail(t("create_view.item.workflowFailed", { reason: errorText(cause) }));
+            }
+          })();
+          return;
+        }
+        if (item.kind === "video") {
+          void loadAsset(item).then((asset) => asset && editVideoAsset(asset));
+          return;
+        }
+        if (item.assetId && item.kind === "image") {
+          openForegroundTab({
+            type: "image",
+            ref: item.assetId,
+            mode: "edit",
+            title: item.prompt?.slice(0, 40) || t("create_view.item.sketchTitle"),
+            projectId: creationProjectId()
+          });
+        }
       },
       onDownload: (item) => {
         const assetId = item.assetId;
@@ -533,7 +605,8 @@ const CreateSurface = ({
           flex: 1,
           minHeight: 0,
           px: SPACING.lg,
-          pt: floatingPrompt ? SPACING.lg : 0,
+          // A phone already has the header gap above the grid.
+          pt: floatingPrompt ? { xs: SPACING.sm, sm: SPACING.lg } : 0,
           // On a phone the bar docks below the grid instead of over it.
           pb: floatingPrompt
             ? { xs: SPACING.lg, sm: FLOATING_PROMPT_CLEARANCE }
@@ -638,11 +711,7 @@ const CreateSurface = ({
         </>
       )}
       {viewing && (
-        <ContextMenuProvider active={false}>
-          <Suspense fallback={null}>
-            <AssetViewer asset={viewing} open onClose={handleClose} />
-          </Suspense>
-        </ContextMenuProvider>
+        <CreateFeedViewer items={items} asset={viewing} onClose={handleClose} />
       )}
     </FlexColumn>
   );

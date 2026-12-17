@@ -32,7 +32,7 @@ describe("MorePanel", () => {
     mockOpenPageTab.mockClear();
   });
 
-  it("holds Files, Skills, and global app pages while omitting removed document, chat, and workflow-tool groups", () => {
+  it("holds Files, Skills, and global app pages while omitting removed groups", () => {
     renderPanel();
 
     expect(screen.getByText("Project")).toBeInTheDocument();

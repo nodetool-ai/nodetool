@@ -28,14 +28,15 @@ describe("createMediaComposerStyles colour schemes", () => {
 
   it("keeps .media-chip-main non-shrinking and lets .media-primary-action flex-truncate ModelChip without overlap", () => {
     const { styles } = createMediaComposerStyles(ThemeNodetool);
-    const chipMainStart = styles.indexOf(".media-chip-main{");
-    const primaryStart = styles.lastIndexOf(".media-primary-action{");
+    const desktopStyles = styles.slice(0, styles.indexOf("@media"));
+    const chipMainStart = desktopStyles.indexOf(".media-chip-main{");
+    const primaryStart = desktopStyles.lastIndexOf(".media-primary-action{");
     expect(chipMainStart).toBeGreaterThan(-1);
     expect(primaryStart).toBeGreaterThan(-1);
-    expect(styles.slice(chipMainStart, chipMainStart + 120)).toContain(
+    expect(desktopStyles.slice(chipMainStart, chipMainStart + 120)).toContain(
       "flex:0 0 auto"
     );
-    const primaryBlock = styles.slice(primaryStart, primaryStart + 180);
+    const primaryBlock = desktopStyles.slice(primaryStart, primaryStart + 180);
     expect(primaryBlock).toContain("flex:1 1 0");
     expect(primaryBlock).toContain("min-width:0");
     expect(primaryBlock).toContain("justify-content:flex-end");

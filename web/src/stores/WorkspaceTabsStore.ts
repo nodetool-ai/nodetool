@@ -152,7 +152,7 @@ export interface OpenTabInput {
   instanceId?: string;
   selectedRunId?: string;
   /**
-   * Apps, games, and timelines default to "view". Other new tabs default
+   * Apps and games default to "view". Other new tabs (including timelines) default
    * to "edit". Explicit modes override these defaults.
    */
   mode?: WorkspaceTabMode;
@@ -476,7 +476,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         { type, ref, mode, title, projectId, setupTarget, instanceId, selectedRunId }: OpenTabInput,
         foreground = false
       ): string => {
-        mode ??= type === "application" || type === "game" || type === "timeline"
+        mode ??= type === "application" || type === "game"
           ? "view" : undefined;
         if (type === "application" && instanceId) { mode = "view"; }
         const id = tabId(type, ref, instanceId);

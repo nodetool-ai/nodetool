@@ -51,7 +51,10 @@ import {
 } from "../types/chat.types";
 import { conversationToMarkdown } from "../utils/conversationMarkdown";
 import { isTitleFromQuestion, titleFromQuestion } from "../utils/threadUtils";
-import type { ChatOutgoingMessage } from "../types/media.types";
+import type {
+  ChatOutgoingMessage,
+  MediaGenerationRequest
+} from "../../../stores/MediaGenerationStore";
 
 const styles = (theme: Theme) =>
   css({
@@ -336,23 +339,31 @@ const ChatView = ({
   const cssStyles = useMemo(() => styles(theme), [theme]);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // A chat always sends a chat turn. Media is generated in Create tabs, or by
-  // the agent through its tools.
   const buildOutgoing = useCallback(
-    (content: MessageContent[]): ChatOutgoingMessage => ({
-      type: "message",
-      name: "",
-      role: "user",
-      provider: model?.provider,
-      model: model?.id,
-      content: content,
-      system_prompt: systemPrompt,
-      ui_context: resolveUiContext(uiContext, chatSource),
-      graph: graph,
-      workflow_id: workflowId ?? undefined,
-      workflow_target: graph ? "workflow" : undefined,
-      media_generation: null
-    }),
+    (
+      content: MessageContent[],
+      mediaGeneration?: MediaGenerationRequest
+    ): ChatOutgoingMessage => {
+      const isMedia = Boolean(
+        mediaGeneration && mediaGeneration.mode !== "chat"
+      );
+      return {
+        type: "message",
+        name: "",
+        role: "user",
+        provider: isMedia
+          ? (mediaGeneration?.provider ?? model?.provider)
+          : model?.provider,
+        model: isMedia ? (mediaGeneration?.model ?? model?.id) : model?.id,
+        content,
+        system_prompt: systemPrompt,
+        ui_context: resolveUiContext(uiContext, chatSource),
+        graph: isMedia ? undefined : graph,
+        workflow_id: workflowId ?? undefined,
+        workflow_target: !isMedia && graph ? "workflow" : undefined,
+        media_generation: isMedia ? mediaGeneration : null
+      };
+    },
     [model, systemPrompt, uiContext, chatSource, graph, workflowId]
   );
 
@@ -368,9 +379,13 @@ const ChatView = ({
   } | null>(null);
 
   const handleSendMessage = useCallback(
-    async (content: MessageContent[]) => {
+    async (
+      content: MessageContent[],
+      _prompt?: string,
+      mediaGeneration?: MediaGenerationRequest
+    ) => {
       try {
-        await sendMessage(buildOutgoing(content));
+        await sendMessage(buildOutgoing(content, mediaGeneration));
         setFailedSubmission(null);
         return true;
       } catch (error) {
@@ -535,7 +550,9 @@ const ChatView = ({
       if (retitle && text !== undefined) {
         void updateThreadTitle(effectiveThreadId, titleFromQuestion(text));
       }
-      await handleSendMessage(content);
+      const mediaGeneration =
+        (message as ChatOutgoingMessage).media_generation ?? undefined;
+      await handleSendMessage(content, undefined, mediaGeneration);
     },
     [effectiveThreadId, rewindThread, addNotification, handleSendMessage, t]
   );

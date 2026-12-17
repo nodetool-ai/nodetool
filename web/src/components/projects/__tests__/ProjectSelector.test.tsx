@@ -14,12 +14,19 @@ import {
 } from "../../../stores/WorkspaceTabsStore";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas";
 
+const defaultProjectsData: Array<{
+  id: string;
+  name: string;
+  isPersonal: boolean;
+  folder?: { workspace_id: string; path: string | null } | null;
+}> = [
+  { id: "personal:u1", name: "Personal", isPersonal: true },
+  { id: "a", name: "Aurora", isPersonal: false },
+  { id: "b", name: "Beacon", isPersonal: false }
+];
+
 const projects = {
-  data: [
-    { id: "personal:u1", name: "Personal", isPersonal: true },
-    { id: "a", name: "Aurora", isPersonal: false },
-    { id: "b", name: "Beacon", isPersonal: false }
-  ],
+  data: [...defaultProjectsData],
   isPending: false,
   error: null
 };
@@ -120,6 +127,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  projects.data = [...defaultProjectsData];
   restoreTabsQuery.mockResolvedValue([]);
   documentsQuery.mockResolvedValue([
     { type: "script", ref: "a-script", name: "Aurora script" }
@@ -458,5 +466,123 @@ describe("ProjectSelector", () => {
     expect(useWorkspaceTabsStore.getState().activeProjectId).toBe(
       "offline-check-project"
     );
+  });
+
+  describe("Show in folder action", () => {
+    const showItemInFolder = jest.fn().mockResolvedValue(undefined);
+    let originalApi: unknown;
+
+    beforeEach(() => {
+      originalApi = (window as { api?: unknown }).api;
+      showItemInFolder.mockClear();
+    });
+
+    afterEach(() => {
+      (window as { api?: unknown }).api = originalApi;
+    });
+
+    it("reveals the active project's local folder on desktop and closes the menu", async () => {
+      const user = userEvent.setup();
+      (window as { api?: unknown }).api = { showItemInFolder };
+      projects.data = [
+        { id: "personal:u1", name: "Personal", isPersonal: true },
+        { id: "a", name: "Aurora", isPersonal: false },
+        {
+          id: "b",
+          name: "Beacon",
+          isPersonal: false,
+          folder: { workspace_id: "ws-b", path: "/Users/me/NodeTool/Beacon" }
+        }
+      ];
+      useWorkspaceTabsStore.getState().setActiveProjectId("b");
+
+      renderSelector();
+      await user.click(screen.getByRole("button", { name: "Select project" }));
+
+      const revealItem = screen.getByRole("menuitem", {
+        name: /Reveal in Finder|Show in File Explorer|Show in file manager/
+      });
+      await user.click(revealItem);
+
+      expect(showItemInFolder).toHaveBeenCalledWith("/Users/me/NodeTool/Beacon");
+      expect(screen.queryByRole("menu", { name: "Projects" })).toBeNull();
+    });
+
+    it("reveals the Personal project's local folder when no named project is selected", async () => {
+      const user = userEvent.setup();
+      (window as { api?: unknown }).api = { showItemInFolder };
+      projects.data = [
+        {
+          id: "personal:u1",
+          name: "Personal",
+          isPersonal: true,
+          folder: {
+            workspace_id: "ws-personal",
+            path: "/Users/me/NodeTool/Personal"
+          }
+        },
+        { id: "a", name: "Aurora", isPersonal: false }
+      ];
+
+      renderSelector();
+      await user.click(screen.getByRole("button", { name: "Select project" }));
+
+      const revealItem = screen.getByRole("menuitem", {
+        name: /Reveal in Finder|Show in File Explorer|Show in file manager/
+      });
+      await user.click(revealItem);
+
+      expect(showItemInFolder).toHaveBeenCalledWith(
+        "/Users/me/NodeTool/Personal"
+      );
+    });
+
+    it("omits Show in folder when running in a browser without desktop IPC", async () => {
+      const user = userEvent.setup();
+      (window as { api?: unknown }).api = undefined;
+      projects.data = [
+        { id: "personal:u1", name: "Personal", isPersonal: true },
+        {
+          id: "b",
+          name: "Beacon",
+          isPersonal: false,
+          folder: { workspace_id: "ws-b", path: "/Users/me/NodeTool/Beacon" }
+        }
+      ];
+      useWorkspaceTabsStore.getState().setActiveProjectId("b");
+
+      renderSelector();
+      await user.click(screen.getByRole("button", { name: "Select project" }));
+
+      expect(
+        screen.queryByRole("menuitem", {
+          name: /Reveal in Finder|Show in File Explorer|Show in file manager/
+        })
+      ).toBeNull();
+    });
+
+    it("omits Show in folder when the project has no local folder path", async () => {
+      const user = userEvent.setup();
+      (window as { api?: unknown }).api = { showItemInFolder };
+      projects.data = [
+        { id: "personal:u1", name: "Personal", isPersonal: true },
+        {
+          id: "b",
+          name: "Beacon",
+          isPersonal: false,
+          folder: { workspace_id: "ws-cloud", path: null }
+        }
+      ];
+      useWorkspaceTabsStore.getState().setActiveProjectId("b");
+
+      renderSelector();
+      await user.click(screen.getByRole("button", { name: "Select project" }));
+
+      expect(
+        screen.queryByRole("menuitem", {
+          name: /Reveal in Finder|Show in File Explorer|Show in file manager/
+        })
+      ).toBeNull();
+    });
   });
 });

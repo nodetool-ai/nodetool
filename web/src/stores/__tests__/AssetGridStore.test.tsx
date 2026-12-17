@@ -1,9 +1,15 @@
 import { act, render, waitFor } from "@testing-library/react";
 import {
+  ALL_PROJECTS,
   AssetGridStoreProvider,
   ASSETS_ASSET_GRID_STORE_KEY,
+  LIBRARY_ASSET_GRID_STORE_KEY,
   getSelectedAssetForExplorer,
-  useAssetGridStore
+  revealAssetInExplorer,
+  syncLibraryFiltersToFullscreen,
+  useAssetGridStore,
+  useAssetGridStoreApi,
+  type AssetGridStoreApi
 } from "../AssetGridStore";
 import { useEffect } from "react";
 import { Asset } from "../ApiTypes";
@@ -26,21 +32,33 @@ const createMockAsset = (id: string, name: string = `Asset ${id}`): Asset => ({
 describe("AssetGridStore", () => {
   beforeEach(() => {
     // Reset store to initial state
-    const store = useAssetGridStore.getState();
-    store.setSelectedAssetIds([]);
-    store.setSelectedAssets([]);
-    store.setFilteredAssets([]);
-    store.setSearchTerm("");
-    store.setViewMode("grid");
-    store.setSizeFilter("all");
-    store.setTypeFilter("all");
-    store.setAssetItemSize(2);
-    store.setIsGlobalSearchMode(false);
-    store.setGlobalSearchResults([]);
+    useAssetGridStore.setState({
+      selectedAssetIds: [],
+      selectedAssets: [],
+      filteredAssets: [],
+      searchTerm: "",
+      assetSearchTerm: null,
+      viewMode: "grid",
+      sizeFilter: "all",
+      typeFilter: "all",
+      assetItemSize: 2,
+      isGlobalSearchMode: false,
+      isGlobalSearchActive: false,
+      globalSearchQuery: "",
+      globalSearchResults: [],
+      scopeProjectId: null,
+      projectFilter: null,
+      openAsset: null,
+      currentAudioAsset: null,
+      favoritesOnly: false,
+      modelFilter: null
+    });
   });
 
-  it("exposes the selected asset from the active scoped explorer", async () => {
+  it("consolidates legacy assets and library explorer aliases onto the Library store", async () => {
     const asset = createMockAsset("sidebar-video", "Beach scene");
+    expect(ASSETS_ASSET_GRID_STORE_KEY).toBe(LIBRARY_ASSET_GRID_STORE_KEY);
+
     const SelectionWriter = () => {
       const setSelectedAssets = useAssetGridStore(
         (state) => state.setSelectedAssets
@@ -56,9 +74,127 @@ describe("AssetGridStore", () => {
     );
 
     await waitFor(() => {
-      expect(getSelectedAssetForExplorer("assets")).toEqual(asset);
+      expect(getSelectedAssetForExplorer("library")).toEqual(asset);
     });
-    expect(getSelectedAssetForExplorer("library")).toBeNull();
+    expect(getSelectedAssetForExplorer("assets")).toEqual(asset);
+  });
+
+  it("updates both selectedAssets and selectedAssetIds in Library when revealing an asset", () => {
+    const libraryRef: { current: AssetGridStoreApi | null } = { current: null };
+    const CaptureLibrary = () => {
+      libraryRef.current = useAssetGridStoreApi();
+      return null;
+    };
+    const view = render(
+      <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
+        <CaptureLibrary />
+      </AssetGridStoreProvider>
+    );
+    const asset = createMockAsset("revealed-clip", "Clip 1");
+
+    act(() => {
+      revealAssetInExplorer(asset, "library");
+    });
+
+    expect(libraryRef.current?.getState().selectedAssets).toEqual([asset]);
+    expect(libraryRef.current?.getState().selectedAssetIds).toEqual(["revealed-clip"]);
+    expect(getSelectedAssetForExplorer("library")).toEqual(asset);
+    expect(getSelectedAssetForExplorer("assets")).toEqual(asset);
+    view.unmount();
+  });
+
+  it("resets fullscreen selection, open asset, and global search when syncing a changed Library scope", () => {
+    const libraryRef: { current: AssetGridStoreApi | null } = { current: null };
+    const CaptureLibrary = () => {
+      libraryRef.current = useAssetGridStoreApi();
+      return null;
+    };
+    const view = render(
+      <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
+        <CaptureLibrary />
+      </AssetGridStoreProvider>
+    );
+
+    const projectAAsset = createMockAsset("proj-a-1", "Project A Hero");
+    const projectASearchHit = {
+      ...projectAAsset,
+      folder_path: "/project-a",
+      folder_name: "Project A",
+      folder_id: "folder-a"
+    };
+    const projectBSearchHit = {
+      ...createMockAsset("proj-b-1", "Project B Clip"),
+      folder_path: "/project-b",
+      folder_name: "Project B",
+      folder_id: "folder-b"
+    };
+
+    act(() => {
+      useAssetGridStore.setState({
+        scopeProjectId: "project-a",
+        projectFilter: null,
+        selectedAssetIds: [projectAAsset.id],
+        selectedAssets: [projectAAsset],
+        openAsset: projectAAsset,
+        currentAudioAsset: projectAAsset,
+        isGlobalSearchMode: true,
+        isGlobalSearchActive: true,
+        globalSearchQuery: "hero",
+        globalSearchResults: [projectASearchHit]
+      });
+
+      libraryRef.current?.setState({
+        scopeProjectId: "project-b",
+        projectFilter: null,
+        typeFilter: "image",
+        favoritesOnly: true,
+        viewMode: "list",
+        searchTerm: "",
+        assetSearchTerm: "poster",
+        isGlobalSearchMode: false,
+        isGlobalSearchActive: false,
+        globalSearchQuery: "",
+        globalSearchResults: []
+      });
+
+      syncLibraryFiltersToFullscreen();
+    });
+
+    const fullscreen = useAssetGridStore.getState();
+    expect(fullscreen.scopeProjectId).toBe("project-b");
+    expect(fullscreen.selectedAssetIds).toEqual([]);
+    expect(fullscreen.selectedAssets).toEqual([]);
+    expect(fullscreen.openAsset).toBeNull();
+    expect(fullscreen.currentAudioAsset).toBeNull();
+    expect(fullscreen.isGlobalSearchMode).toBe(false);
+    expect(fullscreen.isGlobalSearchActive).toBe(false);
+    expect(fullscreen.globalSearchQuery).toBe("");
+    expect(fullscreen.globalSearchResults).toEqual([]);
+    expect(fullscreen.typeFilter).toBe("image");
+    expect(fullscreen.favoritesOnly).toBe(true);
+    expect(fullscreen.viewMode).toBe("list");
+    expect(fullscreen.assetSearchTerm).toBe("poster");
+
+    // Deliberately transfers active scoped global search when Library has one.
+    act(() => {
+      libraryRef.current?.setState({
+        scopeProjectId: ALL_PROJECTS,
+        projectFilter: ALL_PROJECTS,
+        isGlobalSearchMode: true,
+        isGlobalSearchActive: true,
+        globalSearchQuery: "clip",
+        globalSearchResults: [projectBSearchHit]
+      });
+      syncLibraryFiltersToFullscreen();
+    });
+
+    const syncedSearch = useAssetGridStore.getState();
+    expect(syncedSearch.scopeProjectId).toBe(ALL_PROJECTS);
+    expect(syncedSearch.isGlobalSearchMode).toBe(true);
+    expect(syncedSearch.isGlobalSearchActive).toBe(true);
+    expect(syncedSearch.globalSearchQuery).toBe("clip");
+    expect(syncedSearch.globalSearchResults).toEqual([projectBSearchHit]);
+    view.unmount();
   });
 
   describe("initial state", () => {
@@ -169,6 +305,29 @@ describe("AssetGridStore", () => {
 
       expect(useAssetGridStore.getState().selectedAssetIds).toEqual(["1", "2", "3"]);
       expect(useAssetGridStore.getState().selectedAssets).toEqual(assets);
+    });
+
+    it("selects global search results when global search is active", () => {
+      const filtered = [createMockAsset("filtered-1")];
+      const searchHits = [
+        {
+          ...createMockAsset("search-1"),
+          folder_path: "/hits",
+          folder_name: "Hits",
+          folder_id: "f-hits"
+        }
+      ];
+
+      act(() => {
+        useAssetGridStore.getState().setFilteredAssets(filtered);
+        useAssetGridStore.getState().setIsGlobalSearchMode(true);
+        useAssetGridStore.getState().setIsGlobalSearchActive(true);
+        useAssetGridStore.getState().setGlobalSearchResults(searchHits);
+        useAssetGridStore.getState().handleSelectAllAssets();
+      });
+
+      expect(useAssetGridStore.getState().selectedAssetIds).toEqual(["search-1"]);
+      expect(useAssetGridStore.getState().selectedAssets).toEqual(searchHits);
     });
 
     it("deselects all assets and clears selectedAssets", () => {

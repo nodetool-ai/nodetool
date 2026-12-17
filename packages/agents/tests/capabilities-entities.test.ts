@@ -6,10 +6,10 @@
  * entity, and a prompt is seasoned by the same rule the browser tool uses.
  */
 
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { injectEntities } from "@nodetool-ai/protocol";
-import { Asset, initTestDb } from "@nodetool-ai/models";
+import { injectEntities, type Entity } from "@nodetool-ai/protocol";
+import { Asset, assets as assetsTable, getPortableDb, initTestDb } from "@nodetool-ai/models";
 import {
   ENTITY_CAPABILITIES,
   entityFromAsset,
@@ -660,5 +660,127 @@ describe("entities and projects", () => {
 
     expect(updated.entity.tags ?? []).toEqual([]);
     expect(updated.entity.reference_images[0]?.asset_id).toBe(replacement.id);
+  });
+});
+
+describe("entity pagination and direct ID resolution (F10, F12)", () => {
+  it("drizzle-fallback-store listEntities finds an older entity behind 1,001 newer ordinary images (F10)", async () => {
+    const older = await Asset.create<Asset>({
+      id: `e0${"0".repeat(29)}1`,
+      user_id: USER,
+      project_id: "p-pages",
+      name: "older-style.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:00.000Z",
+      metadata: {
+        nodetool_entity: {
+          kind: "style",
+          name: "Analog 35mm",
+          descriptor: "warm grain and halation"
+        }
+      }
+    });
+
+    const db = getPortableDb();
+    const baseMs = Date.parse("2026-01-02T00:00:00.000Z");
+    const rows = Array.from({ length: 1001 }, (_, i) => {
+      const iso = new Date(baseMs + i * 1000).toISOString();
+      return {
+        id: `a0${i.toString(16).padStart(30, "0")}`,
+        user_id: USER,
+        project_id: "p-pages",
+        name: `plain-${i}.png`,
+        content_type: "image/png",
+        size: 10,
+        created_at: iso,
+        updated_at: iso
+      };
+    });
+    for (let i = 0; i < rows.length; i += 200) {
+      await db.insert(assetsTable).values(rows.slice(i, i + 200));
+    }
+
+    const listed = (await run().invoke("list_entities", {
+      project_id: "p-pages",
+      kind: "style"
+    })) as { entities: Array<{ id: string }>; total: number };
+    expect(listed.entities.map((e) => e.id)).toEqual([older.id]);
+    expect(listed.total).toBe(1);
+  });
+
+  it("list_entities pushes kind filter into listEntities without imposing a 1,000-entity ceiling (F12)", async () => {
+    const synthetic: Entity[] = Array.from({ length: 1050 }, (_, i) => ({
+      type: "entity",
+      id: `e1${i.toString(16).padStart(30, "0")}`,
+      kind: "character",
+      name: `Hero ${i}`,
+      descriptor: `hero number ${i}`,
+      project_id: "p-big",
+      reference_images: []
+    }));
+    const listEntitiesSpy = vi.fn(async () => synthetic);
+    const customRun = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: { listEntities: listEntitiesSpy }
+    });
+
+    const listed = (await customRun.invoke("list_entities", {
+      project_id: "p-big",
+      kind: "character",
+      limit: 5
+    })) as { entities: Array<{ id: string }>; count: number; total: number };
+
+    expect(listEntitiesSpy).toHaveBeenCalledWith({
+      userId: USER,
+      projectId: "p-big",
+      kind: "character"
+    });
+    expect(listed.count).toBe(5);
+    expect(listed.total).toBe(1050);
+  });
+
+  it("apply_entities resolves explicit entity_ids directly via getEntity without scanning listEntities (F12)", async () => {
+    const olderId = `e2${"0".repeat(29)}1`;
+    const olderEntity: Entity = {
+      type: "entity",
+      id: olderId,
+      kind: "style",
+      name: "Noir",
+      descriptor: "high-contrast black and white shadows",
+      project_id: "p-big",
+      reference_images: [
+        { type: "image", asset_id: olderId, uri: `asset://${olderId}.png` }
+      ]
+    };
+    const listEntitiesSpy = vi.fn(async () => []);
+    const getEntitySpy = vi.fn(async ({ id }: { userId: string; id: string }) =>
+      id === olderId || id === olderId.slice(0, 12) ? olderEntity : null
+    );
+    const customRun = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: {
+        listEntities: listEntitiesSpy,
+        getEntity: getEntitySpy
+      }
+    });
+
+    const applied = (await customRun.invoke("apply_entities", {
+      text: "A rainy alley",
+      entity_ids: [olderId.slice(0, 12), "missing-id"]
+    })) as {
+      prompt: string;
+      referenceAssetIds: string[];
+      applied: Array<{ id: string }>;
+      missing_entity_ids?: string[];
+    };
+
+    expect(listEntitiesSpy).not.toHaveBeenCalled();
+    expect(getEntitySpy).toHaveBeenCalledTimes(2);
+    expect(applied.prompt).toContain("high-contrast black and white shadows");
+    expect(applied.referenceAssetIds).toEqual([olderId]);
+    expect(applied.applied.map((e) => e.id)).toEqual([olderId]);
+    expect(applied.missing_entity_ids).toEqual(["missing-id"]);
   });
 });

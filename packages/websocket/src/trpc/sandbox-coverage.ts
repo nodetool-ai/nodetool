@@ -609,6 +609,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "and an executable wrapper into their home directory. Host setup the " +
       "user asks for in the app, never something sandboxed code may do."
   },
+  "extension.pairInfo": {
+    withheld:
+      "Returns the local pairing secret that authorizes Chrome to open the " +
+      "CDP bridge to the user's signed-in browser; sandboxed code must never " +
+      "read bridge credentials."
+  },
   "extension.status": {
     gap:
       "Browser-extension liveness; nothing a headless run acts on."

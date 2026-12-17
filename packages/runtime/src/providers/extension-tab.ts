@@ -48,6 +48,8 @@ export interface ExtensionTab {
    * `element.click()` calls (such as Flow's submit button and sliders).
    */
   clickAt?(x: number, y: number, signal?: AbortSignal): Promise<void>;
+  /** Bring this tab to the foreground via CDP `Page.bringToFront` when visible focus is required. */
+  bringToFront?(signal?: AbortSignal): Promise<void>;
 }
 
 /** A tab call that did not answer in time. Its outcome is unknown. */
@@ -246,6 +248,17 @@ export function createExtensionTab(
       ),
     download: (url, timeoutMs = TAB_CALL_TIMEOUT_MS, signal) =>
       withPage("a download", timeoutMs, (current) => downloadWithBrowser(current.client, url), signal),
+    bringToFront: (signal) =>
+      withPage(
+        "focusing the tab",
+        TAB_CALL_TIMEOUT_MS,
+        async (current) => {
+          await current.client.Page.setWebLifecycleState({ state: "active" }).catch(() => undefined);
+          signal?.throwIfAborted();
+          await current.client.Page.bringToFront();
+        },
+        signal
+      ),
     clickAt: (x, y, signal) =>
       withPage(
         "a click",

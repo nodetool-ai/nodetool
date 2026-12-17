@@ -164,7 +164,8 @@ describe("ShotStillModifyPanel", () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole("tab", { name: "Upscale" }));
+    await user.click(screen.getByRole("button", { name: "Edit still" }));
+    await user.click(screen.getByRole("menuitem", { name: "Upscale" }));
     await user.click(screen.getByRole("button", { name: "Pick upscale model" }));
     await user.click(screen.getByRole("button", { name: "4×" }));
     await user.click(screen.getByRole("button", { name: /^Upscale/ }));
@@ -180,7 +181,8 @@ describe("ShotStillModifyPanel", () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole("tab", { name: "Reframe" }));
+    await user.click(screen.getByRole("button", { name: "Edit still" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reframe" }));
     await user.click(screen.getByRole("button", { name: "Pick outpaint model" }));
     // A 16:9 board offers the first other ratio, 9:16, by default.
     await user.click(screen.getByRole("button", { name: /Reframe to 9:16/ }));

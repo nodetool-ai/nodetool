@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Näytä leike {{number}} koko näytöllä",
         "viewFullscreen": "Näytä koko näytöllä",
         "viewStillFullscreen": "Näytä pysäytyskuva {{number}} koko näytöllä",
-        "viewTakes": "Näytä otot"
+        "viewTakes": "Näytä otot",
+        "takeActions": "Oton toiminnot",
+        "takeActionsNumbered": "Oton {{number}} toiminnot",
+        "setAsCurrent": "Aseta nykyiseksi",
+        "openAsWorkflow": "Avaa työnkulkuna"
       },
       "shotInspector": {
         "appearsIn": "Esiintyy kohteessa",
@@ -7943,7 +7947,56 @@
       "connectedDescription": "NodeTool-selainlaajennuksen avulla Live Browser Agent voi ohjata kirjautuneita Chrome-välilehtiäsi, tallentaa tuloksia resursseiksi ja ladata resursseja sivuille.",
       "connectedHint": "Yhdistetty Chromeen. Liitä mikä tahansa välilehti napsauttamalla NodeTool-laajennusta.",
       "setupStepsHeading": "Asennus- ja uudelleenasennusohjeet",
-      "developerDetails": "Kehittäjän tiedot"
+      "developerDetails": "Kehittäjän tiedot",
+      "connectedHintWithVersion": "Yhdistetty Chromeen (v{{version}}). Liitä mikä tahansa välilehti napsauttamalla NodeTool-laajennusta.",
+      "updateAvailable": "Päivitys saatavilla",
+      "updateAvailableHint": "Laajennus v{{current}} yhdistetty · v{{latest}} on saatavilla",
+      "updateAvailableLegacyHint": "Vanhempi laajennus yhdistetty · v{{latest}} on saatavilla",
+      "updateAvailableGenericHint": "NodeTool-laajennuksesta on saatavilla uudempi versio.",
+      "updateSteps": {
+        "downloadOrReveal": "Lataa ja pura päivitetty laajennus, tai käytä alla olevien Kehittäjän tietojen Näytä koontikansio -toimintoa.",
+        "downloadOrCopyPath": "Lataa ja pura päivitetty laajennus, tai kopioi paikallinen koontipolku alla olevista Kehittäjän tiedoista.",
+        "downloadOnly": "Lataa ja pura päivitetty laajennus.",
+        "openExtensions": "Avaa chrome://extensions Chromessa.",
+        "reloadOrReplace": "Napsauta NodeTool-laajennuksen päivityskuvaketta, jos korvasit kansion suoraan, tai poista vanha merkintä ja valitse uusi kansio napsauttamalla ”Load unpacked”."
+      },
+      "versionMismatch": "Versioristiriita",
+      "reconnectRequired": "Uudelleenyhdistäminen vaaditaan",
+      "aheadHint": "Laajennus v{{current}} on uudempi kuin tämä NodeTool-versio (v{{latest}})",
+      "aheadGenericHint": "Yhdistetty laajennus on uudempi kuin tämä NodeTool-versio.",
+      "hostOutdatedHint": "Selainsilta käyttää vanhempaa isäntäprosessia",
+      "hostOutdatedSteps": {
+        "reconnect": "Päivitä NodeToolin selainsillan rekisteröinti napsauttamalla alta ”Yhdistä Chromeen”.",
+        "reload": "Napsauta NodeTool-laajennuksen päivityskuvaketta, jotta Chrome käynnistää päivitetyn sillan uudelleen.",
+        "upgradeOrRepair": "Päivitä mukana toimitettuun laajennukseen (tai käytä alla olevien Kehittäjän tietojen ”Korjaa natiivisilta” -toimintoa).",
+        "reloadAndConnect": "Napsauta NodeTool-laajennuksen päivityskuvaketta ja napsauta sitten alta ”Yhdistä laajennus”."
+      },
+      "aheadSteps": {
+        "choose": "Päivitä NodeTool vastaamaan Chrome-laajennustasi tai lataa alta tämän NodeTool-version mukana tuleva laajennus.",
+        "replace": "Poista uudempi laajennusmerkintä ja valitse vastaava kansio napsauttamalla ”Load unpacked”."
+      },
+      "wsDescription": "NodeTool-selainlaajennuksen avulla Live-selainagentti voi ohjata kirjautuneita Chrome-välilehtiäsi median luomiseen, tulosten tallentamiseen resursseiksi ja resurssien lataamiseen sivuille. Asenna laajennus kerran ja napsauta sitten ”Yhdistä laajennus”.",
+      "wsInstallHint": "Asenna laajennus Chromeen ja napsauta alta ”Yhdistä laajennus”.",
+      "connectExtension": "Yhdistä laajennus",
+      "pairedSuccess": "Chrome-laajennus yhdistetty.",
+      "pairPageOpened": "Chrome avattiin laajennuksen yhdistämisen viimeistelyä varten.",
+      "pairFailed": "Selainlaajennuksen parittaminen epäonnistui",
+      "wsSteps": {
+        "installOrReveal": "Lataa ja pura laajennus (tai avaa mukana toimitettu kansio Kehittäjän tiedoista) ja lataa se purettuna osoitteessa chrome://extensions kehittäjätilan ollessa päällä.",
+        "installOrCopyPath": "Lataa ja pura laajennus (tai kopioi paikallinen koontipolku Kehittäjän tiedoista) ja lataa se purettuna osoitteessa chrome://extensions kehittäjätilan ollessa päällä.",
+        "installOnly": "Lataa ja pura laajennus ja lataa se purettuna osoitteessa chrome://extensions kehittäjätilan ollessa päällä.",
+        "connect": "Napsauta alta ”Yhdistä laajennus” parittaaksesi Chromen tähän NodeTool-palvelimeen yhdellä napsautuksella.",
+        "attach": "Avaa automatisoitava sivusto, napsauta NodeTool-laajennusta ja liitä välilehti tarvittaessa.",
+        "pairAfterUpgrade": "Napsauta uudelleenlatauksen jälkeen alta ”Yhdistä laajennus” parittaaksesi suoran paikallisen sillan kautta."
+      },
+      "manualPairingHeading": "Manuaalinen paritus",
+      "manualPairingHint": "Liitä nämä laajennuksen ponnahdusikkunan Yhteysasetuksiin, jos yhden napsautuksen paritus ei tavoita Chromea.",
+      "serverUrlLabel": "Palvelimen URL",
+      "copyServerUrl": "Kopioi palvelimen URL",
+      "pairingTokenLabel": "Paritustunnus",
+      "copyPairingToken": "Kopioi paritustunnus",
+      "legacyBridgeHint": "Vanha native messaging -silta (tarvitaan vain 3.0:aa vanhemmille laajennuksille).",
+      "repairNativeBridge": "Korjaa natiivisilta"
     },
     "apiKeys": {
       "unavailable": "Ei käytettävissä",
@@ -8301,7 +8354,9 @@
         },
         "playTitle": "Renderöity klippi",
         "playLabel": "Kohtauksen klippi",
-        "downloadClip": "Lataa klippi"
+        "downloadClip": "Lataa klippi",
+        "countSummary_one": "{{count}} kohtausklippi",
+        "countSummary_other": "{{count}} kohtausklippiä"
       }
     }
   },
@@ -8366,7 +8421,10 @@
         "lastFrameFailed": "Otoksen {{number}} viimeistä kuvaa ei voitu käyttää. {{error}}",
         "deleteTitle": "Poistetaanko otos?",
         "delete": "Poista",
-        "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi."
+        "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi.",
+        "generateStill": "Luo still-kuva",
+        "generateStillTooltip": "Luo still-kuva ja valitse sen malli",
+        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}"
       }
     }
   },
@@ -8415,7 +8473,11 @@
         "duplicateShot": "Monista otos",
         "moveEarlier": "Siirrä aiemmaksi",
         "moveLater": "Siirrä myöhemmäksi",
-        "deleteShot": "Poista otos"
+        "deleteShot": "Poista otos",
+        "editShot": "Muokkaa otosta",
+        "play": "Toista",
+        "uploadStill": "Lataa still-kuva",
+        "openAsWorkflow": "Avaa työnkulkuna"
       },
       "shotInsertPoint": {
         "insert": "Lisää otos",
@@ -10523,7 +10585,13 @@
         "takes": "Otot"
       },
       "title": "Kohtaus {{scene}}, otos {{shot}}",
-      "untitledEntity": "Nimetön referenssi"
+      "untitledEntity": "Nimetön referenssi",
+      "closeEditor": "Sulje otoseditori",
+      "generateStill": "Luo still-kuva",
+      "editStill": "Muokkaa still-kuvaa",
+      "closeEditStill": "Sulje still-editori",
+      "iterate": "Tee versio klipistä…",
+      "deleteShot": "Poista otos"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10697,9 @@
       "sound": {
         "label": "Ääni",
         "placeholder": "Kuvaile ääntä tai äänimaisemaa"
-      }
+      },
+      "moreDirection": "+ Lisää ohjausta",
+      "cameraDetails": "Kameran tiedot"
     },
     "shotEditViewer": {
       "clip": "Leike",
@@ -10663,7 +10733,10 @@
       "still": "Pysäytyskuva",
       "stillAlt": "Pysäytyskuva otokselle {{shot}}",
       "stillName": "Otos {{shot}}",
-      "versionPosition": "Versio {{current}}/{{total}}"
+      "versionPosition": "Versio {{current}}/{{total}}",
+      "noClip": "Klippiä ei ole vielä renderöity.",
+      "zoomMenu": "Zoomaus",
+      "stageActions": "Näkymän toiminnot"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11225,14 @@
       "shotCountOption_6": "6 otosta",
       "shotCountOption_8": "8 otosta",
       "shotCountOption_10": "10 otosta",
-      "shotCountOption_12": "12 otosta"
+      "shotCountOption_12": "12 otosta",
+      "briefAndStyle": "Kuvaus ja tyyli",
+      "closeBriefAndStyle": "Sulje kuvaus ja tyyli",
+      "closeSearch": "Sulje haku",
+      "renderStillsCount_one": "Renderöi {{count}} still-kuva",
+      "renderStillsCount_other": "Renderöi {{count}} still-kuvaa",
+      "renderClipsCount_one": "Renderöi {{count}} klippi",
+      "renderClipsCount_other": "Renderöi {{count}} klippiä"
     },
     "storyboard": {
       "errors": {
@@ -13436,7 +13516,24 @@
       "step3": "Avaa chrome://extensions, ota Kehittäjätila käyttöön, napsauta Lataa pakkaamaton laajennus ja valitse kyseinen kansio.",
       "copyAddress": "Kopioi osoite",
       "extensionAddressHelp": "Chrome ei avaa tätä osoitetta linkistä, joten liitä se osoiteriville. Jos NodeTool on jo luettelossa, napsauta sen uudelleenlatauspainiketta.",
-      "step4": "Kirjaudu ChatGPT:hen ja Geminiin Chromessa ja pidä nämä välilehdet auki."
+      "step4": "Kirjaudu ChatGPT:hen ja Geminiin Chromessa ja pidä nämä välilehdet auki.",
+      "updateExtension": "Päivitä laajennus",
+      "updateAvailable": "Laajennuksen päivitys saatavilla",
+      "updateAvailableWithVersions": "Laajennuksen päivitys saatavilla (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Laajennuksen päivitys saatavilla (v{{latest}})",
+      "reconnectExtension": "Yhdistä laajennus uudelleen",
+      "aheadWithVersions": "Laajennus v{{current}} on uudempi kuin tämä NodeTool-versio (v{{latest}})",
+      "aheadGeneric": "Yhdistetty laajennus on uudempi kuin tämä NodeTool-versio",
+      "hostOutdated": "Selainsilta on yhdistettävä uudelleen NodeTool-päivityksen jälkeen",
+      "notice": {
+        "outdatedWithVersions": "Chrome-laajennuksen päivitys saatavilla (v{{current}} → v{{latest}}). Lataa laajennus uudelleen Chromessa, jotta selainpalvelut pysyvät synkronoituina.",
+        "outdatedGeneric": "NodeToolin Chrome-laajennuksesta on saatavilla uudempi versio.",
+        "legacyWithVersion": "Yhdistetty Chrome-laajennuksesi on vanhempi versio (v{{latest}} on saatavilla). Päivitä se kohdassa Asetukset → Selainlaajennus.",
+        "legacyGeneric": "Yhdistetty Chrome-laajennuksesi on vanhempi versio. Päivitä se kohdassa Asetukset → Selainlaajennus.",
+        "aheadWithVersions": "Chrome-laajennus v{{current}} on uudempi kuin tämä NodeTool-versio (v{{latest}}). Päivitä NodeTool tai lataa vastaava mukana toimitettu laajennus.",
+        "aheadGeneric": "Yhdistetty Chrome-laajennuksesi on uudempi kuin tämä NodeTool-versio.",
+        "hostOutdated": "NodeToolin selainsilta käyttää vanhempaa isäntäprosessia. Napsauta ”Yhdistä Chromeen” Selainlaajennus-asetuksissa ja lataa laajennus uudelleen."
+      }
     },
     "groupNode": {
       "defaultTitle": "Ryhmä",
@@ -15717,11 +15814,6 @@
       "newFolderName": "Uuden kansion nimi",
       "newFolder": "Uusi kansio…",
       "createError": "Kansion luominen epäonnistui: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Työnkulut",
-      "searchPlaceholder": "Hae työnkulkuja",
-      "noWorkflows": "Ei työnkulkuja"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15759,10 +15851,6 @@
         "favorites": {
           "title": "Ei vielä suosikkeja",
           "description": "Merkitse aineisto tähdellä löytääksesi sen täältä mistä tahansa kansiosta."
-        },
-        "workflow": {
-          "title": "Tällä työnkululla ei ole vielä tulosteita",
-          "description": "Suorita työnkulku generoidaksesi aineistoja, tai pudota tiedostoja tähän lisätäksesi syötteitä."
         },
         "folder": {
           "title": "Tämä kansio on tyhjä",
@@ -22557,7 +22645,6 @@
       "appSecondary": "Yksinkertainen näkymä, jota kuka tahansa voi käyttää.",
       "startFromExample": "Aloita esimerkistä",
       "newGame": "Uusi peli",
-      "blankTypesSecondary": "Luonnos, teksti, 3D-malli, skripti",
       "gameLabel": "Peli",
       "gameSecondary": "Rakenna ja testaa 2D- tai 3D-peli."
     },
@@ -22715,6 +22802,47 @@
         "grid": "Ruudukkonäkymä",
         "list": "Luettelonäkymä"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Yksinkertainen",
+      "edit": "Muokkaus",
+      "script": "Käsikirjoitus",
+      "audio": "Ääni",
+      "custom": "Mukautettu",
+      "customDockable": "Mukautettu (telakoitava)",
+      "saveLayoutAs": "Tallenna asettelu nimellä…",
+      "resetLayout": "Palauta asettelu",
+      "resizeLeftPane": "Muuta vasemman paneelin kokoa",
+      "resizeRightPane": "Muuta oikean paneelin kokoa",
+      "closePanel": "Sulje paneeli",
+      "versionHistory": "Versiohistoria"
+    },
+    "preview": {
+      "moreOptions": "Esikatselun asetukset",
+      "stepFrameHint": "←/→ ruutu kerrallaan",
+      "volume": "Äänenvoimakkuus"
+    },
+    "toolbar": {
+      "moreTools": "Lisää työkaluja",
+      "view": "Näkymä",
+      "barsRuler": "Tahtiasteikko",
+      "trackHeight": "Raidan korkeus"
+    },
+    "trackHeader": {
+      "moreActions": "Raidan toiminnot",
+      "targetTrack": "Kohderaita",
+      "syncLock": "Synkronointilukitus",
+      "effectsChain": "Tehosteketju",
+      "automation": "Automaatio"
+    },
+    "inspector": {
+      "effectControls": "Tehosteiden hallinta",
+      "motion": "Liike",
+      "color": "Väri",
+      "ai": "Tekoäly",
+      "shot": "Otos"
     }
   }
 }

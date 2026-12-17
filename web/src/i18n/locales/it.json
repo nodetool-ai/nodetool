@@ -3284,7 +3284,11 @@
         "viewClipFullscreen": "Visualizza il clip {{number}} a schermo intero",
         "viewFullscreen": "Visualizza a schermo intero",
         "viewStillFullscreen": "Visualizza ancora {{number}} a schermo intero",
-        "viewTakes": "Visualizza riprese"
+        "viewTakes": "Visualizza riprese",
+        "takeActions": "Azioni ripresa",
+        "takeActionsNumbered": "Azioni ripresa {{number}}",
+        "setAsCurrent": "Imposta come attuale",
+        "openAsWorkflow": "Apri come workflow"
       },
       "shotInspector": {
         "appearsIn": "Appare in",
@@ -8050,7 +8054,56 @@
       "connectedDescription": "L'estensione del browser NodeTool consente al Live Browser Agent di controllare le schede di Chrome con accesso effettuato, salvare i risultati come asset e caricare asset nelle pagine.",
       "connectedHint": "Connesso a Chrome. Fai clic sull'estensione NodeTool in qualsiasi scheda per collegarla.",
       "setupStepsHeading": "Passaggi di configurazione e reinstallazione",
-      "developerDetails": "Dettagli sviluppatore"
+      "developerDetails": "Dettagli sviluppatore",
+      "connectedHintWithVersion": "Connesso a Chrome (v{{version}}). Fai clic sull'estensione NodeTool in qualsiasi scheda per collegarla.",
+      "updateAvailable": "Aggiornamento disponibile",
+      "updateAvailableHint": "Estensione v{{current}} connessa · v{{latest}} è disponibile",
+      "updateAvailableLegacyHint": "Estensione precedente connessa · v{{latest}} è disponibile",
+      "updateAvailableGenericHint": "È disponibile una versione più recente dell'estensione NodeTool.",
+      "updateSteps": {
+        "downloadOrReveal": "Scarica ed estrai l'estensione aggiornata, oppure usa «Mostra cartella di build» sotto Dettagli sviluppatore qui sotto.",
+        "downloadOrCopyPath": "Scarica ed estrai l'estensione aggiornata, oppure copia il percorso di build locale sotto Dettagli sviluppatore qui sotto.",
+        "downloadOnly": "Scarica ed estrai l'estensione aggiornata.",
+        "openExtensions": "Apri chrome://extensions in Chrome.",
+        "reloadOrReplace": "Fai clic sull'icona di ricarica sull'estensione NodeTool se hai sostituito la cartella sul posto, oppure rimuovi la vecchia voce e fai clic su «Carica decompresso» per selezionare la nuova cartella."
+      },
+      "versionMismatch": "Versioni non corrispondenti",
+      "reconnectRequired": "Riconnessione richiesta",
+      "aheadHint": "L'estensione v{{current}} è più recente di questa build di NodeTool (v{{latest}})",
+      "aheadGenericHint": "L'estensione connessa è più recente di questa build di NodeTool.",
+      "hostOutdatedHint": "Il bridge del browser sta eseguendo un processo host precedente",
+      "hostOutdatedSteps": {
+        "reconnect": "Fai clic su «Connettiti a Chrome» qui sotto per aggiornare la registrazione del bridge del browser di NodeTool.",
+        "reload": "Fai clic sull'icona di ricarica sull'estensione NodeTool in modo che Chrome riavvii il bridge aggiornato.",
+        "upgradeOrRepair": "Aggiorna all'estensione inclusa (oppure usa «Ripara bridge nativo» sotto Dettagli sviluppatore qui sotto).",
+        "reloadAndConnect": "Fai clic sull'icona di ricarica sull'estensione NodeTool, poi fai clic su «Connetti estensione» qui sotto."
+      },
+      "aheadSteps": {
+        "choose": "Aggiorna NodeTool per allinearlo alla tua estensione Chrome, oppure carica qui sotto l'estensione inclusa in questa versione di NodeTool.",
+        "replace": "Rimuovi la voce dell'estensione più recente e fai clic su «Carica decompresso» per selezionare la cartella corrispondente."
+      },
+      "wsDescription": "L'estensione del browser NodeTool consente all'Agente browser live di controllare le schede Chrome in cui hai effettuato l'accesso per la generazione di media, salvare i risultati come risorse e caricare risorse nelle pagine. Installa l'estensione una volta, poi fai clic su «Connetti estensione».",
+      "wsInstallHint": "Installa l'estensione in Chrome, poi fai clic su «Connetti estensione» qui sotto.",
+      "connectExtension": "Connetti estensione",
+      "pairedSuccess": "Estensione Chrome connessa.",
+      "pairPageOpened": "Chrome è stato aperto per completare la connessione dell'estensione.",
+      "pairFailed": "Impossibile associare l'estensione del browser",
+      "wsSteps": {
+        "installOrReveal": "Scarica ed estrai l'estensione (oppure apri la cartella inclusa sotto Dettagli sviluppatore), poi caricala decompressa in chrome://extensions con la modalità sviluppatore attiva.",
+        "installOrCopyPath": "Scarica ed estrai l'estensione (oppure copia il percorso di build locale sotto Dettagli sviluppatore), poi caricala decompressa in chrome://extensions con la modalità sviluppatore attiva.",
+        "installOnly": "Scarica ed estrai l'estensione, poi caricala decompressa in chrome://extensions con la modalità sviluppatore attiva.",
+        "connect": "Fai clic su «Connetti estensione» qui sotto per associare Chrome a questo server NodeTool con un clic.",
+        "attach": "Apri un sito da automatizzare, fai clic sull'estensione NodeTool e collega una scheda quando necessario.",
+        "pairAfterUpgrade": "Dopo il ricaricamento, fai clic su «Connetti estensione» qui sotto per associare tramite il bridge locale diretto."
+      },
+      "manualPairingHeading": "Associazione manuale",
+      "manualPairingHint": "Incolla questi valori nel popup dell'estensione sotto Impostazioni di connessione se l'associazione in un clic non riesce a raggiungere Chrome.",
+      "serverUrlLabel": "URL del server",
+      "copyServerUrl": "Copia URL del server",
+      "pairingTokenLabel": "Token di associazione",
+      "copyPairingToken": "Copia token di associazione",
+      "legacyBridgeHint": "Bridge nativo legacy (necessario solo per estensioni precedenti alla 3.0).",
+      "repairNativeBridge": "Ripara bridge nativo"
     },
     "apiKeys": {
       "unavailable": "Non disponibile",
@@ -8424,7 +8477,10 @@
         "playLabel": "Clip di scena",
         "downloadClip": "Scarica clip",
         "shot_many": "Tiro {{number}}",
-        "shots_many": "{{number}} scatti"
+        "shots_many": "{{number}} scatti",
+        "countSummary_one": "{{count}} clip di scena",
+        "countSummary_many": "{{count}} clip di scena",
+        "countSummary_other": "{{count}} clip di scena"
       }
     }
   },
@@ -8490,7 +8546,10 @@
         "deleteTitle": "Eliminare il tiro?",
         "delete": "Elimina",
         "deleteDescription": "Rimuovi \"{{shot}}\" dalla scheda. Le foto e i clip generati rimangono nella libreria delle risorse.",
-        "duration_many": "{{countLabel}} secondi"
+        "duration_many": "{{countLabel}} secondi",
+        "generateStill": "Genera fotogramma",
+        "generateStillTooltip": "Genera un fotogramma e scegli il modello",
+        "generateStillPricedTooltip": "Genera un fotogramma e scegli il modello · circa {{cost}}"
       }
     }
   },
@@ -8539,7 +8598,11 @@
         "duplicateShot": "Tiro duplicato",
         "moveEarlier": "Muoviti prima",
         "moveLater": "Muoviti più tardi",
-        "deleteShot": "Elimina il colpo"
+        "deleteShot": "Elimina il colpo",
+        "editShot": "Modifica inquadratura",
+        "play": "Riproduci",
+        "uploadStill": "Carica fotogramma",
+        "openAsWorkflow": "Apri come workflow"
       },
       "shotInsertPoint": {
         "insert": "Inserisci uno scatto",
@@ -10678,7 +10741,13 @@
         "takes": "Prende"
       },
       "title": "Scena {{scene}}, ripresa {{shot}}",
-      "untitledEntity": "Riferimento senza titolo"
+      "untitledEntity": "Riferimento senza titolo",
+      "closeEditor": "Chiudi editor inquadratura",
+      "generateStill": "Genera fotogramma",
+      "editStill": "Modifica fotogramma",
+      "closeEditStill": "Chiudi editor fotogramma",
+      "iterate": "Crea variante della clip…",
+      "deleteShot": "Elimina inquadratura"
     },
     "shotEditTable": {
       "camera": {
@@ -10784,7 +10853,9 @@
       "sound": {
         "label": "Suono",
         "placeholder": "Descrivi il suono o l'ambiente"
-      }
+      },
+      "moreDirection": "+ Altra regia",
+      "cameraDetails": "Dettagli camera"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10818,7 +10889,10 @@
       "still": "Ancora",
       "stillAlt": "Ancora per lo scatto {{shot}}",
       "stillName": "Tiro {{shot}}",
-      "versionPosition": "Versione {{current}} di {{total}}"
+      "versionPosition": "Versione {{current}} di {{total}}",
+      "noClip": "Nessuna clip è ancora stata renderizzata.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Azioni anteprima"
     }
   },
   "i18n-cont-game-06": {
@@ -11314,7 +11388,16 @@
       "shotCountOption_6": "6 colpi",
       "shotCountOption_8": "8 colpi",
       "shotCountOption_10": "10 colpi",
-      "shotCountOption_12": "12 colpi"
+      "shotCountOption_12": "12 colpi",
+      "briefAndStyle": "Brief e stile",
+      "closeBriefAndStyle": "Chiudi brief e stile",
+      "closeSearch": "Chiudi ricerca",
+      "renderStillsCount_one": "Genera {{count}} fotogramma",
+      "renderStillsCount_many": "Genera {{count}} fotogrammi",
+      "renderStillsCount_other": "Genera {{count}} fotogrammi",
+      "renderClipsCount_one": "Genera {{count}} clip",
+      "renderClipsCount_many": "Genera {{count}} clip",
+      "renderClipsCount_other": "Genera {{count}} clip"
     },
     "storyboard": {
       "errors": {
@@ -13634,7 +13717,24 @@
       "step3": "Apri chrome://extensions, attiva la modalità sviluppatore, fai clic su Carica decompresso e scegli quella cartella.",
       "copyAddress": "Copia indirizzo",
       "extensionAddressHelp": "Chrome non apre questo indirizzo da un collegamento, quindi incollalo nella barra degli indirizzi. Se NodeTool è già nell'elenco, fai invece clic sul pulsante di ricarica.",
-      "step4": "Accedi a ChatGPT e Gemini in Chrome e mantieni aperte le schede."
+      "step4": "Accedi a ChatGPT e Gemini in Chrome e mantieni aperte le schede.",
+      "updateExtension": "Aggiorna estensione",
+      "updateAvailable": "Aggiornamento estensione disponibile",
+      "updateAvailableWithVersions": "Aggiornamento estensione disponibile (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Aggiornamento estensione disponibile (v{{latest}})",
+      "reconnectExtension": "Riconnetti estensione",
+      "aheadWithVersions": "L'estensione v{{current}} è più recente di questa build di NodeTool (v{{latest}})",
+      "aheadGeneric": "L'estensione connessa è più recente di questa build di NodeTool",
+      "hostOutdated": "Il bridge del browser richiede la riconnessione dopo l'aggiornamento di NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Aggiornamento dell'estensione Chrome disponibile (v{{current}} → v{{latest}}). Ricarica l'estensione in Chrome per mantenere sincronizzati i provider del browser.",
+        "outdatedGeneric": "È disponibile una versione più recente dell'estensione Chrome di NodeTool.",
+        "legacyWithVersion": "L'estensione Chrome connessa è una build precedente (v{{latest}} è disponibile). Aggiornala in Impostazioni → Estensione del browser.",
+        "legacyGeneric": "L'estensione Chrome connessa è una build precedente. Aggiornala in Impostazioni → Estensione del browser.",
+        "aheadWithVersions": "L'estensione Chrome v{{current}} è più recente di questa build di NodeTool (v{{latest}}). Aggiorna NodeTool o carica l'estensione inclusa corrispondente.",
+        "aheadGeneric": "L'estensione Chrome connessa è più recente di questa build di NodeTool.",
+        "hostOutdated": "Il bridge del browser di NodeTool sta eseguendo un processo host precedente. Fai clic su «Connettiti a Chrome» nelle impostazioni di Estensione del browser e ricarica l'estensione."
+      }
     },
     "groupNode": {
       "defaultTitle": "Gruppo",
@@ -15986,11 +16086,6 @@
       "newFolderName": "Nuovo nome della cartella",
       "newFolder": "Nuova cartella...",
       "createError": "Impossibile creare la cartella: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Flussi di lavoro",
-      "searchPlaceholder": "Cerca flussi di lavoro",
-      "noWorkflows": "Nessun flusso di lavoro"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16029,10 +16124,6 @@
         "favorites": {
           "title": "Nessun preferito ancora",
           "description": "Contrassegna una risorsa per trovarla qui da qualsiasi cartella."
-        },
-        "workflow": {
-          "title": "Nessun output ancora da questo flusso di lavoro",
-          "description": "Esegui il flusso di lavoro per generare risorse o trascina qui i file per aggiungere input."
         },
         "folder": {
           "title": "Questa cartella è vuota",
@@ -22891,7 +22982,6 @@
       "appSecondary": "Una schermata semplice che chiunque può eseguire.",
       "startFromExample": "Inizia da un esempio",
       "newGame": "Nuovo gioco",
-      "blankTypesSecondary": "Schizzo, testo, modello 3D, script",
       "gameLabel": "Gioco",
       "gameSecondary": "Crea e prova un gioco 2D o 3D."
     },
@@ -23052,6 +23142,47 @@
         "grid": "Vista griglia",
         "list": "Vista elenco"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Semplice",
+      "edit": "Montaggio",
+      "script": "Copione",
+      "audio": "Audio",
+      "custom": "Personalizzato",
+      "customDockable": "Personalizzato (ancorabile)",
+      "saveLayoutAs": "Salva layout come…",
+      "resetLayout": "Ripristina layout",
+      "resizeLeftPane": "Ridimensiona pannello sinistro",
+      "resizeRightPane": "Ridimensiona pannello destro",
+      "closePanel": "Chiudi pannello",
+      "versionHistory": "Cronologia versioni"
+    },
+    "preview": {
+      "moreOptions": "Opzioni anteprima",
+      "stepFrameHint": "←/→ fotogramma",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Altri strumenti",
+      "view": "Vista",
+      "barsRuler": "Righello battute",
+      "trackHeight": "Altezza traccia"
+    },
+    "trackHeader": {
+      "moreActions": "Azioni traccia",
+      "targetTrack": "Traccia di destinazione",
+      "syncLock": "Blocco sincronizzazione",
+      "effectsChain": "Catena effetti",
+      "automation": "Automazione"
+    },
+    "inspector": {
+      "effectControls": "Controlli effetti",
+      "motion": "Movimento",
+      "color": "Colore",
+      "ai": "IA",
+      "shot": "Inquadratura"
     }
   }
 }
