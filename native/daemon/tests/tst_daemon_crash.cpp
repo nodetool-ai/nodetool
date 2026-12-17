@@ -51,6 +51,7 @@ void killAfterCommit() {
 void crashAfterCommitClientGone() {
     const Fixture f = makeFixture("crash-gone");
     auto keeper = connect(f.database);
+    const std::int64_t crashedPid = keeper->welcome().daemon.pid;
     const std::string mutation = hex32();
     const std::string body = saveWriteBody(f.timeline(), f.updatedAt(), "gone", mutation);
     {
@@ -61,7 +62,10 @@ void crashAfterCommitClientGone() {
         while (raw.read(milliseconds(20000))) {}
         require(raw.closed(), "the daemon died");
     }
-    require(waitFor([&] { return !lockHeld(f.dir); }), "the crashed daemon's lock is free");
+    // Wait for both writer.lock release AND full process teardown: on Windows ASan, writer.lock
+    // can close before the dying process finishes unmapping SQLite's -wal/-shm handles.
+    require(waitFor([&] { return !lockHeld(f.dir) && transport::processGone(crashedPid); }),
+            "the crashed daemon exited and released its lock");
     require(storedDocument(f).find("gone") != std::string::npos, "the row committed before the crash");
     auto client = connect(f.database);
     Watch watch;

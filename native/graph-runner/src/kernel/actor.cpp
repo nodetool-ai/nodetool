@@ -942,7 +942,11 @@ void Actor::emitNodeStatus(const std::string& status, const Json& result,
   msg["status"] = status;
   msg["result"] = result;
   msg["error"] = error ? Json(*error) : Json(nullptr);
-  msg["properties"] = node_.properties.is_object() ? node_.properties : Json(nullptr);
+  // Progress updates leave out `properties` to avoid repeating large node
+  // settings on every frame; terminal updates still carry them.
+  if (status != "running" && status != "warning") {
+    msg["properties"] = node_.properties.is_object() ? node_.properties : Json(nullptr);
+  }
   msg["provider_cost"] = nullptr;
   host_.emitMessage(std::move(msg));
 }

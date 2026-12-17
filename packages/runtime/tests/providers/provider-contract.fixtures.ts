@@ -35,6 +35,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "Image/video/music generation provider; generateMessage(s) always throws.",
   google_flow:
     "Google Flow image/video generation provider driven through flow.google.com; generateMessage(s) always throws.",
+  suno:
+    "Suno music, sound, speech, and visual generation provider driven through suno.com; generateMessage(s) always throws.",
   nodetool:
     "Delegating provider (NodeTool's managed models): it makes no wire calls " +
     "of its own — chat routes to the delegate named in NODETOOL_MODELS, whose " +

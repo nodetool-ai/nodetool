@@ -274,6 +274,7 @@ describe("providerDisplay", () => {
       expect(getProviderUrl("gemini")).toBe("https://ai.google.dev");
       expect(getProviderUrl("google")).toBe("https://ai.google.dev");
       expect(getProviderUrl("google_flow")).toBe("https://flow.google.com");
+      expect(getProviderUrl("suno")).toBe("https://suno.com");
       expect(getProviderUrl("replicate")).toBe("https://replicate.com");
       expect(getProviderUrl("Replicate")).toBe("https://replicate.com");
       expect(getProviderUrl("meshy")).toBe("https://www.meshy.ai");
@@ -471,6 +472,7 @@ describe("providerDisplay", () => {
       expect(getModelUrl("google_flow", "veo-3.1-lite")).toBe(
         "https://flow.google.com"
       );
+      expect(getModelUrl("suno", "chirp-junco")).toBe("https://suno.com");
     });
 
     it("infers Ollama from model ID with colon", () => {

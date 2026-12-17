@@ -13,6 +13,7 @@ describe("ModelMenuStore", () => {
       for (const id of [
         "gemini_web",
         "google_flow",
+        "suno",
         "chatgpt",
         "dreamina",
         "claude_agent_sdk",
