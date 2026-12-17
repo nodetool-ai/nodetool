@@ -202,6 +202,11 @@ private slots:
     // Thread affinity: UI thread only (test double completing synchronously).
     class PagingRows final : public rows::Rows {
     public:
+      static nodetool::Bytes bytesFromString(std::string_view text) {
+        std::vector<std::byte> raw(text.size());
+        for (std::size_t i = 0; i < text.size(); ++i) raw[i] = static_cast<std::byte>(text[i]);
+        return nodetool::Bytes(std::move(raw));
+      }
       QStringList seenCursors;
       nodetool::Op<nodetool::Bytes> get(rows::Kind, std::string_view, nodetool::Priority) override {
         nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
@@ -209,11 +214,11 @@ private slots:
       }
       nodetool::Op<nodetool::Bytes> getMany(rows::Kind, std::span<const std::string>, nodetool::Priority) override {
         nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
-        c.complete(nodetool::Bytes::fromString("[]")); return op;
+        c.complete(bytesFromString("[]")); return op;
       }
       nodetool::Op<nodetool::Bytes> list(rows::Kind, std::string, nodetool::Priority) override {
         nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
-        c.complete(nodetool::Bytes::fromString("[]")); return op;
+        c.complete(bytesFromString("[]")); return op;
       }
       nodetool::Op<rows::RowPage> listPage(rows::Kind, rows::ListOptions options, nodetool::Priority) override {
         const auto query = QJsonDocument::fromJson(QByteArray::fromStdString(options.rawQueryJson)).object();
@@ -222,12 +227,12 @@ private slots:
         nodetool::Completion<rows::RowPage> c; auto op = c.operation();
         rows::RowPage page;
         if (cursor.isEmpty()) {
-          page.body = nodetool::Bytes::fromString(
+          page.body = bytesFromString(
               R"({"assets":[{"id":"a1","user_id":"u1","parent_id":"u1","name":"a1.png","content_type":"image/png","created_at":"2026-01-02T00:00:00Z"}],"next":"c2"})");
           page.hasMore = true;
           page.nextCursor = "c2";
         } else {
-          page.body = nodetool::Bytes::fromString(
+          page.body = bytesFromString(
               R"({"assets":[{"id":"a1","user_id":"u1","parent_id":"u1","name":"a1.png","content_type":"image/png","created_at":"2026-01-02T00:00:00Z"},{"id":"a2","user_id":"u1","parent_id":"u1","name":"a2.png","content_type":"image/png","created_at":"2026-01-01T00:00:00Z"}],"next":null})");
           page.hasMore = false;
         }

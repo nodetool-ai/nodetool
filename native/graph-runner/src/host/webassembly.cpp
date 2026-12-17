@@ -292,33 +292,37 @@ Value memory(Life life, wasmtime_memory_t mem) {
   }));
   return object;
 }
-Value table(Life life, wasmtime_table_t t, const Value& bindFn, const Value& callbacks) {
+Value table(Life life, wasmtime_table_t t, std::shared_ptr<Value> bindFn, const Value& callbacks) {
   auto s = life->state;
   auto object = s->js.object();
   s->js.set(object, "kind", s->js.string("table"));
   s->js.set(object, "length", s->js.function("length", 0, [life, t](Engine& e, const auto&) { return e.number(double(wasmtime_table_size(life->state->context(), &t))); }));
+  // Keep `bindFn` behind the shared_ptr cleared by addContextCleanup so table.get's
+  // HostFunctionBox never retains a raw JSValue across JS_FreeContext.
   if (callbacks.empty()) {
     s->js.set(object, "get", s->js.function("get", 1, [life, t, bindFn](Engine& e, const auto& args) {
       auto& s = life->state;
+      if (!bindFn || bindFn->empty()) throw std::runtime_error("WebAssembly context is closed");
       auto n = e.toNumber(args.at(0));
       if (!std::isfinite(n) || n < 0 || n != std::trunc(n) || n > 100000) throw std::runtime_error("Invalid WebAssembly table index");
       wasmtime_val_t value;
       if (!wasmtime_table_get(s->context(), &t, uint64_t(n), &value)) throw std::runtime_error("WebAssembly table index out of bounds");
       if (value.kind != WASMTIME_FUNCREF) { wasmtime_val_unroot(s->context(), &value); throw std::runtime_error("Unsupported table element"); }
-      return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref, bindFn, Value{});
+      return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref, *bindFn, Value{});
     }));
   } else {
     auto rawGet = s->js.function("get", 1, [life, t, bindFn](Engine& e, const auto& args) {
       auto& s = life->state;
+      if (!bindFn || bindFn->empty()) throw std::runtime_error("WebAssembly context is closed");
       if (args.size() < 2) throw std::runtime_error("Invalid WebAssembly table index");
       auto n = e.toNumber(args.at(1));
       if (!std::isfinite(n) || n < 0 || n != std::trunc(n) || n > 100000) throw std::runtime_error("Invalid WebAssembly table index");
       wasmtime_val_t value;
       if (!wasmtime_table_get(s->context(), &t, uint64_t(n), &value)) throw std::runtime_error("WebAssembly table index out of bounds");
       if (value.kind != WASMTIME_FUNCREF) { wasmtime_val_unroot(s->context(), &value); throw std::runtime_error("Unsupported table element"); }
-      return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref, bindFn, args[0]);
+      return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref, *bindFn, args[0]);
     });
-    s->js.set(object, "get", s->js.call(bindFn, s->js.undefined(), {rawGet, callbacks}));
+    s->js.set(object, "get", s->js.call(*bindFn, s->js.undefined(), {rawGet, callbacks}));
   }
   return object;
 }
@@ -397,7 +401,7 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
       Value value;
       if (item.kind == WASMTIME_EXTERN_FUNC) value = function(life, item.of.func, *bindFn, callbacks);
       else if (item.kind == WASMTIME_EXTERN_MEMORY) value = memory(life, item.of.memory);
-      else if (item.kind == WASMTIME_EXTERN_TABLE) value = table(life, item.of.table, *bindFn, callbacks);
+      else if (item.kind == WASMTIME_EXTERN_TABLE) value = table(life, item.of.table, bindFn, callbacks);
       else throw std::runtime_error("Unsupported WebAssembly export");
       en.set(exports, std::string(name, length), value);
     }

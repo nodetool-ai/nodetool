@@ -15,9 +15,11 @@ int main(int argc, char** argv) {
     const char* wat = R"((module
       (import "env" "callback" (func $callback (param i32) (result i32)))
       (memory (export "memory") 1 4)
+      (table (export "tbl") 1 funcref)
       (func (export "write") (param i32) i32.const 0 local.get 0 i32.store)
       (func (export "read") (result i32) i32.const 0 i32.load)
-      (func (export "invoke") (param i32) (result i32) local.get 0 call $callback)
+      (func $invoke (export "invoke") (param i32) (result i32) local.get 0 call $callback)
+      (elem (i32.const 0) $invoke)
       (func (export "grow") (param i32) (result i32) local.get 0 memory.grow)
       (func (export "spin") (loop $loop br $loop))))";
     wasm_byte_vec_t fixture;

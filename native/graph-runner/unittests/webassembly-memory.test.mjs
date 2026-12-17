@@ -8,8 +8,9 @@ instance = new WebAssembly.Instance(module, { env: { callback(value) {
   new Uint32Array(instance.exports.memory.buffer)[1] = value + 1;
   return value + 2;
 } } });
-const { memory, write, read, invoke, grow, spin } = instance.exports;
+const { memory, tbl, write, read, invoke, grow, spin } = instance.exports;
 assert(memory instanceof WebAssembly.Memory, 'Memory type');
+assert(tbl instanceof WebAssembly.Table && tbl.length === 1, 'Table type');
 let buffer = memory.buffer;
 const view = new Uint32Array(buffer);
 view[0] = 123;
@@ -17,6 +18,7 @@ assert(read() === 123, 'JS to WASM memory');
 write(456);
 assert(view[0] === 456, 'WASM to JS memory');
 assert(invoke(10) === 12 && view[1] === 11 && callbackCount === 1, 'Reentrant callback');
+assert(tbl.get(0)(10) === 12 && view[1] === 11 && callbackCount === 2, 'Table entry invoke with callback');
 for (const name of ['transfer', 'transferToFixedLength', 'transferToImmutable']) {
   if (!ArrayBuffer.prototype[name]) continue;
   let rejected = false;
@@ -63,7 +65,7 @@ globalThis.__afterRunCleanup = () => {
 };
 globalThis.__afterContextCleanup = () => {
   assert(globalThis.__retainedBuffer.byteLength === 0, 'Context cleanup detaches retained buffer');
-  for (const operation of [read, () => invoke(1), () => memory.buffer, () => memory.grow(0), () => new WebAssembly.Instance(module)]) {
+  for (const operation of [read, () => invoke(1), () => tbl.get(0), () => memory.buffer, () => memory.grow(0), () => new WebAssembly.Instance(module)]) {
     let rejected = false;
     try { operation(); } catch (error) { rejected = error.message.includes('context is closed'); }
     assert(rejected, 'Context cleanup rejects subsequent native access');
