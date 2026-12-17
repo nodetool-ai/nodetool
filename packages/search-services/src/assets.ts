@@ -28,6 +28,8 @@ export interface AssetSearchOptions {
   /** Content type prefix, such as `image/`. */
   contentType?: string;
   workflowId?: string;
+  /** Only these kinds, such as `["entity"]`. Kinds no asset has are ignored. */
+  kinds?: readonly SearchKind[];
   limit?: number;
   cursor?: string | null;
   filter?: Omit<LibrarySearchFilter, "contentType" | "workflowId">;
@@ -55,10 +57,17 @@ export async function searchAssets(
   const filter: LibrarySearchFilter = { ...options.filter };
   if (options.contentType) filter.contentType = options.contentType;
   if (options.workflowId) filter.workflowId = options.workflowId;
+  const kinds = options.kinds
+    ? ASSET_SEARCH_KINDS.filter((kind) => options.kinds?.includes(kind))
+    : ASSET_SEARCH_KINDS;
+  // An empty kind list would mean every kind to the query.
+  if (kinds.length === 0) {
+    return { assets: [], folderPaths: new Map(), hits: new Map(), nextCursor: null, total: 0 };
+  }
   const request: LibrarySearchRequest = {
     userId,
     query,
-    kinds: ASSET_SEARCH_KINDS,
+    kinds,
     // Folder files have document kinds too, but they are not assets.
     resourceTypes: ["asset"],
     filter,

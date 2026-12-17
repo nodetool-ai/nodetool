@@ -196,7 +196,7 @@ it("offers search by meaning once, on an empty search, until someone chooses", a
   await userEvent.click(screen.getByText("Not now"));
   expect(mutateAsync).toHaveBeenCalledWith({ model: null });
   await userEvent.click(screen.getByText("Use a provider model"));
-  expect(openSettingsTab).toHaveBeenCalledWith("integrations");
+  expect(openSettingsTab).toHaveBeenCalledWith("integrations", "library-search");
 
   rerender(<Group search="fox" />);
   expect(screen.queryByText("Not now")).not.toBeInTheDocument();

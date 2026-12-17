@@ -203,4 +203,24 @@ describe("entity:// mentions in video prompts", () => {
     expect(prompt).not.toContain("entity://");
     expect(prompt).toContain("- Fox: a red fox in a blue coat");
   });
+
+  it("ReferenceToVideo accepts entity-only reference images without wired inputs", async () => {
+    const { context, runProviderPrediction } = contextWithProvider(true);
+    const node = new ReferenceToVideoNode();
+    node.assign({
+      prompt: "Fox walks through rain",
+      entities: [PICKED],
+      model
+    });
+
+    await node.process(context);
+
+    const req = runProviderPrediction.mock.calls[0][0] as unknown as {
+      capability: string;
+      params: { entities: Entity[]; reference_images: Uint8Array[] };
+    };
+    expect(req.capability).toBe("reference_to_video");
+    expect(req.params.reference_images).toEqual([]);
+    expect(req.params.entities[0].reference_images?.[0].uri).toBe("asset://e-fox.png");
+  });
 });

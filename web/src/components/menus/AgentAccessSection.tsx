@@ -1,38 +1,28 @@
-/** @jsxImportSource @emotion/react */
-/**
- * Connecting an external MCP client to this server.
- *
- * The install buttons next door write config files on the machine the server
- * runs on, which only helps when that machine is the user's own. This section
- * is the other case: Claude Code on a laptop, a NodeTool somewhere else. It
- * answers the two questions that case actually has — what URL, and what
- * credential — and hands over a config block that already contains both.
- */
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
 import type { agentAccess } from "@nodetool-ai/protocol/api-schemas";
 import {
   AlertBanner,
+  Box,
   Caption,
+  Card,
   Code,
   CodeBlock,
   CopyButton,
   Dialog,
+  EditorButton,
   FlexColumn,
   FlexRow,
   FormField,
-  NavButton,
+  LoadingSpinner,
   SectionHeader,
   SelectField,
-  Text,
-  TextInput,
-  getSpacingPx,
   SPACING,
-  LoadingSpinner
+  Text,
+  TextInput
 } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { trpcClient } from "../../trpc/client";
@@ -40,9 +30,6 @@ import { trpcClient } from "../../trpc/client";
 type Connection = agentAccess.McpConnectionOutput;
 type TokenSummary = agentAccess.AccessTokenSummary;
 type OauthGrant = agentAccess.OauthGrantSummary;
-
-/** Lifetimes the UI offers. "Never" is the default: a token in a config file
- * that silently stops working months later is a bad afternoon. */
 
 /**
  * The URL an external client points at. The server's own answer wins when the
@@ -79,7 +66,6 @@ function formatStamp(value: string | null, locale: string, neverLabel: string): 
 
 const AgentAccessSection = () => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const addNotification = useNotificationStore(
     (state) => state.addNotification
@@ -127,7 +113,11 @@ const AgentAccessSection = () => {
       trpcClient.agentAccess.revokeToken.mutate({ id }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["access-tokens"] });
-      addNotification({ type: "info", alert: true, content: t("screens4_1.agentAccess.tokenRevoked") });
+      addNotification({
+        type: "info",
+        alert: true,
+        content: t("screens4_1.agentAccess.tokenRevoked")
+      });
     }
   });
 
@@ -182,149 +172,247 @@ const AgentAccessSection = () => {
   ];
 
   return (
-    <div className="settings-section" style={{ marginTop: getSpacingPx(SPACING.xxl) }}>
-      <SectionHeader size="small" title={t("screens4_1.agentAccess.title")} />
-      <Text className="description" sx={{ mb: 1 }}>
-          {t("screens4_1.agentAccess.description")}
-      </Text>
+    <FlexColumn gap={SPACING.lg} className="settings-section agent-access-section">
+      <FlexColumn gap={SPACING.xs}>
+        <Text size="big" id="agent-access" className="settings-heading">
+          {t("screens4_1.agentAccess.title")}
+        </Text>
+        <Caption color="secondary">{t("screens4_1.agentAccess.description")}</Caption>
+      </FlexColumn>
 
       {connection && !connection.enabled && (
-        <AlertBanner severity="warning" sx={{ mb: 1 }}>
+        <AlertBanner severity="warning">
           {t("screens4_1.agentAccess.mcpDisabled", { path: "/mcp" })}{" "}
-          <Code>{connection.enable_flag}=1</Code>{" "}{t("screens4_1.agentAccess.mcpDisabledEnd")}
+          <Code>{connection.enable_flag}=1</Code>{" "}
+          {t("screens4_1.agentAccess.mcpDisabledEnd")}
         </AlertBanner>
       )}
 
       {connection?.auth_mode === "none" && (
-        <AlertBanner severity="info" sx={{ mb: 1 }}>
+        <AlertBanner severity="info">
           {t("screens4_1.agentAccess.noAuthWarning")}
         </AlertBanner>
       )}
 
-      <FormField label={t("screens4_1.agentAccess.serverUrl")} sx={{ mb: 2 }}>
-        <FlexRow align="center" gap={1}>
-          <CodeBlock sx={{ flex: 1 }}>{url}</CodeBlock>
-          <CopyButton value={url} tooltip={t("screens4_1.agentAccess.copyServerUrl")} />
-        </FlexRow>
-      </FormField>
-
-      <FlexRow align="flex-end" gap={SPACING.lg} sx={{ mb: 1 }}>
-        <TextInput
-          label={t("screens4_1.agentAccess.tokenName")}
-          placeholder={t("screens4_1.agentAccess.tokenNamePlaceholder")}
-          value={name}
-          size="small"
-          onChange={(event) => setName(event.target.value)}
-        />
-        <SelectField
-          label={t("screens4_1.agentAccess.expires")}
-          value={expiry}
-          options={expiryOptions}
-          size="small"
-          onChange={setExpiry}
-        />
-        <NavButton
-          icon={<AddCircleOutlineIcon />}
-          label={t("screens4_1.agentAccess.createToken")}
-          color="primary"
-          disabled={!name.trim() || createToken.isPending}
-          onClick={handleCreate}
-          sx={{ padding: `${SPACING.sm}px ${SPACING.xl}px`, whiteSpace: "nowrap" }}
-        />
-      </FlexRow>
-
-      {freshToken && (
-        <FlexColumn gap={1} sx={{ mb: 2 }}>
-          <AlertBanner severity="success">
-            {t("screens4_1.agentAccess.tokenShownOnce")}
-          </AlertBanner>
-          <FlexRow align="center" gap={1}>
-            <CodeBlock sx={{ flex: 1 }}>{freshToken}</CodeBlock>
-            <CopyButton value={freshToken} tooltip={t("screens4_1.agentAccess.copyToken")} />
-          </FlexRow>
-
-          <Caption>{t("screens4_1.agentAccess.runInClaudeCode")}</Caption>
-          <FlexRow align="center" gap={1}>
-            <CodeBlock sx={{ flex: 1 }}>{snippets.cli}</CodeBlock>
-            <CopyButton value={snippets.cli} tooltip={t("screens4_1.agentAccess.copyCommand")} />
-          </FlexRow>
-
-          <Caption>{t("screens4_1.agentAccess.pasteMcpConfig")}</Caption>
-          <FlexRow align="flex-start" gap={1}>
-            <CodeBlock sx={{ flex: 1 }}>{snippets.json}</CodeBlock>
-            <CopyButton
-              value={snippets.json}
-              tooltip={t("screens4_1.agentAccess.copyConfiguration")}
-            />
-          </FlexRow>
-        </FlexColumn>
-      )}
-
-      {tokensLoading && <LoadingSpinner size="small" text={t("screens4_1.agentAccess.loadingTokens")} />}
-
-      {tokens.length > 0 && (
-        <FlexColumn gap={0}>
-          <Caption sx={{ mb: 0.5 }}>{t("screens4_1.agentAccess.yourTokens")}</Caption>
-          {tokens.map((token: TokenSummary) => (
-            <div key={token.id} className="settings-item">
-              <FlexRow align="center" justify="space-between" fullWidth>
-                <FlexColumn gap={0}>
-                  <Text sx={{ fontWeight: 500 }}>{token.name}</Text>
-                  <Text className="description">
-                    {t("screens4_1.agentAccess.created", { date: formatStamp(token.created_at, i18n.language, t("screens4_1.agentAccess.never")) })} · {t("screens4_1.agentAccess.lastUsed", { date: formatStamp(token.last_used_at, i18n.language, t("screens4_1.agentAccess.never")) })} ·{" "}
-                    {token.expires_at
-                      ? t("screens4_1.agentAccess.expiresOn", { date: formatStamp(token.expires_at, i18n.language, t("screens4_1.agentAccess.never")) })
-                      : t("screens4_1.agentAccess.noExpiry")}
-                  </Text>
-                </FlexColumn>
-                <NavButton
-                  icon={<RemoveCircleOutlineIcon />}
-                  label={t("screens4_1.agentAccess.revoke")}
-                  disabled={revokeToken.isPending}
-                  onClick={() => revokeToken.mutate(token.id)}
-                  navSize="small"
-                  sx={{
-                    padding: `${SPACING.xs}px ${SPACING.md}px`,
-                    minWidth: "unset",
-                    fontSize: theme.fontSizeSmall
-                  }}
-                />
-              </FlexRow>
-            </div>
-          ))}
-        </FlexColumn>
-      )}
-
-      <FlexColumn gap={0} sx={{ mt: 2 }}>
-        <Caption sx={{ mb: 0.5 }}>{t("screens4_1.agentAccess.connectedClients")}</Caption>
-        {grantsLoading && <LoadingSpinner size="small" />}
-        {!grantsLoading && grants.length === 0 && (
-          <Text className="description">{t("screens4_1.agentAccess.noClients")}</Text>
-        )}
-        {grants.map((grant: OauthGrant) => (
-          <div key={grant.id} className="settings-item">
-            <FlexRow align="center" justify="space-between" fullWidth>
-              <FlexColumn gap={0}>
-                <Text sx={{ fontWeight: 500 }}>{grant.client_name}</Text>
-                <Text className="description">
-                  {t("screens4_1.agentAccess.connected", { date: formatStamp(grant.created_at, i18n.language, t("screens4_1.agentAccess.never")) })} · {grant.client_id}
-                </Text>
-              </FlexColumn>
-              <NavButton
-                icon={<RemoveCircleOutlineIcon />}
-                label={t("screens4_1.agentAccess.revoke")}
-                disabled={revokeGrant.isPending}
-                onClick={() => setGrantToRevoke(grant)}
-                navSize="small"
-                sx={{
-                  padding: `${SPACING.xs}px ${SPACING.md}px`,
-                  minWidth: "unset",
-                  fontSize: theme.fontSizeSmall
-                }}
+      <Card variant="outlined" padding="comfortable">
+        <FlexColumn gap={SPACING.lg}>
+          <FormField label={t("screens4_1.agentAccess.serverUrl")}>
+            <FlexRow align="center" gap={SPACING.sm}>
+              <CodeBlock sx={{ flex: 1 }}>{url}</CodeBlock>
+              <CopyButton
+                value={url}
+                tooltip={t("screens4_1.agentAccess.copyServerUrl")}
               />
             </FlexRow>
-          </div>
-        ))}
+          </FormField>
+
+          <FlexColumn gap={SPACING.sm}>
+            <FlexRow align="flex-end" gap={SPACING.md} wrap>
+              <Box sx={{ flex: "1 1 220px", minWidth: 0 }}>
+                <TextInput
+                  label={t("screens4_1.agentAccess.tokenName")}
+                  placeholder={t("screens4_1.agentAccess.tokenNamePlaceholder")}
+                  value={name}
+                  size="small"
+                  fullWidth
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </Box>
+              <Box sx={{ flex: "0 1 160px", minWidth: 140 }}>
+                <SelectField
+                  label={t("screens4_1.agentAccess.expires")}
+                  value={expiry}
+                  options={expiryOptions}
+                  size="small"
+                  onChange={setExpiry}
+                />
+              </Box>
+              <EditorButton
+                variant="contained"
+                color="primary"
+                size="small"
+                startIcon={<AddCircleOutlineIcon />}
+                loading={createToken.isPending}
+                disabled={!name.trim() || createToken.isPending}
+                onClick={handleCreate}
+                sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+              >
+                {t("screens4_1.agentAccess.createToken")}
+              </EditorButton>
+            </FlexRow>
+            <Caption color="secondary">
+              {t(
+                "screens4_1.agentAccess.tokenHint",
+                "Give each client or computer its own name so you can revoke one token without disconnecting the others."
+              )}
+            </Caption>
+          </FlexColumn>
+
+          {freshToken && (
+            <FlexColumn gap={SPACING.md}>
+              <AlertBanner severity="success">
+                {t("screens4_1.agentAccess.tokenShownOnce")}
+              </AlertBanner>
+              <FlexRow align="center" gap={SPACING.sm}>
+                <CodeBlock sx={{ flex: 1 }}>{freshToken}</CodeBlock>
+                <CopyButton
+                  value={freshToken}
+                  tooltip={t("screens4_1.agentAccess.copyToken")}
+                />
+              </FlexRow>
+
+              <Caption color="secondary">
+                {t("screens4_1.agentAccess.runInClaudeCode")}
+              </Caption>
+              <FlexRow align="center" gap={SPACING.sm}>
+                <CodeBlock sx={{ flex: 1 }}>{snippets.cli}</CodeBlock>
+                <CopyButton
+                  value={snippets.cli}
+                  tooltip={t("screens4_1.agentAccess.copyCommand")}
+                />
+              </FlexRow>
+
+              <Caption color="secondary">
+                {t("screens4_1.agentAccess.pasteMcpConfig")}
+              </Caption>
+              <FlexRow align="flex-start" gap={SPACING.sm}>
+                <CodeBlock sx={{ flex: 1 }}>{snippets.json}</CodeBlock>
+                <CopyButton
+                  value={snippets.json}
+                  tooltip={t("screens4_1.agentAccess.copyConfiguration")}
+                />
+              </FlexRow>
+            </FlexColumn>
+          )}
+        </FlexColumn>
+      </Card>
+
+      {tokensLoading && (
+        <LoadingSpinner
+          size="small"
+          text={t("screens4_1.agentAccess.loadingTokens")}
+        />
+      )}
+
+      {tokens.length > 0 && (
+        <FlexColumn gap={SPACING.sm}>
+          <SectionHeader
+            size="small"
+            title={t("screens4_1.agentAccess.yourTokens")}
+            subtitle={t(
+              "screens4_1.agentAccess.revokeWarning",
+              "Revoking a token immediately cuts off any client using it."
+            )}
+          />
+          <FlexColumn gap={SPACING.sm}>
+            {tokens.map((token: TokenSummary) => (
+              <Card key={token.id} variant="outlined" padding="compact">
+                <FlexRow
+                  align="center"
+                  justify="space-between"
+                  gap={SPACING.md}
+                  wrap
+                >
+                  <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+                    <Text size="small" weight={500}>
+                      {token.name}
+                    </Text>
+                    <Caption color="secondary">
+                      {t("screens4_1.agentAccess.created", {
+                        date: formatStamp(
+                          token.created_at,
+                          i18n.language,
+                          t("screens4_1.agentAccess.never")
+                        )
+                      })}{" "}
+                      ·{" "}
+                      {t("screens4_1.agentAccess.lastUsed", {
+                        date: formatStamp(
+                          token.last_used_at,
+                          i18n.language,
+                          t("screens4_1.agentAccess.never")
+                        )
+                      })}{" "}
+                      ·{" "}
+                      {token.expires_at
+                        ? t("screens4_1.agentAccess.expiresOn", {
+                            date: formatStamp(
+                              token.expires_at,
+                              i18n.language,
+                              t("screens4_1.agentAccess.never")
+                            )
+                          })
+                        : t("screens4_1.agentAccess.noExpiry")}
+                    </Caption>
+                  </FlexColumn>
+                  <EditorButton
+                    variant="outlined"
+                    color="inherit"
+                    density="compact"
+                    startIcon={<RemoveCircleOutlineIcon />}
+                    disabled={revokeToken.isPending}
+                    onClick={() => revokeToken.mutate(token.id)}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {t("screens4_1.agentAccess.revoke")}
+                  </EditorButton>
+                </FlexRow>
+              </Card>
+            ))}
+          </FlexColumn>
+        </FlexColumn>
+      )}
+
+      <FlexColumn gap={SPACING.sm}>
+        <SectionHeader
+          size="small"
+          title={t("screens4_1.agentAccess.connectedClients")}
+        />
+        {grantsLoading && <LoadingSpinner size="small" />}
+        {!grantsLoading && grants.length === 0 && (
+          <Caption color="secondary">{t("screens4_1.agentAccess.noClients")}</Caption>
+        )}
+        {grants.length > 0 && (
+          <FlexColumn gap={SPACING.sm}>
+            {grants.map((grant: OauthGrant) => (
+              <Card key={grant.id} variant="outlined" padding="compact">
+                <FlexRow
+                  align="center"
+                  justify="space-between"
+                  gap={SPACING.md}
+                  wrap
+                >
+                  <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+                    <Text size="small" weight={500}>
+                      {grant.client_name}
+                    </Text>
+                    <Caption color="secondary">
+                      {t("screens4_1.agentAccess.connected", {
+                        date: formatStamp(
+                          grant.created_at,
+                          i18n.language,
+                          t("screens4_1.agentAccess.never")
+                        )
+                      })}{" "}
+                      · {grant.client_id}
+                    </Caption>
+                  </FlexColumn>
+                  <EditorButton
+                    variant="outlined"
+                    color="inherit"
+                    density="compact"
+                    startIcon={<RemoveCircleOutlineIcon />}
+                    disabled={revokeGrant.isPending}
+                    onClick={() => setGrantToRevoke(grant)}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {t("screens4_1.agentAccess.revoke")}
+                  </EditorButton>
+                </FlexRow>
+              </Card>
+            ))}
+          </FlexColumn>
+        )}
       </FlexColumn>
 
       <Dialog
@@ -339,10 +427,12 @@ const AgentAccessSection = () => {
         }}
       >
         <Text>
-          {t("screens4_1.agentAccess.disconnectConfirmation", { client: grantToRevoke?.client_name ?? "" })}
+          {t("screens4_1.agentAccess.disconnectConfirmation", {
+            client: grantToRevoke?.client_name ?? ""
+          })}
         </Text>
       </Dialog>
-    </div>
+    </FlexColumn>
   );
 };
 

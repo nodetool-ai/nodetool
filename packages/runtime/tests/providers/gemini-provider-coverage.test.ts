@@ -794,8 +794,15 @@ describe("GeminiProvider – model listing", () => {
   it("returns Lyria music models", async () => {
     const models = await provider.getAvailableMusicModels();
     expect(models.map((model) => model.id)).toEqual([
+      "lyria-4",
       "lyria-3.5",
       "lyria-3-clip-preview"
+    ]);
+    expect(models[0].supportedTasks).toEqual([
+      "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint"
     ]);
     expect(models.every((m) => m.supportedTasks?.includes("text_to_music"))).toBe(
       true

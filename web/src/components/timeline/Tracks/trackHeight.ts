@@ -44,8 +44,7 @@ export function trackRowHeightPx(
   return DAW_COLLAPSED_TRACK_HEIGHT_PX;
 }
 
-/** D65: below this header width the instrument selects become an icon menu
- *  and the effects button hides. */
-export const TRACK_HEADER_FULL_CONTROLS_PX = 280;
-/** D65: below this header width the lock button hides too. */
-export const TRACK_HEADER_LOCK_MIN_PX = 220;
+/** D65: below this header width the instrument selects become an icon menu. */
+export const TRACK_HEADER_FULL_CONTROLS_PX = 240;
+/** Below this header width the lock button hides too (T7: Row 2 keeps 3 essentials). */
+export const TRACK_HEADER_LOCK_MIN_PX = 140;

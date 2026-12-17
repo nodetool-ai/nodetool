@@ -1,14 +1,15 @@
 import {
   LEFT_PANEL_DIRECT,
+  LEFT_PANEL_DRAWERS,
   LEFT_PANEL_MORE_GROUPS,
+  LEFT_PANEL_TAB_DESTINATIONS,
   LEFT_PANEL_TOP_LEVEL,
   NODE_SUBCATEGORIES,
+  RAIL_VIEW_LABEL_KEYS,
   filterNodesForCategory,
   getNodeSubcategory,
   getTopLevelCategory,
-  isMorePanelView,
-  leftPanelMoreGroups,
-  leftPanelTopLevel
+  isRailTabDestination
 } from "../quickAccessCategories";
 import { stub } from "../../test-utils/doubles";
 import type { NodeMetadata, OutputSlot } from "../../stores/ApiTypes";
@@ -37,27 +38,40 @@ const idsIn = (category: NodeCategoryId, all: NodeMetadata[]): string[] =>
   );
 
 describe("quickAccessCategories", () => {
-  it("ships the direct rail views, then More, then the editor-only Nodes", () => {
+  it("ships tab destinations, drawers, More, and the editor-only Nodes last", () => {
     const ids = LEFT_PANEL_TOP_LEVEL.map((c) => c.id);
     expect(ids).toEqual([
-      "chats",
-      "files",
-      "library",
+      "documents",
       "entities",
-      "examples",
+      "chats",
+      "library",
       "more",
       "nodes"
     ]);
-    expect(LEFT_PANEL_DIRECT.map((category) => category.id)).toEqual([
-      "chats",
-      "files",
-      "library",
-      "entities",
-      "examples"
+    expect(LEFT_PANEL_TAB_DESTINATIONS.map((c) => c.id)).toEqual([
+      "documents",
+      "entities"
     ]);
+    expect(LEFT_PANEL_DRAWERS.map((c) => c.id)).toEqual(["chats", "library"]);
+    expect(LEFT_PANEL_DIRECT.map((category) => category.id)).toEqual([
+      "documents",
+      "entities",
+      "chats",
+      "library"
+    ]);
+    expect(LEFT_PANEL_DIRECT[0]?.label).toBe("Documents");
+    expect(LEFT_PANEL_DIRECT[1]?.label).toBe("References");
+    expect(LEFT_PANEL_DIRECT[2]?.label).toBe("Chats");
+    expect(LEFT_PANEL_DIRECT[3]?.label).toBe("Library");
+    expect(isRailTabDestination("documents")).toBe(true);
+    expect(isRailTabDestination("entities")).toBe(true);
+    expect(isRailTabDestination("chats")).toBe(false);
+    expect(RAIL_VIEW_LABEL_KEYS.library).toBeUndefined();
+    expect(RAIL_VIEW_LABEL_KEYS.examples).toBeUndefined();
   });
 
-  it("groups every remaining panel view under More", () => {
+  it("keeps More decluttered with Files and Skills only, without duplicating direct rail items", () => {
+    const directIds = new Set(LEFT_PANEL_DIRECT.map((category) => category.id));
     expect(
       LEFT_PANEL_MORE_GROUPS.map((group) => ({
         id: group.id,
@@ -65,44 +79,21 @@ describe("quickAccessCategories", () => {
       }))
     ).toEqual([
       {
-        id: "workflow-tools",
-        views: ["favorites", "history", "settings"]
+        id: "project",
+        views: ["files"]
       },
       {
         id: "agent-tools",
         views: ["skills"]
       }
     ]);
-  });
-
-  it("keeps More on the simple rail, so every panel stays one click away", () => {
-    expect(leftPanelTopLevel(true).map((c) => c.id)).toEqual([
-      "library",
-      "entities",
-      "storyboards",
-      "examples",
-      "files",
-      "more",
-      "nodes"
-    ]);
-    expect(leftPanelTopLevel(false)).toBe(LEFT_PANEL_TOP_LEVEL);
-  });
-
-  it("lists every view simple mode takes off the rail under More", () => {
-    const fullRail = new Set(LEFT_PANEL_DIRECT.map((c) => c.id));
-    const simpleRail = new Set(leftPanelTopLevel(true).map((c) => c.id));
-    const moreViews = new Set(
-      leftPanelMoreGroups(true).flatMap((group) =>
-        group.categories.map((category) => category.id)
-      )
-    );
-    const missing = [...fullRail].filter(
-      (id) => !simpleRail.has(id) && !moreViews.has(id)
-    );
-    expect(fullRail.size).toBeGreaterThan(0);
-    expect(missing).toEqual([]);
-    expect(isMorePanelView("chats", true)).toBe(true);
-    expect(isMorePanelView("chats", false)).toBe(false);
+    for (const group of LEFT_PANEL_MORE_GROUPS) {
+      for (const category of group.categories) {
+        expect(directIds.has(category.id)).toBe(false);
+        expect(category.id).not.toBe("nodes");
+        expect(category.id).not.toBe("more");
+      }
+    }
   });
 
   it("ships node sub-categories in order, leading with All", () => {

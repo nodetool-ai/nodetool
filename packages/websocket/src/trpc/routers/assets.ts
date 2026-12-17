@@ -59,6 +59,7 @@ import {
   directoryName,
   directoryOfParentId,
   folderNameAsDirectory,
+  isSystemEntityMetadata,
   isWithinDirectory,
   joinDirectory,
   listsByDirectory,
@@ -105,10 +106,15 @@ import {
   resolveLocalPath
 } from "../../lib/local-file-access.js";
 import {
+  assetHasRasterThumbnail,
   generateThumbnailForStoredAsset,
   storeAssetThumbnail,
   thumbnailKey
 } from "@nodetool-ai/asset-services/thumbnail";
+import {
+  cancelThumbnailRepair,
+  ensureAssetThumbnail
+} from "../../lib/thumbnail-repair.js";
 import {
   discardVideoProxy,
   scheduleVideoProxy,
@@ -137,6 +143,8 @@ import {
   externalImportConfigOutput,
   ensureProxyInput,
   ensureProxyOutput,
+  ensureThumbnailInput,
+  ensureThumbnailOutput,
   finalizeUploadInput,
   finalizeUploadOutput,
   deleteInput,
@@ -182,8 +190,9 @@ import {
 async function deleteAssetObjects(asset: AssetModel): Promise<void> {
   if (asset.content_type === "folder") return;
   const adapter = getAssetAdapter();
-  // A proxy still encoding would land after the delete.
+  // A proxy or thumbnail repair still running would land after the delete.
   videoProxyQueue.cancel(asset.id);
+  void cancelThumbnailRepair(asset.id);
   // An external asset's bytes are the user's own file, outside the storage
   // root. Only its thumbnail and proxy are ours to remove.
   const derived = [thumbnailKey(asset.id), ...videoProxyFileNames(asset.id)];
@@ -313,16 +322,38 @@ function pageTree<T extends AssetModel>(
   }
 }
 
-/** The most rows one recursive listing reads. */
-const RECURSIVE_SCAN_LIMIT = 100_000;
-/** The most children one folder contributes, as `Asset.getChildren` caps it. */
-const RECURSIVE_CHILDREN_PER_FOLDER = 10_000;
+/** Rows read per database page while walking a recursive listing. */
+const RECURSIVE_PAGE_LIMIT = 10_000;
+
+async function paginateAllAssets(
+  userId: string,
+  projectId?: string
+): Promise<AssetModel[]> {
+  const all: AssetModel[] = [];
+  const seenCursors = new Set<string>();
+  let startKey: string | undefined;
+  for (;;) {
+    const opts: Parameters<typeof Asset.paginate>[1] = {
+      projectId,
+      limit: RECURSIVE_PAGE_LIMIT
+    };
+    if (startKey !== undefined) {
+      opts.startKey = startKey;
+    }
+    const [page, nextCursor] = await Asset.paginate(userId, opts);
+    all.push(...page);
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    startKey = nextCursor;
+  }
+  return all;
+}
 
 /**
  * Every asset under a folder, at any depth, depth first and newest first in
  * each folder.
  *
- * The rows in scope are read in one query and the tree is walked in memory.
+ * The rows in scope are paged into memory and the tree is walked once.
  * Reading each folder's children with its own queries cost two round trips
  * per folder, one folder after the other.
  */
@@ -335,14 +366,12 @@ async function getAllAssetsRecursive(
     const folder = await Asset.find(userId, folderId);
     if (!folder || folder.project_id !== projectId) return [];
   }
-  const [rows] = await Asset.paginate(userId, {
-    projectId,
-    limit: RECURSIVE_SCAN_LIMIT
-  });
+  const rows = await paginateAllAssets(userId, projectId);
   // The folder each row lists under. A row with no parent, or filed in a
   // directory of a project folder, lists at Home, as `Asset.paginate` reads it.
   const childrenOf = new Map<string, AssetModel[]>();
   for (const row of rows) {
+    if (isSystemEntityMetadata(row.metadata)) continue;
     const parent =
       !row.parent_id || row.parent_id.startsWith(PROJECT_DIRECTORY_ID_PREFIX)
         ? userId
@@ -356,10 +385,7 @@ async function getAllAssetsRecursive(
   const walk = (id: string): void => {
     if (visited.has(id)) return;
     visited.add(id);
-    const children = (childrenOf.get(id) ?? []).slice(
-      0,
-      RECURSIVE_CHILDREN_PER_FOLDER
-    );
+    const children = childrenOf.get(id) ?? [];
     for (const child of children) {
       collected.push(child);
       if (
@@ -1171,12 +1197,40 @@ export const assetsRouter = router({
         );
       }
 
-      const page = await listAssets(ctx.userId, input);
+      const firstPage = await listAssets(ctx.userId, input);
+      const collected = firstPage.assets.filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
+      let nextCursor = firstPage.next;
+      const targetSize = input.page_size ?? 50;
+      let filteredAny = collected.length < firstPage.assets.length;
+      while (filteredAny && nextCursor && collected.length < targetSize) {
+        const page = await listAssets(ctx.userId, {
+          ...input,
+          cursor: nextCursor,
+          page_size: targetSize - collected.length
+        });
+        if (page.assets.length === 0) {
+          nextCursor = null;
+          break;
+        }
+        const visible = page.assets.filter(
+          (asset) => !isSystemEntityMetadata(asset.metadata)
+        );
+        collected.push(...visible);
+        filteredAny = visible.length < page.assets.length;
+        if (!page.next || page.next === nextCursor) {
+          nextCursor = null;
+          break;
+        }
+        nextCursor = page.next;
+      }
+      const responseOptions = readResponseOptions(ctx);
       return {
         assets: await Promise.all(
-          page.assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+          collected.map((a) => toAssetResponse(a, responseOptions))
         ),
-        next: page.next
+        next: nextCursor
       };
     }),
 
@@ -1568,8 +1622,10 @@ export const assetsRouter = router({
         });
       }
 
-      // Drop the previous file's thumbnail first, so a new file that yields
-      // none does not keep showing the old one.
+      // Cancel any in-flight repair for the previous file and drop its
+      // thumbnail first, so a new file that yields none does not keep showing
+      // the old one or get overwritten by a late repair.
+      await cancelThumbnailRepair(asset.id);
       const adapter = getAssetAdapter();
       for (const key of assetKeyCandidates(
         asset.user_id,
@@ -1631,6 +1687,33 @@ export const assetsRouter = router({
       };
     }),
 
+  /**
+   * Check whether a media asset has its stored thumbnail, enqueueing a
+   * deduplicated background repair when missing. Works on both local storage
+   * and signed-URL object storage.
+   */
+  ensureThumbnail: protectedProcedure
+    .input(ensureThumbnailInput)
+    .output(ensureThumbnailOutput)
+    .mutation(async ({ ctx, input }) => {
+      const asset = await Asset.find(ctx.userId, input.id);
+      if (!asset) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
+      }
+      if (!assetHasRasterThumbnail(asset.content_type)) {
+        throwApiError(
+          ApiErrorCode.INVALID_INPUT,
+          "Asset does not support thumbnails"
+        );
+      }
+      const status = await ensureAssetThumbnail(asset);
+      const response = await toAssetResponse(asset);
+      return {
+        status,
+        thumb_url: status === "ready" ? response.thumb_url : null
+      };
+    }),
+
   update: protectedProcedure
     .input(updateInput)
     .output(assetResponse)
@@ -1652,6 +1735,7 @@ export const assetsRouter = router({
         );
       }
       if (!mayMoveIntoFolder(loaded)) {
+        if (input.data != null) await cancelThumbnailRepair(loaded.id);
         return toAssetResponse(await updateFolderAsset(ctx.userId, loaded, input));
       }
       // The move of legacy asset bytes writes the row under the project
@@ -1675,11 +1759,13 @@ export const assetsRouter = router({
       if (!locked.saved) {
         // The move named a file on the row while this request waited. Its
         // file changes take the folder lock themselves.
+        if (input.data != null) await cancelThumbnailRepair(locked.asset.id);
         return toAssetResponse(
           await updateFolderAsset(ctx.userId, locked.asset, input)
         );
       }
       if (locked.stored) {
+        await cancelThumbnailRepair(locked.asset.id);
         // Made after the lock, so a slow thumbnail holds up no other save.
         await storeAssetThumbnail(
           locked.asset.user_id,
@@ -1845,6 +1931,7 @@ export const assetsRouter = router({
         options.projectId = input.project_id;
       }
       if (input.workflow_id) options.workflowId = input.workflow_id;
+      if (input.kind) options.kinds = [input.kind];
       if (input.cursor) options.cursor = input.cursor;
       const filter: NonNullable<AssetSearchOptions["filter"]> = {};
       if (input.favorite !== undefined) filter.favorite = input.favorite;

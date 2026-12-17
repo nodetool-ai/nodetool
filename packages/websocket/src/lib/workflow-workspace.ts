@@ -24,6 +24,7 @@ import {
 } from "@nodetool-ai/project-services/document-file-sync";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { discardVideoProxy, scheduleVideoProxy } from "./video-proxy.js";
+import { cancelThumbnailRepair } from "./thumbnail-repair.js";
 import { notifyResourceChange } from "../resource-events.js";
 
 const log = createLogger("nodetool.websocket.workflow-workspace");
@@ -69,6 +70,7 @@ const WORKSPACE_CHANGE_COALESCE_MS = 400;
 async function remakeVideoProxy(
   asset: Pick<Asset, "id" | "user_id" | "content_type">
 ): Promise<void> {
+  await cancelThumbnailRepair(asset.id);
   if (!asset.content_type.startsWith("video/")) return;
   await discardVideoProxy(asset);
   scheduleVideoProxy(asset);

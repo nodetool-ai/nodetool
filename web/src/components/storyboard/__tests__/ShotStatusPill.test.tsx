@@ -62,8 +62,12 @@ beforeEach(() => {
 });
 
 describe("shotPill", () => {
-  it("does not claim a clip is queued when no job is running", () => {
-    expect(shotPill(makeShot())).toEqual({ tone: "neutral", label: "still" });
+  it("says nothing for an idle still when no clip job is running", () => {
+    expect(shotPill(makeShot())).toBeNull();
+  });
+
+  it("says nothing for an unrendered planned shot", () => {
+    expect(shotPill(makeShot({ status: "planned", keyframe: undefined }))).toBeNull();
   });
 
   it("says clip queued only while a clip job is actually queued or running", () => {
@@ -75,19 +79,10 @@ describe("shotPill", () => {
       tone: "neutral",
       label: "still · clip queued"
     });
-    expect(shotPill(makeShot(), "failed")).toEqual({
-      tone: "neutral",
-      label: "still"
-    });
-    expect(shotPill(makeShot(), "completed")).toEqual({
-      tone: "neutral",
-      label: "still"
-    });
+    expect(shotPill(makeShot(), "failed")).toBeNull();
+    expect(shotPill(makeShot(), "completed")).toBeNull();
   });
 
-  // A shot fused into a sibling's generation has its picture but no clip of
-  // its own. "still" reads as a shot nobody has rendered yet, which is what
-  // sent a finished cut back round for a second render.
   it("says a shot is covered rather than still waiting on a clip", () => {
     expect(
       shotPill(
@@ -112,9 +107,9 @@ describe("shotPill", () => {
 });
 
 describe("ShotStatusPill", () => {
-  it("reads a neutral 'still' label when no render has been requested", () => {
+  it("renders nothing for an idle still when no render has been requested", () => {
     renderPill(makeShot());
-    expect(screen.getByText("still")).toBeInTheDocument();
+    expect(screen.queryByTestId("shot-status-pill")).not.toBeInTheDocument();
   });
 
   it("reads 'still · clip queued' while the shot's own job is queued", () => {
@@ -141,15 +136,13 @@ describe("ShotStatusPill staleness", () => {
   it("marks a still whose render record no longer matches the board", () => {
     const shot = shotRenderedOn(rendered);
     renderPill(shot, board("image-model-b"));
-    expect(screen.getByTestId("shot-status-pill")).toHaveTextContent(
-      "still · stale"
-    );
+    expect(screen.getByTestId("shot-status-pill")).toHaveTextContent("stale");
   });
 
   it("says nothing about staleness while the record still matches", () => {
     const shot = shotRenderedOn(rendered);
     renderPill(shot, rendered);
-    expect(screen.getByTestId("shot-status-pill")).toHaveTextContent("still");
+    expect(screen.queryByTestId("shot-status-pill")).not.toBeInTheDocument();
     expect(screen.queryByText(/stale/)).not.toBeInTheDocument();
   });
 
@@ -163,8 +156,8 @@ describe("ShotStatusPill staleness", () => {
     expect(screen.getByTestId("shot-status-pill")).toHaveTextContent("stale");
   });
 
-  it("shows the lifecycle alone when no board context is passed", () => {
+  it("renders nothing for an idle still when no board context is passed", () => {
     renderPill(shotRenderedOn(rendered));
-    expect(screen.getByTestId("shot-status-pill")).toHaveTextContent("still");
+    expect(screen.queryByTestId("shot-status-pill")).not.toBeInTheDocument();
   });
 });

@@ -6,10 +6,28 @@ import AssetExplorer from "../../../components/assets/AssetExplorer";
 import type { Asset } from "../../../stores/ApiTypes";
 
 // Mock child components and hooks to isolate AssetExplorer behavior
+const assetGridSpy = jest.fn();
+
 jest.mock("../../../components/assets/AssetGrid", () => ({
   __esModule: true,
-  default: ({ sortedAssets }: { sortedAssets?: Asset[] }) => (
-    <div data-testid="asset-grid">asset-grid:{sortedAssets?.length ?? 0}</div>
+  default: (props: {
+    sortedAssets?: Asset[];
+    isFullscreenAssets?: boolean;
+    isHorizontal?: boolean;
+  }) => {
+    assetGridSpy(props);
+    return (
+      <div data-testid="asset-grid">
+        fullscreen:{String(Boolean(props.isFullscreenAssets))}
+      </div>
+    );
+  }
+}));
+
+jest.mock("../../../components/assets/StorageAnalytics", () => ({
+  __esModule: true,
+  default: ({ assets }: { assets: Asset[] }) => (
+    <div data-testid="storage-analytics">storage-analytics:{assets.length}</div>
   )
 }));
 
@@ -30,7 +48,11 @@ jest.mock("react-router-dom", () => ({
 }));
 
 describe("AssetExplorer", () => {
-  it("renders AssetGrid with provided assets", () => {
+  beforeEach(() => {
+    assetGridSpy.mockClear();
+  });
+
+  it("renders fullscreen AssetGrid without overriding sortedAssets and passes assets to StorageAnalytics", () => {
     render(
       <MemoryRouter>
         <ThemeProvider theme={ThemeNodetool}>
@@ -39,6 +61,16 @@ describe("AssetExplorer", () => {
       </MemoryRouter>
     );
     const grid = screen.getByTestId("asset-grid");
-    expect(grid).toHaveTextContent("asset-grid:2");
+    expect(grid).toHaveTextContent("fullscreen:true");
+    expect(assetGridSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isFullscreenAssets: true,
+        isHorizontal: true
+      })
+    );
+    expect(assetGridSpy.mock.calls[0]?.[0]?.sortedAssets).toBeUndefined();
+    expect(screen.getByTestId("storage-analytics")).toHaveTextContent(
+      "storage-analytics:2"
+    );
   });
 });

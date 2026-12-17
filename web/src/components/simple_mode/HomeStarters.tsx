@@ -1,15 +1,17 @@
 /**
- * Simple mode: what an empty Home shows. Six written prompts,
- * each naming its kind. A pick writes the prompt into the Home bar and sets
- * its kind; nothing is generated until Generate is pressed.
+ * What an empty Home shows. Six written prompts, each naming its kind. A pick
+ * writes the prompt into the Home bar and sets its kind; nothing is generated
+ * until Generate is pressed.
  */
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { useTheme } from "@mui/material/styles";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 
 import type { CreateKind } from "../../stores/CreateViewStore";
+import { openPageTab } from "../workspace/openPageTab";
 import {
   AutoGrid,
   Caption,
@@ -17,7 +19,9 @@ import {
   FlexColumn,
   FlexRow,
   SPACING,
-  Text
+  Text,
+  TextLink,
+  TYPOGRAPHY
 } from "../ui_primitives";
 
 /** Each starter's kind, keyed by its `simple_entry.starters.*` id. */
@@ -43,10 +47,19 @@ const STARTERS_WIDTH = 900;
 
 interface HomeStartersProps {
   onPick: (kind: CreateKind, prompt: string) => void;
+  onOpenExamples?: () => void;
 }
 
-const HomeStarters = ({ onPick }: HomeStartersProps) => {
+const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
   const { t } = useTranslation();
+  const theme = useTheme();
+  const handleOpenExamples = useCallback(() => {
+    if (onOpenExamples) {
+      onOpenExamples();
+    } else {
+      openPageTab("examples");
+    }
+  }, [onOpenExamples]);
   return (
     <FlexColumn
       gap={SPACING.lg}
@@ -93,6 +106,20 @@ const HomeStarters = ({ onPick }: HomeStartersProps) => {
           );
         })}
       </AutoGrid>
+      <TextLink
+        asButton
+        type="button"
+        onClick={handleOpenExamples}
+        sx={{
+          ...TYPOGRAPHY.sans.label,
+          color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main
+        }}
+      >
+        {t("simple_entry.starters.openExample", {
+          defaultValue: "Or open a ready-made example"
+        })}{" "}
+        →
+      </TextLink>
     </FlexColumn>
   );
 };

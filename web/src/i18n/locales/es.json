@@ -1768,7 +1768,7 @@
       "title": "Conecte un proveedor de IA",
       "allProviders": "Ver todos los proveedores en configuración",
       "done": "hecho",
-      "chooseProvider": "Elija una cuenta o clave API para utilizar modelos en sus flujos de trabajo.",
+      "chooseProvider": "Elige una cuenta o clave API para generar imágenes, vídeo, audio o chat.",
       "capabilityPrompt": "Conecte un proveedor para que {{capability}} continúe.",
       "billing": "El uso de su API se factura directamente a su cuenta de proveedor.",
       "localTitle": "¿Prefieres modelos locales?",
@@ -1811,7 +1811,8 @@
       "setUpInSettings": "Configurar en Configuración",
       "credentialsRejected": "La ejecución se detuvo porque {{provider}} rechazó las credenciales. Vuelve a conectarlo para continuar.",
       "credentialsRejectedUnknown": "La ejecución se detuvo porque el proveedor rechazó las credenciales. Vuelve a conectarlo para continuar.",
-      "stepPromptNone": "Conecta uno de estos proveedores para ejecutar este paso."
+      "stepPromptNone": "Conecta uno de estos proveedores para ejecutar este paso.",
+      "billingAndSecurity": "El uso de la API se factura directamente con tu proveedor. Las claves están cifradas y se gestionan en Configuración."
     }
   },
   "batch2_8": {},
@@ -2245,7 +2246,8 @@
       "singular": "habilidad",
       "plural": "habilidades",
       "panelError": "El panel de habilidades no se pudo cargar",
-      "emptyDescription": "Cree una habilidad desde el menú Nuevo del espacio de trabajo."
+      "emptyDescription": "Cree una habilidad desde el menú Nuevo del espacio de trabajo.",
+      "yourSkills": "Tus habilidades"
     },
     "login": {
       "cloudAlpha": "Nube alfa",
@@ -2622,7 +2624,15 @@
         "title": "Modelos locales",
         "description": "Descarga y gestiona modelos que se ejecutan en este ordenador.",
         "open": "Abrir modelos locales"
-      }
+      },
+      "connectedProvidersHelp": "Las claves API e inicios de sesión desbloquean los modelos de un proveedor en chat, flujos de trabajo y Create. Elige qué modelos rellenan los nuevos nodos en Modelos predeterminados.",
+      "onThisComputerHelp": "Ejecuta modelos en tu propio hardware o usa tus pestañas de Chrome con sesión iniciada sin pagar por claves API.",
+      "providerCatalogHelp": "Conecta proveedores en la nube con una clave API o inicio de sesión. Las claves se cifran y nunca se guardan dentro de los archivos de flujo de trabajo.",
+      "apiKeyConnected": "Clave API conectada",
+      "signInForCodex": "Iniciar sesión para Codex",
+      "testConnection": "Probar conexión",
+      "removeKey": "Eliminar clave",
+      "signInWithChatGpt": "Iniciar sesión con ChatGPT"
     },
     "customProviders": {
       "addEndpoint": "Agregar punto final",
@@ -2673,7 +2683,8 @@
       "chatCount_many": "{{formattedCount}} modelos de chat",
       "imageCount_many": "{{formattedCount}} modelos de imagen",
       "modelsListed_many": "{{formattedCount}} modelos listados",
-      "videoCount_many": "{{formattedCount}} modelos de vídeo"
+      "videoCount_many": "{{formattedCount}} modelos de vídeo",
+      "endpointHelper": "Introduce una URL completa que incluya la ruta de versión de la API (normalmente /v1). Los endpoints y claves API se cifran y se guardan en tu cuenta."
     },
     "numberSetting": {
       "rangeHint": "Rango {{min}}–{{max}}, valor predeterminado {{defaultValue}}."
@@ -3273,7 +3284,11 @@
         "viewClipFullscreen": "Ver clip {{number}} en pantalla completa",
         "viewFullscreen": "Ver pantalla completa",
         "viewStillFullscreen": "Ver imagen fija {{number}} en pantalla completa",
-        "viewTakes": "Ver tomas"
+        "viewTakes": "Ver tomas",
+        "takeActions": "Acciones de toma",
+        "takeActionsNumbered": "Acciones de la toma {{number}}",
+        "setAsCurrent": "Establecer como actual",
+        "openAsWorkflow": "Abrir como flujo de trabajo"
       },
       "shotInspector": {
         "appearsIn": "Aparece en",
@@ -3614,8 +3629,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} solo edita imágenes, por lo que no puede extraer una referencia de una descripción. Elija un modelo que cree imágenes a partir de texto.",
-        "substituteModelHelper": "{{originalModel}} solo edita imágenes, por lo que las referencias usan {{referenceModel}}. Las imágenes fijas en el paso Buscar mantienen {{originalModel}}.",
-        "referenceModelHelper": "Solo se usa para las referencias que faltan y decides crear. El mismo modelo pasa al paso Look.",
+        "substituteModelHelper": "{{originalModel}} solo edita imágenes, por lo que las referencias usan {{referenceModel}}. Los fotogramas en el tablero mantienen {{originalModel}}.",
+        "referenceModelHelper": "Solo se usa para las referencias que faltan y decides crear. El mismo modelo se mantiene en el tablero.",
         "priceUnknown": "Precio desconocido",
         "aboutPrice": "Acerca de {{price}}",
         "missingScreenplayOrModel": "El guión gráfico necesita primero un guión y un modelo de director.",
@@ -6727,7 +6742,9 @@
           "lead": "NodeTool es de código abierto.",
           "star": "Dar una estrella en GitHub",
           "discord": "Unirse al Discord"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · Inicio",
+        "viewAllDocuments": "Ver todos los documentos"
       }
     }
   },
@@ -7957,12 +7974,12 @@
       "copyAllSystemInfo": "Copie toda la información del sistema.",
       "links": "Enlaces",
       "githubRepository": "repositorio de GitHub",
-      "forum": "Foro de NodeTool",
       "website": "Sitio web",
       "privacyPolicy": "Política de privacidad",
       "termsOfUse": "Condiciones de uso",
       "copyValue": "Copiar {{label}}",
-      "discord": "Comunidad de Discord"
+      "discord": "Comunidad de Discord",
+      "copySystemDetails": "Copiar detalles del sistema"
     },
     "agentAccess": {
       "noExpiry": "Sin caducidad",
@@ -8003,10 +8020,12 @@
       "tokenRevoked": "Token revocado",
       "clientDisconnected": "Cliente desconectado",
       "disconnectClientError": "No se pudo desconectar el cliente: {{error}}",
-      "days_many": "{{count}} días"
+      "days_many": "{{count}} días",
+      "tokenHint": "Dale a cada cliente o equipo su propio nombre para revocar un token sin desconectar los demás.",
+      "revokeWarning": "Revocar un token desconecta de inmediato a cualquier cliente que lo utilice."
     },
     "browserExtension": {
-      "description": "La extensión del navegador Nodetool permite que Live Browser Agent controle su propio Chrome conectado, automatizando sitios de generación de medios, guardando resultados como activos y cargando activos en páginas. Chrome no puede instalarlo por usted, así que cárguelo descomprimido una vez siguiendo los pasos a continuación.",
+      "description": "La extensión de navegador de NodeTool permite que el Live Browser Agent controle tu propio Chrome con sesión iniciada, automatizando sitios de generación de medios, guardando resultados como activos y subiendo activos a las páginas. Chrome no puede instalarla por ti, así que cárgala descomprimida una vez con los pasos de abajo.",
       "checking": "Comprobando…",
       "connected": "Extensión conectada",
       "notConnected": "No conectado",
@@ -8017,7 +8036,10 @@
         "3": "Abra las extensiones chrome:// en el Chrome que utiliza para los sitios de destino.",
         "4": "Habilite el \"Modo de desarrollador\" (arriba a la derecha).",
         "5": "Haga clic en \"Cargar descomprimido\" y seleccione la carpeta de extensión.",
-        "6": "Abra un sitio para automatizar, haga clic en la extensión Nodetool y presione \"Adjuntar a esta pestaña\"."
+        "6": "Abre un sitio para automatizar, haz clic en la extensión de NodeTool y pulsa «Adjuntar a esta pestaña».",
+        "downloadOrReveal": "Descarga y descomprime la extensión, o usa «Mostrar carpeta de compilación» en Detalles para desarrolladores abajo.",
+        "downloadOrCopyPath": "Descarga y descomprime la extensión, o copia la ruta de compilación local en Detalles para desarrolladores abajo.",
+        "downloadOnly": "Descarga y descomprime la extensión."
       },
       "registrationFailed": "Error en el registro del puente del navegador",
       "connecting": "Conectando…",
@@ -8028,7 +8050,60 @@
       "buildPath": "construir camino",
       "copyExtensionsUrl": "Copiar chrome://extensiones",
       "copied": "Copiado {{item}}",
-      "copyError": "No se pudo copiar {{item}}"
+      "copyError": "No se pudo copiar {{item}}",
+      "connectedDescription": "La extensión de navegador de NodeTool permite que el Live Browser Agent controle tus pestañas de Chrome con sesión iniciada, guarde resultados como activos y suba activos a las páginas.",
+      "connectedHint": "Conectado a Chrome. Haz clic en la extensión de NodeTool en cualquier pestaña para vincularla.",
+      "setupStepsHeading": "Pasos de configuración y reinstalación",
+      "developerDetails": "Detalles para desarrolladores",
+      "connectedHintWithVersion": "Conectado a Chrome (v{{version}}). Haz clic en la extensión de NodeTool en cualquier pestaña para vincularla.",
+      "updateAvailable": "Actualización disponible",
+      "updateAvailableHint": "Extensión v{{current}} conectada · v{{latest}} está disponible",
+      "updateAvailableLegacyHint": "Extensión anterior conectada · v{{latest}} está disponible",
+      "updateAvailableGenericHint": "Hay una versión más reciente de la extensión de NodeTool disponible.",
+      "updateSteps": {
+        "downloadOrReveal": "Descarga y descomprime la extensión actualizada, o usa «Mostrar carpeta de compilación» en Detalles para desarrolladores abajo.",
+        "downloadOrCopyPath": "Descarga y descomprime la extensión actualizada, o copia la ruta de compilación local en Detalles para desarrolladores abajo.",
+        "downloadOnly": "Descarga y descomprime la extensión actualizada.",
+        "openExtensions": "Abre chrome://extensions en Chrome.",
+        "reloadOrReplace": "Haz clic en el icono de recargar de la extensión de NodeTool si reemplazaste la carpeta en el mismo lugar, o elimina la entrada anterior y haz clic en «Cargar descomprimido» para seleccionar la nueva carpeta."
+      },
+      "versionMismatch": "Conflicto de versiones",
+      "reconnectRequired": "Reconexión requerida",
+      "aheadHint": "La extensión v{{current}} es más reciente que esta compilación de NodeTool (v{{latest}})",
+      "aheadGenericHint": "La extensión conectada es más reciente que esta compilación de NodeTool.",
+      "hostOutdatedHint": "El puente del navegador está ejecutando un proceso host anterior",
+      "hostOutdatedSteps": {
+        "reconnect": "Haz clic en «Conéctate a Chrome» abajo para actualizar el registro del puente del navegador de NodeTool.",
+        "reload": "Haz clic en el icono de recargar en la extensión de NodeTool para que Chrome reinicie el puente actualizado.",
+        "upgradeOrRepair": "Actualiza a la extensión incluida (o usa «Reparar puente nativo» en Detalles para desarrolladores abajo).",
+        "reloadAndConnect": "Haz clic en el icono de recargar de la extensión de NodeTool y luego haz clic en «Conectar extensión» abajo."
+      },
+      "aheadSteps": {
+        "choose": "Actualiza NodeTool para que coincida con tu extensión de Chrome, o carga abajo la extensión incluida en esta versión de NodeTool.",
+        "replace": "Elimina la entrada de la extensión más reciente y haz clic en «Cargar descomprimido» para seleccionar la carpeta correspondiente."
+      },
+      "wsDescription": "La extensión del navegador de NodeTool permite que el Agente de navegador en vivo controle tus pestañas de Chrome con sesión iniciada para generar medios, guardar resultados como recursos y subir recursos a páginas. Instala la extensión una vez y haz clic en «Conectar extensión».",
+      "wsInstallHint": "Instala la extensión en Chrome y luego haz clic en «Conectar extensión» abajo.",
+      "connectExtension": "Conectar extensión",
+      "pairedSuccess": "Extensión de Chrome conectada.",
+      "pairPageOpened": "Se abrió Chrome para terminar de conectar la extensión.",
+      "pairFailed": "No se pudo vincular la extensión del navegador",
+      "wsSteps": {
+        "installOrReveal": "Descarga y descomprime la extensión (o abre la carpeta incluida en Detalles para desarrolladores) y cárgala descomprimida en chrome://extensions con el modo de desarrollador activado.",
+        "installOrCopyPath": "Descarga y descomprime la extensión (o copia la ruta de compilación local en Detalles para desarrolladores) y cárgala descomprimida en chrome://extensions con el modo de desarrollador activado.",
+        "installOnly": "Descarga y descomprime la extensión y cárgala descomprimida en chrome://extensions con el modo de desarrollador activado.",
+        "connect": "Haz clic en «Conectar extensión» abajo para vincular Chrome con este servidor de NodeTool en un clic.",
+        "attach": "Abre un sitio para automatizar, haz clic en la extensión de NodeTool y vincula una pestaña cuando sea necesario.",
+        "pairAfterUpgrade": "Haz clic en «Conectar extensión» abajo tras recargar para vincular mediante el puente local directo."
+      },
+      "manualPairingHeading": "Vinculación manual",
+      "manualPairingHint": "Pega estos datos en la ventana emergente de la extensión bajo Configuración de conexión si la vinculación en un clic no puede conectar con Chrome.",
+      "serverUrlLabel": "URL del servidor",
+      "copyServerUrl": "Copiar URL del servidor",
+      "pairingTokenLabel": "Token de vinculación",
+      "copyPairingToken": "Copiar token de vinculación",
+      "legacyBridgeHint": "Puente nativo heredado (solo necesario para extensiones anteriores a 3.0).",
+      "repairNativeBridge": "Reparar puente nativo"
     },
     "apiKeys": {
       "unavailable": "No disponible",
@@ -8402,7 +8477,10 @@
         "playLabel": "clip de escena",
         "downloadClip": "Descargar clip",
         "shot_many": "Disparo {{number}}",
-        "shots_many": "{{number}} tiros"
+        "shots_many": "{{number}} tiros",
+        "countSummary_one": "{{count}} clip de escena",
+        "countSummary_many": "{{count}} clips de escena",
+        "countSummary_other": "{{count}} clips de escena"
       }
     }
   },
@@ -8468,7 +8546,10 @@
         "deleteTitle": "¿Eliminar toma?",
         "delete": "Eliminar",
         "deleteDescription": "Retire “{{shot}}” del tablero. Las imágenes fijas y los clips generados permanecen en su biblioteca de recursos.",
-        "duration_many": "{{countLabel}} segundos"
+        "duration_many": "{{countLabel}} segundos",
+        "generateStill": "Generar fotograma",
+        "generateStillTooltip": "Generar un fotograma y elegir su modelo",
+        "generateStillPricedTooltip": "Generar un fotograma y elegir su modelo · aprox. {{cost}}"
       }
     }
   },
@@ -8517,7 +8598,11 @@
         "duplicateShot": "Tiro duplicado",
         "moveEarlier": "Mover antes",
         "moveLater": "Mover más tarde",
-        "deleteShot": "eliminar toma"
+        "deleteShot": "eliminar toma",
+        "editShot": "Editar plano",
+        "play": "Reproducir",
+        "uploadStill": "Subir fotograma",
+        "openAsWorkflow": "Abrir como flujo de trabajo"
       },
       "shotInsertPoint": {
         "insert": "Insertar una toma",
@@ -8902,7 +8987,69 @@
       "backToEntities": "Volver a referencias",
       "entitiesLabel": "Referencias",
       "librarySubtitle": "Personajes, ubicaciones, estilos y accesorios reutilizables.",
-      "retakeImage": "Generar nuevo"
+      "retakeImage": "Generar nuevo",
+      "projectScopeEyebrow": "{{project}} · Referencias del proyecto",
+      "description": "Descripción (opcional)",
+      "descriptionHelp": "Notas de producción o contexto para tu equipo. No se inserta en los prompts de generación.",
+      "palette": "Paleta de colores",
+      "paletteHelp": "Colores clave que definen el aspecto visual de esta referencia.",
+      "paletteEmpty": "Aún no se han añadido colores.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "Nombre del color (opcional)",
+      "paletteAdd": "Añadir color",
+      "paletteRemove": "Quitar color {{color}}",
+      "loraAttached": "LoRA adjunto",
+      "menuHeading": "Referencia",
+      "showAssistant": "Mostrar asistente",
+      "hideAssistant": "Ocultar asistente",
+      "resizeAssistant": "Cambiar tamaño del asistente de referencia",
+      "tabReference": "Referencia",
+      "tabAssistant": "Asistente",
+      "assistant": {
+        "welcomeTitle": "Asistente de referencia",
+        "welcomeBody": "Inspecciona esta imagen de referencia, mejora el descriptor del prompt, extrae la paleta y etiquetas o genera una nueva variación.",
+        "composerPlaceholder": "Pide mejorar esta referencia o generar un nuevo aspecto…",
+        "starters": {
+          "describeLabel": "Describir esta imagen",
+          "describePrompt": "Inspecciona con atención esta imagen de referencia y describe sus detalles visuales clave para usarlos en generaciones consistentes.",
+          "refineLabel": "Refinar el descriptor del prompt",
+          "refinePrompt": "Revisa esta imagen de referencia y el descriptor actual, y actualiza el descriptor del prompt para que sea vívido, conciso y coherente entre tomas.",
+          "variationLabel": "Generar una nueva variación",
+          "variationPrompt": "Genera una nueva variación refinada de esta imagen de referencia manteniendo la misma identidad central y actualiza esta referencia para usarla.",
+          "paletteLabel": "Extraer paleta de colores y etiquetas",
+          "palettePrompt": "Analiza esta imagen de referencia y actualiza sus muestras de paleta de colores y etiquetas descriptivas.",
+          "refineDescriptionLabel": "Refinar descripción del prompt",
+          "refineDescriptionPrompt": "Revisa esta imagen de referencia y la descripción actual del prompt, y sugiere una descripción actualizada que sea vívida, concisa y coherente entre tomas.",
+          "replaceImageLabel": "Generar y reemplazar imagen",
+          "applyPaletteLabel": "Extraer y aplicar paleta y etiquetas"
+        },
+        "welcomeSummary": "Inspecciona esta imagen de referencia, mejora la descripción del prompt, aplica paleta y etiquetas o genera una imagen de reemplazo.",
+        "composerPlaceholderMobile": "Pregunta sobre esta referencia…",
+        "welcomePromptFor": "Pregunta cualquier cosa sobre {{name}}, o empieza con:",
+        "welcomePromptDefault": "Pregunta cualquier cosa sobre esta referencia, o empieza con:"
+      },
+      "imageActionLibrary": "Biblioteca",
+      "imageActionLibraryTooltip": "Elige una imagen de tu biblioteca",
+      "imageActionUpload": "Subir",
+      "imageActionUploadTooltip": "Sube una imagen desde tu equipo",
+      "imageActionGenerate": "Generar",
+      "imageActionGenerateTooltip": "Genera una nueva imagen de referencia",
+      "promptDescription": "Descripción para el prompt",
+      "productionNotes": "Notas de producción",
+      "productionNotesHelp": "Notas internas o contexto para tu equipo. No se envían a los prompts de generación.",
+      "addProductionNotes": "Añadir notas de producción",
+      "voice": "Voz (opcional)",
+      "voicePlaceholder": "Elige una voz o escribe un ID personalizado",
+      "tagsLabel": "Etiquetas",
+      "tagsPlaceholder": "Añade una etiqueta y pulsa Intro…",
+      "tagsAddMore": "Añadir etiqueta…",
+      "palettePickColor": "Elegir un color",
+      "namePlaceholder": "Nombre de la referencia",
+      "renameReference": "Renombrar {{name}}",
+      "changeKind": "Tipo de referencia",
+      "nameRequired": "El nombre es obligatorio",
+      "voiceCustomTag": "personalizada",
+      "addTag": "Añadir etiqueta"
     }
   },
   "screens4_23": {
@@ -9165,7 +9312,9 @@
       },
       "placeholders": {
         "useChatModel": "Usar modelo de chat"
-      }
+      },
+      "sectionDescription": "Elige qué modelo se preselecciona en los nodos nuevos para cada tarea. Borra un valor predeterminado en cualquier momento para volver al modelo alternativo de la app.",
+      "configureLabel": "Elegir modelos predeterminados"
     },
     "externalMcp": {
       "disabled": "Discapacitado",
@@ -9233,7 +9382,20 @@
       "ollamaModels": "modelos olama",
       "customGroup": "Personalizado {{groupName}}",
       "saveButton": "GUARDAR CONFIGURACIÓN DE CARPETA",
-      "empty": "No hay configuraciones de carpeta disponibles ni definidas en el grupo 'Carpetas'."
+      "empty": "No hay configuraciones de carpeta disponibles ni definidas en el grupo 'Carpetas'.",
+      "intro": "Elige dónde guarda NodeTool proyectos, modelos locales, fuentes y herramientas auxiliares en este equipo.",
+      "customPaths": "Rutas personalizadas y límites",
+      "saveLabel": "Guardar configuración de carpetas",
+      "fields": {
+        "fontPath": "Carpeta de fuentes",
+        "blenderPath": "Ruta del ejecutable de Blender",
+        "modelFolders": "Carpetas adicionales de modelos locales",
+        "projectsDir": "Carpeta de proyectos",
+        "vectorstoreDbPath": "Ruta de la base de datos vectorial",
+        "usersFile": "Archivo de registro de usuarios",
+        "externalAssetThreshold": "Umbral para enlazar importaciones grandes (bytes)",
+        "videoProxyMinSize": "Tamaño mínimo del proxy de vista previa de vídeo (px)"
+      }
     }
   },
   "screens4_4": {
@@ -9584,7 +9746,29 @@
       "discard": "Descartar",
       "saving": "Guardando…",
       "saveChanges": "Guardar cambios",
-      "empty": "No hay configuraciones disponibles"
+      "empty": "No hay configuraciones disponibles",
+      "enumOn": "Activado",
+      "enumOff": "Desactivado",
+      "defaultOption": "Predeterminado (automático)",
+      "sectionIntros": {
+        "local-model-servers": "Configura direcciones y opciones de ejecución para servidores de modelos en este equipo o en tu red local.",
+        "library-search": "Busca tus recursos guardados, prompts y documentos de proyecto tanto por significado como por nombre de archivo.",
+        "provider-options": "Puntos de conexión regionales opcionales y opciones de enrutamiento para proveedores de modelos en la nube.",
+        "observability": "Envía trazas de ejecución de flujos de trabajo a herramientas externas de monitorización para depuración y auditoría.",
+        "data-and-storage": "Configura conexiones opcionales de bases de datos externas y almacenamiento de backend.",
+        "other": "Opciones adicionales de configuración del servidor registradas por los paquetes instalados."
+      },
+      "fields": {
+        "searchSemantic": "Búsqueda semántica",
+        "searchEmbeddingProvider": "Proveedor de embeddings",
+        "searchEmbeddingModel": "Modelo de embeddings",
+        "searchExcludedProjects": "Proyectos excluidos",
+        "searchDailySpendLimit": "Límite de gasto diario (USD)",
+        "searchCaptionModel": "Modelo de descripción de imágenes",
+        "searchTranscriptModel": "Modelo de transcripción de audio y vídeo",
+        "searchImageEmbeddingModel": "Modelo de embeddings de imágenes"
+      },
+      "advancedModelSettings": "Configuración avanzada de modelos"
     }
   },
   "screens4_6": {
@@ -9642,7 +9826,13 @@
           "description": "Busca en la web con la CLI de Claude Code en este equipo, con tu suscripción de Claude. No necesita clave: inicia sesión ejecutando claude una vez.",
           "keyLink": "Configurar Claude Code"
         }
-      }
+      },
+      "webSearchTitle": "Búsqueda web",
+      "intro": "Elige el servicio de búsqueda web que usan los agentes y los nodos de búsqueda web para consultar información en línea. Es independiente de la búsqueda de biblioteca de abajo.",
+      "noKeyNeeded": "Listo, no necesita clave API",
+      "ready": "Credenciales configuradas",
+      "notConfigured": "Sin configurar",
+      "optionalHint": "Opcional. Añade tus credenciales abajo para usar la búsqueda web en directo con este proveedor."
     },
     "serverNumberSetting": {
       "saveError": "No se pudo guardar {{label}}: {{error}}",
@@ -9658,7 +9848,11 @@
         "providers": "Modelos y proveedores",
         "integrations": "Integraciones",
         "privacy": "Privacidad",
-        "about": "Acerca de"
+        "about": "Acerca de",
+        "agents": "Agentes y herramientas",
+        "connections": "Conexiones y servicios",
+        "account": "Cuenta y acceso",
+        "aboutUpdates": "Acerca de y actualizaciones"
       },
       "docs": {
         "modelsAndProviders": "Modelos y proveedores",
@@ -9676,7 +9870,9 @@
         "canvasNavigation": "Lienzo y navegación",
         "autosave": "Autoguardado e historial de versiones",
         "notifications": "Notificaciones",
-        "advanced": "Avanzado"
+        "advanced": "Avanzado",
+        "windowBehavior": "Comportamiento de la ventana",
+        "storageHistory": "Almacenamiento e historial"
       },
       "options": {
         "stable": "Estable",
@@ -9731,7 +9927,25 @@
           "whatIsCollected": "lo que se recoge",
           "diagnostics": "Diagnóstico",
           "recentEvents": "Eventos recientes",
-          "rentedGpus": "GPU alquiladas"
+          "rentedGpus": "GPU alquiladas",
+          "connectedProviders": "Proveedores conectados",
+          "onThisComputer": "En este equipo",
+          "providerCatalog": "Catálogo de proveedores",
+          "customProviders": "Endpoints personalizados",
+          "toolPermissions": "Permisos de herramientas",
+          "agentAccess": "Acceso de agentes",
+          "externalMcpServers": "Servidores MCP externos",
+          "librarySearch": "Búsqueda en la biblioteca",
+          "cloudAccount": "Cuenta en la nube",
+          "signedInDevices": "Dispositivos conectados",
+          "windowBehavior": "Comportamiento de la ventana",
+          "storageHistory": "Almacenamiento e historial",
+          "application": "Aplicación",
+          "operatingSystem": "Sistema operativo",
+          "installationPaths": "Rutas de instalación",
+          "features": "Funciones y versiones",
+          "links": "Enlaces",
+          "marketingEmails": "Correos de producto"
         }
       },
       "editor": {
@@ -9755,21 +9969,21 @@
         },
         "channel": {
           "label": "Canal de actualización",
-          "description": "Estable sigue los lanzamientos completos. Nightly sigue a las compilaciones nocturnas preliminares. Las compilaciones nocturnas tienen por defecto el canal Nightly."
+          "description": "Stable instala versiones completas probadas. Nightly instala compilaciones preliminares diarias con cambios nuevos antes, aunque pueden ser menos estables."
         },
         "check": {
           "label": "Actualización de software",
-          "description": "Buscar una versión de escritorio más reciente en GitHub Releases.",
+          "description": "Comprueba en GitHub Releases si hay una versión de escritorio más reciente.",
           "currentVersion": "Versión actual {{version}}.",
           "checking": "Buscando actualizaciones",
           "available": "La versión {{version}} está disponible. Iniciando descarga.",
           "availableNoDownload": "La versión {{version}} está disponible. Descárgala desde GitHub o activa las actualizaciones automáticas.",
-          "downloading": "Descargando versión {{version}}",
+          "downloading": "Descargando la versión {{version}}",
           "downloaded": "La versión {{version}} está lista para instalar.",
-          "installing": "Instalando versión {{version}}…",
+          "installing": "Instalando la versión {{version}}…",
           "installingGeneric": "Instalando actualización…",
           "upToDate": "NodeTool {{version}} está actualizado.",
-          "unsupported": "Las actualizaciones integradas no están disponibles para esta compilación. Actualiza mediante tu gestor de paquetes o GitHub Releases.",
+          "unsupported": "Las actualizaciones integradas no están disponibles en esta compilación. Actualiza mediante tu gestor de paquetes o GitHub Releases.",
           "errorFallback": "No se pudo completar la actualización. Intenta comprobar de nuevo o descarga la última versión desde GitHub."
         },
         "errors": {
@@ -9777,7 +9991,7 @@
           "network": "No se pudo conectar con GitHub para buscar actualizaciones. Comprueba tu conexión a internet e inténtalo de nuevo, o descarga la versión desde GitHub.",
           "signature": "No se pudo verificar el paquete de actualización. Inténtalo más tarde o descarga la última versión directamente desde GitHub.",
           "download": "No se pudo completar la descarga de la actualización. Comprueba tu conexión e inténtalo de nuevo, o descárgala desde GitHub.",
-          "install": "No se pudo iniciar el instalador de la actualización. Cierra las demás ventanas de NodeTool e inténtalo de nuevo, o descarga la última versión desde GitHub.",
+          "install": "No se pudo iniciar el instalador de actualizaciones. Cierra las demás ventanas de NodeTool e inténtalo de nuevo, o descarga la última versión desde GitHub.",
           "ipc": "No se pudo comunicar con el actualizador de escritorio. Reinicia NodeTool e inténtalo de nuevo, o descarga la última versión desde GitHub.",
           "unknown": "No se pudo completar la actualización. Intenta comprobar de nuevo o descarga la última versión desde GitHub."
         },
@@ -9802,68 +10016,19 @@
           "downloadedTitle": "Actualización lista para instalar",
           "downloadedBody": "NodeTool {{version}} está listo. Reinicia para completar la instalación.",
           "installingTitle": "Instalando actualización",
-          "installingBody": "NodeTool se está cerrando para instalar la versión {{version}}.",
-          "installingBodyGeneric": "NodeTool se está cerrando para terminar de instalar la actualización.",
+          "installingBody": "NodeTool se cerrará para instalar la versión {{version}}.",
+          "installingBodyGeneric": "NodeTool se cerrará para instalar la actualización.",
           "errorTitle": "No se pudo completar la actualización"
         },
         "closeBehavior": {
           "label": "Sobre comportamiento cercano",
           "description": "¿Qué sucede cuando cierras la ventana principal? Preguntar cada vez muestra un cuadro de diálogo con opciones, Salir de la aplicación cierra la aplicación por completo y Seguir ejecutándose en segundo plano la mantiene ejecutándose en la bandeja del sistema."
-        },
-        "check": {
-          "label": "Software update",
-          "description": "Check GitHub Releases for a newer desktop version.",
-          "currentVersion": "Current version {{version}}.",
-          "checking": "Checking for updates",
-          "available": "Version {{version}} is available. Starting download.",
-          "availableNoDownload": "Version {{version}} is available. Download it from GitHub or turn on automatic updates.",
-          "downloading": "Downloading version {{version}}",
-          "downloaded": "Version {{version}} is ready to install.",
-          "installing": "Installing version {{version}}…",
-          "installingGeneric": "Installing update…",
-          "upToDate": "NodeTool {{version}} is up to date.",
-          "unsupported": "In-app updates are unavailable for this build. Update through your package manager or GitHub Releases.",
-          "errorFallback": "Could not complete the update. Try checking again, or download the latest release from GitHub."
-        },
-        "errors": {
-          "missingConfig": "This build is not configured for automatic updates. Download the latest release from GitHub instead.",
-          "network": "Could not reach GitHub to check for updates. Check your internet connection and try again, or download the release from GitHub.",
-          "signature": "The update package could not be verified. Check again later, or download the latest release directly from GitHub.",
-          "download": "The update download could not finish. Check your connection and try again, or download it from GitHub.",
-          "install": "Could not start the update installer. Close any other NodeTool windows and try again, or download the latest release from GitHub.",
-          "ipc": "Could not communicate with the desktop updater. Restart NodeTool and try again, or download the latest release from GitHub.",
-          "unknown": "Could not complete the update. Try checking again, or download the latest release from GitHub."
-        },
-        "actions": {
-          "checkNow": "Check for updates",
-          "checkAgain": "Check again",
-          "restartToUpdate": "Restart to update",
-          "installing": "Installing…",
-          "later": "Later",
-          "dismiss": "Dismiss",
-          "releaseNotes": "Release notes",
-          "downloadFromGitHub": "Download from GitHub"
-        },
-        "banner": {
-          "regionLabel": "Application update",
-          "availableTitle": "NodeTool {{version}} available",
-          "availableTitleGeneric": "Update available",
-          "availableBody": "Downloading in the background.",
-          "availableNoDownloadBody": "Automatic downloads are off. You can download this release from GitHub.",
-          "downloadingTitle": "Downloading NodeTool {{version}}",
-          "downloadingTitleGeneric": "Downloading update",
-          "downloadedTitle": "Update ready to install",
-          "downloadedBody": "NodeTool {{version}} is ready. Restart to finish installing.",
-          "installingTitle": "Installing update",
-          "installingBody": "NodeTool is closing to install version {{version}}.",
-          "installingBodyGeneric": "NodeTool is closing to finish installing the update.",
-          "errorTitle": "Update could not be completed"
         }
       },
       "appearance": {
         "theme": {
           "label": "Tema",
-          "description": "Colores oscuros o claros para toda la aplicación. El botón de sol y luna en la barra lateral también lo cambia. Haga clic derecho en ese botón para abrir esta configuración."
+          "description": "Elige colores oscuros o claros para toda la aplicación."
         },
         "contrast": {
           "label": "Contraste",
@@ -9885,11 +10050,11 @@
         },
         "largeRunThreshold": {
           "label": "Umbral de gran tirada",
-          "description": "Advierte cuando una ejecución ejecutaría más de esta cantidad de nodos de modelo/proveedor (LLM, imagen, audio, API, etc.)."
+          "description": "Muestra un diálogo de confirmación antes de iniciar una ejecución con más de esta cantidad de nodos de IA o API."
         },
         "audioBuffer": {
           "label": "Búfer de audio (ms)",
-          "description": "Búfer de reproducción para audio en tiempo real (parches de sintetizador modular). Los valores más bajos reducen la latencia entre el botón y el oído; los valores más altos evitan abandonos cuando el editor está ocupado."
+          "description": "Búfer de reproducción en milisegundos para audio en tiempo real (como patches de sintetizador). Los valores más bajos reducen la latencia. Los valores más altos evitan cortes cuando el editor está ocupado."
         },
         "webCodecs": {
           "label": "Decodifica la vista previa de la línea de tiempo con WebCodecs",
@@ -9918,12 +10083,12 @@
           "description": "Alinee los nodos con la cuadrícula del lienzo mientras arrastra. También en el menú Ver de la aplicación de escritorio."
         },
         "gridSnapPrecision": {
-          "label": "Precisión de ajuste de cuadrícula",
-          "description": "Tamaño de cuadrícula utilizado cuando Ajustar a cuadrícula está activado. La cuadrícula del lienzo se dibuja cada 25 unidades."
+          "label": "Precisión de ajuste a la cuadrícula (px)",
+          "description": "Espaciado en píxeles entre puntos de ajuste cuando Ajustar a la cuadrícula está activado. La cuadrícula visible se dibuja cada 25 px."
         },
         "connectionSnapRange": {
-          "label": "Rango de ajuste de conexión",
-          "description": "Distancia de ajuste para conectar nodos."
+          "label": "Alcance de ajuste de conexión (px)",
+          "description": "Distancia en píxeles a la que un cable arrastrado se ajusta a un puerto cercano. Valores más altos facilitan la conexión."
         }
       },
       "autosave": {
@@ -9958,6 +10123,16 @@
         "saveAutoUpdates": "No se pudo guardar la preferencia de actualización automática.",
         "saveUpdateChannel": "No se pudo guardar la preferencia del canal de actualización.",
         "copyToken": "No se pudo copiar el token al portapapeles"
+      },
+      "intros": {
+        "providers": "Conecta un proveedor o usa un modelo en este equipo. Elige qué modelos usa NodeTool de forma predeterminada.",
+        "general": "Elige cómo se ve NodeTool, cómo te notifica y cómo guarda tu trabajo.",
+        "agents": "Elige qué pueden hacer los agentes y conecta herramientas que funcionen con NodeTool.",
+        "integrations": "Conecta cuentas, configura la búsqueda y elige dónde se ejecuta el trabajo.",
+        "account": "Administra tu cuenta de NodeTool, bóvedas y dispositivos conectados.",
+        "privacy": "Elige qué compartes con NodeTool y revisa la actividad reciente.",
+        "about": "Consulta tu versión, actualiza la aplicación de escritorio o obtén detalles del sistema para soporte.",
+        "aboutBrowser": "Consulta tu versión, copia los detalles del sistema para soporte o abre los enlaces de NodeTool."
       }
     }
   },
@@ -9982,7 +10157,8 @@
       "removeDialogTitle": "¿Quitar bóveda?",
       "removeDialogContent": "\"{{name}}\" se eliminará de la lista. Los archivos de su base de datos permanecerán en el disco y se pueden volver a agregar o eliminar manualmente.",
       "remove": "Quitar",
-      "cancel": "Cancelar"
+      "cancel": "Cancelar",
+      "switchImpact": "Cada bóveda guarda sus propios flujos de trabajo, activos de biblioteca y ajustes en disco. Cambiar de bóveda deja intactos los archivos de otras bóvedas, reinicia el servidor local y recarga la ventana."
     }
   },
   "screens4_8": {
@@ -10116,7 +10292,8 @@
         "manageProfiles": "Administrar perfiles",
         "startWorker": "Empezar trabajador",
         "reconcile": "reconciliar",
-        "stopAll": "detener todo"
+        "stopAll": "detener todo",
+        "moreWorkerActions": "Más acciones de workers"
       },
       "orphanWarning": {
         "title_one": "Es posible que el trabajador huérfano {{count}} aún esté facturando; deténgalo en la consola de su proveedor",
@@ -10564,7 +10741,13 @@
         "takes": "toma"
       },
       "title": "Escena {{scene}}, Plano {{shot}}",
-      "untitledEntity": "Referencia sin título"
+      "untitledEntity": "Referencia sin título",
+      "closeEditor": "Cerrar editor de plano",
+      "generateStill": "Generar fotograma",
+      "editStill": "Editar fotograma",
+      "closeEditStill": "Cerrar editor de fotograma",
+      "iterate": "Iterar sobre el clip…",
+      "deleteShot": "Eliminar plano"
     },
     "shotEditTable": {
       "camera": {
@@ -10670,7 +10853,9 @@
       "sound": {
         "label": "sonido",
         "placeholder": "Describir el sonido o el ambiente."
-      }
+      },
+      "moreDirection": "+ Más dirección",
+      "cameraDetails": "Detalles de cámara"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10704,7 +10889,10 @@
       "still": "Aún así",
       "stillAlt": "Imagen fija para la toma {{shot}}",
       "stillName": "Disparo {{shot}}",
-      "versionPosition": "Versión {{current}} de {{total}}"
+      "versionPosition": "Versión {{current}} de {{total}}",
+      "noClip": "Aún no se ha renderizado ningún clip.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Acciones del visor"
     }
   },
   "i18n-cont-game-06": {
@@ -11031,7 +11219,8 @@
         "sendStartCommand": "para comenzar a vincular.",
         "copyLinkCode": "Copiar código de enlace",
         "waitingForConfirmation": "Esperando a que {{provider}} confirme el enlace...",
-        "cancel": "Cancelar"
+        "cancel": "Cancelar",
+        "intro": "Vincula cuentas de mensajería para chatear con agentes de NodeTool e iniciar ejecuciones desde fuera de la aplicación."
       },
       "integrationLink": {
         "checkingLink": "Comprobando enlace…",
@@ -11103,7 +11292,8 @@
         "compact": "Compacto",
         "clean": "limpiar",
         "cancel": "Cancelar",
-        "cleanNow_many": "Limpiar {{count}} elementos"
+        "cleanNow_many": "Limpiar {{count}} elementos",
+        "intro": "El autoguardado controla con qué frecuencia se crean copias. Los límites de abajo controlan cuánto tiempo se conservan las copias antiguas, ejecuciones y datos de generación antes de que la limpieza los elimine."
       }
     }
   },
@@ -11198,7 +11388,36 @@
       "shotCountOption_6": "6 tiros",
       "shotCountOption_8": "8 tiros",
       "shotCountOption_10": "10 tiros",
-      "shotCountOption_12": "12 tiros"
+      "shotCountOption_12": "12 tiros",
+      "briefAndStyle": "Briefing y estilo",
+      "closeBriefAndStyle": "Cerrar briefing y estilo",
+      "closeSearch": "Cerrar búsqueda",
+      "renderStillsCount_one": "Renderizar {{count}} fotograma",
+      "renderStillsCount_many": "Renderizar {{count}} fotogramas",
+      "renderStillsCount_other": "Renderizar {{count}} fotogramas",
+      "renderClipsCount_one": "Renderizar {{count}} clip",
+      "renderClipsCount_many": "Renderizar {{count}} clips",
+      "renderClipsCount_other": "Renderizar {{count}} clips"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "Elegir modelo",
+        "connectProviderAction": "Conectar un proveedor",
+        "rememberedClipModelUnavailable": "El modelo de clip recordado {{model}} ya no está disponible. Elige otro modelo.",
+        "missingKeyframe": "La toma no tiene un fotograma clave para animar. Genera primero una imagen fija o cambia su modo de renderizado a directo.",
+        "missingStillAsset": "La imagen fija de la toma no tiene un recurso guardado para animar. Genera primero una imagen fija.",
+        "missingReferenceImage": "El modo de referencia requiere al menos una imagen de referencia resuelta.",
+        "unsupportedClipTask": "Elige un modelo de clip compatible con {{task}} para esta toma.",
+        "missingClipToRevise": "La toma no tiene ningún clip que revisar — genera uno primero.",
+        "missingRevisionInstruction": "Se requiere una instrucción de revisión.",
+        "missingClipAsset": "El clip de la toma no tiene un recurso guardado para revisar. Vuelve a renderizarlo.",
+        "missingVideoModelToRevise": "Elige un modelo de vídeo antes de revisar esta toma.",
+        "unsupportedVideoToVideo": "Elige un modelo de clip compatible con vídeo a vídeo para esta toma.",
+        "invalidShotDuration": "Editar vídeo requiere una duración de toma reproducible positiva.",
+        "firstShotAlreadyRendering": "La primera toma ya se está renderizando. Espera a que termine.",
+        "failedRecordUnavailable": "El registro del renderizado fallido ya no está disponible.",
+        "failedShotMissing": "La toma de este renderizado fallido ya no existe."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11266,11 +11485,24 @@
         "examples": "Abra ejemplos enviados o arrastre modelos 3D, bocetos y líneas de tiempo a su trabajo.",
         "timelines": "Organizar medios y eventos a lo largo del tiempo.",
         "jsScripts": "Cree y administre código JavaScript reutilizable.",
-        "skills": "Habilidades del agente: instrucciones de rebajas que coinciden con el objetivo.",
+        "skills": "Instrucciones reutilizables que guían al asistente.",
         "assets": "Explore los activos disponibles en el contexto actual.",
         "library": "Explorar activos en el proyecto actual.",
         "more": "Abre más paneles de flujos de trabajo, editor y desarrollo.",
         "files": "Explora los archivos de la carpeta del proyecto."
+      },
+      "workspaceNavigation": "Navegación del espacio de trabajo",
+      "thisProject": "Este proyecto",
+      "libraryScope": "Ámbito de la biblioteca",
+      "backToMore": "Volver a Más",
+      "backToBrowse": "Volver a Explorar",
+      "mobile": {
+        "projectSection": "Proyecto",
+        "activeProject": "Activo",
+        "inProject": "En {{name}}",
+        "currentProject": "Proyecto actual",
+        "home": "Inicio",
+        "switchProject": "Cambiar"
       }
     },
     "queue": {
@@ -13485,7 +13717,24 @@
       "step3": "Abra chrome://extensiones, active el modo Desarrollador, haga clic en Cargar descomprimido y elija esa carpeta.",
       "copyAddress": "Copiar dirección",
       "extensionAddressHelp": "Chrome no abre esta dirección desde un enlace, así que pégala en la barra de direcciones. Si NodeTool ya está en la lista, haga clic en su botón de recarga.",
-      "step4": "Inicie sesión en ChatGPT y Gemini en Chrome y mantenga esas pestañas abiertas."
+      "step4": "Inicie sesión en ChatGPT y Gemini en Chrome y mantenga esas pestañas abiertas.",
+      "updateExtension": "Actualizar extensión",
+      "updateAvailable": "Actualización de la extensión disponible",
+      "updateAvailableWithVersions": "Actualización de la extensión disponible (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Actualización de la extensión disponible (v{{latest}})",
+      "reconnectExtension": "Reconectar extensión",
+      "aheadWithVersions": "La extensión v{{current}} es más reciente que esta compilación de NodeTool (v{{latest}})",
+      "aheadGeneric": "La extensión conectada es más reciente que esta compilación de NodeTool",
+      "hostOutdated": "El puente del navegador requiere reconexión tras actualizar NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Actualización de la extensión de Chrome disponible (v{{current}} → v{{latest}}). Recarga la extensión en Chrome para mantener sincronizados los proveedores del navegador.",
+        "outdatedGeneric": "Hay una versión más reciente de la extensión de Chrome de NodeTool disponible.",
+        "legacyWithVersion": "Tu extensión de Chrome conectada es una compilación anterior (v{{latest}} está disponible). Actualízala en Configuración → Extensión del navegador.",
+        "legacyGeneric": "Tu extensión de Chrome conectada es una compilación anterior. Actualízala en Configuración → Extensión del navegador.",
+        "aheadWithVersions": "La extensión de Chrome v{{current}} es más reciente que esta compilación de NodeTool (v{{latest}}). Actualiza NodeTool o carga la extensión incluida correspondiente.",
+        "aheadGeneric": "Tu extensión de Chrome conectada es más reciente que esta compilación de NodeTool.",
+        "hostOutdated": "El puente del navegador de NodeTool está ejecutando un proceso host anterior. Haz clic en «Conéctate a Chrome» en la configuración de Extensión del navegador y recarga la extensión."
+      }
     },
     "groupNode": {
       "defaultTitle": "grupo",
@@ -13738,7 +13987,8 @@
       "video": "Vídeo",
       "data": "Datos",
       "utility": "Utilidad"
-    }
+    },
+    "viewModeLabel": "Vistas de nodos"
   },
   "missingKeyNodes": {
     "hidden_one": "El nodo {{count}} necesita una clave API que usted no ha agregado.",
@@ -14721,7 +14971,7 @@
       "group": {
         "workflow-tools": "Herramientas de flujo de trabajo",
         "agent-tools": "Herramientas del agente",
-        "simple-hidden": "Paneles"
+        "project": "Proyecto"
       },
       "category": {
         "favorites": {
@@ -15836,11 +16086,6 @@
       "newFolderName": "Nuevo nombre de carpeta",
       "newFolder": "Nueva carpeta…",
       "createError": "No se pudo crear la carpeta: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Flujos de trabajo",
-      "searchPlaceholder": "Buscar flujos de trabajo",
-      "noWorkflows": "Sin flujos de trabajo"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15852,7 +16097,8 @@
       "retry": "Reintentar",
       "clearSelection": "Borrar selección",
       "resizeFolderPane": "Cambiar el tamaño del panel de carpetas",
-      "showAllTypes": "Mostrar todos los tipos"
+      "showAllTypes": "Mostrar todos los tipos",
+      "moreOptions": "Más opciones de biblioteca"
     },
     "selection": {
       "selected_one": "{{count}} elemento seleccionado",
@@ -15878,10 +16124,6 @@
         "favorites": {
           "title": "Aún no hay favoritos",
           "description": "Destaca un activo para encontrarlo aquí desde cualquier carpeta."
-        },
-        "workflow": {
-          "title": "Aún no hay resultados de este flujo de trabajo",
-          "description": "Ejecute el flujo de trabajo para generar recursos o suelte archivos aquí para agregar entradas."
         },
         "folder": {
           "title": "Esta carpeta está vacía",
@@ -15930,13 +16172,18 @@
       "allAssets": "Buscar todos los activos",
       "currentFolder": "Buscar carpeta actual",
       "switchToLocal": "Cambiar a búsqueda local",
-      "switchToGlobal": "Cambiar a búsqueda global"
+      "switchToGlobal": "Cambiar a búsqueda global",
+      "compactPlaceholder": "Buscar"
     },
     "filters": {
       "ariaLabel": "Filtrar por tipo de archivo",
       "allTypes": "Todos los tipos",
       "collapseAll": "Contraer todo",
-      "expandAll": "Expandir todo"
+      "expandAll": "Expandir todo",
+      "typeAll": "Tipo: Todos ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "Limpiar",
+      "typeTrigger": "Tipo"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16843,7 +17090,10 @@
         "effects": "Efectos",
         "lipsync": "sincronización de labios",
         "admin": "Administración",
-        "scenes": "Escenas"
+        "scenes": "Escenas",
+        "apps": "Aplicaciones",
+        "workflows": "Flujos de trabajo",
+        "documents": "Documentos"
       }
     },
     "script": {
@@ -17336,7 +17586,8 @@
       "openLeftPanel": "Abrir panel izquierdo",
       "inspector": "inspectora",
       "inspectorPanel": "Panel de inspección",
-      "resizeInspectorPanel": "Cambiar el tamaño del panel del inspector"
+      "resizeInspectorPanel": "Cambiar el tamaño del panel del inspector",
+      "browse": "Explorar"
     },
     "jobs": {
       "duration": {
@@ -19246,7 +19497,8 @@
       "extendSeconds_other": "+{{count}} seg.",
       "durationSeconds_many": "{{count}} seg.",
       "steps_many": "{{count}} pasos",
-      "extendSeconds_many": "+{{count}} seg."
+      "extendSeconds_many": "+{{count}} seg.",
+      "attachFilesAndReferences": "Adjuntar archivos o referencias…"
     },
     "message": {
       "addToCanvas": "Añadir al lienzo",
@@ -21081,7 +21333,8 @@
     "signInChatGpt": "Iniciar sesión con ChatGPT",
     "signingIn": "Esperando el inicio de sesión…",
     "signInFirst": "Inicia sesión en {{agent}} en este equipo para chatear con él aquí.",
-    "connectHint": "Les permite crear workflows, generar contenido multimedia y editar tus proyectos en NodeTool desde su propia terminal."
+    "connectHint": "Les permite crear workflows, generar contenido multimedia y editar tus proyectos en NodeTool desde su propia terminal.",
+    "menuLabel": "Usar NodeTool desde Claude Code o Codex"
   },
   "timelineClipPanels": {
     "noClip": "Ningún clip seleccionado",
@@ -21119,7 +21372,15 @@
     "ask": "Preguntar",
     "saveFailed": "No se pudo guardar este permiso.",
     "loadFailed": "No se pudo cargar la lista de herramientas.",
-    "noMatches": "Ninguna herramienta coincide con tu búsqueda."
+    "noMatches": "Ninguna herramienta coincide con tu búsqueda.",
+    "expandAll": "Expandir todo",
+    "collapseAll": "Contraer todo",
+    "toolCount_one": "{{count}} herramienta",
+    "toolCount_many": "{{count}} herramientas",
+    "toolCount_other": "{{count}} herramientas",
+    "allAsk": "preguntar siempre",
+    "allAllowed": "todas permitidas",
+    "allowedCount": "{{count}} permitidas"
   },
   "projectFolder": {
     "name": "Carpeta del proyecto",
@@ -21254,7 +21515,8 @@
       "nodeEditor": "Editor de nodos",
       "timeline": "Línea de tiempo",
       "desktop": "Aplicación de escritorio"
-    }
+    },
+    "currentDeviceNote": "Esta lista muestra sesiones de la app de escritorio, no inicios de sesión en navegador. Finalizar la sesión de este equipo cierra sesión en todas las apps de escritorio de NodeTool abiertas en él."
   },
   "storyboardText": {
     "mode": "Texto",
@@ -22122,7 +22384,16 @@
       "turnOff": "Desactivar la búsqueda por significado",
       "embedAgain": "Incrustar de nuevo",
       "rebuild": "Reconstruir el índice",
-      "providerHint": "Para usar un modelo de un proveedor, indica el proveedor y el modelo arriba. Fragmentos enviados a ese proveedor: {{count}}"
+      "providerHint": "Para usar un modelo de un proveedor, indica el proveedor y el modelo arriba. Fragmentos enviados a ese proveedor: {{count}}",
+      "builtInLocalModel": "Modelo local integrado",
+      "builtInLocalImageModel": "Modelo local integrado de imágenes",
+      "indexedPassages": "{{count}} pasajes en el índice.",
+      "passagesSentToProvider": "Pasajes enviados a ese proveedor: {{count}}",
+      "providerSetupHint": "Para usar en su lugar un modelo de proveedor, configura arriba el proveedor y el modelo.",
+      "summaryKeyword": "Búsqueda por palabras clave activa · {{total}} elementos indexados",
+      "summaryKeywordPartial": "Búsqueda por palabras clave activa · {{ready}} de {{total}} elementos indexados",
+      "summarySemantic": "Búsqueda por significado activa ({{model}}) · {{total}} elementos indexados",
+      "summarySemanticPartial": "Búsqueda por significado activa ({{model}}) · {{ready}} de {{total}} elementos indexados"
     }
   },
   "blockout3d": {
@@ -22430,7 +22701,7 @@
       "directing": "Dirigiendo {{shots}}",
       "writingShots": "Escribiendo {{shots}}",
       "rewritingShots": "Reescribiendo {{shots}}",
-      "next": "Después revisas y editas escenas y planos. No se generan fotogramas hasta el paso Estilo.",
+      "next": "Después revisas y editas escenas y planos. Puedes generar fotogramas en el tablero.",
       "chooseGenre": "Elegir primero un género",
       "directorNoScreenplay": "El director no devolvió un guion.",
       "story": "Historia",
@@ -22458,7 +22729,8 @@
       "cameraResult_other": "Añadir indicaciones de cámara a tu guion de {{count}} planos",
       "creatingReferences_one": "Creando una referencia",
       "creatingReferences_many": "Creando {{count}} referencias",
-      "creatingReferences_other": "Creando {{count}} referencias"
+      "creatingReferences_other": "Creando {{count}} referencias",
+      "openStoryboard": "Abrir storyboard"
     },
     "video": {
       "draft": "Esbozar los beats",
@@ -22690,14 +22962,28 @@
       "imageSecondary": "Descríbelo. Aparece en tus medios.",
       "referenceLabel": "Referencia",
       "referenceSecondary": "Un personaje, lugar, estilo u objeto para reutilizar.",
-      "sceneLabel": "Escena",
-      "sceneSecondary": "Planos en un tablero, montados en una línea de tiempo.",
       "toolLabel": "Herramienta",
       "toolSecondary": "Un formulario que cualquiera puede usar. Editar muestra el flujo de trabajo.",
       "blankLabel": "Documento en blanco",
-      "blankSecondary": "Flujo de trabajo, chat, texto, boceto, SVG, línea de tiempo, guion, 3D y más",
-      "moreLabel": "Más inicios",
-      "moreSecondary": "Vídeo, guion, voz, flujo de trabajo, juego, lipsync y efectos."
+      "blankSecondary": "Documento, texto, boceto, SVG, guion, 3D y más",
+      "timelineLabel": "Nueva línea de tiempo",
+      "timelineSecondary": "Ordena y monta clips y audio en secuencia.",
+      "storyboardLabel": "Nuevo storyboard",
+      "storyboardSecondary": "Planifica planos en un tablero antes de montar.",
+      "workflowLabel": "Flujo de trabajo",
+      "workflowSecondary": "Conecta nodos de IA y medios en un lienzo.",
+      "chatLabel": "Chat",
+      "chatSecondary": "Haz preguntas o crea con un asistente.",
+      "mediaLabel": "Imagen, vídeo o audio",
+      "mediaSecondary": "Genera o transforma archivos multimedia directamente",
+      "timelineTitle": "Línea de tiempo",
+      "storyboardTitle": "Guion gráfico",
+      "appLabel": "Aplicación",
+      "appSecondary": "Una pantalla sencilla que cualquiera puede ejecutar.",
+      "startFromExample": "Empezar desde un ejemplo",
+      "newGame": "Nuevo juego",
+      "gameLabel": "Juego",
+      "gameSecondary": "Crea y prueba un juego en 2D o 3D."
     },
     "modes": {
       "use": "Usar",
@@ -22709,10 +22995,11 @@
     },
     "scenes": {
       "title": "Escenas",
-      "subtitle": "Planos en un tablero, montados en una línea de tiempo. Una escena, dos vistas.",
-      "new": "Nueva escena",
-      "emptyTitle": "Aún no hay escenas",
-      "emptyDescription": "Una escena reúne tus planos. Planifícalos en un tablero y móntalos en una línea de tiempo."
+      "subtitle": "Storyboards y líneas de tiempo en este proyecto.",
+      "newTimeline": "Nueva línea de tiempo",
+      "newStoryboard": "Nuevo storyboard",
+      "emptyTitle": "Aún no hay storyboards ni líneas de tiempo",
+      "emptyDescription": "Crea un storyboard para planificar planos o una línea de tiempo para ordenar y montar clips."
     },
     "filter": {
       "label": "Mostrar",
@@ -22730,7 +23017,8 @@
       "product": "Un frasco de perfume de cristal sobre piedra negra mojada, foto de producto en estudio",
       "drone": "Plano de dron que asciende sobre un bosque de pinos con niebla al amanecer",
       "rain": "Lluvia en una calle de neón de noche, avance lento de cámara",
-      "theme": "Un tema de piano tranquilo con cuerdas suaves, 30 segundos"
+      "theme": "Un tema de piano tranquilo con cuerdas suaves, 30 segundos",
+      "openExample": "O abre un ejemplo listo para usar"
     },
     "take": {
       "edit": "Editar"
@@ -22740,14 +23028,161 @@
       "location": "Lugares",
       "style": "Estilos",
       "prop": "Objetos"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "Aplicaciones",
+      "subtitle": "Abre tus propias aplicaciones o empieza desde una aplicación de ejemplo lista para usar.",
+      "scopeLabel": "Filtrar aplicaciones",
+      "scopeAll": "Todas",
+      "scopeMine": "Mis aplicaciones",
+      "scopeExamples": "Ejemplos",
+      "myAppsTitle": "Mis aplicaciones",
+      "examplesTitle": "Aplicaciones de ejemplo",
+      "emptyMineTitle": "Aún no hay aplicaciones",
+      "emptyMineDescription": "Crea una aplicación para convertir flujos de trabajo en una herramienta enfocada para tu equipo.",
+      "operationCount_one": "{{count}} acción",
+      "operationCount_many": "{{count}} acciones",
+      "operationCount_other": "{{count}} acciones",
+      "createFailed": "No se pudo crear la aplicación.",
+      "exampleBadge": "Ejemplo"
     },
-    "setting": {
-      "label": "Modo simple",
-      "description": "Inicio muestra tus medios con una barra de prompt, y la barra lateral conserva Medios, Referencias, Escenas, Herramientas y Archivos. Todo lo demás sigue en Más y + Nuevo."
+    "workflowsPage": {
+      "title": "Flujos de trabajo",
+      "subtitle": "Abre tus propios flujos de trabajo o empieza desde un ejemplo listo para usar.",
+      "searchPlaceholder": "Buscar flujos de trabajo por nombre o etiqueta",
+      "searchLabel": "Buscar flujos de trabajo",
+      "scopeLabel": "Filtrar flujos de trabajo",
+      "scopeAll": "Todos",
+      "scopeMine": "Mis flujos de trabajo",
+      "scopeExamples": "Ejemplos",
+      "myWorkflowsTitle": "Mis flujos de trabajo",
+      "examplesTitle": "Flujos de trabajo de ejemplo",
+      "count_one": "{{count}} flujo de trabajo",
+      "count_many": "{{count}} flujos de trabajo",
+      "count_other": "{{count}} flujos de trabajo",
+      "nodeCount_one": "{{count}} nodo",
+      "nodeCount_many": "{{count}} nodos",
+      "nodeCount_other": "{{count}} nodos",
+      "loading": "Cargando flujos de trabajo",
+      "loadErrorTitle": "No se pudieron cargar los flujos de trabajo",
+      "emptyMineTitle": "Aún no hay flujos de trabajo",
+      "emptyMineDescription": "Crea un flujo de trabajo para conectar modelos, prompts y herramientas en un lienzo.",
+      "noSearchResultsTitle": "Ningún flujo de trabajo coincide con tu búsqueda",
+      "createFailed": "No se pudo crear el flujo de trabajo.",
+      "untitled": "Flujo de trabajo sin título",
+      "exampleBadge": "Ejemplo"
     },
-    "leave": {
-      "label": "Espacio completo",
-      "notice": "El modo simple está desactivado. Vuelve a activarlo en Ajustes > Apariencia."
+    "documentsPage": {
+      "eyebrow": "{{project}} · Documentos del proyecto",
+      "title": "Documentos",
+      "subtitle": "Guiones gráficos, líneas de tiempo, flujos de trabajo, aplicaciones, scripts, bocetos, modelos 3D y juegos en {{project}}.",
+      "startFromExample": "Empezar desde un ejemplo",
+      "newDocument": "Nuevo",
+      "searchPlaceholder": "Buscar documentos",
+      "filterLabel": "Filtros de tipo de documento",
+      "filters": {
+        "all": "Todos",
+        "storyboards": "Guiones gráficos",
+        "timelines": "Líneas de tiempo",
+        "workflows": "Flujos de trabajo",
+        "apps": "Aplicaciones",
+        "sketches": "Bocetos",
+        "text": "Texto",
+        "model3d": "3D",
+        "games": "Juegos",
+        "scripts": "Scripts"
+      },
+      "types": {
+        "storyboard": "Guion gráfico",
+        "timeline": "Línea de tiempo",
+        "workflow": "Flujo de trabajo",
+        "application": "Aplicación",
+        "sketch": "Boceto",
+        "svg": "SVG",
+        "text": "Texto",
+        "script": "Guion",
+        "jsscript": "Script JS",
+        "model3d": "Modelo 3D",
+        "game": "Juego"
+      },
+      "summaries": {
+        "storyboard": "Guion gráfico de escenas",
+        "timeline": "Línea de tiempo de vídeo",
+        "workflow": "Flujo de trabajo de nodos",
+        "application": "Miniaplicación",
+        "sketch": "Boceto por capas",
+        "svg": "Gráfico vectorial",
+        "text": "Documento de texto",
+        "script": "Guion de locución",
+        "jsscript": "Script de JavaScript",
+        "model3d": "Modelo 3D",
+        "game": "Juego jugable"
+      },
+      "loadFailed": "No se pudieron cargar los documentos del proyecto",
+      "loading": "Cargando documentos…",
+      "emptyTitle": "Aún no hay documentos en {{project}}",
+      "emptyDescription": "Crea un documento nuevo o empieza desde un ejemplo ya listo.",
+      "noMatchesTitle": "No hay documentos que coincidan en {{project}}",
+      "noMatchesDescription": "Prueba otra búsqueda o borra los filtros activos.",
+      "clearFilters": "Borrar filtros",
+      "listLabel": "Documentos del proyecto",
+      "updated": "Actualizado {{time}}",
+      "open": "Abrir",
+      "sortedByUpdated": "Ordenado por última actualización",
+      "sort": {
+        "updated": "Última actualización",
+        "name": "Nombre A–Z",
+        "type": "Tipo",
+        "ariaLabel": "Ordenar documentos: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "Modo de vista",
+        "grid": "Vista de cuadrícula",
+        "list": "Vista de lista"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Simple",
+      "edit": "Edición",
+      "script": "Guion",
+      "audio": "Audio",
+      "custom": "Personalizado",
+      "customDockable": "Personalizado (acoplable)",
+      "saveLayoutAs": "Guardar diseño como…",
+      "resetLayout": "Restablecer diseño",
+      "resizeLeftPane": "Redimensionar panel izquierdo",
+      "resizeRightPane": "Redimensionar panel derecho",
+      "closePanel": "Cerrar panel",
+      "versionHistory": "Historial de versiones"
+    },
+    "preview": {
+      "moreOptions": "Opciones de vista previa",
+      "stepFrameHint": "←/→ fotograma",
+      "volume": "Volumen"
+    },
+    "toolbar": {
+      "moreTools": "Más herramientas",
+      "view": "Vista",
+      "barsRuler": "Regla de compases",
+      "trackHeight": "Altura de pista"
+    },
+    "trackHeader": {
+      "moreActions": "Acciones de pista",
+      "targetTrack": "Pista de destino",
+      "syncLock": "Bloqueo de sincronización",
+      "effectsChain": "Cadena de efectos",
+      "automation": "Automatización"
+    },
+    "inspector": {
+      "effectControls": "Controles de efectos",
+      "motion": "Movimiento",
+      "color": "Color",
+      "ai": "IA",
+      "shot": "Plano"
     }
   }
 }

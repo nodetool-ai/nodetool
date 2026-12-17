@@ -7,7 +7,7 @@ import { BASE_URL } from "./BASE_URL";
 import { trpcClient } from "../trpc/client";
 import { Asset, AssetList, AssetSearchResult } from "./ApiTypes";
 import { QueryClient, QueryKey } from "@tanstack/react-query";
-import { assetIdFromRef } from "@nodetool-ai/protocol";
+import { assetIdFromRef, isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import { AppError, createErrorMessage } from "../utils/errorHandling";
 import {
   prepareUploadFile,
@@ -249,7 +249,6 @@ const uploadAsset = async (
 // `next` cursor of the previous page. Without `page_size`, `assets.list`
 // returns up to 10000 assets and `assets.recursive` the whole tree.
 type AssetQuery = {
-  workflow_id?: string | null;
   parent_id?: string | null;
   content_type?: string | null;
   project_id?: string;
@@ -418,7 +417,9 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
       }
       if (query.cursor !== undefined) recursiveInput.cursor = query.cursor;
       const data = await trpcClient.assets.recursive.query(recursiveInput);
-      const normalized = normalizeAssetList(data.assets ?? []);
+      const normalized = normalizeAssetList(data.assets ?? []).filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
       for (const asset of normalized) {
         get().add(asset);
       }
@@ -429,12 +430,13 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
       listInput.parent_id = query.parent_id;
     }
     if (query.content_type) listInput.content_type = query.content_type;
-    if (query.workflow_id) listInput.workflow_id = query.workflow_id;
     if (query.project_id !== undefined) listInput.project_id = query.project_id;
     if (query.page_size !== undefined) listInput.page_size = query.page_size;
     if (query.cursor !== undefined) listInput.cursor = query.cursor;
     const data = await trpcClient.assets.list.query(listInput);
-    const normalized = normalizeAssetList(data.assets);
+    const normalized = normalizeAssetList(data.assets).filter(
+      (asset) => !isSystemEntityMetadata(asset.metadata)
+    );
     for (const asset of normalized) {
       get().add(asset);
     }
@@ -472,7 +474,22 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
         signal ? { signal } : {}
       );
       const result = data as AssetSearchResult;
-      return { ...result, assets: normalizeAssetList(result.assets) };
+      const normalized = normalizeAssetList(result.assets);
+      const visible = normalized.filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
+      const filteredOut = normalized.length - visible.length;
+      const searchResult: AssetSearchResult = {
+        ...result,
+        assets: visible
+      };
+      if (typeof result.total_count === "number" && filteredOut > 0) {
+        searchResult.total_count = Math.max(
+          visible.length,
+          result.total_count - filteredOut
+        );
+      }
+      return searchResult;
     } catch (error) {
       if (
         error instanceof Error &&

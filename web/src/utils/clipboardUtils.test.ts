@@ -1,7 +1,6 @@
 import {
   getClipboardType,
-  isClipboardSupported,
-  getClipboardSupportMessage
+  isClipboardSupported
 } from "./clipboardUtils";
 
 describe("clipboardUtils", () => {
@@ -63,35 +62,6 @@ describe("clipboardUtils", () => {
     it("returns false for unsupported types", () => {
       expect(isClipboardSupported("application/octet-stream")).toBe(false);
       expect(isClipboardSupported("")).toBe(false);
-    });
-  });
-
-  describe("getClipboardSupportMessage", () => {
-    it("returns image message for image types", () => {
-      expect(getClipboardSupportMessage("image/png")).toBe(
-        "Image can be pasted into any image editor"
-      );
-    });
-
-    it("returns text message for text types", () => {
-      expect(getClipboardSupportMessage("text/plain")).toBe(
-        "Text content can be pasted anywhere"
-      );
-    });
-
-    it("returns media message for video/audio types", () => {
-      expect(getClipboardSupportMessage("video/mp4")).toBe(
-        "Media URL and metadata will be copied as text"
-      );
-      expect(getClipboardSupportMessage("audio/mpeg")).toBe(
-        "Media URL and metadata will be copied as text"
-      );
-    });
-
-    it("returns unsupported message for unknown types", () => {
-      expect(getClipboardSupportMessage("application/octet-stream")).toBe(
-        "This content type cannot be copied to clipboard"
-      );
     });
   });
 });

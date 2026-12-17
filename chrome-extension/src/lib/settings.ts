@@ -1,128 +1,162 @@
 /**
- * Chat settings persisted in `chrome.storage.local`.
+ * Local pairing and update-notice settings persisted in `chrome.storage.local`.
  *
- * The CDP relay talks to the native host and needs no server URL; the chat
- * panel needs an HTTP base for `/trpc` calls and the `/ws` chat socket.
+ * The MV3 extension connects directly to the local NodeTool server over
+ * WebSocket (`ws://127.0.0.1:<port>/ws/extension?token=...`). Pairing writes
+ * the validated localhost WebSocket URL and bearer token here.
  */
 
-import type { PermissionMode } from "./chat-socket.js";
+/** Local NodeTool WebSocket bridge URL. */
+export const STORAGE_KEY_WS_URL = "nodetool_ws_url";
 
-/** Base URL of the NodeTool server the chat panel talks to. */
-export const STORAGE_KEY_API_BASE_URL = "nodetool_api_base_url";
+/** Pairing token authenticating `/ws/extension`. */
+export const STORAGE_KEY_PAIRING_TOKEN = "nodetool_pairing_token";
 
-/** Bearer token for servers that enforce auth. Empty for a local server. */
-export const STORAGE_KEY_AUTH_TOKEN = "nodetool_auth_token";
+/** Newer bundled extension version reported by the local host, or absent when up to date. */
+export const STORAGE_KEY_AVAILABLE_VERSION = "nodetool_available_version";
 
-/** The model the picker last settled on, restored on the next open. */
-export const STORAGE_KEY_SELECTED_MODEL = "nodetool_selected_model";
+export const DEFAULT_WS_URL = "ws://127.0.0.1:7777/ws/extension";
+export const DEFAULT_HTTP_BASE_URL = "http://127.0.0.1:7777";
 
-/** The tool permission mode reused for the next conversation. */
-export const STORAGE_KEY_PERMISSION_MODE = "nodetool_permission_mode";
+const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+const LOCAL_WS_URL_RE = /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/ws\/extension$/i;
 
-export const DEFAULT_API_BASE_URL = "http://localhost:7777";
-
-export interface SelectedModel {
-  id: string;
-  name: string;
-  provider: string;
+export interface PairingConfig {
+  wsUrl: string;
+  token: string;
 }
 
-export interface ChatSettings {
-  apiBaseUrl: string;
-  authToken: string;
-  selectedModel: SelectedModel | null;
-  permissionMode: PermissionMode;
-}
-
-export async function loadChatSettings(): Promise<ChatSettings> {
-  const stored = await chrome.storage.local.get([
-    STORAGE_KEY_API_BASE_URL,
-    STORAGE_KEY_AUTH_TOKEN,
-    STORAGE_KEY_SELECTED_MODEL,
-    STORAGE_KEY_PERMISSION_MODE
-  ]);
-  return {
-    apiBaseUrl:
-      readString(stored[STORAGE_KEY_API_BASE_URL]) ?? DEFAULT_API_BASE_URL,
-    authToken: readString(stored[STORAGE_KEY_AUTH_TOKEN]) ?? "",
-    selectedModel: readSelectedModel(stored[STORAGE_KEY_SELECTED_MODEL]),
-    permissionMode: readPermissionMode(stored[STORAGE_KEY_PERMISSION_MODE])
-  };
-}
-
-export async function saveApiBaseUrl(url: string): Promise<string> {
-  const normalized = normalizeBaseUrl(url);
-  await chrome.storage.local.set({ [STORAGE_KEY_API_BASE_URL]: normalized });
-  return normalized;
-}
-
-export async function saveAuthToken(token: string): Promise<void> {
-  await chrome.storage.local.set({ [STORAGE_KEY_AUTH_TOKEN]: token.trim() });
-}
-
-export async function saveSelectedModel(
-  model: SelectedModel | null
-): Promise<void> {
-  await chrome.storage.local.set({ [STORAGE_KEY_SELECTED_MODEL]: model });
-}
-
-export async function savePermissionMode(mode: PermissionMode): Promise<void> {
-  await chrome.storage.local.set({ [STORAGE_KEY_PERMISSION_MODE]: mode });
-}
-
-/**
- * Accept what a user types — `localhost:7777`, a trailing slash, a pasted
- * `http://localhost:7777/chat` — and reduce it to a scheme-qualified origin.
- * Anything unparseable is handed back trimmed so the field still shows what
- * was entered rather than silently reverting.
- */
-export function normalizeBaseUrl(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!trimmed) return DEFAULT_API_BASE_URL;
-  const withScheme = /^[a-z]+:\/\//i.test(trimmed)
-    ? trimmed
-    : `http://${trimmed}`;
+/** Whether `origin` is a local loopback HTTP origin allowed to pair this extension. */
+export function isAllowedPairingOrigin(origin: string | undefined): boolean {
+  if (typeof origin !== "string") return false;
+  const trimmed = origin.trim();
+  if (!LOCAL_ORIGIN_RE.test(trimmed)) return false;
   try {
-    const url = new URL(withScheme);
-    if (url.protocol === "ws:") url.protocol = "http:";
-    if (url.protocol === "wss:") url.protocol = "https:";
-    return url.origin;
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      parsed.search === "" &&
+      parsed.hash === "" &&
+      parsed.pathname === "/"
+    );
   } catch {
-    return trimmed;
+    return false;
   }
 }
 
 /**
- * Whether the extension may call this server at all.
- *
- * A cross-origin `fetch` from an extension page is CORS-checked unless the
- * host is in `host_permissions` — the NodeTool server sends no
- * `Access-Control-Allow-Origin` for a `chrome-extension://` origin, so a host
- * outside the grant fails every request. `localhost`, `127.0.0.1` and any
- * HTTPS host ship in the manifest; anything else (a LAN box over plain HTTP)
- * has to be granted, and `chrome.permissions.request` needs a user gesture —
- * hence the call sitting behind the settings Save button.
+ * Validate and normalize a local `/ws/extension` URL. Returns `null` for any
+ * non-loopback host, non-`ws:` scheme, query/hash suffix, or unexpected path.
  */
-export async function ensureHostAccess(baseUrl: string): Promise<boolean> {
-  const origins = [`${normalizeBaseUrl(baseUrl)}/*`];
-  if (await chrome.permissions.contains({ origins })) return true;
-  return chrome.permissions.request({ origins });
+export function normalizeLocalWsUrl(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!LOCAL_WS_URL_RE.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== "ws:" ||
+      (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") ||
+      parsed.pathname !== "/ws/extension" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    ) {
+      return null;
+    }
+    const hostPort = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+    return `ws://${hostPort}/ws/extension`;
+  } catch {
+    return null;
+  }
+}
+
+/** Derive the local HTTP server origin from a paired WebSocket URL for Settings links. */
+export function deriveHttpBaseUrl(wsUrl: string | null | undefined): string {
+  const normalized = wsUrl ? normalizeLocalWsUrl(wsUrl) : null;
+  if (!normalized) return DEFAULT_HTTP_BASE_URL;
+  try {
+    const parsed = new URL(normalized);
+    const hostPort = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+    return `http://${hostPort}`;
+  } catch {
+    return DEFAULT_HTTP_BASE_URL;
+  }
+}
+
+export async function loadPairingConfig(): Promise<PairingConfig | null> {
+  if (!chrome.storage?.local) return null;
+  const stored = await chrome.storage.local.get([
+    STORAGE_KEY_WS_URL,
+    STORAGE_KEY_PAIRING_TOKEN,
+  ]);
+  const rawUrl = readString(stored[STORAGE_KEY_WS_URL]);
+  const token = readString(stored[STORAGE_KEY_PAIRING_TOKEN]);
+  if (!rawUrl || !token) return null;
+  const wsUrl = normalizeLocalWsUrl(rawUrl);
+  if (!wsUrl) return null;
+  return { wsUrl, token };
+}
+
+export async function loadStoredWsUrl(): Promise<string> {
+  if (!chrome.storage?.local) return DEFAULT_WS_URL;
+  const stored = await chrome.storage.local.get([STORAGE_KEY_WS_URL]);
+  const rawUrl = readString(stored[STORAGE_KEY_WS_URL]);
+  return (rawUrl ? normalizeLocalWsUrl(rawUrl) : null) ?? DEFAULT_WS_URL;
+}
+
+export async function savePairingConfig(
+  rawWsUrl: string,
+  rawToken: string,
+): Promise<PairingConfig> {
+  const wsUrl = normalizeLocalWsUrl(rawWsUrl);
+  if (!wsUrl) {
+    throw new Error(
+      "Server URL must be a local NodeTool WebSocket URL (ws://127.0.0.1:<port>/ws/extension).",
+    );
+  }
+  const token = typeof rawToken === "string" ? rawToken.trim() : "";
+  if (!token) {
+    throw new Error("Pairing token is required.");
+  }
+  if (chrome.storage?.local) {
+    await chrome.storage.local.set({
+      [STORAGE_KEY_WS_URL]: wsUrl,
+      [STORAGE_KEY_PAIRING_TOKEN]: token,
+    });
+  }
+  return { wsUrl, token };
+}
+
+export async function clearPairingConfig(): Promise<void> {
+  if (!chrome.storage?.local) return;
+  await chrome.storage.local.remove(STORAGE_KEY_PAIRING_TOKEN);
+}
+
+export async function loadAvailableVersion(): Promise<string | null> {
+  if (!chrome.storage?.local) return null;
+  const stored = await chrome.storage.local.get([STORAGE_KEY_AVAILABLE_VERSION]);
+  return readString(stored[STORAGE_KEY_AVAILABLE_VERSION]);
+}
+
+export async function saveAvailableVersion(
+  version: string | null,
+): Promise<void> {
+  if (!chrome.storage?.local) return;
+  const trimmed = version ? version.trim() : "";
+  if (trimmed) {
+    await chrome.storage.local.set({
+      [STORAGE_KEY_AVAILABLE_VERSION]: trimmed,
+    });
+  } else {
+    await chrome.storage.local.remove(STORAGE_KEY_AVAILABLE_VERSION);
+  }
 }
 
 function readString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function readSelectedModel(value: unknown): SelectedModel | null {
-  if (!value || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  const { id, name, provider } = record;
-  if (typeof id !== "string" || typeof provider !== "string") return null;
-  return { id, name: typeof name === "string" ? name : id, provider };
-}
-
-function readPermissionMode(value: unknown): PermissionMode {
-  return value === "plan" || value === "auto" || value === "default"
-    ? value
-    : "default";
 }

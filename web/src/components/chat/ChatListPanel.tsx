@@ -1,5 +1,5 @@
 /** @jsxImportSource @emotion/react */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
@@ -12,7 +12,6 @@ import {
   creationProjectId,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
-import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 import CategorySearchBar from "../node_menu/CategorySearchBar";
 import ThreadList from "./thread/ThreadList";
 import type { ThreadInfo } from "./types/thread.types";
@@ -113,13 +112,6 @@ const ChatListPanel = ({ projectId }: ChatListPanelProps) => {
   const { t } = useTranslation();
   const [filterValue, setFilterValue] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-  const autoFocusEnabled = useAutoFocusEnabled();
-
-  useEffect(() => {
-    if (autoFocusEnabled) {
-      searchRef.current?.focus();
-    }
-  }, [autoFocusEnabled]);
 
   const {
     isLoading,

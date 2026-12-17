@@ -57,6 +57,10 @@ const MENU_LABELS = [
   "New folder with this track",
   "Insert video track above",
   "Insert video track below",
+  "Target track",
+  "Sync lock",
+  "Effects chain",
+  "Automation",
   "Delete track"
 ];
 
@@ -72,8 +76,23 @@ describe("TrackHeader context menu", () => {
     const menu = openMenu(v2);
 
     expect(menu).toBeInTheDocument();
-    const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
+    const items = Array.from(menu.querySelectorAll('[role^="menuitem"]')).map(
+      (el) => el.textContent
+    );
     expect(items).toEqual(MENU_LABELS);
+  });
+
+  it("hides the V1 target pill when the track is already named V1 (T7)", () => {
+    renderRegion();
+    act(() => {
+      const s = useTimelineStore.getState();
+      s.reset();
+      s.addTrack("video", "V1");
+      s.addTrack("video", "B-Roll");
+    });
+    const [v1, bRoll] = useTimelineStore.getState().tracks.map((t) => t.id);
+    expect(screen.queryByTestId(`track-target-${v1}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`track-target-${bRoll}`)).toBeInTheDocument();
   });
 
   it("creates a folder for a track and can move another track into it", async () => {

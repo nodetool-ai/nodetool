@@ -261,26 +261,53 @@ void EntityLibrary::load(bool images) {
         QHash<QString, QJsonObject> markers;
         if (error.isEmpty() && !workStop.stop_requested()) {
             std::vector<nodetool::rows::Asset> typedAssets;
+            QSet<QString> seenAssetIds;
+            QString cursor;
+            QSet<QString> seenCursors;
             if (sessionSvc) {
-                const QJsonObject query{{"query", ""}, {"page_size", images ? 500 : 1000}, {"project_id", scope}};
-                const auto encoded = QJsonDocument(query).toJson(QJsonDocument::Compact).toStdString();
-                const auto response =
-                    sessionSvc->callTrpc("assets.search", encoded, false, nodetool::Priority::Interactive, workStop)
-                        .wait(workStop);
-                if (!response) error = hostError(response.error());
-                else if (auto decoded = nodetool::rows::decodeAssetPage(response.value())) {
-                    typedAssets = std::move(decoded.value().assets);
-                } else {
-                    error = hostError(decoded.error());
+                for (;;) {
+                    if (workStop.stop_requested()) { break; }
+                    QJsonObject query{{"query", ""}, {"page_size", 200}, {"project_id", scope}};
+                    if (images) {
+                        query.insert("content_type", "image");
+                    } else {
+                        query.insert("kind", "entity");
+                    }
+                    if (!cursor.isEmpty()) {
+                        query.insert("cursor", cursor);
+                    }
+                    const auto encoded = QJsonDocument(query).toJson(QJsonDocument::Compact).toStdString();
+                    const auto response =
+                        sessionSvc->callTrpc("assets.search", encoded, false, nodetool::Priority::Interactive, workStop)
+                            .wait(workStop);
+                    if (!response) {
+                        error = hostError(response.error());
+                        break;
+                    }
+                    auto decoded = nodetool::rows::decodeAssetPage(response.value());
+                    if (!decoded) {
+                        error = hostError(decoded.error());
+                        break;
+                    }
+                    for (auto& entry : decoded.value().assets) {
+                        const auto entryId = QString::fromStdString(entry.id);
+                        if (!entryId.isEmpty() && seenAssetIds.contains(entryId)) { continue; }
+                        if (!entryId.isEmpty()) { seenAssetIds.insert(entryId); }
+                        typedAssets.push_back(std::move(entry));
+                    }
+                    if (!decoded.value().next.has_value() || decoded.value().next->empty()) {
+                        break;
+                    }
+                    cursor = QString::fromStdString(*decoded.value().next);
+                    if (seenCursors.contains(cursor)) {
+                        break;
+                    }
+                    seenCursors.insert(cursor);
                 }
             } else if (rowsSvc) {
-                constexpr int kMaxPages = 200;
-                constexpr std::size_t kMaxItems = 20000;
-                QString cursor;
-                QSet<QString> seenCursors;
-                for (int pageIndex = 0; pageIndex < kMaxPages && typedAssets.size() < kMaxItems; ++pageIndex) {
+                for (;;) {
                     if (workStop.stop_requested()) { break; }
-                    QJsonObject query{{"project_id", scope}};
+                    QJsonObject query{{"project_id", scope}, {"content_type", "image"}};
                     if (!cursor.isEmpty()) {
                         query.insert("cursor", cursor);
                     }
@@ -300,8 +327,10 @@ void EntityLibrary::load(bool images) {
                         break;
                     }
                     for (auto& entry : decoded.value().assets) {
+                        const auto entryId = QString::fromStdString(entry.id);
+                        if (!entryId.isEmpty() && seenAssetIds.contains(entryId)) { continue; }
+                        if (!entryId.isEmpty()) { seenAssetIds.insert(entryId); }
                         typedAssets.push_back(std::move(entry));
-                        if (typedAssets.size() >= kMaxItems) { break; }
                     }
                     if (!response.value().hasMore || response.value().nextCursor.empty()) {
                         break;
@@ -321,39 +350,44 @@ void EntityLibrary::load(bool images) {
                 for (const auto& entry : typedAssets) {
                     const auto id = QString::fromStdString(entry.id);
                     const auto asset = assetToJsonObject(entry);
-                    assets.append(asset);
-                    if (validMarker(asset)) markers.insert(id, asset.value("metadata").toObject().value(markerKey).toObject());
                     seen.insert(id);
                     urls.insert(id, imageUrl(mediaSvc, isLocal, base, entry, workStop));
-                    if (images && std::string_view(entry.content_type).starts_with("image/")) {
-                        rows.append(QVariantMap{{"id", id}, {"name", QString::fromStdString(entry.name)},
-                            {"url", urls.value(id)}, {"isEntity", validMarker(asset)}});
+                    if (images) {
+                        if (std::string_view(entry.content_type).starts_with("image/")) {
+                            rows.append(QVariantMap{{"id", id}, {"name", QString::fromStdString(entry.name)},
+                                {"url", urls.value(id)}, {"isEntity", validMarker(asset)}});
+                        }
+                    } else {
+                        assets.append(asset);
+                        if (validMarker(asset)) markers.insert(id, asset.value("metadata").toObject().value(markerKey).toObject());
                     }
                 }
-                const auto entities = nt::ai::catalogEntities(assets);
-                std::vector<std::string> missingIds;
-                for (const auto& value : entities) {
-                    const auto id = value.toMap().value("referenceAssetId").toString();
-                    if (!id.isEmpty() && !seen.contains(id)) {
-                        seen.insert(id);
-                        urls.insert(id, QString{});
-                        missingIds.push_back(id.toStdString());
+                if (!images) {
+                    const auto entities = nt::ai::catalogEntities(assets);
+                    std::vector<std::string> missingIds;
+                    for (const auto& value : entities) {
+                        const auto id = value.toMap().value("referenceAssetId").toString();
+                        if (!id.isEmpty() && !seen.contains(id)) {
+                            seen.insert(id);
+                            urls.insert(id, QString{});
+                            missingIds.push_back(id.toStdString());
+                        }
                     }
-                }
-                if (!missingIds.empty() && rowsSvc && !workStop.stop_requested()) {
-                    const auto fetched =
-                        rowsSvc->getMany(nodetool::rows::Kind::Asset, missingIds, nodetool::Priority::Default)
-                            .wait(workStop);
-                    if (fetched) {
-                        for (const auto& asset : decodeAssetArray(fetched.value())) {
-                            if (!asset.id.empty()) {
-                                urls.insert(QString::fromStdString(asset.id),
-                                            imageUrl(mediaSvc, isLocal, base, asset, workStop));
+                    if (!missingIds.empty() && rowsSvc && !workStop.stop_requested()) {
+                        const auto fetched =
+                            rowsSvc->getMany(nodetool::rows::Kind::Asset, missingIds, nodetool::Priority::Default)
+                                .wait(workStop);
+                        if (fetched) {
+                            for (const auto& asset : decodeAssetArray(fetched.value())) {
+                                if (!asset.id.empty()) {
+                                    urls.insert(QString::fromStdString(asset.id),
+                                                imageUrl(mediaSvc, isLocal, base, asset, workStop));
+                                }
                             }
                         }
                     }
+                    rows = entities;
                 }
-                if (!images) rows = entities;
             }
         }
         if (workStop.stop_requested()) { return; }

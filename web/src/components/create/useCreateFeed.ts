@@ -30,33 +30,46 @@ interface CreateFeed {
   refetchOlder: () => void;
 }
 
+export interface UseCreateFeedOptions extends Omit<CreateFeedOptions, "projectId"> {
+  /**
+   * When set, scopes `assets.list` and tracked generations to one project.
+   * Pass `null` when a scoped view is waiting for its project id so queries
+   * stay paused instead of listing across every project.
+   */
+  projectId?: string | null;
+}
+
 /**
  * The takes a Create grid shows. With a `sessionId`, only that tab's takes:
  * tracked generations tagged with its thread, the server's rows for it, and
  * the takes in the thread's messages when it was a media chat. Without one,
- * every take: tracked generations, then older renders from the
- * asset list.
+ * every take (or one project's takes when `projectId` is given): tracked
+ * generations, then older renders from the asset list.
  */
 export const useCreateFeed = (
   sessionId: string | null,
-  { includeUploads = false }: CreateFeedOptions = {}
+  { includeUploads = false, projectId }: UseCreateFeedOptions = {}
 ): CreateFeed => {
   const generations = useGenerationActivityStore((state) => state.generations);
   const messages = useGlobalChatStore((state) =>
     sessionId ? state.messageCache[sessionId] ?? NO_MESSAGES : NO_MESSAGES
   );
   const all = sessionId === null;
+  const scoped = projectId !== undefined;
+  const waitingForScope = scoped && !projectId;
+  const listEnabled = all && !waitingForScope;
+  const listScope = projectId ? { project_id: projectId } : {};
   const images = trpc.assets.list.useQuery(
-    { content_type: "image", page_size: OLDER_RENDERS_PAGE },
-    { ...LIST_OPTIONS, enabled: all }
+    { content_type: "image", page_size: OLDER_RENDERS_PAGE, ...listScope },
+    { ...LIST_OPTIONS, enabled: listEnabled }
   );
   const videos = trpc.assets.list.useQuery(
-    { content_type: "video", page_size: OLDER_RENDERS_PAGE },
-    { ...LIST_OPTIONS, enabled: all }
+    { content_type: "video", page_size: OLDER_RENDERS_PAGE, ...listScope },
+    { ...LIST_OPTIONS, enabled: listEnabled }
   );
   const audios = trpc.assets.list.useQuery(
-    { content_type: "audio", page_size: OLDER_RENDERS_PAGE },
-    { ...LIST_OPTIONS, enabled: all }
+    { content_type: "audio", page_size: OLDER_RENDERS_PAGE, ...listScope },
+    { ...LIST_OPTIONS, enabled: listEnabled }
   );
   const takes = trpc.generations.list.useQuery(
     { thread_id: sessionId ?? "", limit: SESSION_TAKES_PAGE },
@@ -70,11 +83,17 @@ export const useCreateFeed = (
   const items = useMemo(
     () =>
       sessionId === null
-        ? buildCreateFeed(Object.values(generations), [
-            ...(imageAssets ?? []),
-            ...(videoAssets ?? []),
-            ...(audioAssets ?? [])
-          ], { includeUploads })
+        ? waitingForScope
+          ? []
+          : buildCreateFeed(
+              Object.values(generations),
+              [
+                ...(imageAssets ?? []),
+                ...(videoAssets ?? []),
+                ...(audioAssets ?? [])
+              ],
+              { includeUploads, projectId: projectId ?? undefined }
+            )
         : buildSessionFeed(
             sessionId,
             Object.values(generations),
@@ -82,7 +101,18 @@ export const useCreateFeed = (
             // Old media turns are finished: new takes are tracked generations.
             extractGenerationTurns(messages, "connected")
           ),
-    [sessionId, generations, imageAssets, videoAssets, audioAssets, records, messages, includeUploads]
+    [
+      sessionId,
+      waitingForScope,
+      generations,
+      imageAssets,
+      videoAssets,
+      audioAssets,
+      records,
+      messages,
+      includeUploads,
+      projectId
+    ]
   );
 
   if (!all) {
@@ -97,7 +127,8 @@ export const useCreateFeed = (
   }
   return {
     items,
-    loadingOlder: images.isLoading || videos.isLoading || audios.isLoading,
+    loadingOlder:
+      waitingForScope || images.isLoading || videos.isLoading || audios.isLoading,
     olderError: (images.error ?? videos.error ?? audios.error) as Error | null,
     refetchOlder: () => {
       void images.refetch();

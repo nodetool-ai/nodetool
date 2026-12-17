@@ -1,4 +1,3 @@
-import { useSimpleMode } from "../../hooks/useSimpleMode";
 /**
  * StoryboardBoard
  *
@@ -46,6 +45,7 @@ import type {
   ShotModelRef
 } from "@nodetool-ai/protocol";
 import AddIcon from "@mui/icons-material/AddOutlined";
+import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import TuneIcon from "@mui/icons-material/Tune";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import SlideshowIcon from "@mui/icons-material/Slideshow";
@@ -165,19 +165,17 @@ import ScriptLinkControl, {
 } from "./ScriptLinkControl";
 import { useStoryboardSaveStatus } from "../../stores/storyboard/StoryboardSaveStatusStore";
 import ShotCard from "./ShotCard";
+import { shotPreviewClip } from "./ShotActions";
 import { shotWorkflowMedia } from "./shotWorkflowMedia";
 import BoardActionsMenu from "./BoardActionsMenu";
-import BoardCardSizeSlider from "./BoardCardSizeSlider";
 import BoardMediaToggle from "./BoardMediaToggle";
 import StoryboardSlideshow from "./StoryboardSlideshow";
-import { useStoryboardViewStore } from "../../stores/storyboard/StoryboardViewStore";
 import ShotEditPanel from "./ShotEditPanel";
 import OneTakePanel from "./OneTakePanel";
 const SceneClipDialog = React.lazy(() => import("./SceneClipDialog"));
 import ShotInsertPoint, { SHOT_INSERT_POINT_CLASS } from "./ShotInsertPoint";
 import { searchSceneGroups } from "./shotSearch";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
-import ShotInspector from "./ShotInspector";
 import StoryboardEntitiesField from "./StoryboardEntitiesField";
 import { sceneDropTarget } from "./sceneDrop";
 import { isShotNavigationKey, navigateShots } from "./shotOrder";
@@ -240,6 +238,12 @@ export interface StoryboardReviewRequest {
 
 const SHOT_COUNT_OPTIONS = [3, 4, 5, 6, 8, 10, 12];
 
+/** Auto-expand the shot search bar once a board reaches this many shots. */
+const SEARCH_AUTO_EXPAND_THRESHOLD = 12;
+
+/** Minimum responsive card width: 3–4 cards on desktop, 3 at 1280px, 1 on phones. */
+const RESPONSIVE_CARD_WIDTH = "34ch";
+
 const FORM_STACK_BELOW = 860;
 
 const settingsRailSx = {
@@ -251,17 +255,43 @@ const settingsRailSx = {
 } as const;
 
 /**
- * Let cards follow the width of their scene, including narrow split views.
- * `cardSize` is the card's minimum width in `ch`, set by the toolbar's size
- * slider.
+ * Responsive shot grid across every viewport width without a manual size slider.
  */
-const shotGridSx = (cardSize: number) =>
-  ({
-    display: "grid",
-    gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${cardSize}ch), 1fr))`,
-    gap: SPACING.xl,
-    alignItems: "start"
-  }) as const;
+const shotGridSx = {
+  display: "grid",
+  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${RESPONSIVE_CARD_WIDTH}), 1fr))`,
+  gap: SPACING.xl,
+  alignItems: "start"
+} as const;
+
+const addShotCardSx = {
+  width: "100%",
+  aspectRatio: "16 / 9",
+  minHeight: "10rem",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: SPACING.xs,
+  p: SPACING.lg,
+  borderRadius: BORDER_RADIUS.lg,
+  border: "1px dashed",
+  borderColor: "divider",
+  bgcolor: "transparent",
+  color: "text.secondary",
+  cursor: "pointer",
+  font: "inherit",
+  "&:hover": {
+    borderColor: "primary.main",
+    color: "text.primary",
+    bgcolor: "action.hover"
+  },
+  "&:focus-visible": {
+    outline: "2px solid",
+    outlineColor: "primary.main",
+    outlineOffset: "2px"
+  }
+} as const;
 
 /** The editor's overlay: the board's whole area, above the board. */
 const editOverlaySx = {
@@ -284,42 +314,47 @@ const shotSlotSx = {
 } as const;
 
 /**
- * `Scene N | Shot N` for every card, from the groups the board already has.
- * `displayNumber` answers for one shot by grouping the whole board, so calling
- * it per card is quadratic on a long board. The numbering is identical, and
- * `StoryboardBoard.test.tsx` pins these captions against `displayNumber`.
+ * Display caption (`Shot N`) and search caption (`Scene N | Shot N`) for every
+ * card from the derived scene groups. Cards sit under a Scene header, so
+ * repeating the scene number on every card is redundant while search still
+ * indexes both.
  */
 const captionsByShotId = (
   groups: readonly SceneGroup[],
-  translate: (key: string, options: { scene: string; shot: string }) => string,
+  translate: (key: string, options: Record<string, string>) => string,
   locale: string
-): Map<string, string> => {
-  const captions = new Map<string, string>();
+): { card: Map<string, string>; search: Map<string, string> } => {
+  const card = new Map<string, string>();
+  const search = new Map<string, string>();
   const number = new Intl.NumberFormat(locale);
   groups.forEach((group, sceneIndex) => {
     group.shots.forEach((shot, shotIndex) => {
-      captions.set(
+      const sceneNum = number.format(sceneIndex + 1);
+      const shotNum = number.format(shotIndex + 1);
+      card.set(
+        shot.id,
+        translate("screens4_15.storyboard.shotCard.shotNumber", {
+          number: shotNum
+        })
+      );
+      search.set(
         shot.id,
         translate("screens4_20.storyboardBoard.sceneShotCaption", {
-          scene: number.format(sceneIndex + 1),
-          shot: number.format(shotIndex + 1)
+          scene: sceneNum,
+          shot: shotNum
         })
       );
     });
   });
-  return captions;
+  return { card, search };
 };
 
 /**
- * A batch render button with what the click costs on it.
- *
- * The price sits in the label rather than beside it: a toolbar of buttons and
- * a floating figure leaves the reader to guess which button the figure belongs
- * to, and these two spend very different amounts. A batch nothing prices shows
- * the label alone and says why in the tooltip — a bare "—" next to a render
- * button reads as broken.
+ * A batch render button reading "Render N stills" or "Render N clips", with
+ * estimated spend tucked into the tooltip and confirmation dialog.
  */
 interface RenderBatchButtonProps {
+  kind: "stills" | "clips";
   label: string;
   estimate: RenderBatchCostEstimate;
   disabled: boolean;
@@ -330,6 +365,7 @@ interface RenderBatchButtonProps {
 }
 
 const RenderBatchButton: React.FC<RenderBatchButtonProps> = ({
+  kind,
   label,
   estimate,
   disabled,
@@ -349,6 +385,24 @@ const RenderBatchButton: React.FC<RenderBatchButtonProps> = ({
   const { requestCount, cost, pricedRequestCount, reasons, notes } = estimate;
   const priced = pricedRequestCount > 0 && cost > 0;
   const partial = priced && pricedRequestCount < requestCount;
+  const buttonText =
+    requestCount > 0
+      ? kind === "stills"
+        ? t("screens4_20.storyboardBoard.renderStillsCount", {
+            count: requestCount,
+            defaultValue:
+              requestCount === 1
+                ? "Render {{count}} still"
+                : "Render {{count}} stills"
+          })
+        : t("screens4_20.storyboardBoard.renderClipsCount", {
+            count: requestCount,
+            defaultValue:
+              requestCount === 1
+                ? "Render {{count}} clip"
+                : "Render {{count}} clips"
+          })
+      : label;
 
   return (
     <Tooltip
@@ -397,9 +451,7 @@ const RenderBatchButton: React.FC<RenderBatchButtonProps> = ({
           disabled={disabled}
           fullWidth={fullWidth}
         >
-          {`${label}${requestCount > 0 ? ` (${requestCount})` : ""}${
-            priced ? ` · ~${formatCost(cost)}` : ""
-          }`}
+          {buttonText}
         </EditorButton>
       </FlexRow>
     </Tooltip>
@@ -422,7 +474,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   documentBar
 }) => {
   const { t, i18n } = useTranslation();
-  const simple = useSimpleMode();
   const formatCost = (usd: number): string => {
     const fractionDigits = usd >= 0.01 ? 3 : usd > 0 ? Math.min(12, Math.ceil(-Math.log10(usd)) + 2) : 0;
     return new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, {
@@ -485,13 +536,16 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const [view, setView] = useState<"board" | "preview" | "text">("board");
   const previewOpen = view === "preview";
   const togglePreview = useCallback(() => setView((current) => (current === "preview" ? "board" : "preview")), []);
-  const cardSize = useStoryboardViewStore((state) => state.cardSize);
   // The shot the slideshow opens on: null opens it on the selection (or the
   // first shot); undefined keeps it closed.
   const [slideshowStart, setSlideshowStart] = useState<
     string | null | undefined
   >(undefined);
   const openSlideshow = useCallback(() => setSlideshowStart(null), []);
+  const handlePlayShot = useCallback(
+    (shotId: string) => setSlideshowStart(shotId),
+    []
+  );
   const closeSlideshow = useCallback(() => setSlideshowStart(undefined), []);
   const [downloading, setDownloading] = useState(false);
   const [downloadFallbackError, setDownloadFallbackError] = useState<
@@ -608,18 +662,37 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   // Quick search narrows the cards shown. Reordering and inserting act on the
   // full board, so both are off while a query hides shots.
   const [shotQuery, setShotQuery] = useState("");
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const searching = shotQuery.trim() !== "";
+  const showFullSearch =
+    shots.length >= SEARCH_AUTO_EXPAND_THRESHOLD || searchExpanded || searching;
   const visibleGroups = useMemo(
-    () => searchSceneGroups(sceneGroups, shotQuery, captions),
-    [sceneGroups, shotQuery, captions]
+    () => searchSceneGroups(sceneGroups, shotQuery, captions.search),
+    [sceneGroups, shotQuery, captions.search]
   );
   const visibleShotIds = useMemo(
     () => visibleGroups.flatMap((group) => group.shots.map((shot) => shot.id)),
     [visibleGroups]
   );
-  useGlobalCombo("/", () => searchRef.current?.focus(), {
-    target: () => searchRef.current
+  const focusSearch = useCallback(() => {
+    if (shots.length === 0) {
+      return;
+    }
+    setSearchExpanded(true);
+    window.requestAnimationFrame(() => searchRef.current?.focus());
+  }, [shots.length]);
+  const toggleSearch = useCallback(() => {
+    if (showFullSearch) {
+      setShotQuery("");
+      setSearchExpanded(false);
+      return;
+    }
+    setSearchExpanded(true);
+    window.requestAnimationFrame(() => searchRef.current?.focus());
+  }, [showFullSearch]);
+  useGlobalCombo("/", focusSearch, {
+    target: () => searchRef.current ?? gridRef.current
   });
   const sceneClips =
     useStoryboardStore((state) => state.boards[boardId]?.sceneClips) ??
@@ -681,6 +754,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const closeSceneClip = useCallback(() => setSceneClipDialog(null), []);
 
   const hasShots = shots.length > 0;
+  const hasAnyClip = useMemo(
+    () => shots.some((shot) => Boolean(shotPreviewClip(shot))),
+    [shots]
+  );
   const boardWorkflowMedia = useMemo(
     () => shots.flatMap(shotWorkflowMedia),
     [shots]
@@ -702,27 +779,22 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
 
   const gridRef = useRef<HTMLDivElement>(null);
 
-  // Clicking a card selects it and presents the board from that shot.
+  // Single click selects the shot (focus ring); double-click or Enter opens
+  // the shot editor; Space plays from the selected shot.
   const handleSelectShot = useCallback(
     (shotId: string) => {
       selectShot(boardId, shotId);
-      setSlideshowStart(shotId);
     },
     [selectShot, boardId]
   );
-  const clearSelection = useCallback(
-    () => selectShot(boardId, null),
-    [selectShot, boardId]
-  );
-  const activeShotIndex = shots.findIndex((s) => s.id === activeShotId);
-  const activeShot = activeShotIndex >= 0 ? shots[activeShotIndex] : undefined;
 
   // Arrow keys walk the selection along the grid and move focus with it;
-  // Escape clears it. A card's fullscreen viewer is a portal whose key events
-  // still bubble here in React, so only keys from the grid's own DOM count,
-  // and none typed into a field.
+  // Enter opens the shot editor; Space plays from the shot; Escape clears selection.
   const handleGridKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented) {
+        return;
+      }
       // SAFETY: keydown on the grid fires for DOM elements, never a bare EventTarget.
       const target = event.target as HTMLElement;
       if (
@@ -730,10 +802,24 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         target.closest(
           "input, textarea, select, [contenteditable=true], [role=combobox], [role=listbox], [role=slider]"
         ) ||
-        // The editor is a row of this grid, so its keys arrive here too. It owns
-        // them: Escape closes it, and nothing in it should move the selection.
         target.closest(".shot-edit-panel")
       ) {
+        return;
+      }
+      const focusedCardId =
+        target.closest("[data-shot-id]")?.getAttribute("data-shot-id") ?? null;
+      const targetShotId = focusedCardId ?? activeShotId;
+      const insideNestedButton = Boolean(
+        target.closest("button, a, [role='menuitem']")
+      );
+      if (event.key === "Enter" && !insideNestedButton && targetShotId && !readOnly) {
+        event.preventDefault();
+        handleEditShot(targetShotId, "fields");
+        return;
+      }
+      if (event.key === " " && !insideNestedButton && targetShotId) {
+        event.preventDefault();
+        setSlideshowStart(targetShotId);
         return;
       }
       if (event.key === "Escape") {
@@ -758,7 +844,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         ?.querySelector<HTMLElement>(`[data-shot-id="${next}"]`)
         ?.focus();
     },
-    [visibleShotIds, activeShotId, selectShot, boardId]
+    [visibleShotIds, activeShotId, selectShot, boardId, readOnly, handleEditShot]
   );
 
   // Enter in the search field opens the first match: it is selected and
@@ -969,19 +1055,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       allEntities
     ]
   );
-  const summary = useMemo(() => {
-    const entityNames = (allEntities ?? [])
-      .filter((e) => entityIds.includes(e.id))
-      .map((e) => e.name)
-      .filter((name): name is string => !!name);
-    return [
-      `${shots.length} shot${shots.length === 1 ? "" : "s"}`,
-      style.trim().length > 0 ? `${style.trim()} style` : null,
-      entityNames.length > 0 ? `entity: ${entityNames.join(", ")}` : null
-    ]
-      .filter((part): part is string => part !== null)
-      .join(" · ");
-  }, [shots.length, style, entityIds, allEntities]);
 
   const { generateKeyframe, generateClip } = useGenerateShot();
   const resolveImageModel = useCallback(
@@ -1278,6 +1351,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   );
   const renderStillsButton = (
     <RenderBatchButton
+      kind="stills"
       label={t("screens4_20.storyboardBoard.renderStills")}
       estimate={stillsCost}
       disabled={pendingStills.length === 0 || !!directing}
@@ -1288,6 +1362,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   );
   const renderClipsButton = (
     <RenderBatchButton
+      kind="clips"
       label={t("screens4_20.storyboardBoard.renderClips")}
       estimate={clipsCost}
       disabled={pendingClips.length === 0 || !!directing}
@@ -1296,25 +1371,30 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       fullWidth={compactToolbar}
     />
   );
-  // What comes after the board (PRD § 7.4): the script link and the timeline
-  // handoff. They share the action row with Preview and Slideshow, because
-  // neither renders, and a long board must not push them out of sight. Create
-  // is the board's next step, so it is the filled button; Rebuild is not.
+  const timelineDisabledTooltip = !hasRenderedShot
+    ? hasUnselectedClip
+      ? t("screens4_20.storyboardBoard.setCurrentClipForTimeline")
+      : t("screens4_20.storyboardBoard.renderMediaForTimeline")
+    : undefined;
   const handoffButtons = (
     <>
       <ScriptLinkControl boardId={boardId} disabled={directing} />
-      <EditorButton
-        variant={timelineId ? "outlined" : "contained"}
-        color="primary"
-        onClick={handleAssembleClick}
-        disabled={!onAssemble || assembling || !hasRenderedShot}
-      >
-        {assembling
-          ? t("screens4_20.storyboardBoard.assembling")
-          : timelineId
-            ? t("screens4_20.storyboardBoard.rebuildLinkedTimeline")
-            : t("screens4_20.storyboardBoard.createTimeline")}
-      </EditorButton>
+      <Tooltip title={timelineDisabledTooltip ?? ""} disabled={!timelineDisabledTooltip}>
+        <span>
+          <EditorButton
+            variant={timelineId ? "outlined" : "contained"}
+            color="primary"
+            onClick={handleAssembleClick}
+            disabled={!onAssemble || assembling || !hasRenderedShot}
+          >
+            {assembling
+              ? t("screens4_20.storyboardBoard.assembling")
+              : timelineId
+                ? t("screens4_20.storyboardBoard.rebuildLinkedTimeline")
+                : t("screens4_20.storyboardBoard.createTimeline")}
+          </EditorButton>
+        </span>
+      </Tooltip>
       {timelineId && (
         <EditorButton
           variant="outlined"
@@ -1327,15 +1407,18 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     </>
   );
 
-  // The document bar's half of the header. Render is one split button: the
-  // next step is the face, and the caret offers both batches. The other
-  // steps (Slideshow, One take, the script link, the timeline handoff) move
-  // into ⋮ next to the board actions.
-  const renderStep = hasIncompleteStills ? "stills" : "clips";
+  // The document bar's half of the header. When stills or clips remain to
+  // render, the primary button is the render split button. Once nothing is
+  // left to render, the primary CTA promotes to the next step: Create timeline
+  // or Open timeline.
+  const hasPendingRender = pendingStills.length > 0 || pendingClips.length > 0;
+  const renderStep =
+    hasIncompleteStills && pendingStills.length > 0 ? "stills" : "clips";
   const closeRenderMenu = () => setRenderMenuOpen(false);
   const renderSplit = (
     <FlexRow align="center" gap={SPACING.micro}>
       <RenderBatchButton
+        kind={renderStep}
         label={
           renderStep === "stills"
             ? t("screens4_20.storyboardBoard.renderStills")
@@ -1390,6 +1473,47 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       </EditorMenu>
     </FlexRow>
   );
+  const primaryBarAction = hasPendingRender ? (
+    <>
+      {renderSplit}
+      {timelineId && (
+        <EditorButton
+          variant="outlined"
+          startIcon={<MovieOutlinedIcon />}
+          onClick={handleOpenTimeline}
+        >
+          {t("screens4_20.storyboardBoard.openTimeline")}
+        </EditorButton>
+      )}
+    </>
+  ) : timelineId ? (
+    <EditorButton
+      variant="contained"
+      color="primary"
+      startIcon={<MovieOutlinedIcon />}
+      onClick={handleOpenTimeline}
+    >
+      {t("screens4_20.storyboardBoard.openTimeline")}
+    </EditorButton>
+  ) : hasShots ? (
+    <Tooltip
+      title={timelineDisabledTooltip ?? ""}
+      disabled={!timelineDisabledTooltip}
+    >
+      <span>
+        <EditorButton
+          variant="contained"
+          color="primary"
+          onClick={handleAssembleClick}
+          disabled={!onAssemble || assembling || !hasRenderedShot}
+        >
+          {assembling
+            ? t("screens4_20.storyboardBoard.assembling")
+            : t("screens4_20.storyboardBoard.createTimeline")}
+        </EditorButton>
+      </span>
+    </Tooltip>
+  ) : null;
   const barMenu = (
     <BoardActionsMenu
       onChangeStyle={openStyle}
@@ -1441,6 +1565,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 ? t("screens4_20.storyboardBoard.rebuildLinkedTimeline")
                 : t("screens4_20.storyboardBoard.createTimeline")
           }
+          secondary={timelineDisabledTooltip}
           icon={<ViewTimelineOutlinedIcon fontSize="small" />}
           disabled={!onAssemble || assembling || !hasRenderedShot}
           onClick={() => {
@@ -1451,15 +1576,57 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       ]}
     />
   );
+  const handleModeChange = useCallback(
+    (next: "board" | "preview" | "text") => {
+      setEditing(null);
+      setView(next);
+    },
+    []
+  );
+  const handleModeBarClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!editing) {
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest("button[value='board']")
+      ) {
+        setEditing(null);
+        setView("board");
+      }
+    },
+    [editing]
+  );
   const statusSlot = !readOnly && (
     <SaveStatus state={BAR_SAVE_STATUS[saveStatus] ?? "saved"} />
   );
+  const briefAndStyleLabel = t("screens4_20.storyboardBoard.briefAndStyle", {
+    defaultValue: "Brief & style"
+  });
   // A phone keeps its row of icons under the bar, so the bar only reports
   // the save state there.
   const barSlots: DocumentBarSlots = compactToolbar
     ? { status: statusSlot }
     : readOnly
       ? {
+          view: (
+            <>
+              {view === "board" && hasAnyClip && <BoardMediaToggle />}
+              {view === "board" &&
+                shots.length > 0 &&
+                shots.length < SEARCH_AUTO_EXPAND_THRESHOLD && (
+                  <ToolbarIconButton
+                    icon={<SearchOutlinedIcon />}
+                    tooltip={t("screens4_20.storyboardBoard.searchShotsPlaceholder")}
+                    ariaLabel={t("screens4_20.storyboardBoard.searchShotsLabel")}
+                    active={showFullSearch}
+                    aria-expanded={showFullSearch}
+                    onClick={toggleSearch}
+                  />
+                )}
+            </>
+          ),
           actions: hasShots && (
             <EditorButton
               variant="outlined"
@@ -1474,39 +1641,65 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           status: statusSlot,
           history: undoRedo,
           mode: (
-            <ModeSwitch<"board" | "preview" | "text">
-              ariaLabel={t("i18n-next103.documentBar.mode")}
-              options={[
-                {
-                  value: "board",
-                  label: t("i18n-next51.storyboard.board"),
-                  icon: <ViewModuleOutlinedIcon />
-                },
-                {
-                  value: "preview",
-                  label: simple ? t("simple_entry.storyboard.cut") : t("screens4_20.storyboardBoard.preview"),
-                  icon: <PlayCircleOutlineIcon />
-                },
-                {
-                  value: "text",
-                  label: t("storyboardText.mode"),
-                  icon: <NotesOutlinedIcon />
-                }
-              ]}
-              value={view}
-              onChange={setView}
-            />
+            <Box onClick={handleModeBarClick}>
+              <ModeSwitch<"board" | "preview" | "text">
+                ariaLabel={t("i18n-next103.documentBar.mode")}
+                options={[
+                  {
+                    value: "board",
+                    label: t("i18n-next51.storyboard.board"),
+                    icon: <ViewModuleOutlinedIcon />
+                  },
+                  {
+                    value: "preview",
+                    label: t("simple_entry.storyboard.cut"),
+                    icon: <PlayCircleOutlineIcon />
+                  },
+                  {
+                    value: "text",
+                    label: t("storyboardText.mode"),
+                    icon: <NotesOutlinedIcon />
+                  }
+                ]}
+                value={view}
+                onChange={handleModeChange}
+              />
+            </Box>
           ),
           view: (
             <>
-              <ToolbarIconButton
-                icon={<TuneIcon />}
-                tooltip={t("screens4_20.storyboardBoard.boardSettings")}
+              {view === "board" && !editing && hasAnyClip && <BoardMediaToggle />}
+              {view === "board" &&
+                !editing &&
+                shots.length > 0 &&
+                shots.length < SEARCH_AUTO_EXPAND_THRESHOLD && (
+                  <ToolbarIconButton
+                    icon={<SearchOutlinedIcon />}
+                    tooltip={t("screens4_20.storyboardBoard.searchShotsPlaceholder")}
+                    ariaLabel={t("screens4_20.storyboardBoard.searchShotsLabel")}
+                    active={showFullSearch}
+                    aria-expanded={showFullSearch}
+                    onClick={toggleSearch}
+                  />
+                )}
+              <EditorButton
+                variant={settingsVisible ? "contained" : "text"}
+                color={settingsVisible ? "primary" : "inherit"}
+                startIcon={<TuneIcon />}
                 onClick={toggleSettings}
-                active={settingsVisible}
                 aria-expanded={settingsVisible}
                 aria-controls={settingsPanelId}
-              />
+                sx={
+                  settingsVisible
+                    ? undefined
+                    : {
+                        color: "text.secondary",
+                        "&:hover": { color: "text.primary" }
+                      }
+                }
+              >
+                {briefAndStyleLabel}
+              </EditorButton>
               {onToggleAssistant && (
                 <AssistantToggle
                   open={assistantOpen}
@@ -1517,16 +1710,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           ),
           actions: (
             <>
-              {renderSplit}
-              {timelineId && (
-                <EditorButton
-                  variant="outlined"
-                  startIcon={<MovieOutlinedIcon />}
-                  onClick={handleOpenTimeline}
-                >
-                  {t("screens4_20.storyboardBoard.openTimeline")}
-                </EditorButton>
-              )}
+              {primaryBarAction}
               {barMenu}
             </>
           )
@@ -1580,13 +1764,22 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 <FlexRow align="center" gap={SPACING.md} wrap>
                   {undoRedo}
                   <EditorButton
-                    variant={settingsVisible ? "contained" : "outlined"}
+                    variant={settingsVisible ? "contained" : "text"}
+                    color={settingsVisible ? "primary" : "inherit"}
                     startIcon={<TuneIcon />}
                     onClick={toggleSettings}
                     aria-expanded={settingsVisible}
                     aria-controls={settingsPanelId}
+                    sx={
+                      settingsVisible
+                        ? undefined
+                        : {
+                            color: "text.secondary",
+                            "&:hover": { color: "text.primary" }
+                          }
+                    }
                   >
-                    {t("screens4_20.storyboardBoard.boardSettings")}
+                    {briefAndStyleLabel}
                   </EditorButton>
                   {onToggleAssistant && (
                     <EditorButton
@@ -1605,7 +1798,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
             )}
           </FlexRow>
           )}
-          {!barMode && <Caption color="secondary">{summary}</Caption>}
 
           {!compactToolbar && !barMode && (hasShots || !readOnly) && (
             <FlexRow align="center" gap={SPACING.md} wrap>
@@ -1685,7 +1877,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 {!readOnly && (
                   <ToolbarIconButton
                     icon={<TuneIcon />}
-                    tooltip={t("screens4_20.storyboardBoard.boardSettings")}
+                    tooltip={briefAndStyleLabel}
                     onClick={toggleSettings}
                     active={settingsVisible}
                     aria-expanded={settingsVisible}
@@ -1736,11 +1928,14 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               >
                 <FlexColumn gap={SPACING.xl}>
                   <SectionHeader
-                    title={t("screens4_20.storyboardBoard.boardSettings")}
+                    title={briefAndStyleLabel}
                     size="medium"
                     action={
                       <CloseButton
-                        tooltip={t("screens4_20.storyboardBoard.closeBoardSettings")}
+                        tooltip={t(
+                          "screens4_20.storyboardBoard.closeBriefAndStyle",
+                          { defaultValue: "Close brief & style" }
+                        )}
                         onClick={closeSettings}
                       />
                     }
@@ -1752,12 +1947,14 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   )}
                   <FormGrid stackBelow={FORM_STACK_BELOW}>
                     <FormSection label={t("screens4_20.storyboardBoard.screenplay")}>
-                      <TextInput
-                        label={t("screens4_20.storyboardBoard.titleLabel")}
-                        value={title}
-                        placeholder={t("screens4_20.storyboardBoard.untitledFilm")}
-                        onChange={(e) => setTitle(boardId, e.target.value)}
-                      />
+                      {!barMode && (
+                        <TextInput
+                          label={t("screens4_20.storyboardBoard.titleLabel")}
+                          value={title}
+                          placeholder={t("screens4_20.storyboardBoard.untitledFilm")}
+                          onChange={(e) => setTitle(boardId, e.target.value)}
+                        />
+                      )}
                       <TextArea
                         label={t("screens4_20.storyboardBoard.briefLabel")}
                         value={brief}
@@ -2015,70 +2212,70 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
             </React.Suspense>
           )}
 
-          {/* The shot toolbar: what acts on the grid sits right above it. */}
-          {!previewMode && !directing && (shots.length > 0 || !readOnly) && (
-            <FlexRow align="center" gap={SPACING.md} wrap>
-              {shots.length > 0 && (
-                <>
-                  <SearchInput
-                    ref={searchRef}
-                    value={shotQuery}
-                    onChange={setShotQuery}
-                    onSubmit={handleSearchSubmit}
-                    placeholder={t("screens4_20.storyboardBoard.searchShotsPlaceholder")}
-                    ariaLabel={t("screens4_20.storyboardBoard.searchShotsLabel")}
-                    size="small"
-                    sx={{ width: "100%", maxWidth: "40ch" }}
-                  />
-                  {searching && (
-                    <Caption color="secondary" role="status">
-                      {t("screens4_20.storyboardBoard.shotSearchCount", {
-                        visible: visibleShotIds.length,
-                        total: shots.length
-                      })}
-                    </Caption>
+          {/* On boards with fewer than 12 shots, there is no second toolbar row
+              until search is expanded (or a non-bar/phone fallback needs it). */}
+          {!previewMode &&
+            !directing &&
+            (showFullSearch ||
+              Boolean(downloadingStatus && barMode) ||
+              (!barMode && shots.length > 0) ||
+              (compactToolbar && hasAnyClip)) && (
+              <FlexRow align="center" gap={SPACING.md} wrap>
+                {shots.length > 0 && showFullSearch && (
+                  <>
+                    <SearchInput
+                      ref={searchRef}
+                      value={shotQuery}
+                      onChange={setShotQuery}
+                      onSubmit={handleSearchSubmit}
+                      placeholder={t("screens4_20.storyboardBoard.searchShotsPlaceholder")}
+                      ariaLabel={t("screens4_20.storyboardBoard.searchShotsLabel")}
+                      size="small"
+                      sx={{ width: "100%", maxWidth: "40ch" }}
+                    />
+                    {searching && (
+                      <Caption color="secondary" role="status">
+                        {t("screens4_20.storyboardBoard.shotSearchCount", {
+                          visible: visibleShotIds.length,
+                          total: shots.length
+                        })}
+                      </Caption>
+                    )}
+                    {shots.length < SEARCH_AUTO_EXPAND_THRESHOLD && (
+                      <CloseButton
+                        tooltip={t("screens4_20.storyboardBoard.closeSearch", {
+                          defaultValue: "Close search"
+                        })}
+                        onClick={toggleSearch}
+                      />
+                    )}
+                  </>
+                )}
+                {!barMode &&
+                  shots.length > 0 &&
+                  shots.length < SEARCH_AUTO_EXPAND_THRESHOLD &&
+                  !showFullSearch && (
+                    <ToolbarIconButton
+                      icon={<SearchOutlinedIcon />}
+                      tooltip={t("screens4_20.storyboardBoard.searchShotsPlaceholder")}
+                      ariaLabel={t("screens4_20.storyboardBoard.searchShotsLabel")}
+                      onClick={toggleSearch}
+                    />
                   )}
-                </>
-              )}
-              {!readOnly && !compactToolbar && (
-                <EditorButton
-                  variant="outlined"
-                  startIcon={<AddIcon />}
-                  onClick={handleAddShot}
-                >
-                  {t("screens4_20.storyboardBoard.addShot")}
-                </EditorButton>
-              )}
-              {barMode && (
-                <>
-                  {readOnly && boardChips}
-                  <Caption color="secondary">{summary}</Caption>
-                  {downloadingStatus}
-                </>
-              )}
-              {shots.length > 0 && (
-                <>
-                  <Box sx={{ flex: 1 }} />
-                  <BoardMediaToggle />
-                  {!compactToolbar && <BoardCardSizeSlider />}
-                </>
-              )}
-            </FlexRow>
-          )}
+                {barMode && downloadingStatus}
+                {(!barMode || compactToolbar) && hasAnyClip && (
+                  <>
+                    <Box sx={{ flex: 1 }} />
+                    <BoardMediaToggle />
+                  </>
+                )}
+              </FlexRow>
+            )}
 
-          {/* Why the timeline handoff is unavailable, or why it failed. The
-              handoff buttons themselves sit in the action row above. */}
           {!readOnly && compactToolbar && (
             <FlexRow align="flex-start" gap={SPACING.md} wrap>
               {handoffButtons}
             </FlexRow>
-          )}
-          {!readOnly && !hasRenderedShot && hasShots && (
-            <Caption color="secondary">
-              {hasUnselectedClip
-                ? t("screens4_20.storyboardBoard.setCurrentClipForTimeline")
-                : t("screens4_20.storyboardBoard.renderMediaForTimeline")}
-            </Caption>
           )}
           {!readOnly && assembleError && (
             <ErrorBanner
@@ -2097,7 +2294,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Caption color="primary">
                 {t("screens4_20.storyboardBoard.directorWriting")}
               </Caption>
-              <Box sx={shotGridSx(cardSize)}>
+              <Box sx={shotGridSx}>
                 {Array.from({ length: shotCount }).map((_, i) => (
                   <Card key={i} variant="outlined" padding="none">
                     <Skeleton
@@ -2123,6 +2320,12 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   ? t("screens4_20.storyboardBoard.noShotsReadOnly")
                   : t("screens4_20.storyboardBoard.noShotsDescription")
               }
+              actionText={
+                readOnly
+                  ? undefined
+                  : t("screens4_20.storyboardBoard.addShot")
+              }
+              onAction={readOnly ? undefined : handleAddShot}
             />
           ) : (
             <FlexColumn gap={SPACING.lg} sx={{ minWidth: 0 }}>
@@ -2143,73 +2346,86 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   gap={SPACING.xl}
                   sx={{ minWidth: 0 }}
                 >
-                  {visibleGroups.map((group) => (
-                    // A legacy board has one group with no scene record; it gets the
-                    // implicit header, and no `Scene` is written to get it.
-                    <Box
-                      key={group.sceneId ?? "unscened"}
-                      role="group"
-                      aria-label={t("screens4_20.storyboardBoard.sceneGroupLabel", { number: group.number })}
-                      sx={{
-                        ...shotGridSx(cardSize),
-                        minWidth: 0,
-                        flex:
-                          group.shots.length > 1 ? "1 1 100%" : `1 1 ${cardSize}ch`,
-                        maxWidth:
-                          group.shots.length === 1
-                            ? `${Math.max(80, cardSize)}ch`
-                            : undefined
-                      }}
-                    >
-                      <SceneHeader
-                        number={group.number}
-                        slugline={group.scene?.slugline || undefined}
-                        actions={
-                          readOnly || directing ? undefined : (
-                            <SceneClipControls
-                              sceneId={group.sceneId}
-                              sceneShots={group.shots}
-                              boardShots={shots}
-                              clips={
-                                sceneClipsByGroup.get(group.sceneId) ??
-                                NO_SCENE_CLIPS
-                              }
-                              onOpen={openSceneClip}
+                  {visibleGroups.map((group, groupIndex) => {
+                    const isLastGroup = groupIndex === visibleGroups.length - 1;
+                    return (
+                      // A legacy board has one group with no scene record; it gets the
+                      // implicit header, and no `Scene` is written to get it.
+                      <Box
+                        key={group.sceneId ?? "unscened"}
+                        role="group"
+                        aria-label={t("screens4_20.storyboardBoard.sceneGroupLabel", { number: group.number })}
+                        sx={{
+                          ...shotGridSx,
+                          minWidth: 0,
+                          width: "100%"
+                        }}
+                      >
+                        <SceneHeader
+                          number={group.number}
+                          slugline={group.scene?.slugline || undefined}
+                          actions={
+                            readOnly || directing ? undefined : (
+                              <SceneClipControls
+                                sceneId={group.sceneId}
+                                sceneShots={group.shots}
+                                boardShots={shots}
+                                clips={
+                                  sceneClipsByGroup.get(group.sceneId) ??
+                                  NO_SCENE_CLIPS
+                                }
+                                onOpen={openSceneClip}
+                              />
+                            )
+                          }
+                        />
+                        {group.shots.map((shot) => (
+                          <Box key={shot.id} sx={shotSlotSx}>
+                            <ShotCard
+                              boardId={boardId}
+                              shot={shot}
+                              caption={captions.card.get(shot.id)}
+                              durationSeconds={durations.get(shot.id)}
+                              sceneClipTag={sceneClipTags.get(shot.id)}
+                              renderContext={renderContext}
+                              selected={shot.id === activeShotId}
+                              onSelect={handleSelectShot}
+                              onPlay={handlePlayShot}
+                              readOnly={readOnly}
+                              draggable={!readOnly && !directing && !searching}
+                              dropTarget={shot.id === dropTargetId}
+                              onDragStart={handleDragStart}
+                              onDragEnter={handleDragEnter}
+                              onDragEnd={handleDragEnd}
+                              onDrop={handleDrop}
+                              onEdit={readOnly ? undefined : handleEditShot}
                             />
-                          )
-                        }
-                      />
-                      {group.shots.map((shot) => (
-                        <Box key={shot.id} sx={shotSlotSx}>
-                          <ShotCard
-                            boardId={boardId}
-                            shot={shot}
-                            caption={captions.get(shot.id)}
-                            durationSeconds={durations.get(shot.id)}
-                            sceneClipTag={sceneClipTags.get(shot.id)}
-                            renderContext={renderContext}
-                            selected={shot.id === activeShotId}
-                            onSelect={handleSelectShot}
-                            readOnly={readOnly}
-                            draggable={!readOnly && !directing && !searching}
-                            dropTarget={shot.id === dropTargetId}
-                            onDragStart={handleDragStart}
-                            onDragEnter={handleDragEnter}
-                            onDragEnd={handleDragEnd}
-                            onDrop={handleDrop}
-                            onEdit={readOnly ? undefined : handleEditShot}
-                          />
-                          {!readOnly && !directing && !searching && (
-                            <ShotInsertPoint
-                              afterShotId={shot.id}
-                              label={captions.get(shot.id) ?? ""}
-                              onInsert={handleInsertShot}
-                            />
-                          )}
-                        </Box>
-                      ))}
-                    </Box>
-                  ))}
+                            {!readOnly && !directing && !searching && (
+                              <ShotInsertPoint
+                                afterShotId={shot.id}
+                                label={captions.search.get(shot.id) ?? ""}
+                                onInsert={handleInsertShot}
+                              />
+                            )}
+                          </Box>
+                        ))}
+                        {isLastGroup && !readOnly && !directing && !searching && (
+                          <Box
+                            component="button"
+                            type="button"
+                            data-testid="add-shot-card"
+                            onClick={handleAddShot}
+                            sx={addShotCardSx}
+                          >
+                            <AddIcon />
+                            <Text size="small" color="inherit">
+                              {t("screens4_20.storyboardBoard.addShot")}
+                            </Text>
+                          </Box>
+                        )}
+                      </Box>
+                    );
+                  })}
                 </FlexRow>
               )}
             </FlexColumn>
@@ -2240,19 +2456,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 onClose={closeSceneClip}
               />
             </Suspense>
-          )}
-
-          {activeShot && (
-            <Box>
-              <ShotInspector
-                key={activeShot.id}
-                boardId={boardId}
-                shot={activeShot}
-                readOnly={readOnly}
-                onClose={clearSelection}
-                onEdit={readOnly ? undefined : handleEditShotFields}
-              />
-            </Box>
           )}
         </FlexColumn>
       </ScrollArea>

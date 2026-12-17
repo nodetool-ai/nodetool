@@ -1,4 +1,3 @@
-import { useSimpleMode } from "../../hooks/useSimpleMode";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -121,7 +120,6 @@ const ApplicationSurface = ({
   tab
 }: ApplicationSurfaceProps) => {
   const { t } = useTranslation();
-  const simple = useSimpleMode();
   const {
     data: application,
     isLoading,
@@ -413,8 +411,8 @@ const ApplicationSurface = ({
         <ModeSwitch<ApplicationView>
           ariaLabel={t("i18n-next51.application.appView")}
           options={[
-            { value: "run", label: simple ? t("simple_entry.modes.use") : t("i18n-next51.application.run") },
-            { value: "design", label: simple ? t("simple_entry.modes.edit") : t("i18n-next51.application.design") },
+            { value: "run", label: t("simple_entry.modes.use") },
+            { value: "design", label: t("simple_entry.modes.edit") },
             { value: "settings", label: t("i18n-next51.application.settings") }
           ]}
           value={view}

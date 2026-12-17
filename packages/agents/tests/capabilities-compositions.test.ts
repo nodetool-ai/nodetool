@@ -9,7 +9,13 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { Asset, TimelineSequence, initTestDb } from "@nodetool-ai/models";
+import {
+  Asset,
+  TimelineSequence,
+  assets as assetsTable,
+  getPortableDb,
+  initTestDb
+} from "@nodetool-ai/models";
 import { instantiateComposition } from "@nodetool-ai/timeline";
 import {
   COMPOSITION_CAPABILITIES,
@@ -306,6 +312,45 @@ describe("delete_composition", () => {
       source: "user"
     })) as { compositions: unknown[] };
     expect(listed.compositions).toEqual([]);
+  });
+
+  it("discovers an older user composition behind 1,001 newer application assets (F21)", async () => {
+    const context = makeContext();
+    const timelineId = await seedTimeline();
+    const saved = (await call(context, "save_composition", {
+      timeline_id: timelineId,
+      group_target: "g1",
+      name: "Older Template",
+      params: {}
+    })) as { composition_id: string };
+
+    const db = getPortableDb();
+    await db
+      .update(assetsTable)
+      .set({ created_at: "2026-01-01T00:00:00.000Z" });
+    const baseMs = Date.parse("2026-01-02T00:00:00.000Z");
+    const rows = Array.from({ length: 1001 }, (_, i) => {
+      const iso = new Date(baseMs + i * 1000).toISOString();
+      return {
+        id: `c0${i.toString(16).padStart(30, "0")}`,
+        user_id: USER,
+        project_id: "default",
+        name: `data-${i}.json`,
+        content_type: "application/json",
+        size: 16,
+        created_at: iso,
+        updated_at: iso
+      };
+    });
+    for (let i = 0; i < rows.length; i += 200) {
+      await db.insert(assetsTable).values(rows.slice(i, i + 200));
+    }
+
+    const listed = (await call(context, "list_compositions", {
+      source: "user"
+    })) as { compositions: Array<{ id: string; name: string }>; total: number };
+    expect(listed.compositions.map((c) => c.id)).toEqual([saved.composition_id]);
+    expect(listed.total).toBe(1);
   });
 });
 

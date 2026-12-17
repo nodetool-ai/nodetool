@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -1012,18 +1013,33 @@ bool jsTruthy(const Json& value) {
     return true;
 }
 
-// listEntities: the entities of the newest 1000 image assets (ENTITY_ASSET_LIMIT), filtered by kind and tags,
-// then cut to `limit` as Array.prototype.slice(0, Math.max(limit, 0)) cuts.
+// listEntities: the entities of the owner's image assets, filtered by marker, kind and tags before
+// applying `limit` (as Array.prototype.slice(0, Math.max(limit, 0)) cuts).
 Json listEntities(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project) {
+    std::optional<std::size_t> maxCount;
+    if (const Json* limit = fieldOf(query, "limit")) {
+        // Math.max(null, 0) is 0. A limit that is no number or boolean is read as 0 too.
+        const double end = limit->is_number() || limit->is_boolean()
+                               ? std::max(limit->is_boolean() ? double(limit->get<bool>()) : limit->get<double>(), 0.0)
+                               : 0.0;
+        if (!(end > 0.0)) return Json::array();
+        if (std::isfinite(end)) {
+            constexpr double kMaxSize = static_cast<double>(std::numeric_limits<std::size_t>::max());
+            maxCount = end >= kMaxSize ? std::numeric_limits<std::size_t>::max() : static_cast<std::size_t>(end);
+        }
+    }
     Where where;
     where.equals("user_id", userId);
     where.add("content_type LIKE 'image%'");
+    where.add("metadata IS NOT NULL AND metadata != ''");
     if (project && !project->empty()) where.project("project_id", userId, *project);
     const Json* wanted = fieldOf(query, "kind");
     const Json* tags = fieldOf(query, "tags");
+    Statement stmt(db, "SELECT * FROM " + std::string(kind.table) + " WHERE " + where.sql + " ORDER BY created_at DESC, id DESC");
+    for (const auto& value : where.values) stmt.cell(value);
     Json out = Json::array();
-    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY created_at DESC, id DESC LIMIT 1000")) {
-        auto entity = entityOf(row);
+    while (stmt.row()) {
+        auto entity = entityOf(stmt.all());
         if (!entity) continue;
         if (wanted != nullptr && jsTruthy(*wanted) && (*entity)["kind"] != *wanted) continue;
         if (tags != nullptr && tags->is_array() && !tags->empty()) {
@@ -1032,12 +1048,9 @@ Json listEntities(sqlite3* db, const Kind& kind, const std::string& userId, cons
             if (!std::all_of(tags->begin(), tags->end(), carries)) continue;
         }
         out.push_back(std::move(*entity));
+        if (maxCount && out.size() >= *maxCount) break;
     }
-    if (const Json* limit = fieldOf(query, "limit")) {
-        // Math.max(null, 0) is 0. A limit that is no number or boolean is read as 0 too.
-        const double end = limit->is_number() || limit->is_boolean() ? std::max(limit->is_boolean() ? double(limit->get<bool>()) : limit->get<double>(), 0.0) : 0.0;
-        if (end < static_cast<double>(out.size())) out.erase(out.begin() + static_cast<std::ptrdiff_t>(end), out.end());
-    }
+    store::requireOk(db, stmt, "the read of " + std::string(kind.table));
     return out;
 }
 

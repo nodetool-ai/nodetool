@@ -31,8 +31,10 @@ jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   ) => selector(workflowManagerState)
 }));
 
+const mockSetPanelVisibility = jest.fn();
 const panelState = {
-  panel: { isVisible: false, isDragging: false, panelSize: 0 }
+  panel: { isVisible: false, isDragging: false, panelSize: 0 },
+  setVisibility: mockSetPanelVisibility
 };
 jest.mock("../../../stores/PanelStore", () => ({
   usePanelStore: Object.assign(
@@ -146,5 +148,22 @@ describe("WorkspaceShell global tabs", () => {
     render(<WorkspaceShell />);
 
     expect(await screen.findByText("New project")).toBeInTheDocument();
+  });
+
+  it("auto-collapses any open left drawer when switching to the Settings page tab", () => {
+    mockSetPanelVisibility.mockClear();
+    panelState.panel.isVisible = true;
+    const docsTab = globalTab("page", "documents", "Documents");
+    const settingsTab = globalTab("page", "settings", "Settings");
+    workspaceTabsState.tabs = [docsTab, settingsTab];
+    workspaceTabsState.activeTabId = docsTab.id;
+    workspaceTabsState.activeProjectId = "project-1";
+
+    const { rerender } = render(<WorkspaceShell />);
+    expect(mockSetPanelVisibility).not.toHaveBeenCalled();
+
+    workspaceTabsState.activeTabId = settingsTab.id;
+    rerender(<WorkspaceShell />);
+    expect(mockSetPanelVisibility).toHaveBeenCalledWith(false);
   });
 });

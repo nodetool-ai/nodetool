@@ -128,11 +128,53 @@ function emitOne(
   printTable([projected], columns);
 }
 
+const REMOTE_SEARCH_MAX_PAGE_SIZE = 200;
+const REMOTE_LIST_MAX_PAGE_SIZE = 10000;
+
 function parseLimit(limit: string | undefined): number {
   return parseNumericOption(limit ?? "100", "--limit", {
     integer: true,
     min: 1
   });
+}
+
+async function collectPagedRows(
+  limit: number,
+  maxPageSize: number,
+  fetchPage: (
+    pageSize: number,
+    cursor?: string
+  ) => Promise<{
+    rows: Array<Record<string, unknown> & { id?: string }>;
+    nextCursor: string | null | undefined;
+  }>
+): Promise<Record<string, unknown>[]> {
+  const collected: Record<string, unknown>[] = [];
+  const seenIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  while (collected.length < limit) {
+    const pageSize = Math.min(limit - collected.length, maxPageSize);
+    const page = await fetchPage(pageSize, cursor);
+    for (const row of page.rows) {
+      const id = row.id;
+      if (id) {
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+      }
+      collected.push(row);
+      if (collected.length >= limit) break;
+    }
+    const next = page.nextCursor?.trim() || null;
+    if (!next || seenCursors.has(next)) {
+      break;
+    }
+    seenCursors.add(next);
+    cursor = next;
+  }
+
+  return collected;
 }
 
 export function registerResourceReadCommands(
@@ -308,32 +350,101 @@ export function registerResourceReadCommands(
         let rows: Record<string, unknown>[];
         if (opts.apiUrl) {
           const client = createApiClient(opts.apiUrl);
-          const contentType = opts.contentType
-            ? { content_type: opts.contentType }
-            : {};
-          const data = search
-            ? await client.assets.search.query({
-                query: search,
-                page_size: limit,
-                ...contentType
-              })
-            : await client.assets.list.query({
-                page_size: limit,
-                ...contentType
-              });
-          rows = data.assets;
+          rows = search
+            ? await collectPagedRows(
+                limit,
+                REMOTE_SEARCH_MAX_PAGE_SIZE,
+                async (pageSize, cursor) => {
+                  const query: {
+                    query: string;
+                    page_size: number;
+                    content_type?: string;
+                    cursor?: string;
+                  } = {
+                    query: search,
+                    page_size: pageSize
+                  };
+                  if (opts.contentType) {
+                    query.content_type = opts.contentType;
+                  }
+                  if (cursor) {
+                    query.cursor = cursor;
+                  }
+                  const data = await client.assets.search.query(query);
+                  return {
+                    rows: data.assets,
+                    nextCursor: data.next_cursor
+                  };
+                }
+              )
+            : await collectPagedRows(
+                limit,
+                REMOTE_LIST_MAX_PAGE_SIZE,
+                async (pageSize, cursor) => {
+                  const query: {
+                    page_size: number;
+                    content_type?: string;
+                    cursor?: string;
+                  } = {
+                    page_size: pageSize
+                  };
+                  if (opts.contentType) {
+                    query.content_type = opts.contentType;
+                  }
+                  if (cursor) {
+                    query.cursor = cursor;
+                  }
+                  const data = await client.assets.list.query(query);
+                  return {
+                    rows: data.assets,
+                    nextCursor: data.next
+                  };
+                }
+              );
         } else {
           await ensureDb();
-          const filter = opts.contentType
-            ? { contentType: opts.contentType }
-            : {};
-          const [items] = search
-            ? await Asset.searchAssetsGlobal(localUserId, search, {
-                limit,
-                ...filter
+          rows = search
+            ? await collectPagedRows(limit, limit, async (pageSize, cursor) => {
+                const searchOptions: Parameters<
+                  typeof Asset.searchAssetsGlobal
+                >[2] = {
+                  limit: pageSize
+                };
+                if (opts.contentType) {
+                  searchOptions.contentType = opts.contentType;
+                }
+                if (cursor) {
+                  searchOptions.cursor = cursor;
+                }
+                const [items, nextCursor] = await Asset.searchAssetsGlobal(
+                  localUserId,
+                  search,
+                  searchOptions
+                );
+                return {
+                  rows: items.map((a) => ({ ...a })),
+                  nextCursor
+                };
               })
-            : await Asset.paginate(localUserId, { limit, ...filter });
-          rows = items.map((a) => ({ ...a }));
+            : await collectPagedRows(limit, limit, async (pageSize, cursor) => {
+                const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+                  limit: pageSize
+                };
+                if (opts.contentType) {
+                  paginateOptions.contentType = opts.contentType;
+                }
+                if (cursor) {
+                  paginateOptions.startKey = cursor;
+                }
+                const [items, nextCursor] = await Asset.paginate(
+                  localUserId,
+                  paginateOptions
+                );
+                return {
+                  rows: items.map((a) => ({ ...a })),
+                  nextCursor
+                };
+              });
         }
         emitList(opts, rows, ASSET_FIELDS, [
           "id",

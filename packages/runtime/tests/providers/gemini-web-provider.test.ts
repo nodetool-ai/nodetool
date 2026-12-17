@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { JSDOM } from "jsdom";
 import {
   findGeneratedVideo,
   GeminiWebProvider,
@@ -327,11 +328,21 @@ describe("GeminiWebProvider", () => {
   });
 
   it("fails when no paste shows a preview", async () => {
-    fakeTab({ lostPastes: 99 });
+    const page = fakeTab({ lostPastes: 99 });
     const pending = new GeminiWebProvider().imageToImage([PNG], { model: IMAGE_MODEL, prompt: "Make it night" });
     const outcome = expect(pending).rejects.toThrow(/no attachment preview/);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(45_000);
     await outcome;
+    expect(page.navigations).toEqual(["https://gemini.google.com/app", "https://gemini.google.com/app"]);
+  });
+
+  it("reloads and retries once when image attachment fails on the first pass", async () => {
+    const page = fakeTab({ lostPastes: 5 });
+    const pending = new GeminiWebProvider().imageToImage([PNG], { model: IMAGE_MODEL, prompt: "Make it night" });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await pending).toEqual(JPEG);
+    expect(page.navigations).toEqual(["https://gemini.google.com/app", "https://gemini.google.com/app"]);
+    expect(page.attached).toBe(1);
   });
 
   it("reloads and sends once more when a click starts no request", async () => {
@@ -687,5 +698,223 @@ describe("GeminiWebProvider concurrent multi-tab generation", () => {
     expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/aborted gem/);
     expect(outcomes[3]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("GEMINI:ok-2")) });
     expect(rig.slotCount.closed).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("GeminiWebProvider real DOM hardening (A21 & A22)", () => {
+  function installJsdomGeminiTab(options: {
+    videoAspectMountDelayMs?: number;
+    ignorePasteEvents?: boolean;
+    videoTurn?: boolean;
+  }) {
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <input-area-v2>
+          <rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>
+          <gem-icon-button class="menu-button"><button type="button">Tools</button></gem-icon-button>
+          <button data-test-id="bard-mode-menu-button">Fast</button>
+          <gem-icon-button class="send-button"><button type="button">Send</button></gem-icon-button>
+          <input type="file" accept="image/*,video/*" class="hidden-file-input ng-star-inserted" multiple />
+        </input-area-v2>
+        <div class="cdk-overlay-container"></div>
+      </body></html>`,
+      { url: "https://gemini.google.com/app", runScripts: "outside-only" }
+    );
+    const win = dom.window as unknown as Window & typeof globalThis & {
+      WIZ_global_data?: { oPEP7c?: string };
+      DataTransfer?: unknown;
+      ClipboardEvent?: unknown;
+    };
+    const doc = win.document;
+    win.WIZ_global_data = { oPEP7c: "user@example.com" };
+
+    const inputFiles = new WeakMap<HTMLInputElement, File[]>();
+    Object.defineProperty(win.HTMLInputElement.prototype, "files", {
+      configurable: true,
+      get(this: HTMLInputElement) {
+        return (inputFiles.get(this) ?? []) as unknown as FileList;
+      },
+      set(this: HTMLInputElement, value: FileList) {
+        inputFiles.set(this, Array.from(value ?? []));
+      }
+    });
+    class FakeDataTransfer {
+      private readonly list: File[] = [];
+      readonly items = {
+        add: (file: File) => {
+          this.list.push(file);
+        }
+      };
+      get files(): FileList {
+        return this.list as unknown as FileList;
+      }
+    }
+    win.DataTransfer = FakeDataTransfer;
+    class FakeClipboardEvent extends win.Event {
+      readonly clipboardData: unknown;
+      constructor(type: string, init?: { clipboardData?: unknown; bubbles?: boolean; cancelable?: boolean }) {
+        super(type, init);
+        this.clipboardData = init?.clipboardData;
+      }
+    }
+    win.ClipboardEvent = FakeClipboardEvent;
+
+    (doc as unknown as { execCommand: (cmd: string, ui?: boolean, val?: string) => boolean }).execCommand = (
+      cmd: string,
+      _ui?: boolean,
+      val?: string
+    ) => {
+      if (cmd === "insertText" && typeof val === "string") {
+        const editor = doc.querySelector("rich-textarea .ql-editor") as HTMLElement | null;
+        if (editor) editor.textContent = `${editor.textContent ?? ""}${val}`;
+        return true;
+      }
+      return false;
+    };
+
+    const inputArea = doc.querySelector("input-area-v2")!;
+    const overlay = doc.querySelector(".cdk-overlay-container")!;
+    const editor = doc.querySelector("rich-textarea .ql-editor") as HTMLElement;
+    const toolsBtn = doc.querySelector("gem-icon-button.menu-button button") as HTMLButtonElement;
+    const sendBtn = doc.querySelector("gem-icon-button.send-button button") as HTMLButtonElement;
+    const fileInput = doc.querySelector('input[type="file"]') as HTMLInputElement;
+
+    let selectedAspect = "16:9";
+    let fileInputAttachCount = 0;
+    let pasteEventCount = 0;
+    let runningPolls = 0;
+    let videoReadCount = 0;
+    let currentPathname = "/app";
+
+    const addPreviews = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        const preview = doc.createElement("uploader-file-preview");
+        inputArea.appendChild(preview);
+      }
+    };
+
+    editor.addEventListener("paste", (ev) => {
+      pasteEventCount += 1;
+      if (options.ignorePasteEvents) return;
+      const dt = (ev as unknown as { clipboardData?: { files?: FileList } }).clipboardData;
+      addPreviews(dt?.files?.length ?? 0);
+    });
+
+    fileInput.addEventListener("change", () => {
+      const count = fileInput.files?.length ?? 0;
+      if (count > 0) {
+        fileInputAttachCount += count;
+        addPreviews(count);
+      }
+    });
+
+    toolsBtn.addEventListener("click", () => {
+      overlay.innerHTML = `<button type="button" role="menuitemcheckbox" aria-checked="false"><mat-icon fonticon="movie"></mat-icon>Videos</button>`;
+      const movieItem = overlay.querySelector('[role="menuitemcheckbox"]') as HTMLButtonElement;
+      movieItem.addEventListener("click", () => {
+        movieItem.setAttribute("aria-checked", "true");
+        const chip = doc.createElement("button");
+        chip.type = "button";
+        chip.innerHTML = `<mat-icon fonticon="movie"></mat-icon>Videos`;
+        inputArea.appendChild(chip);
+
+        const mountAspectButton = () => {
+          const aspectBtn = doc.createElement("button");
+          aspectBtn.type = "button";
+          aspectBtn.setAttribute("aria-label", "Aspect ratio, Landscape (16:9)");
+          aspectBtn.innerHTML = `<mat-icon fonticon="crop_16_9"></mat-icon>16:9`;
+          aspectBtn.addEventListener("click", () => {
+            overlay.innerHTML = `
+              <button type="button" role="menuitemradio"><mat-icon fonticon="crop_16_9"></mat-icon>16:9</button>
+              <button type="button" role="menuitemradio"><mat-icon fonticon="crop_9_16"></mat-icon>9:16</button>
+            `;
+            for (const opt of overlay.querySelectorAll('[role="menuitemradio"]')) {
+              opt.addEventListener("click", () => {
+                const icon = opt.querySelector("mat-icon")?.getAttribute("fonticon") ?? "crop_16_9";
+                selectedAspect = icon === "crop_9_16" ? "9:16" : "16:9";
+                aspectBtn.innerHTML = `<mat-icon fonticon="${icon}"></mat-icon>${selectedAspect}`;
+                overlay.innerHTML = "";
+              });
+            }
+          });
+          inputArea.appendChild(aspectBtn);
+        };
+
+        if (options.videoAspectMountDelayMs && options.videoAspectMountDelayMs > 0) {
+          globalThis.setTimeout(mountAspectButton, options.videoAspectMountDelayMs);
+        } else {
+          mountAspectButton();
+        }
+      });
+    });
+
+    sendBtn.addEventListener("click", () => {
+      const q = doc.createElement("user-query");
+      q.textContent = editor.textContent ?? "";
+      doc.body.appendChild(q);
+      runningPolls = 1;
+      currentPathname = `/app/${CHAT_ID.replace(/^c_/, "")}`;
+    });
+
+    const tab: ExtensionTab = {
+      navigate: async (url: string) => {
+        currentPathname = new URL(url).pathname;
+      },
+      download: async (url: string) => (url.includes("contribution") ? MP4 : JPEG),
+      evaluate: async (expression: string) => {
+        const op = /\/\*nt:([\w-]+)\*\//.exec(expression)?.[1] ?? "stage";
+        if (op === "location") return currentPathname;
+        if (op === "running") return runningPolls-- > 0;
+        if (op === "read") {
+          if (options.videoTurn) {
+            videoReadCount += 1;
+            return videoReadCount === 1
+              ? turnRead("I'm generating your video.", { video: true })
+              : chatRead("Your video is ready!\n\nhttp://googleusercontent.com/generated_video_content/261", VIDEO_URL);
+          }
+          return turnRead("Done.", { images: [IMAGE_URL] });
+        }
+        return win.eval(expression);
+      }
+    };
+
+    setGeminiWebTab(tab);
+    return {
+      getSelectedAspect: () => selectedAspect,
+      getFileInputAttachCount: () => fileInputAttachCount,
+      getPasteEventCount: () => pasteEventCount,
+      cleanup: () => dom.window.close()
+    };
+  }
+
+  it("polls for the asynchronously mounted video aspect ratio button instead of failing immediately (A21)", async () => {
+    const rec = installJsdomGeminiTab({
+      videoAspectMountDelayMs: 600,
+      videoTurn: true
+    });
+    const pending = new GeminiWebProvider().textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "Red paper boat on calm stream",
+      aspectRatio: "9:16"
+    });
+    await vi.runAllTimersAsync();
+    expect(await pending).toEqual(MP4);
+    expect(rec.getSelectedAspect()).toBe("9:16");
+    rec.cleanup();
+  });
+
+  it("falls back to Gemini's hidden file input when synthetic paste events are ignored (A22)", async () => {
+    const rec = installJsdomGeminiTab({
+      ignorePasteEvents: true
+    });
+    const pending = new GeminiWebProvider().imageToImage([PNG], {
+      model: IMAGE_MODEL,
+      prompt: "Dog on a sunny beach"
+    });
+    await vi.runAllTimersAsync();
+    expect(await pending).toEqual(JPEG);
+    expect(rec.getPasteEventCount()).toBe(1);
+    expect(rec.getFileInputAttachCount()).toBe(1);
+    rec.cleanup();
   });
 });

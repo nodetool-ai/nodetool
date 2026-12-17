@@ -1,316 +1,191 @@
 /**
- * Starting a project: what Start creates, what the agent is handed, and which
- * ways to start Home shows before and after opening "More ways to start".
+ * @jest-environment jsdom
  */
-import { useState } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "@mui/material/styles";
+
 import mockTheme from "../../../__mocks__/themeMock";
-import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
+import useOnboardingStore from "../../../stores/OnboardingStore";
 import { useBugReportStore } from "../../../stores/BugReportStore";
+import type { GuidedFlowTarget } from "../../../stores/WorkspaceTabsStore";
 
-// Each test renders the whole start page, studios row included, and drives it
-// with userEvent, so a test takes several seconds and slower CI runners pass
-// the 10 s default.
-jest.setTimeout(30_000);
+const openTab = jest.fn();
+const closeTab = jest.fn();
+const setActiveTab = jest.fn();
+const setActiveProjectId = jest.fn();
+const setGuidedFlowTarget = jest.fn();
+const openPageTab = jest.fn();
+const openProject = jest.fn(async () => true);
+const addNotification = jest.fn();
+const createScript = jest.fn();
+const managerCreateWorkflow = jest.fn();
+const storyboardDelete = jest.fn<Promise<undefined>, unknown[]>(async () => undefined);
+const scriptDelete = jest.fn<Promise<undefined>, unknown[]>(async () => undefined);
+const timelineDelete = jest.fn<Promise<undefined>, unknown[]>(async () => undefined);
+const workflowDelete = jest.fn<Promise<undefined>, unknown[]>(async () => undefined);
+const projectDelete = jest.fn<Promise<undefined>, unknown[]>(async () => undefined);
+const gameCreate = jest.fn();
+const exampleCopyId = jest.fn();
+const noteFirstRunViewed = jest.fn();
 
-jest.mock("../CurrentProjectDocuments", () => ({
+let mockActiveTabId: string | null = null;
+let mockActiveProjectId: string | null = "default";
+let mockHasHomeTab = true;
+
+jest.mock("../../create/CreateSurface", () => ({
   __esModule: true,
-  default: () => <div data-testid="current-project-documents" />
+  default: ({
+    home,
+    headerAction
+  }: {
+    home?: boolean;
+    headerAction?: React.ReactNode;
+  }) => (
+    <div data-testid="create-surface" data-home={home ? "true" : "false"}>
+      {headerAction}
+    </div>
+  )
 }));
 
-jest.mock("../RecentProjects", () => ({
+jest.mock("../../onboarding/HomeSetupMenu", () => ({
   __esModule: true,
-  default: () => <div data-testid="recent-projects" />
-}));
-jest.mock("../../onboarding/LocalAgentsCard", () => ({
-  __esModule: true,
-  default: () => <div data-testid="local-agents-card" />
+  default: () => <div data-testid="home-setup-menu" />
 }));
 
-jest.mock("../../portal/DashboardTemplates", () => ({
-  __esModule: true,
-  default: () => <div>Workflow examples</div>
+jest.mock("../../../lib/analytics", () => ({
+  noteFirstRunViewed: () => noteFirstRunViewed()
 }));
 
-jest.mock("../../portal/DashboardExampleStoryboards", () => ({
-  __esModule: true,
-  default: () => <div>Storyboard examples</div>
+jest.mock("../../../stores/WorkspaceTabsStore", () => {
+  const actual = jest.requireActual("../../../stores/WorkspaceTabsStore");
+  return {
+    ...actual,
+    useWorkspaceTabsStore: <T,>(
+      selector: (state: {
+        tabs: Array<{ id: string }>;
+        activeTabId: string | null;
+        activeProjectId: string | null;
+        personalProjectId: string | null;
+        openTab: typeof openTab;
+        closeTab: typeof closeTab;
+        setActiveTab: typeof setActiveTab;
+        setActiveProjectId: typeof setActiveProjectId;
+        setGuidedFlowTarget: typeof setGuidedFlowTarget;
+      }) => T
+    ) =>
+      selector({
+        tabs: mockHasHomeTab ? [{ id: "project-new:new" }] : [],
+        activeTabId: mockActiveTabId,
+        activeProjectId: mockActiveProjectId,
+        personalProjectId: "personal:u1",
+        openTab,
+        closeTab,
+        setActiveTab,
+        setActiveProjectId,
+        setGuidedFlowTarget
+      })
+  };
+});
+
+jest.mock("../../../stores/NotificationStore", () => ({
+  useNotificationStore: <T,>(
+    selector: (state: { addNotification: typeof addNotification }) => T
+  ) => selector({ addNotification })
 }));
 
-jest.mock("../../portal/DashboardExampleTimelines", () => ({
-  __esModule: true,
-  default: () => <div>Timeline examples</div>
+jest.mock("../../../hooks/useProjects", () => ({
+  useOpenProject: () => openProject,
+  useProjectSummaries: () => ({
+    data: [{ project: { id: "other-project", name: "Other Project" } }]
+  })
 }));
 
-jest.mock("../../portal/DashboardExampleGames", () => ({
+jest.mock("../../../hooks/script/useScripts", () => ({
+  useCreateScript: () => ({ mutateAsync: createScript })
+}));
+
+jest.mock("../../../contexts/WorkflowManagerContext", () => ({
+  useWorkflowManager: <T,>(
+    selector: (state: { create: typeof managerCreateWorkflow }) => T
+  ) => selector({ create: managerCreateWorkflow })
+}));
+
+jest.mock("../../workspace/openPageTab", () => ({
+  openPageTab: (...args: unknown[]) => openPageTab(...args)
+}));
+
+jest.mock("../../../trpc/client", () => ({
+  trpcClient: {
+    storyboards: { delete: { mutate: (...args: unknown[]) => storyboardDelete(...args) } },
+    scripts: { delete: { mutate: (...args: unknown[]) => scriptDelete(...args) } },
+    timeline: { delete: { mutate: (...args: unknown[]) => timelineDelete(...args) } },
+    workflows: { delete: { mutate: (...args: unknown[]) => workflowDelete(...args) } },
+    projects: { delete: { mutate: (...args: unknown[]) => projectDelete(...args) } },
+    games: { create: { mutate: (...args: unknown[]) => gameCreate(...args) } }
+  }
+}));
+
+jest.mock("../../setup/storyboard/StoryboardSetupHost", () => ({
   __esModule: true,
-  default: ({ onMakeGame }: { onMakeGame?: () => void }) => (
-    <div>
-      Game examples
-      <button type="button" onClick={onMakeGame}>
-        Make a game
+  default: ({
+    boardId,
+    onFinish,
+    onChangeFlow
+  }: {
+    boardId: string;
+    onFinish: () => void;
+    onChangeFlow: (brief: string) => void;
+  }) => (
+    <div data-testid="setup-flow" data-kind="storyboard">
+      {boardId}
+      <button type="button" onClick={onFinish}>
+        Finish storyboard
+      </button>
+      <button type="button" onClick={() => void onChangeFlow("A board I did not want")}>
+        Change flow
       </button>
     </div>
   )
 }));
 
-const createProject = jest.fn(async () => ({
-  id: "p9",
-  name: "A spot for our desk lamp",
-  kind: "launch-commercial",
-  threadId: null,
-  createdAt: "",
-  updatedAt: ""
-}));
-const openProject = jest.fn(async () => true);
-const createNewThread = jest.fn(async () => "chat-1");
-// Image, Video and Read aloud open Create tabs; that module has its own suite.
-const openCreateSession = jest.fn(async (..._args: unknown[]) => "session-1");
-jest.mock("../../create/openCreateSession", () => ({
-  ...jest.requireActual("../../create/openCreateSession"),
-  openCreateSession: (...args: unknown[]) => openCreateSession(...args)
-}));
-
-// The Workflow card creates through the manager store, as the workspace's own
-// surfaces do; the provider is mounted app-wide in `index.tsx`.
-const managerCreateWorkflow = jest.fn(async () => ({ id: "wf-new" }));
-jest.mock("../../../contexts/WorkflowManagerContext", () => ({
-  __esModule: true,
-  useWorkflowManager: <T,>(selector: (state: { create: jest.Mock }) => T) =>
-    selector({ create: managerCreateWorkflow })
-}));
-
-jest.mock("../../../hooks/useProjects", () => ({
-  useCreateProject: () => ({ mutateAsync: createProject }),
-  useOpenProject: () => openProject,
-  useProjectSummaries: () => ({ data: [] })
-}));
-
-let skills: { id: string; name: string; description: string; updatedAt: string; system: boolean }[] = [
-  {
-    id: "system:launch-commercial",
-    name: "launch-commercial",
-    description: "Turn a product page into a finished launch commercial.",
-    updatedAt: "",
-    system: true
-  },
-  {
-    id: "s1",
-    name: "house-style",
-    description: "Our house grade and typography.",
-    updatedAt: "",
-    system: false
-  }
-];
-const useSkillsOptions = jest.fn();
-jest.mock("../../../hooks/skills/useSkills", () => ({
-  useSkills: (options: unknown) => {
-    useSkillsOptions(options);
-    return { data: skills };
-  }
-}));
-
-let mockNoEntities = false;
-jest.mock("../../../serverState/useEntities", () => ({
-  useEntities: () => ({
-    data: mockNoEntities ? [] : [
-      {
-        id: "e1",
-        kind: "prop",
-        name: "Aurora lamp",
-        descriptor: "a warm desk lamp",
-        reference_images: [
-          {
-            type: "image",
-            uri: "asset://entity-ref",
-            asset_id: "entity-ref"
-          }
-        ]
-      }
-    ]
-  })
-}));
-
-const createWorkflow = jest.fn(async () => undefined);
-const createModelDocument = jest.fn(async () => undefined);
-const catalogOptions = jest.fn();
-jest.mock("../../workspace/newDocumentCatalog", () => ({
-  TEXT_FILE_TEMPLATES: [
-    { label: "Markdown (.md)", filename: "Untitled.md", mimeType: "text/markdown", content: "" }
-  ],
-  useNewDocumentCatalog: (options: unknown, onCreated?: () => void) => {
-    catalogOptions(options);
-    return {
-      entries: [
-        {
-          key: "workflow",
-          label: "Workflow",
-          menuLabel: "New workflow",
-          type: "workflow",
-          icon: null,
-          create: async () => {
-            await createWorkflow();
-            onCreated?.();
-          }
-        },
-        {
-          key: "text",
-          label: "Text",
-          menuLabel: "New text file…",
-          type: "text",
-          icon: null,
-          submenu: "texts"
-        },
-        {
-          key: "model3d",
-          label: "3D model",
-          menuLabel: "New 3D model",
-          type: "model3d",
-          icon: null,
-          create: async () => {
-            await createModelDocument();
-            onCreated?.();
-          }
-        }
-      ],
-      createTextFile: jest.fn(),
-      createBlankStoryboard: jest.fn(),
-      installStoryboardExample: jest.fn(),
-      creating: null
-    };
-  }
-}));
-
-const createAsset = jest.fn();
-const getAsset = jest.fn();
-jest.mock("../../../stores/AssetStore", () => ({
-  useAssetStore: Object.assign(
-    <T,>(selector: (state: { get: jest.Mock }) => T) => selector({ get: getAsset }),
-    { getState: () => ({ createAsset }) }
-  )
-}));
-
-const createStoryboard = jest.fn(async () => ({
-  id: "b7",
-  projectId: "p9",
-  name: "A spot for our desk lamp"
-}));
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
-  useExampleStoryboards: () => ({ data: [], isLoading: false }),
-  useCreateStoryboard: () => ({ mutateAsync: createStoryboard })
-}));
-
-// The other document flows' creates. Each card makes its document before the
-// surface becomes the flow, so the surface renders these hooks on every mount.
-const createTimeline = jest.fn(async () => ({ id: "seq-1" }));
-const seedTimelineDetail = jest.fn();
-const deleteTimeline = jest.fn(async () => undefined);
-jest.mock("../../../hooks/useTimelineSequence", () => ({
-  __esModule: true,
-  useCreateTimeline: () => ({ mutateAsync: createTimeline }),
-  useDeleteTimeline: () => ({ mutateAsync: deleteTimeline }),
-  useSeedTimelineDetail: () => seedTimelineDetail
-}));
-const createScript = jest.fn(async () => ({ id: "script-1" }));
-jest.mock("../../../hooks/script/useScripts", () => ({
-  __esModule: true,
-  useCreateScript: () => ({ mutateAsync: createScript })
-}));
-const patchedSequence = {
-  id: "seq-1",
-  setup: { stage: "idea" as const, brief: "b7" }
-};
-const timelineUpdate = jest.fn().mockResolvedValue(patchedSequence);
-// "Change flow" takes the brief the host hands it, then deletes the draft and
-// the project row the card made.
-const storyboardDelete = jest.fn().mockResolvedValue({ ok: true });
-const workflowDelete = jest.fn().mockResolvedValue({ ok: true });
-const projectDelete = jest.fn().mockResolvedValue({ ok: true });
-const createGame = jest.fn(async () => ({ game: { id: "game-1" } }));
-let mockDocumentTotal: number | null = 3;
-jest.mock("../../../trpc/client", () => ({
-  __esModule: true,
-  trpc: {
-    projects: {
-      documentPage: {
-        useQuery: () => ({
-          data:
-            mockDocumentTotal === null
-              ? undefined
-              : { total: mockDocumentTotal, documents: [] }
-        })
-      }
-    }
-  },
-  trpcClient: {
-    games: { create: { mutate: createGame } },
-    timeline: { update: { mutate: timelineUpdate } },
-    storyboards: {
-      delete: { mutate: (input: { id: string }) => storyboardDelete(input) }
-    },
-    workflows: {
-      delete: { mutate: (input: { id: string }) => workflowDelete(input) }
-    },
-    projects: {
-      delete: { mutate: (input: { id: string }) => projectDelete(input) }
-    }
-  }
-}));
-
-// Each flow's host is exercised by its own suite; here they only have to be
-// the thing the surface swapped itself for.
 jest.mock("../../setup/video/VideoSetupHost", () => ({
   __esModule: true,
   default: ({
     sequenceId,
-    active = true,
+    active,
     onStartFromScript
   }: {
     sequenceId: string;
-    active?: boolean;
-    onStartFromScript?: (
-      brief: string,
-      creativeContext?: { schema_version: 1; tone?: string }
-    ) => void;
+    active: boolean;
+    onStartFromScript: (brief: string, creativeContext?: { mood?: string }) => void;
   }) => (
-    <div data-testid="setup-flow" data-active={String(active)}>
+    <div
+      data-testid="setup-flow"
+      data-kind="video"
+      data-active={String(active)}
+    >
       {sequenceId}
       <button
         type="button"
-        onClick={() => onStartFromScript?.("A spot for our desk lamp")}
+        onClick={() => onStartFromScript("Storm at dawn", { mood: "tense" })}
       >
-        Start from a script
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          onStartFromScript?.("A spot for our desk lamp", {
-            schema_version: 1,
-            tone: "Warm, minimal, night-time mood"
-          })
-        }
-      >
-        Start from a script with context
+        Start from script
       </button>
     </div>
   )
 }));
-jest.mock("../../setup/entity/EntitySetupHost", () => ({
-  __esModule: true,
-  default: ({ initialDescriptor }: { initialDescriptor: string }) => (
-    <div data-testid="setup-flow">entity:{initialDescriptor}</div>
-  )
-}));
+
 jest.mock("../../setup/script/ScriptSetupHost", () => ({
   __esModule: true,
   default: ({ scriptId }: { scriptId: string }) => (
-    <div data-testid="setup-flow">{scriptId}</div>
+    <div data-testid="setup-flow" data-kind="script">
+      {scriptId}
+    </div>
   )
 }));
-const exampleCopyId = jest.fn();
+
 jest.mock("../../setup/workflow/WorkflowSetupHost", () => ({
   __esModule: true,
   default: ({
@@ -322,30 +197,27 @@ jest.mock("../../setup/workflow/WorkflowSetupHost", () => ({
     onStartFromExample: (example: {
       id: string;
       name: string;
-      package_name?: string;
-      tags?: string[];
-      description?: string;
+      description: string;
+      package_name: string;
+      tags: string[];
     }) => Promise<string | null>;
-    onFinish: (result: null) => void;
+    onFinish: (result?: unknown) => void;
   }) => (
-    <div data-testid="setup-flow">
+    <div data-testid="setup-flow" data-kind="workflow">
       {workflowId}
       <button
         type="button"
-        // As the real flow does: the copy resolves, then it finishes — in the
-        // same tick, which is what the stale-target bug rode on.
-        onClick={() =>
-          void onStartFromExample({
-            id: "movie_posters.json",
-            name: "Movie Posters",
+        onClick={async () => {
+          const id = await onStartFromExample({
+            id: "ex-1",
+            name: "Upscale flow",
+            description: "Upscales pictures",
             package_name: "nodetool-base",
-            tags: [],
-            description: "Posters from a logline"
-          }).then((id) => {
-            exampleCopyId(id);
-            onFinish(null);
-          })
-        }
+            tags: []
+          });
+          exampleCopyId(id);
+          onFinish(null);
+        }}
       >
         Copy the example
       </button>
@@ -356,20 +228,35 @@ jest.mock("../../setup/workflow/WorkflowSetupHost", () => ({
   )
 }));
 
+jest.mock("../../setup/game/GameSetupHost", () => ({
+  __esModule: true,
+  default: ({
+    workflowId,
+    onStartAlternative
+  }: {
+    workflowId: string;
+    onStartAlternative: (kind: "blank-2d" | "blank-3d") => void;
+  }) => (
+    <div data-testid="setup-flow" data-kind="game">
+      {workflowId}
+      <button type="button" onClick={() => void onStartAlternative("blank-2d")}>
+        Blank 2D
+      </button>
+    </div>
+  )
+}));
+
 jest.mock("../../setup/app/AppSetupHost", () => ({
   __esModule: true,
   default: ({
-    initialBrief,
     onFinish
   }: {
-    initialBrief: string;
     onFinish: (app: { appId: string; name: string }) => void;
   }) => (
-    <div data-testid="app-setup-flow">
-      {initialBrief}
+    <div data-testid="setup-flow" data-kind="app">
       <button
         type="button"
-        onClick={() => onFinish({ appId: "app-1", name: "Blurb page" })}
+        onClick={() => onFinish({ appId: "app-42", name: "Invoice helper" })}
       >
         Finish app
       </button>
@@ -377,2385 +264,376 @@ jest.mock("../../setup/app/AppSetupHost", () => ({
   )
 }));
 
-jest.mock("../../setup/game/GameSetupHost", () => ({
+jest.mock("../../setup/entity/EntitySetupHost", () => ({
   __esModule: true,
-  default: ({ workflowId }: { workflowId: string }) => (
-    <div data-testid="game-setup-flow">{workflowId}</div>
-  )
-}));
-
-// The flow's real host runs the board's server sync and agent bridge; this
-// suite only asks whether the surface swapped itself for it.
-jest.mock("../../setup/storyboard/StoryboardSetupHost", () => ({
-  __esModule: true,
-  default: ({
-    boardId,
-    onChangeFlow
-  }: {
-    boardId: string;
-    onChangeFlow?: (brief: string) => void | Promise<void>;
-  }) => (
-    <div data-testid="setup-flow">
-      {boardId}
-      {/* The real host reads the live store; here it just hands over what the
-          creator would have typed into step 1. */}
-      <button
-        type="button"
-        onClick={() => void onChangeFlow?.("A board I did not want")}
-      >
-        Change flow
+  default: ({ onFinish }: { onFinish: () => void }) => (
+    <div data-testid="setup-flow" data-kind="entity">
+      <button type="button" onClick={onFinish}>
+        Finish entity
       </button>
     </div>
   )
 }));
 
-const closeTab = jest.fn();
-const openTab = jest.fn();
-const setActiveTab = jest.fn();
-const setActiveProjectId = jest.fn();
-const setGuidedFlowTarget = jest.fn();
-// The tab on screen. Opening a guided tab makes it the active one, as the
-// real store does; a test moves it elsewhere to put the flow in the background.
-let mockActiveTabId: string | null = null;
-const mockTabsStoreState = () => ({
-  closeTab,
-  openTab,
-  openForegroundTab: openTab,
-  tabs: [] as [],
-  personalProjectId: null,
-  activeTabId: mockActiveTabId,
-  setActiveTab,
-  setActiveProjectId,
-  setGuidedFlowTarget
-});
-jest.mock("../../../stores/WorkspaceTabsStore", () => ({
-  ...jest.requireActual("../../../stores/WorkspaceTabsStore"),
-  useWorkspaceTabsStore: Object.assign(
-    <T,>(selector: (s: ReturnType<typeof mockTabsStoreState>) => T) =>
-      selector(mockTabsStoreState()),
-    { getState: mockTabsStoreState }
-  )
-}));
-
-const addNotification = jest.fn();
-const removeNotificationsByKey = jest.fn();
-jest.mock("../../../stores/NotificationStore", () => ({
-  useNotificationStore: <T,>(
-    selector: (s: {
-      addNotification: jest.Mock;
-      removeNotificationsByKey: jest.Mock;
-    }) => T
-  ) => selector({ addNotification, removeNotificationsByKey })
-}));
-
-// The surface reads the chat's model selection to decide whether the project
-// agent could actually send its opening turn, and writes it back when a model
-// is picked from this screen's own menu.
-let selectedModel: { provider: string; id: string; name?: string } = {
-  provider: "anthropic",
-  id: "claude-sonnet-5"
-};
-const setSelectedModel = jest.fn();
-const mockChatStoreState = () => ({
-  selectedModel,
-  setSelectedModel,
-  createNewThread
-});
-jest.mock("../../../stores/GlobalChatStore", () => ({
-  __esModule: true,
-  default: Object.assign(
-    <T,>(selector: (s: ReturnType<typeof mockChatStoreState>) => T) =>
-      selector(mockChatStoreState()),
-    { getState: mockChatStoreState }
-  )
-}));
-
-// The real dialog fans out a query per provider; this surface only needs the
-// picked model to reach the store.
-jest.mock("../../model_menu/LanguageModelMenuDialog", () => ({
-  __esModule: true,
-  default: ({
-    open,
-    onModelChange,
-    selectedModel: current
-  }: {
-    open: boolean;
-    onModelChange?: (model: unknown) => void;
-    selectedModel?: { id: string; provider?: string };
-  }) =>
-    open ? (
-      <>
-      {current && (
-        <span data-testid="picker-current">
-          {`${current.provider}/${current.id}`}
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={() =>
-          onModelChange?.({
-            type: "language_model",
-            provider: "anthropic",
-            id: "claude-sonnet-5",
-            name: "Claude Sonnet 5"
-          })
-        }
-      >
-        Pick Claude
-      </button>
-      </>
-    ) : null
-}));
-
-let hasConfiguredProvider = true;
-jest.mock("../../../hooks/useHasConfiguredProvider", () => ({
-  useHasConfiguredProvider: () => hasConfiguredProvider,
-  useLanguageProviderReadiness: () => ({
-    ready: hasConfiguredProvider,
-    loading: false
-  })
-}));
-
-const openPageTab = jest.fn();
-const openExamplesTab = jest.fn();
-jest.mock("../../workspace/openPageTab", () => ({
-  openPageTab: (key: string) => openPageTab(key),
-  openExamplesTab: (tab?: string) => openExamplesTab(tab)
-}));
-
-// The `@` picker's search fans out to the asset store and the entity library;
-// this surface only needs the picked row to reach the prompt.
-let mockMentionAssets: unknown[] = [];
-jest.mock(
-  "../../node_types/editing/promptComposer/useAssetMentionSearch",
-  () => ({
-    useAssetMentionSearch: (query: string | null) => ({
-      activeTab: "recent",
-      setActiveTab: jest.fn(),
-      entities:
-        query === null
-          ? []
-          : [
-              {
-                id: "e1",
-                kind: "prop",
-                name: "Aurora lamp",
-                descriptor: "a warm desk lamp",
-                reference_images: []
-              }
-            ],
-      displayedAssets: query === null ? [] : mockMentionAssets,
-      hasMoreSaved: false,
-      loadMoreSaved: jest.fn(),
-      handleRename: jest.fn()
-    })
-  })
-);
-
-const handleCreateNewWorkflow = jest.fn(async () => undefined);
-jest.mock("../../../hooks/useWorkflowActions", () => ({
-  useWorkflowActions: () => ({ handleCreateNewWorkflow })
-}));
-
 import NewProjectSurface from "../NewProjectSurface";
-import { clearChatTurn, peekChatTurn } from "../../chat/pendingChatTurn";
-import useOnboardingStore from "../../../stores/OnboardingStore";
-import { useNewTabMenuStore } from "../../../stores/NewTabMenuStore";
-import { useProviderOnboardingStore } from "../../../stores/ProviderOnboardingStore";
-import type { Asset } from "../../../stores/ApiTypes";
 
-// The real tab store behind the suite's selector mock: `creationProjectId`
-// reads it, so a "current project" pick files where these tests point it.
-const actualTabsStore: typeof import("../../../stores/WorkspaceTabsStore") =
-  jest.requireActual("../../../stores/WorkspaceTabsStore");
-
-type FlowTab = { ref: string; setupTarget: NonNullable<import("../../../stores/WorkspaceTabsStore").WorkspaceTab["setupTarget"]> };
-
-/** A flow card by its kind: the four primary cards read "Create <kind>". */
-const flowCardName = (title: string): RegExp =>
-  new RegExp(`^(Create )?${title} `, "i");
-
-/**
- * Renders Home. Most tests drive what sits behind "More ways to start"
- * (the other creation types, skill chips and Studios), so the fold opens
- * unless `expandFormats` is false; the fold has its own tests.
- */
-const renderSurface = (
-  initialFlowTab: FlowTab | null = null,
-  expandFormats = true
-) => {
-  const client = new QueryClient();
-  let activateFlowTab: (tab: FlowTab) => void = () => {};
-  mockActiveTabId = initialFlowTab ? `guided-flow:${initialFlowTab.ref}` : null;
-  const Surface = () => {
-    const [flowTab, setFlowTab] = useState(initialFlowTab);
-    activateFlowTab = setFlowTab;
-    return flowTab
-      ? <NewProjectSurface key={flowTab.ref} flowRef={flowTab.ref} initialSetupTarget={flowTab.setupTarget} />
-      : <NewProjectSurface />;
-  };
-  openTab.mockImplementation((input: { type: string; ref: string; setupTarget?: FlowTab["setupTarget"] }) => {
-    if (input.type === "guided-flow" && input.setupTarget) {
-      mockActiveTabId = `guided-flow:${input.ref}`;
-      activateFlowTab({ ref: input.ref, setupTarget: input.setupTarget });
-    }
-    return `${input.type}:${input.ref}`;
-  });
-  const view = render(
+const renderSurface = (props?: {
+  flowRef?: string;
+  initialSetupTarget?: GuidedFlowTarget | null;
+  active?: boolean;
+}) =>
+  render(
     <ThemeProvider theme={mockTheme}>
-      <Surface />
-    </ThemeProvider>,
-    {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      )
-    }
+      <QueryClientProvider client={new QueryClient()}>
+        <NewProjectSurface {...props} />
+      </QueryClientProvider>
+    </ThemeProvider>
   );
-  const moreFormats = screen.queryByRole("button", { name: /^More ways to start/ });
-  if (expandFormats && moreFormats) {
-    fireEvent.click(moreFormats);
-  }
-  return {
-    ...view,
-    refresh: () => view.rerender(
-      <ThemeProvider theme={mockTheme}>
-        <Surface />
-      </ThemeProvider>
-    )
-  };
-};
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  mockMentionAssets = [];
-  localStorage.clear();
-  sessionStorage.clear();
-  openProject.mockResolvedValue(true);
-  hasConfiguredProvider = true;
-  selectedModel = { provider: "anthropic", id: "claude-sonnet-5" };
-  mockDocumentTotal = 3;
-  useModelPreferencesStore.setState({ defaults: {} });
-  actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: null, personalProjectId: null });
-  clearChatTurn("chat-1");
-  // Most tests describe the surface after a first result, where the
-  // getting-started checklist shows. The first-run starters have their own.
-  useOnboardingStore.setState({
-    completedSteps: [],
-    dismissed: false,
-    ideaDescribed: false,
-    firstResult: true
-  });
-  skills = [
-    {
-      id: "system:launch-commercial",
-      name: "launch-commercial",
-      description: "Turn a product page into a finished launch commercial.",
-      updatedAt: "",
-      system: true
-    },
-    {
-      id: "s1",
-      name: "house-style",
-      description: "Our house grade and typography.",
-      updatedAt: "",
-      system: false
-    }
-  ];
-  useProviderOnboardingStore.setState({ open: false });
-  mockNoEntities = false;
-});
 
 describe("NewProjectSurface", () => {
-  // UX research study 4: newcomers read the home box as a document builder
-  // and went looking for a chat to ask their question.
-  it("says the home box answers questions as well as making things", () => {
-    renderSurface();
-
-    expect(
-      screen.getByText(/Ask a question, or describe what to make/)
-    ).toBeInTheDocument();
-  });
-
-  it("offers every skill as a starter, the user's own and the shipped ones", () => {
-    renderSurface();
-    expect(useSkillsOptions).toHaveBeenCalledWith({ includeSystem: true });
-    expect(
-      screen.getByRole("button", { name: "Launch commercial" })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "House style" })
-    ).toBeInTheDocument();
-  });
-
-  // A pill is a shortcut for typing the command: the prompt stays the one
-  // record of what the agent is handed.
-  it("writes the picked starter into the prompt, and says what it does", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    expect(
-      screen.getByText(/Pick a skill to start from/)
-    ).toBeInTheDocument();
-
-    await userEvent.type(prompt, "A spot for our desk lamp");
-    const pill = screen.getByRole("button", { name: "Launch commercial" });
-    await userEvent.click(pill);
-    expect(prompt).toHaveValue("/launch-commercial A spot for our desk lamp");
-    expect(pill).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByText("Turn a product page into a finished launch commercial.")
-    ).toBeInTheDocument();
-    // The caret is back in the box, so the user keeps typing.
-    expect(prompt).toHaveFocus();
-
-    // Pressing the picked starter again takes the command out.
-    await userEvent.click(pill);
-    expect(prompt).toHaveValue("A spot for our desk lamp");
-    expect(pill).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.getByText(/Pick a skill to start from/)
-    ).toBeInTheDocument();
-  });
-
-  it("swaps one starter for another in place", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Launch commercial" })
-    );
-    await userEvent.click(screen.getByRole("button", { name: "House style" }));
-    expect(prompt).toHaveValue("/house-style ");
-    expect(
-      screen.getByRole("button", { name: "Launch commercial" })
-    ).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.getByRole("button", { name: "House style" })
-    ).toHaveAttribute("aria-pressed", "true");
-  });
-
-  // BUG: a starter picked from `/` stayed the project's kind after its command
-  // was deleted from the prompt, and a hand-typed one never counted at all.
-  it("lights the pill for a hand-typed command and clears it when deleted", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await userEvent.type(prompt, "/house-style{Escape} our lamp");
-    expect(
-      screen.getByRole("button", { name: "House style" })
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByText("Our house grade and typography.")
-    ).toBeInTheDocument();
-
-    await userEvent.clear(prompt);
-    await userEvent.type(prompt, "our lamp");
-    expect(
-      screen.getByRole("button", { name: "House style" })
-    ).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("folds the row past eight starters, keeping the picked one in view", async () => {
-    skills = Array.from({ length: 12 }, (_, index) => ({
-      id: `s${index}`,
-      name: `skill-${String.fromCharCode(97 + index)}`,
-      description: `Skill ${index}.`,
-      updatedAt: "",
-      system: true
-    }));
-    renderSurface();
-    const row = screen.getByRole("group", { name: "Start from a skill" });
-    expect(within(row).getAllByRole("button")).toHaveLength(9);
-    expect(
-      within(row).queryByRole("button", { name: "Skill l" })
-    ).not.toBeInTheDocument();
-
-    // Typed from `/`, a hidden starter is shown lit rather than left folded.
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "/skill-l{Escape} our lamp"
-    );
-    expect(
-      within(row).getByRole("button", { name: "Skill l" })
-    ).toHaveAttribute("aria-pressed", "true");
-
-    await userEvent.click(within(row).getByRole("button", { name: "3 more" }));
-    expect(within(row).getAllByRole("button")).toHaveLength(13);
-    await userEvent.click(
-      within(row).getByRole("button", { name: "Show fewer" })
-    );
-    expect(within(row).getAllByRole("button")).toHaveLength(10);
-  });
-
-  it("shows no starter row when there are no skills", () => {
-    skills = [];
-    renderSurface();
-    expect(
-      screen.queryByText(/Pick a skill to start from/)
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows no estimate when no past project of the starter was priced", () => {
-    renderSurface();
-    expect(screen.queryByText(/est\. \$/)).not.toBeInTheDocument();
-  });
-
-  it("cannot start until something is asked for", async () => {
-    renderSurface();
-    expect(screen.getByRole("button", { name: "Send to chat" })).toBeDisabled();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    expect(screen.getByRole("button", { name: "Send to chat" })).toBeEnabled();
-  });
-
-  it("opens a normal chat in the current project with the composed turn", async () => {
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "current-project" });
-    renderSurface();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Launch commercial" })
-    );
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "References · none" }));
-    await userEvent.click(screen.getByText("Aurora lamp"));
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: /^References for this project/ })
-      ).not.toBeInTheDocument()
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalledWith(
-      undefined, null, { projectId: "current-project" }
-    ));
-    expect(openTab).toHaveBeenCalledWith({
-      type: "chat",
-      ref: "chat-1",
-      mode: "view",
-      title: "New chat",
-      projectId: "current-project"
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.sessionStorage.clear();
+    mockActiveTabId = null;
+    mockActiveProjectId = "default";
+    mockHasHomeTab = true;
+    useOnboardingStore.setState({
+      completedSteps: [],
+      dismissed: false,
+      firstResult: false
     });
-    expect(createProject).not.toHaveBeenCalled();
-    expect(openProject).not.toHaveBeenCalled();
-    expect(closeTab).toHaveBeenCalledWith("project-new:new");
-
-    // The staged turn is the prompt as written, command and all, plus the
-    // entities picked from the button as `entity://<id>` tokens, the form the
-    // chat composer writes.
-    const staged = peekChatTurn("chat-1");
-    expect(staged).not.toBeNull();
-    const text = staged?.[0].type === "text" ? staged[0].text : "";
-    expect(text).toBe(
-      "/launch-commercial A spot for our desk lamp\n\n" +
-        "Use these entities: entity://e1."
-    );
+    useBugReportStore.getState().close();
+    openTab.mockReturnValue("guided-flow:migrated");
+    openProject.mockResolvedValue(true);
+    managerCreateWorkflow.mockResolvedValue({ id: "wf-example", name: "Upscale flow" });
+    createScript.mockResolvedValue({ id: "script-9", projectId: "p1" });
+    gameCreate.mockResolvedValue({ game: { id: "game-7", name: "Dungeon" } });
   });
 
-  it("starts the chat in a new project only when the New project pill is on", async () => {
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "current-project" });
+  it("renders the Create feed and HomeSetupMenu in home mode by default and notes first run", async () => {
     renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    const pill = screen.getByRole("button", { name: "New project" });
-    expect(pill).toHaveAttribute("aria-pressed", "false");
-    await userEvent.click(pill);
-    expect(pill).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
 
-    await waitFor(() =>
-      expect(createProject).toHaveBeenCalledWith({ name: "A spot for our desk lamp" })
-    );
-    await waitFor(() =>
-      expect(createNewThread).toHaveBeenCalledWith(undefined, null, { projectId: "p9" })
-    );
-    expect(openProject).toHaveBeenCalledWith({
-      id: "p9",
-      name: "A spot for our desk lamp"
-    });
-    expect(openTab).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "chat", ref: "chat-1", projectId: "p9" })
-    );
+    const surface = await screen.findByTestId("create-surface");
+    expect(surface).toHaveAttribute("data-home", "true");
+    expect(screen.getByTestId("home-setup-menu")).toBeInTheDocument();
+    expect(noteFirstRunViewed).toHaveBeenCalledTimes(1);
   });
 
-  it("starts a guided flow in a new project when the New project pill is on", async () => {
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "current-project" });
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "New project" }));
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
-
-    await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
-    expect(createProject).toHaveBeenCalledWith({ name: "A spot for our desk lamp" });
-    expect(openCreateSession).toHaveBeenCalledWith(
-      "p9",
-      expect.objectContaining({ title: "A spot for our desk lamp", mode: "image" })
-    );
-  });
-
-  it("uploads reference images before staging the opening chat turn", async () => {
-    createAsset.mockResolvedValue({
-      id: "reference-asset",
-      name: "lamp.png",
-      content_type: "image/png",
-      thumb_url: "https://example.test/lamp-thumb.png",
-      get_url: "https://example.test/lamp.png"
-    });
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "Make a lamp ad"
-    );
-    await userEvent.upload(
-      screen.getByLabelText("Attach files"),
-      new File(["image bytes"], "lamp.png", { type: "image/png" })
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Files · 1" })).toBeInTheDocument()
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(peekChatTurn("chat-1")).not.toBeNull());
-    expect(createAsset.mock.calls[0]?.[0]).toMatchObject({ name: "lamp.png" });
-    expect(peekChatTurn("chat-1")?.[1]).toEqual({
-      type: "image_url",
-      image: { type: "image", uri: "asset://reference-asset.png" }
-    });
-  });
-
-  // UX research study 15: people asked the home box about a notes file, and
-  // its only attach control refused anything but a picture.
-  it("attaches a text file as a named file, next to a picture", async () => {
-    createAsset.mockImplementation(async (file: File) => ({
-      id: file.name === "lamp.png" ? "lamp-asset" : "notes-asset",
-      name: file.name,
-      content_type: file.type
-    }));
-    renderSurface();
-    await userEvent.upload(screen.getByLabelText("Attach files"), [
-      new File(["notes"], "meeting-notes.txt", { type: "text/plain" }),
-      new File(["image bytes"], "lamp.png", { type: "image/png" })
-    ]);
-
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Files · 2" })).toBeInTheDocument()
-    );
-    expect(createAsset).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("button", { name: "meeting-notes.txt" })).toBeInTheDocument();
-    expect(addNotification).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: "warning" })
-    );
-  });
-
-  it("leaves a text file out of the image flow's references and says so", async () => {
-    createAsset.mockImplementation(async (file: File) => ({
-      id: file.name === "lamp.png" ? "lamp-asset" : "notes-asset",
-      name: file.name,
-      content_type: file.type
-    }));
-    renderSurface();
-    await userEvent.upload(screen.getByLabelText("Attach files"), [
-      new File(["notes"], "meeting-notes.txt", { type: "text/plain" }),
-      new File(["image bytes"], "lamp.png", { type: "image/png" })
-    ]);
-    await screen.findByRole("button", { name: "Files · 2" });
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
-
-    await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
-    expect(openCreateSession).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        mode: "image_edit",
-        references: [expect.objectContaining({ assetId: "lamp-asset" })]
-      })
-    );
-    await waitFor(() =>
-      expect(addNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: expect.stringContaining("Left on this screen: 1 attached file.")
-        })
-      )
-    );
-  });
-
-  // Files with no prompt leave the chat send off. The composer says so and
-  // offers a one-click start for what was attached instead of a faded button.
-  describe("next step for attached files", () => {
-    const attach = async (...files: File[]): Promise<HTMLElement> => {
-      createAsset.mockImplementation(async (file: File) => ({
-        id: `${file.name}-asset`,
-        name: file.name,
-        content_type: file.type
-      }));
-      renderSurface();
-      await userEvent.upload(screen.getByLabelText("Attach files"), files);
-      return screen.findByRole("group", { name: "Start from your files" });
-    };
-    const actionNames = (group: HTMLElement): string[] =>
-      within(group)
-        .getAllByRole("button")
-        .map((button) => button.textContent ?? "");
-
-    it("animates attached pictures, and hides once the prompt has words", async () => {
-      const actions = await attach(
-        new File(["image bytes"], "shot-10.jpg", { type: "image/jpeg" })
-      );
-      expect(
-        within(actions).getByText(/Files attached\. Describe what to make/)
-      ).toBeInTheDocument();
-      expect(actionNames(actions)).toEqual([
-        "Animate into a video",
-        "Make new images",
-        "Ask about them"
-      ]);
-
-      await userEvent.type(screen.getByLabelText("Chat prompt"), "a fox");
-      expect(
-        screen.queryByRole("group", { name: "Start from your files" })
-      ).not.toBeInTheDocument();
-      await userEvent.clear(screen.getByLabelText("Chat prompt"));
-
-      await userEvent.click(
-        within(
-          screen.getByRole("group", { name: "Start from your files" })
-        ).getByRole("button", { name: "Animate into a video" })
-      );
-      await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
-      expect(openCreateSession).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          mode: "image_to_video",
-          references: [expect.objectContaining({ assetId: "shot-10.jpg-asset" })]
-        })
-      );
-    });
-
-    it("opens an attached clip as a retake of that clip", async () => {
-      const actions = await attach(
-        new File(["video bytes"], "take-3.mp4", { type: "video/mp4" })
-      );
-      expect(actionNames(actions)).toEqual(["Edit the video", "Ask about them"]);
-
-      await userEvent.click(
-        within(actions).getByRole("button", { name: "Edit the video" })
-      );
-      await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
-      expect(openCreateSession).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          mode: "retake",
-          references: [
-            expect.objectContaining({
-              assetId: "take-3.mp4-asset",
-              contentType: "video/mp4"
-            })
-          ]
-        })
-      );
-    });
-
-    it("turns an attached document into a script that carries it", async () => {
-      const actions = await attach(
-        new File(["scene one"], "pilot.docx", {
-          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        })
-      );
-      expect(actionNames(actions)).toEqual(["Turn into a script", "Ask about them"]);
-
-      await userEvent.click(
-        within(actions).getByRole("button", { name: "Turn into a script" })
-      );
-      await waitFor(() => expect(createScript).toHaveBeenCalled());
-      expect(JSON.stringify(createScript.mock.calls[0])).toContain(
-        "pilot.docx-asset"
-      );
-    });
-
-    it("writes a question about an archive into the prompt and enables send", async () => {
-      const actions = await attach(
-        new File(["zip bytes"], "assets.zip", { type: "application/zip" })
-      );
-      expect(actionNames(actions)).toEqual(["Ask about them"]);
-
-      await userEvent.click(
-        within(actions).getByRole("button", { name: "Ask about them" })
-      );
-      const promptBox = screen.getByLabelText("Chat prompt");
-      expect(promptBox).toHaveValue(
-        "Look at the attached files and suggest what I could make from them."
-      );
-      expect(promptBox).toHaveFocus();
-      expect(screen.getByRole("button", { name: "Send to chat" })).toBeEnabled();
-    });
-  });
-
-  // A card started mid-upload would take only the images already uploaded,
-  // and say it took them all.
-  it("holds the entry cards while reference images upload", async () => {
-    let finishUpload: (() => void) | undefined;
-    createAsset.mockImplementation(
-      () => new Promise((resolve) => {
-        finishUpload = () => resolve({
-          id: "reference-asset",
-          name: "lamp.png",
-          content_type: "image/png"
-        });
-      })
-    );
-    renderSurface();
-    await userEvent.upload(
-      screen.getByLabelText("Attach files"),
-      new File(["image bytes"], "lamp.png", { type: "image/png" })
-    );
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    expect(
-      within(cards).getByRole("button", { name: /^Create image / })
-    ).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
-
-    finishUpload?.();
-    await waitFor(() =>
-      expect(
-        within(cards).getByRole("button", { name: /^Create image / })
-      ).not.toHaveAttribute("aria-disabled", "true")
-    );
-  });
-
-  // The image flow takes three references; the rest are named, not dropped
-  // without a word.
-  it("says which reference images the image flow leaves behind", async () => {
-    let count = 0;
-    createAsset.mockImplementation(async () => {
-      count += 1;
-      return { id: `ref-${count}`, name: `ref-${count}.png`, content_type: "image/png" };
-    });
-    renderSurface();
-    await userEvent.upload(
-      screen.getByLabelText("Attach files"),
-      [1, 2, 3, 4, 5].map(
-        (n) => new File(["bytes"], `ref-${n}.png`, { type: "image/png" })
-      )
-    );
-    await screen.findByRole("button", { name: "Files · 5" });
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
-
-    await waitFor(() =>
-      expect(addNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: expect.stringContaining("Left on this screen: 2 attached files.")
-        })
-      )
-    );
-  });
-
-  it("waits for reference image uploads before chat can start", async () => {
-    let finishUpload: (() => void) | undefined;
-    createAsset.mockImplementation(
-      () => new Promise((resolve) => {
-        finishUpload = () => resolve({
-          id: "reference-asset",
-          name: "lamp.png",
-          content_type: "image/png"
-        });
-      })
-    );
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "Make a lamp ad"
-    );
-    await userEvent.upload(
-      screen.getByLabelText("Attach files"),
-      new File(["image bytes"], "lamp.png", { type: "image/png" })
-    );
-
-    expect(screen.getByRole("button", { name: "Send to chat" })).toBeDisabled();
-    expect(createNewThread).not.toHaveBeenCalled();
-    finishUpload?.();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Send to chat" })).toBeEnabled()
-    );
-  });
-
-  it("starts on Ctrl+Enter, and keeps Enter for a new line", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await userEvent.type(prompt, "A spot for our desk lamp{Enter}warm");
-    expect(createNewThread).not.toHaveBeenCalled();
-    expect(prompt).toHaveValue("A spot for our desk lamp\nwarm");
-
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-  });
-
-  it("starts with no starter, and then sends the prompt alone", async () => {
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    const staged = peekChatTurn("chat-1");
-    const text = staged?.[0].type === "text" ? staged[0].text : "";
-    expect(text).toBe("A spot for our desk lamp");
-  });
-
-  it("has no mode chips: the box is the chat, and cards open Create (Home F2)", () => {
-    renderSurface();
-    expect(screen.queryByRole("group", { name: "What to start" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open in Create" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send to chat" })).toBeInTheDocument();
-  });
-
-  // Study 25 C1: "+ New" lists the same blank documents, so Home has no grid.
-  it("shows no blank-document grid, unfolded or not", () => {
-    renderSurface();
-    expect(screen.queryByRole("button", { name: /^Workflow$/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Text ▸$/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/opens as a loose tab/)).not.toBeInTheDocument();
-    expect(catalogOptions).not.toHaveBeenCalledWith({ projectId: "default" });
-  });
-
-  it("starts Game from its card with the current project's brief", async () => {
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "project-current" });
-    renderSurface();
-    await userEvent.type(screen.getByRole("textbox", { name: "Chat prompt" }), "A fox collects acorns");
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    const game = within(cards).getByRole("button", { name: /^Game / });
-    game.focus();
-    await userEvent.keyboard("{Enter}");
-
-    expect(await screen.findByTestId("game-setup-flow")).toHaveTextContent("wf-new");
-    expect(managerCreateWorkflow).toHaveBeenCalledWith(expect.objectContaining({
-      project_id: "project-current",
-      settings: expect.objectContaining({
-        game: expect.objectContaining({ brief: "A fox collects acorns" })
-      })
-    }));
-    expect(createProject).not.toHaveBeenCalled();
-  });
-
-  it("opens a blank 3D model from Home without a provider or a prompt", async () => {
-    hasConfiguredProvider = false;
-    renderSurface();
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    const model = within(cards).getByRole("button", { name: /^3D model / });
-    model.focus();
-    await userEvent.keyboard("{Enter}");
-
-    expect(createModelDocument).toHaveBeenCalledTimes(1);
-    expect(catalogOptions).toHaveBeenCalledWith({});
-    expect(useProviderOnboardingStore.getState().open).toBe(false);
-    expect(createProject).not.toHaveBeenCalled();
-    expect(createNewThread).not.toHaveBeenCalled();
-  });
-
-  it("blocks duplicate creation and other starts while a Home model opens", async () => {
-    let finishCreation: () => void = () => {};
-    createModelDocument.mockImplementationOnce(() => new Promise<undefined>((resolve) => {
-      finishCreation = () => resolve(undefined);
-    }));
-    renderSurface();
-    await userEvent.type(screen.getByRole("textbox", { name: "Chat prompt" }), "A new game");
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    const model = within(cards).getByRole("button", { name: /^3D model / });
-    await userEvent.dblClick(model);
-
-    expect(createModelDocument).toHaveBeenCalledTimes(1);
-    // A card that turns off gains a tooltip, which remounts it: query again.
-    const modelCard = (): HTMLElement =>
-      within(cards).getByRole("button", { name: /^3D model / });
-    expect(modelCard()).toHaveAttribute("aria-disabled", "true");
-    const game = within(cards).getByRole("button", { name: /^Game / });
-    expect(game).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("button", { name: "Send to chat" })).toBeDisabled();
-    await userEvent.click(game);
-    expect(managerCreateWorkflow).not.toHaveBeenCalled();
-    finishCreation();
-    await waitFor(() => expect(modelCard()).not.toHaveAttribute("aria-disabled"));
-  });
-
-  it("does not complete describe-idea when chat merely starts", async () => {
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    expect(openProject).not.toHaveBeenCalled();
-    expect(useOnboardingStore.getState().completedSteps).not.toContain(
-      "describe-idea"
-    );
-    // The finished run that follows completes it (see workflowUpdates).
-    expect(useOnboardingStore.getState().ideaDescribed).toBe(true);
-  });
-
-  it("does not complete a guided flow when an entry card starts", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(
-      within(cards).getByRole("button", { name: /^Create storyboard / })
-    );
-
-
-    await waitFor(() => expect(createStoryboard).toHaveBeenCalled());
-    expect(useOnboardingStore.getState().completedSteps).not.toContain(
-      "start-guided-flow"
-    );
-  });
-
-  it("guides from the checklist pills to the cards, the composer, and + New", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    await user.click(
-      screen.getByRole("button", { name: "Start a guided flow" })
-    );
-    expect(document.getElementById("guided-flows")).not.toBeNull();
-    await user.click(
-      screen.getByRole("button", { name: "Describe what you want to make" })
-    );
-    expect(screen.getByPlaceholderText(/Describe what you want to create/)).toHaveFocus();
-    // Study 25 C1: the blank documents and examples live in the tab bar's
-    // "+ New" menu, so the pill opens it.
-    expect(useNewTabMenuStore.getState().open).toBe(false);
-    await user.click(
-      screen.getByRole("button", { name: "Open an example or a blank doc" })
-    );
-    expect(useNewTabMenuStore.getState().open).toBe(true);
-    expect(openPageTab).not.toHaveBeenCalledWith("examples");
-  });
-
-  // UX study 17: the plan sign-ins no longer open on launch, so the
-  // checklist's connect pill opens the connect dialog that offers them.
-  it("opens the connect dialog from the connect pill", async () => {
-    hasConfiguredProvider = false;
-    useProviderOnboardingStore.setState({ open: false });
-    const user = userEvent.setup();
-    renderSurface();
-    await user.click(screen.getByRole("button", { name: "Connect an AI provider" }));
-    expect(useProviderOnboardingStore.getState().open).toBe(true);
-  });
-
-  // Plan A6/A7: before a first result, the starters take the checklist's
-  // place, and the guided first task starts a chat with its filled-in prompt.
-  it("opens a first run with the first task in the one prompt box (Home F3)", async () => {
-    useOnboardingStore.setState({ firstResult: false });
-    renderSurface();
-    const starters = screen.getByRole("region", { name: "Start with a result" });
-    expect(within(starters).queryByRole("button", { name: "Send it" })).toBeNull();
-    expect(
-      screen.queryByRole("region", { name: "Getting started checklist" })
-    ).not.toBeInTheDocument();
-    const box = screen.getByRole("textbox", { name: "Chat prompt" });
-    await waitFor(() =>
-      expect((box as HTMLTextAreaElement).value).toMatch(/three ideas for a 30-second video/)
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-    await waitFor(() => expect(peekChatTurn("chat-1")).not.toBeNull());
-    const staged = peekChatTurn("chat-1");
-    const text = staged?.[0].type === "text" ? staged[0].text : "";
-    expect(text).toMatch(/three ideas for a 30-second video about a fox/);
-  });
-
-  // Study 17: newcomers met about ninety choices on Home and could not name
-  // "References · none" (study-17-I4) or tell Studios from examples (I5).
-  // Before a first result, Home keeps the starters, the prompt, the kinds and
-  // the creation cards, and folds the rest behind one button.
-  it("folds the secondary ways to start until the first result", async () => {
-    useOnboardingStore.setState({ firstResult: false });
-    mockNoEntities = true;
-    renderSurface(null, false);
-    expect(screen.queryByRole("group", { name: "Start from a skill" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Studios" })).not.toBeInTheDocument();
-    expect(screen.queryByTestId("current-project-documents")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("recent-projects")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^References · none/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "New project" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Workflow$/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show all ways to start" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Create image / })).toBeInTheDocument();
-
-    // One fold holds the other creation types, the skills and the Studios.
-    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
-    expect(screen.getByRole("group", { name: "Start from a skill" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Studios" })).toBeInTheDocument();
-  });
-
-  // Study 25 C4: the coding-agent card pushed the prompt to the fold on a
-  // first run, so it waits for the first result.
-  it("shows the coding-agent card only after the first result", () => {
-    useOnboardingStore.setState({ firstResult: false });
-    const { unmount } = renderSurface(null, true);
-    expect(screen.queryByTestId("local-agents-card")).not.toBeInTheDocument();
-    unmount();
-
+  it("does not note first run once a first result has already been seen", async () => {
     useOnboardingStore.setState({ firstResult: true });
-    renderSurface(null, true);
-    expect(screen.getByTestId("local-agents-card")).toBeInTheDocument();
-  });
-
-  // Study 25 C5: returning Home folds Studios, the example galleries and the
-  // skill chips behind the first-run control, and keeps the prompt, the
-  // creation cards, the creation-types bar and recent work in view.
-  it.each([
-    ["with the checklist open", false],
-    ["once onboarding is done", true]
-  ])("keeps returning Home's recent work in view and the other starts in one fold, %s", async (_state, dismissed) => {
-    useOnboardingStore.setState({ firstResult: true, dismissed });
-    renderSurface(null, false);
-
-    expect(screen.getByPlaceholderText(/Describe what you want to create/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Attach/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^References · / })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Model · / })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Create image / })).toBeInTheDocument();
-    expect(screen.getByTestId("recent-projects")).toBeInTheDocument();
-    expect(screen.getByTestId("current-project-documents")).toBeInTheDocument();
-
-    expect(screen.queryByRole("group", { name: "Start from a skill" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Studios" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show all ways to start" })).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
-    expect(screen.getByRole("group", { name: "Start from a skill" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Studios" })).toBeInTheDocument();
-    // Examples are the "Ready-made examples" card in the fold and the rail.
-    expect(screen.queryByRole("region", { name: "Explore examples" })).not.toBeInTheDocument();
-    expect(screen.getAllByTestId("recent-projects")).toHaveLength(1);
-    expect(screen.getAllByTestId("current-project-documents")).toHaveLength(1);
-  });
-
-  it("keeps the entities pill on a first run once an entity exists", () => {
-    useOnboardingStore.setState({ firstResult: false });
     renderSurface();
-    expect(screen.getByRole("button", { name: /^References · none/ })).toBeInTheDocument();
+
+    await screen.findByTestId("create-surface");
+    expect(screen.getByTestId("home-setup-menu")).toBeInTheDocument();
+    expect(noteFirstRunViewed).not.toHaveBeenCalled();
   });
 
-  it("shows the checklist until onboarding is done", () => {
-    renderSurface();
-    expect(
-      screen.getByRole("region", { name: "Getting started checklist" })
-    ).toBeInTheDocument();
-  });
-
-  it("hides the checklist once dismissed", () => {
-    useOnboardingStore.setState({ dismissed: true });
-    renderSurface();
-    expect(
-      screen.queryByRole("region", { name: "Getting started checklist" })
-    ).not.toBeInTheDocument();
-  });
-
-  // Study 25 C2: examples are reached from the "Ready-made examples" card
-  // and the rail, so the footer keeps only Tutorials.
-  it("has no footer: Tutorials and Help live in More (Home F8)", () => {
-    useOnboardingStore.setState({ dismissed: true });
-    renderSurface();
-    expect(screen.queryByRole("button", { name: "Tutorials" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Browse examples" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Star on GitHub" })).not.toBeInTheDocument();
-  });
-
-  it("parks a start on provider onboarding and resumes once connected", async () => {
-    hasConfiguredProvider = false;
-    const { refresh } = renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Connect a model and send" }));
-
-    expect(createNewThread).not.toHaveBeenCalled();
-    expect(useProviderOnboardingStore.getState().open).toBe(true);
-
-    hasConfiguredProvider = true;
-    refresh();
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-  });
-
-  // QA round 7: once the key verified, the model menu opened over the still
-  // open provider dialog, and the dialog stayed over the started chat.
-  it("closes the provider dialog when the parked start resumes", async () => {
-    hasConfiguredProvider = false;
-    selectedModel = { provider: "empty", id: "gpt-4o" };
-    const { refresh } = renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Connect a model and send" }));
-    expect(useProviderOnboardingStore.getState().open).toBe(true);
-
-    hasConfiguredProvider = true;
-    refresh();
-    expect(
-      await screen.findByRole("button", { name: "Pick Claude" })
-    ).toBeInTheDocument();
-    expect(useProviderOnboardingStore.getState().open).toBe(false);
-  });
-
-  // A configured provider does not mean a model was picked.
-  it("refuses to start with no model selected, and stages nothing", async () => {
-    selectedModel = { provider: "empty", id: "gpt-4o" };
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    expect(createNewThread).not.toHaveBeenCalled();
-    expect(openProject).not.toHaveBeenCalled();
-    expect(peekChatTurn("chat-1")).toBeNull();
-    expect(addNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "info",
-        content: "Pick a language model and the chat starts."
-      })
-    );
-  });
-
-  // 11 of 12 study sessions stopped here after connecting a key.
-  it("starts with the Settings default language model instead of opening the picker", async () => {
-    selectedModel = { provider: "empty", id: "gpt-4o" };
-    useModelPreferencesStore.getState().setDefault("language_model", {
-      provider: "openai",
-      id: "gpt-5",
-      name: "GPT-5"
-    });
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    expect(setSelectedModel).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "openai", id: "gpt-5" })
-    );
-    expect(screen.queryByRole("button", { name: "Pick Claude" })).toBeNull();
-    expect(addNotification).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: "Pick a language model and the chat starts."
-      })
-    );
-  });
-
-  // Recent projects and examples follow the creation cards, as in the start
-  // page mockup; the open project's own documents come after them.
-  it("puts the project's recent work after the cards", () => {
-    renderSurface();
-    const flows = document.getElementById("guided-flows") as HTMLElement;
-    const docs = screen.getByTestId("current-project-documents");
-    expect(
-      flows.compareDocumentPosition(docs) & 4 /* DOCUMENT_POSITION_FOLLOWING */
-    ).toBeTruthy();
-  });
-
-  // A first-time user who sends before picking a model got an error and had
-  // to send again after picking one. The start now resumes on the pick.
-  it("starts the parked chat once a model is picked", async () => {
-    selectedModel = { provider: "empty", id: "gpt-4o" };
-    const { refresh } = renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-    expect(createNewThread).not.toHaveBeenCalled();
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Pick Claude" })
-    );
-    selectedModel = { provider: "anthropic", id: "claude-sonnet-5" };
-    refresh();
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    // Round 6 F2: the "pick a model" notice stayed over the started chat.
-    const notice = addNotification.mock.calls
-      .map(([n]) => n)
-      .find((n) => n.content === "Pick a language model and the chat starts.");
-    expect(notice?.dedupeKey).toBeDefined();
-    expect(removeNotificationsByKey).toHaveBeenCalledWith(notice.dedupeKey);
-  });
-
-  // BUG F1: the refusal was a dead end — no picker on this screen, and a
-  // message pointing at a composer that is not on it.
-  it("carries the model picker, and opens it when Start is refused", async () => {
-    selectedModel = { provider: "empty", id: "gpt-4o" };
-    renderSurface();
-    expect(
-      screen.getByRole("button", { name: "Select a model" })
-    ).toBeInTheDocument();
-
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Pick Claude" })
-    );
-    expect(setSelectedModel).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "anthropic", id: "claude-sonnet-5" })
-    );
-  });
-
-  it("names the picked model on the chip", () => {
-    selectedModel = {
-      provider: "anthropic",
-      id: "claude-sonnet-5",
-      name: "Claude Sonnet 5"
-    };
-    renderSurface();
-    expect(
-      screen.getByRole("button", { name: "Model · Claude Sonnet 5" })
-    ).toBeInTheDocument();
-  });
-
-  // UX study 4 D6: the picker opened here marked the current model only with
-  // a pin, where a node's picker marks it with a check.
-  it("tells the picker which model is current", async () => {
-    selectedModel = {
-      provider: "anthropic",
-      id: "claude-sonnet-5",
-      name: "Claude Sonnet 5"
-    };
-    renderSurface();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Model · Claude Sonnet 5" })
-    );
-    expect(await screen.findByTestId("picker-current")).toHaveTextContent(
-      "anthropic/claude-sonnet-5"
-    );
-  });
-
-  it("keeps the compose tab when a chat cannot be created", async () => {
-    createNewThread.mockRejectedValueOnce(new Error("offline"));
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    expect(closeTab).not.toHaveBeenCalled();
-    expect(peekChatTurn("chat-1")).toBeNull();
-    // The prompt is still on the screen, so Start can be pressed again.
-    expect(
-      screen.getByPlaceholderText(/Describe what you want to create/)
-    ).toHaveValue("A spot for our desk lamp");
-  });
-  // The prompt box is the project's composer, so it carries the composer's own
-  // triggers rather than making the user reach for the buttons beside it.
-  it("completes a skill from `/` and starts the project on it", async () => {
-    const user = userEvent.setup();
-    renderSurface(null, false);
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await user.type(prompt, "/launch");
-
-    await user.click(
-      await screen.findByTestId("skill-option-launch-commercial")
-    );
-    expect(prompt).toHaveValue("/launch-commercial ");
-
-    await user.paste("A spot for our desk lamp");
-    await user.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    expect(createProject).not.toHaveBeenCalled();
-    const staged = peekChatTurn("chat-1");
-    // The `/name` the user typed is the only one — the starter is not written
-    // in a second time.
-    expect(staged?.[0]).toEqual({
-      type: "text",
-      text: "/launch-commercial A spot for our desk lamp"
-    });
-  });
-
-  // UX research study 4: a text file picked with `@` showed as a broken
-  // picture and was counted as "Files · 1".
-  it("shows a file picked with `@` by its name, not as a reference image", async () => {
-    const user = userEvent.setup();
-    mockMentionAssets = [
-      {
-        id: "notes-asset",
-        name: "meeting-notes.txt",
-        content_type: "text/plain",
-        get_url: "https://example.test/meeting-notes.txt"
-      } as Asset
-    ];
-    renderSurface(null, false);
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await user.click(prompt);
-    await user.paste("When is the next meeting? ");
-    await user.type(prompt, "@meet");
-    await screen.findByText("meeting-notes.txt");
-    // The entity row comes first; the file is the second row.
-    await user.keyboard("{ArrowDown}{Enter}");
-
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "meeting-notes.txt" })).toBeInTheDocument()
-    );
-    expect(screen.getByRole("button", { name: "Files · 1" })).toBeInTheDocument();
-  });
-
-  // UX research study 23: the raw `entity://e1` token read as broken text,
-  // and only the pill reached the picture maker.
-  it("writes an entity picked from `@` by name and adds it to the pill", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await userEvent.type(prompt, "A spot lit by @auro");
-
-    const menu = await screen.findByRole("listbox", { name: "References" });
-    await userEvent.click(within(menu).getByText("Aurora lamp"));
-
-    expect(prompt).toHaveValue("A spot lit by Aurora lamp ");
-    expect(
-      screen.getByRole("button", { name: /· Aurora lamp/ })
-    ).toBeInTheDocument();
-  });
-
-  // The composer opens chat; the guided cards open their own flows.
-  it.each([
-    ["a plain prompt", "A spot for our desk lamp"],
-    ["a `/skill` prompt", "/launch-commercial A spot for our desk lamp"]
-  ])("opens normal chat for %s and never mounts the flow", async (
-    _name,
-    promptText
-  ) => {
-    const user = userEvent.setup();
-    renderSurface();
-    await user.click(screen.getByPlaceholderText(/Describe what you want to create/));
-    await user.paste(promptText);
-    await user.click(screen.getByRole("button", { name: "Send to chat" }));
-
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    expect(peekChatTurn("chat-1")?.[0]).toEqual({
-      type: "text",
-      text: promptText
-    });
-    expect(createProject).not.toHaveBeenCalled();
-    expect(openProject).not.toHaveBeenCalled();
-    expect(createStoryboard).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("setup-flow")).not.toBeInTheDocument();
-  });
-
-  it("keeps home available while two guided flows open in separate tabs", async () => {
-    openTab.mockImplementation((input: { type: string; ref: string }) => `${input.type}:${input.ref}`);
-    const client = new QueryClient();
-    render(
-      <ThemeProvider theme={mockTheme}>
-        <NewProjectSurface />
-      </ThemeProvider>,
-      { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> }
-    );
-
-    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
-    await userEvent.click(screen.getByRole("button", { name: /^Create storyboard Plan scenes/ }));
-
-    await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ type: "guided-flow", setupTarget: expect.objectContaining({ kind: "storyboard" }) })));
-
-    await userEvent.click(await screen.findByRole("button", { name: /^Create app / }));
-
-    await waitFor(() => expect(openTab.mock.calls.filter(([input]) => input.type === "guided-flow")).toHaveLength(2));
-
-    const flowTabs = openTab.mock.calls.filter(([input]) => input.type === "guided-flow").map(([input]) => input);
-    expect(flowTabs[0].ref).not.toBe(flowTabs[1].ref);
-    expect(flowTabs.map((tab) => tab.setupTarget.kind)).toEqual(["storyboard", "app"]);
-    expect(await screen.findByRole("group", { name: "Start with a guided flow" })).toBeInTheDocument();
-  });
-
-  it("opens the Effects gallery from its studio instead of a guided flow", async () => {
-    renderSurface();
-    const studios = screen.getByRole("region", { name: "Studios" });
-    await userEvent.click(
-      within(studios).getByRole("button", { name: /^Animate a photo/ })
-    );
-    expect(openPageTab).toHaveBeenCalledWith("effects");
-    expect(createStoryboard).not.toHaveBeenCalled();
-    expect(createProject).not.toHaveBeenCalled();
-  });
-
-  it("puts a skill studio's starter in the prompt and keeps it on a second click", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await userEvent.type(prompt, "A spot for our desk lamp");
-    const tile = within(screen.getByRole("region", { name: "Studios" })).getByRole(
-      "button",
-      { name: /^Product ad/ }
-    );
-    await userEvent.click(tile);
-    expect(prompt).toHaveValue("/launch-commercial A spot for our desk lamp");
-    await userEvent.click(tile);
-    expect(prompt).toHaveValue("/launch-commercial A spot for our desk lamp");
-  });
-
-  it("starts the storyboard flow from the Film a scene studio", async () => {
-    renderSurface();
-    await userEvent.click(
-      within(screen.getByRole("region", { name: "Studios" })).getByRole("button", {
-        name: /^Film a scene/
-      })
-    );
-    await waitFor(() => expect(createStoryboard).toHaveBeenCalled());
-  });
-
-  it("starts a guided card in the current project without a destination dialog", async () => {
-    renderSurface();
-    await userEvent.click(
-      screen.getByRole("button", { name: /^Create storyboard Plan scenes/ })
-    );
-    expect(screen.queryByText("Start Storyboard in…")).not.toBeInTheDocument();
-    await waitFor(() => expect(createStoryboard).toHaveBeenCalled());
-    expect(createProject).not.toHaveBeenCalled();
-  });
-
-  // Study 6: a pill then a guided card put "/game-direction" in the flow's
-  // idea field and its tab name. The flow takes the ask, not the command.
-  it("leaves a starter's command out of the idea a guided card carries", async () => {
-    renderSurface();
-    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
-    await userEvent.type(prompt, "A spot for our desk lamp");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Launch commercial" })
-    );
-    expect(prompt).toHaveValue("/launch-commercial A spot for our desk lamp");
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
+  it("migrates a legacy sessionStorage guided target into a guided-flow tab", async () => {
+    window.sessionStorage.setItem(
+      "nodetool-guided-setup-target",
+      JSON.stringify({
+        version: 1,
+        target: {
+          kind: "storyboard",
+          id: "board-1",
+          projectId: "p1",
+          name: "Opening",
+          ownsProject: false
+        }
       })
     );
 
-    await waitFor(() => expect(createStoryboard).toHaveBeenCalled());
-    expect(createStoryboard).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "A spot for our desk lamp",
-        document: expect.objectContaining({ brief: "A spot for our desk lamp" })
-      })
-    );
-  });
-
-  it("opens the storyboard flow on the card, carrying the typed prompt", async () => {
     renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
-      })
-    );
 
-
-    expect(createProject).not.toHaveBeenCalled();
-    expect(createStoryboard).toHaveBeenCalledWith({
-      name: "A spot for our desk lamp",
-      projectId: "default",
-      document: expect.objectContaining({
-        brief: "A spot for our desk lamp",
-        setupStage: "idea"
-      })
-    });
-    // The tab is the flow now, and the project agent was never started.
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent("b7");
-    expect(openProject).not.toHaveBeenCalled();
-  });
-
-  it("mounts a hidden video flow tab as an inactive timeline", async () => {
-    render(
-      <ThemeProvider theme={mockTheme}>
-        <QueryClientProvider client={new QueryClient()}>
-          <NewProjectSurface
-            flowRef="flow-v"
-            active={false}
-            initialSetupTarget={{
-              kind: "video",
-              id: "seq-v",
-              projectId: "p1",
-              name: "Video",
-              ownsProject: false
-            }}
-          />
-        </QueryClientProvider>
-      </ThemeProvider>
-    );
-
-    expect(await screen.findByTestId("setup-flow")).toHaveAttribute(
-      "data-active",
-      "false"
-    );
-  });
-
-  it("restores a guided tab from its saved target after remounting", async () => {
-    const first = renderSurface();
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
-      })
-    );
-
-
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent("b7");
-    expect(createStoryboard).toHaveBeenCalledTimes(1);
-
-    const createdTab = openTab.mock.calls.find(([input]) => input.type === "guided-flow")?.[0] as FlowTab | undefined;
-    expect(createdTab).toBeDefined();
-
-    first.unmount();
-    renderSurface(createdTab ? { ref: createdTab.ref, setupTarget: createdTab.setupTarget } : null);
-
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent("b7");
-    expect(createStoryboard).toHaveBeenCalledTimes(1);
-  });
-
-  // All seven flows are built, so no card names a phase any more. The check
-  // that matters now is that each one starts its own document kind rather than
-  // falling through to the project agent (D2).
-  it("offers all seven flows, none of them disabled", () => {
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    for (const title of [
-      "Reference",
-      "Storyboard",
-      "Video",
-      "Script",
-      "Image",
-      "Workflow",
-      "Game",
-      "App"
-    ]) {
-      expect(
-        within(cards).getByRole("button", { name: flowCardName(title) })
-      ).not.toHaveAttribute("aria-disabled");
-    }
-  });
-
-  it("opens a Video generation tab when clicking the Create video card", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Create video / }));
-
-    await waitFor(() =>
-      expect(openCreateSession).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ mode: "video" })
-      )
-    );
-    expect(createNewThread).not.toHaveBeenCalled();
-  });
-
-  it("reports an error when opening the Video generation tab fails", async () => {
-    const user = userEvent.setup();
-    openCreateSession.mockRejectedValueOnce(new Error("Thread refused"));
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Create video / }));
-
-    await waitFor(() =>
-      expect(addNotification).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "error" })
-      )
-    );
-  });
-
-  it.each([
-    ["Reference", () => openTab],
-    ["Video", () => openCreateSession],
-    ["Script", () => createScript],
-    ["Image", () => openCreateSession],
-    ["Workflow", () => managerCreateWorkflow],
-    ["Game", () => managerCreateWorkflow]
-  ])("starts the %s flow from its own card", async (title, mock) => {
-    const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(
-      within(cards).getByRole("button", { name: flowCardName(title) })
-    );
-
-
-    await waitFor(() => expect(mock()).toHaveBeenCalled());
-  });
-
-  it("starts the entity flow with the project prompt as its descriptor", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    await user.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A red fox in a blue coat"
-    );
-
-    await user.click(
-      screen.getByRole("button", {
-        name: /^Reference Create a reusable character/
-      })
-    );
-
-
-    expect(createProject).not.toHaveBeenCalled();
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent(
-      "entity:A red fox in a blue coat"
-    );
-  });
-
-  it("starts the game flow on a workflow that carries the brief", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    await user.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A fox collects acorns"
-    );
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Game / }));
-
-    expect(await screen.findByTestId("game-setup-flow")).toHaveTextContent(
-      "wf-new"
-    );
-    expect(managerCreateWorkflow).toHaveBeenCalledWith(
-      expect.objectContaining({
-        settings: expect.objectContaining({
-          game: expect.objectContaining({
-            stage: "idea",
-            brief: "A fox collects acorns",
-            template: "topdown"
-          })
-        })
-      })
-    );
-    expect(createGame).not.toHaveBeenCalled();
-    expect(createProject).not.toHaveBeenCalled();
-  });
-
-  // Study 6 (I1): a page with a box, a button and a result had no entry on
-  // home, and the blank app builder ran nothing.
-  it("starts the App flow with the brief and opens the built app", async () => {
-    const user = userEvent.setup();
-    renderSurface(null, false);
-    await user.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A page that writes a product blurb"
-    );
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Create app / }));
-
-    expect(await screen.findByTestId("app-setup-flow")).toHaveTextContent(
-      "A page that writes a product blurb"
-    );
-    await user.click(screen.getByRole("button", { name: "Finish app" }));
     await waitFor(() =>
       expect(openTab).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: "application",
-          ref: "app-1",
-          mode: "view"
+          type: "guided-flow",
+          title: "Opening",
+          projectId: "p1"
         })
       )
     );
+    expect(window.sessionStorage.getItem("nodetool-guided-setup-target")).toBeNull();
   });
 
-  // Study 6 (I6): people looking for the game maker missed the Game card
-  // behind "More formats". The bar that folds it away names games, and opens
-  // onto the card.
-  it("names games on the creation-types bar and starts Game from it", async () => {
-    const user = userEvent.setup();
-    renderSurface(null, false);
-    const more = screen.getByRole("button", {
-      name: /^More ways to start .*games/
-    });
-    expect(more).toHaveAttribute("aria-expanded", "false");
-
-    await user.click(more);
-    await user.click(screen.getByRole("button", { name: /^Game / }));
-
-    expect(await screen.findByTestId("game-setup-flow")).toHaveTextContent(
-      "wf-new"
-    );
-  });
-
-  it.each(["Workflow", "Game"])(
-    "assigns a current-project %s document to that project",
-    async (title) => {
-      const user = userEvent.setup();
-      actualTabsStore.useWorkspaceTabsStore.setState({
-        activeProjectId: "current-project"
-      });
-      renderSurface();
-      const cards = screen.getByRole("group", {
-        name: "Start with a guided flow"
-      });
-
-      await user.click(
-        within(cards).getByRole("button", { name: flowCardName(title) })
-      );
-
-
-      await waitFor(() =>
-        expect(managerCreateWorkflow).toHaveBeenCalledWith(
-          expect.objectContaining({ project_id: "current-project" })
-        )
-      );
-    }
-  );
-
-  // BUG: the video flow's enabled "Start from a script" card did nothing —
-  // the host was rendered without the callback it hands the brief to.
-  it("hands the video brief to the script flow", async () => {
-    const user = userEvent.setup();
+  it("mounts a hidden video flow tab as an inactive timeline", () => {
     renderSurface({
-      ref: "flow-vid-1",
-      setupTarget: {
+      flowRef: "flow-v",
+      active: false,
+      initialSetupTarget: {
         kind: "video",
-        id: "seq-1",
-        projectId: "default",
-        name: "A spot for our desk lamp",
+        id: "seq-v",
+        projectId: "p1",
+        name: "Video",
         ownsProject: false
       }
     });
 
-    await screen.findByTestId("setup-flow");
-    await user.click(
-      screen.getByRole("button", { name: "Start from a script" })
-    );
-
-    await waitFor(() =>
-      expect(createScript).toHaveBeenCalledWith({
-        name: "A spot for our desk lamp",
-        projectId: "default",
-        document: expect.objectContaining({
-          setup: { stage: "idea", brief: "A spot for our desk lamp" }
-        })
-      })
-    );
-    // The tab is the script flow now.
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent(
-      "script-1"
-    );
+    expect(screen.getByTestId("setup-flow")).toHaveAttribute("data-active", "false");
   });
 
-  // The creative context typed on the video flow's step 1 was dropped when
-  // the draft was discarded for a script.
-  it("carries the video flow's creative context into the script it starts", async () => {
+  it("hands the video brief, creative context, and carried entities to the script flow", async () => {
     const user = userEvent.setup();
+    mockActiveTabId = "guided-flow:flow-v";
     renderSurface({
-      ref: "flow-vid-2",
-      setupTarget: {
+      flowRef: "flow-v",
+      initialSetupTarget: {
         kind: "video",
-        id: "seq-1",
-        projectId: "default",
-        name: "A spot for our desk lamp",
-        ownsProject: false
-      }
-    });
-
-    await screen.findByTestId("setup-flow");
-    await user.click(
-      screen.getByRole("button", { name: "Start from a script with context" })
-    );
-
-    await waitFor(() =>
-      expect(createScript).toHaveBeenCalledWith(
-        expect.objectContaining({
-          document: expect.objectContaining({
-            creative_context: {
-              schema_version: 1,
-              tone: "Warm, minimal, night-time mood"
-            }
-          })
-        })
-      )
-    );
-  });
-
-  // The video card took the picked entity, so the script it hands off to
-  // carries it too, the way the Script card would have.
-  it("carries the video card's entities into the script it starts", async () => {
-    const user = userEvent.setup();
-    renderSurface({
-      ref: "flow-vid-3",
-      setupTarget: {
-        kind: "video",
-        id: "seq-1",
-        projectId: "default",
-        name: "A spot for our desk lamp",
+        id: "seq-v",
+        projectId: "p1",
+        name: "Video",
         ownsProject: false,
-        carried: {
-          references: [],
-          entityIds: ["e1"]
-        }
+        carried: { references: [], entityIds: ["e1"] }
       }
     });
 
-    await screen.findByTestId("setup-flow");
-    await user.click(
-      screen.getByRole("button", { name: "Start from a script" })
-    );
+    await user.click(screen.getByRole("button", { name: "Start from script" }));
 
     await waitFor(() =>
       expect(createScript).toHaveBeenCalledWith(
         expect.objectContaining({
+          projectId: "p1",
           document: expect.objectContaining({
-            setup: expect.objectContaining({ entity_ids: ["e1"] })
+            creative_context: { mood: "tense" },
+            setup: expect.objectContaining({
+              brief: "Storm at dawn",
+              entity_ids: ["e1"]
+            })
           })
         })
       )
     );
+    expect(timelineDelete).toHaveBeenCalledWith({ id: "seq-v" });
+    expect(screen.getByTestId("setup-flow")).toHaveAttribute("data-kind", "script");
   });
 
-  // BUG: every card stayed visually live while `starting` made its handler a
-  // no-op, so a second click looked accepted and did nothing.
-  it("marks the chosen card busy and turns the other cards off", async () => {
+  it("copies an example workflow, discards the placeholder, and opens the finished tab", async () => {
     const user = userEvent.setup();
-    let release: (script: { id: string }) => void = () => {};
-    createScript.mockImplementationOnce(
-      () =>
-        new Promise<{ id: string }>((resolve) => {
-          release = resolve;
-        })
-    );
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
+    mockActiveTabId = "guided-flow:flow-wf";
+    renderSurface({
+      flowRef: "flow-wf",
+      initialSetupTarget: {
+        kind: "workflow",
+        id: "wf-placeholder",
+        projectId: "default",
+        name: "My flow",
+        ownsProject: false
+      }
     });
 
-    await user.click(within(cards).getByRole("button", { name: /^Script / }));
-
-    expect(createProject).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(
-        within(cards).getByRole("button", { name: /^Script / })
-      ).toHaveAttribute("aria-disabled", "true")
-    );
-    expect(within(cards).getByText("Creating…")).toBeInTheDocument();
-    expect(
-      within(cards).getByRole("button", { name: /^Script / })
-    ).toHaveAttribute("aria-disabled", "true");
-    expect(
-      within(cards).getByRole("button", { name: /^Create video / })
-    ).toHaveAttribute("aria-disabled", "true");
-
-    // A competing card is inert while the first flow is in flight.
-    await user.click(within(cards).getByRole("button", { name: /^Create video / }));
-    expect(createTimeline).not.toHaveBeenCalled();
-
-    release({ id: "script-1" });
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent(
-      "script-1"
-    );
-  });
-
-  // The tab already points at the copy when the placeholder is discarded, so
-  // a failed discard has to leave the copy opening rather than a blank tab.
-  it("opens the example copy even when the placeholder cannot be removed", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-
-    await screen.findByTestId("setup-flow");
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    workflowDelete.mockRejectedValueOnce(new Error("offline"));
     await user.click(screen.getByRole("button", { name: "Copy the example" }));
 
-    await waitFor(() => expect(exampleCopyId).toHaveBeenCalledWith("wf-example"));
-    expect(addNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "warning",
-        content: expect.stringContaining("offline")
-      })
+    await waitFor(() =>
+      expect(openTab).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "workflow",
+          ref: "wf-example",
+          projectId: "default"
+        })
+      )
     );
+    expect(workflowDelete).toHaveBeenCalledWith({ id: "wf-placeholder" });
+    expect(closeTab).toHaveBeenCalledWith("guided-flow:flow-wf");
+    expect(useOnboardingStore.getState().completedSteps).toContain("start-guided-flow");
+  });
+
+  it("warns and still opens the example copy if deleting the placeholder fails", async () => {
+    const user = userEvent.setup();
+    workflowDelete.mockRejectedValueOnce(new Error("boom"));
+    mockActiveTabId = "guided-flow:flow-wf";
+    renderSurface({
+      flowRef: "flow-wf",
+      initialSetupTarget: {
+        kind: "workflow",
+        id: "wf-placeholder",
+        projectId: "default",
+        name: "My flow",
+        ownsProject: false
+      }
+    });
+
+    await user.click(screen.getByRole("button", { name: "Copy the example" }));
+
+    await waitFor(() => expect(addNotification).toHaveBeenCalled());
     expect(openTab).toHaveBeenCalledWith(
       expect.objectContaining({ type: "workflow", ref: "wf-example" })
     );
   });
 
-  // PRD § 11.1: the listed example carries an empty graph, so the copy is a
-  // new row and the placeholder the card made has to go — with its project.
-  it("copies the picked example and discards the placeholder workflow", async () => {
+  it("holds a finish while the guided tab is in the background and completes on focus", async () => {
     const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-
-    await screen.findByTestId("setup-flow");
-    // The copy is a second create, and it lands in its own row.
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    await user.click(screen.getByRole("button", { name: "Copy the example" }));
-
-    await waitFor(() => expect(exampleCopyId).toHaveBeenCalledWith("wf-example"));
-    // Copied from the package and seed, because the listing has no graph.
-    expect(managerCreateWorkflow).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        name: "Movie Posters",
-        project_id: "default"
-      }),
-      "nodetool-base",
-      "movie_posters"
-    );
-    // The empty placeholder is gone; the project the creator asked for stays
-    // and is what the copy opens in.
-    expect(workflowDelete).toHaveBeenCalledWith({ id: "wf-new" });
-    expect(projectDelete).not.toHaveBeenCalled();
-    expect(openTab).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "workflow",
-        ref: "wf-example",
-        projectId: "default"
-      })
-    );
-  });
-
-  it("opens the finished document without switching projects", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-
-    await screen.findByTestId("setup-flow");
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    await user.click(screen.getByRole("button", { name: "Copy the example" }));
-
-    await waitFor(() => expect(openTab).toHaveBeenCalled());
-    expect(openProject).not.toHaveBeenCalled();
-    const documentCall = openTab.mock.calls.findIndex(([input]) => input.type === "workflow");
-    expect(documentCall).toBeGreaterThan(-1);
-    expect(closeTab).toHaveBeenCalled();
-    expect(useOnboardingStore.getState().completedSteps).toContain("start-guided-flow");
-  });
-
-  // Every tab stays mounted, so a flow can finish while the creator is in
-  // another tab. Its hand-off waits, rather than pulling them away.
-  it("holds a finish that lands while the guided tab is in the background", async () => {
-    const user = userEvent.setup();
-    const view = renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-    await screen.findByTestId("setup-flow");
-    const guidedTab = mockActiveTabId;
     mockActiveTabId = "chat:elsewhere";
-    view.refresh();
+    const target: GuidedFlowTarget = {
+      kind: "workflow",
+      id: "wf-new",
+      projectId: "default",
+      name: "My flow",
+      ownsProject: false
+    };
+    const view = renderSurface({ flowRef: "flow-wf", initialSetupTarget: target });
 
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    await user.click(screen.getByRole("button", { name: "Copy the example" }));
-    await waitFor(() => expect(exampleCopyId).toHaveBeenCalled());
-    expect(
-      openTab.mock.calls.some(([input]) => input.type === "workflow")
-    ).toBe(false);
-    expect(openProject).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Build" }));
+    expect(openTab).not.toHaveBeenCalled();
 
-    mockActiveTabId = guidedTab;
-    view.refresh();
+    mockActiveTabId = "guided-flow:flow-wf";
+    view.rerender(
+      <ThemeProvider theme={mockTheme}>
+        <QueryClientProvider client={new QueryClient()}>
+          <NewProjectSurface flowRef="flow-wf" initialSetupTarget={target} />
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+
     await waitFor(() =>
-      expect(
-        openTab.mock.calls.some(([input]) => input.type === "workflow")
-      ).toBe(true)
+      expect(openTab).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "workflow", ref: "wf-new" })
+      )
     );
   });
 
-  // The build opens the flow's own workflow so its node tools can reach the
-  // canvas. The creator is then looking at the document the flow made, so the
-  // hand-off goes ahead and the guided tab closes instead of staying beside it.
-  it("finishes while the flow's own workflow tab is in front", async () => {
+  it("finishes immediately when the flow's own workflow tab is active", async () => {
     const user = userEvent.setup();
-    const view = renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-    await screen.findByTestId("setup-flow");
-    const guidedTab = mockActiveTabId;
     mockActiveTabId = "workflow:wf-new";
-    view.refresh();
+    renderSurface({
+      flowRef: "flow-wf",
+      initialSetupTarget: {
+        kind: "workflow",
+        id: "wf-new",
+        projectId: "default",
+        name: "My flow",
+        ownsProject: false
+      }
+    });
 
     await user.click(screen.getByRole("button", { name: "Build" }));
 
-    await waitFor(() => expect(closeTab).toHaveBeenCalledWith(guidedTab));
-    expect(
-      openTab.mock.calls.some(([input]) => input.type === "workflow")
-    ).toBe(true);
-  });
-
-  // The document is done, so the flow has no step left: a failed project
-  // open keeps a way to try the hand-off again instead of a blank tab.
-  it("offers to open the document again when its project did not open", async () => {
-    const user = userEvent.setup();
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "other-project" });
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-    await screen.findByTestId("setup-flow");
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "current-project" });
-
-    openProject.mockResolvedValueOnce(false);
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    await user.click(screen.getByRole("button", { name: "Copy the example" }));
-
-    const retry = await screen.findByRole("button", {
-      name: "Open your workflow"
-    });
-    expect(
-      openTab.mock.calls.some(([input]) => input.type === "workflow")
-    ).toBe(false);
-    await user.click(retry);
-    await waitFor(() =>
-      expect(
-        openTab.mock.calls.some(([input]) => input.type === "workflow")
-      ).toBe(true)
+    await waitFor(() => expect(closeTab).toHaveBeenCalledWith("guided-flow:flow-wf"));
+    expect(openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "workflow", ref: "wf-new" })
     );
   });
 
-  // The flow's last button goes with the flow, so focus would drop to the
-  // page. It moves to the one control that retries the hand-off.
-  it("puts focus on the retry when the finished document's project did not open", async () => {
+  it("offers a focused retry and bug report when opening the target project fails", async () => {
     const user = userEvent.setup();
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "other-project" });
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-    await screen.findByTestId("setup-flow");
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "current-project" });
-
+    mockActiveTabId = "guided-flow:flow-wf";
+    mockActiveProjectId = "current-project";
     openProject.mockResolvedValueOnce(false);
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    await user.click(screen.getByRole("button", { name: "Copy the example" }));
-
-    const retry = await screen.findByRole("button", {
-      name: "Open your workflow"
+    renderSurface({
+      flowRef: "flow-wf",
+      initialSetupTarget: {
+        kind: "workflow",
+        id: "wf-new",
+        projectId: "other-project",
+        name: "My flow",
+        ownsProject: false
+      }
     });
+
+    await user.click(screen.getByRole("button", { name: "Build" }));
+
+    const retry = await screen.findByRole("button", { name: "Open your workflow" });
     await waitFor(() => expect(retry).toHaveFocus());
-  });
+    expect(openTab).not.toHaveBeenCalled();
 
-  // Every error surface carries a Report control (components/AGENTS.md).
-  it("lets the creator report a hand-off whose project did not open", async () => {
-    const user = userEvent.setup();
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "other-project" });
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Create workflow / }));
-    await screen.findByTestId("setup-flow");
-    actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: "current-project" });
-
-    openProject.mockResolvedValueOnce(false);
-    managerCreateWorkflow.mockResolvedValueOnce({ id: "wf-example" });
-    await user.click(screen.getByRole("button", { name: "Copy the example" }));
-    await screen.findByRole("button", { name: "Open your workflow" });
-
-    await user.click(
-      screen.getByRole("button", { name: "Report this failure" })
-    );
+    await user.click(screen.getByRole("button", { name: "Report this failure" }));
     expect(useBugReportStore.getState().context).toMatchObject({
       source: "manual",
       errorText: "Your workflow is ready, but its project did not open."
     });
-  });
 
-  it("opens the image generation tab in the selected project", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    const cards = screen.getByRole("group", {
-      name: "Start with a guided flow"
-    });
-
-    await user.click(within(cards).getByRole("button", { name: /^Create image / }));
-
-
+    await user.click(retry);
     await waitFor(() =>
-      expect(openCreateSession).toHaveBeenCalledWith(
-        "default",
-        expect.objectContaining({ mode: "image" })
+      expect(openTab).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "workflow", ref: "wf-new" })
       )
     );
-    expect(openProject).not.toHaveBeenCalled();
-    expect(useOnboardingStore.getState().completedSteps).not.toContain("start-guided-flow");
   });
 
-  // "Change flow" on step 1: the brief comes back to the composer and the
-  // draft leaves nothing behind — no document, and no empty project row.
-  it("returns to the composer with the brief, and deletes the draft", async () => {
+  it("opens a built app in view mode and opens the entities page after entity setup", async () => {
     const user = userEvent.setup();
-    renderSurface();
-    await user.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
-      })
-    );
-
-    await screen.findByTestId("setup-flow");
-
-    await user.click(screen.getByRole("button", { name: "Change flow" }));
-
-    expect(projectDelete).not.toHaveBeenCalled();
-    expect(storyboardDelete).toHaveBeenCalledWith({ id: "b7" });
-    // The entry cards are back, with what was typed in step 1 in the box.
-    expect(
-      await screen.findByRole("group", { name: "Start with a guided flow" })
-    ).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Describe what you want to create/)).toHaveValue(
-      "A board I did not want"
-    );
-  });
-
-  // The flow runs in its own tab, whose composer starts empty. Change flow
-  // refills it with the references and entities the Home composer held (O6).
-  it("brings the references and entities back with the brief", async () => {
-    createAsset.mockResolvedValue({
-      id: "reference-asset",
-      name: "lamp.png",
-      content_type: "image/png"
+    mockActiveTabId = "guided-flow:flow-app";
+    const first = renderSurface({
+      flowRef: "flow-app",
+      initialSetupTarget: {
+        kind: "app",
+        id: "app-draft",
+        projectId: "default",
+        name: "New app",
+        ownsProject: false
+      }
     });
-    const user = userEvent.setup();
-    renderSurface();
-    await user.upload(
-      screen.getByLabelText("Attach files"),
-      new File(["image bytes"], "lamp.png", { type: "image/png" })
-    );
-    await screen.findByRole("button", { name: "Files · 1" });
-    await user.click(screen.getByRole("button", { name: /^References · none/ }));
-    await user.click(screen.getByRole("button", { name: "Aurora lamp" }));
-    await user.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Finish app" }));
     await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: /^References for this project/ })
-      ).not.toBeInTheDocument()
-    );
-    await user.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
-      })
-    );
-
-    await screen.findByTestId("setup-flow");
-    await user.click(screen.getByRole("button", { name: "Change flow" }));
-
-    expect(
-      await screen.findByRole("button", { name: "Files · 1" })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /^References · Aurora lamp/ })
-    ).toBeInTheDocument();
-  });
-
-  // The composer's own context: the board takes the picked entities, and the
-  // flows with nowhere to put a reference image say so rather than drop it.
-  it("carries the picked entities into the board", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    await user.click(
-      screen.getByRole("button", { name: /^References · none/ })
-    );
-    await user.click(screen.getByRole("button", { name: "Aurora lamp" }));
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: /^References for this project/ })
-      ).not.toBeInTheDocument()
-    );
-
-    await user.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
-      })
-    );
-
-
-    await waitFor(() =>
-      expect(createStoryboard).toHaveBeenCalledWith(
+      expect(openTab).toHaveBeenCalledWith(
         expect.objectContaining({
-          document: expect.objectContaining({ entityIds: ["e1"] })
+          type: "application",
+          ref: "app-42",
+          mode: "view",
+          title: "Invoice helper"
         })
       )
     );
-  });
+    first.unmount();
 
-  it("opens the video generation tab when entities are picked on Home", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-    await user.click(screen.getByRole("button", { name: /^References · none/ }));
-    await user.click(screen.getByRole("button", { name: "Aurora lamp" }));
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: /^References for this project/ })
-      ).not.toBeInTheDocument()
-    );
-
-    await user.click(
-      screen.getByRole("button", {
-        name: /^Create video /
-      })
-    );
-
-    await waitFor(() =>
-      expect(openCreateSession).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ mode: "video" })
-      )
-    );
-    // Create carries the picked entity as its token, which the server
-    // expands when the take is generated (UX research study 23).
-    expect(openCreateSession).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ prompt: expect.stringContaining("entity://e1") })
-    );
-    expect(addNotification).not.toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining("Aurora lamp") })
-    );
-  });
-
-  // A flow filed into the open project leaves that project where it is:
-  // "Change flow" drops the draft but never the row it did not make.
-  it("files into the open project and leaves it on change flow", async () => {
-    actualTabsStore.useWorkspaceTabsStore.setState({
-      activeProjectId: "p-current"
+    mockActiveTabId = "guided-flow:flow-entity";
+    renderSurface({
+      flowRef: "flow-entity",
+      initialSetupTarget: {
+        kind: "entity",
+        id: "entity-draft",
+        projectId: "default",
+        name: "New reference",
+        ownsProject: false
+      }
     });
-    renderSurface();
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A spot for our desk lamp"
-    );
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: /^Create storyboard Plan scenes/
-      })
-    );
+    await user.click(screen.getByRole("button", { name: "Finish entity" }));
+    expect(openPageTab).toHaveBeenCalledWith("entities");
+    expect(closeTab).toHaveBeenCalledWith("guided-flow:flow-entity");
+  });
 
+  it("creates a blank game and discards the setup workflow", async () => {
+    const user = userEvent.setup();
+    mockActiveTabId = "guided-flow:flow-game";
+    renderSurface({
+      flowRef: "flow-game",
+      initialSetupTarget: {
+        kind: "game",
+        id: "wf-game",
+        projectId: "default",
+        name: "Dungeon",
+        ownsProject: false
+      }
+    });
 
-    // No project row is made — the board is filed into the open project.
+    await user.click(screen.getByRole("button", { name: "Blank 2D" }));
+
     await waitFor(() =>
-      expect(createStoryboard).toHaveBeenCalledWith({
-        name: "A spot for our desk lamp",
+      expect(openTab).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "game", ref: "game-7", title: "Dungeon" })
+      )
+    );
+    expect(workflowDelete).toHaveBeenCalledWith({ id: "wf-game" });
+  });
+
+  it("deletes the draft document and closes the guided tab on Change flow", async () => {
+    const user = userEvent.setup();
+    mockActiveTabId = "guided-flow:flow-sb";
+    renderSurface({
+      flowRef: "flow-sb",
+      initialSetupTarget: {
+        kind: "storyboard",
+        id: "b7",
         projectId: "p-current",
-        document: expect.objectContaining({
-          brief: "A spot for our desk lamp",
-          setupStage: "idea"
-        })
-      })
-    );
-    expect(createProject).not.toHaveBeenCalled();
-    expect(await screen.findByTestId("setup-flow")).toHaveTextContent("b7");
+        name: "Board",
+        ownsProject: false
+      }
+    });
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Change flow" })
-    );
+    await user.click(screen.getByRole("button", { name: "Change flow" }));
 
-    await waitFor(() =>
-      expect(storyboardDelete).toHaveBeenCalledWith({ id: "b7" })
-    );
+    await waitFor(() => expect(storyboardDelete).toHaveBeenCalledWith({ id: "b7" }));
     expect(projectDelete).not.toHaveBeenCalled();
-    expect(
-      await screen.findByRole("group", { name: "Start with a guided flow" })
-    ).toBeInTheDocument();
+    expect(closeTab).toHaveBeenCalledWith("guided-flow:flow-sb");
   });
 });
-
-it("leads with five creation types and reveals the others on request", async () => {
-    renderSurface(null, false);
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    for (const title of ["image", "video", "storyboard", "app", "workflow"]) {
-      expect(
-        within(cards).getByRole("button", { name: new RegExp(`^Create ${title} `) })
-      ).toBeInTheDocument();
-    }
-    expect(within(cards).queryByRole("button", { name: /^Read aloud/ })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
-    for (const title of ["Script", "Read aloud", "Game", "Reference", "3D model"]) {
-      expect(
-        within(cards).getByRole("button", { name: new RegExp(`^${title} `) })
-      ).toBeInTheDocument();
-    }
-    // A blank 3D game is the Game flow's own first-step alternative.
-    expect(screen.queryByRole("combobox", { name: "Game type" })).not.toBeInTheDocument();
-  });
-
-  // UX research study 13: people who wanted something ready-made unfolded the
-  // creation types first, and the examples were not among them.
-  it("names the examples on the creation types bar and opens them from it", async () => {
-    renderSurface(null, false);
-    const bar = screen.getByRole("button", { name: /^More ways to start/ });
-    expect(bar).toHaveTextContent("Ready-made examples");
-    await userEvent.click(bar);
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    await userEvent.click(
-      within(cards).getByRole("button", { name: /^Ready-made examples / })
-    );
-
-    expect(openExamplesTab).toHaveBeenCalledWith("workflows");
-    expect(createProject).not.toHaveBeenCalled();
-    expect(createNewThread).not.toHaveBeenCalled();
-  });
-
-  // UX research study 26 (I5, I11): people who wanted a blank document opened
-  // the creation types first, and Home's blank-document grid is gone (C1).
-  it("names blank documents on the creation types bar and opens the + New menu from it", async () => {
-    useNewTabMenuStore.getState().setOpen(false);
-    renderSurface(null, false);
-    const bar = screen.getByRole("button", { name: /^More ways to start/ });
-    expect(bar).toHaveTextContent("blank documents");
-    await userEvent.click(bar);
-    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
-    await userEvent.click(within(cards).getByRole("button", { name: /^Blank document / }));
-    expect(useNewTabMenuStore.getState().open).toBe(true);
-    expect(createProject).not.toHaveBeenCalled();
-    expect(createNewThread).not.toHaveBeenCalled();
-  });

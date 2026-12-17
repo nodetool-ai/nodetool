@@ -206,32 +206,6 @@ describe("SettingsStore", () => {
     });
   });
 
-  describe("Simple mode", () => {
-    it("is off by default", () => {
-      expect(defaultSettings.simpleMode).toBe(false);
-    });
-
-    it("turns on for whoever had the prototype flag", async () => {
-      localStorage.setItem("proto-simple", "1");
-      localStorage.setItem(
-        "settings-storage",
-        JSON.stringify({ state: { settings: { textSize: "standard" } }, version: 0 })
-      );
-      await useSettingsStore.persist.rehydrate();
-      expect(useSettingsStore.getState().settings.simpleMode).toBe(true);
-    });
-
-    it("keeps a stored choice over the prototype flag", async () => {
-      localStorage.setItem("proto-simple", "1");
-      localStorage.setItem(
-        "settings-storage",
-        JSON.stringify({ state: { settings: { simpleMode: false } }, version: 0 })
-      );
-      await useSettingsStore.persist.rehydrate();
-      expect(useSettingsStore.getState().settings.simpleMode).toBe(false);
-    });
-  });
-
   describe("resetSettings", () => {
     test("resetSettings restores all defaults", () => {
       useSettingsStore.getState().setGridSnap(3);
@@ -407,6 +381,26 @@ describe("SettingsStore", () => {
       expect(defaultAutosaveSettings.maxVersionsPerWorkflow).toBe(50);
       expect(defaultAutosaveSettings.keepManualVersionsDays).toBe(90);
       expect(defaultAutosaveSettings.keepAutosaveVersionsDays).toBe(7);
+    });
+
+    test("drops the retired workbenchLayout setting from persisted installs", async () => {
+      localStorage.setItem(
+        "settings-storage",
+        JSON.stringify({
+          state: { settings: { timeFormat: "24h", workbenchLayout: true } },
+          version: 0
+        })
+      );
+      let restored: Record<string, unknown> = {};
+      await jest.isolateModulesAsync(async () => {
+        const fresh = await import("../SettingsStore");
+        restored = fresh.useSettingsStore.getState().settings as unknown as Record<
+          string,
+          unknown
+        >;
+      });
+      expect(restored.timeFormat).toBe("24h");
+      expect("workbenchLayout" in restored).toBe(false);
     });
   });
 });

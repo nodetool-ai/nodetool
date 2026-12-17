@@ -36,4 +36,21 @@ describe("assets.searchInput", () => {
       searchInput.parse({ query: "same", project_id: "project-a" }).project_id
     ).toBe("project-a");
   });
+
+  it("accepts valid search kinds including entity", () => {
+    for (const kind of ["entity", "image", "video", "audio", "document", "file"] as const) {
+      const result = searchInput.safeParse({ query: "", kind });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.kind).toBe(kind);
+      }
+    }
+  });
+
+  it("rejects invalid search kinds", () => {
+    for (const kind of ["", "character", "invalid-kind", 123]) {
+      const result = searchInput.safeParse({ query: "", kind });
+      expect(result.success).toBe(false);
+    }
+  });
 });

@@ -306,6 +306,7 @@ export type { CredentialSource } from "./secret-helper.js";
 export {
   userSettingCatalog,
   refusedHostSettingKeys,
+  isOperatorOnlySetting,
   hostSettingsRefusalMessage
 } from "./host-settings.js";
 export {

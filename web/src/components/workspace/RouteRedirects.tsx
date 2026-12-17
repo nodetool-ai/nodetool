@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { Navigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Navigate,
+  useLocation,
+  useParams,
+  useSearchParams
+} from "react-router-dom";
 
 import { trpcClient } from "../../trpc/client";
 import { openChatThread } from "./openChatThread";
@@ -7,6 +12,7 @@ import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../../stores/WorkspaceT
 import { usePanelStore } from "../../stores/PanelStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import {
+  LEGACY_SETTINGS_TAB_SECTIONS,
   SETTINGS_SECTIONS,
   useSettingsPageStore,
   type SettingsSection
@@ -61,23 +67,52 @@ export const WorkflowEditorRedirect = () => {
   return resolved ? <Navigate to="/workspace" replace /> : null;
 };
 
+const isSettingsSection = (value: string): value is SettingsSection =>
+  (SETTINGS_SECTIONS as readonly string[]).includes(value);
+
+const parseHashAnchor = (hash: string): string | null => {
+  if (!hash || hash === "#") {
+    return null;
+  }
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+  try {
+    const decoded = decodeURIComponent(raw).trim();
+    return decoded || null;
+  } catch {
+    const trimmed = raw.trim();
+    return trimmed || null;
+  }
+};
+
 /**
  * Settings used to be its own page at `/settings?tab=<n>`. It is a workspace
  * tab now, so the old links — Electron deep links, bookmarks — open that tab
- * and land in the workspace. The legacy tab index maps back to a section.
+ * and land in the workspace. Supports legacy numeric `?tab=<n>`, named
+ * `?tab=<section>`, and `#<anchor>` fragments.
  */
 export const SettingsRedirect = () => {
   const [searchParams] = useSearchParams();
+  const { hash } = useLocation();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
-  const setSection = useSettingsPageStore((state) => state.setSection);
-  const legacyTab = Number(searchParams.get("tab"));
+  const navigateTo = useSettingsPageStore((state) => state.navigateTo);
+  const rawTab = searchParams.get("tab")?.trim() ?? "";
 
   useEffect(() => {
-    const section: SettingsSection =
-      SETTINGS_SECTIONS[legacyTab] ?? "general";
-    setSection(section);
+    let section: SettingsSection = "general";
+    if (rawTab) {
+      if (isSettingsSection(rawTab)) {
+        section = rawTab;
+      } else {
+        const legacyTab = Number(rawTab);
+        if (Number.isInteger(legacyTab)) {
+          section = LEGACY_SETTINGS_TAB_SECTIONS[legacyTab] ?? "general";
+        }
+      }
+    }
+    const anchor = parseHashAnchor(hash);
+    navigateTo(section, anchor);
     openTab({ type: "page", ref: "settings", mode: "view", title: "Settings" });
-  }, [legacyTab, openTab, setSection]);
+  }, [rawTab, hash, openTab, navigateTo]);
 
   return <Navigate to="/workspace" replace />;
 };

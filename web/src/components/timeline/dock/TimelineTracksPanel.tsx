@@ -12,7 +12,10 @@ const FALLBACK_TRACKS_HEIGHT_PX = 240;
  * stacks under them when a MIDI clip is open. `TracksRegion` takes a height in
  * px, so the slot it sits in is measured.
  */
-export const TimelineTracksPanel: React.FC<{ onGenerate?: () => void }> = memo(({ onGenerate }) => {
+export const TimelineTracksPanel: React.FC<{
+  onGenerate?: () => void;
+  shortcutsTrigger?: number;
+}> = memo(({ onGenerate, shortcutsTrigger }) => {
   const slot = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(FALLBACK_TRACKS_HEIGHT_PX);
   useEffect(() => {
@@ -27,7 +30,11 @@ export const TimelineTracksPanel: React.FC<{ onGenerate?: () => void }> = memo((
   return (
     <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
       <FlexColumn ref={slot} fullWidth sx={{ flex: "1 1 0", minHeight: 0, overflow: "hidden" }}>
-        <TracksRegion heightPx={height} onGenerate={onGenerate} />
+        <TracksRegion
+          heightPx={height}
+          onGenerate={onGenerate}
+          shortcutsTrigger={shortcutsTrigger}
+        />
       </FlexColumn>
       <PianoRollPanel />
     </FlexColumn>

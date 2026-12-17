@@ -8,15 +8,20 @@ import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { Asset, AssetWithPath } from "../../../stores/ApiTypes";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useAssetProjectScope } from "../../../hooks/assets/useAssetProjectScope";
+import { FlexColumn } from "../../ui_primitives";
 import { useTheme } from "@mui/material/styles";
 
 interface AssetFilesPanelProps {
+  assets?: Asset[];
   isHorizontal?: boolean;
   itemSpacing?: number;
+  compactDrawer?: boolean;
 }
 const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
+  assets,
   isHorizontal,
-  itemSpacing
+  itemSpacing,
+  compactDrawer = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -40,10 +45,17 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
   const setProjectFilter = useAssetGridStore(
     (state) => state.setProjectFilter
   );
-  const { projectId: scopeProjectId } = useAssetProjectScope();
+  const gridScopeProjectId = useAssetGridStore(
+    (state) => state.scopeProjectId
+  );
+  const { projectId: scopeProjectId, scopeKey } = useAssetProjectScope();
   const setActiveProjectId = useWorkspaceTabsStore(
     (state) => state.setActiveProjectId
   );
+  const showGlobalSearchResults =
+    isGlobalSearchModeLocal &&
+    isGlobalSearchActiveLocal &&
+    (gridScopeProjectId === null || gridScopeProjectId === scopeKey);
 
   const handleDoubleClick = useCallback(
     (asset: Asset) => {
@@ -84,32 +96,30 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
   const theme = useTheme();
 
   return (
-    <div
-      style={{
-        height: "100%",
+    <FlexColumn
+      fullHeight
+      sx={{
         minHeight: 0,
         overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        backgroundColor: theme.vars.palette.c_editor_bg_color
+        backgroundColor: compactDrawer
+          ? "transparent"
+          : theme.vars.palette.c_editor_bg_color
       }}
     >
-      <div
+      <FlexColumn
         className={`asset-content-wrapper ${
-          isGlobalSearchModeLocal && isGlobalSearchActiveLocal
+          showGlobalSearchResults
             ? "global-search-mode"
             : "normal-grid-mode"
         }`}
-        style={{
+        sx={{
           flex: 1,
           minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
           overflow: "hidden"
         }}
         ref={containerRef}
       >
-        {isGlobalSearchModeLocal && isGlobalSearchActiveLocal ? (
+        {showGlobalSearchResults ? (
           <SearchErrorBoundary fallbackTitle="Search results error">
             <GlobalSearchResults
               results={globalSearchResultsLocal}
@@ -120,16 +130,20 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
           </SearchErrorBoundary>
         ) : (
           <>
-            <AssetTypeFilterBar />
+            {!compactDrawer && (
+              <AssetTypeFilterBar compactDrawer={compactDrawer} />
+            )}
             <AssetGridContent
+              assets={assets}
               isHorizontal={isHorizontal}
               itemSpacing={itemSpacing}
               onDoubleClick={handleDoubleClick}
+              hideSingleGroupHeader={compactDrawer}
             />
           </>
         )}
-      </div>
-    </div>
+      </FlexColumn>
+    </FlexColumn>
   );
 };
 

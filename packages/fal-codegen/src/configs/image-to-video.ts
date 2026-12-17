@@ -141,6 +141,34 @@ export const config: ModuleConfig = {
       tags: ["image-to-video", "kling", "v4", "flash", "audio"]
     },
 
+    "meta/muse-video-2/image-to-video": {
+      className: "MuseVideo2ImageToVideo",
+      docstring:
+        "Meta Muse Video 2 animates a start image into a 4 to 30 second 720p video with synchronized sound.",
+      tags: ["image-to-video", "meta", "muse", "video", "audio"],
+      useCases: [
+        "Animate a still into a shot with sound",
+        "Turn a generated keyframe into a clip",
+        "Bring a product photo to life",
+        "Start a scene from a storyboard frame",
+        "Make a vertical clip from a portrait"
+      ]
+    },
+
+    "meta/muse-video-2/reference-to-video": {
+      className: "MuseVideo2ReferenceToVideo",
+      docstring:
+        "Meta Muse Video 2 generates video from up to 20 reference images and 5 voice or music clips, named @Image1 and @Audio1 in the prompt.",
+      tags: ["reference-to-video", "meta", "muse", "video", "audio"],
+      useCases: [
+        "Keep a character consistent across shots",
+        "Place a product in a generated scene",
+        "Match a voice from a reference recording",
+        "Build a scene from location and cast references",
+        "Score a clip with a reference music track"
+      ]
+    },
+
     "minimax/h3-max-turbo/reference-to-video": {
       className: "MinimaxH3MaxTurboReferenceToVideo",
       docstring:

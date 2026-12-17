@@ -31,9 +31,10 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { shotRenderMode } from "@nodetool-ai/protocol";
 import type { Entity, Scene, Shot } from "@nodetool-ai/protocol";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 
 import {
@@ -41,6 +42,8 @@ import {
   Button,
   Card,
   Caption,
+  Chip,
+  CloseButton,
   CollapsibleSection,
   Dialog,
   EditorButton,
@@ -50,21 +53,23 @@ import {
   Label,
   MenuItemPrimitive,
   ScrollArea,
-  TabGroup,
   Text,
   TextArea,
   ToolbarIconButton,
+  Tooltip,
   SPACING,
   EYEBROW
 } from "../ui_primitives";
+import { colorForType } from "../../config/data_types";
 import ShotGraphicsEditor from "./ShotGraphicsEditor";
-import ShotEditViewer from "./ShotEditViewer";
+import ShotEditViewer, { type ShotEditMedium } from "./ShotEditViewer";
 import ShotEditTable, { ShotAdvancedFields } from "./ShotEditTable";
 import ShotEntitiesField from "./ShotEntitiesField";
 import ShotTakesGallery from "./ShotTakesGallery";
-import ShotStillModifyPanel from "./ShotStillModifyPanel";
+import ShotStillModifyPanel, {
+  type StillModifyMode
+} from "./ShotStillModifyPanel";
 import ShotScriptPanel from "./ShotScriptPanel";
-import ShotCostLine from "./ShotCostLine";
 import ShotPromptPreview from "./ShotPromptPreview";
 import ShotRenderDialog from "./ShotRenderDialog";
 import { TransformWithWorkflowView } from "../assets/TransformWithWorkflowDialog";
@@ -99,6 +104,7 @@ import {
   useShotDuration
 } from "../../hooks/storyboard/useShotDuration";
 import { useShotCostEstimate } from "../../hooks/storyboard/useShotCostEstimate";
+import { useShotTimelineLink } from "../../hooks/storyboard/useShotTimelineLink";
 import { useShotVideoModelId } from "../../hooks/storyboard/useShotVideoModelId";
 import { useEntities } from "../../serverState/useEntities";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
@@ -147,14 +153,28 @@ const PLACEHOLDER_SHOT: Shot = {
 /** Below this width the two columns stack and the body scrolls as one. */
 const STACKED = "@container (max-width: 56rem)";
 
-/** Back on the left, the shot and its steppers centred, actions right. */
+/** Autosave debounce after the last field edit in the shot editor. */
+const AUTOSAVE_DELAY_MS = 400;
+
+/** Sky — the app's colour for anything script- or voice-shaped. */
+const SCRIPT_COLOR = colorForType("audio");
+
+/** Violet — the app's colour for anything picture-shaped. */
+const TIMELINE_COLOR = colorForType("video");
+
+const defaultStageMedium = (shot: Shot | undefined): ShotEditMedium =>
+  shot && (shot.clip || (!shot.keyframe && (shot.clip_versions?.length ?? 0) > 0))
+    ? "clip"
+    : "still";
+
+/** Compact close on the left, shot stepper + active links centred, actions right. */
 const headerSx = {
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
   alignItems: "center",
   gap: SPACING.md,
   px: SPACING.xl,
-  py: SPACING.md,
+  py: SPACING.sm,
   borderBottom: "1px solid",
   borderColor: "divider",
   [STACKED]: {
@@ -243,14 +263,11 @@ const formatDraftValue = (
   return String(value);
 };
 
-type SideTab = "takes" | "change";
-
 const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   boardId,
   shotId,
   onClose,
   onShotChange,
-  focusDialogue,
   readOnly,
   leaveRequest,
   onLeaveRequestComplete
@@ -268,20 +285,24 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     }),
     [i18n.language, i18n.resolvedLanguage]
   );
-  // What the panel is waiting on an answer for: a close, or a step to another
-  // shot. Null while there is nothing pending.
   const [pending, setPending] = useState<{
     shotId?: string;
     requestId?: number;
     imageEditor?: boolean;
   } | null>(null);
   const [saveConflicts, setSaveConflicts] = useState<ShotDraftKey[]>([]);
-  // The render a save conflict interrupted, run once the conflict is resolved.
   const conflictedRender = useRef<"still" | "clip" | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const imageLeaveResolver = useRef<((allowed: boolean) => void) | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const [sideTab, setSideTab] = useState<SideTab>("takes");
+  const [editStillAnchor, setEditStillAnchor] = useState<HTMLElement | null>(
+    null
+  );
+  const [stillModifyMode, setStillModifyMode] =
+    useState<StillModifyMode | null>(null);
+  const [iterateOpen, setIterateOpen] = useState(false);
+  const [iterateText, setIterateText] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const shots = useStoryboardStore(
     (state) => state.boards[boardId]?.shots ?? EMPTY_SHOTS
@@ -306,12 +327,13 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
   const applyShotDraft = useStoryboardStore((state) => state.applyShotDraft);
   const nudgeShot = useStoryboardStore((state) => state.nudgeShot);
+  const removeShot = useStoryboardStore((state) => state.removeShot);
   const toggleShotEntity = useStoryboardStore(
     (state) => state.toggleShotEntity
   );
   const setEntityIds = useStoryboardStore((state) => state.setEntityIds);
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
-  const { generateClip } = useGenerateShot();
+  const { generateClip, generateRevisedClip } = useGenerateShot();
   const { data: allEntities } = useEntities();
 
   const shot = shots.find((s) => s.id === shotId);
@@ -319,6 +341,28 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     () => scenes.find((s) => s.id === shot?.scene_id) ?? null,
     [scenes, shot?.scene_id]
   );
+
+  const [stageMediumState, setStageMediumState] = useState<{
+    shotId: string;
+    value: ShotEditMedium;
+  }>(() => ({
+    shotId,
+    value: defaultStageMedium(shot)
+  }));
+  const stageMedium: ShotEditMedium =
+    stageMediumState.shotId === shotId
+      ? stageMediumState.value
+      : defaultStageMedium(shot);
+  const handleStageMediumChange = useCallback(
+    (next: ShotEditMedium) => {
+      setStageMediumState({ shotId, value: next });
+      if (next !== "still") {
+        setStillModifyMode(null);
+      }
+    },
+    [shotId]
+  );
+  const closeStillModify = useCallback(() => setStillModifyMode(null), []);
 
   // The draft, reset whenever the panel moves to a different shot. Keyed on
   // the shot id rather than the object so a store write behind the panel (a
@@ -334,6 +378,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     draftedFor.current = shot.id;
     setDraft(next);
     setOriginal(next);
+    setStillModifyMode(null);
   }, [shot, scene]);
 
   const dirty = !!draft && !!original && isDraftDirty(draft, original);
@@ -351,6 +396,26 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   const duration = useShotDuration(boardId, previewShot);
   const costEstimate = useShotCostEstimate(boardId, previewShot);
   const scriptLines = useBoardScriptLines(boardId);
+  const timelineLink = useShotTimelineLink(boardId, shotId);
+  const scriptLink = useMemo(() => {
+    const ids = shot?.script_line_ids ?? [];
+    if (!scriptId || ids.length === 0) {
+      return null;
+    }
+    const order = [...scriptLines.keys()];
+    const first = ids
+      .map((id) => ({ id, position: order.indexOf(id) }))
+      .filter((entry) => entry.position >= 0)
+      .sort((a, b) => a.position - b.position)[0];
+    return {
+      lineId: first?.id ?? null,
+      label: first
+        ? t("i18n-cont-storyboard-04.storyboard.shotInspector.scriptLine", {
+            line: numberFormat.format(first.position + 1)
+          })
+        : t("i18n-cont-storyboard-04.storyboard.shotInspector.script")
+    };
+  }, [numberFormat, scriptId, scriptLines, shot?.script_line_ids, t]);
 
   const { boardEntities, appliedIds } = useMemo(() => {
     const idSet = new Set(boardEntityIds);
@@ -460,12 +525,40 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   const durationInvalid = !!draft && isDurationInvalid(draft.durationSeconds);
 
   const handleSave = useCallback(() => {
-    if (durationInvalid) {
+    if (durationInvalid || !dirty) {
       return;
     }
     conflictedRender.current = null;
     commit();
-  }, [commit, durationInvalid]);
+  }, [commit, durationInvalid, dirty]);
+
+  // Autosave dirty changes cleanly like the board, coalescing typing into one
+  // undo step after a short pause and flushing immediately on leave/unmount.
+  const flushOnUnmountRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    flushOnUnmountRef.current = () => {
+      if (dirty && !durationInvalid && !readOnly && saveConflicts.length === 0) {
+        commit();
+      }
+    };
+  }, [commit, dirty, durationInvalid, readOnly, saveConflicts.length]);
+
+  useEffect(() => {
+    if (!dirty || durationInvalid || readOnly || saveConflicts.length > 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      commit();
+    }, AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [dirty, durationInvalid, readOnly, saveConflicts.length, commit]);
+
+  useEffect(
+    () => () => {
+      flushOnUnmountRef.current();
+    },
+    []
+  );
 
   // A still render asks for its model first, opened on the shot as saved.
   const [stillRenderShot, setStillRenderShot] = useState<Shot | null>(null);
@@ -488,12 +581,16 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
 
   const handleRegenerate = useCallback(() => {
-    const saved = commit();
+    setMenuAnchor(null);
+    if (durationInvalid) {
+      return;
+    }
+    const saved = dirty ? commit() : (shot ?? null);
     conflictedRender.current = saved ? null : "still";
     if (saved) {
       startRender("still", saved);
     }
-  }, [commit, startRender]);
+  }, [commit, dirty, durationInvalid, shot, startRender]);
 
   // Reordering inside a scene: the board offers it by drag, which no keyboard
   // reaches. Crossing a scene is the slugline dropdown above.
@@ -509,12 +606,36 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
 
   const handleRenderClip = useCallback(() => {
     setMenuAnchor(null);
-    const saved = commit();
+    if (durationInvalid) {
+      return;
+    }
+    const saved = dirty ? commit() : (shot ?? null);
     conflictedRender.current = saved ? null : "clip";
     if (saved) {
       startRender("clip", saved);
     }
-  }, [commit, startRender]);
+  }, [commit, dirty, durationInvalid, shot, startRender]);
+
+  const handleIterateConfirm = useCallback(() => {
+    const instruction = iterateText.trim();
+    if (instruction.length > 0 && shot) {
+      const saved = dirty && !durationInvalid ? (commit() ?? shot) : shot;
+      void generateRevisedClip(boardId, saved, instruction).catch(
+        () => undefined
+      );
+    }
+    setIterateOpen(false);
+    setIterateText("");
+  }, [iterateText, shot, dirty, durationInvalid, commit, generateRevisedClip, boardId]);
+
+  const handleDeleteConfirmed = useCallback(() => {
+    setConfirmDelete(false);
+    if (!shot) {
+      return;
+    }
+    removeShot(boardId, shot.id);
+    onClose();
+  }, [removeShot, boardId, shot, onClose]);
 
   // "Transform with workflow" on the shot's still or clip: see
   // applyTransformResultToShot for where a result lands.
@@ -580,51 +701,26 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     [onClose, onShotChange, onLeaveRequestComplete]
   );
 
-  /** Go somewhere — another shot, or out — asking first when dirty. */
+  /** Autosave any valid edits and transition immediately (only pausing on conflict). */
   const leave = useCallback(
     (target: {
       shotId?: string;
       requestId?: number;
       imageEditor?: boolean;
     }) => {
-      if (dirty) {
-        setPending(target);
+      if (dirty && !durationInvalid && !readOnly) {
+        const saved = commit();
+        if (!saved) {
+          setPending(target);
+          return;
+        }
+        completeLeave(target, "saved");
         return;
       }
       completeLeave(target, "discarded");
     },
-    [dirty, completeLeave]
+    [dirty, durationInvalid, readOnly, commit, completeLeave]
   );
-
-  const runPending = useCallback(
-    (save: boolean) => {
-      const target = pending;
-      if (save) {
-        const saved = commit();
-        if (!saved) {
-          return;
-        }
-      }
-      setPending(null);
-      if (!target) {
-        return;
-      }
-      completeLeave(target, save ? "saved" : "discarded");
-    },
-    [pending, commit, completeLeave]
-  );
-
-  const keepEditing = useCallback(() => {
-    const target = pending;
-    setPending(null);
-    if (target?.imageEditor) {
-      imageLeaveResolver.current?.(false);
-      imageLeaveResolver.current = null;
-    }
-    if (target?.requestId !== undefined) {
-      onLeaveRequestComplete?.("cancelled");
-    }
-  }, [pending, onLeaveRequestComplete]);
 
   const resolveSaveConflicts = useCallback(
     (resolution: "mine" | "current") => {
@@ -644,14 +740,18 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
 
   const requestImageEditorLeave = useCallback((): Promise<boolean> => {
-    if (!dirty) {
+    if (!dirty || durationInvalid || readOnly) {
+      return Promise.resolve(true);
+    }
+    const saved = commit();
+    if (saved) {
       return Promise.resolve(true);
     }
     return new Promise<boolean>((resolve) => {
       imageLeaveResolver.current = resolve;
       setPending({ imageEditor: true });
     });
-  }, [dirty]);
+  }, [dirty, durationInvalid, readOnly, commit]);
 
   const handledLeaveRequest = useRef<number | null>(null);
   useEffect(() => {
@@ -748,14 +848,12 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   }
 
   const generating = isShotGenerating(shot);
-  // What each render button spends, on the button: the cost line beside them
-  // sums both steps, and a click only pays for one.
   const stepCost = (label: string): string => {
     const cost = costEstimate.steps.find((step) => step.label === label)?.cost;
     return cost ? ` · ~${moneyFormat.format(cost)}` : "";
   };
-  const clipNeedsStill =
-    shotRenderMode(previewShot) === "keyframe" && !shot.keyframe;
+  const renderMode = shotRenderMode(previewShot);
+  const clipNeedsStill = renderMode === "keyframe" && !shot.keyframe;
   const shotsInScene = shots.filter(
     (s) => (s.scene_id ?? null) === (shot.scene_id ?? null)
   ).length;
@@ -781,14 +879,46 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     endState: t("screens4_16.shotEditPanel.fields.end"),
     sound: t("screens4_16.shotEditPanel.fields.sound")
   };
-  const sideTabs: { value: SideTab; label: string }[] = [
-    { value: "takes", label: t("screens4_16.shotEditPanel.tabs.takes") },
-    { value: "change", label: t("screens4_16.shotEditPanel.tabs.changeStill") }
-  ];
   const sceneNumber = numbering.scene ? numberFormat.format(numbering.scene) : "—";
   const shotNumber = numbering.shot ? numberFormat.format(numbering.shot) : "—";
+  const shotName = `${numberFormat.format(shot.index + 1)}. ${
+    shot.slug ?? t("i18n-cont-storyboard-04.storyboard.shotInspector.untitledShot")
+  }`;
   const notSetLabel = t("screens4_16.shotEditPanel.notSet");
   const editedGraphicsLabel = t("screens4_16.shotEditPanel.editedGraphics");
+  const stillActionLabel = shot.keyframe
+    ? t("screens4_16.shotEditPanel.regenerate")
+    : t("screens4_16.shotEditPanel.generateStill", {
+        defaultValue: "Generate still"
+      });
+  const clipActionLabel = shot.clip
+    ? t("screens4_16.shotEditPanel.rerenderClip")
+    : t("screens4_16.shotEditPanel.renderClip");
+  const stillCount =
+    (shot.keyframe_versions ?? (shot.keyframe ? [shot.keyframe] : [])).length;
+  const clipCount =
+    (shot.clip_versions ?? (shot.clip ? [shot.clip] : [])).length;
+  const activeTakeCount = stageMedium === "clip" ? clipCount : stillCount;
+  const canEditStill =
+    !readOnly && stageMedium === "still" && Boolean(shot.keyframe);
+  const editStillOptions: { value: StillModifyMode; label: string }[] = [
+    {
+      value: "edit",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.edit")
+    },
+    {
+      value: "upscale",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.upscale")
+    },
+    {
+      value: "reframe",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.reframe")
+    },
+    {
+      value: "adjust",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.adjust")
+    }
+  ];
 
   const canStep = !!onShotChange;
   const canStepBack = canStep && position > 0;
@@ -820,39 +950,82 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       }}
     >
       <Box sx={headerSx}>
-        <EditorButton
-          onClick={handleClose}
-          startIcon={<ArrowBackIcon />}
-          sx={{ justifySelf: "start" }}
-        >
-          {t("screens4_16.shotEditPanel.backToStoryboard")}
-        </EditorButton>
+        <Box sx={{ justifySelf: "start" }}>
+          <CloseButton
+            tooltip={t("screens4_16.shotEditPanel.closeEditor", {
+              defaultValue: "Close shot editor"
+            })}
+            onClick={handleClose}
+          />
+        </Box>
 
-        <FlexRow align="center" gap={SPACING.md}>
-          {canStep && (
-            <ToolbarIconButton
-              icon={<ChevronLeftIcon />}
-              tooltip={t("screens4_16.shotEditPanel.previousShot")}
-              ariaLabel={t("screens4_16.shotEditPanel.previousShot")}
-              onClick={() => stepShot(-1)}
-              disabled={!canStepBack}
-            />
-          )}
-          <FlexColumn align="center" sx={{ minWidth: 0 }}>
+        <FlexColumn align="center" gap={SPACING.micro} sx={{ minWidth: 0 }}>
+          <FlexRow align="center" gap={SPACING.md}>
+            {canStep && (
+              <ToolbarIconButton
+                icon={<ChevronLeftIcon />}
+                tooltip={t("screens4_16.shotEditPanel.previousShot")}
+                ariaLabel={t("screens4_16.shotEditPanel.previousShot")}
+                onClick={() => stepShot(-1)}
+                disabled={!canStepBack}
+              />
+            )}
             <Text size="big" data-testid="shot-edit-title">
               {t("screens4_16.shotEditPanel.title", { scene: sceneNumber, shot: shotNumber })}
             </Text>
-          </FlexColumn>
-          {canStep && (
-            <ToolbarIconButton
-              icon={<ChevronRightIcon />}
-              tooltip={t("screens4_16.shotEditPanel.nextShot")}
-              ariaLabel={t("screens4_16.shotEditPanel.nextShot")}
-              onClick={() => stepShot(1)}
-              disabled={!canStepForward}
-            />
+            {canStep && (
+              <ToolbarIconButton
+                icon={<ChevronRightIcon />}
+                tooltip={t("screens4_16.shotEditPanel.nextShot")}
+                ariaLabel={t("screens4_16.shotEditPanel.nextShot")}
+                onClick={() => stepShot(1)}
+                disabled={!canStepForward}
+              />
+            )}
+          </FlexRow>
+          {(timelineLink || scriptLink) && (
+            <FlexRow
+              align="center"
+              justify="center"
+              gap={SPACING.xs}
+              wrap
+              data-testid="shot-document-links"
+            >
+              {timelineLink && (
+                <Tooltip
+                  title={t(
+                    "i18n-cont-storyboard-04.storyboard.shotInspector.openCutTooltip"
+                  )}
+                  describeChild
+                >
+                  <Chip
+                    compact
+                    variant="outlined"
+                    label={timelineLink.label}
+                    accent={TIMELINE_COLOR}
+                    onClick={timelineLink.open}
+                  />
+                </Tooltip>
+              )}
+              {scriptLink && (
+                <Tooltip
+                  title={t(
+                    "i18n-cont-storyboard-04.storyboard.shotInspector.openScriptTooltip"
+                  )}
+                  describeChild
+                >
+                  <Chip
+                    compact
+                    variant="outlined"
+                    label={scriptLink.label}
+                    accent={SCRIPT_COLOR}
+                    onClick={handleEditInScript}
+                  />
+                </Tooltip>
+              )}
+            </FlexRow>
           )}
-        </FlexRow>
+        </FlexColumn>
 
         <FlexRow
           align="center"
@@ -861,7 +1034,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           wrap
           sx={{ justifySelf: "end", minWidth: 0 }}
         >
-          <ShotCostLine estimate={costEstimate} />
           {!readOnly && (
             <>
               <ToolbarIconButton
@@ -870,24 +1042,43 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 ariaLabel={t("screens4_16.shotEditPanel.moreShotActions")}
                 onClick={(event) => setMenuAnchor(event.currentTarget)}
               />
-              <EditorButton
-                onClick={handleRegenerate}
-                disabled={durationInvalid}
-                loading={generating}
-                tooltip={
-                  generating ? t("screens4_16.shotEditPanel.renderingAlready") : undefined
-                }
-              >
-                {`${t("screens4_16.shotEditPanel.regenerate")}${stepCost("Still")}`}
-              </EditorButton>
-              <EditorButton
-                variant="contained"
-                color="primary"
-                onClick={handleSave}
-                disabled={!dirty || durationInvalid}
-              >
-                {t("screens4_16.shotEditPanel.save")}
-              </EditorButton>
+              {stageMedium === "clip" ? (
+                <EditorButton
+                  variant="contained"
+                  color="primary"
+                  onClick={handleRenderClip}
+                  disabled={durationInvalid || generating || clipNeedsStill}
+                  loading={generating}
+                  tooltip={
+                    generating
+                      ? t("screens4_16.shotEditPanel.renderingAlready")
+                      : clipNeedsStill
+                        ? t("screens4_16.shotEditPanel.clipNeedsStill")
+                        : stepCost("Clip")
+                          ? `${clipActionLabel}${stepCost("Clip")}`
+                          : undefined
+                  }
+                >
+                  {clipActionLabel}
+                </EditorButton>
+              ) : (
+                <EditorButton
+                  variant="contained"
+                  color="primary"
+                  onClick={handleRegenerate}
+                  disabled={durationInvalid || generating}
+                  loading={generating}
+                  tooltip={
+                    generating
+                      ? t("screens4_16.shotEditPanel.renderingAlready")
+                      : stepCost("Still")
+                        ? `${stillActionLabel}${stepCost("Still")}`
+                        : undefined
+                  }
+                >
+                  {stillActionLabel}
+                </EditorButton>
+              )}
             </>
           )}
         </FlexRow>
@@ -898,6 +1089,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           <ScrollArea thin sx={formColumnSx}>
             <FlexColumn gap={SPACING.lg}>
               <ShotEditTable
+                shotId={shot.id}
                 boardLookIds={boardLookIds}
                 draft={draft}
                 onChange={setDraft}
@@ -905,8 +1097,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 linksLines={linksLines}
                 takesDuration={duration.seconds ?? null}
                 readOnly={readOnly}
-                focusDialogue={focusDialogue}
-                onEditInScript={linksLines ? handleEditInScript : undefined}
                 videoModelId={videoModelId}
                 onMentionEntity={handleMentionEntity}
               />
@@ -956,6 +1146,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 boardId={boardId}
                 shot={shot}
                 readOnly={readOnly}
+                onEditInScript={linksLines ? handleEditInScript : undefined}
               />
             </FlexColumn>
           </ScrollArea>
@@ -965,34 +1156,84 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
               <ShotEditViewer
                 boardId={boardId}
                 shot={previewShot}
+                medium={stageMedium}
+                onMediumChange={handleStageMediumChange}
                 readOnly={readOnly}
                 onLeave={onClose}
                 onBeforeImageEditor={requestImageEditorLeave}
               />
             </Box>
-            {!readOnly && (
-              <Box sx={{ flexShrink: 0 }}>
-                <TabGroup
-                  tabs={sideTabs}
-                  value={sideTab}
-                  // SAFETY: the tab values come from sideTabs, so value is a SideTab.
-                  onChange={(value) => setSideTab(value as SideTab)}
-                  size="small"
-                  aria-label={t("screens4_16.shotEditPanel.tabs.ariaLabel")}
-                />
-              </Box>
-            )}
-            <ScrollArea thin sx={toolsSx}>
-              {readOnly || sideTab === "takes" ? (
-                <ShotTakesGallery
+            {stillModifyMode && canEditStill ? (
+              <ScrollArea thin sx={toolsSx}>
+                <ShotStillModifyPanel
                   boardId={boardId}
                   shot={shot}
-                  readOnly={readOnly}
+                  mode={stillModifyMode}
+                  onModeChange={setStillModifyMode}
+                  onClose={closeStillModify}
                 />
-              ) : (
-                <ShotStillModifyPanel boardId={boardId} shot={shot} />
-              )}
-            </ScrollArea>
+              </ScrollArea>
+            ) : (activeTakeCount > 0 || canEditStill) ? (
+              <FlexColumn gap={SPACING.sm} sx={toolsSx}>
+                <FlexRow
+                  align="center"
+                  justify="space-between"
+                  gap={SPACING.sm}
+                >
+                  {activeTakeCount > 0 ? (
+                    <Caption color="secondary">
+                      {t("screens4_16.shotEditPanel.tabs.takes")}
+                    </Caption>
+                  ) : (
+                    <Box />
+                  )}
+                  {canEditStill && (
+                    <>
+                      <EditorButton
+                        size="small"
+                        variant="outlined"
+                        endIcon={<ArrowDropDownIcon />}
+                        aria-haspopup="menu"
+                        aria-expanded={editStillAnchor !== null}
+                        onClick={(event) =>
+                          setEditStillAnchor(event.currentTarget)
+                        }
+                      >
+                        {t("screens4_16.shotEditPanel.editStill", {
+                          defaultValue: "Edit still"
+                        })}
+                      </EditorButton>
+                      <EditorMenu
+                        open={editStillAnchor !== null}
+                        anchorEl={editStillAnchor}
+                        onClose={() => setEditStillAnchor(null)}
+                        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+                        transformOrigin={{ vertical: "top", horizontal: "right" }}
+                      >
+                        {editStillOptions.map((option) => (
+                          <MenuItemPrimitive
+                            key={option.value}
+                            label={option.label}
+                            onClick={() => {
+                              setEditStillAnchor(null);
+                              setStillModifyMode(option.value);
+                            }}
+                          />
+                        ))}
+                      </EditorMenu>
+                    </>
+                  )}
+                </FlexRow>
+                <ScrollArea thin sx={toolsSx}>
+                  <ShotTakesGallery
+                    boardId={boardId}
+                    shot={shot}
+                    readOnly={readOnly}
+                    activeMedium={stageMedium}
+                  />
+                </ScrollArea>
+              </FlexColumn>
+            ) : null}
           </FlexColumn>
         </Box>
       </ScrollArea>
@@ -1002,20 +1243,51 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
         anchorEl={menuAnchor}
         onClose={() => setMenuAnchor(null)}
       >
+        {stageMedium === "still" ? (
+          <MenuItemPrimitive
+            label={`${clipActionLabel}${stepCost("Clip")}`}
+            secondary={
+              generating
+                ? t("screens4_16.shotEditPanel.renderingAlready")
+                : clipNeedsStill
+                  ? t("screens4_16.shotEditPanel.clipNeedsStill")
+                  : undefined
+            }
+            disabled={generating || clipNeedsStill || durationInvalid}
+            onClick={handleRenderClip}
+          />
+        ) : (
+          renderMode !== "direct" && (
+            <MenuItemPrimitive
+              label={`${stillActionLabel}${stepCost("Still")}`}
+              secondary={
+                generating
+                  ? t("screens4_16.shotEditPanel.renderingAlready")
+                  : undefined
+              }
+              disabled={generating || durationInvalid}
+              onClick={handleRegenerate}
+            />
+          )
+        )}
         <MenuItemPrimitive
-          label={`${shot.clip ? t("screens4_16.shotEditPanel.rerenderClip") : t("screens4_16.shotEditPanel.renderClip")}${stepCost("Clip")}`}
+          label={t("screens4_16.shotEditPanel.iterate", {
+            defaultValue: "Iterate on clip…"
+          })}
           secondary={
-            generating
-              ? t("screens4_16.shotEditPanel.renderingAlready")
-              : clipNeedsStill
-                ? t("screens4_16.shotEditPanel.clipNeedsStill")
-                : undefined
+            !shot.clip
+              ? t("i18n-cont-storyboard-04.storyboard.shotInspector.renderClipFirst")
+              : undefined
           }
-          disabled={generating || clipNeedsStill}
-          onClick={handleRenderClip}
+          disabled={generating || !shot.clip}
+          onClick={() => {
+            setMenuAnchor(null);
+            setIterateOpen(true);
+          }}
         />
         <MenuItemPrimitive
           label={t("screens4_16.shotEditPanel.moveEarlier")}
+          dividerBefore
           onClick={() => handleNudge("up")}
           disabled={numbering.shot <= 1}
         />
@@ -1034,6 +1306,19 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           label={t("transformWithWorkflow.openClip")}
           disabled={!clipSource}
           onClick={() => openTransform(clipSource)}
+        />
+        <MenuItemPrimitive
+          color="error"
+          dividerBefore
+          icon={<DeleteOutlinedIcon fontSize="small" />}
+          label={t("screens4_16.shotEditPanel.deleteShot", {
+            defaultValue: "Delete shot"
+          })}
+          disabled={generating}
+          onClick={() => {
+            setMenuAnchor(null);
+            setConfirmDelete(true);
+          }}
         />
       </EditorMenu>
 
@@ -1055,43 +1340,81 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       )}
 
       <Dialog
-        open={pending !== null}
-        onClose={keepEditing}
-        title={t("screens4_16.shotEditPanel.discardChanges.title")}
-        actions={
-          <>
-            <Button variant="text" color="inherit" onClick={keepEditing}>
-              {t("screens4_16.shotEditPanel.keepEditing")}
-            </Button>
-            <Button
-              variant="text"
-              color="error"
-              onClick={() => runPending(false)}
-            >
-              {t("screens4_16.shotEditPanel.discard")}
-            </Button>
-            <Button variant="contained" onClick={() => runPending(true)}>
-              {t("screens4_16.shotEditPanel.save")}
-            </Button>
-          </>
-        }
+        open={iterateOpen}
+        onClose={() => setIterateOpen(false)}
+        title={t(
+          "i18n-cont-storyboard-04.storyboard.shotInspector.iterateDialogTitle"
+        )}
+        onConfirm={handleIterateConfirm}
+        confirmText={t("i18n-cont-storyboard-04.storyboard.shotInspector.iterate")}
+        confirmDisabled={iterateText.trim().length === 0}
       >
-        <Text>{t("screens4_16.shotEditPanel.discardChanges.description")}</Text>
-        <Caption color="secondary">
-          {t("screens4_16.shotEditPanel.discardChanges.committedActions")}
-        </Caption>
+        <FlexColumn gap={SPACING.xs}>
+          <Caption color="secondary">
+            {t(
+              "i18n-cont-storyboard-04.storyboard.shotInspector.iterateDescription"
+            )}
+          </Caption>
+          <TextArea
+            value={iterateText}
+            placeholder={t(
+              "i18n-cont-storyboard-04.storyboard.shotInspector.iteratePlaceholder"
+            )}
+            onChange={(value) => setIterateText(value)}
+            rows={3}
+            autoFocus
+          />
+        </FlexColumn>
+      </Dialog>
+
+      <Dialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={t(
+          "i18n-cont-storyboard-04.storyboard.shotInspector.deleteDialogTitle"
+        )}
+        onConfirm={handleDeleteConfirmed}
+        confirmText={t("i18n-cont-storyboard-04.storyboard.shotInspector.delete")}
+        destructive
+      >
+        <Text>
+          {t(
+            "i18n-cont-storyboard-04.storyboard.shotInspector.deleteDescription",
+            { shotName }
+          )}
+        </Text>
       </Dialog>
 
       <Dialog
         open={saveConflicts.length > 0}
-        onClose={() => setSaveConflicts([])}
+        onClose={() => {
+          setSaveConflicts([]);
+          if (pending?.imageEditor) {
+            imageLeaveResolver.current?.(false);
+            imageLeaveResolver.current = null;
+          }
+          if (pending?.requestId !== undefined) {
+            onLeaveRequestComplete?.("cancelled");
+          }
+          setPending(null);
+        }}
         title={t("screens4_16.shotEditPanel.conflicts.title")}
         actions={
           <>
             <Button
               variant="text"
               color="inherit"
-              onClick={() => setSaveConflicts([])}
+              onClick={() => {
+                setSaveConflicts([]);
+                if (pending?.imageEditor) {
+                  imageLeaveResolver.current?.(false);
+                  imageLeaveResolver.current = null;
+                }
+                if (pending?.requestId !== undefined) {
+                  onLeaveRequestComplete?.("cancelled");
+                }
+                setPending(null);
+              }}
             >
               {t("screens4_16.shotEditPanel.keepEditing")}
             </Button>

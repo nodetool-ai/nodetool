@@ -47,13 +47,15 @@ it("changes time and track scale with independent zoom sliders", () => {
     "[data-timeline-lanes]"
   );
   expect(lanes).toHaveStyle({ height: "64px" });
-  // Horizontal zoom sits in the toolbar and track height in the tracks
-  // header, both inline with no popover to open first.
+  // Horizontal zoom sits inline in the toolbar; track height opens from a
+  // toolbar popover trigger.
   const toolbar = screen.getByTestId("timeline-toolbar");
   const horizontal = screen.getByRole("slider", { name: "Horizontal zoom" });
   expect(toolbar).toContainElement(horizontal);
+  const heightButton = screen.getByTestId("track-height-button");
+  expect(toolbar).toContainElement(heightButton);
+  fireEvent.click(heightButton);
   const vertical = screen.getByRole("slider", { name: "Track height" });
-  expect(toolbar).not.toContainElement(vertical);
   fireEvent.keyDown(horizontal, { key: "ArrowRight" });
   expect(useTimelineUIStore.getState().msPerPx).toBeLessThan(10);
   fireEvent.keyDown(vertical, { key: "ArrowRight" });

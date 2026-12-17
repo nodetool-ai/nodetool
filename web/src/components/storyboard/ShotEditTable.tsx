@@ -16,15 +16,15 @@ import { useTranslation } from "react-i18next";
 import type { Entity } from "@nodetool-ai/protocol";
 import {
   Box,
+  Caption,
   Chip,
-  EditorButton,
+  CollapsibleSection,
   FlexColumn,
-  FormField,
   SelectField,
   FormSection,
-  Text,
   TextArea,
   TextInput,
+  EYEBROW,
   SPACING,
   Tooltip,
   type TextAreaProps
@@ -47,6 +47,8 @@ import {
 } from "./shotDraft";
 
 interface ShotEditTableProps {
+  /** Identifies the shot so collapsible folds reset when stepping shots. */
+  shotId?: string;
   draft: ShotDraft;
   onChange: (draft: ShotDraft) => void;
   /** Shown under the description: the cast and places in the shot. */
@@ -56,10 +58,6 @@ interface ShotEditTableProps {
   /** The takes' duration, shown as the placeholder while ERT is unpinned. */
   takesDuration: number | null;
   readOnly?: boolean;
-  /** Opens with the dialogue cell focused, for the card's dialogue icon. */
-  focusDialogue?: boolean;
-  /** Opens the linked script at this shot's first line. Set when linked. */
-  onEditInScript?: () => void;
   /** The model the clip renders with, so the preset picker marks its family. */
   videoModelId?: string | null;
   boardLookIds?: readonly string[];
@@ -86,6 +84,11 @@ const RENDER_MODE_OPTIONS = [
 
 const chipSx = { alignSelf: "flex-start" } as const;
 
+const foldTitleSx = {
+  ...EYEBROW,
+  color: "text.secondary"
+} as const;
+
 /** A prompt field: `@` picks an entity when the editor can attach one. */
 const ShotPromptField: React.FC<
   TextAreaProps & { onMentionEntity?: (entity: Entity) => void }
@@ -97,14 +100,13 @@ const ShotPromptField: React.FC<
   );
 
 const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
+  shotId,
   draft,
   onChange,
   entities,
   linksLines,
   takesDuration,
   readOnly,
-  focusDialogue,
-  onEditInScript,
   videoModelId,
   boardLookIds,
   onMentionEntity
@@ -172,6 +174,15 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
   );
 
   const pinned = draft.durationSource === "manual";
+  const hasMoreDirection = Boolean(
+    draft.endState.trim().length > 0 || draft.sound.trim().length > 0
+  );
+  const hasCameraDetails = Boolean(
+    draft.lens ||
+      draft.angle ||
+      draft.equipment ||
+      draft.lookPresetIds.length > 0
+  );
 
   return (
     <FlexColumn gap={SPACING.xl} data-testid="shot-edit-table">
@@ -198,59 +209,43 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
           value={draft.motion}
           onChange={(value) => set({ motion: value })}
         />
-        <ShotPromptField
-          onMentionEntity={onMentionEntity}
-          compact
-          size="small"
-          minRows={1}
-          label={t("screens4_16.shotEditTable.end.label")}
-          placeholder={t("screens4_16.shotEditTable.end.placeholder")}
-          disabled={readOnly}
-          value={draft.endState}
-          onChange={(value) => set({ endState: value })}
-        />
-        <TextArea
-          compact
-          size="small"
-          minRows={1}
-          label={t("screens4_16.shotEditTable.sound.label")}
-          placeholder={t("screens4_16.shotEditTable.sound.placeholder")}
-          disabled={readOnly}
-          value={draft.sound}
-          onChange={(value) => set({ sound: value })}
-        />
 
-        {linksLines ? (
-          <FormField label={t("screens4_16.shotEditTable.dialogue.label")} helperText={t("screens4_16.shotEditTable.dialogue.scriptOwnsWords")}>
-            <FlexColumn gap={SPACING.xs}>
-              <Text
-                sx={{ whiteSpace: "pre-wrap" }}
-                data-testid="shot-dialogue-readonly"
-              >
-                {draft.dialogue || "—"}
-              </Text>
-              <EditorButton
-                size="small"
-                onClick={onEditInScript}
-                sx={{ alignSelf: "flex-start" }}
-              >
-                {t("screens4_16.shotEditTable.dialogue.editInScript")}
-              </EditorButton>
-            </FlexColumn>
-          </FormField>
-        ) : (
-          <TextArea
-            compact
-            size="small"
-            minRows={1}
-            label={t("screens4_16.shotEditTable.dialogue.label")}
-            placeholder={t("screens4_16.shotEditTable.dialogue.placeholder")}
-            disabled={readOnly}
-            autoFocus={focusDialogue}
-            value={draft.dialogue}
-            onChange={(value) => set({ dialogue: value })}
-          />
-        )}
+        <CollapsibleSection
+          key={`direction-${shotId ?? "shot"}-${hasMoreDirection ? "open" : "closed"}`}
+          title={
+            <Caption sx={foldTitleSx}>
+              {t("screens4_16.shotEditTable.moreDirection", {
+                defaultValue: "+ More direction"
+              })}
+            </Caption>
+          }
+          compact
+          defaultOpen={hasMoreDirection}
+        >
+          <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.sm }}>
+            <ShotPromptField
+              onMentionEntity={onMentionEntity}
+              compact
+              size="small"
+              minRows={1}
+              label={t("screens4_16.shotEditTable.end.label")}
+              placeholder={t("screens4_16.shotEditTable.end.placeholder")}
+              disabled={readOnly}
+              value={draft.endState}
+              onChange={(value) => set({ endState: value })}
+            />
+            <TextArea
+              compact
+              size="small"
+              minRows={1}
+              label={t("screens4_16.shotEditTable.sound.label")}
+              placeholder={t("screens4_16.shotEditTable.sound.placeholder")}
+              disabled={readOnly}
+              value={draft.sound}
+              onChange={(value) => set({ sound: value })}
+            />
+          </FlexColumn>
+        </CollapsibleSection>
       </FormSection>
 
       {entities}
@@ -265,22 +260,6 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
             onChange={(value) => set({ framing: value })}
             options={framingOptions}
           />
-          <SelectField
-            size="small"
-            label={t("screens4_16.shotEditTable.focalLength")}
-            disabled={readOnly}
-            value={draft.lens}
-            onChange={(value) => set({ lens: value })}
-            options={lensOptions}
-          />
-          <SelectField
-            size="small"
-            label={t("screens4_16.shotEditTable.perspective")}
-            disabled={readOnly}
-            value={draft.angle}
-            onChange={(value) => set({ angle: value })}
-            options={angleOptions}
-          />
           <ShotMovementField
             label={t("screens4_16.shotEditTable.movement")}
             draft={draft}
@@ -289,22 +268,6 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
             videoModelId={videoModelId}
             renderMode={draft.renderMode}
             readOnly={readOnly}
-          />
-          <ShotLookField
-            draft={draft}
-            onChange={onChange}
-            boardLookIds={boardLookIds}
-            videoModelId={videoModelId}
-            renderMode={draft.renderMode}
-            readOnly={readOnly}
-          />
-          <SelectField
-            size="small"
-            label={t("screens4_16.shotEditTable.equipment")}
-            disabled={readOnly}
-            value={draft.equipment}
-            onChange={(value) => set({ equipment: value })}
-            options={equipmentOptions}
           />
           <FlexColumn gap={SPACING.xs}>
             <TextInput
@@ -351,6 +314,54 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
             )}
           </FlexColumn>
         </Box>
+
+        <CollapsibleSection
+          key={`camera-${shotId ?? "shot"}-${hasCameraDetails ? "open" : "closed"}`}
+          title={
+            <Caption sx={foldTitleSx}>
+              {t("screens4_16.shotEditTable.cameraDetails", {
+                defaultValue: "Camera details"
+              })}
+            </Caption>
+          }
+          compact
+          defaultOpen={hasCameraDetails}
+        >
+          <Box sx={{ ...pairGridSx, pt: SPACING.sm }}>
+            <SelectField
+              size="small"
+              label={t("screens4_16.shotEditTable.focalLength")}
+              disabled={readOnly}
+              value={draft.lens}
+              onChange={(value) => set({ lens: value })}
+              options={lensOptions}
+            />
+            <SelectField
+              size="small"
+              label={t("screens4_16.shotEditTable.perspective")}
+              disabled={readOnly}
+              value={draft.angle}
+              onChange={(value) => set({ angle: value })}
+              options={angleOptions}
+            />
+            <ShotLookField
+              draft={draft}
+              onChange={onChange}
+              boardLookIds={boardLookIds}
+              videoModelId={videoModelId}
+              renderMode={draft.renderMode}
+              readOnly={readOnly}
+            />
+            <SelectField
+              size="small"
+              label={t("screens4_16.shotEditTable.equipment")}
+              disabled={readOnly}
+              value={draft.equipment}
+              onChange={(value) => set({ equipment: value })}
+              options={equipmentOptions}
+            />
+          </Box>
+        </CollapsibleSection>
       </FormSection>
     </FlexColumn>
   );

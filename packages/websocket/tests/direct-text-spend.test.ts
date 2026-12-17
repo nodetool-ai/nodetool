@@ -13,7 +13,7 @@ const messages = (chars: number) => [{ content: "x".repeat(chars) }];
 
 describe("estimateDirectTextSpend", () => {
   it("prices a curated model through its delegate", () => {
-    // nodetool/director delegates to anthropic/claude-sonnet-5; without the
+    // nodetool/director delegates to gemini/gemini-4-neon-preview; without the
     // delegate lookup the curated id prices at zero and reserves nothing.
     const usd = estimateDirectTextSpend({
       provider: "nodetool",
@@ -32,8 +32,8 @@ describe("estimateDirectTextSpend", () => {
       maxTokens: 8192
     });
     const byok = estimateDirectTextSpend({
-      provider: "anthropic",
-      model: "claude-sonnet-5",
+      provider: "gemini",
+      model: "gemini-4-neon-preview",
       messages: messages(3000),
       maxTokens: 8192
     });

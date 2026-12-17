@@ -12,17 +12,20 @@ import {
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { usePanelStore } from "../../stores/PanelStore";
 import { useBottomPanelStore } from "../../stores/BottomPanelStore";
+import { isInEditMode } from "./editChrome";
 import {
   bottomPanelHeight,
-  BOTTOM_PANEL_STRIP_HEIGHT
+  isBottomStripVisible,
+  subscribeBottomStripVisible
 } from "../../hooks/handlers/useResizeBottomPanel";
 import { useGenerationActivityTracking } from "../../hooks/useGenerationActivityTracking";
+import { useExtensionVersionMismatchNotice } from "../../hooks/useExtensionVersionMismatchNotice";
 import { useWorkspaceMenuShortcuts } from "../../hooks/useWorkspaceMenuShortcuts";
 import { useWorkspaceDocumentTitle } from "../../hooks/useWorkspaceDocumentTitle";
 import {
   HEADER_HEIGHT,
   TOOLBAR_WIDTH,
-  LEFT_PANEL_MIN_DRAWER_WIDTH
+  effectiveLeftDrawerWidth
 } from "../../config/constants";
 import { LoadingSpinner, MOTION, reducedMotion } from "../ui_primitives";
 import WorkspaceTabBar from "./WorkspaceTabBar";
@@ -89,10 +92,9 @@ const styles = (theme: Theme, isDragging: boolean) =>
       minHeight: 0,
       minWidth: 0,
       marginLeft: `${TOOLBAR_WIDTH}px`,
-      // PanelBottom is viewport-fixed. The content sits above it, collapsed
-      // strip or open panel, so an open panel never covers a composer, a
-      // board's actions or a canvas's controls.
-      marginBottom: `var(--workspace-bottom-gutter, ${BOTTOM_PANEL_STRIP_HEIGHT}px)`,
+      // PanelBottom is viewport-fixed. The content sits above it whenever the
+      // panel or status strip is shown (0px when collapsed and empty).
+      marginBottom: "var(--workspace-bottom-gutter, 0px)",
       transition: isDragging
         ? "none"
         : `margin-left ${MOTION.slow}, margin-bottom ${MOTION.normal}`,
@@ -126,7 +128,8 @@ const styles = (theme: Theme, isDragging: boolean) =>
 const drawerGutter = (
   isMobile: boolean,
   panelVisible: boolean,
-  panelSize: number
+  panelSize: number,
+  activeView: string
 ): number => {
   if (isMobile) {
     return 0;
@@ -134,10 +137,7 @@ const drawerGutter = (
   if (!panelVisible) {
     return TOOLBAR_WIDTH;
   }
-  return (
-    TOOLBAR_WIDTH +
-    Math.max(panelSize - TOOLBAR_WIDTH, LEFT_PANEL_MIN_DRAWER_WIDTH)
-  );
+  return TOOLBAR_WIDTH + effectiveLeftDrawerWidth(panelSize, activeView);
 };
 
 const WorkspaceShell = () => {
@@ -175,6 +175,8 @@ const WorkspaceShell = () => {
       ) ?? null,
     [activeProjectId, tabs, activeTabId]
   );
+  // The bottom panel (activity, logs, trace) belongs to Edit only.
+  const bottomPanelVisible = isInEditMode(activeTab);
   // The left rail (PanelLeft) is position:fixed, so its open drawer normally
   // floats over the content. The node canvas keeps the overlay so it stays
   // full-bleed; every other surface reserves the drawer's width and sits
@@ -190,10 +192,14 @@ const WorkspaceShell = () => {
   const drawerWidth = usePanelStore((state) =>
     needsDrawerGutter ? state.panel.panelSize : 0
   );
+  const drawerView = usePanelStore((state) =>
+    needsDrawerGutter ? state.panel.activeView : ""
+  );
   const contentMarginLeft = drawerGutter(
     isMobile,
     needsDrawerGutter,
-    drawerWidth
+    drawerWidth,
+    drawerView
   );
 
   // A guided flow in a workflow tab needs the drawer gutter too, but which
@@ -202,10 +208,11 @@ const WorkspaceShell = () => {
   // shell.
   useEffect(() => {
     const write = (): void => {
-      const { isVisible, panelSize } = usePanelStore.getState().panel;
+      const { isVisible, panelSize, activeView } =
+        usePanelStore.getState().panel;
       shellRef.current?.style.setProperty(
         "--workspace-drawer-gutter",
-        `${drawerGutter(isMobile, isVisible, panelSize)}px`
+        `${drawerGutter(isMobile, isVisible, panelSize, activeView)}px`
       );
     };
     write();
@@ -213,31 +220,55 @@ const WorkspaceShell = () => {
   }, [isMobile]);
 
   // The bottom panel's height, published the same way: a drag on its handle
-  // moves the content with it without re-rendering the shell.
+  // moves the content with it without re-rendering the shell. Outside Edit
+  // the bottom panel is unmounted and takes 0px.
   useEffect(() => {
     const write = (): void => {
-      const { isVisible, panelSize, isDragging } =
-        useBottomPanelStore.getState().panel;
       const shell = shellRef.current;
       if (!shell) {
         return;
       }
+      if (!bottomPanelVisible) {
+        shell.style.setProperty("--workspace-bottom-gutter", "0px");
+        shell.toggleAttribute("data-bottom-dragging", false);
+        return;
+      }
+      const { isVisible, panelSize, isDragging } =
+        useBottomPanelStore.getState().panel;
       shell.style.setProperty(
         "--workspace-bottom-gutter",
-        `${bottomPanelHeight(isVisible, panelSize, window.innerHeight)}px`
+        `${bottomPanelHeight(isVisible, panelSize, window.innerHeight, isBottomStripVisible())}px`
       );
       shell.toggleAttribute("data-bottom-dragging", !!isDragging);
     };
     write();
+    if (!bottomPanelVisible) {
+      return undefined;
+    }
     window.addEventListener("resize", write);
-    const unsubscribe = useBottomPanelStore.subscribe(write);
+    const unsubscribePanel = useBottomPanelStore.subscribe(write);
+    const unsubscribeStrip = subscribeBottomStripVisible(write);
     return () => {
       window.removeEventListener("resize", write);
-      unsubscribe();
+      unsubscribePanel();
+      unsubscribeStrip();
     };
-  }, []);
+  }, [bottomPanelVisible]);
 
   useGenerationActivityTracking();
+  useExtensionVersionMismatchNotice();
+
+  // Auto-collapse any open left drawer when switching to Settings so the icon
+  // rail, left drawer, and Settings sidebar never stack three rails deep.
+  const activeSettingsTabId =
+    activeTab?.type === "page" && activeTab.ref === "settings"
+      ? activeTab.id
+      : null;
+  useEffect(() => {
+    if (activeSettingsTabId !== null) {
+      usePanelStore.getState().setVisibility(false);
+    }
+  }, [activeSettingsTabId]);
 
   // Keep the WorkflowManager's "current workflow" aligned with the active
   // workflow tab so the docked panels and run state target the right graph.
@@ -297,9 +328,11 @@ const WorkspaceShell = () => {
           </div>
         </div>
 
-        <Suspense fallback={null}>
-          <PanelBottom />
-        </Suspense>
+        {bottomPanelVisible && (
+          <Suspense fallback={null}>
+            <PanelBottom />
+          </Suspense>
+        )}
 
         {showWorkflowEditChrome && (
           <Suspense fallback={null}>
