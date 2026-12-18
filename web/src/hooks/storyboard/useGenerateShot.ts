@@ -70,6 +70,7 @@ import {
 } from "../useModelsByProvider";
 import { modelMatchesTask } from "../modelTaskMatching";
 import {
+  stopTrackingShotRequest,
   subscribeDirectShotJob,
   unsubscribeShotJob,
   useStoryboardGenerationStore,
@@ -103,6 +104,34 @@ const isShotBusy = (shotId: string): boolean => {
 
 export const __resetStartingShotsForTests = (): void => {
   startingShots.clear();
+};
+
+interface CancellationEpochs {
+  boardEpoch: number;
+  shotEpoch: number;
+}
+
+const captureCancellationEpochs = (
+  boardId: string,
+  shotId: string
+): CancellationEpochs => {
+  const state = useStoryboardGenerationStore.getState();
+  return {
+    boardEpoch: state.cancelEpochByBoard[boardId] ?? 0,
+    shotEpoch: state.cancelEpochByShot[shotId] ?? 0
+  };
+};
+
+const isCancellationTriggered = (
+  boardId: string,
+  shotId: string,
+  captured: CancellationEpochs
+): boolean => {
+  const state = useStoryboardGenerationStore.getState();
+  return (
+    (state.cancelEpochByBoard[boardId] ?? 0) !== captured.boardEpoch ||
+    (state.cancelEpochByShot[shotId] ?? 0) !== captured.shotEpoch
+  );
 };
 
 /** The stored asset id behind a media ref, when it has one. */
@@ -329,8 +358,14 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       production?: CompiledProductionCandidate,
       batchId?: string,
       acceptedShotStatusOverride?: Shot["status"],
-      oneTake?: OneTakeCompletion
+      oneTake?: OneTakeCompletion,
+      capturedEpochs?: CancellationEpochs
     ): Promise<void> => {
+      const epochs =
+        capturedEpochs ?? captureCancellationEpochs(boardId, shot.id);
+      if (isCancellationTriggered(boardId, shot.id, epochs)) {
+        return;
+      }
       // Single-flight per shot: skip when a job is active or a start is
       // already in the pre-registration window.
       if (!production && isShotBusy(shot.id)) {
@@ -348,6 +383,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
           : undefined);
       let registered = false;
       try {
+        if (isCancellationTriggered(boardId, shot.id, epochs)) {
+          return;
+        }
         const operation: ShotGenerationOperation = {
           data,
           ...(board && { render: { shot, board } }),
@@ -384,12 +422,22 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             production,
             oneTake
           });
+          if (isCancellationTriggered(boardId, shot.id, epochs)) {
+            stopTrackingShotRequest(requestId);
+            unsubscribeShotJob(requestId);
+            return;
+          }
           await globalWebSocketManager.send({
             command: "generate_media",
             request_id: requestId,
             data
           });
         } catch (error) {
+          if (isCancellationTriggered(boardId, shot.id, epochs)) {
+            stopTrackingShotRequest(requestId);
+            unsubscribeShotJob(requestId);
+            return;
+          }
           // Keep the original registered request as the one failed receipt.
           // Its immutable operation is the retry source; replacing it with an
           // unstarted row would orphan a permanently-running receipt.
@@ -525,6 +573,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       if (isShotBusy(shot.id)) {
         return;
       }
+      const epochs = captureCancellationEpochs(boardId, shot.id);
       const board = useStoryboardStore.getState().getBoard(boardId);
       const model = modelOverride ?? shot.clip_model ?? board?.videoModel;
       const inputOverride = options?.inputOverride;
@@ -582,6 +631,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         board?.screenplay?.script_id,
         shot
       );
+      if (isCancellationTriggered(boardId, shot.id, epochs)) {
+        return;
+      }
       const compiled = compileShotPresets(shot, board?.look_preset_ids ?? [], {
         catalog: presetCatalog,
         modelId: model?.id ?? "",
@@ -776,7 +828,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             },
             undefined,
             production,
-            production.identity.batchId
+            production.identity.batchId,
+            undefined,
+            undefined,
+            epochs
           )
         )
       );
@@ -806,6 +861,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       if (isShotBusy(shot.id)) {
         return;
       }
+      const epochs = captureCancellationEpochs(boardId, shot.id);
       const prompt = instruction.trim();
       const board = useStoryboardStore.getState().getBoard(boardId);
       const acceptedShotStatus = board?.shots.find(
@@ -828,7 +884,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       // The duration lookup yields to other generation entry points. Recheck
       // before any preflight failure can record a revision and replace an
       // ordinary render that started while the lookup was pending.
-      if (isShotBusy(shot.id)) {
+      if (
+        isCancellationTriggered(boardId, shot.id, epochs) ||
+        isShotBusy(shot.id)
+      ) {
         return;
       }
       const capturedDurationMs =
@@ -974,7 +1033,12 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         "clip",
         data,
         undefined,
-        request
+        request,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        epochs
       );
     },
     [startDirectGeneration, recordStartFailure, videoModels, notifyClipModelFix, t]

@@ -596,6 +596,19 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     shotId?: string;
     focus?: "fields" | "dialogue";
   } | null>(null);
+  const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(
+    null
+  );
+  const selectSingleShot = useCallback(
+    (shotId: string) => {
+      setMultiSelectedIds([shotId]);
+      setSelectionAnchorId(shotId);
+      selectShot(boardId, shotId);
+    },
+    [selectShot, boardId]
+  );
+
   const nextLeaveRequestId = useRef(0);
   const handleEditShot = useCallback(
     (shotId: string, focus: "fields" | "dialogue" = "fields") => {
@@ -609,10 +622,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         });
         return;
       }
-      selectShot(boardId, shotId);
+      selectSingleShot(shotId);
       setEditing({ shotId, focus });
     },
-    [editing, selectShot, boardId]
+    [editing, selectSingleShot]
   );
   const handleEditShotFields = useCallback(
     (shotId: string) => handleEditShot(shotId, "fields"),
@@ -646,10 +659,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   // back to the fields, since the dialogue cell was this shot's request.
   const handleEditingShotChange = useCallback(
     (shotId: string) => {
-      selectShot(boardId, shotId);
+      selectSingleShot(shotId);
       setEditing({ shotId, focus: "fields" });
     },
-    [selectShot, boardId]
+    [selectSingleShot]
   );
 
   // The one grouping pass the render needs: the headers, the cards under each,
@@ -796,10 +809,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   // Multi-selection for batch rendering or deleting specific shots.
   // Plain clicks keep `activeShotId` as the single selected shot; Ctrl/Cmd
   // toggles a card and Shift extends a range along `visibleShotIds`.
-  const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
-  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(
-    null
-  );
   const shotIdSet = useMemo(() => new Set(shots.map((s) => s.id)), [shots]);
   const selectedShotIds = useMemo(() => {
     const valid = multiSelectedIds.filter((id) => shotIdSet.has(id));
@@ -866,9 +875,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         selectShot(boardId, next.at(-1) ?? null);
         return;
       }
-      setMultiSelectedIds([shotId]);
-      setSelectionAnchorId(shotId);
-      selectShot(boardId, shotId);
+      selectSingleShot(shotId);
     },
     [
       selectionAnchorId,
@@ -876,6 +883,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       visibleShotIds,
       selectedShotIds,
       selectShot,
+      selectSingleShot,
       boardId
     ]
   );
@@ -964,18 +972,19 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   );
 
   // Enter in the search field opens the first match: it is selected and
-  // focused, so the arrow keys continue from there.
+  // focused through the same single-selection path as a plain card click,
+  // clearing any prior multi-selection and resetting the selection anchor.
   const handleSearchSubmit = useCallback(() => {
     const first = visibleShotIds[0];
     if (!first || !searching) {
       return;
     }
-    selectShot(boardId, first);
+    handleSelectShot(first);
     // Focus also scrolls the card into view.
     gridRef.current
       ?.querySelector<HTMLElement>(`[data-shot-id="${first}"]`)
       ?.focus();
-  }, [visibleShotIds, searching, selectShot, boardId]);
+  }, [visibleShotIds, searching, handleSelectShot]);
 
   // Drag one card onto another: the dragged shot takes the target's slot.
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -1534,7 +1543,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         return;
       }
       if (request.reason === "switch" && request.shotId) {
-        selectShot(boardId, request.shotId);
+        selectSingleShot(request.shotId);
         setEditing({
           shotId: request.shotId,
           focus: request.focus ?? "fields"
@@ -1545,7 +1554,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         void downloadZip(true);
       }
     },
-    [leaveRequest, selectShot, boardId, downloadZip]
+    [leaveRequest, selectSingleShot, downloadZip]
   );
 
   const undoRedo = (

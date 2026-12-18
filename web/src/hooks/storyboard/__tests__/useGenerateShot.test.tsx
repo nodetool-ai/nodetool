@@ -10,13 +10,29 @@
 import { renderHook, act } from "@testing-library/react";
 
 const send = jest.fn();
+const mockSubscribe = jest.fn().mockReturnValue(() => {});
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
     ensureConnection: jest.fn().mockResolvedValue(undefined),
     send: (...args: unknown[]) => send(...args),
-    subscribe: jest.fn().mockReturnValue(() => {})
+    subscribe: (...args: unknown[]) => mockSubscribe(...args)
   }
 }));
+let mockSubscribeGate: (() => Promise<void>) | null = null;
+jest.mock("../../../stores/storyboard/StoryboardGenerationStore", () => {
+  const actual = jest.requireActual(
+    "../../../stores/storyboard/StoryboardGenerationStore"
+  );
+  return {
+    ...actual,
+    subscribeDirectShotJob: async (...args: unknown[]) => {
+      if (mockSubscribeGate) {
+        await mockSubscribeGate();
+      }
+      return actual.subscribeDirectShotJob(...args);
+    }
+  };
+});
 // The hook resolves board entities through React Query; the tests below seed
 // these arrays per scenario.
 const mockEntities: unknown[] = [];
@@ -56,6 +72,8 @@ import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
 import {
   __handleShotJobMessageForTests,
+  cancelBoardGenerations,
+  cancelShotGeneration,
   settleCancelledShotJob
 } from "../../../stores/storyboard/StoryboardGenerationStore";
 import {
@@ -91,6 +109,9 @@ const location: Entity = {
 beforeEach(() => {
   send.mockReset();
   send.mockResolvedValue(undefined);
+  mockSubscribe.mockReset();
+  mockSubscribe.mockReturnValue(() => {});
+  mockSubscribeGate = null;
   mockEntities.length = 0;
   mockImageModels.length = 0;
   mockVideoModels.length = 0;
@@ -1646,4 +1667,195 @@ it("sends inherited and overridden look ids with camera ids for server compilati
   expect(send.mock.calls[1][0].data.preset_ids).toEqual(["camera.dolly-in", "look.bleach-bypass"]);
   expect(send.mock.calls[1][0].data.prompt).not.toContain("legacy move");
   store.setLookPresetIds(BOARD, []);
+});
+
+describe("Stop All cancellation race guards (F25)", () => {
+  it("skips registration and generate_media when Stop All fires during fetchShotDurationSeconds", async () => {
+    const linkedBoardId = "board-cancel-duration";
+    const clipShot: Shot = {
+      ...shot,
+      id: "shot-cancel-duration",
+      render_mode: "direct",
+      script_line_ids: ["line-1"]
+    };
+    const store = useStoryboardStore.getState();
+    store.ensureBoard(linkedBoardId);
+    store.setScreenplay(linkedBoardId, {
+      type: "screenplay",
+      id: "sp-cancel",
+      title: "Cancel",
+      script_id: "script-cancel-1",
+      shots: [clipShot]
+    });
+    store.upsertShot(linkedBoardId, clipShot);
+    useStoryboardGenerationStore.getState().clear(clipShot.id);
+
+    let resolveDuration: (value: unknown) => void = () => {};
+    scriptQuery.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDuration = resolve;
+        })
+    );
+
+    const { result } = renderHook(() => useGenerateShot());
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.generateClip(linkedBoardId, clipShot);
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(scriptQuery).toHaveBeenCalledWith({ id: "script-cancel-1" });
+    expect(
+      useStoryboardGenerationStore.getState().shotJobs[clipShot.id]
+    ).toBeUndefined();
+
+    // Stop All fires while fetchShotDurationSeconds is still pending.
+    act(() => {
+      cancelBoardGenerations(linkedBoardId);
+    });
+
+    resolveDuration({
+      document: {
+        sections: [
+          {
+            lines: [
+              {
+                id: "line-1",
+                currentTakeId: "take-1",
+                takes: [{ id: "take-1", durationMs: 4000 }]
+              }
+            ]
+          }
+        ]
+      }
+    });
+
+    await act(async () => {
+      await pending;
+    });
+
+    const mediaCalls = send.mock.calls.filter(
+      (call) => (call[0] as { command?: string })?.command === "generate_media"
+    );
+    expect(mediaCalls).toHaveLength(0);
+    expect(
+      useStoryboardGenerationStore.getState().shotJobs[clipShot.id]
+    ).toBeUndefined();
+  });
+
+  it("skips dispatch when per-shot cancel fires during fetchShotDurationSeconds", async () => {
+    const linkedBoardId = "board-cancel-shot-duration";
+    const clipShot: Shot = {
+      ...shot,
+      id: "shot-cancel-single-duration",
+      render_mode: "direct",
+      script_line_ids: ["line-2"]
+    };
+    const store = useStoryboardStore.getState();
+    store.ensureBoard(linkedBoardId);
+    store.setScreenplay(linkedBoardId, {
+      type: "screenplay",
+      id: "sp-cancel-single",
+      title: "Cancel Single",
+      script_id: "script-cancel-2",
+      shots: [clipShot]
+    });
+    store.upsertShot(linkedBoardId, clipShot);
+    useStoryboardGenerationStore.getState().clear(clipShot.id);
+
+    let resolveDuration: (value: unknown) => void = () => {};
+    scriptQuery.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDuration = resolve;
+        })
+    );
+
+    const { result } = renderHook(() => useGenerateShot());
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.generateClip(linkedBoardId, clipShot);
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      cancelShotGeneration(linkedBoardId, clipShot.id);
+    });
+    resolveDuration({ document: { sections: [] } });
+
+    await act(async () => {
+      await pending;
+    });
+
+    const mediaCalls = send.mock.calls.filter(
+      (call) => (call[0] as { command?: string })?.command === "generate_media"
+    );
+    expect(mediaCalls).toHaveLength(0);
+    expect(
+      useStoryboardGenerationStore.getState().shotJobs[clipShot.id]
+    ).toBeUndefined();
+  });
+
+  it("cleans up the subscription and never sends generate_media when Stop All fires during subscribeDirectShotJob", async () => {
+    const target: Shot = {
+      ...shot,
+      id: "shot-cancel-subscribe",
+      index: 0,
+      action: "cancel during subscribe"
+    };
+    useStoryboardStore.getState().upsertShot(BOARD, target);
+    useStoryboardGenerationStore.getState().clear(target.id);
+
+    const unsubscribeSpy = jest.fn();
+    mockSubscribe.mockReturnValue(unsubscribeSpy);
+
+    let releaseSubscribe: () => void = () => {};
+    mockSubscribeGate = () =>
+      new Promise<void>((resolve) => {
+        releaseSubscribe = resolve;
+      });
+
+    const { result } = renderHook(() => useGenerateShot());
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.generateKeyframe(BOARD, target, {
+        id: "nano-banana-3",
+        provider: "google_flow",
+        name: "Nano Banana 3"
+      });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Registered and awaiting subscribeDirectShotJob; generate_media not sent yet.
+    expect(
+      useStoryboardGenerationStore.getState().shotJobs[target.id]?.status
+    ).toBe("running");
+
+    // Stop All fires BEFORE subscribeDirectShotJob finishes.
+    act(() => {
+      cancelBoardGenerations(BOARD);
+    });
+
+    // Now subscribeDirectShotJob resolves and installs its subscription late.
+    releaseSubscribe();
+    await act(async () => {
+      await pending;
+    });
+
+    const mediaCalls = send.mock.calls.filter(
+      (call) => (call[0] as { command?: string })?.command === "generate_media"
+    );
+    expect(mediaCalls).toHaveLength(0);
+    expect(unsubscribeSpy).toHaveBeenCalledTimes(1);
+    expect(
+      useStoryboardGenerationStore.getState().shotJobs[target.id]?.status
+    ).toBe("stopped");
+  });
 });
