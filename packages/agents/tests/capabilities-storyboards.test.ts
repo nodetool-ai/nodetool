@@ -13,7 +13,15 @@ import { storyboardResponse } from "@nodetool-ai/protocol/api-schemas/storyboard
 import { withGenerationSeam } from "./_helpers/generation-seam.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { capabilitySpec } from "../src/capabilities/index.js";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  BaseProvider,
+  ProcessingContext,
+  type ImageModel as ProviderImageModel,
+  type ImageToImageParams,
+  type Message as ProviderMessage,
+  type ProviderStreamItem,
+  type TextToImageParams
+} from "@nodetool-ai/runtime";
 import {
   Asset,
   ModelObserver,
@@ -1667,6 +1675,213 @@ describe("storyboards capability behaviour", () => {
       expect(promptOf(context, 0)).toBe(
         directClipPrompt(target, { scene, style: STYLE })
       );
+    });
+  });
+
+  describe("batch_scope propagation for multi-shot still renders (F16)", () => {
+    class RecordingGoogleFlowProvider extends BaseProvider {
+      readonly calls: Array<{
+        method: "textToImage" | "imageToImage";
+        prompt: string;
+        batchScope?: string | null;
+      }> = [];
+      inFlight = 0;
+      peakInFlight = 0;
+
+      constructor() {
+        super("google_flow");
+      }
+
+      protected override declaredCapabilities() {
+        return ["text_to_image", "image_to_image"] as const;
+      }
+
+      override async getAvailableImageModels(): Promise<ProviderImageModel[]> {
+        return [
+          {
+            id: "nano-banana-3",
+            name: "Nano Banana 3",
+            provider: "google_flow",
+            supportedTasks: ["text_to_image", "image_to_image"]
+          }
+        ];
+      }
+
+      override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
+        this.inFlight += 1;
+        this.peakInFlight = Math.max(this.peakInFlight, this.inFlight);
+        this.calls.push({
+          method: "textToImage",
+          prompt: params.prompt,
+          batchScope: params.batchScope
+        });
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        this.inFlight -= 1;
+        return PNG;
+      }
+
+      override async imageToImage(
+        _images: Uint8Array[],
+        params: ImageToImageParams
+      ): Promise<Uint8Array> {
+        this.inFlight += 1;
+        this.peakInFlight = Math.max(this.peakInFlight, this.inFlight);
+        this.calls.push({
+          method: "imageToImage",
+          prompt: params.prompt,
+          batchScope: params.batchScope
+        });
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        this.inFlight -= 1;
+        return PNG;
+      }
+
+      async generateMessage(): Promise<ProviderMessage> {
+        throw new Error("not used");
+      }
+
+      async *generateMessages(): AsyncGenerator<ProviderStreamItem> {
+        throw new Error("not used");
+      }
+    }
+
+    function realContext(provider: BaseProvider, userId = "u1"): ProcessingContext {
+      const context = new ProcessingContext({ jobId: `job-${userId}`, userId });
+      context.registerProvider("google_flow", provider);
+      context.setModelInterfaces({
+        createAsset: async (args) => {
+          const asset = await Asset.create<Asset>({
+            user_id: userId,
+            name: args.name,
+            content_type: args.contentType
+          });
+          return asset;
+        }
+      });
+      return context;
+    }
+
+    it("propagates a consistent per-invocation batchScope through ProcessingContext and isolates simultaneous board renders", async () => {
+      const flowModel = {
+        type: "image_model",
+        id: "nano-banana-3",
+        provider: "google_flow"
+      };
+      const boardA = await makeBoard(
+        [
+          shot({ id: "a1", index: 0, action: "Board A shot 1" }),
+          shot({ id: "a2", index: 1, action: "Board A shot 2" }),
+          shot({ id: "a3", index: 2, action: "Board A shot 3" })
+        ],
+        { imageModel: flowModel }
+      );
+      const boardB = await makeBoard(
+        [
+          shot({ id: "b1", index: 0, action: "Board B shot 1" }),
+          shot({ id: "b2", index: 1, action: "Board B shot 2" })
+        ],
+        { imageModel: flowModel }
+      );
+
+      const provider = new RecordingGoogleFlowProvider();
+      const ctxA = realContext(provider, "u1");
+      const ctxB = realContext(provider, "u1");
+
+      const [resA, resB] = (await Promise.all([
+        run(ctxA).invoke("render_storyboard_stills", {
+          storyboard_id: boardA.id
+        }),
+        run(ctxB).invoke("render_storyboard_stills", {
+          storyboard_id: boardB.id
+        })
+      ])) as Array<{ rendered: number; failed: number }>;
+
+      expect(resA).toMatchObject({ rendered: 3, failed: 0 });
+      expect(resB).toMatchObject({ rendered: 2, failed: 0 });
+      expect(provider.peakInFlight).toBeGreaterThanOrEqual(3);
+
+      const callsA = provider.calls.filter((c) => c.prompt.includes("Board A"));
+      const callsB = provider.calls.filter((c) => c.prompt.includes("Board B"));
+      expect(callsA).toHaveLength(3);
+      expect(callsB).toHaveLength(2);
+
+      const scopesA = new Set(callsA.map((c) => c.batchScope));
+      const scopesB = new Set(callsB.map((c) => c.batchScope));
+      expect(scopesA.size).toBe(1);
+      expect(scopesB.size).toBe(1);
+      const [scopeA] = [...scopesA];
+      const [scopeB] = [...scopesB];
+      const prefixA = `storyboard:u1:${boardA.id}:`;
+      const prefixB = `storyboard:u1:${boardB.id}:`;
+      expect(scopeA?.startsWith(prefixA)).toBe(true);
+      expect(scopeA?.length).toBeGreaterThan(prefixA.length);
+      expect(scopeB?.startsWith(prefixB)).toBe(true);
+      expect(scopeB?.length).toBeGreaterThan(prefixB.length);
+      expect(scopeA).not.toBe(scopeB);
+    });
+
+    it("produces distinct batch_scopes for two concurrent render calls on the same board", async () => {
+      const board = await makeBoard([
+        shot({ id: "s1", index: 0, action: "Batch one shot A" }),
+        shot({ id: "s2", index: 1, action: "Batch one shot B" }),
+        shot({ id: "s3", index: 2, action: "Batch two shot C" }),
+        shot({ id: "s4", index: 3, action: "Batch two shot D" })
+      ]);
+      const ctxOne = ctx();
+      const ctxTwo = ctx();
+
+      await Promise.all([
+        run(ctxOne).invoke("render_storyboard_stills", {
+          storyboard_id: board.id,
+          targets: ["s1", "s2"]
+        }),
+        run(ctxTwo).invoke("render_storyboard_stills", {
+          storyboard_id: board.id,
+          targets: ["s3", "s4"]
+        })
+      ]);
+
+      const scopesOne = ctxOne.runProviderPrediction.mock.calls.map(
+        (call) => (call[0] as { params: { batch_scope?: string } }).params.batch_scope
+      );
+      const scopesTwo = ctxTwo.runProviderPrediction.mock.calls.map(
+        (call) => (call[0] as { params: { batch_scope?: string } }).params.batch_scope
+      );
+      expect(scopesOne).toHaveLength(2);
+      expect(scopesTwo).toHaveLength(2);
+      expect(scopesOne[0]).toBe(scopesOne[1]);
+      expect(scopesTwo[0]).toBe(scopesTwo[1]);
+      const prefix = `storyboard:u1:${board.id}:`;
+      expect(scopesOne[0]?.startsWith(prefix)).toBe(true);
+      expect(scopesOne[0]?.length).toBeGreaterThan(prefix.length);
+      expect(scopesTwo[0]?.startsWith(prefix)).toBe(true);
+      expect(scopesTwo[0]?.length).toBeGreaterThan(prefix.length);
+      expect(scopesOne[0]).not.toBe(scopesTwo[0]);
+    });
+
+    it("leaves single-shot still renders and clip renders unscoped", async () => {
+      const board = await makeBoard([
+        shot({ id: "s1", index: 0, render_mode: "direct" }),
+        shot({ id: "s2", index: 1, render_mode: "direct" })
+      ]);
+      const stillCtx = ctx();
+      await run(stillCtx).invoke("render_storyboard_stills", {
+        storyboard_id: board.id,
+        targets: ["s1"]
+      });
+      const stillReq = stillCtx.runProviderPrediction.mock.calls[0][0] as {
+        params: { batch_scope?: string };
+      };
+      expect(stillReq.params.batch_scope).toBeUndefined();
+
+      const clipCtx = ctx();
+      await run(clipCtx).invoke("render_storyboard_clips", {
+        storyboard_id: board.id
+      });
+      for (const call of clipCtx.runProviderPrediction.mock.calls) {
+        const req = call[0] as { params: { batch_scope?: string } };
+        expect(req.params.batch_scope).toBeUndefined();
+      }
     });
   });
 });

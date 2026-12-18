@@ -51,6 +51,16 @@ import {
   type ExtensionTabSlot
 } from "./extension-tab.js";
 import { detectImageMime } from "./image-mime.js";
+import {
+  assertPageSafetySnapshot,
+  buildPageSafetyCheckBody,
+  buildPageSafetyCheckJs,
+  CHALLENGE_HTML_RE,
+  SIGN_IN_HTML_RE,
+  truncateDiagnosticSample,
+  validateWebMediaBytes,
+  WebProviderContractError
+} from "./web-provider-contract.js";
 import type {
   ImageModel,
   ImageToImageParams,
@@ -77,24 +87,41 @@ export const GEMINI_WEB_AUTO_MODEL = "auto";
 export const GEMINI_WEB_IMAGE_MODEL = "gemini-web-image";
 /** The video model: Gemini's video tool (Veo). */
 export const GEMINI_WEB_VIDEO_MODEL = "gemini-web-video";
-const COMPOSER = "rich-textarea .ql-editor";
-const SUBMIT = "gem-icon-button.send-button button";
+const COMPOSER = 'rich-textarea .ql-editor, [data-test-id="prompt-input"][contenteditable="true"]';
+const SUBMIT = 'gem-icon-button.send-button button, button[data-test-id="send-button"], button[aria-label="Send message"]';
 /** The send button turns into a stop button while a turn runs. */
-const STOP = "gem-icon-button.send-button.stop";
-const ATTACHMENT = "uploader-file-preview";
+const STOP = 'gem-icon-button.send-button.stop, button[data-test-id="stop-button"], button[aria-label*="Stop"]';
+const ATTACHMENT = 'uploader-file-preview, [data-test-id*="attachment-preview"], [data-test-id*="file-preview"]';
 const INPUT_AREA = "input-area-v2";
-const TOOLS_BUTTON = "gem-icon-button.menu-button button";
+const TOOLS_BUTTON = 'gem-icon-button.menu-button button, button[aria-label="Open input menu to select tools and upload types"]';
+const USER_QUERY = 'user-query, [data-test-id*="user-query"], [data-message-author-role="user"]';
 const MODE_BUTTON = "[data-test-id=bard-mode-menu-button]";
 const OVERLAY = ".cdk-overlay-container";
 /** Tools and aspect options are found by their icon, which no locale changes. */
 const VIDEO_TOOL_ICON = "movie";
 /** The full-size original. Without a size suffix the URL serves a 512 px preview. */
 const FULL_SIZE_SUFFIX = "=s0-d-I";
+const CHAT_PATH_RE = /^(?:\/u\/\d+)?\/app\/([0-9a-f]+)\/?$/;
+const GEMINI_SAFETY_OPTIONS = {
+  blockingKeywordsRegex:
+    "terms of service|privacy notice|before you continue|verify it's you|unusual traffic|confirm your age|accept all|i agree|consent|captcha|verify you are human|sign in to continue|account suspended",
+  errorBannerKeywordsRegex:
+    "something went wrong|rate limit|usage cap|reached your.*limit|too many requests|policy violation|unable to generate|try again later|temporarily unavailable|can't create|limit for today"
+} as const;
+const GEMINI_PAGE_SAFETY_BODY_JS = buildPageSafetyCheckBody(GEMINI_SAFETY_OPTIONS);
+const GEMINI_PAGE_SAFETY_JS = buildPageSafetyCheckJs({
+  opTag: "safety",
+  ...GEMINI_SAFETY_OPTIONS
+});
 const POLL_INTERVAL_MS = 1_500;
 const VIDEO_POLL_INTERVAL_MS = 5_000;
 const READY_TIMEOUT_MS = 20_000;
 const APP_SETTLE_TIMEOUT_MS = 10_000;
 /** The send script waits in the page for uploads to finish before it clicks. */
+/** How long after `execCommand("insertText")` a Lexical/async editor has to flush text into DOM. */
+const SEND_INSERT_SETTLE_TIMEOUT_MS = 1_000;
+/** Short settle window after a rejected `execCommand` or fallback event before checking DOM text. */
+const SEND_FALLBACK_SETTLE_TIMEOUT_MS = 500;
 /** How long the send button may stay disabled while attachments upload. */
 const SEND_READY_TIMEOUT_MS = 75_000;
 /** How long after the send click the page has to start its request. */
@@ -196,9 +223,26 @@ function chatPath(conversationId: string): string {
   return `/app/${conversationId.replace(/^c_/, "")}`;
 }
 
+/** Extract a Gemini chat id (`c_<hex>`) from `/app/<hex>` or multi-account `/u/<n>/app/<hex>`. */
+export function parseChatIdFromPathname(pathname: string): string | null {
+  const id = CHAT_PATH_RE.exec(pathname)?.[1];
+  return id ? `c_${id}` : null;
+}
+
+/** Ensure full-size download suffix is present without double-appending it. */
+function fullSizeImageUrl(url: string): string {
+  return url.endsWith(FULL_SIZE_SUFFIX) ? url : `${url}${FULL_SIZE_SUFFIX}`;
+}
+
 /** A link to the chat for error messages. */
 function chatLink(conversationId: string | null): string {
   return conversationId ? ` The chat is ${BASE_URL}${chatPath(conversationId)}` : "";
+}
+
+/** Synchronous check for CAPTCHAs, consent/TOS modals, and rate-limit/error banners. */
+async function checkPageSafety(ctx: GeminiTabContext, phase: string): Promise<void> {
+  const snapshot = await evaluate<unknown>(ctx, GEMINI_PAGE_SAFETY_JS);
+  assertPageSafetySnapshot("gemini-web", phase, snapshot);
 }
 
 /** Wait for the composer, then check that a Google account is signed in. */
@@ -207,12 +251,31 @@ async function waitForComposer(ctx: GeminiTabContext): Promise<void> {
   let ready = false;
   while (!ready && Date.now() < deadline) {
     ready = await evaluate<boolean>(ctx, `/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`);
-    if (!ready) await sleep(250, ctx.signal);
+    if (!ready) {
+      await checkPageSafety(ctx, "waitForComposer");
+      await sleep(250, ctx.signal);
+    }
   }
   // `oPEP7c` holds the signed-in account. A signed-out page has a composer but no account.
   const signedIn = await evaluate<boolean>(ctx, `/*nt:session*/ !!(window.WIZ_global_data && WIZ_global_data.oPEP7c)`);
-  if (!signedIn) throw new Error("Gemini is not signed in. Open https://gemini.google.com in Chrome, sign in, and try again");
-  if (!ready) throw new Error("The Gemini composer did not appear. The gemini.google.com page layout may have changed");
+  if (!signedIn) {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "NOT_SIGNED_IN",
+      "session",
+      "Gemini is not signed in. Open https://gemini.google.com in Chrome, sign in, and try again"
+    );
+  }
+  await checkPageSafety(ctx, "waitForComposer");
+  if (!ready) {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "DOM_CONTRACT_DRIFT",
+      "waitForComposer",
+      "The Gemini composer did not appear. The gemini.google.com page layout may have changed",
+      { missingSelectors: [COMPOSER] }
+    );
+  }
   // A background tab renders the rest of the composer seconds later, and a
   // click before that starts no request. The mode picker is the last part.
   const settled = Date.now() + APP_SETTLE_TIMEOUT_MS;
@@ -225,7 +288,7 @@ async function waitForComposer(ctx: GeminiTabContext): Promise<void> {
 async function waitForHistory(ctx: GeminiTabContext): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (await evaluate<boolean>(ctx, `/*nt:history*/ document.querySelectorAll("user-query").length > 0`)) return;
+    if (await evaluate<boolean>(ctx, `/*nt:history*/ document.querySelectorAll(${JSON.stringify(USER_QUERY)}).length > 0`)) return;
     await sleep(250, ctx.signal);
   }
   throw new ChatUnavailableError("The Gemini chat did not load its earlier turns");
@@ -247,8 +310,30 @@ async function openNewChat(ctx: GeminiTabContext): Promise<void> {
 /** Turn on the tool whose menu item shows `icon`. */
 async function enableTool(ctx: GeminiTabContext, icon: string): Promise<void> {
   const tools = await poll<boolean>(ctx, `/*nt:tool-menu*/ !!document.querySelector(${JSON.stringify(TOOLS_BUTTON)})`, MENU_TIMEOUT_MS);
-  if (!tools) throw new Error("The Gemini composer has no tools menu");
-  await evaluate(ctx, `/*nt:tool-open*/ (() => { document.querySelector(${JSON.stringify(TOOLS_BUTTON)}).click(); return true; })()`);
+  if (!tools) {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "DOM_CONTRACT_DRIFT",
+      "enableTool",
+      "The Gemini composer has no tools menu",
+      { missingSelectors: [TOOLS_BUTTON] }
+    );
+  }
+  const opened = await evaluate<boolean>(ctx, `/*nt:tool-open*/ (() => {
+    const button = document.querySelector(${JSON.stringify(TOOLS_BUTTON)});
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  if (!opened) {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "DOM_CONTRACT_DRIFT",
+      "enableTool",
+      "The Gemini composer tools button disappeared before it could be clicked",
+      { missingSelectors: [TOOLS_BUTTON] }
+    );
+  }
   const item = await poll<"on" | "off">(ctx, `/*nt:tool-item*/ (() => {
     const item = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role=menuitemcheckbox]`)})].find((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}));
     return item ? (item.getAttribute("aria-checked") === "true" ? "on" : "off") : null;
@@ -262,7 +347,14 @@ async function enableTool(ctx: GeminiTabContext, icon: string): Promise<void> {
     })()`);
   }
   const chip = await poll<boolean>(ctx, `/*nt:tool-chip*/ [...document.querySelectorAll(${JSON.stringify(`${INPUT_AREA} button`)})].some((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}))`, MENU_ITEM_TIMEOUT_MS);
-  if (!chip) throw new Error(`The Gemini ${icon} tool did not turn on`);
+  if (!chip) {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "POSTCONDITION_FAILED",
+      "enableTool",
+      `The Gemini ${icon} tool did not turn on`
+    );
+  }
 }
 
 /** Pick a video aspect ratio in the composer's aspect menu. */
@@ -296,16 +388,26 @@ async function selectMode(ctx: GeminiTabContext, modeId: string): Promise<void> 
   const toggle = await poll<boolean>(ctx, `/*nt:mode-menu*/ !!document.querySelector(${JSON.stringify(MODE_BUTTON)})`, MENU_TIMEOUT_MS);
   let modes: Array<{ id: string; name: string }> = [];
   if (toggle) {
-    await evaluate(ctx, `/*nt:mode-open*/ (() => {
+    const modeOpened = await evaluate<boolean>(ctx, `/*nt:mode-open*/ (() => {
       const toggle = document.querySelector(${JSON.stringify(MODE_BUTTON)});
+      if (!toggle) return false;
       if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
       return true;
     })()`);
+    if (!modeOpened) {
+      throw new WebProviderContractError(
+        "gemini-web",
+        "DOM_CONTRACT_DRIFT",
+        "selectMode",
+        "The Gemini mode picker button disappeared before it could be opened",
+        { missingSelectors: [MODE_BUTTON] }
+      );
+    }
     // The first open after a page load can take a few seconds.
     modes = (await poll<Array<{ id: string; name: string }>>(ctx, `/*nt:modes*/ (() => {
       const items = [...document.querySelectorAll("[data-mode-id]")];
       if (items.length === 0) return null;
-      const modes = items.map((item) => ({ id: item.getAttribute("data-mode-id"), name: item.innerText.split("\\n")[0].trim() }));
+      const modes = items.map((item) => ({ id: item.getAttribute("data-mode-id"), name: (item.innerText || item.textContent || "").split("\\n")[0].trim() }));
       const wanted = ${JSON.stringify(modeId)};
       const pick = items.find((item) => item.getAttribute("data-mode-id") === wanted);
       const toggle = document.querySelector(${JSON.stringify(MODE_BUTTON)});
@@ -331,43 +433,48 @@ async function selectMode(ctx: GeminiTabContext, modeId: string): Promise<void> 
 async function attachImages(ctx: GeminiTabContext, images: Uint8Array[]): Promise<void> {
   if (images.length === 0) return;
   const files: Array<{ id: string; name: string; type: string }> = [];
-  for (const [index, image] of images.entries()) {
-    const type = detectImageMime(image);
-    const id = await stageBytesInTab(ctx.slot.tab, image, ctx.signal);
-    files.push({ id, name: `image-${index + 1}.${type.split("/")[1] ?? "png"}`, type });
-  }
-  const paste = `/*nt:attach*/ (() => {
-    const files = ${JSON.stringify(files)};
-    const composer = document.querySelector(${JSON.stringify(COMPOSER)});
-    const transfer = new DataTransfer();
-    for (const f of files) {
-      const binary = atob(window.__ntStage[f.id]);
-      transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
-    }
-    composer.focus();
-    composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
-    return true;
-  })()`;
-  const pickFile = `/*nt:attach*/ (() => {
-    const files = ${JSON.stringify(files)};
-    const inputs = [...document.querySelectorAll('input[type="file"][accept*="image"], input[type="file"]')];
-    const input =
-      inputs.find((i) => i.multiple && i.accept.includes("image")) ||
-      inputs.find((i) => i.accept.includes("image")) ||
-      inputs[0];
-    if (!input) return false;
-    const transfer = new DataTransfer();
-    for (const f of files) {
-      const binary = atob(window.__ntStage[f.id]);
-      transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
-    }
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  })()`;
   let attached = false;
   try {
+    for (const [index, image] of images.entries()) {
+      const type = detectImageMime(image);
+      const id = await stageBytesInTab(ctx.slot.tab, image, ctx.signal);
+      files.push({ id, name: `image-${index + 1}.${type.split("/")[1] ?? "png"}`, type });
+    }
+    const paste = `/*nt:attach*/ (() => {
+      const files = ${JSON.stringify(files)};
+      const composer = document.querySelector(${JSON.stringify(COMPOSER)});
+      if (!composer || !window.__ntStage) return false;
+      const transfer = new DataTransfer();
+      for (const f of files) {
+        const staged = window.__ntStage[f.id];
+        if (typeof staged !== "string") return false;
+        const binary = atob(staged);
+        transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+      }
+      composer.focus();
+      composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+      return true;
+    })()`;
+    const pickFile = `/*nt:attach*/ (() => {
+      const files = ${JSON.stringify(files)};
+      const inputs = [...document.querySelectorAll('input[type="file"][accept*="image"], input[type="file"]')];
+      const input =
+        inputs.find((i) => i.multiple && (i.accept || "").includes("image")) ||
+        inputs.find((i) => (i.accept || "").includes("image")) ||
+        inputs[0];
+      if (!input || !window.__ntStage) return false;
+      const transfer = new DataTransfer();
+      for (const f of files) {
+        const staged = window.__ntStage[f.id];
+        if (typeof staged !== "string") return false;
+        const binary = atob(staged);
+        transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+      }
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`;
     for (let attempt = 1; !attached && attempt <= PASTE_ATTEMPTS; attempt++) {
       const useFileInput = attempt % 2 === 0;
       if (useFileInput) {
@@ -381,10 +488,12 @@ async function attachImages(ctx: GeminiTabContext, images: Uint8Array[]): Promis
       attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll(${JSON.stringify(ATTACHMENT)}).length >= ${files.length}`, PASTE_TIMEOUT_MS));
     }
   } finally {
-    try {
-      await ctx.slot.tab.evaluate(`/*nt:unstage*/ (() => { if (window.__ntStage) { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; } return true; })()`);
-    } catch {
-      // Best-effort cleanup if the tab closed or detached.
+    if (files.length > 0) {
+      try {
+        await ctx.slot.tab.evaluate(`/*nt:unstage*/ (() => { if (window.__ntStage) { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; } return true; })()`);
+      } catch {
+        // Best-effort cleanup if the tab closed or detached.
+      }
     }
   }
   if (!attached) throw new AttachFailedError("Gemini did not take the pasted images: no attachment preview appeared");
@@ -396,19 +505,183 @@ class NotSentError extends Error {}
 /** Image attachment produced no preview. The caller reloads the page and retries once. */
 class AttachFailedError extends Error {}
 
+const READ_COMPOSER_TEXT_FN_JS = `const readComposerText = (el) => {
+  if (!el) return "";
+  if (typeof el.innerText === "string") return el.innerText;
+  const blocks = [...el.children].filter((c) => c.tagName === "P" || c.tagName === "DIV");
+  if (blocks.length > 0) return blocks.map((b) => b.textContent || "").join("\\n");
+  return el.textContent || "";
+};`;
+
+const PLACE_CARET_FN_JS = `const placeCaret = (el) => {
+  el.focus();
+  const sel = window.getSelection();
+  if (!sel) return;
+  const paragraphs = el.querySelectorAll("p");
+  const target = paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : el;
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+};`;
+
 /**
  * Type the text and click send once. The click waits for the attachment
  * previews and an enabled button. Then the page must show the new turn: a
  * new user query or the stop button.
  */
 async function submit(ctx: GeminiTabContext, text: string, attachments: number): Promise<void> {
-  await evaluate(ctx, `/*nt:send*/ (() => {
-    window.__ntGemini = { queries: document.querySelectorAll("user-query").length };
+  const sendResult = await evaluate<
+    boolean | { ok: boolean; reason?: string; length?: number; inserted?: boolean; isQuill?: boolean }
+  >(ctx, `/*nt:send*/ (async () => {
+    window.__ntGemini = { queries: document.querySelectorAll(${JSON.stringify(USER_QUERY)}).length, pathname: location.pathname };
     const composer = document.querySelector(${JSON.stringify(COMPOSER)});
-    composer.focus();
-    document.execCommand("insertText", false, ${JSON.stringify(text)});
-    return true;
+    if (!composer) return { ok: false, reason: "missing_composer" };
+    ${PLACE_CARET_FN_JS}
+    placeCaret(composer);
+    const isQuill = composer.classList.contains("ql-editor");
+    // Live Gemini's Lexical prompt-input strips bare newlines inside execCommand("insertText"),
+    // gluing adjacent paragraphs together. Normalize line breaks to single spaces on non-Quill
+    // composers so word boundaries survive and match the pre-click verification check.
+    const rawText = ${JSON.stringify(text)};
+    const inserted = Boolean(
+      isQuill
+        ? document.execCommand("insertText", false, ${JSON.stringify(text)})
+        : document.execCommand("insertText", false, rawText.replace(/\\r?\\n+/g, " "))
+    );
+    // Flush microtasks without timers so Lexical editors that commit insertText on a microtask
+    // reflect DOM text before we judge the editor empty.
+    await Promise.resolve();
+    await Promise.resolve();
+    const content = (composer.innerText || composer.textContent || "").trim();
+    return {
+      ok: true,
+      length: content.length,
+      inserted,
+      isQuill
+    };
   })()`);
+  if (sendResult && typeof sendResult === "object" && !sendResult.ok) {
+    if (sendResult.reason === "missing_composer") {
+      throw new WebProviderContractError(
+        "gemini-web",
+        "DOM_CONTRACT_DRIFT",
+        "submit",
+        "The Gemini composer disappeared before text could be entered",
+        { missingSelectors: [COMPOSER] }
+      );
+    }
+    throw new WebProviderContractError(
+      "gemini-web",
+      "POSTCONDITION_FAILED",
+      "submit",
+      "Gemini composer ignored inserted prompt text (editor remained empty after insertText)",
+      { expected: "non-empty composer text", observed: { length: sendResult.length ?? 0 } }
+    );
+  }
+  if (sendResult === false) {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "POSTCONDITION_FAILED",
+      "submit",
+      "Gemini composer rejected text insertion"
+    );
+  }
+  if (
+    text.trim().length > 0 &&
+    sendResult &&
+    typeof sendResult === "object" &&
+    (sendResult.length ?? 0) === 0
+  ) {
+    const readTextLengthJs = `/*nt:send-text*/ (() => {
+      const composer = document.querySelector(${JSON.stringify(COMPOSER)});
+      if (!composer) return 0;
+      ${READ_COMPOSER_TEXT_FN_JS}
+      return readComposerText(composer).trim().length;
+    })()`;
+    // Lexical (live Gemini's prompt-input) flushes execCommand("insertText") asynchronously on a
+    // microtask/next tick. Poll from Node (never setTimeout inside the page) before falling back so
+    // we never double-insert or trigger Lexical's DOM reconciliation wipe.
+    let settledLength = await poll<number>(
+      ctx,
+      readTextLengthJs,
+      sendResult.inserted ? SEND_INSERT_SETTLE_TIMEOUT_MS : 250
+    );
+    if (!settledLength) {
+      if (sendResult.isQuill) {
+        await evaluate<number>(ctx, `/*nt:send-fallback*/ (() => {
+          const composer = document.querySelector(${JSON.stringify(COMPOSER)});
+          if (!composer) return 0;
+          ${READ_COMPOSER_TEXT_FN_JS}
+          const existing = readComposerText(composer).trim();
+          if (existing.length > 0) return existing.length;
+          const promptText = ${JSON.stringify(text)};
+          ${PLACE_CARET_FN_JS}
+          while (composer.firstChild) composer.removeChild(composer.firstChild);
+          const lines = promptText.split(/\\r?\\n/);
+          for (const line of lines) {
+            const p = document.createElement("p");
+            if (line.length > 0) p.textContent = line;
+            else p.appendChild(document.createElement("br"));
+            composer.appendChild(p);
+          }
+          composer.classList.remove("ql-blank");
+          placeCaret(composer);
+          const ev =
+            typeof InputEvent === "function"
+              ? new InputEvent("input", { bubbles: true, inputType: "insertText", data: promptText })
+              : new Event("input", { bubbles: true });
+          composer.dispatchEvent(ev);
+          return readComposerText(composer).trim().length;
+        })()`);
+        settledLength = await poll<number>(ctx, readTextLengthJs, SEND_FALLBACK_SETTLE_TIMEOUT_MS);
+      } else {
+        // Non-Quill (Lexical) fallback: dispatch a Lexical-compatible beforeinput event first (never
+        // raw textContent + InputEvent("input"), which Lexical reconciles back to empty).
+        const lexicalText = text.replace(/\r?\n+/g, " ");
+        await evaluate<boolean>(ctx, `/*nt:send-fallback*/ (() => {
+          const composer = document.querySelector(${JSON.stringify(COMPOSER)});
+          if (!composer) return false;
+          ${READ_COMPOSER_TEXT_FN_JS}
+          if (readComposerText(composer).trim().length > 0) return true;
+          const promptText = ${JSON.stringify(lexicalText)};
+          ${PLACE_CARET_FN_JS}
+          placeCaret(composer);
+          const ev =
+            typeof InputEvent === "function"
+              ? new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: promptText })
+              : new Event("beforeinput", { bubbles: true, cancelable: true });
+          return !composer.dispatchEvent(ev);
+        })()`);
+        settledLength = await poll<number>(ctx, readTextLengthJs, SEND_FALLBACK_SETTLE_TIMEOUT_MS);
+        if (!settledLength) {
+          await evaluate<boolean>(ctx, `/*nt:send-paste*/ (() => {
+            const composer = document.querySelector(${JSON.stringify(COMPOSER)});
+            if (!composer || typeof DataTransfer !== "function" || typeof ClipboardEvent !== "function") return false;
+            ${READ_COMPOSER_TEXT_FN_JS}
+            if (readComposerText(composer).trim().length > 0) return true;
+            const promptText = ${JSON.stringify(lexicalText)};
+            ${PLACE_CARET_FN_JS}
+            placeCaret(composer);
+            const dt = new DataTransfer();
+            dt.setData("text/plain", promptText);
+            return !composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+          })()`);
+          settledLength = await poll<number>(ctx, readTextLengthJs, SEND_FALLBACK_SETTLE_TIMEOUT_MS);
+        }
+      }
+    }
+    if (!settledLength) {
+      throw new WebProviderContractError(
+        "gemini-web",
+        "POSTCONDITION_FAILED",
+        "submit",
+        "Gemini composer ignored inserted prompt text (editor remained empty after insertText)",
+        { expected: "non-empty composer text", observed: { length: 0 } }
+      );
+    }
+  }
   // The send button slides in after the first character. A click during
   // that animation starts no request.
   await sleep(500, ctx.signal);
@@ -418,17 +691,110 @@ async function submit(ctx: GeminiTabContext, text: string, attachments: number):
     const uploading = [...previews].some((p) => p.querySelector("mat-progress-spinner, [role=progressbar]"));
     return !!button && !button.disabled && button.getAttribute("aria-disabled") !== "true" && previews.length >= ${attachments} && !uploading;
   })()`, SEND_READY_TIMEOUT_MS);
-  if (!ready) throw new Error("Gemini did not accept the message: the send button stayed disabled or the upload did not finish");
-  await evaluate(ctx, `/*nt:click*/ (() => { document.querySelector(${JSON.stringify(SUBMIT)}).click(); return true; })()`);
-  const started = await poll<boolean>(ctx, `/*nt:sent*/ !!window.__ntGemini && (document.querySelectorAll("user-query").length > window.__ntGemini.queries || !!document.querySelector(${JSON.stringify(STOP)}))`, SEND_START_TIMEOUT_MS);
-  if (!started) throw new NotSentError("Gemini did not start a request after the send click");
+  if (!ready) {
+    await checkPageSafety(ctx, "submit");
+    throw new Error("Gemini did not accept the message: the send button stayed disabled or the upload did not finish");
+  }
+  const clickResult = await evaluate<unknown>(ctx, `/*nt:click*/ (() => {
+    const safety = ${GEMINI_PAGE_SAFETY_BODY_JS};
+    if (
+      !safety ||
+      safety.captchaVisible ||
+      safety.cloudflareVisible ||
+      (typeof safety.blockingDialog === "string" && safety.blockingDialog.trim().length > 0) ||
+      (typeof safety.errorBanner === "string" && safety.errorBanner.trim().length > 0)
+    ) {
+      return { status: "unsafe", safety };
+    }
+    ${READ_COMPOSER_TEXT_FN_JS}
+    const normalize = (s) => (s || "").replace(/\\s+/g, " ").trim();
+    const expected = normalize(${JSON.stringify(text)});
+    const box = document.querySelector(${JSON.stringify(COMPOSER)});
+    if (expected.length > 0) {
+      if (!box) {
+        return { status: "missing_composer", safety };
+      }
+      const actual = normalize(readComposerText(box));
+      if (actual !== expected) {
+        return { status: "mismatch", safety, expectedLength: expected.length, actualLength: actual.length };
+      }
+    }
+    const button = document.querySelector(${JSON.stringify(SUBMIT)});
+    if (!button) return { status: "missing", safety };
+    button.click();
+    return { status: "clicked", safety };
+  })()`);
+  const clickObj =
+    clickResult && typeof clickResult === "object" && !Array.isArray(clickResult)
+      ? (clickResult as {
+          status?: unknown;
+          safety?: unknown;
+          expectedLength?: unknown;
+          actualLength?: unknown;
+        })
+      : null;
+  assertPageSafetySnapshot("gemini-web", "submit", clickObj?.safety);
+  if (clickObj?.status === "unsafe") {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "CHALLENGE_DETECTED",
+      "submit",
+      "Gemini is displaying a blocking challenge or error banner before send"
+    );
+  }
+  if (clickObj?.status === "missing_composer") {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "DOM_CONTRACT_DRIFT",
+      "submit",
+      "The Gemini composer disappeared before the send click could verify prompt text",
+      { missingSelectors: [COMPOSER] }
+    );
+  }
+  if (clickObj?.status === "mismatch") {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "POSTCONDITION_FAILED",
+      "submit",
+      "Gemini composer text did not match the expected prompt before send",
+      {
+        expected: { length: text.trim().length },
+        observed: {
+          expectedLength: clickObj.expectedLength,
+          actualLength: clickObj.actualLength
+        }
+      }
+    );
+  }
+  if (clickObj?.status === "missing") {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "DOM_CONTRACT_DRIFT",
+      "submit",
+      "The Gemini send button disappeared before it could be clicked",
+      { missingSelectors: [SUBMIT] }
+    );
+  }
+  if (clickObj?.status !== "clicked") {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "DOM_CONTRACT_DRIFT",
+      "submit",
+      "Gemini send click script returned an unexpected result",
+      { expected: '{ status: "clicked" | "missing", safety: PageSafetySnapshot }' }
+    );
+  }
+  const started = await poll<boolean>(ctx, `/*nt:sent*/ !!window.__ntGemini && (document.querySelectorAll(${JSON.stringify(USER_QUERY)}).length > window.__ntGemini.queries || !!document.querySelector(${JSON.stringify(STOP)}) || (window.__ntGemini.pathname && location.pathname !== window.__ntGemini.pathname))`, SEND_START_TIMEOUT_MS);
+  if (!started) {
+    await checkPageSafety(ctx, "submit");
+    throw new NotSentError("Gemini did not start a request after the send click");
+  }
 }
 
 /** The chat id in the page path, or null on a new chat that has none yet. */
 async function currentChatId(ctx: GeminiTabContext): Promise<string | null> {
   const pathname = await evaluate<string>(ctx, `/*nt:location*/ location.pathname`);
-  const id = /^\/app\/([0-9a-f]+)$/.exec(pathname)?.[1];
-  return id ? `c_${id}` : null;
+  return typeof pathname === "string" ? parseChatIdFromPathname(pathname) : null;
 }
 
 /**
@@ -457,11 +823,13 @@ async function waitForReply(ctx: GeminiTabContext, priorTurnId: string | null, t
         ctx.slot.invalidate();
         throw error;
       }
+      if (error instanceof WebProviderContractError && error.code !== "TRANSIENT_HTTP_ERROR") throw error;
       if (ctx.signal?.aborted) throw error;
       log.warn("Gemini poll failed", { failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
       if (++failures > MAX_POLL_FAILURES) throw error;
     }
     if (endedAt !== null && Date.now() - endedAt > TURN_STORED_TIMEOUT_MS) {
+      await checkPageSafety(ctx, "waitForReply");
       const conversationId = await currentChatId(ctx).catch(() => null);
       throw new Error(`Gemini ended the turn, but its chat shows no reply.${chatLink(conversationId)}`);
     }
@@ -514,8 +882,12 @@ async function submitTurn(
 
 /** Read a chat the way the page does, with the `hNvQHb` call. Returns the raw response body. */
 async function readChat(ctx: GeminiTabContext, conversationId: string): Promise<string> {
-  return evaluate<string>(ctx, `/*nt:read*/ (async () => {
+  const raw = await evaluate<
+    string | { __ntMissingWizKeys?: string[]; __ntHttpStatus?: number; __ntBodySample?: string }
+  >(ctx, `/*nt:read*/ (async () => {
     const w = window.WIZ_global_data;
+    const missing = ["SNlM0e", "cfb2h", "FdrFJe"].filter((k) => !w || typeof w[k] !== "string" || !w[k]);
+    if (missing.length > 0) return { __ntMissingWizKeys: missing };
     const params = new URLSearchParams({
       rpcids: "hNvQHb",
       "source-path": location.pathname,
@@ -525,16 +897,103 @@ async function readChat(ctx: GeminiTabContext, conversationId: string): Promise<
       _reqid: String(100000 + Math.floor(Math.random() * 900000)),
       rt: "c"
     });
+    const acctPrefix = /^(\\/u\\/\\d+)\\//.exec(location.pathname)?.[1] || "";
     const request = JSON.stringify([[["hNvQHb", JSON.stringify([${JSON.stringify(conversationId)}, 10, null, 1, [1], [4], null, 1]), null, "generic"]]]);
-    const response = await fetch("/_/BardChatUi/data/batchexecute?" + params, {
+    const response = await fetch(acctPrefix + "/_/BardChatUi/data/batchexecute?" + params, {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8", "x-same-domain": "1" },
       body: new URLSearchParams({ "f.req": request, at: w.SNlM0e }).toString()
     });
-    if (!response.ok) throw new Error("Gemini chat read failed: HTTP " + response.status);
+    if (!response.ok) {
+      let sample = "";
+      try { sample = (await response.text()).slice(0, 1024); } catch {}
+      return { __ntHttpStatus: response.status, __ntBodySample: sample };
+    }
     return await response.text();
   })()`);
+  if (raw && typeof raw === "object") {
+    if (Array.isArray(raw.__ntMissingWizKeys) && raw.__ntMissingWizKeys.length > 0) {
+      throw new WebProviderContractError(
+        "gemini-web",
+        "API_CONTRACT_DRIFT",
+        "readChat",
+        `Gemini page is missing required WIZ_global_data keys (${raw.__ntMissingWizKeys.join(", ")}). The gemini.google.com page contract may have changed`,
+        {
+          expected: ["SNlM0e", "cfb2h", "FdrFJe"],
+          observed: { missingKeys: raw.__ntMissingWizKeys }
+        }
+      );
+    }
+    if (typeof raw.__ntHttpStatus === "number") {
+      const status = raw.__ntHttpStatus;
+      const bodySample = typeof raw.__ntBodySample === "string" ? raw.__ntBodySample : "";
+      const trimmedSample = bodySample.trim();
+      const rawSample = truncateDiagnosticSample(trimmedSample, 240);
+      if (CHALLENGE_HTML_RE.test(trimmedSample)) {
+        throw new WebProviderContractError(
+          "gemini-web",
+          "CHALLENGE_DETECTED",
+          "readChat",
+          `Gemini chat read returned a verification challenge (HTTP ${status}). Complete it in Chrome and try again`,
+          { httpStatus: status, rawSample }
+        );
+      }
+      if (status === 401 || status === 403) {
+        throw new WebProviderContractError(
+          "gemini-web",
+          "NOT_SIGNED_IN",
+          "readChat",
+          `Gemini chat read failed: HTTP ${status}`,
+          { httpStatus: status, rawSample }
+        );
+      }
+      if (status === 404) {
+        throw new WebProviderContractError(
+          "gemini-web",
+          "RESOURCE_NOT_FOUND",
+          "readChat",
+          `Gemini chat read failed: HTTP ${status}`,
+          { httpStatus: status, rawSample }
+        );
+      }
+      if (status === 429) {
+        throw new WebProviderContractError(
+          "gemini-web",
+          "QUOTA_OR_RATE_LIMITED",
+          "readChat",
+          `Gemini chat read failed: HTTP ${status}`,
+          { httpStatus: status, rawSample }
+        );
+      }
+      if (status === 408 || status >= 500) {
+        throw new WebProviderContractError(
+          "gemini-web",
+          "TRANSIENT_HTTP_ERROR",
+          "readChat",
+          `Gemini chat read failed: HTTP ${status}`,
+          { httpStatus: status, rawSample }
+        );
+      }
+      throw new WebProviderContractError(
+        "gemini-web",
+        "API_CONTRACT_DRIFT",
+        "readChat",
+        `Gemini chat read failed: HTTP ${status}`,
+        { httpStatus: status, rawSample }
+      );
+    }
+  }
+  if (typeof raw !== "string") {
+    throw new WebProviderContractError(
+      "gemini-web",
+      "API_CONTRACT_DRIFT",
+      "readChat",
+      "Gemini chat read returned a non-string response body",
+      { expected: "string", observed: typeof raw }
+    );
+  }
+  return raw;
 }
 
 /** The newest turn of a chat, read from its `hNvQHb` response. */
@@ -551,9 +1010,107 @@ export interface GeminiWebReply {
   videoPending: boolean;
 }
 
+/** Extract numeric error codes nested under any `BardErrorInfo` protobuf tuple. */
+function extractBardErrorCodes(value: unknown, out: number[] = []): number[] {
+  if (!Array.isArray(value)) return out;
+  if (typeof value[0] === "string" && value[0].includes("BardErrorInfo") && Array.isArray(value[1])) {
+    for (const item of value[1]) {
+      if (typeof item === "number") out.push(item);
+    }
+    return out;
+  }
+  for (const item of value) {
+    extractBardErrorCodes(item, out);
+  }
+  return out;
+}
+
+/**
+ * Convert a batchexecute application error entry (`wrb.fr` error tuple or `er`
+ * frame) into a structured contract error. Returns `null` for the benign
+ * "chat not stored yet" response (gRPC NOT_FOUND / BardErrorInfo 1167).
+ */
+function classifyBatchExecuteErrorFrame(entry: unknown[]): WebProviderContractError | null {
+  if (entry[0] === "er") {
+    const status = entry.find((item, index): item is number => index > 0 && typeof item === "number");
+    const code =
+      status === 401 || status === 403
+        ? "NOT_SIGNED_IN"
+        : status === 404
+          ? "RESOURCE_NOT_FOUND"
+          : status === 429
+            ? "QUOTA_OR_RATE_LIMITED"
+            : status === 408 || (typeof status === "number" && status >= 500)
+              ? "TRANSIENT_HTTP_ERROR"
+              : "API_CONTRACT_DRIFT";
+    return new WebProviderContractError(
+      "gemini-web",
+      code,
+      "parseChatTurn",
+      `Gemini batchexecute returned an error frame (er${status !== undefined ? ` ${status}` : ""})`,
+      {
+        httpStatus: status,
+        observed: entry,
+        rawSample: truncateDiagnosticSample(entry, 240)
+      }
+    );
+  }
+  if (entry[0] === "wrb.fr" && entry[2] == null && Array.isArray(entry[5])) {
+    const errorInfo = entry[5] as unknown[];
+    const grpcCode = typeof errorInfo[0] === "number" ? errorInfo[0] : null;
+    const bardErrorCodes = extractBardErrorCodes(errorInfo);
+    // gRPC NOT_FOUND (5) + BardErrorInfo 1167 means Gemini has not persisted the chat turn yet.
+    if (grpcCode === 5 && bardErrorCodes.includes(1167)) {
+      return null;
+    }
+    const code =
+      grpcCode === 16 || grpcCode === 7
+        ? "NOT_SIGNED_IN"
+        : grpcCode === 8
+          ? "QUOTA_OR_RATE_LIMITED"
+          : grpcCode === 4 || grpcCode === 10 || grpcCode === 13 || grpcCode === 14
+            ? "TRANSIENT_HTTP_ERROR"
+            : "API_CONTRACT_DRIFT";
+    const detail = [
+      grpcCode !== null ? `gRPC ${grpcCode}` : null,
+      bardErrorCodes.length > 0 ? `BardErrorInfo [${bardErrorCodes.join(", ")}]` : null
+    ]
+      .filter(Boolean)
+      .join(", ");
+    return new WebProviderContractError(
+      "gemini-web",
+      code,
+      "parseChatTurn",
+      `Gemini batchexecute returned an application error frame${detail ? ` (${detail})` : ""}`,
+      {
+        observed: { grpcCode, bardErrorCodes },
+        rawSample: truncateDiagnosticSample(entry, 240)
+      }
+    );
+  }
+  return null;
+}
+
 /** Each `wrb.fr` entry's payload in a batchexecute body, one JSON frame per line. */
 function payloads(body: string): unknown[][] {
+  const trimmed = body.trim();
+  if (/^<(?:!doctype|html|head|body)\b/i.test(trimmed)) {
+    const isChallenge = CHALLENGE_HTML_RE.test(trimmed);
+    const isSignIn = !isChallenge && SIGN_IN_HTML_RE.test(trimmed);
+    throw new WebProviderContractError(
+      "gemini-web",
+      isChallenge ? "CHALLENGE_DETECTED" : isSignIn ? "NOT_SIGNED_IN" : "API_CONTRACT_DRIFT",
+      "parseChatTurn",
+      isChallenge
+        ? "Gemini batchexecute returned a CAPTCHA or verification HTML page"
+        : isSignIn
+          ? "Gemini batchexecute redirected to a Google sign-in page"
+          : "Gemini batchexecute returned an unexpected HTML page instead of JSON frames",
+      { rawSample: truncateDiagnosticSample(trimmed, 240) }
+    );
+  }
   const found: unknown[][] = [];
+  let firstError: WebProviderContractError | null = null;
   for (const line of body.split("\n")) {
     if (!line.startsWith("[")) continue;
     let frame: unknown;
@@ -565,10 +1122,46 @@ function payloads(body: string): unknown[][] {
     }
     if (!Array.isArray(frame)) continue;
     for (const entry of frame) {
-      if (!Array.isArray(entry) || entry[0] !== "wrb.fr" || typeof entry[2] !== "string") continue;
-      const payload = JSON.parse(entry[2]) as unknown;
-      if (Array.isArray(payload)) found.push(payload);
+      if (!Array.isArray(entry)) continue;
+      if (entry[0] === "wrb.fr" && typeof entry[2] === "string") {
+        let payload: unknown;
+        try {
+          payload = JSON.parse(entry[2]) as unknown;
+        } catch {
+          throw new WebProviderContractError(
+            "gemini-web",
+            "API_CONTRACT_DRIFT",
+            "parseChatTurn",
+            "Gemini batchexecute returned malformed JSON inside wrb.fr payload",
+            {
+              expected: "valid JSON array in wrb.fr[2]",
+              rawSample: truncateDiagnosticSample(entry[2], 240)
+            }
+          );
+        }
+        if (!Array.isArray(payload)) {
+          throw new WebProviderContractError(
+            "gemini-web",
+            "API_CONTRACT_DRIFT",
+            "parseChatTurn",
+            "Gemini batchexecute wrb.fr payload was not an array",
+            {
+              expected: "array",
+              observed: typeof payload,
+              rawSample: truncateDiagnosticSample(entry[2], 240)
+            }
+          );
+        }
+        found.push(payload);
+        continue;
+      }
+      if (!firstError) {
+        firstError = classifyBatchExecuteErrorFrame(entry);
+      }
     }
+  }
+  if (found.length === 0 && firstError) {
+    throw firstError;
   }
   return found;
 }
@@ -693,7 +1286,11 @@ async function runChatTurn(turn: ChatTurn): Promise<{ conversationId: string; te
             await waitForComposer(setupCtx);
             // A deleted or foreign chat redirects to a new one.
             const pathname = await evaluate<string>(setupCtx, `/*nt:location*/ location.pathname`);
-            if (pathname !== path) throw new ChatUnavailableError(`Gemini chat ${turn.conversationId} is no longer available`);
+            const loadedChatId = typeof pathname === "string" ? parseChatIdFromPathname(pathname) : null;
+            const expectedChatId = turn.conversationId.startsWith("c_") ? turn.conversationId : `c_${turn.conversationId}`;
+            if (loadedChatId !== expectedChatId) {
+              throw new ChatUnavailableError(`Gemini chat ${turn.conversationId} is no longer available`);
+            }
             // The history loads after the composer. A send before it starts a new chat.
             await waitForHistory(setupCtx);
           } else {
@@ -898,7 +1495,16 @@ export class GeminiWebProvider extends BaseProvider {
         if (!url) {
           throw new Error(`Gemini finished without an image${reply.text ? `: ${reply.text.slice(0, 300)}` : ""}.${chatLink(reply.conversationId)}`);
         }
-        return slot.tab.download(`${url}${FULL_SIZE_SUFFIX}`, DOWNLOAD_TIMEOUT_MS, params.signal);
+        const downloadUrl = fullSizeImageUrl(url);
+        const bytes = await slot.tab.download(downloadUrl, DOWNLOAD_TIMEOUT_MS, params.signal);
+        validateWebMediaBytes({
+          provider: "gemini-web",
+          mediaType: "image",
+          bytes,
+          label: "generated image",
+          url: downloadUrl
+        });
+        return bytes;
       }
     });
   }
@@ -944,13 +1550,22 @@ export class GeminiWebProvider extends BaseProvider {
             lastText = found.text || lastText;
             if (found.url) {
               log.info("Gemini video ready", { conversationId: reply.conversationId, seconds: Math.round((Date.now() - started) / 1000) });
-              return slot.tab.download(found.url, DOWNLOAD_TIMEOUT_MS, params.signal);
+              const bytes = await slot.tab.download(found.url, DOWNLOAD_TIMEOUT_MS, params.signal);
+              validateWebMediaBytes({
+                provider: "gemini-web",
+                mediaType: "video",
+                bytes,
+                label: "generated video",
+                url: found.url
+              });
+              return bytes;
             }
           } catch (error) {
             if (isFatalTabError(error)) {
               slot.invalidate();
               throw error;
             }
+            if (error instanceof WebProviderContractError && error.code !== "TRANSIENT_HTTP_ERROR") throw error;
             if (params.signal?.aborted) throw error;
             log.warn("Gemini video poll failed", { failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
             if (++failures > MAX_POLL_FAILURES) throw error;

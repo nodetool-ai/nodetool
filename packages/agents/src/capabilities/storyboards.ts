@@ -1157,11 +1157,25 @@ const renderStoryboardStills: CapabilityExport = {
       "render.kind": "keyframe",
       "render.shot_count": plans.length
     }, async (span) => {
+      const allGoogleFlow =
+        plans.length > 1 &&
+        plans.every((plan) => plan.model.provider === "google_flow");
+      const concurrency =
+        params["concurrency"] === undefined && allGoogleFlow
+          ? Math.min(plans.length, MAX_SHOTS_PER_CALL)
+          : clampConcurrency(params["concurrency"]);
+      let batchScope: string | undefined;
+      if (plans.length > 1) {
+        const { randomUUID } = await import("node:crypto");
+        const scopeUser = encodeURIComponent(context.userId ?? "local");
+        const scopeBoard = encodeURIComponent(row.id);
+        batchScope = `storyboard:${scopeUser}:${scopeBoard}:${randomUUID()}`;
+      }
       const rendered = await renderShots(
         renderHost(context),
         { id: row.id },
         plans,
-        { concurrency: clampConcurrency(params["concurrency"]) }
+        { concurrency, ...(batchScope !== undefined && { batchScope }) }
       );
       if (rendered.some((outcome) => !outcome.ok)) {
         span?.setStatus({ code: SpanStatusCode.ERROR });

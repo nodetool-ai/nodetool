@@ -37,6 +37,17 @@ import {
 } from "./extension-tab.js";
 import { detectImageMime } from "./image-mime.js";
 import { parseToolCalls, toolCallText, toolsPromptSection, toToolSpecs } from "./text-tool-calls.js";
+import {
+  assertPageSafetySnapshot,
+  buildPageDiagnosticSanitizerJs,
+  buildPageSafetyCheckBody,
+  buildPageSafetyCheckJs,
+  parseContractJsonResponse,
+  redactDiagnosticSecrets,
+  stripUrlQuery,
+  validateWebMediaBytes,
+  WebProviderContractError
+} from "./web-provider-contract.js";
 import type {
   ImageModel,
   ImageToImageParams,
@@ -146,8 +157,40 @@ interface TurnResult {
   images: string[];
 }
 
+const HTTP_CONTRACT_PREFIX = "NT_HTTP_CONTRACT:";
+const CONV_DRIFT_PREFIX = "NT_CONV_DRIFT:";
+const DOWNLOAD_DRIFT_PREFIX = "NT_DOWNLOAD_DRIFT:";
+
+const CHATGPT_SAFETY_OPTIONS = {
+  blockingKeywordsRegex:
+    "log in|sign in|welcome back|stay logged out|accept cookies|cookie preferences|terms of use|verify you are human|unusual activity",
+  errorBannerKeywordsRegex:
+    "something went wrong|rate limit|usage cap|reached your.*limit|too many requests|policy violation|unable to generate|try again later|conversation not found|network error"
+} as const;
+
+const PAGE_SAFETY_BODY_JS = buildPageSafetyCheckBody(CHATGPT_SAFETY_OPTIONS);
+const PAGE_SAFETY_JS = buildPageSafetyCheckJs({
+  opTag: "safety",
+  ...CHATGPT_SAFETY_OPTIONS
+});
+
+/** Page-side helpers derived from the shared redactor to scrub secrets and signed query strings before crossing the extension boundary. */
+const PAGE_DIAGNOSTIC_HELPERS = buildPageDiagnosticSanitizerJs(600);
+
 /** The page fetches the session's bearer token first; every API script starts with this. */
-const AUTH = `const __s = await (await fetch("/api/auth/session", { credentials: "include" })).json();
+const AUTH = `${PAGE_DIAGNOSTIC_HELPERS}
+    const __sessionRes = await fetch("/api/auth/session", { credentials: "include" });
+    const __sessionText = await __sessionRes.text();
+    const __authBodySample = /^\\s*</.test(__sessionText) ? __safeBody(__sessionText) : "";
+    if (!__sessionRes.ok) {
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "auth", url: "/api/auth/session", status: __sessionRes.status, bodyText: __authBodySample }));
+    }
+    let __s;
+    try {
+      __s = JSON.parse(__sessionText);
+    } catch {
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "auth", url: "/api/auth/session", status: __sessionRes.status, bodyText: __authBodySample }));
+    }
     if (!__s || !__s.accessToken) throw new Error("NT_NOT_SIGNED_IN");
     const __auth = { authorization: "Bearer " + __s.accessToken };`;
 
@@ -155,8 +198,106 @@ function signedOut(error: unknown): boolean {
   return error instanceof Error && error.message.includes("NT_NOT_SIGNED_IN");
 }
 
-function signInError(): Error {
-  return new Error("ChatGPT is not signed in. Open https://chatgpt.com in Chrome, sign in, and try again");
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  return error instanceof Error && error.name === "AbortError";
+}
+
+function signInError(diagnostics: ConstructorParameters<typeof WebProviderContractError>[4] = {}): WebProviderContractError {
+  return new WebProviderContractError(
+    "chatgpt",
+    "NOT_SIGNED_IN",
+    "auth",
+    "ChatGPT is not signed in. Open https://chatgpt.com in Chrome, sign in, and try again",
+    diagnostics
+  );
+}
+
+function extractMarkerPayload(message: string, prefix: string): Record<string, unknown> | null {
+  const start = message.indexOf(prefix);
+  if (start === -1) return null;
+  const rest = message.slice(start + prefix.length);
+  const firstLine = rest.split("\n")[0] ?? rest;
+  try {
+    const parsed = JSON.parse(firstLine);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function translatePageError(error: unknown): unknown {
+  if (error instanceof WebProviderContractError) return error;
+  if (signedOut(error)) return signInError();
+  if (!(error instanceof Error)) return error;
+
+  const httpPayload = extractMarkerPayload(error.message, HTTP_CONTRACT_PREFIX);
+  if (httpPayload) {
+    const phase = typeof httpPayload.phase === "string" ? httpPayload.phase : "api";
+    const status = typeof httpPayload.status === "number" ? httpPayload.status : 0;
+    const bodyText = redactDiagnosticSecrets(
+      typeof httpPayload.bodyText === "string" ? httpPayload.bodyText : ""
+    );
+    const url = stripUrlQuery(typeof httpPayload.url === "string" ? httpPayload.url : undefined);
+    try {
+      parseContractJsonResponse({
+        provider: "chatgpt",
+        phase,
+        status,
+        bodyText,
+        url
+      });
+    } catch (contractErr) {
+      if (
+        phase === "auth" &&
+        contractErr instanceof WebProviderContractError &&
+        contractErr.code === "NOT_SIGNED_IN"
+      ) {
+        return signInError(contractErr.diagnostics);
+      }
+      return contractErr;
+    }
+    return new WebProviderContractError(
+      "chatgpt",
+      "API_CONTRACT_DRIFT",
+      phase,
+      `chatgpt ${phase} returned unexpected response shape (HTTP ${status})`,
+      { url, httpStatus: status }
+    );
+  }
+
+  const convDrift = extractMarkerPayload(error.message, CONV_DRIFT_PREFIX);
+  if (convDrift) {
+    return new WebProviderContractError(
+      "chatgpt",
+      "API_CONTRACT_DRIFT",
+      "conversation",
+      "ChatGPT conversation response is missing a valid mapping object",
+      {
+        url: stripUrlQuery(typeof convDrift.url === "string" ? convDrift.url : undefined),
+        expected: "mapping object",
+        observed: convDrift.observed
+      }
+    );
+  }
+
+  const downloadDrift = extractMarkerPayload(error.message, DOWNLOAD_DRIFT_PREFIX);
+  if (downloadDrift) {
+    return new WebProviderContractError(
+      "chatgpt",
+      "API_CONTRACT_DRIFT",
+      "file_download_lookup",
+      typeof downloadDrift.message === "string"
+        ? redactDiagnosticSecrets(downloadDrift.message)
+        : "ChatGPT returned no download URL for the image",
+      {
+        url: stripUrlQuery(typeof downloadDrift.url === "string" ? downloadDrift.url : undefined),
+        expected: "download_url"
+      }
+    );
+  }
+
+  return error;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -168,59 +309,129 @@ async function evaluate<T>(ctx: ChatGPTTabContext, expression: string, timeoutMs
   try {
     return (await ctx.slot.tab.evaluate(expression, timeoutMs, ctx.signal)) as T;
   } catch (error) {
-    if (signedOut(error)) throw signInError();
-    throw error;
+    throw translatePageError(error);
   }
 }
 
-/** {@link pollTab} on one ChatGPT tab, with the sign-in check of {@link evaluate}. */
+/** {@link pollTab} on one ChatGPT tab, with the sign-in and contract checks of {@link evaluate}. */
 async function poll<T>(ctx: ChatGPTTabContext, expression: string, timeoutMs: number): Promise<T | null> {
   try {
     return await pollTab<T>(ctx.slot.tab, expression, timeoutMs, ctx.signal);
   } catch (error) {
-    if (signedOut(error)) throw signInError();
-    throw error;
+    throw translatePageError(error);
   }
+}
+
+async function assertPageSafe(ctx: ChatGPTTabContext, phase: string): Promise<void> {
+  const snapshot = await evaluate<unknown>(ctx, PAGE_SAFETY_JS);
+  assertPageSafetySnapshot("chatgpt", phase, snapshot);
 }
 
 async function waitForComposer(ctx: ChatGPTTabContext): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
+  let checkedSafetyWhileWaiting = false;
   while (Date.now() < deadline) {
-    if (await evaluate<boolean>(ctx, `/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`)) return;
+    if (await evaluate<boolean>(ctx, `/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`)) {
+      await assertPageSafe(ctx, "ready");
+      return;
+    }
+    if (!checkedSafetyWhileWaiting) {
+      checkedSafetyWhileWaiting = true;
+      await assertPageSafe(ctx, "ready");
+    }
     await sleep(250, ctx.signal);
   }
+  await assertPageSafe(ctx, "ready");
   // A signed-out page has no composer, so tell that apart from a layout change.
   await evaluate(ctx, `/*nt:session*/ (async () => { ${AUTH} return true; })()`);
-  throw new Error("The ChatGPT composer did not appear. The chatgpt.com page layout may have changed");
+  throw new WebProviderContractError(
+    "chatgpt",
+    "DOM_CONTRACT_DRIFT",
+    "ready",
+    "The ChatGPT composer did not appear. The chatgpt.com page layout may have changed",
+    { missingSelectors: [COMPOSER] }
+  );
+}
+
+function validateConversationState(raw: unknown, conversationId: string): ConversationState {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { path?: unknown }).path)) {
+    throw new WebProviderContractError(
+      "chatgpt",
+      "API_CONTRACT_DRIFT",
+      "conversation",
+      `ChatGPT conversation ${conversationId} returned an unexpected state shape`,
+      { expected: "{ currentNode, path[] }", observed: typeof raw }
+    );
+  }
+  const obj = raw as { currentNode?: unknown; path: unknown[] };
+  const path: PathNode[] = obj.path
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry) => ({
+      id: typeof entry.id === "string" ? entry.id : "",
+      role: typeof entry.role === "string" ? entry.role : "unknown",
+      contentType: typeof entry.contentType === "string" ? entry.contentType : "unknown",
+      status: typeof entry.status === "string" ? entry.status : null,
+      endTurn: typeof entry.endTurn === "boolean" ? entry.endTurn : null,
+      text: typeof entry.text === "string" ? entry.text : "",
+      images: Array.isArray(entry.images)
+        ? entry.images.filter((img): img is string => typeof img === "string")
+        : []
+    }));
+  return {
+    currentNode: typeof obj.currentNode === "string" ? obj.currentNode : null,
+    path
+  };
 }
 
 /** Read the conversation's current branch, root first, compacted in the page. */
 async function readConversation(ctx: ChatGPTTabContext, conversationId: string): Promise<ConversationState> {
-  return evaluate<ConversationState>(ctx, `/*nt:conversation*/ (async () => {
+  const raw = await evaluate<unknown>(ctx, `/*nt:conversation*/ (async () => {
     ${AUTH}
-    const response = await fetch("/backend-api/conversation/" + ${JSON.stringify(conversationId)}, { headers: __auth });
-    if (!response.ok) throw new Error("ChatGPT conversation request failed: HTTP " + response.status);
-    const data = await response.json();
+    const __convUrl = "/backend-api/conversation/" + ${JSON.stringify(conversationId)};
+    const response = await fetch(__convUrl, { headers: __auth });
+    const __bodyText = await response.text();
+    if (!response.ok) {
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "conversation", url: __safeUrl(__convUrl), status: response.status, bodyText: __safeBody(__bodyText) }));
+    }
+    let data;
+    try {
+      data = JSON.parse(__bodyText);
+    } catch {
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "conversation", url: __safeUrl(__convUrl), status: response.status, bodyText: __safeBody(__bodyText) }));
+    }
+    if (!data || typeof data !== "object" || !data.mapping || typeof data.mapping !== "object" || Array.isArray(data.mapping)) {
+      throw new Error(${JSON.stringify(CONV_DRIFT_PREFIX)} + JSON.stringify({ url: __safeUrl(__convUrl), observed: data && typeof data === "object" ? Object.keys(data).slice(0, 20) : typeof data }));
+    }
     const path = [];
-    let node = data.mapping && data.mapping[data.current_node];
-    while (node) {
+    const visited = new Set();
+    let nodeId = typeof data.current_node === "string" ? data.current_node : null;
+    while (nodeId && !visited.has(nodeId)) {
+      visited.add(nodeId);
+      const node = data.mapping[nodeId];
+      if (!node || typeof node !== "object") break;
       const m = node.message;
-      if (m) {
-        const parts = (m.content && m.content.parts) || [];
+      if (m && typeof m === "object") {
+        const content = m.content && typeof m.content === "object" ? m.content : {};
+        const parts = Array.isArray(content.parts) ? content.parts : [];
+        const role = m.author && typeof m.author === "object" && typeof m.author.role === "string" ? m.author.role : "unknown";
+        const contentType = typeof content.content_type === "string" ? content.content_type : "unknown";
         path.unshift({
-          id: node.id,
-          role: m.author.role,
-          contentType: m.content.content_type,
-          status: m.status ?? null,
-          endTurn: m.end_turn ?? null,
+          id: typeof node.id === "string" ? node.id : nodeId,
+          role,
+          contentType,
+          status: typeof m.status === "string" ? m.status : null,
+          endTurn: typeof m.end_turn === "boolean" ? m.end_turn : null,
           text: parts.filter((p) => typeof p === "string").join(""),
-          images: parts.filter((p) => p && p.content_type === "image_asset_pointer").map((p) => p.asset_pointer)
+          images: parts
+            .filter((p) => p && typeof p === "object" && p.content_type === "image_asset_pointer" && typeof p.asset_pointer === "string")
+            .map((p) => p.asset_pointer)
         });
       }
-      node = data.mapping[node.parent];
+      nodeId = typeof node.parent === "string" ? node.parent : null;
     }
-    return { currentNode: data.current_node ?? null, path };
+    return { currentNode: typeof data.current_node === "string" ? data.current_node : null, path };
   })()`);
+  return validateConversationState(raw, conversationId);
 }
 
 /**
@@ -231,32 +442,46 @@ async function readConversation(ctx: ChatGPTTabContext, conversationId: string):
 async function attachImages(ctx: ChatGPTTabContext, images: Uint8Array[]): Promise<void> {
   if (images.length === 0) return;
   const files: Array<{ id: string; name: string; type: string }> = [];
-  for (const [index, image] of images.entries()) {
-    const type = detectImageMime(image);
-    const id = await stageBytesInTab(ctx.slot.tab, image, ctx.signal);
-    files.push({ id, name: `image-${index + 1}.${type.split("/")[1] ?? "png"}`, type });
-  }
-  const pick = `/*nt:attach*/ (() => {
-    const files = ${JSON.stringify(files)};
-    const inputs = [...document.querySelectorAll('input[type="file"]')];
-    const input = inputs.find((i) => i.multiple && (i.accept === "" || i.accept.includes("image/"))) || inputs[0];
-    if (!input) throw new Error("The ChatGPT composer has no file input");
-    const transfer = new DataTransfer();
-    for (const f of files) {
-      const binary = atob(window.__ntStage[f.id]);
-      transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
-    }
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  })()`;
   let attached = false;
-  for (let attempt = 1; !attached && attempt <= ATTACH_ATTEMPTS; attempt++) {
-    await evaluate(ctx, pick);
-    attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll("form img").length >= ${files.length}`, ATTACH_TIMEOUT_MS));
+  try {
+    for (const [index, image] of images.entries()) {
+      const type = detectImageMime(image);
+      const id = await stageBytesInTab(ctx.slot.tab, image, ctx.signal);
+      files.push({ id, name: `image-${index + 1}.${type.split("/")[1] ?? "png"}`, type });
+    }
+    const pick = `/*nt:attach*/ (() => {
+      const files = ${JSON.stringify(files)};
+      const inputs = [...document.querySelectorAll('input[type="file"]')];
+      const input = inputs.find((i) => i.multiple && (i.accept === "" || i.accept.includes("image/"))) || inputs[0];
+      if (!input) throw new Error("The ChatGPT composer has no file input");
+      const transfer = new DataTransfer();
+      for (const f of files) {
+        const binary = atob(window.__ntStage[f.id]);
+        transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+      }
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`;
+    for (let attempt = 1; !attached && attempt <= ATTACH_ATTEMPTS; attempt++) {
+      await evaluate(ctx, pick);
+      attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll("form img").length >= ${files.length}`, ATTACH_TIMEOUT_MS));
+    }
+  } finally {
+    if (files.length > 0) {
+      const unstage = `/*nt:unstage*/ (() => { if (window.__ntStage) { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; } return true; })()`;
+      await ctx.slot.tab.evaluate(unstage, 5_000).catch(() => undefined);
+    }
   }
-  await evaluate(ctx, `/*nt:unstage*/ (() => { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; return true; })()`);
-  if (!attached) throw new Error("ChatGPT did not take the images: no attachment preview appeared");
+  if (!attached) {
+    await assertPageSafe(ctx, "attach");
+    throw new WebProviderContractError(
+      "chatgpt",
+      "STALLED_ON_UNEXPECTED_UI",
+      "attach",
+      "ChatGPT did not take the images: no attachment preview appeared"
+    );
+  }
 }
 
 let chatgptSubmitTail: Promise<void> = Promise.resolve();
@@ -356,29 +581,61 @@ export async function submit(
         return !!button && !button.disabled && document.querySelectorAll("form img").length >= ${attachments};
       })()`, Math.max(0, deadline - Date.now()));
       if (!ready) break;
-      const clickStatus = await evaluate<"clicked" | "stale" | "not-ready" | boolean>(
+      const clickResult = await evaluate<unknown>(
         ctx,
         `/*nt:click*/ (() => {
+          const safety = ${PAGE_SAFETY_BODY_JS};
+          if (
+            !safety ||
+            safety.captchaVisible ||
+            safety.cloudflareVisible ||
+            (typeof safety.blockingDialog === "string" && safety.blockingDialog.trim().length > 0) ||
+            (typeof safety.errorBanner === "string" && safety.errorBanner.trim().length > 0)
+          ) {
+            return { status: "unsafe", safety };
+          }
           const normalize = (s) => (s || "").replace(/\\s+/g, " ").trim();
           const expected = normalize(${JSON.stringify(text)});
           const box = document.querySelector(${JSON.stringify(COMPOSER)});
           if (box && normalize(box.innerText ?? box.textContent ?? "") !== expected) {
-            return "stale";
+            return { status: "stale", safety };
           }
           const button = document.querySelector(${JSON.stringify(SUBMIT)});
-          if (!button || button.disabled) return "not-ready";
+          if (!button || button.disabled) return { status: "not-ready", safety };
           button.click();
-          return "clicked";
+          return { status: "clicked", safety };
         })()`
       );
-      if (clickStatus === "stale") {
+      const clickObj =
+        clickResult && typeof clickResult === "object" && !Array.isArray(clickResult)
+          ? (clickResult as { status?: unknown; safety?: unknown })
+          : null;
+      assertPageSafetySnapshot("chatgpt", "submit", clickObj?.safety);
+      if (clickObj?.status === "unsafe") {
+        throw new WebProviderContractError(
+          "chatgpt",
+          "CHALLENGE_DETECTED",
+          "submit",
+          "ChatGPT is displaying a blocking challenge or error banner before send"
+        );
+      }
+      if (clickObj?.status === "stale") {
         await evaluate(ctx, sendScript);
         await sleep(100, ctx.signal);
         continue;
       }
-      if (clickStatus === "not-ready") {
+      if (clickObj?.status === "not-ready") {
         await sleep(250, ctx.signal);
         continue;
+      }
+      if (clickObj?.status !== "clicked") {
+        throw new WebProviderContractError(
+          "chatgpt",
+          "DOM_CONTRACT_DRIFT",
+          "submit",
+          "ChatGPT send click script returned an unexpected result",
+          { expected: '{ status: "clicked" | "stale" | "not-ready", safety: PageSafetySnapshot }' }
+        );
       }
       const accepted = await poll<boolean>(ctx, `/*nt:accepted*/ (() => {
         const box = document.querySelector(${JSON.stringify(COMPOSER)});
@@ -386,7 +643,13 @@ export async function submit(
       })()`, SEND_ACCEPT_TIMEOUT_MS);
       if (accepted) return;
     }
-    throw new Error("ChatGPT did not accept the message: the send button stayed disabled or ignored the click");
+    await assertPageSafe(ctx, "submit");
+    throw new WebProviderContractError(
+      "chatgpt",
+      "STALLED_ON_UNEXPECTED_UI",
+      "submit",
+      "ChatGPT did not accept the message: the send button stayed disabled or ignored the click"
+    );
   });
 }
 
@@ -398,6 +661,7 @@ async function waitForConversationId(ctx: ChatGPTTabContext): Promise<string> {
     const id = (await evaluate<string>(ctx, `/*nt:location*/ location.pathname`)).match(/\/c\/([0-9a-f-]{36})/)?.[1];
     if (id && UUID.test(id)) return id;
   }
+  await assertPageSafe(ctx, "conversation_id");
   throw new Error("ChatGPT did not start a conversation after the message was sent");
 }
 
@@ -428,13 +692,22 @@ async function waitForReply(
         ctx.slot.invalidate();
         throw error;
       }
-      if (ctx.signal?.aborted) throw error;
+      if (isAbortError(error, ctx.signal)) throw error;
       if (error instanceof Error && error.message.startsWith("ChatGPT is not signed in")) throw error;
-      log.warn("ChatGPT poll failed", { conversationId, failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
+      if (error instanceof WebProviderContractError) {
+        const isTransientServer = error.code === "TRANSIENT_HTTP_ERROR";
+        if (!isTransientServer) throw error;
+      }
+      log.warn("ChatGPT poll failed", {
+        conversationId,
+        failures: failures + 1,
+        error: redactDiagnosticSecrets(error instanceof Error ? error.message : String(error))
+      });
       if (++failures > MAX_POLL_FAILURES) throw error;
     }
     const tail = last?.path.at(-1);
     if (tail && tail.role === "assistant" && tail.endTurn === true && last!.currentNode !== before) return last!;
+    await assertPageSafe(ctx, "reply");
     if (Date.now() - started > timeoutMs) {
       ctx.slot.invalidate();
       throw new Error(`ChatGPT did not finish within ${timeoutMs / 1000}s (last message: ${tail ? `${tail.role} ${tail.contentType} ${tail.status ?? ""}`.trim() : "none"}). The conversation is ${BASE_URL}/c/${conversationId}`);
@@ -463,6 +736,21 @@ async function submitTurn(ctx: ChatGPTTabContext, request: TurnRequest): Promise
     try {
       before = (await readConversation(ctx, request.conversationId)).currentNode;
     } catch (error) {
+      if (
+        error instanceof WebProviderContractError &&
+        error.code === "RESOURCE_NOT_FOUND" &&
+        error.phase === "conversation"
+      ) {
+        throw new ThreadUnavailableError(error.message);
+      }
+      if (
+        isAbortError(error, ctx.signal) ||
+        isFatalTabError(error) ||
+        error instanceof WebProviderContractError ||
+        (error instanceof Error && error.message.startsWith("ChatGPT is not signed in"))
+      ) {
+        throw error;
+      }
       throw new ThreadUnavailableError(error instanceof Error ? error.message : String(error));
     }
   } else {
@@ -505,30 +793,66 @@ function runTurn(request: TurnRequest): Promise<TurnResult> {
 function collectReply(conversationId: string, state: ConversationState): TurnResult {
   let lastUser = -1;
   state.path.forEach((node, index) => { if (node.role === "user") lastUser = index; });
-  const reply = state.path.slice(lastUser + 1);
+  let reply: PathNode[];
+  if (lastUser === -1) {
+    const tailNode = state.path.at(-1);
+    reply = tailNode && tailNode.role === "assistant" ? [tailNode] : [];
+  } else {
+    reply = state.path.slice(lastUser + 1);
+  }
   const tail = reply.at(-1);
-  const text = tail && tail.contentType === "text" ? tail.text : "";
-  const images = [...new Set(reply.filter((node) => node.role === "tool").flatMap((node) => node.images))];
+  const text = tail && tail.contentType === "text" && typeof tail.text === "string" ? tail.text : "";
+  const images = [
+    ...new Set(
+      reply
+        .filter((node) => node.role === "tool" || node.role === "assistant")
+        .flatMap((node) => (Array.isArray(node.images) ? node.images : []))
+    )
+  ];
   return { conversationId, text, images };
 }
 
 /** Resolve an image pointer (`sediment://file_…` or `file-service://file-…`) and fetch it in the tab. */
 async function downloadImage(ctx: ChatGPTTabContext, conversationId: string, pointer: string): Promise<Uint8Array> {
   const fileId = pointer.replace(/^[a-z-]+:\/\//, "");
-  const base64 = await evaluate<string>(ctx, `/*nt:download*/ (async () => {
+  const base64 = await evaluate<unknown>(ctx, `/*nt:download*/ (async () => {
     ${AUTH}
-    const meta = await fetch("/backend-api/files/download/" + ${JSON.stringify(fileId)} + "?conversation_id=" + ${JSON.stringify(conversationId)} + "&inline=false", { headers: __auth });
-    if (!meta.ok) throw new Error("ChatGPT file lookup failed: HTTP " + meta.status);
-    const info = await meta.json();
-    if (!info.download_url) throw new Error("ChatGPT returned no download URL for the image");
+    const __metaUrl = "/backend-api/files/download/" + ${JSON.stringify(fileId)} + "?conversation_id=" + ${JSON.stringify(conversationId)} + "&inline=false";
+    const meta = await fetch(__metaUrl, { headers: __auth });
+    const __metaText = await meta.text();
+    if (!meta.ok) {
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "file_download_lookup", url: __safeUrl(__metaUrl), status: meta.status, bodyText: __safeBody(__metaText) }));
+    }
+    let info;
+    try {
+      info = JSON.parse(__metaText);
+    } catch {
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "file_download_lookup", url: __safeUrl(__metaUrl), status: meta.status, bodyText: __safeBody(__metaText) }));
+    }
+    if (!info || typeof info !== "object" || typeof info.download_url !== "string" || !info.download_url) {
+      throw new Error(${JSON.stringify(DOWNLOAD_DRIFT_PREFIX)} + JSON.stringify({ url: __safeUrl(__metaUrl), message: "ChatGPT returned no download URL for the image" }));
+    }
     const response = await fetch(info.download_url, { credentials: "include" });
-    if (!response.ok) throw new Error("ChatGPT image download failed: HTTP " + response.status);
+    if (!response.ok) {
+      const __errText = await response.text().catch(() => "");
+      throw new Error(${JSON.stringify(HTTP_CONTRACT_PREFIX)} + JSON.stringify({ phase: "download", url: __safeUrl(info.download_url), status: response.status, bodyText: __safeBody(__errText) }));
+    }
     const bytes = new Uint8Array(await response.arrayBuffer());
     let binary = "";
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(binary);
   })()`, DOWNLOAD_TIMEOUT_MS);
-  return new Uint8Array(Buffer.from(base64, "base64"));
+  const bytes =
+    typeof base64 === "string" && base64.length > 0
+      ? new Uint8Array(Buffer.from(base64, "base64"))
+      : new Uint8Array(0);
+  validateWebMediaBytes({
+    provider: "chatgpt",
+    mediaType: "image",
+    bytes,
+    label: pointer
+  });
+  return bytes;
 }
 
 /** Read the account's model picker while the tab is attached anyway. */
@@ -539,8 +863,10 @@ async function refreshModels(ctx: ChatGPTTabContext): Promise<void> {
       ${AUTH}
       const response = await fetch("/backend-api/models", { headers: __auth });
       if (!response.ok) return [];
-      const data = await response.json();
-      return (data.models || []).map((m) => ({ slug: m.slug, title: m.title }));
+      const __text = await response.text();
+      let data;
+      try { data = JSON.parse(__text); } catch { return []; }
+      return (Array.isArray(data?.models) ? data.models : []).map((m) => ({ slug: m.slug, title: m.title }));
     })()`);
     liveModels = {
       at: Date.now(),

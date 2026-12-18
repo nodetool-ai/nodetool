@@ -188,6 +188,7 @@ import { sceneDropTarget } from "./sceneDrop";
 import { isShotNavigationKey, navigateShots } from "./shotOrder";
 import {
   RENDER_BATCH_CONCURRENCY,
+  renderBatchConcurrencyForProvider,
   runRenderBatch
 } from "../../hooks/storyboard/renderBatchQueue";
 import { isShotGenerating } from "./ShotStatusPill";
@@ -1398,11 +1399,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     }
     setImageModel(boardId, stillSelection);
     setRenderDialog(null);
-    const batchId = crypto.randomUUID();
     void runRenderBatch(
       "keyframe",
       dialogStillTargets.map((shot) => shot.id),
-      async (shotId) => {
+      async (shotId, batchId) => {
         // Read when its turn comes: a shot edited or removed while it waited
         // renders as it stands now, or not at all.
         const shot = useStoryboardStore
@@ -1413,7 +1413,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           await generateKeyframe(boardId, shot, stillSelection, batchId);
         }
       },
-      RENDER_BATCH_CONCURRENCY,
+      renderBatchConcurrencyForProvider(stillSelection.provider),
       boardId
     );
   }, [dialogStillTargets, generateKeyframe, boardId, stillSelection, setImageModel]);

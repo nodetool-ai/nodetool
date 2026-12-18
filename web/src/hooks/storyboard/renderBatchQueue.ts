@@ -16,6 +16,17 @@ import {
 /** Shots a batch keeps rendering at once. */
 export const RENDER_BATCH_CONCURRENCY = 4;
 
+/** Maximum shots Google Flow's native Creative Agent handles in one batch turn. */
+export const GOOGLE_FLOW_BATCH_CONCURRENCY = 24;
+
+/** Concurrency limit for a storyboard batch render given the target provider. */
+export const renderBatchConcurrencyForProvider = (
+  provider?: string | null
+): number =>
+  provider === "google_flow"
+    ? GOOGLE_FLOW_BATCH_CONCURRENCY
+    : RENDER_BATCH_CONCURRENCY;
+
 /**
  * Shots waiting for a slot or rendering in a batch, as `kind:shotId`. A second
  * click on the batch button while the first batch is still working through its
@@ -57,14 +68,22 @@ const shotSettled = (shotId: string): Promise<void> =>
 export async function runRenderBatch(
   kind: ShotJobKind,
   shotIds: readonly string[],
-  start: (shotId: string) => Promise<void>,
+  start: (shotId: string, batchId?: string) => Promise<void>,
   limit: number = RENDER_BATCH_CONCURRENCY,
   boardId?: string
 ): Promise<void> {
-  const queue = shotIds.filter((shotId) => !batchedShots.has(`${kind}:${shotId}`));
+  const seen = new Set<string>();
+  const queue = shotIds.filter((shotId) => {
+    if (seen.has(shotId) || batchedShots.has(`${kind}:${shotId}`)) {
+      return false;
+    }
+    seen.add(shotId);
+    return true;
+  });
   for (const shotId of queue) {
     batchedShots.add(`${kind}:${shotId}`);
   }
+  const batchId = queue.length > 1 ? crypto.randomUUID() : undefined;
   const initialState = useStoryboardGenerationStore.getState();
   const startBoardEpoch = boardId
     ? (initialState.cancelEpochByBoard[boardId] ?? 0)
@@ -93,7 +112,7 @@ export async function runRenderBatch(
           if (isBoardCancelled() || isShotCancelled(shotId)) {
             continue;
           }
-          await start(shotId);
+          await start(shotId, batchId);
           await shotSettled(shotId);
         } catch {
           // Recorded on the shot by the start itself.

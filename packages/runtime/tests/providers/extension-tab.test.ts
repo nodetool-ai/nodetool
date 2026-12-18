@@ -59,6 +59,59 @@ describe("extension tab opening", () => {
     await tab.release?.();
   });
 
+  it("enables CDP focus emulation before dispatching clickAt mouse events and tolerates Emulation failures (L5)", async () => {
+    const order: string[] = [];
+    const setWebLifecycleState = vi.fn(async () => {
+      order.push("lifecycle");
+    });
+    const setFocusEmulationEnabled = vi.fn(async (params: { enabled: boolean }) => {
+      order.push(`focus:${params.enabled}`);
+    });
+    const dispatchMouseEvent = vi.fn(async (params: { type: string }) => {
+      order.push(`mouse:${params.type}`);
+    });
+    const close = vi.fn().mockResolvedValue(undefined);
+    mocks.open.mockResolvedValue({
+      page: { evaluate: vi.fn().mockResolvedValue("flow.google.com"), goto: vi.fn() },
+      client: {
+        Page: { setWebLifecycleState },
+        Emulation: { setFocusEmulationEnabled },
+        Input: { dispatchMouseEvent }
+      },
+      close
+    });
+
+    const tab = createExtensionTab("flow.google.com");
+    await tab.clickAt?.(420, 680);
+    expect(setFocusEmulationEnabled).toHaveBeenCalledWith({ enabled: true });
+    expect(order).toEqual([
+      "lifecycle",
+      "focus:true",
+      "mouse:mouseMoved",
+      "mouse:mousePressed",
+      "mouse:mouseReleased"
+    ]);
+    await tab.release?.();
+
+    // If Emulation.setFocusEmulationEnabled rejects on an older browser/mock, clickAt still dispatches mouse events.
+    const failingFocus = vi.fn().mockRejectedValue(new Error("Method not found"));
+    const fallbackMouse = vi.fn().mockResolvedValue(undefined);
+    mocks.open.mockResolvedValue({
+      page: { evaluate: vi.fn().mockResolvedValue("flow.google.com"), goto: vi.fn() },
+      client: {
+        Page: { setWebLifecycleState: vi.fn().mockResolvedValue(undefined) },
+        Emulation: { setFocusEmulationEnabled: failingFocus },
+        Input: { dispatchMouseEvent: fallbackMouse }
+      },
+      close: vi.fn().mockResolvedValue(undefined)
+    });
+    const tab2 = createExtensionTab("flow.google.com");
+    await tab2.clickAt?.(100, 200);
+    expect(failingFocus).toHaveBeenCalledWith({ enabled: true });
+    expect(fallbackMouse).toHaveBeenCalledTimes(3);
+    await tab2.release?.();
+  });
+
   it("focuses the tab via Page.bringToFront after activating web lifecycle state", async () => {
     const setWebLifecycleState = vi.fn().mockResolvedValue(undefined);
     const bringToFront = vi.fn().mockResolvedValue(undefined);

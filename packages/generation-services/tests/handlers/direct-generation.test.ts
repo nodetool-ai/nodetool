@@ -23,6 +23,7 @@ import { ENTITY_METADATA_KEY } from "@nodetool-ai/protocol";
 import {
   DirectGenerationService,
   createGenerationRun,
+  parseGenerateMediaData,
   type DirectGenerationHost,
   type DirectMediaGenerationRequest
 } from "../../src/index.js";
@@ -492,6 +493,282 @@ describe("DirectGenerationService media", () => {
         })
       )
     ).rejects.toThrow(/does not support reference images/i);
+  });
+
+  it("derives an authoritative user-scoped batchScope for storyboard image batches and isolates users sharing a batch_id", async () => {
+    const ownedBoards = new Map<string, string>([
+      ["u1:board-1", "board-1"],
+      ["u2:board-2", "board-2"]
+    ]);
+    const makeStore = () => {
+      const memory = createMemoryPort();
+      memory.port.getStoryboard = async ({ userId, id }) => {
+        const found = ownedBoards.get(`${userId}:${id}`);
+        return found ? { id: found } : null;
+      };
+      return memory;
+    };
+
+    const provider = new ScriptedMediaProvider();
+    const memoryU1 = makeStore();
+    const serviceU1 = new DirectGenerationService(
+      host(memoryU1, provider, { requireUserId: () => "u1" })
+    );
+    const memoryU2 = makeStore();
+    const serviceU2 = new DirectGenerationService(
+      host(memoryU2, provider, { requireUserId: () => "u2" })
+    );
+
+    const parsedU1 = parseGenerateMediaData(
+      {
+        mode: "image",
+        provider: "scripted-media",
+        model: "image-model",
+        prompt: "Shot 1",
+        batch_id: "shared-batch",
+        storyboard_id: "board-1",
+        batch_scope: "storyboard:spoofed:board-x:evil"
+      },
+      { provider: "scripted-media", model: "image-model" }
+    );
+    await serviceU1.runDirectMediaGeneration({ ...parsedU1, requestId: "req-u1-1" });
+    await serviceU1.runDirectMediaGeneration({ ...parsedU1, prompt: "Shot 2", requestId: "req-u1-2" });
+
+    // Second user with the exact same batch_id on their own board gets a distinct scope.
+    const parsedU2 = parseGenerateMediaData(
+      {
+        mode: "image",
+        provider: "scripted-media",
+        model: "image-model",
+        prompt: "User 2 Shot 1",
+        batch_id: "shared-batch",
+        storyboard_id: "board-2"
+      },
+      { provider: "scripted-media", model: "image-model" }
+    );
+    await serviceU2.runDirectMediaGeneration({ ...parsedU2, requestId: "req-u2-1" });
+
+    // User 2 passing User 1's storyboard_id fails ownership lookup -> unscoped direct.
+    await serviceU2.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-u2-foreign",
+        batchId: "shared-batch",
+        storyboardId: "board-1"
+      })
+    );
+
+    // Standalone single-shot render (no batchId) stays unscoped.
+    await serviceU1.runDirectMediaGeneration(imageRequest({ requestId: "req-u1-solo" }));
+
+    expect(provider.imageCalls.map((call) => call.batchScope)).toEqual([
+      "storyboard:u1:board-1:shared-batch",
+      "storyboard:u1:board-1:shared-batch",
+      "storyboard:u2:board-2:shared-batch",
+      undefined,
+      undefined
+    ]);
+  });
+
+  it("forwards server-derived batchScope to imageToImages for entity-referenced stills and leaves image_edit unscoped", async () => {
+    class BatchScopeImageEditProvider extends ScriptedMediaProvider {
+      readonly editCalls: Array<{ params: ImageToImageParams }> = [];
+
+      protected override declaredCapabilities() {
+        return ["text_to_image", "image_to_image"] as const;
+      }
+
+      override async getAvailableImageModels(): Promise<ProviderImageModel[]> {
+        return [
+          {
+            id: "nano-banana-3",
+            provider: "scripted-media",
+            name: "Nano Banana 3",
+            supportedTasks: ["text_to_image", "image_to_image"]
+          }
+        ];
+      }
+
+      override async imageToImages(
+        _images: Uint8Array[],
+        params: ImageToImageParams,
+        count: number
+      ): Promise<Uint8Array[]> {
+        this.editCalls.push({ params });
+        return Array.from({ length: count }, () => PNG_1x1);
+      }
+    }
+
+    const memory = createMemoryPort();
+    memory.port.getStoryboard = async ({ userId, id }) =>
+      userId === "u1" && id === "board-ref" ? { id: "board-ref" } : null;
+    const entityAssetId = "a".repeat(32);
+    const refAssetId = "b".repeat(32);
+    memory.addAsset("u1", refAssetId, "image/png", PNG_1x1);
+    memory.addAsset("u1", entityAssetId, "application/json", new Uint8Array(), {
+      [ENTITY_METADATA_KEY]: {
+        kind: "character",
+        name: "Mara",
+        descriptor: "runner",
+        reference_asset_id: refAssetId
+      }
+    });
+
+    const provider = new BatchScopeImageEditProvider();
+    const service = new DirectGenerationService(host(memory, provider));
+
+    // Multi-shot storyboard still with an entity mention routes to imageToImages with batchScope.
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-entity-batch",
+        model: "nano-banana-3",
+        prompt: `Wide shot of entity://${entityAssetId}`,
+        batchId: "batch-ref-1",
+        storyboardId: "board-ref"
+      })
+    );
+
+    // Explicit image_edit mode must remain unscoped even if batchId is set.
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-edit",
+        mode: "image_edit",
+        model: "nano-banana-3",
+        sourceAssetId: refAssetId,
+        prompt: "Make it warmer",
+        batchId: "batch-ref-1",
+        storyboardId: "board-ref"
+      })
+    );
+
+    expect(provider.editCalls).toHaveLength(2);
+    expect(provider.editCalls[0].params.batchScope).toBe(
+      "storyboard:u1:board-ref:batch-ref-1"
+    );
+    expect(provider.editCalls[1].params.batchScope).toBeUndefined();
+  });
+
+  it("leaves batchScope unset when board identity is missing, unverified, or conflicts with destination", async () => {
+    const provider = new ScriptedMediaProvider();
+
+    // 1. Store WITHOUT getStoryboard: missing storyboardId and bare client storyboardId stay unscoped.
+    const unverifiedMemory = createMemoryPort();
+    const unverifiedService = new DirectGenerationService(
+      host(unverifiedMemory, provider, { requireUserId: () => "u1" })
+    );
+    await unverifiedService.runDirectMediaGeneration(
+      imageRequest({ requestId: "req-no-board", batchId: "batch-1" })
+    );
+    await unverifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-unverified-client-board",
+        batchId: "batch-1",
+        storyboardId: "board-1"
+      })
+    );
+    // Server-constructed storyboard_keyframe destination with matching storyboardId is accepted.
+    await unverifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-dest-match",
+        batchId: "batch-1",
+        storyboardId: "board-1",
+        destination: {
+          document_id: "board-1",
+          target_type: "storyboard_keyframe",
+          target_id: "shot-1",
+          selected: true
+        }
+      })
+    );
+    // Conflicting client storyboardId vs destination document_id stays unscoped.
+    await unverifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-dest-conflict",
+        batchId: "batch-1",
+        storyboardId: "board-other",
+        destination: {
+          document_id: "board-1",
+          target_type: "storyboard_keyframe",
+          target_id: "shot-1",
+          selected: true
+        }
+      })
+    );
+    // Non-keyframe destination (e.g. timeline_clip) stays unscoped.
+    await unverifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-timeline-dest",
+        batchId: "batch-1",
+        storyboardId: "board-1",
+        destination: {
+          document_id: "timeline-1",
+          target_type: "timeline_clip",
+          target_id: "clip-1",
+          selected: false
+        }
+      })
+    );
+
+    // 2. Store WITH getStoryboard: missing storyboardId and unowned destination stay unscoped;
+    //    conflicting client storyboardId vs owned destination stays unscoped.
+    const verifiedMemory = createMemoryPort();
+    verifiedMemory.port.getStoryboard = async ({ userId, id }) =>
+      userId === "u1" && id === "board-1" ? { id: "board-1" } : null;
+    const verifiedService = new DirectGenerationService(
+      host(verifiedMemory, provider, { requireUserId: () => "u1" })
+    );
+    await verifiedService.runDirectMediaGeneration(
+      imageRequest({ requestId: "req-verified-no-board", batchId: "batch-1" })
+    );
+    await verifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-verified-foreign-dest",
+        batchId: "batch-1",
+        destination: {
+          document_id: "board-foreign",
+          target_type: "storyboard_keyframe",
+          target_id: "shot-1",
+          selected: true
+        }
+      })
+    );
+    await verifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-verified-dest-conflict",
+        batchId: "batch-1",
+        storyboardId: "board-other",
+        destination: {
+          document_id: "board-1",
+          target_type: "storyboard_keyframe",
+          target_id: "shot-1",
+          selected: true
+        }
+      })
+    );
+    await verifiedService.runDirectMediaGeneration(
+      imageRequest({
+        requestId: "req-verified-dest-ok",
+        batchId: "batch-1",
+        storyboardId: "board-1",
+        destination: {
+          document_id: "board-1",
+          target_type: "storyboard_keyframe",
+          target_id: "shot-1",
+          selected: true
+        }
+      })
+    );
+
+    expect(provider.imageCalls.map((call) => call.batchScope)).toEqual([
+      undefined,
+      undefined,
+      "storyboard:u1:board-1:batch-1",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "storyboard:u1:board-1:batch-1"
+    ]);
   });
 });
 

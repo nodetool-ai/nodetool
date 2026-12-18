@@ -8,8 +8,17 @@ import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { DREAMINA_SEED_AUDIO_MODELS, generateSeedAudio } from "./dreamina-audio.js";
 import { createDreaminaMusic, type DreaminaMusic, type DreaminaMusicApi } from "./dreamina-music.js";
 import { DREAMINA_IMAGE_MODELS, DREAMINA_RECAST_MODES, DREAMINA_VIDEO_MODELS } from "./dreamina-models.js";
-import { createExtensionTab, ExtensionTabStallError } from "./extension-tab.js";
+import { createExtensionTab, ExtensionTabStallError, isFatalTabError } from "./extension-tab.js";
 import { filePendingStore, pendingJobKey, type DreaminaPendingStore } from "./dreamina-pending.js";
+import {
+  parseContractJsonResponse,
+  stripUrlQuery,
+  summarizeObjectShape,
+  truncateDiagnosticSample,
+  validateWebMediaBytes,
+  WebProviderContractError,
+  type WebMediaKind
+} from "./web-provider-contract.js";
 import type { EncodedAudioResult, ImageModel, Message, MusicModel, ImageToImageParams, ImageToVideoParams, ProviderStreamItem, ReferenceToVideoInputs, ReferenceToVideoParams, TextToImageParams, TextToMusicParams, TextToSpeechParams, TextToVideoParams, TTSModel, VideoModel, NamedReferenceImage, VideoRecreateMode, VideoToVideoParams } from "./types.js";
 
 const log = createLogger("nodetool.runtime.providers.dreamina");
@@ -181,12 +190,13 @@ function signedHeaders(path: string): Record<string, string> {
 }
 
 /**
- * Whether `error` means the Dreamina tab went away: closed, reloaded or
- * navigated while a command ran. The runner drops its attach on any error, so
- * the next call attaches afresh.
+ * Whether `error` means the Dreamina tab or extension bridge went away: closed,
+ * reloaded, navigated, or dropped while a command ran. The runner drops its
+ * attach on any error, so the next call attaches afresh.
  */
 function tabLost(error: unknown): boolean {
-  return error instanceof Error && /detached|target[ _]closed|no tab with/i.test(error.message);
+  if (error instanceof WebProviderContractError || stalled(error)) return false;
+  return isFatalTabError(error);
 }
 
 /**
@@ -212,8 +222,53 @@ class DreaminaTabError extends Error {}
 
 /** The logged-in account's user id, read through the tab's own cookies. */
 async function accountUserId(timeoutMs = TAB_CALL_TIMEOUT_MS, signal?: AbortSignal): Promise<string> {
-  const account = (await evaluateBounded(`fetch(${JSON.stringify(ACCOUNT_INFO_URL)}, { credentials: "include" }).then((r) => r.json())`, "the login check", timeoutMs, signal)) as { data?: { user_id_str?: string } } | null;
-  const userId = account?.data?.user_id_str;
+  const raw = await evaluateBounded(
+    `(async () => { const r = await fetch(${JSON.stringify(ACCOUNT_INFO_URL)}, { credentials: "include" }); return { status: r.status, text: await r.text() }; })()`,
+    "the login check",
+    timeoutMs,
+    signal
+  );
+  let account: unknown;
+  if (typeof raw === "string") {
+    account = parseContractJsonResponse({
+      provider: "dreamina",
+      phase: "account-check",
+      status: 200,
+      bodyText: raw,
+      url: ACCOUNT_INFO_URL
+    });
+  } else if (
+    raw !== null &&
+    typeof raw === "object" &&
+    !Array.isArray(raw) &&
+    typeof (raw as Record<string, unknown>).status === "number" &&
+    typeof (raw as Record<string, unknown>).text === "string"
+  ) {
+    account = parseContractJsonResponse({
+      provider: "dreamina",
+      phase: "account-check",
+      status: (raw as { status: number }).status,
+      bodyText: (raw as { text: string }).text,
+      url: ACCOUNT_INFO_URL
+    });
+  } else {
+    account = raw;
+  }
+  if (account !== null && (typeof account !== "object" || Array.isArray(account))) {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "account-check",
+      "Dreamina account check returned a non-object JSON payload",
+      {
+        url: ACCOUNT_INFO_URL,
+        expected: "{ data: { user_id_str: string } }",
+        observed: Array.isArray(account) ? "array" : typeof account,
+        rawSample: truncateDiagnosticSample(account, 240)
+      }
+    );
+  }
+  const userId = (account as { data?: { user_id_str?: string } } | null)?.data?.user_id_str;
   if (!userId) throw new DreaminaTabError(`The Dreamina tab is not logged in. Sign in at https://${DREAMINA_HOST} in that tab and try again`);
   return userId;
 }
@@ -247,7 +302,7 @@ async function callApiOnce<T>(path: string, body: unknown, signal?: AbortSignal)
       x.open("POST", a.url);
       x.withCredentials = true;
       for (const k of Object.keys(a.headers)) x.setRequestHeader(k, a.headers[k]);
-      x.onload = () => { try { resolve(JSON.parse(x.responseText)); } catch { reject(new Error("Dreamina returned a non-JSON response (HTTP " + x.status + ")")); } };
+      x.onload = () => resolve({ status: x.status, text: x.responseText });
       x.onerror = () => reject(new Error("Dreamina request failed"));
       x.timeout = ${API_TIMEOUT_MS};
       x.ontimeout = () => reject(new Error("Dreamina request timed out after ${API_TIMEOUT_MS / 1000}s"));
@@ -255,19 +310,111 @@ async function callApiOnce<T>(path: string, body: unknown, signal?: AbortSignal)
     });
   })()`;
   const started = Date.now();
-  let response: DreaminaResponse<T>;
+  let raw: unknown;
   try {
-    response = (await evaluateBounded(expression, path, TAB_CALL_TIMEOUT_MS, signal)) as DreaminaResponse<T>;
+    raw = await evaluateBounded(expression, path, TAB_CALL_TIMEOUT_MS, signal);
   } catch (error) {
     // A request that ran out of time has an unknown outcome, like a lost tab.
     if (error instanceof Error && /timed out after/.test(error.message)) throw new DreaminaStallError(error.message);
     throw error;
   }
+  const isCredentialPath = path.includes("get_upload_token");
+  let parsed: unknown;
+  if (typeof raw === "string") {
+    parsed = isCredentialPath
+      ? parseCredentialSafeJsonResponse(path, 200, raw, request.url)
+      : parseContractJsonResponse({
+          provider: "dreamina",
+          phase: path,
+          status: 200,
+          bodyText: raw,
+          url: request.url
+        });
+  } else if (
+    raw !== null &&
+    typeof raw === "object" &&
+    !Array.isArray(raw) &&
+    typeof (raw as Record<string, unknown>).status === "number" &&
+    typeof (raw as Record<string, unknown>).text === "string" &&
+    !("ret" in raw)
+  ) {
+    const status = (raw as { status: number }).status;
+    const bodyText = (raw as { text: string }).text;
+    parsed = isCredentialPath
+      ? parseCredentialSafeJsonResponse(path, status, bodyText, request.url)
+      : parseContractJsonResponse({
+          provider: "dreamina",
+          phase: path,
+          status,
+          bodyText,
+          url: request.url
+        });
+  } else {
+    parsed = raw;
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    typeof (parsed as Record<string, unknown>).ret !== "string"
+  ) {
+    const envelopeDiagnostics: {
+      url?: string;
+      expected: string;
+      observed: unknown;
+      rawSample?: string;
+    } = {
+      url: stripUrlQuery(request.url),
+      expected: "{ ret: string, data?: object }",
+      observed: isCredentialPath
+        ? { shape: summarizeObjectShape(parsed) }
+        : parsed === null
+          ? "null"
+          : Array.isArray(parsed)
+            ? "array"
+            : typeof parsed === "object"
+              ? Object.keys(parsed as Record<string, unknown>)
+              : typeof parsed
+    };
+    if (!isCredentialPath) {
+      envelopeDiagnostics.rawSample = truncateDiagnosticSample(parsed, 240);
+    }
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      path,
+      `Dreamina ${path} returned an unexpected response envelope (missing string "ret")`,
+      envelopeDiagnostics
+    );
+  }
+  const response = parsed as DreaminaResponse<T>;
   log.debug("Dreamina API call", { path, ret: response.ret, ms: Date.now() - started });
   // `submit_audit_job` answers with an empty `ret`, which carries no error.
   if (response.ret !== "0" && response.ret !== "") {
-    const hint = response.ret === "1015" || response.ret === "1014" ? " (is the Dreamina tab logged in?)" : "";
-    throw new Error(`Dreamina ${path} failed: ${response.errmsg ?? "unknown error"} (ret ${response.ret})${hint}`);
+    if (isCredentialPath) {
+      const code = response.ret === "1015" || response.ret === "1014" ? "NOT_SIGNED_IN" : "API_CONTRACT_DRIFT";
+      const suffix = code === "NOT_SIGNED_IN" ? " (is the Dreamina tab logged in?)" : "";
+      throw new WebProviderContractError(
+        "dreamina",
+        code,
+        path,
+        `Dreamina ${path} failed (ret ${response.ret})${suffix}`,
+        {
+          url: stripUrlQuery(request.url),
+          observed: { ret: response.ret, shape: summarizeObjectShape(parsed) }
+        }
+      );
+    }
+    if (response.ret === "1015" || response.ret === "1014") {
+      throw new WebProviderContractError(
+        "dreamina",
+        "NOT_SIGNED_IN",
+        path,
+        `Dreamina ${path} failed: ${response.errmsg ?? "unknown error"} (ret ${response.ret}) (is the Dreamina tab logged in?)`,
+        { url: stripUrlQuery(request.url), observed: { ret: response.ret, errmsg: response.errmsg } }
+      );
+    }
+    throw new Error(`Dreamina ${path} failed: ${response.errmsg ?? "unknown error"} (ret ${response.ret})`);
   }
   return response.data as T;
 }
@@ -398,33 +545,69 @@ interface PageFetchRequest {
 }
 
 /** Run one request in the Dreamina tab, so its origin and cookies apply. */
-async function pageFetch(request: PageFetchRequest): Promise<{ status: number; text: string }> {
+async function pageFetch(request: PageFetchRequest, signal?: AbortSignal): Promise<{ status: number; text: string }> {
+  if (signal?.aborted) throw new Error("Dreamina generation aborted");
   const expression = `(async () => {
     const a = ${JSON.stringify(request)};
     let body;
     if (a.body && "staged" in a.body) {
-      const binary = atob(window.__ntUp[a.body.staged]);
-      body = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      delete window.__ntUp[a.body.staged];
+      try {
+        const binary = atob(window.__ntUp[a.body.staged]);
+        body = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      } finally {
+        if (window.__ntUp) delete window.__ntUp[a.body.staged];
+      }
     } else if (a.body) {
       body = a.body.text;
     }
     const response = await fetch(a.url, { method: a.method, headers: a.headers, body, credentials: "omit" });
     return { status: response.status, text: await response.text() };
   })()`;
-  return (await runner().evaluate(expression, UPLOAD_TIMEOUT_MS)) as { status: number; text: string };
+  const raw = (await runner().evaluate(expression, UPLOAD_TIMEOUT_MS, signal)) as { status?: unknown; text?: unknown } | null;
+  if (!raw || typeof raw !== "object" || typeof raw.status !== "number" || typeof raw.text !== "string") {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "upload-fetch",
+      `Dreamina upload request (${request.method}) returned an unexpected response shape`,
+      { url: stripUrlQuery(request.url), expected: "{ status: number, text: string }", observed: summarizeObjectShape(raw) }
+    );
+  }
+  return { status: raw.status, text: raw.text };
+}
+
+/** Remove a staged upload buffer from the page, ignoring cleanup errors. */
+async function clearStagedBytes(id: string): Promise<void> {
+  await runner()
+    .evaluate(`(() => { window.__ntUp ??= {}; delete window.__ntUp[${JSON.stringify(id)}]; return true; })()`, TAB_CALL_TIMEOUT_MS)
+    .catch(() => undefined);
 }
 
 /** Stage `bytes` in the page as base64 pieces and return the staging id. */
-async function stageBytes(bytes: Uint8Array): Promise<string> {
+async function stageBytes(bytes: Uint8Array, signal?: AbortSignal): Promise<string> {
   const id = randomUUID();
   const base64 = Buffer.from(bytes).toString("base64");
-  for (let at = 0; at < base64.length; at += UPLOAD_PIECE_CHARS) {
-    const piece = base64.slice(at, at + UPLOAD_PIECE_CHARS);
-    await runner().evaluate(`(() => { window.__ntUp ??= {}; window.__ntUp[${JSON.stringify(id)}] = (window.__ntUp[${JSON.stringify(id)}] ?? "") + ${JSON.stringify(piece)}; return true; })()`);
+  try {
+    for (let at = 0; at < base64.length; at += UPLOAD_PIECE_CHARS) {
+      if (signal?.aborted) throw new Error("Dreamina generation aborted");
+      const piece = base64.slice(at, at + UPLOAD_PIECE_CHARS);
+      await runner().evaluate(
+        `(() => { window.__ntUp ??= {}; window.__ntUp[${JSON.stringify(id)}] = (window.__ntUp[${JSON.stringify(id)}] ?? "") + ${JSON.stringify(piece)}; return true; })()`,
+        TAB_CALL_TIMEOUT_MS,
+        signal
+      );
+    }
+    if (signal?.aborted) throw new Error("Dreamina generation aborted");
+    await runner().evaluate(
+      `(() => { window.__ntUp ??= {}; window.__ntUp[${JSON.stringify(id)}] ??= ""; return true; })()`,
+      TAB_CALL_TIMEOUT_MS,
+      signal
+    );
+    return id;
+  } catch (error) {
+    await clearStagedBytes(id);
+    throw error;
   }
-  await runner().evaluate(`(() => { window.__ntUp ??= {}; window.__ntUp[${JSON.stringify(id)}] ??= ""; return true; })()`);
-  return id;
 }
 
 const sha256Hex = (data: string | Uint8Array): string => createHash("sha256").update(data).digest("hex");
@@ -469,49 +652,184 @@ interface CommitResult {
   Result?: { PluginResult?: Array<{ ImageUri: string; ImageWidth: number; ImageHeight: number }> };
 }
 
-/** Upload an image through ImageX the way the web app does and return its store URI. */
-function uploadImage(bytes: Uint8Array): Promise<UploadedImage> {
-  return retryOnTabLoss("image upload", () => uploadImageOnce(bytes));
+const REQUIRED_UPLOAD_TOKEN_FIELDS = [
+  "access_key_id",
+  "secret_access_key",
+  "session_token",
+  "space_name",
+  "upload_domain"
+] as const;
+
+function assertUploadToken(token: unknown, phase: string): UploadToken {
+  const candidate =
+    token !== null && typeof token === "object" && !Array.isArray(token)
+      ? (token as Partial<UploadToken>)
+      : null;
+  const missingFields = REQUIRED_UPLOAD_TOKEN_FIELDS.filter((field) => {
+    const value = candidate?.[field];
+    return typeof value !== "string" || value.length === 0;
+  });
+  if (!candidate || missingFields.length > 0) {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      phase,
+      candidate && missingFields.length > 0
+        ? `Dreamina get_upload_token returned an incomplete upload token (missing: ${missingFields.join(", ")})`
+        : "Dreamina get_upload_token returned an incomplete upload token",
+      {
+        expected: [...REQUIRED_UPLOAD_TOKEN_FIELDS],
+        observed: {
+          missingFields,
+          shape: summarizeObjectShape(token)
+        }
+      }
+    );
+  }
+  return candidate as UploadToken;
 }
 
-async function uploadImageOnce(bytes: Uint8Array): Promise<UploadedImage> {
-  const token = await callApi<UploadToken>("/mweb/v1/get_upload_token", { scene: 2 });
-  const userId = await accountUserId();
+/**
+ * Parse credential or apply-upload JSON without retaining raw response excerpts
+ * that may include upload credentials, `Auth` tokens, or `SessionKey` values.
+ */
+function parseCredentialSafeJsonResponse(phase: string, status: number, bodyText: string, url: string): unknown {
+  try {
+    return parseContractJsonResponse({
+      provider: "dreamina",
+      phase,
+      status,
+      bodyText,
+      url: stripUrlQuery(url)
+    });
+  } catch (error) {
+    if (error instanceof WebProviderContractError) {
+      const { rawSample: _omitted, ...safeDiagnostics } = error.diagnostics;
+      let parsedShape: unknown;
+      try {
+        parsedShape = summarizeObjectShape(JSON.parse(bodyText));
+      } catch {
+        parsedShape = undefined;
+      }
+      const observedPayload: { bodyLength: number; shape?: unknown } = {
+        bodyLength: bodyText.length
+      };
+      if (parsedShape !== undefined) {
+        observedPayload.shape = parsedShape;
+      }
+      throw new WebProviderContractError(
+        error.provider,
+        error.code,
+        error.phase,
+        error.message,
+        {
+          ...safeDiagnostics,
+          url: stripUrlQuery(url),
+          observed: observedPayload
+        }
+      );
+    }
+    throw error;
+  }
+}
+
+/** Upload an image through ImageX the way the web app does and return its store URI. */
+function uploadImage(bytes: Uint8Array, signal?: AbortSignal): Promise<UploadedImage> {
+  return retryOnTabLoss("image upload", () => uploadImageOnce(bytes, signal));
+}
+
+async function uploadImageOnce(bytes: Uint8Array, signal?: AbortSignal): Promise<UploadedImage> {
+  const token = assertUploadToken(await callApi<UploadToken>("/mweb/v1/get_upload_token", { scene: 2 }, signal), "get_upload_token");
+  const userId = await accountUserId(TAB_CALL_TIMEOUT_MS, signal);
 
   const applyQuery = { Action: "ApplyImageUpload", Version: "2018-08-01", ServiceId: token.space_name, FileSize: String(bytes.length), s: Math.random().toString(36).slice(2, 13), device_platform: "web" };
   const applyUrl = `https://${token.upload_domain}/?${Object.entries(applyQuery).map(([k, v]) => `${encodeQuery(k)}=${encodeQuery(v)}`).join("&")}`;
-  const apply = await pageFetch({ url: applyUrl, method: "GET", headers: imagexHeaders(token, "GET", applyQuery, "") });
-  const address = (JSON.parse(apply.text) as ApplyResult).Result?.UploadAddress;
+  const apply = await pageFetch({ url: applyUrl, method: "GET", headers: imagexHeaders(token, "GET", applyQuery, "") }, signal);
+  const applyParsed = parseCredentialSafeJsonResponse("ApplyImageUpload", apply.status, apply.text, applyUrl) as ApplyResult | null;
+  const address = applyParsed && typeof applyParsed === "object" ? applyParsed.Result?.UploadAddress : undefined;
   const store = address?.StoreInfos?.[0];
   const host = address?.UploadHosts?.[0];
-  if (apply.status !== 200 || !store || !host || !address?.SessionKey) throw new Error(`Dreamina image upload was refused (ApplyImageUpload HTTP ${apply.status})`);
+  if (!store || !store.StoreUri || !store.Auth || !host || !address?.SessionKey) {
+    const missingFields: string[] = [];
+    if (!store) {
+      missingFields.push("Result.UploadAddress.StoreInfos[0]");
+    } else {
+      if (!store.StoreUri) missingFields.push("Result.UploadAddress.StoreInfos[0].StoreUri");
+      if (!store.Auth) missingFields.push("Result.UploadAddress.StoreInfos[0].Auth");
+    }
+    if (!host) missingFields.push("Result.UploadAddress.UploadHosts[0]");
+    if (!address?.SessionKey) missingFields.push("Result.UploadAddress.SessionKey");
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "ApplyImageUpload",
+      `Dreamina image upload was refused (ApplyImageUpload HTTP ${apply.status}; missing: ${missingFields.join(", ")})`,
+      {
+        url: stripUrlQuery(applyUrl),
+        httpStatus: apply.status,
+        expected: "Result.UploadAddress with StoreInfos, UploadHosts, SessionKey",
+        observed: {
+          missingFields,
+          shape: summarizeObjectShape(applyParsed),
+          uploadAddressShape: summarizeObjectShape(address)
+        }
+      }
+    );
+  }
 
-  const staged = await stageBytes(bytes);
-  const upload = await pageFetch({
-    url: `https://${host}/upload/v1/${store.StoreUri}`,
-    method: "POST",
-    headers: {
-      Authorization: store.Auth,
-      "Content-CRC32": (crc32(bytes) >>> 0).toString(16).padStart(8, "0"),
-      "X-Storage-U": userId,
-      "Content-Type": "application/octet-stream",
-      "Content-Disposition": 'attachment; filename="undefined"'
-    },
-    body: { staged }
-  });
-  if (upload.status !== 200) throw new Error(`Dreamina image upload failed (HTTP ${upload.status})`);
+  let staged: string | null = null;
+  let uploadCompleted = false;
+  let upload: { status: number; text: string };
+  try {
+    staged = await stageBytes(bytes, signal);
+    upload = await pageFetch({
+      url: `https://${host}/upload/v1/${store.StoreUri}`,
+      method: "POST",
+      headers: {
+        Authorization: store.Auth,
+        "Content-CRC32": (crc32(bytes) >>> 0).toString(16).padStart(8, "0"),
+        "X-Storage-U": userId,
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": 'attachment; filename="undefined"'
+      },
+      body: { staged }
+    }, signal);
+    uploadCompleted = true;
+  } finally {
+    if (staged && !uploadCompleted) await clearStagedBytes(staged);
+  }
+  if (upload.status !== 200) {
+    const sample = truncateDiagnosticSample(upload.text, 240);
+    throw new Error(`Dreamina image upload failed (HTTP ${upload.status})${sample ? `: ${sample}` : ""}`);
+  }
 
   const commitQuery = { Action: "CommitImageUpload", Version: "2018-08-01", ServiceId: token.space_name };
   const commitBody = JSON.stringify({ SessionKey: address.SessionKey });
+  const commitUrl = `https://${token.upload_domain}/?${Object.entries(commitQuery).map(([k, v]) => `${encodeQuery(k)}=${encodeQuery(v)}`).join("&")}`;
   const commit = await pageFetch({
-    url: `https://${token.upload_domain}/?${Object.entries(commitQuery).map(([k, v]) => `${encodeQuery(k)}=${encodeQuery(v)}`).join("&")}`,
+    url: commitUrl,
     method: "POST",
     headers: imagexHeaders(token, "POST", commitQuery, commitBody),
     body: { text: commitBody }
-  });
-  const result = (JSON.parse(commit.text) as CommitResult).Result?.PluginResult?.[0];
-  if (commit.status !== 200 || !result?.ImageUri) throw new Error(`Dreamina image upload could not be committed (HTTP ${commit.status})`);
-  await callApi("/mweb/v1/imagex/submit_audit_job", { uri_list: [result.ImageUri] });
+  }, signal);
+  const commitParsed = parseContractJsonResponse({
+    provider: "dreamina",
+    phase: "CommitImageUpload",
+    status: commit.status,
+    bodyText: commit.text,
+    url: stripUrlQuery(commitUrl)
+  }) as CommitResult | null;
+  const result = commitParsed && typeof commitParsed === "object" ? commitParsed.Result?.PluginResult?.[0] : undefined;
+  if (!result?.ImageUri) {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "CommitImageUpload",
+      `Dreamina image upload could not be committed (HTTP ${commit.status})`,
+      { url: stripUrlQuery(commitUrl), httpStatus: commit.status, expected: "Result.PluginResult[0].ImageUri", rawSample: truncateDiagnosticSample(commit.text, 240) }
+    );
+  }
+  await callApi("/mweb/v1/imagex/submit_audit_job", { uri_list: [result.ImageUri] }, signal);
   return { uri: result.ImageUri, width: result.ImageWidth, height: result.ImageHeight };
 }
 
@@ -526,52 +844,111 @@ interface VodCommitResult {
 }
 
 /** Upload a video or audio file through VOD the way the web app does and return its vid and size. VOD files audio as `video`. */
-function uploadVideo(bytes: Uint8Array): Promise<UploadedVideo> {
-  return retryOnTabLoss("video upload", () => uploadVideoOnce(bytes));
+function uploadVideo(bytes: Uint8Array, signal?: AbortSignal): Promise<UploadedVideo> {
+  return retryOnTabLoss("video upload", () => uploadVideoOnce(bytes, signal));
 }
 
-async function uploadVideoOnce(bytes: Uint8Array): Promise<UploadedVideo> {
-  const token = await callApi<UploadToken>("/mweb/v1/get_upload_token", { scene: 1 });
-  const userId = await accountUserId();
+async function uploadVideoOnce(bytes: Uint8Array, signal?: AbortSignal): Promise<UploadedVideo> {
+  const token = assertUploadToken(await callApi<UploadToken>("/mweb/v1/get_upload_token", { scene: 1 }, signal), "get_upload_token");
+  const userId = await accountUserId(TAB_CALL_TIMEOUT_MS, signal);
 
   const applyQuery = { Action: "ApplyUploadInner", Version: "2020-11-19", SpaceName: token.space_name, FileType: "video", IsInner: "1", FileSize: String(bytes.length), s: Math.random().toString(36).slice(2, 13), device_platform: "web" };
   const url = (query: Record<string, string>): string => `https://${token.upload_domain}/?${Object.entries(query).map(([k, v]) => `${encodeQuery(k)}=${encodeQuery(v)}`).join("&")}`;
-  const apply = await pageFetch({ url: url(applyQuery), method: "GET", headers: imagexHeaders(token, "GET", applyQuery, "", "vod") });
-  const node = (JSON.parse(apply.text) as VodApplyResult).Result?.InnerUploadAddress?.UploadNodes?.[0];
+  const applyUrl = url(applyQuery);
+  const apply = await pageFetch({ url: applyUrl, method: "GET", headers: imagexHeaders(token, "GET", applyQuery, "", "vod") }, signal);
+  const applyParsed = parseCredentialSafeJsonResponse("ApplyUploadInner", apply.status, apply.text, applyUrl) as VodApplyResult | null;
+  const node = applyParsed && typeof applyParsed === "object" ? applyParsed.Result?.InnerUploadAddress?.UploadNodes?.[0] : undefined;
   const store = node?.StoreInfos?.[0];
-  if (apply.status !== 200 || !store || !node?.UploadHost || !node.SessionKey) throw new Error(`Dreamina video upload was refused (ApplyUploadInner HTTP ${apply.status})`);
+  if (!store || !store.StoreUri || !store.Auth || !node?.UploadHost || !node.SessionKey) {
+    const missingFields: string[] = [];
+    if (!node) {
+      missingFields.push("Result.InnerUploadAddress.UploadNodes[0]");
+    } else {
+      if (!store) {
+        missingFields.push("Result.InnerUploadAddress.UploadNodes[0].StoreInfos[0]");
+      } else {
+        if (!store.StoreUri) missingFields.push("Result.InnerUploadAddress.UploadNodes[0].StoreInfos[0].StoreUri");
+        if (!store.Auth) missingFields.push("Result.InnerUploadAddress.UploadNodes[0].StoreInfos[0].Auth");
+      }
+      if (!node.UploadHost) missingFields.push("Result.InnerUploadAddress.UploadNodes[0].UploadHost");
+      if (!node.SessionKey) missingFields.push("Result.InnerUploadAddress.UploadNodes[0].SessionKey");
+    }
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "ApplyUploadInner",
+      `Dreamina video upload was refused (ApplyUploadInner HTTP ${apply.status}; missing: ${missingFields.join(", ")})`,
+      {
+        url: stripUrlQuery(applyUrl),
+        httpStatus: apply.status,
+        expected: "Result.InnerUploadAddress.UploadNodes[0]",
+        observed: {
+          missingFields,
+          shape: summarizeObjectShape(applyParsed),
+          uploadNodeShape: summarizeObjectShape(node)
+        }
+      }
+    );
+  }
 
-  const staged = await stageBytes(bytes);
-  const upload = await pageFetch({
-    url: `https://${node.UploadHost}/upload/v1/${store.StoreUri}`,
-    method: "POST",
-    headers: {
-      Authorization: store.Auth,
-      "Content-CRC32": (crc32(bytes) >>> 0).toString(16).padStart(8, "0"),
-      "X-Storage-U": userId,
-      "Content-Type": "application/octet-stream",
-      "Content-Disposition": 'attachment; filename="undefined"'
-    },
-    body: { staged }
-  });
-  if (upload.status !== 200) throw new Error(`Dreamina video upload failed (HTTP ${upload.status})`);
+  let staged: string | null = null;
+  let uploadCompleted = false;
+  let upload: { status: number; text: string };
+  try {
+    staged = await stageBytes(bytes, signal);
+    upload = await pageFetch({
+      url: `https://${node.UploadHost}/upload/v1/${store.StoreUri}`,
+      method: "POST",
+      headers: {
+        Authorization: store.Auth,
+        "Content-CRC32": (crc32(bytes) >>> 0).toString(16).padStart(8, "0"),
+        "X-Storage-U": userId,
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": 'attachment; filename="undefined"'
+      },
+      body: { staged }
+    }, signal);
+    uploadCompleted = true;
+  } finally {
+    if (staged && !uploadCompleted) await clearStagedBytes(staged);
+  }
+  if (upload.status !== 200) {
+    const sample = truncateDiagnosticSample(upload.text, 240);
+    throw new Error(`Dreamina video upload failed (HTTP ${upload.status})${sample ? `: ${sample}` : ""}`);
+  }
 
   const commitQuery = { Action: "CommitUploadInner", Version: "2020-11-19", SpaceName: token.space_name };
   const commitBody = JSON.stringify({ SessionKey: node.SessionKey, Functions: [{ name: "GetMeta" }] });
+  const commitUrl = url(commitQuery);
   const commit = await pageFetch({
-    url: url(commitQuery),
+    url: commitUrl,
     method: "POST",
     headers: imagexHeaders(token, "POST", commitQuery, commitBody, "vod"),
     body: { text: commitBody }
-  });
-  const result = (JSON.parse(commit.text) as VodCommitResult).Result?.Results?.[0];
-  if (commit.status !== 200 || !result?.Vid) throw new Error(`Dreamina video upload could not be committed (HTTP ${commit.status})`);
+  }, signal);
+  const commitParsed = parseContractJsonResponse({
+    provider: "dreamina",
+    phase: "CommitUploadInner",
+    status: commit.status,
+    bodyText: commit.text,
+    url: stripUrlQuery(commitUrl)
+  }) as VodCommitResult | null;
+  const result = commitParsed && typeof commitParsed === "object" ? commitParsed.Result?.Results?.[0] : undefined;
+  if (!result?.Vid) {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "CommitUploadInner",
+      `Dreamina video upload could not be committed (HTTP ${commit.status})`,
+      { url: stripUrlQuery(commitUrl), httpStatus: commit.status, expected: "Result.Results[0].Vid", rawSample: truncateDiagnosticSample(commit.text, 240) }
+    );
+  }
   const meta = result.VideoMeta;
   return { vid: result.Vid, width: meta?.Width ?? 0, height: meta?.Height ?? 0, durationMs: Math.round((meta?.Duration ?? 0) * 1000) };
 }
 
 /** Ask Dreamina's review whether it accepts these references for this model. */
-async function auditReferences(model: string, images: UploadedImage[], videos: UploadedVideo[] = [], audios: UploadedVideo[] = []): Promise<void> {
+async function auditReferences(model: string, images: UploadedImage[], videos: UploadedVideo[] = [], audios: UploadedVideo[] = [], signal?: AbortSignal): Promise<void> {
   const data = await callApi<{ result_list?: Array<{ audit_decision?: number }> }>("/mweb/v1/execute_generate_audit", {
     scene: 2,
     model_key: model,
@@ -580,7 +957,16 @@ async function auditReferences(model: string, images: UploadedImage[], videos: U
       ...videos.map((video) => ({ vid: video.vid, material_type: 2 })),
       ...audios.map((audio) => ({ vid: audio.vid, material_type: 3 }))
     ]
-  });
+  }, signal);
+  if (!data || typeof data !== "object") {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "/mweb/v1/execute_generate_audit",
+      "Dreamina execute_generate_audit returned a non-object data payload",
+      { expected: "{ result_list?: Array<{ audit_decision?: number }> }", rawSample: truncateDiagnosticSample(data, 240) }
+    );
+  }
   const rejected = (data.result_list ?? []).findIndex((entry) => entry.audit_decision !== 1);
   if (rejected >= 0) {
     const kind = rejected < images.length ? `image ${rejected + 1}` : rejected < images.length + videos.length ? `video ${rejected - images.length + 1}` : `audio ${rejected - images.length - videos.length + 1}`;
@@ -765,6 +1151,7 @@ async function submitAndAwait(body: Record<string, unknown>, submitId: string, t
     await callApi(GENERATE_PATH, body, signal);
   } catch (error) {
     if (signal?.aborted) throw error;
+    if (error instanceof WebProviderContractError) throw error;
     if (!tabLost(error) && !stalled(error)) {
       throw new DreaminaSubmitRejectedError(error instanceof Error ? error.message : String(error), { cause: error });
     }
@@ -805,7 +1192,12 @@ async function awaitJob(submitId: string, timeoutMs: number, signal?: AbortSigna
     try {
       history = await callApi<Record<string, HistoryRecord>>("/mweb/v1/get_history_by_ids", { submit_ids: [submitId] }, signal);
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (
+        signal?.aborted ||
+        (error instanceof WebProviderContractError && error.code !== "TRANSIENT_HTTP_ERROR")
+      ) {
+        throw error;
+      }
       // Reading the history is idempotent, and Dreamina answers it with a
       // transient error while a fresh task registers. The submit is never retried.
       log.warn("Dreamina poll failed", { submitId, pollFailures: pollFailures + 1, error: error instanceof Error ? error.message : String(error) });
@@ -815,8 +1207,34 @@ async function awaitJob(submitId: string, timeoutMs: number, signal?: AbortSigna
       }
       continue;
     }
+    if (!history || typeof history !== "object" || Array.isArray(history)) {
+      throw new WebProviderContractError(
+        "dreamina",
+        "API_CONTRACT_DRIFT",
+        "/mweb/v1/get_history_by_ids",
+        "Dreamina get_history_by_ids returned an unexpected non-object data payload",
+        {
+          expected: "Record<submitId, HistoryRecord>",
+          observed: history === null ? "null" : Array.isArray(history) ? "array" : typeof history,
+          rawSample: truncateDiagnosticSample(history, 240)
+        }
+      );
+    }
     pollFailures = 0;
     const record = history[submitId];
+    if (record !== undefined && (record === null || typeof record !== "object" || Array.isArray(record))) {
+      throw new WebProviderContractError(
+        "dreamina",
+        "API_CONTRACT_DRIFT",
+        "/mweb/v1/get_history_by_ids",
+        `Dreamina get_history_by_ids returned an unexpected history entry for ${submitId}`,
+        {
+          expected: "HistoryRecord object",
+          observed: record === null ? "null" : Array.isArray(record) ? "array" : typeof record,
+          rawSample: truncateDiagnosticSample(record, 240)
+        }
+      );
+    }
     if (record) {
       if (!seen && (unconfirmed || resumed)) await recordGenerationReceiptAsync({ provider_request_id: submitId });
       seen = true;
@@ -845,6 +1263,178 @@ async function awaitJob(submitId: string, timeoutMs: number, signal?: AbortSigna
   }
 }
 
+const ISO_AUDIO_BRANDS = new Set(["M4A ", "M4B ", "M4P ", "f4a ", "mp4a"]);
+const ISO_NON_AUDIO_BRANDS = new Set([
+  "avif",
+  "avis",
+  "heic",
+  "heix",
+  "hevc",
+  "mif1",
+  "msf1",
+  "M4V ",
+  "qt  "
+]);
+
+function readFourCC(bytes: Uint8Array, offset: number): string {
+  return String.fromCharCode(
+    bytes[offset] ?? 0,
+    bytes[offset + 1] ?? 0,
+    bytes[offset + 2] ?? 0,
+    bytes[offset + 3] ?? 0
+  );
+}
+
+function readUInt32BE(bytes: Uint8Array, offset: number): number {
+  return (
+    ((bytes[offset] << 24) |
+      (bytes[offset + 1] << 16) |
+      (bytes[offset + 2] << 8) |
+      bytes[offset + 3]) >>>
+    0
+  );
+}
+
+function readIsoBox(
+  bytes: Uint8Array,
+  offset: number,
+  end: number
+): { type: string; headerSize: number; boxEnd: number } | null {
+  if (offset + 8 > end) return null;
+  const rawSize = readUInt32BE(bytes, offset);
+  const type = readFourCC(bytes, offset + 4);
+  if (rawSize === 0) {
+    return { type, headerSize: 8, boxEnd: end };
+  }
+  if (rawSize === 1) {
+    if (offset + 16 > end) return null;
+    const hi = readUInt32BE(bytes, offset + 8);
+    const lo = readUInt32BE(bytes, offset + 12);
+    if (hi > 0x1fffff) return null;
+    const size = hi * 0x100000000 + lo;
+    if (size < 16 || offset + size > end) return null;
+    return { type, headerSize: 16, boxEnd: offset + size };
+  }
+  if (rawSize < 8 || offset + rawSize > end) return null;
+  return { type, headerSize: 8, boxEnd: offset + rawSize };
+}
+
+/**
+ * Validate an ISO BMFF audio container (M4A/MP4 audio): requires valid box
+ * bounds, a supported audio brand (rejecting AVIF/HEIF/video-only brands),
+ * non-empty `mdat` media payload, and a `moov` audio (`soun`) track with no
+ * video (`vide`) track.
+ */
+function isIsoBmffAudio(bytes: Uint8Array): boolean {
+  if (bytes.length < 24) return false;
+  const ftyp = readIsoBox(bytes, 0, bytes.length);
+  if (!ftyp || ftyp.type !== "ftyp") return false;
+  const ftypPayloadStart = ftyp.headerSize;
+  const ftypPayloadLen = ftyp.boxEnd - ftypPayloadStart;
+  if (ftypPayloadLen < 8 || ftypPayloadLen % 4 !== 0) return false;
+
+  const brands: string[] = [readFourCC(bytes, ftypPayloadStart)];
+  for (let p = ftypPayloadStart + 8; p + 4 <= ftyp.boxEnd; p += 4) {
+    brands.push(readFourCC(bytes, p));
+  }
+  if (brands.some((brand) => ISO_NON_AUDIO_BRANDS.has(brand))) return false;
+  if (!brands.some((brand) => ISO_AUDIO_BRANDS.has(brand))) return false;
+
+  let hasMoov = false;
+  let hasMediaData = false;
+  let hasAudioTrack = false;
+  let hasVideoTrack = false;
+
+  let offset = ftyp.boxEnd;
+  while (offset < bytes.length) {
+    const box = readIsoBox(bytes, offset, bytes.length);
+    if (!box) return false;
+    if (box.type === "mdat" && box.boxEnd > offset + box.headerSize) {
+      hasMediaData = true;
+    } else if (box.type === "moov") {
+      hasMoov = true;
+      let moovOff = offset + box.headerSize;
+      while (moovOff < box.boxEnd) {
+        const child = readIsoBox(bytes, moovOff, box.boxEnd);
+        if (!child) return false;
+        if (child.type === "trak") {
+          let trakOff = moovOff + child.headerSize;
+          while (trakOff < child.boxEnd) {
+            const trakChild = readIsoBox(bytes, trakOff, child.boxEnd);
+            if (!trakChild) return false;
+            if (trakChild.type === "mdia") {
+              let mdiaOff = trakOff + trakChild.headerSize;
+              while (mdiaOff < trakChild.boxEnd) {
+                const mdiaChild = readIsoBox(bytes, mdiaOff, trakChild.boxEnd);
+                if (!mdiaChild) return false;
+                if (mdiaChild.type === "hdlr") {
+                  if (mdiaChild.boxEnd - mdiaOff < mdiaChild.headerSize + 12) return false;
+                  const handler = readFourCC(bytes, mdiaOff + mdiaChild.headerSize + 8);
+                  if (handler === "soun") hasAudioTrack = true;
+                  if (handler === "vide") hasVideoTrack = true;
+                }
+                mdiaOff = mdiaChild.boxEnd;
+              }
+            }
+            trakOff = trakChild.boxEnd;
+          }
+        }
+        moovOff = child.boxEnd;
+      }
+    }
+    offset = box.boxEnd;
+  }
+
+  return hasMoov && hasMediaData && hasAudioTrack && !hasVideoTrack;
+}
+
+function validateDownloadedBytes(bytes: Uint8Array, mediaType: WebMediaKind, url: string): void {
+  if (mediaType === "audio" && bytes instanceof Uint8Array && isIsoBmffAudio(bytes)) return;
+  validateWebMediaBytes({ provider: "dreamina", mediaType, bytes, url: stripUrlQuery(url) });
+}
+
+function extractImageUrl(record: HistoryRecord): string {
+  const url = record.item_list?.[0]?.image?.large_images?.[0]?.image_url;
+  if (typeof url === "string" && url.length > 0) return url;
+  if (Array.isArray(record.item_list) && record.item_list.length > 0) {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "extract-image-url",
+      "Dreamina finished without an image (unexpected item_list shape)",
+      { expected: "item_list[0].image.large_images[0].image_url", rawSample: truncateDiagnosticSample(record.item_list[0], 240) }
+    );
+  }
+  throw new WebProviderContractError(
+    "dreamina",
+    "POSTCONDITION_FAILED",
+    "extract-image-url",
+    "Dreamina finished without an image (the prompt may have been rejected by review)",
+    { expected: "non-empty item_list with image_url", observed: { itemCount: record.item_list?.length ?? 0 } }
+  );
+}
+
+function extractVideoUrl(record: HistoryRecord): string {
+  const url = record.item_list?.[0]?.video?.transcoded_video?.origin?.video_url;
+  if (typeof url === "string" && url.length > 0) return url;
+  if (Array.isArray(record.item_list) && record.item_list.length > 0) {
+    throw new WebProviderContractError(
+      "dreamina",
+      "API_CONTRACT_DRIFT",
+      "extract-video-url",
+      "Dreamina finished without a video (unexpected item_list shape)",
+      { expected: "item_list[0].video.transcoded_video.origin.video_url", rawSample: truncateDiagnosticSample(record.item_list[0], 240) }
+    );
+  }
+  throw new WebProviderContractError(
+    "dreamina",
+    "POSTCONDITION_FAILED",
+    "extract-video-url",
+    "Dreamina finished without a video",
+    { expected: "non-empty item_list with video_url", observed: { itemCount: record.item_list?.length ?? 0 } }
+  );
+}
+
 async function downloadOnce(url: string, signal?: AbortSignal): Promise<Uint8Array> {
   const limit = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
   const combined = signal ? AbortSignal.any([signal, limit]) : limit;
@@ -863,7 +1453,16 @@ async function downloadViaTab(url: string, signal?: AbortSignal): Promise<Uint8A
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(binary);
   })()`;
-  const base64 = (await evaluateBounded(expression, "the download", DOWNLOAD_TIMEOUT_MS + 15_000, signal)) as string;
+  const base64 = await evaluateBounded(expression, "the download", DOWNLOAD_TIMEOUT_MS + 15_000, signal);
+  if (typeof base64 !== "string") {
+    throw new WebProviderContractError(
+      "dreamina",
+      "POSTCONDITION_FAILED",
+      "download",
+      "Dreamina tab download returned a non-string payload",
+      { url: stripUrlQuery(url), expected: "base64 string", observed: typeof base64 }
+    );
+  }
   return new Uint8Array(Buffer.from(base64, "base64"));
 }
 
@@ -871,22 +1470,28 @@ async function downloadViaTab(url: string, signal?: AbortSignal): Promise<Uint8A
  * Download a finished result. The job is paid for by now, so a slow or broken
  * connection gets a second attempt, then the tab's own connection.
  */
-async function download(url: string, signal?: AbortSignal): Promise<Uint8Array> {
+async function download(url: string, signal?: AbortSignal, mediaType: WebMediaKind = "image"): Promise<Uint8Array> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      return await downloadOnce(url, signal);
+      const bytes = await downloadOnce(url, signal);
+      validateDownloadedBytes(bytes, mediaType, url);
+      return bytes;
     } catch (error) {
       if (signal?.aborted) throw error;
+      if (error instanceof WebProviderContractError && error.code === "CHALLENGE_DETECTED") throw error;
       lastError = error;
       log.warn("Dreamina download failed", { attempt, error: error instanceof Error ? error.message : String(error) });
     }
   }
   try {
-    return await downloadViaTab(url, signal);
+    const bytes = await downloadViaTab(url, signal);
+    validateDownloadedBytes(bytes, mediaType, url);
+    return bytes;
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (signal?.aborted || error instanceof WebProviderContractError) throw error;
     log.warn("Dreamina download through the tab failed", { error: error instanceof Error ? error.message : String(error) });
+    if (lastError instanceof WebProviderContractError) throw lastError;
     throw new Error(`Dreamina download failed: ${lastError instanceof Error ? lastError.message : String(lastError)}. The result is still in your Dreamina history`);
   }
 }
@@ -973,7 +1578,13 @@ export class DreaminaProvider extends BaseProvider {
   private configCacheInFlight: Promise<DreaminaModelConfig[]> | null = null;
   private videoConfigCache: { at: number; models: DreaminaVideoModelConfig[] } | null = null;
   private videoConfigCacheInFlight: Promise<DreaminaVideoModelConfig[]> | null = null;
-  private readonly audioApi: DreaminaMusicApi = { callApi, submitAndAwait, download, appId: Number(APP_ID), daVersion: DA_VERSION };
+  private readonly audioApi: DreaminaMusicApi = {
+    callApi,
+    submitAndAwait,
+    download: (url, signal) => download(url, signal, "audio"),
+    appId: Number(APP_ID),
+    daVersion: DA_VERSION
+  };
   private readonly music: DreaminaMusic = createDreaminaMusic(this.audioApi);
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
@@ -992,7 +1603,29 @@ export class DreaminaProvider extends BaseProvider {
     if (!this.configCacheInFlight) {
       this.configCacheInFlight = callApi<{ model_list?: DreaminaModelConfig[] }>("/mweb/v1/get_common_config", {})
         .then((data) => {
-          const models = (data.model_list ?? []).filter((m) => m.feats?.includes("t2i"));
+          if (!data || typeof data !== "object" || !Array.isArray(data.model_list) || data.model_list.length === 0) {
+            throw new WebProviderContractError(
+              "dreamina",
+              "API_CONTRACT_DRIFT",
+              "/mweb/v1/get_common_config",
+              "Dreamina image config returned an unexpected or empty model_list",
+              {
+                expected: "non-empty model_list array",
+                observed: data && typeof data === "object" ? Object.keys(data as Record<string, unknown>) : typeof data,
+                rawSample: truncateDiagnosticSample(data, 240)
+              }
+            );
+          }
+          const models = data.model_list.filter((m) => m.feats?.includes("t2i"));
+          if (models.length === 0) {
+            throw new WebProviderContractError(
+              "dreamina",
+              "API_CONTRACT_DRIFT",
+              "/mweb/v1/get_common_config",
+              "Dreamina image config listed no text-to-image models",
+              { expected: "at least one model with feats including t2i", observed: { total: data.model_list.length } }
+            );
+          }
           this.configCache = { at: Date.now(), models };
           return models;
         })
@@ -1037,10 +1670,9 @@ export class DreaminaProvider extends BaseProvider {
       draft_content: draft(submitId),
       http_common_info: { aid: Number(APP_ID) }
     }, submitId, DEFAULT_TIMEOUT_MS, signal ?? undefined);
-    const url = record.item_list?.[0]?.image?.large_images?.[0]?.image_url;
-    if (!url) throw new Error("Dreamina finished without an image (the prompt may have been rejected by review)");
+    const url = extractImageUrl(record);
     log.debug("Dreamina image generation completed", { model: config.model_req_key, submitId });
-    return download(url, signal ?? undefined);
+    return download(url, signal ?? undefined, "image");
   }
 
   override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
@@ -1068,10 +1700,10 @@ export class DreaminaProvider extends BaseProvider {
     const sources: UploadedImage[] = [];
     for (const image of images) {
       if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
-      sources.push(await uploadImage(image));
+      sources.push(await uploadImage(image, params.signal ?? undefined));
     }
     if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
-    await auditReferences(config.model_req_key, sources);
+    await auditReferences(config.model_req_key, sources, [], [], params.signal ?? undefined);
     if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
     const ratio = aspectRatioFor({ aspectRatio: params.aspectRatio, width: params.targetWidth, height: params.targetHeight }, nearestRatio(sources[0].width, sources[0].height));
     const { resolution, ratioType, size } = this.imageSize(config, params.resolution, ratio);
@@ -1085,7 +1717,20 @@ export class DreaminaProvider extends BaseProvider {
     if (!this.videoConfigCacheInFlight) {
       this.videoConfigCacheInFlight = callApi<{ model_list?: DreaminaVideoModelConfig[] }>("/mweb/v1/video_generate/get_common_config", {})
         .then((data) => {
-          const models = data.model_list ?? [];
+          if (!data || typeof data !== "object" || !Array.isArray(data.model_list) || data.model_list.length === 0) {
+            throw new WebProviderContractError(
+              "dreamina",
+              "API_CONTRACT_DRIFT",
+              "/mweb/v1/video_generate/get_common_config",
+              "Dreamina video config returned an unexpected or empty model_list",
+              {
+                expected: "non-empty model_list array",
+                observed: data && typeof data === "object" ? Object.keys(data as Record<string, unknown>) : typeof data,
+                rawSample: truncateDiagnosticSample(data, 240)
+              }
+            );
+          }
+          const models = data.model_list;
           this.videoConfigCache = { at: Date.now(), models };
           return models;
         })
@@ -1148,7 +1793,7 @@ export class DreaminaProvider extends BaseProvider {
     const resolution = (params.resolution ?? "720p").toLowerCase();
     if (!RECREATE_RESOLUTIONS.includes(resolution)) throw new Error(`Dreamina recreate offers ${RECREATE_RESOLUTIONS.join(", ")}, not ${params.resolution}`);
     const prompt = params.prompt ?? "";
-    await checkTab();
+    await checkTab(params.signal ?? undefined);
     const model = params.model.id;
     const timeoutMs = VIDEO_TIMEOUT_MS;
     const key = pendingJobKey({ kind: "recreate", model, mode, prompt, resolution, counts: [images.length] }, [video, ...images]);
@@ -1163,9 +1808,9 @@ export class DreaminaProvider extends BaseProvider {
         log.warn("The earlier Dreamina job cannot be collected, submitting a new one", { submitId: earlier, error: error.message });
       }
     }
-    const source = await uploadVideo(video);
+    const source = await uploadVideo(video, params.signal ?? undefined);
     const uploaded: UploadedImage[] = [];
-    for (const image of images) uploaded.push(await uploadImage(image));
+    for (const image of images) uploaded.push(await uploadImage(image, params.signal ?? undefined));
     // The web app runs no omni-reference audit before a recreate submit, and that
     // audit rejects faces that recreate accepts. Dreamina reviews the job itself.
 
@@ -1184,7 +1829,12 @@ export class DreaminaProvider extends BaseProvider {
         http_common_info: { aid: Number(APP_ID) }
       }, submitId, timeoutMs, params.signal);
     } catch (error) {
-      if (!(error instanceof DreaminaSubmitRejectedError || error instanceof DreaminaJobFailedError || error instanceof DreaminaJobMissingError)) throw error;
+      const blockedBeforeRun =
+        error instanceof WebProviderContractError &&
+        error.phase === GENERATE_PATH &&
+        !error.drift &&
+        error.code !== "TRANSIENT_HTTP_ERROR";
+      if (!(blockedBeforeRun || error instanceof DreaminaSubmitRejectedError || error instanceof DreaminaJobFailedError || error instanceof DreaminaJobMissingError)) throw error;
       pendingJobs().remove(key);
       throw error;
     }
@@ -1197,7 +1847,7 @@ export class DreaminaProvider extends BaseProvider {
 
   /** Instrumental tracks need no model key. Vocal models appear only where the account lists them. */
   override async textToMusic(params: TextToMusicParams): Promise<EncodedAudioResult> {
-    await checkTab();
+    await checkTab(params.signal ?? undefined);
     return this.music.generate(params);
   }
 
@@ -1207,12 +1857,12 @@ export class DreaminaProvider extends BaseProvider {
 
   /** Seed Audio 1.0 and 1.5: the text is a prompt for the whole track (voices, effects, ambience, music). The voice is ignored. */
   override async textToSpeechEncoded(params: TextToSpeechParams): Promise<EncodedAudioResult> {
-    await checkTab();
+    await checkTab(params.signal ?? undefined);
     return generateSeedAudio(this.audioApi, params);
   }
 
   private async generateVideo(params: TextToVideoParams, requested: { references: readonly Uint8Array[]; videos?: readonly Uint8Array[]; audios?: readonly Uint8Array[]; first?: Uint8Array; last?: Uint8Array; named?: readonly NamedReferenceImage[] }): Promise<Uint8Array> {
-    await checkTab();
+    await checkTab(params.signal ?? undefined);
     const config = (await this.videoConfigs()).find((m) => m.model_req_key === params.model.id);
     if (!config) throw new Error(`Unknown Dreamina video model: ${params.model.id}`);
     // Models that take references always render in omni-reference mode, so a
@@ -1266,18 +1916,18 @@ export class DreaminaProvider extends BaseProvider {
       }
     }
     const references: UploadedImage[] = [];
-    for (const image of inputs.references) references.push(await uploadImage(image));
+    for (const image of inputs.references) references.push(await uploadImage(image, params.signal ?? undefined));
     const videos: UploadedVideo[] = [];
-    for (const video of videoInputs) videos.push(await uploadVideo(video));
+    for (const video of videoInputs) videos.push(await uploadVideo(video, params.signal ?? undefined));
     const audios: UploadedVideo[] = [];
-    for (const audio of audioInputs) audios.push(await uploadVideo(audio));
+    for (const audio of audioInputs) audios.push(await uploadVideo(audio, params.signal ?? undefined));
     let bounds: FrameImages | undefined;
     if (inputs.first) {
-      bounds = { first: await uploadImage(inputs.first) };
-      if (inputs.last) bounds.last = await uploadImage(inputs.last);
+      bounds = { first: await uploadImage(inputs.first, params.signal ?? undefined) };
+      if (inputs.last) bounds.last = await uploadImage(inputs.last, params.signal ?? undefined);
     }
     const audited = [...references, ...(bounds ? [bounds.first, ...(bounds.last ? [bounds.last] : [])] : [])];
-    if (audited.length + videos.length + audios.length > 0) await auditReferences(config.model_req_key, audited, videos, audios);
+    if (audited.length + videos.length + audios.length > 0) await auditReferences(config.model_req_key, audited, videos, audios, params.signal ?? undefined);
 
     const submitId = randomUUID();
     const seed = params.seed ?? Math.floor(Math.random() * 4_000_000_000);
@@ -1295,7 +1945,12 @@ export class DreaminaProvider extends BaseProvider {
     } catch (error) {
       // A rejected submit or a failed job leaves nothing to collect. Any other
       // error (a timeout, a lost tab, a cancel) may leave a running, paid job.
-      if (!(error instanceof DreaminaSubmitRejectedError || error instanceof DreaminaJobFailedError || error instanceof DreaminaJobMissingError)) throw error;
+      const blockedBeforeRun =
+        error instanceof WebProviderContractError &&
+        error.phase === GENERATE_PATH &&
+        !error.drift &&
+        error.code !== "TRANSIENT_HTTP_ERROR";
+      if (!(blockedBeforeRun || error instanceof DreaminaSubmitRejectedError || error instanceof DreaminaJobFailedError || error instanceof DreaminaJobMissingError)) throw error;
       pendingJobs().remove(key);
       throw error;
     }
@@ -1304,12 +1959,14 @@ export class DreaminaProvider extends BaseProvider {
 
   /** Download a finished job's video and drop its record. */
   private async collectVideo(model: string, key: string, record: HistoryRecord, submitId: string, signal?: AbortSignal | null): Promise<Uint8Array> {
-    const url = record.item_list?.[0]?.video?.transcoded_video?.origin?.video_url;
-    if (!url) {
+    let url: string;
+    try {
+      url = extractVideoUrl(record);
+    } catch (error) {
       pendingJobs().remove(key);
-      throw new Error("Dreamina finished without a video");
+      throw error;
     }
-    const video = await download(url, signal ?? undefined);
+    const video = await download(url, signal ?? undefined, "video");
     pendingJobs().remove(key);
     log.debug("Dreamina video generation completed", { model, submitId });
     return video;
