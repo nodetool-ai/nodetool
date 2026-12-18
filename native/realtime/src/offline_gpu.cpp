@@ -1,4 +1,5 @@
 #include "nodetool/realtime/offline_gpu.h"
+#include "nodetool/realtime/feedback.h"
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
 #include <algorithm>
@@ -71,6 +72,7 @@ struct Pass {
     unsigned size = 0;
     std::array<unsigned, 3> workgroup{1, 1, 1};
     RenderTextureSpec output;
+    bool feedback = false;
 };
 Shader shader(WGPUDevice device, std::string_view source) {
     WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT; wgsl.code = view(source);
@@ -333,6 +335,37 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         WGPUTexelCopyTextureInfo whiteTarget = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; whiteTarget.texture = data->white.get();
         WGPUTexelCopyBufferLayout whiteLayout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; whiteLayout.bytesPerRow = 4; whiteLayout.rowsPerImage = 1;
         WGPUExtent3D whiteExtent{1, 1, 1}; wgpuQueueWriteTexture(data->queue.get(), &whiteTarget, white.data(), white.size(), &whiteLayout, &whiteExtent); checkpoint();
+        // Ensure every feedback texture pair starts zeroed (transparent black) before frame 0.
+        bool hasFeedback = false;
+        for (unsigned i = 0; i < data->schedule->passes().size(); ++i) {
+            if (data->schedule->passes()[i].feedback && !data->schedule->outputCandidates(i).empty()) { hasFeedback = true; break; }
+        }
+        if (hasFeedback) {
+            WGPUCommandEncoderDescriptor ed = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+            Encoder clearEncoder(wgpuDeviceCreateCommandEncoder(data->device.get(), &ed));
+            require(bool(clearEncoder), "Cannot create feedback clear encoder");
+            for (unsigned i = 0; i < data->schedule->passes().size(); ++i) {
+                if (!data->schedule->passes()[i].feedback) { continue; }
+                for (const unsigned tex : data->schedule->outputCandidates(i)) {
+                    WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+                    color.view = data->views[tex].get();
+                    color.loadOp = WGPULoadOp_Clear;
+                    color.storeOp = WGPUStoreOp_Store;
+                    color.clearValue = {0.0, 0.0, 0.0, 0.0};
+                    WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+                    rpd.colorAttachmentCount = 1;
+                    rpd.colorAttachments = &color;
+                    RenderPass rp(wgpuCommandEncoderBeginRenderPass(clearEncoder.get(), &rpd));
+                    wgpuRenderPassEncoderEnd(rp.get());
+                }
+            }
+            WGPUCommandBufferDescriptor cd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+            Commands clearCommands(wgpuCommandEncoderFinish(clearEncoder.get(), &cd));
+            require(bool(clearCommands), "Feedback clear command buffer failed");
+            const auto submitted = clearCommands.get();
+            wgpuQueueSubmit(data->queue.get(), 1, &submitted);
+            checkpoint();
+        }
         // Unreachable slots do not delay a pruned present chain.
         data->uploaded.resize(data->schedule->slots().size(), true);
         data->passes.resize(data->schedule->passes().size());
@@ -340,7 +373,14 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         for (unsigned i = 0; i < data->passes.size(); ++i) {
             if (data->schedule->outputCandidates(i).empty()) { continue; }
             const auto& spec = data->schedule->passes()[i]; current = spec.node;
-            const auto& module = catalog.at("modules").at(spec.module); auto& pass = data->passes[i]; pass.output = spec.output;
+            auto& pass = data->passes[i]; pass.output = spec.output;
+            if (isFeedbackModule(registry, spec.module)) {
+                require(spec.uniformCount == 0 && spec.inputs.size() == 1, "Feedback pass requires one texture input and no uniforms");
+                pass.size = 0;
+                pass.feedback = true;
+                continue;
+            }
+            const auto& module = catalog.at("modules").at(spec.module);
             require(module.at("kind") == "fragment" || module.at("kind") == "compute", "Recipes must be lowered to shader passes");
             require((module.at("io").at("output").value("alpha", "premultiplied") == "premultiplied") == spec.premultiplied, "Catalog output alpha differs from IR");
             if (module.contains("uniform") && module["uniform"].is_object()) {
@@ -369,6 +409,62 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         for (unsigned i = 0; i < data->passes.size(); ++i) {
             if (data->schedule->outputCandidates(i).empty()) { continue; }
             const auto& spec = data->schedule->passes()[i]; current = spec.node; auto& pass = data->passes[i];
+            if (pass.feedback) {
+                const auto& inputName = spec.inputs[0];
+                const auto sourceName = plan["render"]["passes"][i]["inputs"][inputName].get<std::string>();
+                const bool premultiplied = slotIds.contains(sourceName)
+                    ? data->schedule->slots()[slotIds.at(sourceName)].premultiplied
+                    : data->schedule->passes()[passIds.at(sourceName)].premultiplied;
+                if (slotIds.contains(sourceName)) { data->uploaded[slotIds.at(sourceName)] = false; }
+                require(premultiplied && spec.premultiplied, "Feedback pass requires premultiplied alpha");
+                WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                entry.binding = 0;
+                entry.visibility = WGPUShaderStage_Fragment;
+                entry.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+                entry.texture.viewDimension = WGPUTextureViewDimension_2D;
+                WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+                ld.entryCount = 1;
+                ld.entries = &entry;
+                pass.layout.reset(wgpuDeviceCreateBindGroupLayout(data->device.get(), &ld));
+                checkpoint();
+                auto compiled = shader(data->device.get(), feedbackBlitShader(spec.output.width, spec.output.height));
+                checkpoint();
+                pass.render = pipeline(data->device.get(), pass.layout.get(), compiled.get(), "vertex", "fragment",
+                    format(spec.output.format), data->instance.get());
+                checkpoint();
+                require(bool(pass.render), "Feedback blit pipeline creation failed");
+                std::vector<unsigned> inputCandidates;
+                if (slotIds.contains(sourceName)) { inputCandidates.push_back(slotIds.at(sourceName)); }
+                else {
+                    const auto possible = data->schedule->outputCandidates(passIds.at(sourceName));
+                    inputCandidates.assign(possible.begin(), possible.end());
+                }
+                const auto outputCandidates = data->schedule->outputCandidates(i);
+                std::sort(inputCandidates.begin(), inputCandidates.end());
+                require(!inputCandidates.empty() && !outputCandidates.empty(), "Missing feedback texture candidates");
+                const std::size_t combinations = inputCandidates.size() * outputCandidates.size();
+                require(combinations <= options.maxBindGroups - groupCount, "Prepared bind-group cache exceeds limit");
+                for (const unsigned inTex : inputCandidates) {
+                    for (const unsigned outTex : outputCandidates) {
+                        if (inTex == outTex) { continue; }
+                        Variant cached;
+                        cached.textures = {inTex, outTex};
+                        WGPUBindGroupEntry binding = WGPU_BIND_GROUP_ENTRY_INIT;
+                        binding.binding = 0;
+                        binding.textureView = data->views[inTex].get();
+                        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+                        bd.layout = pass.layout.get();
+                        bd.entryCount = 1;
+                        bd.entries = &binding;
+                        cached.group.reset(wgpuDeviceCreateBindGroup(data->device.get(), &bd));
+                        require(bool(cached.group), "Feedback bind-group creation failed");
+                        checkpoint();
+                        pass.variants.push_back(std::move(cached));
+                        ++groupCount;
+                    }
+                }
+                continue;
+            }
             const auto& module = catalog["modules"][spec.module];
             // A compute pass with a float output runs the module's float storage specialization.
             const bool floatStorage = module.at("kind") == "compute" && spec.output.format == RenderFormat::rgba16float;

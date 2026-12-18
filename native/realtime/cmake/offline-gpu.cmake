@@ -69,13 +69,20 @@ target_compile_definitions(realtime-offline-render-test PRIVATE NT_GPU_CATALOG="
 add_dependencies(realtime-offline-render-test realtime-gpu-catalog)
 add_test(NAME realtime-offline-render-export COMMAND realtime-offline-render-test)
 set_tests_properties(realtime-offline-render-export PROPERTIES TIMEOUT 300)
+add_executable(realtime-offline-feedback-test tests/offline_feedback_test.cpp)
+target_link_libraries(realtime-offline-feedback-test PRIVATE nodetool_realtime_offline nodetool_realtime_offline_gpu)
+target_include_directories(realtime-offline-feedback-test SYSTEM PRIVATE ${rt_stb_SOURCE_DIR})
+target_compile_definitions(realtime-offline-feedback-test PRIVATE NT_GPU_CATALOG="${NT_GPU_CATALOG}" NT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+add_dependencies(realtime-offline-feedback-test realtime-gpu-catalog)
+add_test(NAME realtime-offline-feedback COMMAND realtime-offline-feedback-test)
+set_tests_properties(realtime-offline-feedback PROPERTIES TIMEOUT 300)
 # Track both sides of driver mutex operations. TSan uses serial software
 # rendering without the uninstrumented driver's worker/cache queues. Release
 # and ASan retain normal driver threading; threaded-driver qualification is open.
-set_tests_properties(realtime-offline-gpu realtime-offline-render-export PROPERTIES
+set_tests_properties(realtime-offline-gpu realtime-offline-render-export realtime-offline-feedback PROPERTIES
   ENVIRONMENT "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1")
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
-  set_property(TEST realtime-offline-gpu realtime-offline-render-export APPEND PROPERTY
+  set_property(TEST realtime-offline-gpu realtime-offline-render-export realtime-offline-feedback APPEND PROPERTY
     ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
 endif()
 target_link_libraries(nodetool_realtime_offline_gpu PUBLIC nodetool_realtime PRIVATE nt_realtime_wgpu)
@@ -107,7 +114,7 @@ else()
     --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
 endif()
 set_tests_properties(realtime-live-bench-gpu PROPERTIES TIMEOUT 120)
-foreach(target nodetool_realtime_offline_gpu realtime-surface-presenter-test realtime-offline-render-test)
+foreach(target nodetool_realtime_offline_gpu realtime-surface-presenter-test realtime-offline-render-test realtime-offline-feedback-test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /fp:strict)
   else()

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "session": {
+    "sampleRate": 48000,
+    "quantum": 128,
+    "channels": "stereo",
+    "width": 4,
+    "height": 4,
+    "seed": 17
+  },
+  "params": [
+    {
+      "slot": 0,
+      "node": "osc",
+      "field": "frequency",
+      "smooth": "none",
+      "sync": "audio",
+      "value": 375
+    },
+    {
+      "slot": 1,
+      "node": "osc",
+      "field": "amplitude",
+      "smooth": "none",
+      "sync": "audio",
+      "value": 0.5
+    },
+    {
+      "slot": 2,
+      "node": "mix",
+      "field": "level1",
+      "smooth": "none",
+      "sync": "audio",
+      "value": 0.5
+    },
+    {
+      "slot": 3,
+      "node": "mix",
+      "field": "level2",
+      "smooth": "none",
+      "sync": "audio",
+      "value": 0.5
+    }
+  ],
+  "slots": [],
+  "control": {
+    "registers": 0,
+    "ops": [],
+    "stateful": []
+  },
+  "render": {
+    "passes": []
+  },
+  "audio": {
+    "buffers": [
+      { "id": 0, "channels": "stereo" },
+      { "id": 1, "channels": "stereo" },
+      { "id": 2, "channels": "stereo" }
+    ],
+    "nodes": [
+      {
+        "node": "osc",
+        "kernel": "oscillator",
+        "stateVersion": 1,
+        "in": [],
+        "out": [0],
+        "params": [0, 1]
+      },
+      {
+        "node": "bd",
+        "kernel": "block-delay",
+        "delayFrames": 128,
+        "stateVersion": 1,
+        "in": [{ "node": "mix", "output": 0 }],
+        "out": [1],
+        "params": []
+      },
+      {
+        "node": "mix",
+        "kernel": "mix",
+        "stateVersion": 1,
+        "in": [
+          { "node": "osc", "output": 0 },
+          { "node": "bd", "output": 0 }
+        ],
+        "out": [2],
+        "params": [2, 3]
+      }
+    ],
+    "sinks": [
+      {
+        "node": "audio-out",
+        "buffer": 2,
+        "kind": "device",
+        "subgraphHash": "feedbac012345678"
+      }
+    ]
+  }
+}

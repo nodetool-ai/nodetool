@@ -125,13 +125,14 @@ struct RenderPassSpec {
     RenderColorSpace colorSpace = RenderColorSpace::linear;
     bool retained = true;
     bool premultiplied = true;
+    bool feedback = false;
 };
 struct RenderOptions {
     std::size_t textureBudget = 512ull * 1024 * 1024;
     // Other session textures, including a present target, share the budget.
     std::size_t reservedTextureBytes = 0;
-    // Borrowed for the prepare() call. When set, retained outputs link their
-    // persistent state across plan swaps by (node, module, contract, size).
+    // Borrowed for the prepare() call. When set, retained outputs and feedback
+    // pairs link their persistent state across plan swaps by (node, module, contract, size).
     RenderStateStore* states = nullptr;
 };
 // Render-thread snapshots. Textures use slot indices followed by pool indices.
@@ -175,10 +176,12 @@ public:
     // these once before activating the schedule. Retained pool cells use LRU.
     std::span<const RenderTextureSpec> textures() const noexcept;
     // Parallel to textures(): non-zero persistent resourceId for cells bound
-    // to a RenderStateStore retained entry, 0 for transient or slot cells.
+    // to a RenderStateStore retained or feedback entry, 0 for transient or slot cells.
     std::span<const std::uint64_t> textureIds() const noexcept;
     // Reachable retained passes whose state linked from an earlier plan.
     std::size_t linkedRetainedOutputs() const noexcept;
+    // Reachable feedback passes whose texture pair linked from an earlier plan.
+    std::size_t linkedFeedbackPairs() const noexcept;
     // Fixed possible output indices, for prepare-time GPU bind-group caching.
     // Unreachable passes have no candidates. Span lasts for this schedule.
     std::span<const unsigned> outputCandidates(unsigned pass) const noexcept;

@@ -24,6 +24,8 @@ struct Pass {
     std::vector<std::uint64_t> seenResources;
     std::vector<ControlValue> uniforms;
     std::shared_ptr<RenderRetainedState> retainedState;
+    std::shared_ptr<RenderFeedbackState> feedbackState;
+    std::array<unsigned, 2> feedbackTextures{none, none};
     std::uint64_t inputsHash = 0;
     unsigned group = 0;
     unsigned texture = none;
@@ -198,12 +200,14 @@ struct RenderSchedule::Storage {
     std::vector<RenderCommand> commands;
     std::size_t bytes = 0;
     std::size_t linkedRetained = 0;
+    std::size_t linkedFeedback = 0;
     unsigned source = none;
     unsigned registerCount = 0;
     RenderColorSpace presentation = RenderColorSpace::linear;
     bool volatileWork = false;
     bool first = true;
     bool pending = false;
+    bool pendingAdvanceFeedback = false;
 
     void remove(unsigned groupId, unsigned cell) noexcept {
         auto& group = groups[groupId]; auto& item = cells[cell];
@@ -227,9 +231,11 @@ std::span<const RenderPassSpec> RenderSchedule::passes() const noexcept { return
 std::span<const RenderTextureSpec> RenderSchedule::textures() const noexcept { return storage_->textures; }
 std::span<const std::uint64_t> RenderSchedule::textureIds() const noexcept { return storage_->textureIds; }
 std::size_t RenderSchedule::linkedRetainedOutputs() const noexcept { return storage_->linkedRetained; }
+std::size_t RenderSchedule::linkedFeedbackPairs() const noexcept { return storage_->linkedFeedback; }
 std::span<const unsigned> RenderSchedule::outputCandidates(unsigned index) const noexcept {
     if (index >= storage_->passes.size() || !storage_->passes[index].reachable) { return {}; }
     const auto& pass = storage_->passes[index];
+    if (storage_->specs[index].feedback) { return std::span<const unsigned>(pass.feedbackTextures.data(), 2); }
     return storage_->specs[index].retained ? std::span<const unsigned>(storage_->groups[pass.group].candidates) : std::span<const unsigned>(&pass.texture, 1);
 }
 std::size_t RenderSchedule::textureBytes() const noexcept { return storage_->bytes; }
@@ -256,9 +262,17 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
     std::copy(input.slotVersions.begin(), input.slotVersions.end(), data.slotVersions.begin());
     data.commands.clear();
     std::size_t evictions = 0;
+    // Feedback pairs expose their previous-frame read texture before regular passes
+    // run, so cyclic consumers read frame N-1 without hazard (sections 9.4, 9.5).
     for (unsigned i = 0; i < data.passes.size(); ++i) {
         auto& pass = data.passes[i];
-        if (!pass.reachable) { continue; }
+        if (!pass.reachable || !data.specs[i].feedback) { continue; }
+        pass.texture = pass.feedbackTextures[pass.feedbackState->frontIndex()];
+        pass.version = pass.feedbackState->advances() + 1;
+    }
+    for (unsigned i = 0; i < data.passes.size(); ++i) {
+        auto& pass = data.passes[i];
+        if (!pass.reachable || data.specs[i].feedback) { continue; }
         const bool retained = data.specs[i].retained;
         // Section 11.3: on the first frame of a swapped schedule, adopt cached
         // metadata from the linked RenderRetainedState on the render thread.
@@ -340,6 +354,25 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
             if (data.specs[released].retained) { data.append(previous.group, previous.texture); }
         }
     }
+    // Capture feedback inputs into each pair's write texture while transport runs;
+    // hold textures without writing or swapping while paused (sections 9.4, 9.5).
+    data.pendingAdvanceFeedback = false;
+    if (input.running) {
+        for (unsigned i = 0; i < data.passes.size(); ++i) {
+            auto& pass = data.passes[i];
+            if (!pass.reachable || !data.specs[i].feedback) { continue; }
+            for (unsigned j = 0; j < pass.sources.size(); ++j) {
+                const auto src = pass.sources[j];
+                pass.inputs[j] = src < data.slots.size() ? src : data.passes[src - data.slots.size()].texture;
+            }
+            for (unsigned j = 0; j < pass.registers.size(); ++j) {
+                pass.uniforms[j] = input.registers[pass.registers[j]];
+            }
+            const unsigned writeTex = pass.feedbackTextures[1u - pass.feedbackState->frontIndex()];
+            data.commands.push_back({i, writeTex, pass.inputs, pass.uniforms});
+            data.pendingAdvanceFeedback = true;
+        }
+    }
     const auto source = data.source < data.slots.size() ? data.source : data.passes[data.source - data.slots.size()].texture;
     for (auto released : data.releaseAt[data.passes.size()]) {
         auto& pass = data.passes[released];
@@ -351,11 +384,21 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
 void RenderSchedule::completeFrame(bool success) noexcept {
     auto& data = *storage_;
     if (success && !data.pending) { return; }
-    if (!success) {
-        for (auto& pass : data.passes) {
+    if (success) {
+        if (data.pendingAdvanceFeedback) {
+            for (unsigned i = 0; i < data.passes.size(); ++i) {
+                if (data.passes[i].reachable && data.specs[i].feedback) {
+                    data.passes[i].feedbackState->advance();
+                }
+            }
+        }
+    } else {
+        for (unsigned i = 0; i < data.passes.size(); ++i) {
+            auto& pass = data.passes[i];
             pass.valid = false;
             pass.syncedFromState = false;
             if (pass.retainedState) { pass.retainedState->m_impl->valid = false; }
+            if (pass.feedbackState) { pass.feedbackState->invalidate(); }
         }
         // Rebuild only metadata after a rejected backend frame, without allocation.
         for (auto& group : data.groups) { group.head = none; group.tail = none; }
@@ -363,6 +406,7 @@ void RenderSchedule::completeFrame(bool success) noexcept {
             if (data.cells[i].group != none) { data.append(data.cells[i].group, i); }
         }
     }
+    data.pendingAdvanceFeedback = false;
     data.first = !success; data.pending = false;
 }
 
@@ -400,38 +444,98 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
         std::vector<RenderPassKey> passKeys;
         passKeys.reserve(descriptions.size());
         std::map<std::tuple<unsigned, unsigned, RenderFormat, bool>, unsigned> groups;
-        for (const auto& description : descriptions) {
+        // Pass 1: register all pass identities so delayed feedback edges can reference later passes.
+        for (std::size_t idx = 0; idx < descriptions.size(); ++idx) {
+            const auto& description = descriptions[idx];
             current = description["node"].get<std::string>();
             const auto module = description["module"].get<std::string>();
-            if (registry.modules.at(module).delayedInputs) { return failure("feedback", "Feedback passes require WP23"); }
-            const auto index = static_cast<unsigned>(data->passes.size());
-            Pass pass; pass.lastUse = index;
+            const bool isFeedback = registry.modules.at(module).delayedInputs;
+            const bool isRetained = description["retention"] == "retained";
+            if (isFeedback && isRetained) { return failure("retention", "Feedback passes must be volatile"); }
+            Pass pass; pass.lastUse = static_cast<unsigned>(idx);
             pass.inputsHash = 14695981039346656037ull;
-            RenderPassSpec spec; spec.node = current; spec.module = module; spec.retained = description["retention"] == "retained";
-            const RenderTextureSpec* relative = nullptr;
+            RenderPassSpec spec; spec.node = current; spec.module = module;
+            spec.retained = isRetained; spec.feedback = isFeedback;
+            spec.colorSpace = colorSpace(description["output"]["colorSpace"]);
+            spec.premultiplied = description["output"]["alpha"] == "premultiplied";
+            for (const auto& reg : description["uniforms"]) { pass.registers.push_back(reg.get<unsigned>()); }
+            spec.uniformCount = static_cast<unsigned>(pass.registers.size());
+            pass.uniforms.resize(pass.registers.size());
+            sources.emplace(current, static_cast<unsigned>(data->slots.size()) + static_cast<unsigned>(idx));
+            data->passes.push_back(std::move(pass)); data->specs.push_back(std::move(spec));
+        }
+        // Pass 2: resolve pass inputs and validate retention contracts.
+        for (std::size_t idx = 0; idx < descriptions.size(); ++idx) {
+            const auto& description = descriptions[idx];
+            auto& pass = data->passes[idx];
+            auto& spec = data->specs[idx];
+            current = spec.node;
             for (auto input = description["inputs"].begin(); input != description["inputs"].end(); ++input) {
                 const auto sourceName = input.value().get<std::string>();
                 const auto source = sources.at(sourceName);
                 pass.inputsHash = hashMix(pass.inputsHash, input.key());
                 pass.inputsHash = hashMix(pass.inputsHash, sourceName);
                 pass.sources.push_back(source); spec.inputs.push_back(input.key());
-                const RenderTextureSpec* texture = nullptr;
-                if (source < data->slots.size()) { texture = &data->slots[source].texture; }
-                else {
+                if (source >= data->slots.size()) {
                     const auto producer = source - static_cast<unsigned>(data->slots.size());
-                    texture = &data->specs[producer].output;
-                    if (spec.retained && !data->specs[producer].retained) { return failure("retention", "A volatile input requires volatile downstream passes"); }
+                    if (spec.retained && !data->specs[producer].retained) {
+                        return failure("retention", "A volatile input requires volatile downstream passes");
+                    }
                 }
-                const auto& size = description["output"]["size"];
-                if (size["kind"] == "input" && size["input"] == input.key()) { relative = texture; }
             }
-            spec.output = dimensions(description["output"], width, height, relative);
-            spec.colorSpace = colorSpace(description["output"]["colorSpace"]);
-            spec.premultiplied = description["output"]["alpha"] == "premultiplied";
-            for (const auto& reg : description["uniforms"]) { pass.registers.push_back(reg.get<unsigned>()); }
-            spec.uniformCount = static_cast<unsigned>(pass.registers.size());
-            pass.uniforms.resize(pass.registers.size()); pass.inputs.resize(pass.sources.size());
-            pass.seen.resize(pass.sources.size()); pass.seenResources.resize(pass.sources.size());
+            pass.inputs.resize(pass.sources.size());
+            pass.seen.resize(pass.sources.size());
+            pass.seenResources.resize(pass.sources.size());
+        }
+        // Pass 3: resolve dimensions iteratively via Kahn's order on input-relative size dependencies.
+        std::vector<std::vector<std::size_t>> sizeDependents(descriptions.size());
+        std::vector<std::size_t> sizeIndegree(descriptions.size(), 0);
+        std::vector<std::size_t> sizeQueue;
+        sizeQueue.reserve(descriptions.size());
+        for (std::size_t idx = 0; idx < descriptions.size(); ++idx) {
+            const auto& size = descriptions[idx]["output"]["size"];
+            if (size["kind"] == "input") {
+                const auto sourceName = descriptions[idx]["inputs"][size["input"].get<std::string>()].get<std::string>();
+                const auto source = sources.at(sourceName);
+                if (source >= data->slots.size()) {
+                    const auto producer = source - data->slots.size();
+                    sizeDependents[producer].push_back(idx);
+                    sizeIndegree[idx] = 1;
+                    continue;
+                }
+            }
+            sizeQueue.push_back(idx);
+        }
+        std::size_t resolvedSizes = 0;
+        for (std::size_t cursor = 0; cursor < sizeQueue.size(); ++cursor) {
+            const auto idx = sizeQueue[cursor];
+            const auto& description = descriptions[idx];
+            current = data->specs[idx].node;
+            const RenderTextureSpec* relative = nullptr;
+            const auto& size = description["output"]["size"];
+            if (size["kind"] == "input") {
+                const auto sourceName = description["inputs"][size["input"].get<std::string>()].get<std::string>();
+                const auto source = sources.at(sourceName);
+                relative = source < data->slots.size() ? &data->slots[source].texture
+                                                       : &data->specs[source - data->slots.size()].output;
+            }
+            data->specs[idx].output = dimensions(description["output"], width, height, relative);
+            ++resolvedSizes;
+            for (const auto dependent : sizeDependents[idx]) {
+                if (--sizeIndegree[dependent] == 0) { sizeQueue.push_back(dependent); }
+            }
+        }
+        if (resolvedSizes != descriptions.size()) {
+            for (std::size_t idx = 0; idx < descriptions.size(); ++idx) {
+                if (sizeIndegree[idx] != 0) { current = data->specs[idx].node; break; }
+            }
+            return failure("size", "Circular input-relative dimensions");
+        }
+        for (std::size_t idx = 0; idx < descriptions.size(); ++idx) {
+            const auto& spec = data->specs[idx];
+            auto& pass = data->passes[idx];
+            passKeys.push_back({spec.node, spec.module, spec.output, spec.colorSpace, alphaMode(descriptions[idx]["output"]["alpha"])});
+            if (spec.feedback) { continue; }
             const auto key = std::tuple{spec.output.width, spec.output.height, spec.output.format, spec.retained};
             const auto [group, inserted] = groups.emplace(key, static_cast<unsigned>(data->groups.size()));
             if (inserted) {
@@ -441,27 +545,33 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
                 data->groups.push_back(std::move(entry));
             }
             pass.group = group->second;
-            sources.emplace(current, static_cast<unsigned>(data->slots.size()) + index);
-            passKeys.push_back({current, module, spec.output, spec.colorSpace, alphaMode(description["output"]["alpha"])});
-            data->passes.push_back(std::move(pass)); data->specs.push_back(std::move(spec));
         }
         data->releaseAt.resize(data->passes.size() + 1);
+        std::vector<unsigned> worklist;
         if (document["render"].contains("present")) {
             data->presentation = colorSpace(document["render"]["present"]["colorSpace"]);
             data->source = sources.at(document["render"]["present"]["source"].get<std::string>());
             if (data->source >= data->slots.size()) {
-                auto& pass = data->passes[data->source - data->slots.size()];
+                const auto root = static_cast<unsigned>(data->source - data->slots.size());
+                auto& pass = data->passes[root];
                 pass.reachable = true; pass.lastUse = static_cast<unsigned>(data->passes.size());
+                worklist.push_back(root);
             }
         }
-        // Reverse topological walk prunes passes outside the present chain.
-        for (std::size_t i = data->passes.size(); i-- > 0;) {
-            const auto& pass = data->passes[i];
-            if (!pass.reachable) { continue; }
-            for (auto source : pass.sources) {
+        // Iterative upstream reachability walk supports delayed feedback cycles without recursion.
+        while (!worklist.empty()) {
+            const auto consumer = worklist.back(); worklist.pop_back();
+            const bool delayed = data->specs[consumer].feedback;
+            for (auto source : data->passes[consumer].sources) {
                 if (source < data->slots.size()) { continue; }
-                auto& producer = data->passes[source - data->slots.size()];
-                producer.reachable = true; producer.lastUse = std::max(producer.lastUse, static_cast<unsigned>(i));
+                const auto producer = static_cast<unsigned>(source - data->slots.size());
+                auto& prodPass = data->passes[producer];
+                const auto useAt = delayed ? static_cast<unsigned>(data->passes.size()) : consumer;
+                prodPass.lastUse = std::max(prodPass.lastUse, useAt);
+                if (!prodPass.reachable) {
+                    prodPass.reachable = true;
+                    worklist.push_back(producer);
+                }
             }
         }
         std::vector<unsigned> live(data->groups.size());
@@ -469,6 +579,14 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
         for (unsigned i = 0; i < data->passes.size(); ++i) {
             auto& pass = data->passes[i];
             if (!pass.reachable) { continue; }
+            if (data->specs[i].feedback) {
+                // Section 9.4/9.5: each reachable feedback node owns a dedicated
+                // ping-pong texture pair counted against the session texture budget.
+                current = data->specs[i].node;
+                data->volatileWork = true;
+                pass.feedbackTextures = {allocate(data->specs[i].output), allocate(data->specs[i].output)};
+                continue;
+            }
             auto& group = data->groups[pass.group]; ++group.total;
             group.peak = std::max(group.peak, ++live[pass.group]);
             data->releaseAt[pass.lastUse].push_back(i);
@@ -501,8 +619,22 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
             if (data->cells[i].group != none) { data->groups[data->cells[i].group].candidates.push_back(i); }
         }
         data->textureIds.assign(data->textures.size(), 0);
-        // Link retained states only after all validation and budget checks succeed
+        // Link retained and feedback states only after all validation and budget checks succeed
         // so a rejected schedule never mutates RenderStateStore (section 11.3).
+        for (unsigned i = 0; i < data->passes.size(); ++i) {
+            auto& pass = data->passes[i];
+            if (!pass.reachable || !data->specs[i].feedback) { continue; }
+            if (options.states) {
+                bool created = true;
+                pass.feedbackState = options.states->acquireFeedback(passKeys[i], created);
+                if (!created) { ++data->linkedFeedback; }
+                const auto ids = pass.feedbackState->resourceIds();
+                data->textureIds[pass.feedbackTextures[0]] = ids[0];
+                data->textureIds[pass.feedbackTextures[1]] = ids[1];
+            } else {
+                pass.feedbackState = std::make_shared<RenderFeedbackState>(0, 0);
+            }
+        }
         if (options.states) {
             std::vector<bool> wasLinked(data->passes.size(), false);
             for (unsigned i = 0; i < data->passes.size(); ++i) {

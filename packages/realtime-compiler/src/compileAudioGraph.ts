@@ -2,11 +2,12 @@ import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import { buildBatchRegionsAndReport } from "./BatchRewrite.js";
 import { compareNames, fail, hash, identity, integer, parameterAllocator, prepareGraph, stateKey, values } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
+import { computeCyclicAudioSubgraphHash, isDelayedAudioKernel } from "./FeedbackSupport.js";
 import type { AudioNode, BatchBoundary, BatchPcm, CompileInput, CompileSuccess, DspDescriptor, DspKernel, ParameterAllocation, PlanParameter, RealtimePlan, Session, StateKey } from "./Types.js";
 
 // ABI 1 built-in contracts from native/realtime/audio.md. Product descriptors remain host supplied.
 const KERNELS: ReadonlyMap<DspKernel, readonly [number, number]> = new Map([
-  ["oscillator", [0, 2]], ["noise", [0, 1]], ["gain", [1, 1]], ["mix", [2, 2]], ["level-meter", [1, 0]], ["delay", [1, 2]], ["sample-player", [0, 1]],
+  ["oscillator", [0, 2]], ["noise", [0, 1]], ["gain", [1, 1]], ["mix", [2, 2]], ["level-meter", [1, 0]], ["delay", [1, 2]], ["block-delay", [1, 0]], ["sample-player", [0, 1]],
   ["biquad.lowpass", [1, 3]], ["biquad.highpass", [1, 3]], ["biquad.bandpass", [1, 3]], ["biquad.notch", [1, 3]],
   ["biquad.allpass", [1, 3]], ["biquad.peaking", [1, 3]], ["biquad.lowshelf", [1, 3]], ["biquad.highshelf", [1, 3]]
 ]);
@@ -85,7 +86,13 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
     const fields = [...descriptor.inputs, ...descriptor.params.map((param) => param.property), ...(descriptor.delayFrames ? [descriptor.delayFrames.property] : []),
       ...(descriptor.bufferInput !== undefined ? [descriptor.bufferInput] : [])];
     if (fields.some((field) => !field) || new Set(fields).size !== fields.length) { fail(id, "descriptor", "DSP input/property names must be nonempty and unique"); }
-    if ((descriptor.kernel === "delay") !== (descriptor.delayFrames !== undefined)) { fail(id, "delay", "Only delay requires delayFrames"); }
+    const delayedKernel = isDelayedAudioKernel(descriptor.kernel);
+    if (descriptor.delayedInputs !== undefined && descriptor.delayedInputs !== delayedKernel) {
+      fail(id, "descriptor", "Only block-delay supports delayedInputs");
+    }
+    if ((descriptor.kernel === "delay" || delayedKernel) !== (descriptor.delayFrames !== undefined)) {
+      fail(id, "delay", "Only delay and block-delay require delayFrames");
+    }
     if ((descriptor.kernel === "sample-player") !== (descriptor.bufferInput !== undefined)) { fail(id, "buffer_slot", "Only sample-player requires a PCM input"); }
     const inputs = incoming.get(id);
     for (const [port, edge] of inputs ?? []) {
@@ -105,10 +112,15 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
   controls.lowerRegion(controlSeeds);
   const indegree = new Map<string, number>(); const consumers = new Map<string, string[]>();
   for (const id of [...live.keys()].sort(compareNames)) { indegree.set(id, 0); consumers.set(id, []); }
+  let hasDelayedNodes = false;
   for (const [id, descriptor] of live) {
+    const delayed = isDelayedAudioKernel(descriptor.kernel);
+    if (delayed) { hasDelayedNodes = true; }
     for (const port of descriptor.inputs) {
       const edge = incoming.get(id)?.get(port); if (!edge) { fail(id, "missing_input", port); }
-      indegree.set(id, (indegree.get(id) ?? 0) + 1); consumers.get(edge.source)?.push(id);
+      if (!delayed) {
+        indegree.set(id, (indegree.get(id) ?? 0) + 1); consumers.get(edge.source)?.push(id);
+      }
     }
   }
   // Sort each adjacency list once so graph input permutations never change register/buffer order.
@@ -121,7 +133,7 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
       if (remaining === 0) { queue.push(target); }
     }
   }
-  if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? "$audio", "cycle", "Audio feedback lowering is deferred"); }
+  if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? "$audio", "cycle", "Audio cycle must pass through a BlockDelay node"); }
   function producer(edge: { source: string; sourceHandle: string; target: string; edge_type?: string | null }): string {
     const descriptor = live.get(edge.source);
     if (edge.edge_type === "control") { fail(edge.target, "unsupported", "Workflow execution-control edges are not audio values"); }
@@ -133,9 +145,12 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
   const lastUse = new Map(positions);
   for (const [id, descriptor] of live) {
     const index = positions.get(id); if (index === undefined) { fail(id, "order", id); }
+    const delayed = isDelayedAudioKernel(descriptor.kernel);
     for (const port of descriptor.inputs) {
       const edge = incoming.get(id)?.get(port); if (!edge) { fail(id, "missing_input", port); }
-      const source = producer(edge); lastUse.set(source, Math.max(lastUse.get(source) ?? 0, index));
+      const source = producer(edge);
+      // Delayed inputs are captured after all nodes run, so producer buffers stay live until end-of-quantum.
+      lastUse.set(source, Math.max(lastUse.get(source) ?? 0, delayed ? ordered.length : index));
     }
   }
   for (const outputNode of outputNodes) { lastUse.set(outputNode, ordered.length); }
@@ -151,6 +166,7 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
   const buffers: Array<RealtimePlan["audio"]["buffers"][number]> = [];
   const audio: AudioNode[] = []; const params: PlanParameter[] = []; const stateKeys: StateKey[] = [];
   const physical = new Map<string, number>(); const free: number[] = []; const pathHashes = new Map<string, string>();
+  const localNodeHashes = new Map<string, string>();
   for (let index = 0; index < ordered.length; index++) {
     const id = ordered[index]; const node = nodes.get(id); const descriptor = live.get(id);
     if (!node || !descriptor) { fail(id, "descriptor", id); }
@@ -179,7 +195,11 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
     if (descriptor.delayFrames) {
       const frames = values(node, descriptor.delayFrames);
       if (frames.length !== 1) { fail(id, "delay", "delayFrames requires a scalar integer"); }
-      integer(frames[0], 1, 480000, id); structural = { delayFrames: frames[0] };
+      integer(frames[0], 1, 480000, id);
+      if (isDelayedAudioKernel(descriptor.kernel) && frames[0] < session.quantum) {
+        fail(id, "delay", `BlockDelay requires delayFrames of at least one quantum (${session.quantum})`);
+      }
+      structural = { delayFrames: frames[0] };
     }
     if (descriptor.bufferInput !== undefined) {
       const edge = incoming.get(id)?.get(descriptor.bufferInput); if (!edge) { fail(id, "missing_input", descriptor.bufferInput); }
@@ -195,16 +215,20 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
     audio.push({ node: id, kernel: descriptor.kernel, stateVersion: descriptor.stateVersion, in: inputs, out: [buffer], params: bindings.map((param) => param.slot), ...structural });
     const key = stateKey(id, descriptor.kernel, descriptor.stateVersion, session, pcmKey ?? [structural.delayFrames ?? null]);
     stateKeys.push({ node: id, kind: "audio", key });
+    const paramDigest = bindings.map((param) => param.audioControl === undefined ? [param.field, param.value, param.smooth, param.timeConstant ?? null] :
+      [param.field, param.value, param.smooth, param.timeConstant ?? null, controls.hash(param.audioControl)]);
+    localNodeHashes.set(id, hash(["audio-node-v1", key, session.seed, paramDigest]));
     // RT-F48: exclude physical buffer IDs and param slot IDs from the logical upstream hash.
-    pathHashes.set(id, hash(["audio-path-v1", key, session.seed, inputs.map((edge) => [edge.node, edge.output, pathHashes.get(edge.node)]),
-      bindings.map((param) => param.audioControl === undefined ? [param.field, param.value, param.smooth, param.timeConstant ?? null] :
-        [param.field, param.value, param.smooth, param.timeConstant ?? null, controls.hash(param.audioControl)])]));
+    pathHashes.set(id, hash(["audio-path-v1", key, session.seed, inputs.map((edge) => [edge.node, edge.output, pathHashes.get(edge.node)]), paramDigest]));
     for (const source of release.get(index) ?? []) {
       const released = physical.get(source); if (released !== undefined) { free.push(released); }
     }
   }
   const outputs = sinks.map((sink, index) => {
-    const source = outputNodes[index]; const buffer = physical.get(source); const subgraphHash = pathHashes.get(source);
+    const source = outputNodes[index]; const buffer = physical.get(source);
+    const subgraphHash = hasDelayedNodes
+      ? computeCyclicAudioSubgraphHash(source, audio, localNodeHashes)
+      : pathHashes.get(source);
     if (buffer === undefined || !subgraphHash) { fail(sink.node.id, "missing_input", "Audio output has no producer"); }
     return { node: sink.node.id, kind: sink.descriptor.sink, buffer, subgraphHash };
   });

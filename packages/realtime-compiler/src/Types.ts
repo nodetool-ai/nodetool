@@ -37,9 +37,11 @@ export interface ShaderDescriptor {
   readonly uniforms: readonly (ValueBinding | ExpressionBinding)[];
   readonly texture: TextureContract;
   readonly retention: "retained" | "volatile";
+  readonly delayedInputs?: boolean;
+  readonly formatProperty?: string;
 }
 export interface RenderOutputDescriptor { readonly kind: "render-output"; readonly input: string; readonly colorSpace: ColorSpace; }
-export type DspKernel = "oscillator" | "noise" | "gain" | "mix" | "level-meter" | "delay" | "sample-player" |
+export type DspKernel = "oscillator" | "noise" | "gain" | "mix" | "level-meter" | "delay" | "block-delay" | "sample-player" |
   "biquad.lowpass" | "biquad.highpass" | "biquad.bandpass" | "biquad.notch" | "biquad.allpass" |
   "biquad.peaking" | "biquad.lowshelf" | "biquad.highshelf";
 export interface AudioParameterBinding extends ValueBinding {
@@ -55,6 +57,7 @@ export interface DspDescriptor {
   readonly channels?: Session["channels"];
   readonly delayFrames?: ValueBinding;
   readonly bufferInput?: string;
+  readonly delayedInputs?: boolean;
 }
 export interface AudioOutputDescriptor { readonly kind: "audio-output"; readonly input: string; readonly sink: "device" | "tap" | "record"; }
 export type LiveDescriptor = ControlDescriptor | ShaderDescriptor | RenderOutputDescriptor | DspDescriptor | AudioOutputDescriptor;

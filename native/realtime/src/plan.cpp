@@ -230,6 +230,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         if (module == registry.modules.end()) { reject(name, "unknown_module", pass["module"]); }
         if (pass["output"]["alpha"] != module->second.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
         if (pass["output"]["format"] == "rgba16float" && !module->second.floatOutput) { reject(name, "format", "Module has no float output"); }
+        if (module->second.delayedInputs && pass["retention"] != "volatile") { reject(name, "retention", "Feedback passes must be volatile"); }
         for (const auto& [input, contract] : module->second.inputs) {
             if (!contract.optional && !pass["inputs"].contains(input)) { reject(name, "port", "Missing required module input: " + input); }
         }
@@ -282,6 +283,10 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         const auto kernel = registry.kernels.find(node["kernel"].get<std::string>());
         if (kernel == registry.kernels.end()) { reject(name, "unknown_kernel", node["kernel"]); }
         if (node["in"].size() != kernel->second.inputs.size() || node["out"].size() != kernel->second.outputs.size()) { reject(name, "port", "Kernel port count differs"); }
+        if (kernel->second.delayedInputs && node.contains("delayFrames") &&
+            node["delayFrames"].get<unsigned>() < plan["session"]["quantum"].get<unsigned>()) {
+            reject(name, "delay", "BlockDelay requires delayFrames of at least one quantum");
+        }
         for (std::size_t port = 0; port < node["out"].size(); ++port) {
             const auto buffer = buffers.find(node["out"][port].get<unsigned>());
             if (buffer == buffers.end()) { reject(name, "missing_buffer", "Output buffer is undeclared"); }
