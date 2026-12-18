@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <mutex>
@@ -644,6 +645,109 @@ void testTeardownWhileBatchInFlight(gr::GraphRunner& runner, const std::string& 
   std::cout << "  PASS\n";
 }
 
+void testLocalUriDefaultDenyAndEditorDataNormalization(gr::GraphRunner& runner, const std::string& catalogPath) {
+  std::cout << "[7/7] Testing F2 local URI default-deny & editor data->properties normalization...\n";
+  // Create a real temp file on disk and attempt to read it via file:// URI
+  // with empty HostOptions read roots (workspaceDir/assetDir/readRoots all empty).
+  namespace fs = std::filesystem;
+  const fs::path tmpFile = fs::temp_directory_path() / "wp19_f2_denied_probe.png";
+  {
+    std::ofstream out(tmpFile, std::ios::binary);
+    const char bytes[] = "\x89PNG\r\n\x1a\n";
+    out.write(bytes, sizeof(bytes) - 1);
+  }
+  struct TempGuard {
+    fs::path path;
+    explicit TempGuard(fs::path p) : path(std::move(p)) {}
+    TempGuard(const TempGuard&) = delete;
+    TempGuard& operator=(const TempGuard&) = delete;
+    TempGuard(TempGuard&&) = delete;
+    TempGuard& operator=(TempGuard&&) = delete;
+    ~TempGuard() {
+      std::error_code ec;
+      fs::remove(path, ec);
+    }
+  } tempGuard(tmpFile);
+
+  std::mutex errMu;
+  std::string deniedErr;
+  gr::LiveOptions opts;
+  opts.target = gr::PresentTarget::texture();
+  opts.sampleRate = 48000;
+  opts.audio = gr::AudioBackend::Null;
+  opts.frameRate = gr::FrameRate::fixed(60.0);
+  opts.width = 16;
+  opts.height = 16;
+  opts.shaderCatalogJson = catalogPath;
+  opts.extraDescriptorsJson = testLiveDescriptors().dump();
+  opts.onMessage = [&](const std::string& text) {
+    Json m = Json::parse(text);
+    if (m.value("type", std::string()) == "node_update" && m.value("status", std::string()) == "error") {
+      std::lock_guard lock(errMu);
+      deniedErr = m.value("error", std::string());
+    }
+  };
+
+  std::string err;
+  auto session = runner.openLive(opts, &err);
+  require(session != nullptr, "openLive failed for F2 test: " + err);
+
+  const std::string fileUri = "file://" + tmpFile.string();
+  const Json deniedGraph = {
+      {"nodes",
+       Json::array({
+           {{"id", "uri_batch"}, {"type", "test.LocalFileUriImage"}, {"properties", {{"uri", fileUri}}}},
+           {{"id", "inv"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.0}}}},
+           {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+       })},
+      {"edges",
+       Json::array({
+           {{"id", "e1"}, {"source", "uri_batch"}, {"sourceHandle", "output"}, {"target", "inv"}, {"targetHandle", "source"}},
+           {{"id", "e2"}, {"source", "inv"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+       })},
+  };
+  session->update(deniedGraph.dump());
+  const auto deadline = Clock::now() + 5s;
+  while (Clock::now() < deadline) {
+    {
+      std::lock_guard lock(errMu);
+      if (!deniedErr.empty()) break;
+    }
+    std::this_thread::sleep_for(10ms);
+  }
+  {
+    std::lock_guard lock(errMu);
+    require(!deniedErr.empty() && deniedErr.find("denied") != std::string::npos,
+            "Expected default-deny node_update error for local file:// URI, got: " + deniedErr);
+  }
+  require(!session->waitForSlotVersion("@slot:uri_batch:output", 1, 300),
+          "Denied local file:// URI must not publish slot value");
+
+  // Also verify editor-format `data` key normalizes into `properties` identically.
+  const Json editorDataGraph = {
+      {"nodes",
+       Json::array({
+           {{"id", "solid"},
+            {"type", "live.Solid"},
+            {"data", {{"r", 0.1}, {"g", 0.9}, {"b", 0.2}, {"a", 1.0}}}},
+           {{"id", "vout"}, {"type", "live.VideoOut"}, {"data", Json::object()}},
+       })},
+      {"edges",
+       Json::array({
+           {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+       })},
+  };
+  session->update(editorDataGraph.dump());
+  require(session->waitForRevision(2, 5000), "Editor-format data->properties graph never activated");
+  std::this_thread::sleep_for(80ms);
+  std::vector<uint8_t> rgba;
+  uint32_t w = 0, h = 0;
+  require(session->readLastFrameRgba(rgba, w, h), "readLastFrameRgba failed for editor-format data graph");
+  require(rgba[0] < 60 && rgba[1] > 180 && rgba[2] < 90,
+          "Expected green solid from editor-format node.data properties");
+  std::cout << "  PASS\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -688,6 +792,7 @@ int main(int argc, char** argv) {
     testPlanSwapPreservesState(runner, catalogPath);
     testAudioBufferAndStreamSlots(runner);
     testTeardownWhileBatchInFlight(runner, catalogPath);
+    testLocalUriDefaultDenyAndEditorDataNormalization(runner, catalogPath);
 
     std::cout << "ALL gr_live_session_tests PASSED\n";
     return 0;

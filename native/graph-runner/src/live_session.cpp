@@ -208,28 +208,36 @@ std::vector<uint8_t> resolveMediaRefBytes(const Json& ref, const HostOptions& ho
       if (pathStr.rfind("file://", 0) == 0) {
         pathStr = pathStr.substr(7);
       }
-      // Confine file reads to configured roots or workspace (if any roots exist).
+      // Default-deny local file confinement (graph_runner.h HostOptions contract):
+      // when no workspace, assetDir, or readRoots are configured, refuse local URIs.
       std::vector<std::filesystem::path> allowedRoots;
       if (!hostOpts.workspaceDir.empty()) allowedRoots.emplace_back(hostOpts.workspaceDir);
       if (!hostOpts.assetDir.empty()) allowedRoots.emplace_back(hostOpts.assetDir);
       for (const auto& r : hostOpts.readRoots) {
         if (!r.empty()) allowedRoots.emplace_back(r);
       }
+      if (allowedRoots.empty()) {
+        throw std::runtime_error("Local media URI read denied: no allowed read roots configured");
+      }
       std::filesystem::path target(pathStr);
       std::error_code ec;
       const auto canon = std::filesystem::weakly_canonical(target, ec);
-      if (!allowedRoots.empty()) {
-        bool ok = false;
-        for (const auto& root : allowedRoots) {
-          const auto canonRoot = std::filesystem::weakly_canonical(root, ec);
-          const auto rel = std::filesystem::relative(canon, canonRoot, ec);
-          if (!ec && !rel.empty() && rel.native().rfind("..", 0) != 0) {
-            ok = true;
-            break;
-          }
-        }
-        if (!ok) throw std::runtime_error("Media URI is outside allowed read roots: " + uri);
+      if (ec) {
+        throw std::runtime_error("Invalid media URI path: " + uri);
       }
+      bool ok = false;
+      for (const auto& root : allowedRoots) {
+        ec.clear();
+        const auto canonRoot = std::filesystem::weakly_canonical(root, ec);
+        if (ec) continue;
+        ec.clear();
+        const auto rel = std::filesystem::relative(canon, canonRoot, ec);
+        if (!ec && !rel.empty() && *rel.begin() != "..") {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) throw std::runtime_error("Media URI is outside allowed read roots: " + uri);
       return readFileBytes(canon);
     }
   }
@@ -707,10 +715,9 @@ struct LiveSession::Impl {
             std::lock_guard lock(self->renderLoopMutex);
             loopRef = self->renderLoop;
           }
-          nt::realtime::SubmitGate* gate = loopRef ? &loopRef->submitGate() : nullptr;
           uint64_t ver = 0;
           std::string err;
-          if (!lr->publishUploadedTextureSlot(slotId, img.pixels, img.width, img.height, gate, &ver, &err)) {
+          if (!lr->publishUploadedTextureSlot(slotId, img.pixels, img.width, img.height, loopRef, &ver, &err)) {
             self->emitNodeError(slotId, err);
             return;
           }
@@ -1049,11 +1056,11 @@ struct LiveSession::Impl {
       (void)host.cancelBatchJob(oldJobId);
     }
     for (auto& [regionId, regionGraph] : dirtyRegions) {
-      submitBatchRegion(regionId, regionGraph.dump(), engine);
+      submitBatchRegion(regionId, regionGraph.dump());
     }
   }
 
-  void submitBatchRegion(const std::string& regionId, std::string regionGraphJson, js::Engine& engine) {
+  void submitBatchRegion(const std::string& regionId, std::string regionGraphJson) {
     if (token->closed.load(std::memory_order_acquire)) return;
     std::string jobId;
     {
@@ -1066,12 +1073,11 @@ struct LiveSession::Impl {
     batchRunsInFlight.fetch_add(1, std::memory_order_relaxed);
 
     auto tok = token;
-    js::Engine* engPtr = &engine; // Valid on worker thread; only used inside worker-thread SlotWriteHandler.
-    SlotWriteHandler swHandler = [tok, engPtr](const std::string& slotId, const std::string& kind, const Json& value,
-                                               bool isStreamChunk, bool eos) {
+    SlotWriteHandler swHandler = [tok](js::Engine& activeEngine, const std::string& slotId, const std::string& kind,
+                                       const Json& value, bool isStreamChunk, bool eos) {
       auto self = tok->lock();
       if (!self) return;
-      self->handleSlotWriteOnWorker(*engPtr, slotId, kind, value, isStreamChunk, eos);
+      self->handleSlotWriteOnWorker(activeEngine, slotId, kind, value, isStreamChunk, eos);
     };
 
     auto regionCopy = regionId;

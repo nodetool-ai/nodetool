@@ -269,7 +269,7 @@ std::unique_ptr<Executor> GuestCatalog::create(const Json& node) {
   }
   if (type == kSlotWriteType) {
     return makeSlotWriteExecutor(node.contains("properties") ? node["properties"] : Json(),
-                                 slotWriteHandler_);
+                                 guest_.engine(), slotWriteHandler_);
   }
   if (!guest_.describe(node)) {
     throw std::runtime_error("Unknown node type: " + type);

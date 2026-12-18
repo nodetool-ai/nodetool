@@ -2,6 +2,32 @@
 // Runs synchronously on the runner worker thread between actor steps (RT-F45).
 import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
 
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// Normalize editor-format GraphData nodes (`data` + `dynamic_properties`) into
+// `properties`, matching `kernel/normalize.cpp:84-98`, so callers sending either
+// format compile identically.
+function normalizeGraphNodes(rawGraph) {
+  if (!isPlainObject(rawGraph) || !Array.isArray(rawGraph.nodes)) {
+    return rawGraph;
+  }
+  const nodes = rawGraph.nodes.map((raw) => {
+    if (!isPlainObject(raw)) return raw;
+    const hasProps = isPlainObject(raw.properties);
+    const hasData = isPlainObject(raw.data);
+    const hasDyn = isPlainObject(raw.dynamic_properties);
+    if (hasProps && !hasData && !hasDyn) return raw;
+    const base = hasProps ? raw.properties : hasData ? raw.data : {};
+    const properties = hasDyn ? { ...base, ...raw.dynamic_properties } : { ...base };
+    const copy = { ...raw, properties };
+    delete copy.data;
+    return copy;
+  });
+  return { ...rawGraph, nodes };
+}
+
 /**
  * Compiles a workflow graph JSON payload using @nodetool-ai/realtime-compiler.
  * Collects static `liveDescriptor` declarations from registered guest classes,
@@ -11,7 +37,7 @@ import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
  */
 export function compileRealtime(requestJson, classes, lazyNodes = null) {
   const request = JSON.parse(requestJson);
-  const graph = request.graph ?? { nodes: [], edges: [] };
+  const graph = normalizeGraphNodes(request.graph ?? { nodes: [], edges: [] });
   const descriptors = new Map();
 
   if (lazyNodes?.snapshot?.liveDescriptors && typeof lazyNodes.snapshot.liveDescriptors === "object") {

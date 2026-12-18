@@ -167,3 +167,22 @@ export class TestStreamAudioChunks extends BaseNode {
     outputs.complete("output");
   }
 }
+
+export class TestLocalFileUriImage extends BaseNode {
+  static nodeType = "test.LocalFileUriImage";
+  static metadataOutputTypes = { output: "image" };
+  static outputTypes = { output: "image" };
+  constructor(properties = {}) {
+    super(properties);
+    this.uri = String(properties.uri ?? "");
+  }
+  async process() {
+    return {
+      output: {
+        type: "image",
+        mimeType: "image/png",
+        uri: this.uri
+      }
+    };
+  }
+}

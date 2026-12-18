@@ -639,6 +639,12 @@ struct LiveSession::Impl {
         stats.realtimeGranted = realtime.granted();
         std::array<float, kQuantum * 2> block{};
         AudioParamReader reader(params, applied);
+        // Tracks the last slot version actually applied on the audio thread so
+        // a newly published slot (including pending -> ready) resets the sample
+        // player cursor to frame 0 while a plan swap seeing the same slot
+        // version preserves its cursor across swaps (section 11.3). Allocated
+        // once before entering the steady-state realtime loop.
+        std::vector<std::uint64_t> appliedSlotVersions(config.maxSlots, 0);
         const std::chrono::nanoseconds quantumBudget(static_cast<std::int64_t>(kQuantum) * 1'000'000'000 / config.sampleRate);
         audioStats.store(stats);
         if (hooks.loopEnter) { hooks.loopEnter(hooks.user); }
@@ -656,11 +662,6 @@ struct LiveSession::Impl {
             return true;
         };
         std::uint64_t seenReset = resetEpoch.load(std::memory_order_acquire);
-        // Tracks the last slot version actually applied on the audio thread so
-        // a newly published slot (including pending -> ready) resets the sample
-        // player cursor to frame 0 while a plan swap seeing the same slot
-        // version preserves its cursor across swaps (section 11.3).
-        std::vector<std::uint64_t> appliedSlotVersions(config.maxSlots, 0);
         const auto bindSlots = [this, &appliedSlotVersions](AudioPlan& plan) noexcept {
             for (std::size_t i = 0; i < plan.domainSlotIndices.size(); ++i) {
                 const auto domIdx = plan.domainSlotIndices[i];

@@ -215,10 +215,15 @@ struct RenderConstantBinding {
     std::uint32_t width = 1;
 };
 
-// Shared between RenderPlanInstance / LiveRenderSession and async map callback.
-// Thread-safe: mutex guards rgba/width/height/state; state atomic allows
-// lock-free render-thread check (0 = idle, 1 = requested, 2 = mapped/inflight,
-// 3 = ready, 4 = failed).
+// Shared between LiveRenderSession and in-flight wgpuBufferMapAsync callback.
+// Thread-safe: `state` atomic allows a lock-free fast-path check on the render
+// thread (0 = idle, 1 = requested, 2 = mapped/inflight, 3 = ready, 4 = failed).
+// When a capture is armed, `mutex` guards `rgba`, `width`, `height`,
+// `rowStride`, `inFlightStaging`, and `inFlightSelf` (a self-owning shared_ptr
+// cleared by the map callback, keeping CaptureState alive across shared
+// WGPUDevice polling even if LiveRenderSession is destroyed, with zero render-
+// thread heap allocations and a TSan-visible happens-before edge across Rust
+// wgpu-native).
 struct CaptureState {
     std::atomic<unsigned> state{0};
     mutable std::mutex mutex;
@@ -227,9 +232,8 @@ struct CaptureState {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::uint32_t rowStride = 0;
-    // Borrowed non-owning buffer pointer valid only while state == 2 and
-    // before the plan owning captureStaging is destroyed on the prepare thread.
-    WGPUBuffer staging = nullptr;
+    WGPUBuffer inFlightStaging = nullptr;
+    std::shared_ptr<CaptureState> inFlightSelf;
 };
 
 // Immutable render plan prepared on the prepare thread, owned by the render
@@ -252,8 +256,6 @@ public:
     std::vector<View> ownedViews;
     std::vector<WGPUTextureView> rawViews; // non-owning borrow into ownedViews/sharedTextures
 
-    Texture white;
-    View whiteView;
     std::vector<PreparedPass> passes;
     Buffer uniforms;
     std::vector<std::byte> uniformBytes;
@@ -296,9 +298,9 @@ public:
     RenderPlanInstance(RenderPlanInstance&&) = delete;
     RenderPlanInstance& operator=(RenderPlanInstance&&) = delete;
 
-    ~RenderPlanInstance() override {
-        if (captureStaging) { wgpuBufferUnmap(captureStaging.get()); }
-    }
+    // Capture staging unmap/release is owned by CaptureCallbackPayload when a
+    // map is in flight; never unconditionally unmap an unmapped/in-flight buffer.
+    ~RenderPlanInstance() override = default;
 };
 
 constexpr const char* kSlotBlitWgsl = R"(
@@ -346,13 +348,17 @@ struct LiveRenderSession::Impl {
     std::unordered_map<std::string, std::size_t> slotIndices;
     std::uint64_t nextSlotVersion = 1;
 
-    // Shared slot blit resources (immutable after create(), read on prepare & render).
+    // Shared slot blit & fallback white resources (immutable after create(),
+    // initialized once before RenderLoop starts so prepare never calls
+    // wgpuQueueWriteTexture outside SubmitGate — RT-F44 / section 9.2 rule 1).
     Layout slotBlitLayout;
     Sampler slotBlitSampler;
     RenderPipeline slotBlitPremul8;
     RenderPipeline slotBlitStraight8;
     RenderPipeline slotBlitPremul16F;
     RenderPipeline slotBlitStraight16F;
+    Texture sharedWhite;
+    View sharedWhiteView;
 
     // Staged render domain (section 11.2, 11.4).
     live::Domain<RenderPlanInstance> domain;
@@ -542,22 +548,6 @@ struct LiveRenderSession::Impl {
                     inst->ownedTextures.push_back(std::move(tex));
                     inst->ownedViews.push_back(std::move(vw));
                 }
-            }
-
-            // 1x1 white texture for unbound optional inputs.
-            inst->white = createTexture(device, {1, 1, RenderFormat::rgba8unorm});
-            requireCond(bool(inst->white), "White texture creation failed");
-            inst->whiteView.reset(wgpuTextureCreateView(inst->white.get(), nullptr));
-            requireCond(bool(inst->whiteView), "White texture view failed");
-            {
-                const std::array<std::uint8_t, 4> whitePx{255, 255, 255, 255};
-                WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-                dst.texture = inst->white.get();
-                WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-                lay.bytesPerRow = 4;
-                lay.rowsPerImage = 1;
-                WGPUExtent3D ext{1, 1, 1};
-                wgpuQueueWriteTexture(queue, &dst, whitePx.data(), whitePx.size(), &lay, &ext);
             }
 
             // Uniform buffer layout across passes.
@@ -752,7 +742,7 @@ struct LiveRenderSession::Impl {
                             if (found == spec.inputs.end()) {
                                 requireCond(contracts.contains(name) && contracts[name].value("optional", false),
                                             "Missing declared texture input");
-                                entry.textureView = inst->whiteView.get();
+                                entry.textureView = sharedWhiteView.get();
                             } else {
                                 entry.textureView = inst->rawViews[cached.textures[found - spec.inputs.begin()]];
                             }
@@ -929,6 +919,22 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
         if (!impl->slotBlitPremul8 || !impl->slotBlitStraight8) {
             return fail("Failed to create slot blit pipelines");
         }
+        // Immutable 1x1 opaque white texture initialized once at session open
+        // before RenderLoop starts (never written concurrently from prepare).
+        impl->sharedWhite = createTexture(impl->device, {1, 1, RenderFormat::rgba8unorm});
+        if (!impl->sharedWhite) { return fail("Failed to create shared white texture"); }
+        impl->sharedWhiteView.reset(wgpuTextureCreateView(impl->sharedWhite.get(), nullptr));
+        if (!impl->sharedWhiteView) { return fail("Failed to create shared white texture view"); }
+        {
+            const std::array<std::uint8_t, 4> whitePx{255, 255, 255, 255};
+            WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            dst.texture = impl->sharedWhite.get();
+            WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+            lay.bytesPerRow = 4;
+            lay.rowsPerImage = 1;
+            WGPUExtent3D ext{1, 1, 1};
+            wgpuQueueWriteTexture(impl->queue, &dst, whitePx.data(), whitePx.size(), &lay, &ext);
+        }
         return std::make_unique<LiveRenderSession>(std::move(impl));
     } catch (const std::exception& e) {
         return fail(e.what());
@@ -974,7 +980,7 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
                                                    std::span<const std::uint8_t> premulRgba,
                                                    std::uint32_t width,
                                                    std::uint32_t height,
-                                                   SubmitGate* gate,
+                                                   const std::shared_ptr<RenderLoop>& loop,
                                                    std::uint64_t* outVersion,
                                                    std::string* error) {
     const auto expected = static_cast<std::size_t>(width) * height * 4;
@@ -991,6 +997,8 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
         if (error) { *error = "wgpuDeviceCreateTexture failed for slot " + slotId; }
         return false;
     }
+    // Shared with the queued SubmitGate upload unit so a timeout cannot destroy
+    // the WGPUTexture while the upload is still queued on the render loop.
     auto texHandle = std::shared_ptr<void>(raw, [](void* p) {
         if (p) {
             auto* t = static_cast<WGPUTexture>(p);
@@ -1000,9 +1008,9 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
     });
 
     auto pixels = std::make_shared<std::vector<std::uint8_t>>(premulRgba.begin(), premulRgba.end());
-    auto doUpload = [queue = m_impl->queue, raw, width, height, pixels = std::move(pixels)]() {
+    auto doUpload = [queue = m_impl->queue, tex = texHandle, width, height, pixels = std::move(pixels)]() {
         WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-        dst.texture = raw;
+        dst.texture = static_cast<WGPUTexture>(tex.get());
         WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
         lay.bytesPerRow = width * 4;
         lay.rowsPerImage = height;
@@ -1010,34 +1018,40 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
         wgpuQueueWriteTexture(queue, &dst, pixels->data(), pixels->size(), &lay, &ext);
     };
 
-    if (gate != nullptr) {
+    if (loop) {
         // Section 5.5 rule 3 & 9.2: route queue upload through SubmitGate.
-        // Shared with the queued gate unit so destruction is safe if discarded.
+        // Shared with the queued gate unit so destruction is safe if discarded
+        // or timed out; weak_ptr<RenderLoop> avoids extending loop lifetime on pollLoop.
         struct UploadSync {
             std::mutex mutex;
             std::condition_variable cv;
+            std::atomic<bool> cancelled{false};
             bool done = false;
             bool ran = false;
         };
         auto sync = std::make_shared<UploadSync>();
-        auto submitted = gate->submitBatch([doUpload = std::move(doUpload), sync, gate]() {
-            doUpload();
-            gate->batchDone();
+        std::weak_ptr<RenderLoop> weakLoop = loop;
+        auto submitted = loop->submitGate().submitBatch([doUpload = std::move(doUpload), sync, weakLoop]() {
+            auto lockedLoop = weakLoop.lock();
+            if (!lockedLoop) { return; }
+            const bool wasCancelled = sync->cancelled.load(std::memory_order_acquire);
+            if (!wasCancelled) { doUpload(); }
+            lockedLoop->submitGate().batchDone();
             {
                 const std::lock_guard lock(sync->mutex);
-                sync->ran = true;
+                sync->ran = !wasCancelled;
                 sync->done = true;
             }
             sync->cv.notify_all();
         });
         if (!submitted) {
-            // Gate is closed/saturated; fall back only if not closed, else fail.
             if (error) { *error = "SubmitGate rejected texture upload for slot " + slotId; }
             return false;
         }
         std::unique_lock lock(sync->mutex);
         sync->cv.wait_for(lock, std::chrono::seconds(5), [&] { return sync->done; });
         if (!sync->ran) {
+            sync->cancelled.store(true, std::memory_order_release);
             if (error) { *error = "Timed out waiting for SubmitGate texture upload for slot " + slotId; }
             return false;
         }
@@ -1257,7 +1271,7 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     if (!presentPipe || framePlan.source >= plan->presentGroups.size()) { return reject(); }
     encodeRenderPass(encoder.get(), presentPipe, plan->presentGroups[framePlan.source].get(), targetView);
 
-    bool captureScheduled = false;
+    WGPUBuffer captureBufRef = nullptr;
     if (wantCapture) {
         auto* rgbaPipe = plan->presentPipelineFor(WGPUTextureFormat_RGBA8Unorm);
         unsigned expectedState = 1;
@@ -1272,26 +1286,37 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
             dst.layout.rowsPerImage = plan->height;
             WGPUExtent3D ext{plan->width, plan->height, 1};
             wgpuCommandEncoderCopyTextureToBuffer(encoder.get(), &src, &dst, &ext);
-            impl.capture->width = plan->width;
-            impl.capture->height = plan->height;
-            impl.capture->rowStride = plan->captureRowStride;
             // Retain a ref until the async map callback finishes so a plan
             // swap retiring this RenderPlanInstance cannot free staging early.
             wgpuBufferAddRef(plan->captureStaging.get());
-            impl.capture->staging = plan->captureStaging.get();
-            captureScheduled = true;
+            captureBufRef = plan->captureStaging.get();
         }
     }
+
+    const auto failCapture = [&]() noexcept {
+        if (!captureBufRef) { return; }
+        WGPUBuffer toRelease = captureBufRef;
+        captureBufRef = nullptr;
+        std::shared_ptr<CaptureState> dropSelf;
+        try {
+            std::lock_guard lock(impl.capture->mutex);
+            if (impl.capture->inFlightStaging == toRelease) {
+                impl.capture->inFlightStaging = nullptr;
+            }
+            dropSelf = std::move(impl.capture->inFlightSelf);
+            impl.capture->state.store(4, std::memory_order_release);
+            impl.capture->cv.notify_all();
+        } catch (...) {
+            impl.capture->state.store(4, std::memory_order_release);
+            impl.capture->cv.notify_all();
+        }
+        wgpuBufferRelease(toRelease);
+    };
 
     WGPUCommandBufferDescriptor cd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
     Commands commands(wgpuCommandEncoderFinish(encoder.get(), &cd));
     if (!commands) {
-        if (captureScheduled) {
-            wgpuBufferRelease(impl.capture->staging);
-            impl.capture->staging = nullptr;
-            impl.capture->state.store(4, std::memory_order_release);
-            impl.capture->cv.notify_all();
-        }
+        failCapture();
         return reject();
     }
     if (!framePlan.commands.empty() && !plan->uniformBytes.empty()) {
@@ -1300,41 +1325,70 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     const auto rawCmd = commands.get();
     wgpuQueueSubmit(queue, 1, &rawCmd);
 
-    if (captureScheduled) {
-        WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-        cb.mode = WGPUCallbackMode_AllowProcessEvents;
-        cb.userdata1 = impl.capture.get();
-        cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* user, void*) {
-            auto* st = static_cast<CaptureState*>(user);
-            WGPUBuffer buf = st->staging;
-            st->staging = nullptr;
-            if (status == WGPUMapAsyncStatus_Success && buf) {
-                const std::size_t mappedSize = static_cast<std::size_t>(st->rowStride) * st->height;
-                const auto* mapped = static_cast<const std::uint8_t*>(wgpuBufferGetConstMappedRange(buf, 0, mappedSize));
-                if (mapped) {
-                    {
-                        std::lock_guard lock(st->mutex);
-                        st->rgba.resize(static_cast<std::size_t>(st->width) * st->height * 4);
-                        for (std::uint32_t row = 0; row < st->height; ++row) {
-                            std::memcpy(st->rgba.data() + static_cast<std::size_t>(row) * st->width * 4,
-                                        mapped + static_cast<std::size_t>(row) * st->rowStride,
-                                        static_cast<std::size_t>(st->width) * 4);
-                        }
-                    }
-                    wgpuBufferUnmap(buf);
-                    wgpuBufferRelease(buf);
-                    st->state.store(3, std::memory_order_release);
-                    st->cv.notify_all();
+    if (captureBufRef) {
+        bool armed = false;
+        try {
+            std::lock_guard lock(impl.capture->mutex);
+            impl.capture->width = plan->width;
+            impl.capture->height = plan->height;
+            impl.capture->rowStride = plan->captureRowStride;
+            impl.capture->inFlightStaging = captureBufRef;
+            impl.capture->inFlightSelf = impl.capture;
+            armed = true;
+        } catch (...) {
+            failCapture();
+        }
+        if (armed) {
+            WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+            cb.mode = WGPUCallbackMode_AllowProcessEvents;
+            cb.userdata1 = impl.capture.get();
+            cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* user, void*) {
+                auto* rawState = static_cast<CaptureState*>(user);
+                if (!rawState) { return; }
+                std::shared_ptr<CaptureState> self;
+                WGPUBuffer buf = nullptr;
+                std::uint32_t w = 0;
+                std::uint32_t h = 0;
+                std::uint32_t stride = 0;
+                {
+                    std::lock_guard lock(rawState->mutex);
+                    self = std::move(rawState->inFlightSelf);
+                    buf = std::exchange(rawState->inFlightStaging, nullptr);
+                    w = rawState->width;
+                    h = rawState->height;
+                    stride = rawState->rowStride;
+                }
+                if (!self) {
+                    if (buf) { wgpuBufferRelease(buf); }
                     return;
                 }
-                wgpuBufferUnmap(buf);
-            }
-            if (buf) { wgpuBufferRelease(buf); }
-            st->state.store(4, std::memory_order_release);
-            st->cv.notify_all();
-        };
-        wgpuBufferMapAsync(plan->captureStaging.get(), WGPUMapMode_Read, 0,
-                           static_cast<std::size_t>(plan->captureRowStride) * plan->height, cb);
+                auto& st = *self;
+                bool copied = false;
+                if (status == WGPUMapAsyncStatus_Success && buf) {
+                    const std::size_t mappedSize = static_cast<std::size_t>(stride) * h;
+                    const auto* mapped = static_cast<const std::uint8_t*>(wgpuBufferGetConstMappedRange(buf, 0, mappedSize));
+                    if (mapped) {
+                        std::lock_guard lock(st.mutex);
+                        st.rgba.resize(static_cast<std::size_t>(w) * h * 4);
+                        for (std::uint32_t row = 0; row < h; ++row) {
+                            std::memcpy(st.rgba.data() + static_cast<std::size_t>(row) * w * 4,
+                                        mapped + static_cast<std::size_t>(row) * stride,
+                                        static_cast<std::size_t>(w) * 4);
+                        }
+                        copied = true;
+                    }
+                    wgpuBufferUnmap(buf);
+                }
+                if (buf) { wgpuBufferRelease(buf); }
+                {
+                    std::lock_guard lock(st.mutex);
+                    st.state.store(copied ? 3 : 4, std::memory_order_release);
+                }
+                st.cv.notify_all();
+            };
+            wgpuBufferMapAsync(captureBufRef, WGPUMapMode_Read, 0,
+                               static_cast<std::size_t>(plan->captureRowStride) * plan->height, cb);
+        }
     }
 
     plan->schedule->completeFrame(true);
@@ -1375,9 +1429,11 @@ bool LiveRenderSession::readLastFrameRgba(std::vector<std::uint8_t>& outRgba,
                                           std::chrono::milliseconds timeout,
                                           std::function<void()> wakeRender) const {
     auto& st = *m_impl->capture;
-    unsigned expected = 0;
-    if (!st.state.compare_exchange_strong(expected, 1, std::memory_order_acq_rel)) {
-        return false;
+    {
+        std::lock_guard lock(st.mutex);
+        const auto cur = st.state.load(std::memory_order_acquire);
+        if (cur == 1 || cur == 2) { return false; }
+        st.state.store(1, std::memory_order_release);
     }
     if (wakeRender) { wakeRender(); }
     std::unique_lock lock(st.mutex);

@@ -30,8 +30,8 @@ private:
 // Thread affinity: the runner's worker/executor thread.
 class SlotWriteExecutor final : public Executor {
 public:
-  SlotWriteExecutor(const Json& properties, SlotWriteHandler handler)
-      : handler_(std::move(handler)) {
+  SlotWriteExecutor(const Json& properties, js::Engine& engine, SlotWriteHandler handler)
+      : engine_(engine), handler_(std::move(handler)) {
     if (properties.is_object()) {
       if (properties.contains("slot") && properties["slot"].is_string()) {
         slotId_ = properties["slot"].get<std::string>();
@@ -70,11 +70,11 @@ private:
   Task<Json> runImpl(StreamIO* io) {
     while (auto item = co_await io->next("value")) {
       if (handler_) {
-        handler_(slotId_, kind_, *item->second.data, /*isStreamChunk=*/true, /*eos=*/false);
+        handler_(engine_, slotId_, kind_, *item->second.data, /*isStreamChunk=*/true, /*eos=*/false);
       }
     }
     if (handler_) {
-      handler_(slotId_, kind_, Json(), /*isStreamChunk=*/true, /*eos=*/true);
+      handler_(engine_, slotId_, kind_, Json(), /*isStreamChunk=*/true, /*eos=*/true);
     }
     co_return Json{{"slot", slotId_}};
   }
@@ -84,13 +84,14 @@ private:
       val = std::move(inputs["value"]);
     }
     if (handler_) {
-      handler_(slotId_, kind_, val, /*isStreamChunk=*/false, /*eos=*/true);
+      handler_(engine_, slotId_, kind_, val, /*isStreamChunk=*/false, /*eos=*/true);
     }
     // Never echo raw GPU texture handles out of SlotWrite so gpuBoundary
     // does not trigger a CPU readback after the texture has been detached.
     return Json{{"slot", slotId_}};
   }
 
+  js::Engine& engine_;
   SlotWriteHandler handler_;
   std::string slotId_;
   std::string kind_ = "texture";
@@ -99,8 +100,8 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Executor> makeSlotWriteExecutor(const Json& properties, SlotWriteHandler handler) {
-  return std::make_unique<SlotWriteExecutor>(properties, std::move(handler));
+std::unique_ptr<Executor> makeSlotWriteExecutor(const Json& properties, js::Engine& engine, SlotWriteHandler handler) {
+  return std::make_unique<SlotWriteExecutor>(properties, engine, std::move(handler));
 }
 
 }  // namespace gr

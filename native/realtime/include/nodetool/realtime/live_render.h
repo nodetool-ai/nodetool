@@ -111,13 +111,15 @@ public:
                                     std::string* error = nullptr);
 
     // Uploads premultiplied RGBA8 pixels to a new WGPUTexture on the shared
-    // device through `gate` (if non-null, design 5.5 rule 3 & section 9.2) and
-    // publishes it into `slotId`. Charges the session texture account.
+    // device through `loop`'s SubmitGate (if non-null, design 5.5 rule 3 &
+    // section 9.2) and publishes it into `slotId`. Charges the session texture
+    // account. Uses weak_ptr<RenderLoop> inside the queued unit so timeouts or
+    // shutdown never dangle SubmitGate or extend RenderLoop lifetime.
     bool publishUploadedTextureSlot(const std::string& slotId,
                                     std::span<const std::uint8_t> premulRgba,
                                     std::uint32_t width,
                                     std::uint32_t height,
-                                    SubmitGate* gate,
+                                    const std::shared_ptr<RenderLoop>& loop,
                                     std::uint64_t* outVersion = nullptr,
                                     std::string* error = nullptr);
 

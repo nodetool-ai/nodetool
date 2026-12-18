@@ -1,7 +1,9 @@
 // WP12 live session core checks: the handoffs and retire queues of section
 // 11.4 under load, slot values shared by two domains, and a session on the
 // null device with plan swaps, a rejected plan, underruns and a device change.
+#include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/continuity.h"
+#include "nodetool/realtime/control.h"
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/live_session.h"
 #include "audio/SanitizerBuild.h"
@@ -548,6 +550,153 @@ void sessionFollowsADeviceThatStops() {
     require(session->stats().nonFiniteSamples == 0 && session->stats().controlRejections == 0, "the tone renders cleanly");
 }
 
+// WP19 F5: verify zero heap allocations on the audio render thread across all
+// WP19 realtime audio paths: AudioStreamRing::popPlanar (populated + underrun),
+// AudioExecutor::bindBufferSlot / bindStreamSlot / process, ControlExecutor::setConstant,
+// and live LiveSession pending->ready buffer slot swap, audioConstant param write,
+// and stream slot playback/underrun.
+void wp19AudioThreadZeroAllocations() {
+    auto samplePlayerPlan = [](std::uint64_t revision, double gain) {
+        nlohmann::json plan = {
+            {"schemaVersion", 1}, {"revision", revision},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+            {"params", nlohmann::json::array({
+                {{"slot", 0}, {"node", "gain_ctrl"}, {"field", "value"}, {"smooth", "none"}, {"sync", "audio"}, {"value", gain}, {"audioConstant", 0}},
+                {{"slot", 1}, {"node", "player"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", gain}, {"audioControl", 0}},
+            })},
+            {"slots", nlohmann::json::array({
+                {{"id", "slot0"}, {"kind", "buffer"}, {"source", "batch"}, {"channels", "stereo"}},
+            })},
+            {"control", {
+                {"registers", 1},
+                {"ops", nlohmann::json::array({
+                    {{"node", "gain_ctrl"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", nlohmann::json::array()}, {"values", {gain}}},
+                })},
+                {"stateful", nlohmann::json::array()},
+            }},
+            {"render", {{"passes", nlohmann::json::array()}}},
+            {"audio", {
+                {"buffers", nlohmann::json::array({{{"id", 0}, {"channels", "stereo"}}})},
+                {"nodes", nlohmann::json::array({
+                    {{"node", "player"}, {"kernel", "sample-player"}, {"stateVersion", 1}, {"bufferSlot", "slot0"},
+                     {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {1}}},
+                })},
+                {"sinks", nlohmann::json::array({
+                    {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000010"}},
+                })},
+            }},
+        };
+        return plan.dump();
+    };
+
+    // 1. Direct synchronous zero-allocation check of every WP19 audio-thread primitive.
+    {
+        Registry registry;
+        registerControlOperations(registry);
+        registerAudioKernels(registry);
+        const auto loaded = loadPlan(samplePlayerPlan(1, 0.5), registry);
+        require(loaded.plan != nullptr, "wp19 sample-player plan failed to load");
+        AudioPrepareOptions opts;
+        opts.allowPendingSlots = true;
+        auto preparedAudio = AudioExecutor::prepare(*loaded.plan, {}, opts);
+        require(preparedAudio.executor != nullptr, "wp19 AudioExecutor::prepare failed");
+        auto preparedControl = ControlExecutor::prepare(*loaded.plan, ControlDomain::audio);
+        require(preparedControl.executor != nullptr, "wp19 ControlExecutor::prepare failed");
+
+        AudioStreamRing ring(2, 512);
+        std::vector<float> pushBuf(2 * 128, 0.5f);
+        std::vector<float> popBuf(2 * 128, 0.0f);
+        require(ring.pushPlanar(pushBuf, 128) == 128, "pushPlanar failed");
+
+        std::vector<float> slotPcm(2 * 256, 0.25f);
+        const float* planarPtrs[2] = {slotPcm.data(), slotPcm.data() + 256};
+        const float snapVals[1] = {0.75f};
+
+#ifndef NT_SANITIZED
+        nt::testing::allocations = 0;
+        nt::testing::countAllocations = true;
+#endif
+        const std::size_t got1 = ring.popPlanar(popBuf, 128);
+        const std::size_t got2 = ring.popPlanar(popBuf, 128); // empty underrun
+        const bool setOk = preparedControl.executor->setConstant(0, ControlValue{{0.75, 0.0, 0.0, 0.0}, 1});
+        const auto tickRes = preparedControl.executor->tick({0.01, 0.02, 128.0 / 48000.0, 2.0, 1, 64, 64});
+        preparedAudio.executor->bindBufferSlot(0, planarPtrs, 256, true);
+        const auto q1 = preparedAudio.executor->process({snapVals, true});
+        preparedAudio.executor->bindStreamSlot(0, &ring);
+        const auto q2 = preparedAudio.executor->process({snapVals, true});
+#ifndef NT_SANITIZED
+        nt::testing::countAllocations = false;
+        const std::size_t directAllocs = nt::testing::allocations;
+        require(directAllocs == 0, "WP19 direct audio primitives allocated: " + std::to_string(directAllocs));
+#endif
+        require(got1 == 128 && got2 == 0 && ring.underruns() >= 1, "AudioStreamRing pop/underrun semantics failed");
+        require(setOk && tickRes.accepted && q1.accepted && q2.accepted, "WP19 direct audio/control execution failed");
+    }
+
+    // 2. Full LiveSession audio-render-thread zero-allocation check across
+    //    pending->ready buffer slot swap, audioConstant setParam, and stream slot underrun.
+    AudioThreadProbe probe;
+    LiveAudioThreadHooks hooks;
+    hooks.user = &probe;
+    hooks.loopEnter = [](void* user) {
+#ifndef NT_SANITIZED
+        static_cast<AudioThreadProbe*>(user)->counterWorks.store(nt::testing::countsAnAllocation());
+        nt::testing::allocations = 0;
+        nt::testing::countAllocations = true;
+#endif
+        static_cast<AudioThreadProbe*>(user)->entered.store(true);
+    };
+    hooks.loopExit = [](void* user) {
+#ifndef NT_SANITIZED
+        nt::testing::countAllocations = false;
+        static_cast<AudioThreadProbe*>(user)->allocations.store(static_cast<std::int64_t>(nt::testing::allocations));
+#else
+        static_cast<AudioThreadProbe*>(user)->allocations.store(0);
+        static_cast<AudioThreadProbe*>(user)->counterWorks.store(true);
+#endif
+    };
+
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.maxParams = 8;
+    config.requestRealtimeClass = false;
+    std::string error;
+    {
+        auto session = LiveSession::open(config, &error, hooks);
+        require(session != nullptr, "WP19 zero-alloc session open failed: " + error);
+        require(probe.entered.load(), "audio render thread never entered");
+
+        session->update(samplePlayerPlan(1, 0.25));
+        require(session->waitForRevision(1, 5s), "sample-player plan never activated");
+
+        // Publish immutable buffer slot (pending -> ready swap on audio thread).
+        constexpr std::size_t frames = 24000;
+        std::vector<float> planar(2 * frames, 0.5f);
+        session->publishBufferSlot("slot0", 2, std::move(planar));
+        require(waitUntil([&] { return session->stats().lastAudioRms > 0.05f; }, 2s),
+                "buffer slot never produced audible RMS");
+
+        // Update audioConstant param while running and verify RMS rises.
+        const float rmsBefore = session->stats().lastAudioRms;
+        const double highGain[] = {0.9};
+        require(session->setParam(0, highGain), "audioConstant setParam failed");
+        require(waitUntil([&] { return session->stats().lastAudioRms > rmsBefore * 2.0f; }, 2s),
+                "audioConstant setParam did not raise RMS");
+
+        // Swap to stream slot ring, push 256 frames, let ring play and drain to underrun.
+        auto stream = std::make_shared<AudioStreamRing>(2, 1024);
+        std::vector<float> chunk(2 * 256, 0.4f);
+        require(stream->pushPlanar(chunk, 256) == 256, "stream pushPlanar failed");
+        stream->markEos();
+        session->publishStreamSlot("slot0", stream);
+        require(waitUntil([&] { return session->stats().streamSlotUnderruns > 0; }, 2s),
+                "stream slot never drained/counted underrun on audio thread");
+    }
+    require(probe.counterWorks.load(), "allocation counter positive control failed on audio render thread");
+    require(probe.allocations.load() == 0,
+            "WP19 live audio thread allocated: " + std::to_string(probe.allocations.load()));
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -562,6 +711,7 @@ int main() {
         sessionClockIgnoresUnderrunSilence();
         sessionRerouteReadsTheNewLatency();
         sessionFollowsADeviceThatStops();
+        wp19AudioThreadZeroAllocations();
         std::cout << "realtime-live: all checks passed\n";
         return 0;
     } catch (const std::exception& failure) {
