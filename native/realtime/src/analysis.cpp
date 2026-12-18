@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <mutex>
 #include <set>
+#include <unordered_set>
+#ifndef __EMSCRIPTEN__
+#include <mutex>
 #include <stop_token>
 #include <thread>
-#include <unordered_set>
+#endif
 
 namespace nt::realtime {
 namespace {
@@ -442,6 +444,7 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
     return entriesWritten;
 }
 
+#ifndef __EMSCRIPTEN__
 struct AnalysisThread::Impl {
     std::chrono::microseconds idleSleep{500};
     // Guards pendingBundle, hasPending, and activeSignalsPtr. Never taken by
@@ -531,5 +534,6 @@ AnalysisThreadStats AnalysisThread::stats() const noexcept {
         m_impl->planSwaps.load(std::memory_order_relaxed)
     };
 }
+#endif // !__EMSCRIPTEN__
 
 } // namespace nt::realtime

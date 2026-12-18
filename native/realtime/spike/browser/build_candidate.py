@@ -45,7 +45,7 @@ def main():
                   native / "_deps/rt_stb-src")],
                *[str(root / "src" / name) for name in
                  ("plan.cpp", "control.cpp", "math.cpp", "audio.cpp", "dsp.cpp", "render.cpp",
-                  "offline_clock.cpp", "offline_slots.cpp", "offline_image.cpp",
+                  "analysis.cpp", "offline_clock.cpp", "offline_slots.cpp", "offline_image.cpp",
                   "offline_cli.cpp", "offline_main.cpp")],
                str(output / "offline_gpu.cpp"), str(output / "offline.cpp"),
                "--preload-file", str(native / "gpu-catalog.json") + "@/gpu-catalog.json",

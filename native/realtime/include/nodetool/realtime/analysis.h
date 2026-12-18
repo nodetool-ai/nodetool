@@ -5,7 +5,9 @@
 #include "signal_history.h"
 #include <array>
 #include <atomic>
+#ifndef __EMSCRIPTEN__
 #include <chrono>
+#endif
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -141,6 +143,7 @@ private:
     std::shared_ptr<SignalHistoryBank> m_signals;
 };
 
+#ifndef __EMSCRIPTEN__
 struct AnalysisThreadStats {
     std::uint64_t quantaProcessed = 0;
     std::uint64_t entriesWritten = 0;
@@ -189,5 +192,6 @@ private:
     // Destructor joins the worker thread before releasing Impl.
     std::shared_ptr<Impl> m_impl;
 };
+#endif // !__EMSCRIPTEN__
 
 } // namespace nt::realtime

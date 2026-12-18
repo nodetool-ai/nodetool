@@ -203,7 +203,13 @@ public:
             state.streamFrame = matched.streamFrame;
             state.width = matched.width;
             state.hasValue = true;
-            if (expectedFrame > 0 && matched.streamFrame < expectedFrame) {
+            // Phase-invariant lateness across live plan swaps: when the next
+            // hop after matched.streamFrame is already due at audibleFrame,
+            // that entry is missing (late read, D7h).
+            const bool missedNextHop = m_hopSize > 0
+                ? (audibleFrame - matched.streamFrame) >= m_hopSize
+                : (matched.streamFrame < audibleFrame);
+            if (missedNextHop) {
                 result.late = true;
             }
             if (staleFrames > 0 && (audibleFrame - matched.streamFrame) > staleFrames) {

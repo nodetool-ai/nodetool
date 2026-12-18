@@ -146,6 +146,24 @@ void testSignalHistoryD7hLateAndStale() {
     auto rFuture = futureOnly.readAt(512, sampleRate, futureState);
     require(!rFuture.hasValue && rFuture.lanes[0] == 0.0 && rFuture.late,
             "Future-only history must not extrapolate and must count late read");
+
+    // Non-hop-aligned start after live plan swap (windowSize=512, hopSize=256):
+    // emissions starting at streamFrame=12928 finish at 13440, 13696, ...
+    // Reading between hops (13568) must NOT fire a false late read; missing hop
+    // 13696 when reading at 13700 MUST fire a late read.
+    SignalHistory swapped(512, 256, 1);
+    SignalReadState swappedState{};
+    swapped.writeScalar(13440, 0.42);
+    auto rBetween = swapped.readAt(13568, sampleRate, swappedState);
+    require(rBetween.hasValue && rBetween.streamFrame == 13440 && !rBetween.late && !rBetween.stale,
+            "Non-hop-aligned swap read between hops must not trigger false late read");
+    auto rMissedHop = swapped.readAt(13700, sampleRate, swappedState);
+    require(rMissedHop.hasValue && rMissedHop.streamFrame == 13440 && rMissedHop.late && !rMissedHop.stale,
+            "Missed hop after non-hop-aligned swap must count late read");
+    swapped.writeScalar(13696, 0.55);
+    auto rCaughtUp = swapped.readAt(13700, sampleRate, swappedState);
+    require(rCaughtUp.hasValue && rCaughtUp.streamFrame == 13696 && !rCaughtUp.late && !rCaughtUp.stale,
+            "Caught-up non-hop-aligned read must not be late");
 }
 
 void testAnalysisProcessorAlgorithmsAndZeroAlloc() {
