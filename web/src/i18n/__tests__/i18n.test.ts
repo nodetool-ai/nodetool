@@ -81,6 +81,32 @@ describe("translation resources", () => {
     ).toBe(label);
   });
 
+  it("localizes storyboard generation controls in Arabic", () => {
+    const instance = createAppI18n("ar");
+    expect(instance.t("screens4_15.storyboard.shotCard.stopGeneration")).toBe(
+      "إيقاف التوليد"
+    );
+    expect(instance.t("screens4_15.storyboard.shotCard.renderingStill")).toBe(
+      "جارٍ توليد الصورة الثابتة…"
+    );
+    expect(instance.t("screens4_20.storyboardBoard.clearSelection")).toBe(
+      "إلغاء التحديد"
+    );
+  });
+
+  it.each([0, 1, 2, 3, 11, 100])(
+    "localizes storyboard batch actions for Arabic count %i",
+    (count) => {
+      const instance = createAppI18n("ar");
+      expect(
+        instance.t("screens4_20.storyboardBoard.renderSelectedStills", { count })
+      ).toBe(`توليد الصور الثابتة (${count})`);
+      expect(
+        instance.t("screens4_20.storyboardBoard.deleteSelectedTitle", { count })
+      ).toBe(`حذف اللقطات (${count})`);
+    }
+  );
+
   it("supports interpolation and language-specific plural forms", () => {
     const instance = createAppI18n();
     instance.addResourceBundle("en", "test", {

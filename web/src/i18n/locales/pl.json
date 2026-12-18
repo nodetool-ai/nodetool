@@ -3294,7 +3294,8 @@
         "comfyWorkflow": {
           "note": "Uruchamia przypięty przepływ pracy ComfyUI w Comfy Cloud z podstawowymi węzłami ComfyUI, co zajmuje około jednej do dwóch minut na 5 sekund. Zaprogramowane ustawienia aparatu kierują monitem. Nie są to geometryczne elementy sterujące kamerą.",
           "open": "Otwórz przepływ pracy ComfyUI"
-        }
+        },
+        "referencesHelp": "Wybierz nieruchomy obraz ujęcia lub obrazy referencyjne obiektów, aby pokierować generowaniem klipu. Po odznaczeniu wszystkich klip zostanie wygenerowany tylko na podstawie polecenia."
       },
       "takesGallery": {
         "clips": "Klipy",
@@ -8674,7 +8675,8 @@
         "duration_many": "{{countLabel}} sekund",
         "generateStill": "Wygeneruj kadr",
         "generateStillTooltip": "Wygeneruj kadr i wybierz model",
-        "generateStillPricedTooltip": "Wygeneruj kadr i wybierz model · ok. {{cost}}"
+        "generateStillPricedTooltip": "Wygeneruj kadr i wybierz model · ok. {{cost}}",
+        "stopGeneration": "Zatrzymaj generowanie"
       }
     }
   },
@@ -8727,7 +8729,8 @@
         "editShot": "Edytuj ujęcie",
         "play": "Odtwórz",
         "uploadStill": "Prześlij kadr",
-        "openAsWorkflow": "Otwórz jako workflow"
+        "openAsWorkflow": "Otwórz jako workflow",
+        "stopGeneration": "Zatrzymaj generowanie"
       },
       "shotInsertPoint": {
         "insert": "Wstaw strzał",
@@ -10907,7 +10910,8 @@
       "editStill": "Edytuj kadr",
       "closeEditStill": "Zamknij edytor kadru",
       "iterate": "Utwórz wariant klipu…",
-      "deleteShot": "Usuń ujęcie"
+      "deleteShot": "Usuń ujęcie",
+      "stopGeneration": "Zatrzymaj generowanie"
     },
     "shotEditTable": {
       "camera": {
@@ -11566,7 +11570,38 @@
       "renderClipsCount_one": "Renderuj {{count}} klip",
       "renderClipsCount_few": "Renderuj {{count}} klipy",
       "renderClipsCount_many": "Renderuj {{count}} klipów",
-      "renderClipsCount_other": "Renderuj {{count}} klipu"
+      "renderClipsCount_other": "Renderuj {{count}} klipu",
+      "stopGeneration": "Zatrzymaj generowanie",
+      "clearSelection": "Wyczyść zaznaczenie",
+      "selectionActions": "Wybrane ujęcia",
+      "selectedShotsCount_one": "Wybrane ujęcia: {{count}}",
+      "selectedShotsCount_few": "Wybrane ujęcia: {{count}}",
+      "selectedShotsCount_many": "Wybrane ujęcia: {{count}}",
+      "selectedShotsCount_other": "Wybrane ujęcia: {{count}}",
+      "renderSelectedStills_one": "Wygeneruj obrazy ({{count}})",
+      "renderSelectedStills_few": "Wygeneruj obrazy ({{count}})",
+      "renderSelectedStills_many": "Wygeneruj obrazy ({{count}})",
+      "renderSelectedStills_other": "Wygeneruj obrazy ({{count}})",
+      "renderSelectedClips_one": "Wygeneruj klipy ({{count}})",
+      "renderSelectedClips_few": "Wygeneruj klipy ({{count}})",
+      "renderSelectedClips_many": "Wygeneruj klipy ({{count}})",
+      "renderSelectedClips_other": "Wygeneruj klipy ({{count}})",
+      "renderSelectedStillsTitle_one": "Wygeneruj wybrane obrazy ({{count}})",
+      "renderSelectedStillsTitle_few": "Wygeneruj wybrane obrazy ({{count}})",
+      "renderSelectedStillsTitle_many": "Wygeneruj wybrane obrazy ({{count}})",
+      "renderSelectedStillsTitle_other": "Wygeneruj wybrane obrazy ({{count}})",
+      "renderSelectedClipsTitle_one": "Wygeneruj wybrane klipy ({{count}})",
+      "renderSelectedClipsTitle_few": "Wygeneruj wybrane klipy ({{count}})",
+      "renderSelectedClipsTitle_many": "Wygeneruj wybrane klipy ({{count}})",
+      "renderSelectedClipsTitle_other": "Wygeneruj wybrane klipy ({{count}})",
+      "deleteSelectedTitle_one": "Usuń ujęcia ({{count}})",
+      "deleteSelectedTitle_few": "Usuń ujęcia ({{count}})",
+      "deleteSelectedTitle_many": "Usuń ujęcia ({{count}})",
+      "deleteSelectedTitle_other": "Usuń ujęcia ({{count}})",
+      "deleteSelectedDescription_one": "Usunąć wybrane ujęcia ({{count}}) ze storyboardu? Możesz cofnąć tę operację.",
+      "deleteSelectedDescription_few": "Usunąć wybrane ujęcia ({{count}}) ze storyboardu? Możesz cofnąć tę operację.",
+      "deleteSelectedDescription_many": "Usunąć wybrane ujęcia ({{count}}) ze storyboardu? Możesz cofnąć tę operację.",
+      "deleteSelectedDescription_other": "Usunąć wybrane ujęcia ({{count}}) ze storyboardu? Możesz cofnąć tę operację."
     },
     "storyboard": {
       "errors": {
