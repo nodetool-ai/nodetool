@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.31] - 2026-12-18
+
+### Added
+
+- Google Flow Creative Agent batch generation (up to 24 frames per turn with per-frame reference binding, exact correlation, and scoped `batch_scope` coalescing across storyboards) and unified Agent video routing for `text_to_video`, `image_to_video` (start and end frames), and `reference_to_video`.
+- Suno browser provider and `text_to_sound` capability.
+- Muse Image 2 and Muse Video 2 models across Meta, fal, and OpenRouter.
+- Atlara OpenAI-compatible provider.
+- Arabic localization and right-to-left (RTL) web layout.
+- Timeline parity updates including FCPXML export, master pan, and clip harmony on native, plus limiter and WAV settings on web.
+- Storyboard multi-select, stop generation controls, and clip reference picker.
+- Credit reservations, sketch archive metadata rewrite, and cloud window updates.
+- Support for opening external Markdown files placed in the project folder in the document editor.
+
+### Changed
+
+- Hardened ChatGPT, Gemini Web, Dreamina, and Google Flow browser providers with shared contract validation, secret-safe diagnostics, magic-byte validation, Lexical cold-tab handling on Gemini Web, and hidden-tab focus emulation on macOS Chrome.
+- Removed the Workbench layout setting and kept the bottom panel Edit-only.
+- Improved WebSocket and run messaging performance.
+
+### Fixed
+
+- Fixed storyboard menu hover, motion conflict handling, Stop All cancellation races, and quick-search multi-select reset.
+- Kept Home's fullscreen viewer within the active kind filter and simplified Home tile actions on touch screens.
+- Reported the release version accurately in web analytics.
+
 ## [0.8.30] - 2026-12-16
 
 ### Added
