@@ -108,6 +108,9 @@ public:
     // The session sets it when the device starts and stops.
     void setDeviceRunning(bool running) noexcept { m_running.store(running, std::memory_order_release); }
     bool deviceRunning() const noexcept { return m_running.load(std::memory_order_acquire); }
+    // Lock-free clock generation updated by the device callback on flush (D7g, AC4/AC5).
+    void setClockGeneration(std::uint64_t generation) noexcept { m_clockGeneration.store(generation, std::memory_order_release); }
+    std::uint64_t clockGeneration() const noexcept { return m_clockGeneration.load(std::memory_order_acquire); }
 
 private:
     static constexpr int kAttempts = 64;
@@ -116,6 +119,7 @@ private:
     playback::SeqLock<AppliedPlans> m_plans;
     AppliedPlans m_history; // audio render thread
     std::atomic<bool> m_running{false};
+    std::atomic<std::uint64_t> m_clockGeneration{0};
 };
 
 // The render thread's view of the clock for one frame: the stream frame that

@@ -20,7 +20,8 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr std::uint32_t kQuantumFrames = 128;
 #ifndef __EMSCRIPTEN__
 constexpr std::size_t kMaxQuantaPerTapPerPass = 4;
-constexpr std::size_t kRetainedBankHistory = 16;
+constexpr std::size_t kActivationQueueCapacity = 1024;
+constexpr std::uint64_t kRevisionActivationFlag = std::uint64_t{1} << 63u;
 #endif
 
 std::size_t nextPowerOfTwo(std::size_t value) noexcept {
@@ -54,7 +55,14 @@ std::string encodeChannelKey(const AnalysisSpec& spec, std::uint32_t sampleRate,
 }
 
 std::string encodeControlSignalKey(const AnalysisSpec& spec, std::uint32_t sampleRate) {
-    return Plan::array({"control", spec.node, spec.width, sampleRate}).dump();
+    return Plan::array({
+        "control",
+        spec.node,
+        spec.controlOp,
+        spec.controlStateVersion,
+        spec.width,
+        sampleRate
+    }).dump();
 }
 
 // Deterministic iterative radix-2 Cooley-Tukey FFT using precomputed twiddle
@@ -99,6 +107,16 @@ std::optional<Diagnostic> validateSpecCanonical(std::uint32_t sampleRate,
     if (spec.id > detail::kMaxAnalysisId) {
         return Diagnostic{nodeName, "analysis", "Analysis signal id exceeds maximum (99999)"};
     }
+    // SC10: exhaustively validate AnalysisKind and LevelMode enums.
+    switch (spec.kind) {
+        case AnalysisKind::Level:
+        case AnalysisKind::Spectrum:
+        case AnalysisKind::Onset:
+        case AnalysisKind::Control:
+            break;
+        default:
+            return Diagnostic{nodeName, "analysis", "Unknown analysis kind"};
+    }
     if (spec.kind == AnalysisKind::Control) {
         if (spec.controlRegister > detail::kMaxAnalysisId) {
             return Diagnostic{nodeName, "analysis", "Control signal register exceeds maximum (99999)"};
@@ -107,6 +125,15 @@ std::optional<Diagnostic> validateSpecCanonical(std::uint32_t sampleRate,
             return Diagnostic{nodeName, "analysis", "Control signal width must be in [1, 4]"};
         }
         return std::nullopt;
+    }
+    if (spec.kind == AnalysisKind::Level) {
+        switch (spec.mode) {
+            case LevelMode::Rms:
+            case LevelMode::Peak:
+                break;
+            default:
+                return Diagnostic{nodeName, "analysis", "Unknown level mode"};
+        }
     }
     if (spec.tapSinkIndex > detail::kMaxAnalysisId) {
         return Diagnostic{nodeName, "analysis_tap", "Analysis tap index exceeds maximum (99999)"};
@@ -187,7 +214,8 @@ struct AnalysisChannelBlock {
 namespace {
 std::shared_ptr<AnalysisChannelBlock> createChannelBlock(const AnalysisSpec& spec,
                                                          std::uint32_t sampleRate,
-                                                         std::uint32_t /*channels*/) {
+                                                         std::uint32_t /*channels*/,
+                                                         bool initiallyArmed) {
     auto block = std::make_shared<AnalysisChannelBlock>();
     block->kind = spec.kind;
     block->windowSize = spec.windowSize;
@@ -197,7 +225,7 @@ std::shared_ptr<AnalysisChannelBlock> createChannelBlock(const AnalysisSpec& spe
     block->smoothing = spec.smoothing;
     const SignalMode sigMode = (spec.kind == AnalysisKind::Onset) ? SignalMode::Pulse : SignalMode::Sample;
     block->history = std::make_shared<SignalHistory>(
-        spec.windowSize, spec.hopSize, 1u, SignalHistory::kDefaultCapacity, sigMode);
+        spec.windowSize, spec.hopSize, 1u, SignalHistory::kDefaultCapacity, sigMode, initiallyArmed);
 
     const std::size_t n = spec.windowSize;
     if (spec.kind == AnalysisKind::Level) {
@@ -274,22 +302,24 @@ std::shared_ptr<AnalysisChannelBlock> createChannelBlock(const AnalysisSpec& spe
 std::shared_ptr<AnalysisChannelBlock> AnalysisStateStore::acquire(
     const std::string& key,
     bool& created,
-    std::shared_ptr<AnalysisChannelBlock> (*factory)(const AnalysisSpec&, std::uint32_t, std::uint32_t),
+    std::shared_ptr<AnalysisChannelBlock> (*factory)(const AnalysisSpec&, std::uint32_t, std::uint32_t, bool),
     const AnalysisSpec& spec,
     std::uint32_t sampleRate,
-    std::uint32_t channels) {
+    std::uint32_t channels,
+    bool initiallyArmed) {
     if (const auto it = m_committed.find(key); it != m_committed.end()) {
         created = false;
         return it->second;
     }
     created = true;
-    auto block = factory(spec, sampleRate, channels);
+    auto block = factory(spec, sampleRate, channels, initiallyArmed);
     m_staged[key] = block;
     return block;
 }
 
 std::shared_ptr<SignalHistory> AnalysisStateStore::acquireControl(const std::string& key,
                                                                   std::uint32_t width,
+                                                                  bool initiallyArmed,
                                                                   bool& created) {
     if (const auto it = m_committedControls.find(key); it != m_committedControls.end()) {
         created = false;
@@ -297,7 +327,7 @@ std::shared_ptr<SignalHistory> AnalysisStateStore::acquireControl(const std::str
     }
     created = true;
     auto hist = std::make_shared<SignalHistory>(
-        0u, kQuantumFrames, width, SignalHistory::kDefaultCapacity, SignalMode::Sample);
+        0u, kQuantumFrames, width, SignalHistory::kDefaultCapacity, SignalMode::Sample, initiallyArmed);
     m_stagedControls[key] = hist;
     return hist;
 }
@@ -463,16 +493,18 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(std::uint32_t sampleRate,
     std::set<std::uint32_t> uniqueTaps;
     std::size_t linked = 0;
 
+    const bool initiallyArmed = !options.deferArmUntilActivation;
     for (const auto& spec : specs) {
         if (spec.kind == AnalysisKind::Control) {
             std::shared_ptr<SignalHistory> hist;
             if (options.states && !spec.node.empty()) {
                 bool created = true;
-                hist = options.states->acquireControl(encodeControlSignalKey(spec, sampleRate), spec.width, created);
+                hist = options.states->acquireControl(
+                    encodeControlSignalKey(spec, sampleRate), spec.width, initiallyArmed, created);
                 if (!created) { ++linked; }
             } else {
                 hist = std::make_shared<SignalHistory>(
-                    0u, kQuantumFrames, spec.width, SignalHistory::kDefaultCapacity, SignalMode::Sample);
+                    0u, kQuantumFrames, spec.width, SignalHistory::kDefaultCapacity, SignalMode::Sample, initiallyArmed);
             }
             if (!bank->attach(spec.id, hist)) {
                 result.error = Diagnostic{spec.node.empty() ? "$analysis" : spec.node, "analysis", "Failed to attach control signal"};
@@ -492,10 +524,11 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(std::uint32_t sampleRate,
                 &createChannelBlock,
                 spec,
                 sampleRate,
-                channels);
+                channels,
+                initiallyArmed);
             if (!created) { ++linked; }
         } else {
-            block = createChannelBlock(spec, sampleRate, channels);
+            block = createChannelBlock(spec, sampleRate, channels, initiallyArmed);
         }
         if (!bank->attach(spec.id, block->history)) {
             result.error = Diagnostic{spec.node.empty() ? "$analysis" : spec.node, "analysis", "Failed to attach analysis signal"};
@@ -533,6 +566,21 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan, Analysi
                     spec.kind = AnalysisKind::Control;
                     spec.controlRegister = item.at("register").get<std::uint32_t>();
                     spec.width = item.value("width", 1u);
+                    // AC9/SC8c: include producer op + stateVersion in control signal state key.
+                    if (plan.contains("control") && plan["control"].is_object()) {
+                        for (const auto* list : {"stateful", "ops"}) {
+                            if (!plan["control"].contains(list) || !plan["control"][list].is_array()) { continue; }
+                            for (const auto& op : plan["control"][list]) {
+                                if (op.is_object() && op.value("domain", std::string()) == "audio" &&
+                                    op.value("out", 0xffffffffu) == spec.controlRegister) {
+                                    spec.controlOp = op.value("op", std::string());
+                                    spec.controlStateVersion = op.value("stateVersion", 0u);
+                                    break;
+                                }
+                            }
+                            if (!spec.controlOp.empty()) { break; }
+                        }
+                    }
                     specs.push_back(std::move(spec));
                     continue;
                 }
@@ -587,7 +635,15 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
             ch.epochStartFrame = streamFrame;
             ch.expectedNextFrame = streamFrame;
             if (ch.history) {
-                ch.history->setFirstDueFrame(streamFrame + n);
+                // AC10/SC7: arm once if not already armed on live activation;
+                // preserves deadline for live channels armed on takePlan().
+                if (!ch.history->isArmed()) {
+                    ch.history->armEpochOnce(streamFrame);
+                } else if (ch.history->stats().writes == 0 && streamFrame > 0 &&
+                           ch.history->firstDueFrame() == n) {
+                    // Standalone non-live caller starting at nonzero streamFrame.
+                    ch.history->setFirstDueFrame(streamFrame + n);
+                }
             }
         } else if (streamFrame != ch.expectedNextFrame) {
             std::fill(ch.monoRing.begin(), ch.monoRing.end(), 0.0);
@@ -731,33 +787,68 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
 }
 
 #ifndef __EMSCRIPTEN__
+// Preallocated lock-free SPSC queue carrying audio-thread activation tokens
+// in exact stream order (AC1/SC1, AC2/SC2). Zero alloc, zero lock on producer.
+class ActivationQueue {
+public:
+    bool tryPush(std::uint64_t entry) noexcept {
+        const std::uint64_t head = m_head.load(std::memory_order_relaxed);
+        const std::uint64_t tail = m_tail.load(std::memory_order_acquire);
+        if (head - tail >= kActivationQueueCapacity) { return false; }
+        m_slots[static_cast<std::size_t>(head & (kActivationQueueCapacity - 1u))] = entry;
+        m_head.store(head + 1, std::memory_order_release);
+        return true;
+    }
+    bool tryPop(std::uint64_t& out) noexcept {
+        const std::uint64_t tail = m_tail.load(std::memory_order_relaxed);
+        const std::uint64_t head = m_head.load(std::memory_order_acquire);
+        if (tail == head) { return false; }
+        out = m_slots[static_cast<std::size_t>(tail & (kActivationQueueCapacity - 1u))];
+        m_tail.store(tail + 1, std::memory_order_release);
+        return true;
+    }
+    bool empty() const noexcept {
+        return m_tail.load(std::memory_order_relaxed) == m_head.load(std::memory_order_acquire);
+    }
+
+private:
+    std::array<std::uint64_t, kActivationQueueCapacity> m_slots{};
+    alignas(64) std::atomic<std::uint64_t> m_head{0};
+    alignas(64) std::atomic<std::uint64_t> m_tail{0};
+};
+
 struct AnalysisThread::Impl {
     struct StagedEntry {
+        std::uint64_t token = 0;
         std::uint64_t revision = 0;
         std::unique_ptr<AnalysisBundle> bundle;
     };
-    struct BankEntry {
+    struct WeakBankEntry {
+        std::uint64_t token = 0;
         std::uint64_t revision = 0;
-        std::shared_ptr<const SignalHistoryBank> bank;
+        std::weak_ptr<const SignalHistoryBank> bank;
     };
 
     std::chrono::microseconds idleSleep{500};
 
     // Guards staged/immediate queues only. Never holds bundle destruction (S4).
     mutable std::mutex queueMutex;
+    std::uint64_t nextToken = 1;
     std::deque<StagedEntry> stagedQueue;
     std::unique_ptr<AnalysisBundle> immediateBundle;
     bool hasImmediate = false;
 
-    // Lightweight lock guarding only small shared_ptr copies for revision bank
-    // lookup. Never held while freeing AnalysisBundle buffers or running DSP (S4).
+    // Lightweight lock guarding only weak_ptr lookup and activeSignalsPtr copy.
+    // Live banks stay alive via AudioPlan, AnalysisBundle, and RenderControlBundle
+    // ownership and are never evicted by fixed count (AC2/AC3/SC2, S4).
     mutable std::mutex bankMutex;
     std::shared_ptr<const SignalHistoryBank> activeSignalsPtr;
-    std::deque<BankEntry> recentBanks;
+    std::vector<WeakBankEntry> liveBanks;
 
-    // Lock-free atomic revision signal written by the audio render thread at
-    // quantum boundaries via activateRevision() (A3/S3).
-    std::atomic<std::uint64_t> activatedRevision{0};
+    // Lock-free SPSC activation queue written by the audio render thread at
+    // quantum boundaries via activateToken()/activateRevision() (AC1/AC2/SC1/SC2).
+    ActivationQueue activations;
+    std::atomic<std::uint64_t> currentToken{0};
     std::atomic<std::uint64_t> currentRevision{0};
 
     std::atomic<std::uint64_t> quantaProcessed{0};
@@ -766,32 +857,23 @@ struct AnalysisThread::Impl {
 
     std::jthread worker;
 
-    void recordRevisionBank(std::uint64_t rev, std::shared_ptr<const SignalHistoryBank> bank, bool setActive) {
-        std::shared_ptr<const SignalHistoryBank> evicted;
+    void recordLiveBank(std::uint64_t token,
+                        std::uint64_t rev,
+                        std::shared_ptr<const SignalHistoryBank> bank,
+                        bool setActive) {
+        std::shared_ptr<const SignalHistoryBank> oldActive;
         {
             const std::lock_guard lock(bankMutex);
-            bool updated = false;
-            for (auto& entry : recentBanks) {
-                if (entry.revision == rev) {
-                    evicted = std::move(entry.bank);
-                    entry.bank = bank;
-                    updated = true;
-                    break;
-                }
-            }
-            if (!updated) {
-                recentBanks.push_back({rev, bank});
-                if (recentBanks.size() > kRetainedBankHistory) {
-                    evicted = std::move(recentBanks.front().bank);
-                    recentBanks.pop_front();
-                }
+            std::erase_if(liveBanks, [](const WeakBankEntry& e) { return e.bank.expired(); });
+            if (bank) {
+                liveBanks.push_back({token, rev, bank});
             }
             if (setActive) {
+                oldActive = std::move(activeSignalsPtr);
                 activeSignalsPtr = std::move(bank);
             }
         }
-        // Destroy evicted shared_ptr outside bankMutex (S4).
-        evicted.reset();
+        oldActive.reset();
     }
 
     void publishActiveBank(std::shared_ptr<const SignalHistoryBank> bank) {
@@ -804,27 +886,26 @@ struct AnalysisThread::Impl {
         old.reset();
     }
 
-    void drainAllRings(AnalysisBundle& bundle, const std::stop_token& stop) noexcept {
+    // Drains remaining quanta from a retiring bundle's tap rings, bounded strictly
+    // by each ring's capacity so an active/misbehaving producer can never cause
+    // unbounded spinning (AC1/SC1).
+    void drainRetiringRings(AnalysisBundle& bundle, const std::stop_token& stop) noexcept {
         if (!bundle.processor) { return; }
         TapQuantum quantum;
-        bool more = true;
-        while (more && !stop.stop_requested()) {
-            more = false;
-            for (const auto& binding : bundle.taps) {
-                if (!binding.ring) { continue; }
-                for (std::size_t n = 0; n < kMaxQuantaPerTapPerPass && !stop.stop_requested(); ++n) {
-                    if (!binding.ring->tryPop(quantum)) { break; }
-                    more = true;
-                    const auto count = static_cast<std::size_t>(quantum.frames) * quantum.channels;
-                    const auto written = bundle.processor->processQuantum(
-                        binding.sinkIndex,
-                        quantum.streamFrame,
-                        std::span<const float>(quantum.pcm.data(), count),
-                        quantum.frames,
-                        quantum.channels);
-                    quantaProcessed.fetch_add(1, std::memory_order_relaxed);
-                    entriesWritten.fetch_add(written, std::memory_order_relaxed);
-                }
+        for (const auto& binding : bundle.taps) {
+            if (!binding.ring) { continue; }
+            const std::size_t budget = binding.ring->capacity();
+            for (std::size_t popped = 0; popped < budget && !stop.stop_requested(); ++popped) {
+                if (!binding.ring->tryPop(quantum)) { break; }
+                const auto count = static_cast<std::size_t>(quantum.frames) * quantum.channels;
+                const auto written = bundle.processor->processQuantum(
+                    binding.sinkIndex,
+                    quantum.streamFrame,
+                    std::span<const float>(quantum.pcm.data(), count),
+                    quantum.frames,
+                    quantum.channels);
+                quantaProcessed.fetch_add(1, std::memory_order_relaxed);
+                entriesWritten.fetch_add(written, std::memory_order_relaxed);
             }
         }
     }
@@ -835,11 +916,13 @@ struct AnalysisThread::Impl {
         std::size_t rrCursor = 0;
 
         while (!stop.stop_requested()) {
-            // Check for immediate bundle swap (standalone setBundle) or revision-staged
-            // activation (LiveSession audio thread quantum boundary, A3/S3).
+            // Process ONE pending immediate swap or ONE queued audio activation
+            // per iteration so every taken intermediate bundle drains its own
+            // tap rings in exact stream order before switching to the next (AC2/SC2).
             std::unique_ptr<AnalysisBundle> nextBundle;
             std::vector<std::unique_ptr<AnalysisBundle>> discarded;
             bool shouldSwap = false;
+            std::uint64_t nextTok = currentToken.load(std::memory_order_relaxed);
             std::uint64_t nextRev = currentRevision.load(std::memory_order_relaxed);
 
             {
@@ -848,21 +931,36 @@ struct AnalysisThread::Impl {
                     nextBundle = std::move(immediateBundle);
                     hasImmediate = false;
                     shouldSwap = true;
+                    nextTok = nextBundle ? nextBundle->publicationToken : 0;
                     nextRev = nextBundle ? nextBundle->revision : 0;
                     while (!stagedQueue.empty()) {
                         discarded.push_back(std::move(stagedQueue.front().bundle));
                         stagedQueue.pop_front();
                     }
+                    std::uint64_t ignored = 0;
+                    while (activations.tryPop(ignored)) {}
                 } else {
-                    const std::uint64_t targetRev = activatedRevision.load(std::memory_order_acquire);
-                    if (targetRev > 0 && !stagedQueue.empty()) {
-                        // Pop every staged bundle up to targetRev; keep the newest one <= targetRev.
-                        while (!stagedQueue.empty() && stagedQueue.front().revision <= targetRev) {
-                            if (nextBundle) { discarded.push_back(std::move(nextBundle)); }
-                            nextRev = stagedQueue.front().revision;
-                            nextBundle = std::move(stagedQueue.front().bundle);
+                    std::uint64_t act = 0;
+                    if (activations.tryPop(act)) {
+                        const bool byRevision = (act & kRevisionActivationFlag) != 0;
+                        const std::uint64_t key = act & ~kRevisionActivationFlag;
+                        while (!stagedQueue.empty()) {
+                            auto& front = stagedQueue.front();
+                            const bool match = byRevision ? (front.revision == key) : (front.token == key);
+                            if (match) {
+                                nextTok = front.token;
+                                nextRev = front.revision;
+                                nextBundle = std::move(front.bundle);
+                                stagedQueue.pop_front();
+                                shouldSwap = true;
+                                break;
+                            }
+                            if (!byRevision && front.token > key) {
+                                break;
+                            }
+                            // Unconsumed staged bundle skipped by audio thread: discard off-lock.
+                            discarded.push_back(std::move(front.bundle));
                             stagedQueue.pop_front();
-                            shouldSwap = true;
                         }
                     }
                 }
@@ -871,20 +969,23 @@ struct AnalysisThread::Impl {
             discarded.clear();
 
             if (shouldSwap) {
-                // Before switching to the newly activated revision, drain remaining quanta
-                // from the old revision's rings (audio thread has already switched away from
-                // them) so preserved channels see every contiguous quantum with zero gap.
                 if (active) {
-                    drainAllRings(*active, stop);
+                    drainRetiringRings(*active, stop);
                 }
                 std::unique_ptr<AnalysisBundle> retired = std::move(active);
                 active = std::move(nextBundle);
                 rrCursor = 0;
+                currentToken.store(nextTok, std::memory_order_release);
                 currentRevision.store(nextRev, std::memory_order_release);
                 publishActiveBank(active ? active->signals : nullptr);
                 planSwaps.fetch_add(1, std::memory_order_relaxed);
                 // Destroy retired bundle completely outside all mutexes (S4).
                 retired.reset();
+                // If another activation is already queued, drain this intermediate
+                // bundle immediately on the next loop pass without sleeping.
+                if (!activations.empty()) {
+                    continue;
+                }
             }
 
             // A6/S5: Bounded fair round-robin draining across taps.
@@ -912,7 +1013,7 @@ struct AnalysisThread::Impl {
                     rrCursor = (rrCursor + 1) % tapCount;
                 }
             }
-            if (!didWork) {
+            if (!didWork && activations.empty()) {
                 std::this_thread::sleep_for(idleSleep);
             }
         }
@@ -936,14 +1037,19 @@ AnalysisThread::~AnalysisThread() {
 void AnalysisThread::setBundle(std::unique_ptr<AnalysisBundle> bundle) {
     const std::uint64_t rev = bundle ? bundle->revision : 0;
     const auto signals = bundle ? bundle->signals : nullptr;
+    std::uint64_t tok = 0;
     std::unique_ptr<AnalysisBundle> displaced;
     {
         const std::lock_guard lock(m_impl->queueMutex);
+        if (bundle) {
+            tok = m_impl->nextToken++;
+            bundle->publicationToken = tok;
+        }
         displaced = std::move(m_impl->immediateBundle);
         m_impl->immediateBundle = std::move(bundle);
         m_impl->hasImmediate = true;
     }
-    m_impl->recordRevisionBank(rev, signals, true);
+    m_impl->recordLiveBank(tok, rev, signals, true);
     displaced.reset();
 }
 
@@ -951,27 +1057,33 @@ void AnalysisThread::clearBundle() {
     setBundle(nullptr);
 }
 
-void AnalysisThread::stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle) {
+std::uint64_t AnalysisThread::stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle) {
     const auto signals = bundle ? bundle->signals : nullptr;
-    if (bundle) { bundle->revision = revision; }
-    std::unique_ptr<AnalysisBundle> evicted;
+    std::uint64_t tok = 0;
     {
         const std::lock_guard lock(m_impl->queueMutex);
-        m_impl->stagedQueue.push_back({revision, std::move(bundle)});
-        if (m_impl->stagedQueue.size() > kRetainedBankHistory) {
-            evicted = std::move(m_impl->stagedQueue.front().bundle);
-            m_impl->stagedQueue.pop_front();
+        tok = m_impl->nextToken++;
+        if (bundle) {
+            bundle->publicationToken = tok;
+            bundle->revision = revision;
         }
+        m_impl->stagedQueue.push_back({tok, revision, std::move(bundle)});
     }
-    // Record for signalHistoryForRevision(revision), but do NOT overwrite activeSignalsPtr
-    // until the audio thread actually activates `revision` (A3/S3).
-    m_impl->recordRevisionBank(revision, signals, false);
-    evicted.reset();
+    // Record weak reference for lookup while owned by audio/analysis/render;
+    // do NOT overwrite activeSignalsPtr until audio activates `tok` (AC1/AC2/AC3).
+    m_impl->recordLiveBank(tok, revision, signals, false);
+    return tok;
+}
+
+void AnalysisThread::activateToken(std::uint64_t token) noexcept {
+    if (token == 0) { return; }
+    // Audio render thread: lock-free SPSC push, zero allocs.
+    (void)m_impl->activations.tryPush(token);
 }
 
 void AnalysisThread::activateRevision(std::uint64_t revision) noexcept {
-    // Audio render thread: single atomic release store, zero locks, zero allocs.
-    m_impl->activatedRevision.store(revision, std::memory_order_release);
+    // Convenience overload for standalone tests using distinct revision numbers.
+    (void)m_impl->activations.tryPush(kRevisionActivationFlag | (revision & ~kRevisionActivationFlag));
 }
 
 std::shared_ptr<const SignalHistoryBank> AnalysisThread::activeSignals() const {
@@ -981,14 +1093,31 @@ std::shared_ptr<const SignalHistoryBank> AnalysisThread::activeSignals() const {
 
 std::shared_ptr<const SignalHistoryBank> AnalysisThread::signalHistoryForRevision(std::uint64_t revision) const {
     const std::lock_guard lock(m_impl->bankMutex);
-    for (auto it = m_impl->recentBanks.rbegin(); it != m_impl->recentBanks.rend(); ++it) {
-        if (it->revision == revision) { return it->bank; }
+    for (auto it = m_impl->liveBanks.rbegin(); it != m_impl->liveBanks.rend(); ++it) {
+        if (it->revision == revision) {
+            if (auto locked = it->bank.lock()) { return locked; }
+        }
+    }
+    return nullptr;
+}
+
+std::shared_ptr<const SignalHistoryBank> AnalysisThread::signalHistoryForToken(std::uint64_t token) const {
+    if (token == 0) { return nullptr; }
+    const std::lock_guard lock(m_impl->bankMutex);
+    for (auto it = m_impl->liveBanks.rbegin(); it != m_impl->liveBanks.rend(); ++it) {
+        if (it->token == token) {
+            if (auto locked = it->bank.lock()) { return locked; }
+        }
     }
     return nullptr;
 }
 
 std::uint64_t AnalysisThread::activeRevision() const noexcept {
     return m_impl->currentRevision.load(std::memory_order_acquire);
+}
+
+std::uint64_t AnalysisThread::activeToken() const noexcept {
+    return m_impl->currentToken.load(std::memory_order_acquire);
 }
 
 AnalysisThreadStats AnalysisThread::stats() const noexcept {

@@ -213,13 +213,10 @@ struct RenderLoopConfig {
     // Optional callback invoked once if the GPU device is lost (design 17).
     std::function<void(const std::string&)> onDeviceLost;
     // Optional live audio-applied table + sample rate for staged synced control swaps (D7g).
+    // Clock generation is read lock-free directly from `audioApplied->clockGeneration()`.
     // Borrowed; must outlive RenderLoop when set.
     const AudioAppliedTable* audioApplied = nullptr;
-    std::function<std::uint64_t()> audioClockGeneration;
     std::uint32_t audioSampleRate = 48000;
-    // Optional fallback SignalHistoryBank provider when a RenderControlBundle does not
-    // carry its own revision-pinned SignalHistoryBank.
-    std::function<std::shared_ptr<const SignalHistoryBank>()> fallbackSignalHistory;
 };
 
 // Snapshot published by the render thread through a seqlock.

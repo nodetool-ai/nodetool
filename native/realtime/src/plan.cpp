@@ -1,4 +1,5 @@
 #include "nodetool/realtime/plan.h"
+#include "nodetool/realtime/control.h"
 #include "plan_analysis.h"
 #include "plan_schema.h"
 #include <algorithm>
@@ -400,6 +401,12 @@ std::optional<Diagnostic> validatePlanAnalysis(
 
             std::unordered_set<std::uint32_t> analysisIds;
             std::unordered_set<std::string> analysisNodes;
+            struct PendingControlCheck {
+                std::string node;
+                std::uint32_t reg = 0;
+                std::uint32_t width = 1;
+            };
+            std::vector<PendingControlCheck> controlChecks;
             for (const auto& entry : plan["analysis"]) {
                 const auto node = entry["node"].get<std::string>();
                 std::uint32_t id = 0;
@@ -430,6 +437,7 @@ std::optional<Diagnostic> validatePlanAnalysis(
                     if (audioRegisters && !audioRegisters->contains("audio:" + std::to_string(reg))) {
                         return Diagnostic{node, "register", "Control analysis register has no audio-domain producer"};
                     }
+                    controlChecks.push_back({node, reg, width});
                     info.signalWidths.emplace(id, width);
                     continue;
                 }
@@ -483,6 +491,46 @@ std::optional<Diagnostic> validatePlanAnalysis(
                     return Diagnostic{node, "analysis", "Only onset analysis accepts threshold"};
                 }
                 info.signalWidths.emplace(id, width);
+            }
+            // AC11/SC9: Always verify kind=="control" audio register producer existence
+            // and resolved lane width, even from standalone RenderSchedule / AnalysisProcessor /
+            // ControlExecutor prepare calls where audioRegisters is not pre-built.
+            if (!controlChecks.empty()) {
+                if (!plan.contains("control") || !plan["control"].is_object()) {
+                    return Diagnostic{controlChecks[0].node, "register", "Control analysis requires control section"};
+                }
+                std::unordered_set<std::uint32_t> audioProducers;
+                for (const auto* list : {"ops", "stateful"}) {
+                    if (!plan["control"].contains(list) || !plan["control"][list].is_array()) { continue; }
+                    for (const auto& op : plan["control"][list]) {
+                        if (!op.is_object() || op.value("domain", std::string()) != "audio" || !op.contains("out")) {
+                            continue;
+                        }
+                        std::uint32_t outReg = 0;
+                        if (readBoundedUint(op["out"], 0, kMaxAnalysisId, outReg)) {
+                            audioProducers.insert(outReg);
+                        }
+                    }
+                }
+                for (const auto& check : controlChecks) {
+                    if (!audioProducers.contains(check.reg)) {
+                        return Diagnostic{check.node, "register", "Control analysis register has no audio-domain producer"};
+                    }
+                }
+                const auto preparedAudioCtrl = ControlExecutor::prepare(plan, ControlDomain::audio);
+                if (!preparedAudioCtrl.executor) {
+                    return preparedAudioCtrl.error.value_or(
+                        Diagnostic{controlChecks[0].node, "register", "Invalid audio control graph for control analysis"});
+                }
+                const auto audioRegs = preparedAudioCtrl.executor->registers();
+                for (const auto& check : controlChecks) {
+                    if (check.reg >= audioRegs.size()) {
+                        return Diagnostic{check.node, "register", "Control analysis register out of range"};
+                    }
+                    if (audioRegs[check.reg].width != check.width) {
+                        return Diagnostic{check.node, "signal_width", "Control analysis width does not match audio register width"};
+                    }
+                }
             }
         }
 

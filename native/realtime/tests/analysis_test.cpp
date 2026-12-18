@@ -173,11 +173,11 @@ void testSignalHistoryD7hLateAndStale() {
 void testAnalysisProcessorAlgorithmsAndZeroAlloc() {
     constexpr std::uint32_t sampleRate = 48000;
     const std::array<AnalysisSpec, 5> specs{{
-        {0, "lvl_rms", 0, AnalysisKind::Level, 256, 128, LevelMode::Rms, 0, 24000, 0.15, 0.0},
-        {1, "lvl_peak", 0, AnalysisKind::Level, 256, 128, LevelMode::Peak, 0, 24000, 0.15, 0.0},
-        {2, "spec_1k", 0, AnalysisKind::Spectrum, 1024, 128, LevelMode::Rms, 700.0, 1300.0, 0.15, 0.0},
-        {3, "spec_5k", 0, AnalysisKind::Spectrum, 1024, 128, LevelMode::Rms, 4500.0, 5500.0, 0.15, 0.0},
-        {4, "onset", 0, AnalysisKind::Onset, 1024, 128, LevelMode::Rms, 0, 24000, 0.2, 0.0},
+        {0, "lvl_rms", 0, AnalysisKind::Level, 256, 128, LevelMode::Rms, 0, 24000, 0.15, 0.0, 0, 1, {}, 0},
+        {1, "lvl_peak", 0, AnalysisKind::Level, 256, 128, LevelMode::Peak, 0, 24000, 0.15, 0.0, 0, 1, {}, 0},
+        {2, "spec_1k", 0, AnalysisKind::Spectrum, 1024, 128, LevelMode::Rms, 700.0, 1300.0, 0.15, 0.0, 0, 1, {}, 0},
+        {3, "spec_5k", 0, AnalysisKind::Spectrum, 1024, 128, LevelMode::Rms, 4500.0, 5500.0, 0.15, 0.0, 0, 1, {}, 0},
+        {4, "onset", 0, AnalysisKind::Onset, 1024, 128, LevelMode::Rms, 0, 24000, 0.2, 0.0, 0, 1, {}, 0},
     }};
     auto prepared = AnalysisProcessor::prepare(sampleRate, 2, specs);
     require(prepared.processor && prepared.signals && !prepared.error, "AnalysisProcessor::prepare failed");
@@ -573,18 +573,29 @@ void testUnrelatedSwapPreservesAnalysisStateA4() {
     const auto* histBefore = bank1->get(0);
 
     // Unrelated render constant change -> revision 2.
+    const auto writesBefore = histBefore->stats().writes;
     plan["revision"] = 2;
     plan["control"]["ops"][0]["values"] = {2.0};
     session->update(plan.dump());
     require(session->waitForRevision(2, 3000ms), "A4: rev 2 not applied");
+    // SC11: Wait for AnalysisThread to actually activate revision 2 (distinct bank)
+    // and continue writing entries on the preserved 4096-FFT channel without reset.
     const auto dl2 = std::chrono::steady_clock::now() + 3000ms;
     while (std::chrono::steady_clock::now() < dl2) {
-        if (const auto b = session->signalHistory(); b && b->get(0) == histBefore) { break; }
+        const auto b = session->signalHistory();
+        if (session->activeAnalysisRevision() == 2 && b && b.get() != bank1.get() &&
+            b->get(0) == histBefore && histBefore->stats().writes > writesBefore + 2) {
+            break;
+        }
         std::this_thread::sleep_for(5ms);
     }
     const auto bank2 = session->signalHistory();
-    require(bank2 && bank2->get(0) == histBefore,
+    require(session->activeAnalysisRevision() == 2, "SC11/A4: AnalysisThread did not activate rev 2");
+    require(bank2 && bank2.get() != bank1.get(), "SC11/A4: rev 2 must activate a distinct SignalHistoryBank");
+    require(bank2->get(0) == histBefore,
             "A4: unrelated swap destroyed and recreated unchanged 4096-FFT SignalHistory instead of preserving state");
+    require(histBefore->stats().writes > writesBefore + 2,
+            "SC11/A4: preserved 4096-FFT channel did not continue writing entries after rev 2 swap");
     require(session->stats().linkedAnalysisStates >= 1,
             "A4: expected linkedAnalysisStates >= 1 after unrelated swap");
 }
@@ -658,7 +669,6 @@ void testLiveRenderLoopConsumesSignalHistoryA2() {
     loopCfg.modePeriodSeconds = 1.0 / 60.0;
     loopCfg.audioSampleRate = 48000;
     loopCfg.audioApplied = &session->audioApplied();
-    loopCfg.audioClockGeneration = [s = session.get()] { return s->stats().clockGeneration; };
     loopCfg.predictAudioSeconds = [s = session.get()](double presSec) {
         return s->predictAudioSeconds(presSec);
     };
@@ -1186,6 +1196,687 @@ void testSpectrumBinSelectionS16() {
             "S16: [100, 200] Hz band at 48k/128-FFT falsely included DC bin 0");
 }
 
+// AC1/SC1: Revision 0 and reused revision must both activate cleanly on LiveSession + AnalysisThread.
+void testRevisionZeroAndReusedRevisionAC1() {
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.requestRealtimeClass = false;
+    std::string err;
+    auto session = LiveSession::open(cfg, &err);
+    require(session != nullptr, "AC1: open failed");
+
+    Plan p0 = {
+        {"schemaVersion", 1}, {"revision", 0},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", {
+            {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 500}},
+            {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}}
+        }},
+        {"slots", Plan::array()},
+        {"control", {{"registers", 0}, {"ops", Plan::array()}, {"stateful", Plan::array()}}},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+            {"sinks", {
+                {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "1234abcd"}},
+                {{"node", "lvl"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}}
+            }}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "lvl"}, {"tap", 1}, {"kind", "level"}, {"windowSize", 128}, {"hopSize", 128}, {"mode", "rms"}}
+        }}
+    };
+    session->update(p0.dump());
+    const auto dl = std::chrono::steady_clock::now() + 800ms;
+    while (std::chrono::steady_clock::now() < dl) {
+        if (session->stats().analysisEntriesWritten >= 4) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    require(session->stats().analysisEntriesWritten >= 4,
+            "AC1/SC1: plan with legal revision 0 never activated AnalysisThread");
+}
+
+// AC2/SC2: Rapid intermediate taken revisions must all drain in order without losing quanta.
+void testOrderedIntermediateDrainingAC2() {
+    AnalysisSpec s1;
+    s1.id = 0; s1.node = "lvl1"; s1.tapSinkIndex = 0; s1.kind = AnalysisKind::Level; s1.windowSize = 128; s1.hopSize = 128;
+    AnalysisSpec s2 = s1; s2.node = "lvl2";
+    AnalysisSpec s3 = s1; s3.node = "lvl3";
+
+    auto p1 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&s1, 1));
+    auto p2 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&s2, 1));
+    auto p3 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&s3, 1));
+    auto r1 = std::make_shared<TapRing>(16);
+    auto r2 = std::make_shared<TapRing>(16);
+    auto r3 = std::make_shared<TapRing>(16);
+    auto bank1 = p1.signals;
+    auto bank2 = p2.signals;
+    auto bank3 = p3.signals;
+
+    auto b1 = std::make_unique<AnalysisBundle>();
+    b1->revision = 1; b1->processor = std::move(p1.processor); b1->signals = bank1; b1->taps.push_back({0, r1});
+    auto b2 = std::make_unique<AnalysisBundle>();
+    b2->revision = 2; b2->processor = std::move(p2.processor); b2->signals = bank2; b2->taps.push_back({0, r2});
+    auto b3 = std::make_unique<AnalysisBundle>();
+    b3->revision = 3; b3->processor = std::move(p3.processor); b3->signals = bank3; b3->taps.push_back({0, r3});
+
+    AnalysisThread worker(std::chrono::milliseconds(50));
+    const std::vector<float> pcm(256, 0.5f);
+    worker.stageBundle(1, std::move(b1));
+    worker.stageBundle(2, std::move(b2));
+    worker.stageBundle(3, std::move(b3));
+    // Simulate rapid audio swaps: audio takes 1 (pushes q0), takes 2 (pushes q1), takes 3 (pushes q2)
+    // before the worker wakes from its 50ms sleep.
+    r1->tryPush(0, pcm, 128, 2);
+    worker.activateRevision(1);
+    r2->tryPush(128, pcm, 128, 2);
+    worker.activateRevision(2);
+    r3->tryPush(256, pcm, 128, 2);
+    worker.activateRevision(3);
+
+    const auto dl = std::chrono::steady_clock::now() + 800ms;
+    while (std::chrono::steady_clock::now() < dl) {
+        if (bank3->get(0)->stats().writes >= 1) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    require(bank1->get(0)->stats().writes >= 1 && bank2->get(0)->stats().writes >= 1 && bank3->get(0)->stats().writes >= 1,
+            "AC2/SC2: coalesced activation dropped intermediate taken bundle(s) and their rendered quanta");
+}
+
+// SC4: Idle RenderLoop (no volatile pass) must wake and activate a synced RenderControlBundle once audio crosses its boundary.
+void testIdleRenderLoopSyncedBundleSC4() {
+    AudioAppliedTable applied(4);
+    applied.setDeviceRunning(true);
+    applied.storePlan({1, 0, 0});
+    applied.storePlan({2, 4800, 0}); // rev 2 due at 0.1s (4800 frames)
+
+    std::atomic<double> audioSec{0.02}; // initially 960 frames (< 4800)
+    std::atomic<std::uint64_t> lastRev{0};
+    struct IdleBackend final : public RenderTargetBackend {
+        std::atomic<std::uint64_t>& rev;
+        explicit IdleBackend(std::atomic<std::uint64_t>& r) : rev(r) {}
+        bool configure(std::uint32_t, std::uint32_t, std::string*) override { return true; }
+        AcquireStatus acquire(std::chrono::milliseconds) override { return AcquireStatus::Optimal; }
+        bool renderAndSubmit(const RenderFrameContext& frame) override {
+            rev.store(frame.controlRevision, std::memory_order_release);
+            return true;
+        }
+        void present() override {}
+        void unconfigure() override {}
+        void poll() override {}
+        bool deviceLost() const override { return false; }
+        std::string deviceLostReason() const override { return {}; }
+    };
+
+    const Plan ctrlPlan = {
+        {"schemaVersion", 1}, {"revision", 2},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {{"registers", 1}, {"ops", {{{"node", "c"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {7.0}}}}}, {"stateful", Plan::array()}}},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+    };
+    auto exec = ControlExecutor::prepare(ctrlPlan, ControlDomain::render);
+    require(exec.executor != nullptr, "SC4: ControlExecutor::prepare failed");
+
+    RenderLoopConfig cfg;
+    cfg.width = 4; cfg.height = 4;
+    cfg.startPlaying = false;
+    cfg.hasVolatilePass = false; // IDLE loop!
+    cfg.audioSampleRate = 48000;
+    cfg.audioApplied = &applied;
+    cfg.predictAudioSeconds = [&audioSec](double) { return audioSec.load(std::memory_order_acquire); };
+    std::string err;
+    auto loop = RenderLoop::open(std::make_unique<IdleBackend>(lastRev), std::move(cfg), &err);
+    require(loop != nullptr, "SC4: RenderLoop::open failed");
+
+    auto bundle = std::make_unique<RenderControlBundle>();
+    bundle->revision = 2;
+    bundle->synced = true;
+    bundle->executor = std::move(exec.executor);
+    loop->setControlBundle(std::move(bundle));
+
+    // Wait for initial dirty frame at audioSec=0.02s (rev 2 not due yet -> dirty cleared).
+    std::this_thread::sleep_for(40ms);
+    require(lastRev.load(std::memory_order_acquire) == 0, "SC4: rev 2 activated prematurely before streamFrame 4800");
+
+    // Now advance audio clock past 0.1s (4800 frames) WITHOUT calling markDirty().
+    audioSec.store(0.15, std::memory_order_release);
+    const auto dl = std::chrono::steady_clock::now() + 500ms;
+    while (std::chrono::steady_clock::now() < dl && lastRev.load(std::memory_order_acquire) != 2) {
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto observed = lastRev.load(std::memory_order_acquire);
+    loop->detachSurface();
+    loop.reset();
+    require(observed == 2, "SC4: idle RenderLoop stranded synced RenderControlBundle after clearing dirty");
+}
+
+// AC6/SC5: Backward VisualClock correction must reposition control/signals and not submit stale future registers.
+void testBackwardClockCorrectionAC6() {
+    auto bank = std::make_shared<SignalHistoryBank>();
+    auto& hist = bank->create(0, 128, 128, 1);
+    hist.writeScalar(960, 0.2);   // 0.02 s
+    hist.writeScalar(4800, 0.9);  // 0.10 s
+
+    const Plan ctrlPlan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {{"registers", 1}, {"ops", {{{"node", "s"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {0}}}}}, {"stateful", Plan::array()}}},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {{"buffers", {{{"id", 0}, {"channels", "stereo"}}}}, {"nodes", Plan::array()}, {"sinks", {{{"node", "s"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "abcd"}}}}}},
+        {"analysis", {{{"id", 0}, {"node", "s"}, {"tap", 0}, {"kind", "level"}, {"windowSize", 128}, {"hopSize", 128}}}}
+    };
+    auto exec = ControlExecutor::prepare(ctrlPlan, ControlDomain::render);
+    require(exec.executor != nullptr, "AC6: prepare failed");
+
+    std::atomic<double> predSec{0.10};
+    std::atomic<double> lastVal{-1.0};
+    std::atomic<std::uint64_t> frames{0};
+    struct BackBackend final : public RenderTargetBackend {
+        std::atomic<double>& val;
+        std::atomic<std::uint64_t>& count;
+        BackBackend(std::atomic<double>& v, std::atomic<std::uint64_t>& c) : val(v), count(c) {}
+        bool configure(std::uint32_t, std::uint32_t, std::string*) override { return true; }
+        AcquireStatus acquire(std::chrono::milliseconds) override {
+            std::this_thread::sleep_for(4ms);
+            return AcquireStatus::Optimal;
+        }
+        bool renderAndSubmit(const RenderFrameContext& frame) override {
+            if (!frame.controlRegisters.empty()) {
+                val.store(frame.controlRegisters[0].lanes[0], std::memory_order_release);
+                count.fetch_add(1, std::memory_order_release);
+            }
+            return true;
+        }
+        void present() override {}
+        void unconfigure() override {}
+        void poll() override {}
+        bool deviceLost() const override { return false; }
+        std::string deviceLostReason() const override { return {}; }
+    };
+
+    RenderLoopConfig cfg;
+    cfg.width = 4; cfg.height = 4;
+    cfg.audioSampleRate = 48000;
+    cfg.predictAudioSeconds = [&predSec](double) { return predSec.load(std::memory_order_acquire); };
+    std::string err;
+    auto loop = RenderLoop::open(std::make_unique<BackBackend>(lastVal, frames), std::move(cfg), &err);
+    require(loop != nullptr, "AC6: RenderLoop::open failed");
+
+    auto bundle = std::make_unique<RenderControlBundle>();
+    bundle->revision = 1;
+    bundle->executor = std::move(exec.executor);
+    bundle->signals = bank;
+    loop->setControlBundle(std::move(bundle));
+
+    const auto dl1 = std::chrono::steady_clock::now() + 500ms;
+    while (std::chrono::steady_clock::now() < dl1 && lastVal.load(std::memory_order_acquire) < 0.85) {
+        std::this_thread::sleep_for(4ms);
+    }
+    require(std::abs(lastVal.load() - 0.9) < 1e-6, "AC6: initial read at 0.10s failed");
+
+    // Jump VisualClock backward to 0.02s (> half refresh period -> correction).
+    predSec.store(0.02, std::memory_order_release);
+    const auto fBefore = frames.load(std::memory_order_acquire);
+    const auto dl2 = std::chrono::steady_clock::now() + 500ms;
+    while (std::chrono::steady_clock::now() < dl2 && frames.load(std::memory_order_acquire) < fBefore + 3) {
+        std::this_thread::sleep_for(4ms);
+    }
+    const double afterJump = lastVal.load(std::memory_order_acquire);
+    loop->detachSurface();
+    loop.reset();
+    require(std::abs(afterJump - 0.2) < 1e-6,
+            "AC6/SC5: backward clock correction leaked stale future register (0.9) instead of repositioning to 0.2");
+}
+
+// AC8/SC6: LiveSession::setParam on an audioConstant param feeding a shared stateful control
+// must update both the audio thread and published SignalHistory.
+void testLiveSetParamUpdatesSharedControlAC8() {
+    const Plan plan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", {
+            {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440}},
+            {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}, {"audioControl", 2}},
+            {{"slot", 2}, {"node", "shared_damp"}, {"field", "target"}, {"smooth", "none"}, {"sync", "synced"}, {"value", 0.2}, {"audioConstant", 0}},
+            {{"slot", 3}, {"node", "shared_damp"}, {"field", "time"}, {"smooth", "none"}, {"sync", "synced"}, {"value", 0.005}, {"audioConstant", 1}}
+        }},
+        {"slots", Plan::array()},
+        {"control", {
+            {"registers", 3},
+            {"ops", {
+                {{"node", "@u0"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Plan::array()}, {"values", {0.2}}},
+                {{"node", "@u1"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", Plan::array()}, {"values", {0.005}}},
+                {{"node", "shared_damp"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {0}}}
+            }},
+            {"stateful", {
+                {{"node", "shared_damp"}, {"op", "damp"}, {"domain", "audio"}, {"out", 2}, {"in", {0, 1}}, {"values", Plan::array()}, {"stateVersion", 1}}
+            }}
+        }},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+            {"sinks", {{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "1234abcd"}}}}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "shared_damp"}, {"kind", "control"}, {"register", 2}, {"width", 1}}
+        }}
+    };
+
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.requestRealtimeClass = false;
+    std::string err;
+    auto session = LiveSession::open(cfg, &err);
+    require(session != nullptr, "AC8: LiveSession::open failed");
+    session->update(plan.dump());
+    require(session->waitForRevision(1, 2000ms), "AC8: rev 1 not applied");
+
+    const auto dl1 = std::chrono::steady_clock::now() + 1000ms;
+    while (std::chrono::steady_clock::now() < dl1) {
+        if (const auto b = session->signalHistory(); b && b->get(0) && b->get(0)->stats().writes >= 12) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto bank = session->signalHistory();
+    require(bank && bank->get(0), "AC8: missing bank");
+    SignalReadState st{};
+    const auto before = bank->get(0)->readAt(session->stats().streamFrame, 48000, st, false);
+    require(before.hasValue && before.lanes[0] > 0.15 && before.lanes[0] < 0.25, "AC8: initial damp did not settle near 0.2");
+
+    // Live param edit on slot 2 (audioConstant target) -> 0.9!
+    const std::array<double, 1> nextTarget{0.9};
+    require(session->setParam(2, nextTarget), "AC8: setParam failed");
+    const auto dl2 = std::chrono::steady_clock::now() + 1000ms;
+    double latest = 0.0;
+    while (std::chrono::steady_clock::now() < dl2) {
+        const auto cur = bank->get(0)->readAt(session->stats().streamFrame, 48000, st, false);
+        if (cur.hasValue) { latest = cur.lanes[0]; }
+        if (latest > 0.75) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    require(latest > 0.75, "AC8/SC6: LiveSession::setParam did not update audioConstant feeding shared stateful control");
+}
+
+// AC9/SC8: Pulse duplicate timestamps, stateful step cursor independence, and failed-frame non-consumption.
+void testPulseCursorEdgeCasesAC9() {
+    // 1. Duplicate timestamps: two entries with the same streamFrame (0.0 then 1.0) must not skip the 1.0.
+    SignalHistory pulse(128, 128, 1, 64, SignalMode::Pulse);
+    pulse.writeScalar(256, 0.0);
+    SignalReadState st{};
+    const auto r1 = pulse.readAt(256, 48000, st, true);
+    require(r1.hasValue && r1.lanes[0] == 0.0, "AC9: initial pulse read failed");
+    pulse.writeScalar(256, 1.0); // same streamFrame, higher monotonic seq
+    const auto r2 = pulse.readAt(384, 48000, st, true);
+    require(r2.hasValue && r2.lanes[0] > 0.5,
+            "AC9/SC8: Pulse mode skipped new entry with duplicate streamFrame");
+
+    // 2. Downstream stateful counter fed by Pulse onset must count EXACTLY 1 regardless of 30 Hz vs 120 Hz.
+    const Plan counterPlan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {
+            {"registers", 3},
+            {"ops", {
+                {{"node", "ons"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {0}}},
+                {{"node", "zero"}, {"op", "constant"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", {0.0}}}
+            }},
+            {"stateful", {
+                {{"node", "cnt"}, {"op", "counter"}, {"domain", "render"}, {"out", 2}, {"in", {0, 1}}, {"values", Plan::array()}, {"stateVersion", 1}}
+            }}
+        }},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {{"buffers", {{{"id", 0}, {"channels", "stereo"}}}}, {"nodes", Plan::array()}, {"sinks", {{{"node", "ons"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "abcd"}}}}}},
+        {"analysis", {{{"id", 0}, {"node", "ons"}, {"tap", 0}, {"kind", "onset"}, {"windowSize", 128}, {"hopSize", 128}}}}
+    };
+    SignalHistoryBank bank;
+    auto& onsHist = bank.create(0, 128, 128, 1, 512, SignalMode::Pulse);
+    for (std::uint64_t q = 1; q <= 40; ++q) {
+        onsHist.writeScalar(q * 128, q == 10 ? 1.0 : 0.0);
+    }
+    auto runAtFps = [&](double fps) {
+        auto ex = ControlExecutor::prepare(counterPlan, ControlDomain::render);
+        require(ex.executor != nullptr, "AC9: counter prepare failed");
+        const int frames = static_cast<int>(std::floor(40.0 * 128.0 / 48000.0 * fps));
+        for (int f = 1; f <= frames; ++f) {
+            const double sec = static_cast<double>(f) / fps;
+            ex.executor->tick({sec, sec * 2.0, 1.0 / fps, 2.0, static_cast<std::uint64_t>(f), 4, 4}, &bank, true);
+        }
+        return ex.executor->registers()[2].lanes[0];
+    };
+    const double count30 = runAtFps(30.0);
+    const double count120 = runAtFps(120.0);
+    require(count30 == 1.0 && count120 == 1.0,
+            "AC9/SC8: downstream stateful counter diverged across 30 Hz vs 120 Hz due to shared pulse cursor");
+
+    // 3. Pulse ring overflow (!found) must NOT repeat a held 1.0 trigger.
+    SignalHistory smallPulse(128, 128, 1, 4, SignalMode::Pulse);
+    smallPulse.writeScalar(128, 1.0);
+    SignalReadState ovfState{};
+    const auto p1 = smallPulse.readAt(128, 48000, ovfState, true);
+    require(p1.hasValue && p1.lanes[0] > 0.5, "AC9: initial smallPulse read failed");
+    // Overwrite ring completely with future timestamps > 256 so readAt(256) finds no entry <= 256.
+    for (std::uint64_t i = 0; i < 6; ++i) {
+        smallPulse.writeScalar(1000u + i * 128u, 0.0);
+    }
+    const auto p2 = smallPulse.readAt(256, 48000, ovfState, true);
+    require(p2.lanes[0] == 0.0, "AC9/SC8: Pulse mode repeated held 1.0 after ring overflow fallback");
+
+    // 4. Failed RenderLoop::renderAndSubmit must NOT consume a Pulse onset.
+    auto failBank = std::make_shared<SignalHistoryBank>();
+    auto& failPulse = failBank->create(0, 128, 128, 1, 64, SignalMode::Pulse);
+    failPulse.writeScalar(256, 1.0);
+    const Plan pulseReadPlan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {{"registers", 1}, {"ops", {{{"node", "ons"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {0}}}}}, {"stateful", Plan::array()}}},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {{"buffers", {{{"id", 0}, {"channels", "stereo"}}}}, {"nodes", Plan::array()}, {"sinks", {{{"node", "ons"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "abcd"}}}}}},
+        {"analysis", {{{"id", 0}, {"node", "ons"}, {"tap", 0}, {"kind", "onset"}, {"windowSize", 128}, {"hopSize", 128}}}}
+    };
+    auto failExec = ControlExecutor::prepare(pulseReadPlan, ControlDomain::render);
+    require(failExec.executor != nullptr, "AC9: failExec prepare failed");
+    struct FailOnceObs {
+        std::atomic<int> attempts{0};
+        std::atomic<double> acceptedPulse{-1.0};
+    };
+    FailOnceObs fobs;
+    struct FailOnceBackend final : public RenderTargetBackend {
+        FailOnceObs& obs;
+        explicit FailOnceBackend(FailOnceObs& o) : obs(o) {}
+        bool configure(std::uint32_t, std::uint32_t, std::string*) override { return true; }
+        AcquireStatus acquire(std::chrono::milliseconds) override {
+            std::this_thread::sleep_for(3ms);
+            return AcquireStatus::Optimal;
+        }
+        bool renderAndSubmit(const RenderFrameContext& frame) override {
+            if (frame.controlRegisters.empty()) { return true; }
+            const int n = obs.attempts.fetch_add(1, std::memory_order_acq_rel);
+            if (n == 0) { return false; } // First frame fails!
+            if (n == 1) {
+                obs.acceptedPulse.store(frame.controlRegisters[0].lanes[0], std::memory_order_release);
+            }
+            return true;
+        }
+        void present() override {}
+        void unconfigure() override {}
+        void poll() override {}
+        bool deviceLost() const override { return false; }
+        std::string deviceLostReason() const override { return {}; }
+    };
+    RenderLoopConfig failCfg;
+    failCfg.width = 4; failCfg.height = 4;
+    failCfg.audioSampleRate = 48000;
+    failCfg.predictAudioSeconds = [](double) { return 0.01; }; // 480 frames >= 256
+    std::string failErr;
+    auto failLoop = RenderLoop::open(std::make_unique<FailOnceBackend>(fobs), std::move(failCfg), &failErr);
+    require(failLoop != nullptr, "AC9: RenderLoop::open failed");
+    auto failBundle = std::make_unique<RenderControlBundle>();
+    failBundle->revision = 1;
+    failBundle->executor = std::move(failExec.executor);
+    failBundle->signals = failBank;
+    failLoop->setControlBundle(std::move(failBundle));
+    const auto failDl = std::chrono::steady_clock::now() + 500ms;
+    while (std::chrono::steady_clock::now() < failDl && fobs.attempts.load(std::memory_order_acquire) < 2) {
+        std::this_thread::sleep_for(4ms);
+    }
+    failLoop->detachSurface();
+    failLoop.reset();
+    require(fobs.acceptedPulse.load(std::memory_order_acquire) > 0.5,
+            "AC9/SC8: failed renderAndSubmit consumed Pulse onset before frame succeeded");
+
+    // 5. kind="control" state key must distinguish producer op changes (damp vs integrate).
+    AnalysisStateStore ctrlStore;
+    Plan ctrlKeyPlan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {
+            {"registers", 3},
+            {"ops", {
+                {{"node", "t"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0}}},
+                {{"node", "k"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", Plan::array()}, {"values", {0.1}}}
+            }},
+            {"stateful", {
+                {{"node", "shared_op"}, {"op", "damp"}, {"domain", "audio"}, {"out", 2}, {"in", {0, 1}}, {"values", Plan::array()}, {"stateVersion", 1}}
+            }}
+        }},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}},
+        {"analysis", {{{"id", 0}, {"node", "shared_op"}, {"kind", "control"}, {"register", 2}, {"width", 1}}}}
+    };
+    AnalysisPrepareOptions opts;
+    opts.states = &ctrlStore;
+    auto prepA = AnalysisProcessor::prepare(ctrlKeyPlan, opts);
+    require(prepA.processor != nullptr, "AC9: prepA failed");
+    ctrlStore.commit();
+    const auto* histA = prepA.signals->get(0);
+
+    // Change producer op from damp -> integrator on same node/id/width -> must NOT reuse histA!
+    ctrlKeyPlan["control"]["stateful"][0]["op"] = "integrator";
+    ctrlKeyPlan["control"]["stateful"][0]["in"] = {0};
+    auto prepB = AnalysisProcessor::prepare(ctrlKeyPlan, opts);
+    require(prepB.processor != nullptr, "AC9: prepB failed");
+    ctrlStore.commit();
+    require(prepB.signals->get(0) != histA,
+            "AC9/SC8: kind='control' reused SignalHistory across producer op change (damp -> integrator)");
+}
+
+// AC1 (reused revision), AC2/AC3 (20-swap retention), AC5 (post-flush synced swap), AC10/SC7 (deferred arming).
+void testRound2EdgeCasesAC1AC3AC5AC10() {
+    // 1. AC1: Reused revision number (rev 1 -> rev 1) activates cleanly via distinct monotonic tokens.
+    {
+        AnalysisThread thread(200us);
+        AnalysisSpec spec;
+        spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0; spec.kind = AnalysisKind::Level;
+        spec.windowSize = 128; spec.hopSize = 128;
+        auto prep1 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&spec, 1));
+        auto prep2 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&spec, 1));
+        auto r1 = std::make_shared<TapRing>();
+        auto r2 = std::make_shared<TapRing>();
+        auto b1 = std::make_unique<AnalysisBundle>();
+        b1->revision = 1; b1->processor = std::move(prep1.processor); b1->signals = prep1.signals; b1->taps = {{0, r1}};
+        auto b2 = std::make_unique<AnalysisBundle>();
+        b2->revision = 1; b2->processor = std::move(prep2.processor); b2->signals = prep2.signals; b2->taps = {{0, r2}};
+        const auto tok1 = thread.stageBundle(1, std::move(b1));
+        const auto tok2 = thread.stageBundle(1, std::move(b2));
+        require(tok1 >= 1 && tok2 > tok1, "AC1: stageBundle must return unique monotonic tokens");
+        thread.activateToken(tok1);
+        const auto dl1 = std::chrono::steady_clock::now() + 500ms;
+        while (std::chrono::steady_clock::now() < dl1 && thread.activeToken() != tok1) { std::this_thread::sleep_for(2ms); }
+        require(thread.activeToken() == tok1, "AC1: tok1 did not activate");
+        thread.activateToken(tok2);
+        const auto dl2 = std::chrono::steady_clock::now() + 500ms;
+        while (std::chrono::steady_clock::now() < dl2 && thread.activeToken() != tok2) { std::this_thread::sleep_for(2ms); }
+        require(thread.activeToken() == tok2 && thread.activeSignals().get() == prep2.signals.get(),
+                "AC1: reused revision 1 did not activate second bundle");
+    }
+
+    // 2. AC2/AC3: 20 swaps while render holds rev 1's bank -> no fixed-16 eviction!
+    {
+        AnalysisThread thread(200us);
+        AnalysisSpec spec;
+        spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0; spec.kind = AnalysisKind::Level;
+        spec.windowSize = 128; spec.hopSize = 128;
+        std::shared_ptr<const SignalHistoryBank> heldRev1;
+        std::uint64_t lastTok = 0;
+        for (std::uint64_t rev = 1; rev <= 20; ++rev) {
+            auto prep = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&spec, 1));
+            if (rev == 1) { heldRev1 = prep.signals; }
+            auto b = std::make_unique<AnalysisBundle>();
+            b->revision = rev; b->processor = std::move(prep.processor); b->signals = prep.signals;
+            lastTok = thread.stageBundle(rev, std::move(b));
+            thread.activateToken(lastTok);
+        }
+        const auto dl = std::chrono::steady_clock::now() + 1000ms;
+        while (std::chrono::steady_clock::now() < dl && thread.activeToken() != lastTok) { std::this_thread::sleep_for(2ms); }
+        require(thread.activeToken() == lastTok, "AC2/AC3: 20th bundle did not activate");
+        require(thread.signalHistoryForRevision(1).get() == heldRev1.get(),
+                "AC2/AC3: rev 1 bank was evicted despite render holding a live reference");
+    }
+
+    // 3. AC5: Post-flush (clockGeneration == 1) synced swap must wait for streamFrame 4800, not swap immediately.
+    {
+        AudioAppliedTable applied(4);
+        applied.setDeviceRunning(true);
+        applied.setClockGeneration(1); // Post-flush generation 1!
+        applied.storePlan({2, 4800, 1});
+        std::atomic<double> audioSec{0.02}; // 960 < 4800
+        std::atomic<std::uint64_t> lastRev{0};
+        struct GenBackend final : public RenderTargetBackend {
+            std::atomic<std::uint64_t>& rev;
+            explicit GenBackend(std::atomic<std::uint64_t>& r) : rev(r) {}
+            bool configure(std::uint32_t, std::uint32_t, std::string*) override { return true; }
+            AcquireStatus acquire(std::chrono::milliseconds) override { std::this_thread::sleep_for(3ms); return AcquireStatus::Optimal; }
+            bool renderAndSubmit(const RenderFrameContext& frame) override {
+                rev.store(frame.controlRevision, std::memory_order_release);
+                return true;
+            }
+            void present() override {}
+            void unconfigure() override {}
+            void poll() override {}
+            bool deviceLost() const override { return false; }
+            std::string deviceLostReason() const override { return {}; }
+        };
+        const Plan p = {
+            {"schemaVersion", 1}, {"revision", 2},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+            {"params", Plan::array()}, {"slots", Plan::array()},
+            {"control", {{"registers", 1}, {"ops", {{{"node", "c"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0}}}}}, {"stateful", Plan::array()}}},
+            {"render", {{"passes", Plan::array()}}},
+            {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+        };
+        auto exec = ControlExecutor::prepare(p, ControlDomain::render);
+        RenderLoopConfig cfg;
+        cfg.width = 4; cfg.height = 4;
+        cfg.audioSampleRate = 48000;
+        cfg.audioApplied = &applied;
+        cfg.predictAudioSeconds = [&audioSec](double) { return audioSec.load(std::memory_order_acquire); };
+        std::string err;
+        auto loop = RenderLoop::open(std::make_unique<GenBackend>(lastRev), std::move(cfg), &err);
+        require(loop != nullptr, "AC5: RenderLoop::open failed");
+        auto bundle = std::make_unique<RenderControlBundle>();
+        bundle->revision = 2; bundle->synced = true; bundle->executor = std::move(exec.executor);
+        loop->setControlBundle(std::move(bundle));
+        std::this_thread::sleep_for(40ms);
+        require(lastRev.load(std::memory_order_acquire) == 0,
+                "AC5: post-flush synced rev 2 swapped prematurely because clockGeneration did not match applied table");
+        audioSec.store(0.15, std::memory_order_release); // 7200 >= 4800
+        const auto dl = std::chrono::steady_clock::now() + 500ms;
+        while (std::chrono::steady_clock::now() < dl && lastRev.load(std::memory_order_acquire) != 2) {
+            std::this_thread::sleep_for(4ms);
+        }
+        const auto got = lastRev.load(std::memory_order_acquire);
+        loop->detachSurface();
+        loop.reset();
+        require(got == 2, "AC5: post-flush synced rev 2 did not activate once audibleFrame >= 4800");
+    }
+
+    // 4. AC10/SC7: Deferred arming avoids premature lateReads before activation, and preserves
+    //    existing firstDueFrame across a swap during 4096-FFT warm-up (quantum 31, writeCount == 0).
+    {
+        AnalysisSpec fftSpec;
+        fftSpec.id = 0; fftSpec.node = "spec"; fftSpec.tapSinkIndex = 0;
+        fftSpec.kind = AnalysisKind::Spectrum; fftSpec.windowSize = 4096; fftSpec.hopSize = 128;
+        fftSpec.bandLowHz = 200.0; fftSpec.bandHighHz = 1000.0;
+        AnalysisPrepareOptions opts;
+        opts.deferArmUntilActivation = true;
+        auto prep = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&fftSpec, 1), opts);
+        require(prep.processor != nullptr && prep.signals && prep.signals->get(0), "AC10: prepare failed");
+        auto* h = prep.signals->get(0);
+        require(!h->isArmed(), "AC10: deferred-arm channel should start unarmed");
+        SignalReadState st{};
+        const auto early = h->readAt(13056, 48000, st, true);
+        require(!early.late, "AC10/SC7: unactivated live channel reported false lateRead");
+
+        // Activate at streamFrame 0 -> firstDueFrame becomes 4096.
+        prep.signals->armEpochOnce(0);
+        require(h->isArmed() && h->firstDueFrame() == 4096, "AC10: armEpochOnce(0) did not set firstDueFrame=4096");
+        // Swap at quantum 31 (frame 3968, writeCount still 0) -> armEpochOnce(3968) MUST NOT postpone deadline!
+        prep.signals->armEpochOnce(3968);
+        require(h->firstDueFrame() == 4096,
+                "AC10/SC7: armEpochOnce postponed firstDueFrame during 4096-FFT warm-up swap");
+        // At audibleFrame 4096 with no write yet, it MUST report late == true!
+        const auto due = h->readAt(4096, 48000, st, true);
+        require(due.late, "AC10/SC7: armed channel at firstDueFrame 4096 did not report lateRead");
+    }
+}
+
+// AC11/SC9 & SC10: Standalone prepare validators must reject invalid kind="control" audio register/width,
+// undeclared signal.read without analysis key, and invalid AnalysisKind / LevelMode enums.
+void testStandaloneValidatorsAndEnumsAC11SC10() {
+    Registry reg;
+    registerControlOperations(reg);
+    registerAudioKernels(reg);
+    reg.modules.emplace("sources.solid@1", ModuleDefinition{{}, 1, false, "premultiplied", false});
+
+    // AC11: RenderSchedule::prepare must reject kind="control" pointing at nonexistent audio register.
+    const Plan badCtrlReg = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {
+            {"registers", 2},
+            {"ops", {
+                {{"node", "c0"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0, 0.0, 0.0, 1.0}}},
+                {{"node", "d"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", {0}}}
+            }},
+            {"stateful", Plan::array()}
+        }},
+        {"render", {
+            {"passes", {{
+                {"node", "solid"}, {"module", "sources.solid@1"}, {"inputs", Plan::object()},
+                {"uniforms", {0}}, {"retention", "retained"},
+                {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "encoded-sdr"}, {"alpha", "premultiplied"}}}
+            }}},
+            {"present", {{"source", "solid"}, {"colorSpace", "srgb"}}}
+        }},
+        {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}},
+        {"analysis", {{{"id", 0}, {"node", "d"}, {"kind", "control"}, {"register", 99}, {"width", 1}}}}
+    };
+    require(!RenderSchedule::prepare(badCtrlReg, reg).schedule,
+            "AC11/SC9: RenderSchedule::prepare accepted kind='control' with missing audio register 99");
+
+    // AC11: wrong width on kind="control" rejected in RenderSchedule, AnalysisProcessor, and ControlExecutor.
+    Plan badCtrlWidth = badCtrlReg;
+    badCtrlWidth["control"]["ops"].push_back({{"node", "a0"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0, 2.0}}});
+    badCtrlWidth["analysis"][0]["register"] = 0;
+    badCtrlWidth["analysis"][0]["width"] = 1; // mismatch: audio reg 0 is width 2!
+    require(!RenderSchedule::prepare(badCtrlWidth, reg).schedule,
+            "AC11/SC9: RenderSchedule::prepare accepted mismatched kind='control' width");
+    require(!AnalysisProcessor::prepare(badCtrlWidth).processor,
+            "AC11/SC9: AnalysisProcessor::prepare accepted mismatched kind='control' width");
+    require(!ControlExecutor::prepare(badCtrlWidth, ControlDomain::render).executor,
+            "AC11/SC9: ControlExecutor::prepare accepted mismatched kind='control' width");
+
+    // AC11: ControlExecutor::prepare must reject signal.read when plan has NO analysis section.
+    Plan noAnalysis = badCtrlReg;
+    noAnalysis.erase("analysis");
+    require(!ControlExecutor::prepare(noAnalysis, ControlDomain::render).executor,
+            "AC11/SC9: ControlExecutor::prepare accepted signal.read with missing analysis key");
+
+    // SC10: Invalid enum values passed to AnalysisProcessor::prepare must be rejected.
+    AnalysisSpec badKindSpec;
+    badKindSpec.id = 0; badKindSpec.node = "bad"; badKindSpec.tapSinkIndex = 0;
+    badKindSpec.kind = static_cast<AnalysisKind>(99); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+    badKindSpec.windowSize = 128; badKindSpec.hopSize = 128;
+    require(!AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&badKindSpec, 1)).processor,
+            "SC10: AnalysisProcessor::prepare accepted unknown AnalysisKind enum (99)");
+
+    AnalysisSpec badModeSpec;
+    badModeSpec.id = 0; badModeSpec.node = "badm"; badModeSpec.tapSinkIndex = 0;
+    badModeSpec.kind = AnalysisKind::Level;
+    badModeSpec.mode = static_cast<LevelMode>(99); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+    badModeSpec.windowSize = 128; badModeSpec.hopSize = 128;
+    require(!AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&badModeSpec, 1)).processor,
+            "SC10: AnalysisProcessor::prepare accepted unknown LevelMode enum (99)");
+}
+
 } // namespace
 
 int main() {
@@ -1210,6 +1901,14 @@ int main() {
         {"testSignalWidthMatchA14", testSignalWidthMatchA14},
         {"testOnsetIntervalAcrossFrameRatesA16", testOnsetIntervalAcrossFrameRatesA16},
         {"testSpectrumBinSelectionS16", testSpectrumBinSelectionS16},
+        {"testRevisionZeroAndReusedRevisionAC1", testRevisionZeroAndReusedRevisionAC1},
+        {"testOrderedIntermediateDrainingAC2", testOrderedIntermediateDrainingAC2},
+        {"testIdleRenderLoopSyncedBundleSC4", testIdleRenderLoopSyncedBundleSC4},
+        {"testBackwardClockCorrectionAC6", testBackwardClockCorrectionAC6},
+        {"testLiveSetParamUpdatesSharedControlAC8", testLiveSetParamUpdatesSharedControlAC8},
+        {"testPulseCursorEdgeCasesAC9", testPulseCursorEdgeCasesAC9},
+        {"testRound2EdgeCasesAC1AC3AC5AC10", testRound2EdgeCasesAC1AC3AC5AC10},
+        {"testStandaloneValidatorsAndEnumsAC11SC10", testStandaloneValidatorsAndEnumsAC11SC10},
     };
     int failed = 0;
     for (const auto& [name, fn] : tests) {

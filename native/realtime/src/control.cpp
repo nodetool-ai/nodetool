@@ -212,9 +212,14 @@ struct ControlExecutor::Storage {
     };
 
     std::vector<Instruction> instructions;
+    std::vector<int> constantInstrByReg;
     std::vector<ControlValue> registers;
     std::vector<StatefulBinding> bindings;
-    std::vector<SignalReadState> signalStates;
+    // Separate fixed-step cursor (for stateful controls stepped per quantum) vs
+    // presentation cursor (committed only on successful frame submit, AC9/SC8).
+    std::vector<SignalReadState> stepSignalStates;
+    std::vector<SignalReadState> committedFrameSignalStates;
+    std::vector<SignalReadState> pendingFrameSignalStates;
     ControlDomain domain = ControlDomain::render;
     double sampleRate = 44100;
     double quantum = 128;
@@ -296,7 +301,10 @@ struct ControlExecutor::Storage {
             if (instruction.op == Op::signalRead) {
                 ++evaluated;
                 const auto stateIdx = static_cast<std::size_t>(instruction.signalStateIndex);
-                auto& readState = signalStates[stateIdx];
+                auto& readState = advance ? stepSignalStates[stateIdx] : pendingFrameSignalStates[stateIdx];
+                if (!advance) {
+                    readState = committedFrameSignalStates[stateIdx];
+                }
                 if (signals) {
                     if (const auto* history = signals->get(instruction.signalId)) {
                         const double rawFrame = tick.seconds * sampleRate;
@@ -304,10 +312,14 @@ struct ControlExecutor::Storage {
                             (std::isfinite(rawFrame) && rawFrame > 0.0)
                                 ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
                                 : 0;
-                        const bool consume = !advance && recordSignalStats;
+                        // Fixed-quantum step reads advance stepSignalStates without recording
+                        // presentation stats; presentation reads advance pendingFrameSignalStates
+                        // and record stats only when recordSignalStats is true (AC9/SC8).
+                        const bool recStats = !advance && recordSignalStats;
+                        const bool advCursor = advance ? true : recordSignalStats;
                         const auto res = history->readAt(
-                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, consume);
-                        if (consume) {
+                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, recStats, advCursor);
+                        if (recStats) {
                             if (res.late) { ++lateReads; }
                             if (res.stale) { ++staleReads; }
                         }
@@ -390,6 +402,51 @@ void ControlExecutor::continueAt(std::uint64_t streamFrame) noexcept {
     const auto q = static_cast<std::uint64_t>(data.quantum);
     data.completed = q == 0 ? 0 : streamFrame / q;
     data.lastSeconds = static_cast<double>(data.completed) * data.quantum / data.sampleRate;
+    for (std::size_t i = 0; i < data.stepSignalStates.size(); ++i) {
+        SignalHistory::anchorReader(data.stepSignalStates[i], streamFrame);
+        SignalHistory::anchorReader(data.committedFrameSignalStates[i], streamFrame);
+        SignalHistory::anchorReader(data.pendingFrameSignalStates[i], streamFrame);
+    }
+}
+void ControlExecutor::reposition(double seconds) noexcept {
+    auto& data = *storage_;
+    if (!std::isfinite(seconds) || seconds < 0.0) { seconds = 0.0; }
+    const double steps = seconds * data.sampleRate / data.quantum;
+    const auto completed = (std::isfinite(steps) && steps >= 0.0 && steps < 0x1p53)
+        ? static_cast<std::uint64_t>(steps)
+        : 0;
+    data.completed = completed;
+    data.lastSeconds = seconds;
+    const double rawFrame = seconds * data.sampleRate;
+    const auto frame = (std::isfinite(rawFrame) && rawFrame > 0.0)
+        ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
+        : 0;
+    for (std::size_t i = 0; i < data.stepSignalStates.size(); ++i) {
+        SignalHistory::anchorReader(data.stepSignalStates[i], frame);
+        SignalHistory::anchorReader(data.committedFrameSignalStates[i], frame);
+        SignalHistory::anchorReader(data.pendingFrameSignalStates[i], frame);
+    }
+}
+void ControlExecutor::commitSignalReads() noexcept {
+    auto& data = *storage_;
+    for (std::size_t i = 0; i < data.committedFrameSignalStates.size(); ++i) {
+        data.committedFrameSignalStates[i] = data.pendingFrameSignalStates[i];
+    }
+}
+bool ControlExecutor::setConstant(unsigned reg, std::span<const double> lanes) noexcept {
+    auto& data = *storage_;
+    if (reg >= data.constantInstrByReg.size()) { return false; }
+    const int instrIdx = data.constantInstrByReg[reg];
+    if (instrIdx < 0) { return false; }
+    auto& instr = data.instructions[static_cast<std::size_t>(instrIdx)];
+    if (lanes.size() != instr.width) { return false; }
+    for (unsigned i = 0; i < instr.width; ++i) {
+        if (!std::isfinite(lanes[i])) { return false; }
+    }
+    for (unsigned i = 0; i < instr.width; ++i) {
+        instr.literal.lanes[i] = lanes[i];
+    }
+    return true;
 }
 std::size_t ControlExecutor::linkedStates() const noexcept { return storage_->linked; }
 std::size_t ControlExecutor::handedOverStates() const noexcept { return storage_->handedOver; }
@@ -404,17 +461,22 @@ void ControlExecutor::reset() noexcept {
     }
     data.pendingHandovers = false;
     for (auto& value : data.registers) { value.lanes.fill(0); }
-    for (auto& readState : data.signalStates) { readState = SignalReadState{}; }
+    for (std::size_t i = 0; i < data.stepSignalStates.size(); ++i) {
+        data.stepSignalStates[i] = SignalReadState{};
+        data.committedFrameSignalStates[i] = SignalReadState{};
+        data.pendingFrameSignalStates[i] = SignalReadState{};
+    }
     data.completed = 0; data.lastSeconds = 0;
 }
 
 ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
-    return tick(context, nullptr, true);
+    return tick(context, nullptr, true, true);
 }
 
 ControlTickResult ControlExecutor::tick(const TickContext& context,
                                         const SignalHistoryBank* signals,
-                                        bool recordSignalStats) noexcept {
+                                        bool recordSignalStats,
+                                        bool autoCommitSignals) noexcept {
     auto& data = *storage_;
     const double steps = context.seconds * data.sampleRate / data.quantum;
     if (!std::isfinite(steps) || steps < 0 || steps >= 0x1p53 || context.seconds < data.lastSeconds ||
@@ -427,6 +489,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context,
     std::uint64_t staleReads = 0;
     if (!data.hasState) {
         const auto operations = data.evaluate(context, false, 0, signals, recordSignalStats, lateReads, staleReads);
+        if (recordSignalStats && autoCommitSignals) { commitSignalReads(); }
         data.completed = target; data.lastSeconds = context.seconds;
         return {true, 0, 0, operations, lateReads, staleReads};
     }
@@ -496,6 +559,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context,
     }
     if (stepped) { data.publishSnapshots(); }
     operations += data.evaluate(context, false, 0, signals, recordSignalStats, lateReads, staleReads);
+    if (recordSignalStats && autoCommitSignals) { commitSignalReads(); }
     data.lastSeconds = context.seconds;
     return {true, count, missing - count, operations, lateReads, staleReads};
 }
@@ -515,9 +579,19 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
         const auto count = control.at("registers").get<unsigned>();
         if (count > 100000) { return failure("register", "Too many registers"); }
         data->registers.resize(count);
+        data->constantInstrByReg.assign(count, -1);
         const bool hasAnalysis = plan.contains("analysis");
+        bool hasSignalRead = false;
+        if (domain == ControlDomain::render && control.contains("ops") && control["ops"].is_array()) {
+            for (const auto& op : control["ops"]) {
+                if (op.is_object() && op.value("op", std::string()) == "signal.read") {
+                    hasSignalRead = true;
+                    break;
+                }
+            }
+        }
         detail::ValidatedAnalysisInfo analysisInfo;
-        if (domain == ControlDomain::render && hasAnalysis) {
+        if (domain == ControlDomain::render && (hasAnalysis || hasSignalRead)) {
             if (const auto analysisError = detail::validatePlanAnalysis(plan, nullptr, &analysisInfo)) {
                 return {nullptr, analysisError};
             }
@@ -557,7 +631,7 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                     if (size == 2 && !detail::readBoundedUint(values[1], 1, 4, signalWidth)) {
                         return failure("control_values", "Invalid signal width");
                     }
-                    if (hasAnalysis) {
+                    if (hasAnalysis || hasSignalRead) {
                         const auto it = analysisInfo.signalWidths.find(sigId);
                         if (it == analysisInfo.signalWidths.end()) {
                             return failure("missing_signal", "signal.read references an undeclared analysis signal");
@@ -632,11 +706,18 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
             if (packed) { width = static_cast<unsigned>(operations[i]->at("in").size()); }
             if (instruction.op == Op::constant || instruction.op == Op::signalRead) { width = instruction.literal.width; }
             if (instruction.op == Op::signalRead) {
-                instruction.signalStateIndex = static_cast<int>(data->signalStates.size());
-                data->signalStates.push_back(SignalReadState{{}, 0, width, false});
+                instruction.signalStateIndex = static_cast<int>(data->stepSignalStates.size());
+                SignalReadState initial{};
+                initial.width = width;
+                data->stepSignalStates.push_back(initial);
+                data->committedFrameSignalStates.push_back(initial);
+                data->pendingFrameSignalStates.push_back(initial);
             }
             instruction.width = width;
             data->registers[instruction.output].width = width;
+            if (instruction.op == Op::constant) {
+                data->constantInstrByReg[instruction.output] = static_cast<int>(data->instructions.size());
+            }
             data->instructions.push_back(instruction);
             sortedOps.push_back(operations[i]);
             for (auto target : edges[i]) { if (--incoming[target] == 0) { ready.push(target); } }

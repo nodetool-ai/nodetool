@@ -235,6 +235,28 @@ struct RenderLoop::Impl {
                pendingResize.load(std::memory_order_acquire) != 0;
     }
 
+    // Render thread only: builds the lock-free StagedSwapClock directly from
+    // AudioAppliedTable (including atomic clockGeneration, AC4/SC3, AC5).
+    live::StagedSwapClock buildSwapClock(double streamSec, std::uint64_t& clockGenOut) const noexcept {
+        live::StagedSwapClock swapClock;
+        if (config.audioApplied) {
+            AppliedPlans appliedPlans{};
+            config.audioApplied->tryLoadPlans(appliedPlans);
+            const double rawFrame = streamSec * static_cast<double>(config.audioSampleRate);
+            const std::uint64_t audibleFrame = (std::isfinite(rawFrame) && rawFrame > 0.0)
+                ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
+                : 0;
+            clockGenOut = config.audioApplied->clockGeneration();
+            swapClock = stagedSwapClock(
+                appliedPlans,
+                RenderClockView{audibleFrame, clockGenOut, config.audioApplied->deviceRunning()});
+        } else {
+            clockGenOut = 0;
+            swapClock.swapNow = true;
+        }
+        return swapClock;
+    }
+
     void publishStats(RenderStats& current, const VisualClock& clock, const AdaptiveScale& scale,
                       std::uint64_t intervalCount, std::uint64_t intervalTotalNs, std::uint64_t intervalMaxNs) {
         const auto gs = gate.stats();
@@ -265,6 +287,8 @@ struct RenderLoop::Impl {
         double lastAcquireSec = -1.0;
         double lastStreamSec = 0.0;
         bool hasLastStreamSec = false;
+        double lastControlSeconds = -1.0;
+        std::uint64_t lastControlClockGen = 0;
         std::uint64_t intervalCount = 0;
         std::uint64_t intervalTotalNs = 0;
         std::uint64_t intervalMaxNs = 0;
@@ -284,8 +308,25 @@ struct RenderLoop::Impl {
                 lastAcquireSec = -1.0;
             }
 
-            // Step 1 (design 9.3, 9.4, F51): Check for work before acquiring a target.
+            // Step 1 (design 9.3, 9.4, F51, SC4): Check for work before acquiring a target.
             if (!hasWork()) {
+                // SC4: While paused/idle, keep evaluating staged synced control
+                // swaps against predicted audible time so a staged revision is
+                // never stranded after dirty was cleared on an earlier frame.
+                if (controlDomain.hasPendingPlan() || controlDomain.stagedPlans() > 0) {
+                    const double now = nowSec();
+                    const double presSec = visualClock.presentationTime(now);
+                    const double predSec = config.predictAudioSeconds
+                        ? config.predictAudioSeconds(presSec)
+                        : std::max(0.0, presSec - startSec);
+                    std::uint64_t idleClockGen = 0;
+                    const auto idleSwapClock = buildSwapClock(predSec, idleClockGen);
+                    if (controlDomain.takePendingStaged(idleSwapClock)) {
+                        lastControlSeconds = -1.0;
+                        dirty.store(true, std::memory_order_release);
+                        continue;
+                    }
+                }
                 visualClock.idle();
                 lastAcquireSec = -1.0;
                 ++st.idleSkips;
@@ -293,7 +334,11 @@ struct RenderLoop::Impl {
                 gate.afterFrame();
                 publishStats(st, visualClock, adaptiveScale, intervalCount, intervalTotalNs, intervalMaxNs);
 
-                const auto idleWait = std::chrono::duration<double>(std::clamp(visualClock.period(), 0.002, 0.05));
+                double waitSec = std::clamp(visualClock.period(), 0.002, 0.05);
+                if (controlDomain.stagedPlans() > 0) {
+                    waitSec = std::min(waitSec, 0.002);
+                }
+                const auto idleWait = std::chrono::duration<double>(waitSec);
                 std::unique_lock lock(wakeMutex);
                 wakeCv.wait_for(lock, idleWait, [this, &stop] {
                     return stop.stop_requested() || stopRequested || wakeSignal || hasWork();
@@ -392,59 +437,56 @@ struct RenderLoop::Impl {
             lastStreamSec = tick.seconds;
             hasLastStreamSec = true;
 
-            // A2/S2, A3/S3, S4: take staged render control bundle lock-free and
-            // evaluate signal.read against the active revision's SignalHistoryBank
-            // at predicted audible stream time without touching any mutex.
-            live::StagedSwapClock swapClock;
-            if (config.audioApplied) {
-                AppliedPlans appliedPlans{};
-                config.audioApplied->tryLoadPlans(appliedPlans);
-                const double rawFrame = tick.seconds * static_cast<double>(config.audioSampleRate);
-                const std::uint64_t audibleFrame = (std::isfinite(rawFrame) && rawFrame > 0.0)
-                    ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
-                    : 0;
-                const std::uint64_t clockGen = config.audioClockGeneration ? config.audioClockGeneration() : 0;
-                swapClock = stagedSwapClock(
-                    appliedPlans,
-                    RenderClockView{audibleFrame, clockGen, config.audioApplied->deviceRunning()});
-            } else {
-                swapClock.swapNow = true;
+            // AC4/SC3, AC5, AC6/SC5, AC9/SC8: take staged render control bundle
+            // lock-free using AudioAppliedTable's atomic clockGeneration, evaluate
+            // signal.read against the bundle's revision-pinned SignalHistoryBank
+            // without mutex/refcount churn, reposition on backward clock jump or
+            // generation change, and defer pulse cursor commit until submit succeeds.
+            std::uint64_t clockGen = 0;
+            const auto swapClock = buildSwapClock(tick.seconds, clockGen);
+            if (controlDomain.takePendingStaged(swapClock)) {
+                lastControlSeconds = -1.0;
             }
-            controlDomain.takePendingStaged(swapClock);
 
             std::uint64_t controlRev = 0;
             std::span<const ControlValue> controlRegs{};
             std::uint64_t frameLateReads = 0;
             std::uint64_t frameStaleReads = 0;
-            std::shared_ptr<const SignalHistoryBank> fallbackBank;
-            if (auto* ctrl = controlDomain.plan(); ctrl && ctrl->executor) {
+            bool ctrlAccepted = false;
+            auto* ctrl = controlDomain.plan();
+            if (ctrl && ctrl->executor) {
                 if (resetControlRequested.exchange(false, std::memory_order_acq_rel)) {
                     ctrl->executor->reset();
+                    lastControlSeconds = -1.0;
+                }
+                const double evalSec = std::max(0.0, tick.seconds);
+                if ((lastControlSeconds >= 0.0 && evalSec < lastControlSeconds) ||
+                    (lastControlSeconds >= 0.0 && clockGen != lastControlClockGen)) {
+                    ctrl->executor->reposition(evalSec);
                 }
                 const SignalHistoryBank* bankPtr = ctrl->signals.get();
-                if (!bankPtr && config.fallbackSignalHistory) {
-                    fallbackBank = config.fallbackSignalHistory();
-                    bankPtr = fallbackBank.get();
-                }
                 const TickContext ctrlTick{
-                    tick.seconds,
-                    tick.seconds * 2.0,
+                    evalSec,
+                    evalSec * 2.0,
                     dtSec,
                     2.0,
                     st.framesRendered,
                     scaledW,
                     scaledH,
                 };
-                const auto ctrlRes = ctrl->executor->tick(ctrlTick, bankPtr, true);
-                controlRev = ctrl->revision;
-                controlRegs = ctrl->executor->registers();
-                frameLateReads = ctrlRes.lateReads;
-                frameStaleReads = ctrlRes.staleReads;
-                st.signalLateReads += frameLateReads;
-                st.signalStaleReads += frameStaleReads;
-                st.controlRevision = controlRev;
+                const auto ctrlRes = ctrl->executor->tick(ctrlTick, bankPtr, true, false);
+                if (ctrlRes.accepted) {
+                    ctrlAccepted = true;
+                    controlRev = ctrl->revision;
+                    controlRegs = ctrl->executor->registers();
+                    frameLateReads = ctrlRes.lateReads;
+                    frameStaleReads = ctrlRes.staleReads;
+                    lastControlSeconds = evalSec;
+                    lastControlClockGen = clockGen;
+                }
             } else {
                 resetControlRequested.store(false, std::memory_order_release);
+                lastControlSeconds = -1.0;
             }
 
             dirty.store(false, std::memory_order_release);
@@ -482,6 +524,15 @@ struct RenderLoop::Impl {
                 visualClock.idle();
                 lastAcquireSec = -1.0;
                 continue;
+            }
+
+            // AC9/SC8: commit presentation signal-read cursors and stats ONLY after
+            // frame submission succeeds so an abandoned frame never consumes an onset.
+            if (ctrl && ctrl->executor && ctrlAccepted) {
+                ctrl->executor->commitSignalReads();
+                st.signalLateReads += frameLateReads;
+                st.signalStaleReads += frameStaleReads;
+                st.controlRevision = controlRev;
             }
 
             // Step 7: Present.

@@ -77,8 +77,8 @@ private:
     std::atomic<std::uint64_t> m_popped{0};
 };
 
-enum class AnalysisKind { Level, Spectrum, Onset, Control };
-enum class LevelMode { Rms, Peak };
+enum class AnalysisKind : std::uint8_t { Level, Spectrum, Onset, Control };
+enum class LevelMode : std::uint8_t { Rms, Peak };
 
 struct AnalysisSpec {
     std::uint32_t id = 0;
@@ -94,6 +94,8 @@ struct AnalysisSpec {
     double smoothing = 0.0;
     std::uint32_t controlRegister = 0; // audio-domain control register (AnalysisKind::Control)
     std::uint32_t width = 1;           // 1 for tap kinds; 1..4 for Control
+    std::string controlOp;             // producer control op name (AnalysisKind::Control state key)
+    std::uint32_t controlStateVersion = 0;
 };
 
 // Binding for one audio-domain stateful control register published directly to
@@ -127,14 +129,16 @@ public:
     std::shared_ptr<AnalysisChannelBlock> acquire(
         const std::string& key,
         bool& created,
-        std::shared_ptr<AnalysisChannelBlock> (*factory)(const AnalysisSpec&, std::uint32_t, std::uint32_t),
+        std::shared_ptr<AnalysisChannelBlock> (*factory)(const AnalysisSpec&, std::uint32_t, std::uint32_t, bool),
         const AnalysisSpec& spec,
         std::uint32_t sampleRate,
-        std::uint32_t channels);
+        std::uint32_t channels,
+        bool initiallyArmed);
 
     // Prepare thread only. Looks up or stages a SignalHistory for a shared control signal.
     std::shared_ptr<SignalHistory> acquireControl(const std::string& key,
                                                   std::uint32_t width,
+                                                  bool initiallyArmed,
                                                   bool& created);
 
     void commit();
@@ -153,6 +157,9 @@ struct AnalysisPrepareOptions {
     // Borrowed for the prepare() call. When set, compatible analysis channels
     // link existing state blocks across swaps (design 11.3).
     AnalysisStateStore* states = nullptr;
+    // Live sessions defer arming newly created channels until the audio thread
+    // activates the plan at a quantum boundary (AC10/SC7).
+    bool deferArmUntilActivation = false;
 };
 
 // Pure-C++ deterministic analysis engine shared by AnalysisThread (live) and
@@ -224,6 +231,7 @@ struct AnalysisBundle {
         std::uint32_t sinkIndex = 0;
         std::shared_ptr<TapRing> ring;
     };
+    std::uint64_t publicationToken = 0;
     std::uint64_t revision = 0;
     std::unique_ptr<AnalysisProcessor> processor;
     std::shared_ptr<SignalHistoryBank> signals;
@@ -236,9 +244,11 @@ struct AnalysisBundle {
 //
 // Thread affinity:
 // - Host/prepare thread: constructor, setBundle(), stageBundle(), clearBundle(), destructor.
-// - Audio render thread: activateRevision() (lock-free atomic store, zero alloc).
-// - Any thread: stats(), activeSignals(), activeRevision(), signalHistoryForRevision().
-// - Analysis worker thread (internal): drains TapRings fairly and activates staged bundles.
+// - Audio render thread: activateToken() / activateRevision() (lock-free SPSC push, zero alloc).
+// - Any thread: stats(), activeSignals(), activeRevision(), activeToken(),
+//   signalHistoryForRevision(), signalHistoryForToken().
+// - Analysis worker thread (internal): drains TapRings fairly and activates staged bundles
+//   strictly in audio activation order.
 class AnalysisThread {
     struct Impl;
 
@@ -254,21 +264,26 @@ public:
     void clearBundle();
 
     // Prepare/host thread: stages a revision bundle without replacing the active
-    // bundle or visible SignalHistoryBank until the audio thread applies `revision`
-    // at a quantum boundary via activateRevision().
-    void stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle);
+    // bundle or visible SignalHistoryBank until the audio thread applies the
+    // returned unique monotonic publication token (>= 1) at a quantum boundary.
+    std::uint64_t stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle);
 
-    // Audio render thread (lock-free, zero alloc): signals that the audio thread
-    // has switched to `revision` at a quantum boundary so the worker drains prior
-    // rings and activates the staged bundle for `revision`.
+    // Audio render thread (lock-free SPSC queue push, zero alloc): signals that
+    // the audio thread switched to `token` at a quantum boundary. Intermediate
+    // taken tokens are queued in order so prior rings drain before switching.
+    void activateToken(std::uint64_t token) noexcept;
+    // Convenience overload for tests using distinct revision numbers.
     void activateRevision(std::uint64_t revision) noexcept;
 
-    // Thread-safe: returns the SignalHistoryBank of the activated revision (may be null).
+    // Thread-safe: returns the SignalHistoryBank of the activated bundle (may be null).
     // Never contends with bundle destruction.
     std::shared_ptr<const SignalHistoryBank> activeSignals() const;
-    // Thread-safe: returns the SignalHistoryBank staged/active for `revision` (or null).
+    // Thread-safe: returns the live SignalHistoryBank for `revision` or `token`
+    // while held by audio, analysis, or render (never evicted by fixed count).
     std::shared_ptr<const SignalHistoryBank> signalHistoryForRevision(std::uint64_t revision) const;
+    std::shared_ptr<const SignalHistoryBank> signalHistoryForToken(std::uint64_t token) const;
     std::uint64_t activeRevision() const noexcept;
+    std::uint64_t activeToken() const noexcept;
     AnalysisThreadStats stats() const noexcept;
 
 private:

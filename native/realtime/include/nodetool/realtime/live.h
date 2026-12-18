@@ -47,7 +47,7 @@ public:
         return std::unique_ptr<T>(m_pending.exchange(nullptr, std::memory_order_acq_rel));
     }
     // Realtime thread: true when an object waits to be taken.
-    bool hasPending() const noexcept { return m_pending.load(std::memory_order_relaxed) != nullptr; }
+    bool hasPending() const noexcept { return m_pending.load(std::memory_order_acquire) != nullptr; }
     // Prepare thread, after the realtime thread stopped.
     std::unique_ptr<T> reclaim() { return std::unique_ptr<T>(m_pending.exchange(nullptr, std::memory_order_acq_rel)); }
 
@@ -277,6 +277,7 @@ public:
         takeSlots();
         return swapped;
     }
+    bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     std::size_t stagedPlans() const noexcept { return m_staged; }
     Plan* plan() noexcept { return m_activePlan.get(); }
     const SlotRef* slot(std::size_t index) const noexcept { return m_active[index].get(); }

@@ -152,11 +152,16 @@ public:
     // The tables a render thread reads (WP14, WP22). Valid while the session lives.
     const ParamTable& params() const;
     const AudioAppliedTable& audioApplied() const;
+    // Thread-safe lock-free clock generation counter incremented on audio ring flush.
+    std::uint64_t clockGeneration() const noexcept;
     std::shared_ptr<const SignalHistoryBank> signalHistory() const;
     // Thread-safe: returns the SignalHistoryBank staged/active for a specific
-    // plan revision so the render loop can borrow and retain its revision's bank
-    // until render retires that revision (design 11.2, 11.4, A3/S3/S4).
+    // plan revision or publication token so the render loop can borrow and retain
+    // its revision's bank until render retires that revision (design 11.2, 11.4).
     std::shared_ptr<const SignalHistoryBank> signalHistoryForRevision(std::uint64_t revision) const;
+    std::shared_ptr<const SignalHistoryBank> signalHistoryForToken(std::uint64_t token) const;
+    std::uint64_t activeAnalysisRevision() const noexcept;
+    std::uint64_t activeAnalysisToken() const noexcept;
     // Tests only: what the device reports on a reroute, with the output
     // latency of the device it rerouted to when one is given.
     void simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds = std::nullopt);

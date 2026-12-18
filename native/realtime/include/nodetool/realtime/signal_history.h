@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -25,9 +26,11 @@ enum class SignalMode : std::uint8_t {
 };
 
 // One timestamped analysis entry (D7h): streamFrame is the stream frame at
-// the end of the analysis window.
+// the end of the analysis window; seq is a monotonic writer sequence number
+// (1-based) so duplicate timestamps remain distinct for Pulse readers.
 struct SignalEntry {
     std::uint64_t streamFrame = 0;
+    std::uint64_t seq = 0;
     std::array<double, 4> lanes{};
     std::uint32_t width = 1;
     std::uint32_t reserved = 0;
@@ -39,11 +42,13 @@ static_assert(std::is_trivially_copyable_v<SignalEntry>);
 struct SignalReadState {
     std::array<double, 4> lanes{};
     std::uint64_t streamFrame = 0;
-    std::uint64_t lastReadFrame = 0;
+    std::uint64_t lastSeq = 0;
     std::uint64_t lastAudibleFrame = 0;
+    std::uint64_t minFrame = 0;
     std::uint32_t width = 1;
     bool hasValue = false;
     bool hasRead = false;
+    bool hasMinFrame = false;
 };
 
 struct SignalReadResult {
@@ -117,20 +122,23 @@ public:
     static constexpr std::size_t kDefaultCapacity = 512;
     static constexpr int kReadAttempts = 64;
     static constexpr std::uint32_t kMaxSignalId = 99999;
+    static constexpr std::uint64_t kUnarmed = std::numeric_limits<std::uint64_t>::max();
 
     explicit SignalHistory(std::uint32_t windowSize = 128,
                            std::uint32_t hopSize = 128,
                            std::uint32_t width = 1,
                            std::size_t capacity = kDefaultCapacity,
-                           SignalMode mode = SignalMode::Sample)
+                           SignalMode mode = SignalMode::Sample,
+                           bool initiallyArmed = true)
         : m_windowSize(windowSize),
           m_hopSize(hopSize),
           m_width(std::clamp<std::uint32_t>(width, 1u, 4u)),
           m_mode(mode),
+          m_initiallyArmed(initiallyArmed),
           m_capacity(nextPowerOfTwo(std::max<std::size_t>(capacity, 2))),
           m_mask(m_capacity - 1),
           m_slots(std::make_unique<SignalSeqSlot[]>(m_capacity)),
-          m_firstDueFrame(windowSize > 0 ? windowSize : hopSize) {}
+          m_firstDueFrame(initiallyArmed ? (windowSize > 0 ? windowSize : hopSize) : kUnarmed) {}
 
     ~SignalHistory() = default;
     SignalHistory(const SignalHistory&) = delete;
@@ -144,18 +152,30 @@ public:
     SignalMode mode() const noexcept { return m_mode; }
     std::size_t capacity() const noexcept { return m_capacity; }
     std::uint64_t firstDueFrame() const noexcept { return m_firstDueFrame.load(std::memory_order_acquire); }
+    bool isArmed() const noexcept { return m_firstDueFrame.load(std::memory_order_acquire) != kUnarmed; }
 
-    // Records the first stream frame at which an entry is due (e.g. swapStart + windowSize)
-    // so warm-up reads before the first full window do not falsely count as lateReads (D7h).
-    // Lock-free, zero allocations.
+    // Explicit first-due deadline override (also marks the channel armed).
     void setFirstDueFrame(std::uint64_t frame) noexcept {
         m_firstDueFrame.store(frame, std::memory_order_release);
     }
-    void setEpochIfEmpty(std::uint64_t startFrame) noexcept {
-        if (m_writeCount.load(std::memory_order_acquire) == 0) {
-            const std::uint64_t lead = m_windowSize > 0 ? m_windowSize : m_hopSize;
-            m_firstDueFrame.store(startFrame + lead, std::memory_order_release);
-        }
+    // Arms a newly-created channel ONCE at its first activation streamFrame
+    // (AC10/SC7). Single atomic CAS guarantees readers never observe armed
+    // with an uninitialized deadline, and preserved channels keep their original
+    // deadline even while writeCount == 0 (e.g. swap during 4096-FFT warm-up).
+    // Lock-free, zero allocations.
+    void armEpochOnce(std::uint64_t startFrame) noexcept {
+        std::uint64_t expected = kUnarmed;
+        const std::uint64_t lead = m_windowSize > 0 ? m_windowSize : m_hopSize;
+        (void)m_firstDueFrame.compare_exchange_strong(
+            expected, startFrame + lead, std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+
+    // Anchors a fresh or repositioned reader at `startFrame` so Pulse mode does
+    // not replay historical pulses predating a live swap or timeline seek.
+    static void anchorReader(SignalReadState& state, std::uint64_t startFrame) noexcept {
+        state = SignalReadState{};
+        state.minFrame = startFrame;
+        state.hasMinFrame = true;
     }
 
     // Writer thread only. Appends one timestamped entry (non-decreasing streamFrame).
@@ -176,33 +196,50 @@ public:
         write(streamFrame, lanes);
     }
 
-    void writeEntry(const SignalEntry& entry) noexcept {
+    void writeEntry(SignalEntry entry) noexcept {
         const std::uint64_t idx = m_writeCount.load(std::memory_order_relaxed);
+        entry.seq = idx + 1;
         m_slots[static_cast<std::size_t>(idx & m_mask)].store(entry);
         m_writeCount.store(idx + 1, std::memory_order_release);
     }
 
     // Reader thread: finds the newest entry with entry.streamFrame <= audibleFrame
     // (D7h). Never extrapolates. Missing expected entry counts a late read and
-    // holds the previous entry; entry older than 100 ms counts a stale read
-    // and holds the entry. For SignalMode::Pulse (onset), scans the interval
-    // (state.lastReadFrame, audibleFrame] so impulses are never missed across
-    // 30/60/120 Hz frame rates. Zero allocations, zero locks.
+    // holds the previous entry (Sample mode); entry older than 100 ms counts a
+    // stale read and holds the entry. For SignalMode::Pulse (onset), scans by
+    // monotonic write sequence so duplicate timestamps are never skipped and
+    // ring overflow / empty fallback never repeats a stale 1.0 trigger.
+    // Zero allocations, zero locks.
     SignalReadResult readAt(std::uint64_t audibleFrame,
                             std::uint32_t sampleRate,
                             SignalReadState& state,
                             bool recordStats = true) const noexcept {
+        return readAt(audibleFrame, sampleRate, state, recordStats, recordStats);
+    }
+
+    SignalReadResult readAt(std::uint64_t audibleFrame,
+                            std::uint32_t sampleRate,
+                            SignalReadState& state,
+                            bool recordStats,
+                            bool advanceCursor) const noexcept {
         SignalReadResult result;
         result.width = m_width;
 
-        // Rewind safety: never leak a future entry when the timeline rewinds.
+        const bool isPulse = (m_mode == SignalMode::Pulse);
+        // Rewind safety (S15, AC9/SC8): never leak a future entry or replay ancient
+        // pulses when the timeline rewinds.
         if ((state.hasRead && audibleFrame < state.lastAudibleFrame) ||
             (state.hasValue && state.streamFrame > audibleFrame)) {
-            state = SignalReadState{};
+            if (isPulse) {
+                anchorReader(state, audibleFrame);
+            } else {
+                state = SignalReadState{};
+            }
         }
 
         const std::uint64_t staleFrames = sampleRate / 10u; // 100 ms (D7h)
         const std::uint64_t firstDue = m_firstDueFrame.load(std::memory_order_acquire);
+        const bool armed = (firstDue != kUnarmed);
 
         const std::uint64_t count = m_writeCount.load(std::memory_order_acquire);
         const std::uint64_t oldest = count > m_capacity ? count - m_capacity : 0;
@@ -212,7 +249,6 @@ public:
         SignalEntry matched{};
         bool sawNewPulseEntry = false;
         double pulsePeak = 0.0;
-        const bool isPulse = (m_mode == SignalMode::Pulse);
         const bool sameAudiblePulse = isPulse && state.hasRead && audibleFrame == state.lastAudibleFrame;
 
         for (std::uint64_t i = count; i > oldest; --i) {
@@ -227,7 +263,10 @@ public:
                     found = true;
                 }
                 if (!isPulse) { break; }
-                if (state.hasRead && candidate.streamFrame <= state.lastReadFrame) {
+                if (state.hasRead && candidate.seq <= state.lastSeq) {
+                    break;
+                }
+                if (!state.hasRead && state.hasMinFrame && candidate.streamFrame < state.minFrame) {
                     break;
                 }
                 sawNewPulseEntry = true;
@@ -240,7 +279,7 @@ public:
             result.width = matched.width;
             result.hasValue = true;
             if (isPulse) {
-                if (sameAudiblePulse) {
+                if (sameAudiblePulse && !sawNewPulseEntry) {
                     result.lanes = state.lanes;
                 } else {
                     result.lanes.fill(0.0);
@@ -253,8 +292,8 @@ public:
             state.streamFrame = matched.streamFrame;
             state.width = matched.width;
             state.hasValue = true;
-            if (recordStats) {
-                state.lastReadFrame = matched.streamFrame;
+            if (advanceCursor) {
+                state.lastSeq = matched.seq;
                 state.lastAudibleFrame = audibleFrame;
                 state.hasRead = true;
             }
@@ -272,15 +311,15 @@ public:
             }
         } else {
             // No entry <= audibleFrame available (empty, all entries are in the
-            // future, or bounded seqlock read failed): hold previous entry only
-            // if its timestamp is not in the future.
-            const bool canHold = state.hasValue && state.streamFrame <= audibleFrame;
+            // future, ring overflowed, or bounded seqlock read failed).
+            // Pulse mode never repeats a held 1.0 trigger on fallback (AC9/SC8).
+            const bool canHold = !isPulse && state.hasValue && state.streamFrame <= audibleFrame;
             result.lanes = canHold ? state.lanes : std::array<double, 4>{};
             result.streamFrame = canHold ? state.streamFrame : 0;
             result.width = canHold ? state.width : m_width;
             result.hasValue = canHold;
             result.readFailed = readFailed;
-            const bool isDue = firstDue > 0 ? (audibleFrame >= firstDue) : (audibleFrame > 0);
+            const bool isDue = armed && (firstDue > 0 ? (audibleFrame >= firstDue) : (audibleFrame > 0));
             if (isDue) {
                 result.late = true;
             }
@@ -311,7 +350,9 @@ public:
     // Host/prepare thread while stopped.
     void reset() noexcept {
         m_writeCount.store(0, std::memory_order_release);
-        m_firstDueFrame.store(m_windowSize > 0 ? m_windowSize : m_hopSize, std::memory_order_release);
+        m_firstDueFrame.store(
+            m_initiallyArmed ? (m_windowSize > 0 ? m_windowSize : m_hopSize) : kUnarmed,
+            std::memory_order_release);
         m_reads.store(0, std::memory_order_relaxed);
         m_lateReads.store(0, std::memory_order_relaxed);
         m_staleReads.store(0, std::memory_order_relaxed);
@@ -329,6 +370,7 @@ private:
     std::uint32_t m_hopSize;
     std::uint32_t m_width;
     SignalMode m_mode;
+    bool m_initiallyArmed;
     std::size_t m_capacity;
     std::size_t m_mask;
     std::unique_ptr<SignalSeqSlot[]> m_slots;
@@ -357,9 +399,10 @@ public:
                              std::uint32_t hopSize = 128,
                              std::uint32_t width = 1,
                              std::size_t capacity = SignalHistory::kDefaultCapacity,
-                             SignalMode mode = SignalMode::Sample) {
+                             SignalMode mode = SignalMode::Sample,
+                             bool initiallyArmed = true) {
         if (id > SignalHistory::kMaxSignalId) { return nullptr; }
-        auto hist = std::make_shared<SignalHistory>(windowSize, hopSize, width, capacity, mode);
+        auto hist = std::make_shared<SignalHistory>(windowSize, hopSize, width, capacity, mode, initiallyArmed);
         if (!attach(id, hist)) { return nullptr; }
         return hist.get();
     }
@@ -369,8 +412,9 @@ public:
                           std::uint32_t hopSize = 128,
                           std::uint32_t width = 1,
                           std::size_t capacity = SignalHistory::kDefaultCapacity,
-                          SignalMode mode = SignalMode::Sample) {
-        auto* hist = tryCreate(id, windowSize, hopSize, width, capacity, mode);
+                          SignalMode mode = SignalMode::Sample,
+                          bool initiallyArmed = true) {
+        auto* hist = tryCreate(id, windowSize, hopSize, width, capacity, mode, initiallyArmed);
         if (!hist) { throw std::out_of_range("Signal id exceeds maximum"); }
         return *hist;
     }
@@ -384,11 +428,12 @@ public:
         return true;
     }
 
-    // Audio/prepare thread (zero alloc, lock-free): anchors warm-up firstDueFrame
-    // for any newly-created unwritten channel on plan activation.
-    void setEpochIfEmpty(std::uint64_t startFrame) const noexcept {
+    // Audio/prepare thread (zero alloc, lock-free): arms firstDueFrame once for
+    // newly-created channels on first activation (already-armed preserved channels
+    // keep their original deadline, AC10/SC7).
+    void armEpochOnce(std::uint64_t startFrame) const noexcept {
         for (const auto& signal : m_signals) {
-            if (signal) { signal->setEpochIfEmpty(startFrame); }
+            if (signal) { signal->armEpochOnce(startFrame); }
         }
     }
 
