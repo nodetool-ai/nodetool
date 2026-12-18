@@ -440,6 +440,9 @@ const ChatView = ({
   // the current thread — a protocol error that arrives without a thread id
   // lands there and nowhere else.
   const chatError = useGlobalChatStore((state) => {
+    if (replayElapsedSeconds !== undefined) {
+      return null;
+    }
     const id = resolveThreadId(threadId, state.currentThreadId);
     return (
       getThreadRuntime(state, id).error ??

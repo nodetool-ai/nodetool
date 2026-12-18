@@ -103,16 +103,35 @@ async function openComposerChip(
   page: Page,
   which: "mode" | "model" | "permission"
 ): Promise<void> {
-  const selector =
-    which === "permission"
-      ? ".permission-selector-trigger"
-      : ".media-chip-main .media-control-chip";
-  // Chips after the add button: the chat page shows the model chip, the
-  // editor's chat panel shows the mode chip.
-  const index = which === "permission" ? 0 : 1;
-  const chip = page.locator(selector).nth(index);
-  await chip.waitFor({ state: "visible", timeout: 15000 });
-  await chip.click();
+  if (which === "permission") {
+    const trigger = page.locator(".permission-selector-trigger").first();
+    if ((await trigger.count()) > 0 && (await trigger.isVisible())) {
+      await trigger.click();
+    } else {
+      const addButton = page
+        .getByRole("button", { name: /add to message/i })
+        .first();
+      await addButton.waitFor({ state: "visible", timeout: 15000 });
+      await addButton.click();
+    }
+    await waitForAnimation(page, 500);
+    return;
+  }
+  if (which === "mode") {
+    const imageMode = page
+      .getByRole("group", { name: /what to create/i })
+      .getByRole("button", { name: /^image$/i })
+      .first();
+    await imageMode.waitFor({ state: "visible", timeout: 15000 });
+    await imageMode.click();
+    await waitForAnimation(page, 500);
+    return;
+  }
+  const modelChip = page
+    .locator(".media-primary-action .media-control-chip")
+    .last();
+  await modelChip.waitFor({ state: "visible", timeout: 15000 });
+  await modelChip.click();
   await waitForAnimation(page, 500);
 }
 
@@ -724,18 +743,18 @@ if (process.env.JEST_WORKER_ID) {
     // the welcome surface and the checklist render regardless of what the
     // legacy `onboarding` key says.
 
-    // The first-run welcome is the editor home ("What would you like to create?")
-    // with the getting-started checklist above the prompt.
+    // The first-run welcome is the Home Create feed with the prompt bar and
+    // Set up menu.
     test("Onboarding – welcome flow", async ({ page }) => {
       test.skip(shouldSkip("onboarding-welcome.png"), "Already captured");
       await seedFirstRunOnboarding(page);
       await gotoPage(page, "/dashboard");
       await page
-        .getByText("What would you like to create?")
+        .getByRole("group", { name: /^Show$/i })
         .first()
         .waitFor({ state: "visible", timeout: 15000 });
       await page
-        .locator('[aria-label="Getting started checklist"]')
+        .getByRole("textbox", { name: /describe what to create/i })
         .first()
         .waitFor({ state: "visible", timeout: 15000 });
       await ensureNoVisibleProgress(page);
@@ -748,16 +767,21 @@ if (process.env.JEST_WORKER_ID) {
       test.skip(shouldSkip("onboarding-checklist.png"), "Already captured");
       await seedFirstRunOnboarding(page);
       await gotoPage(page, "/dashboard");
-      const checklist = '[aria-label="Getting started checklist"]';
+      const setupButton = page
+        .getByRole("button", { name: /^Set up$/i })
+        .first();
+      await setupButton.waitFor({ state: "visible", timeout: 15000 });
+      await setupButton.click();
+      const menu = '[role="menu"]';
       await page
-        .locator(checklist)
+        .locator(menu)
         .first()
-        .waitFor({ state: "visible", timeout: 15000 });
+        .waitFor({ state: "visible", timeout: 10000 });
       await ensureNoVisibleProgress(page);
       await waitForAnimation(page, 800);
       await saveElementScreenshot(
         page,
-        checklist,
+        menu,
         "onboarding-checklist.png",
         8000
       );
@@ -768,17 +792,15 @@ if (process.env.JEST_WORKER_ID) {
         shouldSkip("onboarding-empty-workspace.png"),
         "Already captured"
       );
-      // A returning user's empty workspace: the welcome capture above already
-      // shows the first-run checklist, so this one is the plain surface.
+      // A returning user's empty workspace: no open tabs renders the Home
+      // Create surface inside `.workspace-empty`.
       await seedFinishedOnboarding(page);
-      // No open tabs → WorkspaceShell renders the editor home in
-      // `.workspace-empty`.
       await seedWorkspaceTabs(page, [], "");
       await gotoPage(page, "/workspace");
       const empty = page.locator(".workspace-empty").first();
       await empty.waitFor({ state: "visible", timeout: 15000 });
       await empty
-        .getByText("What would you like to create?")
+        .getByRole("textbox", { name: /describe what to create/i })
         .first()
         .waitFor({ state: "visible", timeout: 10000 });
       await ensureNoVisibleProgress(page);
@@ -805,13 +827,17 @@ if (process.env.JEST_WORKER_ID) {
       await saveScreenshot(page, "provider-onboarding-dialog.png");
     });
 
-    // Settings → Models & Providers (tab index 1), where each connected
-    // provider card carries a Test button that verifies the stored key.
+    // Settings → Models & Providers (tab index 1), listing connected providers
+    // and default model pickers.
     test("Settings – Models & Providers", async ({ page }) => {
       test.skip(shouldSkip("settings-providers-test.png"), "Already captured");
       await gotoPage(page, "/settings?tab=1");
       await page
-        .getByRole("button", { name: /^test$/i })
+        .getByRole("heading", { name: /connected providers/i })
+        .first()
+        .waitFor({ state: "visible", timeout: 15000 });
+      await page
+        .getByRole("button", { name: /^manage$/i })
         .first()
         .waitFor({ state: "visible", timeout: 15000 });
       await ensureNoVisibleProgress(page);
@@ -868,8 +894,8 @@ if (process.env.JEST_WORKER_ID) {
       await saveScreenshot(page, "chat-model-selector.png");
     });
 
-    // The composer mode menu. The chat page always sends a chat turn, so the
-    // menu is captured from the workflow editor's chat panel.
+    // The composer mode switcher in the workflow editor's chat panel, switched
+    // to Image mode so the mode strip and media controls are both visible.
     test("Chat – composer modes", async ({ page }) => {
       test.skip(shouldSkip("chat-composer-modes.png"), "Already captured");
       await gotoPage(page, "/editor/wf-story-generator");
@@ -878,7 +904,10 @@ if (process.env.JEST_WORKER_ID) {
         .first()
         .waitFor({ state: "visible", timeout: 15000 });
       await openComposerChip(page, "mode");
-      await page.getByRole("menu", { name: /generation mode/i }).first().waitFor({ state: "visible", timeout: 8000 });
+      await page
+        .locator(".create-mode-chips")
+        .first()
+        .waitFor({ state: "visible", timeout: 8000 });
       await saveScreenshot(page, "chat-composer-modes.png");
     });
 
@@ -889,7 +918,10 @@ if (process.env.JEST_WORKER_ID) {
       await gotoPage(page, "/chat/thread-story");
       await waitForScreenshotReady(page, "global-chat-interface.png");
       await openComposerChip(page, "permission");
-      await page.getByRole("menu", { name: /permission mode/i }).first().waitFor({ state: "visible", timeout: 8000 });
+      await page
+        .getByRole("menu", { name: /permission mode|add to message/i })
+        .first()
+        .waitFor({ state: "visible", timeout: 8000 });
       await saveScreenshot(page, "chat-permission-modes.png");
     });
 
@@ -924,10 +956,10 @@ if (process.env.JEST_WORKER_ID) {
       // Open the seeded application resource. The legacy workflow URL now
       // redirects only when an app is actually bound to that workflow.
       await openMiniApp(page);
-      const runMode = page
-        .getByRole("button", { name: "Run", exact: true })
+      const useMode = page
+        .getByRole("button", { name: "Use", exact: true })
         .first();
-      await runMode.click();
+      await useMode.click();
       await waitForScreenshotReady(page, "mini-app-page.png");
       await saveScreenshot(page, "mini-app-page.png");
     });
@@ -935,18 +967,17 @@ if (process.env.JEST_WORKER_ID) {
     test("Standalone mini-app", async ({ page }) => {
       test.skip(shouldSkip("standalone-mini-app.png"), "Already captured");
       await openMiniApp(page);
-      const runMode = page
-        .getByRole("button", { name: "Run", exact: true })
+      const useMode = page
+        .getByRole("button", { name: "Use", exact: true })
         .first();
-      await runMode.click();
+      await useMode.click();
       await waitForScreenshotReady(page, "standalone-mini-app.png");
       await saveScreenshot(page, "standalone-mini-app.png");
     });
 
     // ── Assets ──────────────────────────────────────────────────────────────
     /**
-     * The Assets page opened on its Images folder, where the seeded stills
-     * live. The root holds only the flat placeholder files.
+     * The Assets page filtered to Images, where the seeded stills live.
      */
     async function openImagesFolder(page: Page): Promise<void> {
       await seedWorkspaceTabs(
@@ -955,7 +986,12 @@ if (process.env.JEST_WORKER_ID) {
         "page:assets"
       );
       await gotoPage(page, "/workspace");
-      await page.getByText(/^images$/i).first().click();
+      const imagesFilter = page
+        .getByRole("toolbar", { name: /filter by file type/i })
+        .getByRole("button", { name: /^images/i })
+        .first();
+      await imagesFilter.waitFor({ state: "visible", timeout: 15000 });
+      await imagesFilter.click();
       await page
         .getByText(/scrapheart_convoy/)
         .first()
@@ -1066,7 +1102,7 @@ if (process.env.JEST_WORKER_ID) {
       test.skip(shouldSkip("mini-app-design.png"), "Already captured");
       await openMiniApp(page);
       await page
-        .getByRole("button", { name: "Design", exact: true })
+        .getByRole("button", { name: "Edit", exact: true })
         .first()
         .waitFor({ state: "visible", timeout: 20000 });
       await waitForAnimation(page, 800);
@@ -1076,11 +1112,11 @@ if (process.env.JEST_WORKER_ID) {
     test("Mini app – run surface", async ({ page }) => {
       test.skip(shouldSkip("mini-app-run.png"), "Already captured");
       await openMiniApp(page);
-      const runMode = page
-        .getByRole("button", { name: "Run", exact: true })
+      const useMode = page
+        .getByRole("button", { name: "Use", exact: true })
         .first();
-      await runMode.waitFor({ state: "visible", timeout: 20000 });
-      await runMode.click();
+      await useMode.waitFor({ state: "visible", timeout: 20000 });
+      await useMode.click();
       await page
         .getByRole("button", { name: /^run echo$/i })
         .first()
@@ -1098,7 +1134,7 @@ if (process.env.JEST_WORKER_ID) {
     async function selectWidget(page: Page, text: string): Promise<void> {
       await openMiniApp(page);
       await page
-        .getByRole("button", { name: "Design", exact: true })
+        .getByRole("button", { name: "Edit", exact: true })
         .first()
         .waitFor({ state: "visible", timeout: 20000 });
       await waitForAnimation(page, 2000);
@@ -1481,13 +1517,21 @@ if (process.env.JEST_WORKER_ID) {
       await page.setViewportSize({ width: 375, height: 812 });
       await gotoPage(page, "/settings");
       await waitForAnimation(page, 600);
-      // Try to find a tab/section that mentions models/providers and open it.
-      const target = page
-        .getByRole("tab")
-        .filter({ hasText: /model|provider/i })
+      // On mobile viewports Settings switches sections through a combobox.
+      const sectionSelect = page
+        .getByRole("combobox", { name: /settings sections/i })
         .first();
-      await target.waitFor({ state: "visible", timeout: 10000 });
-      await target.click();
+      await sectionSelect.waitFor({ state: "visible", timeout: 10000 });
+      await sectionSelect.click();
+      const option = page
+        .getByRole("option", { name: /models & providers/i })
+        .first();
+      await option.waitFor({ state: "visible", timeout: 10000 });
+      await option.click();
+      await page
+        .getByRole("heading", { name: /connected providers/i })
+        .first()
+        .waitFor({ state: "visible", timeout: 10000 });
       await waitForAnimation(page, 400);
       await saveScreenshot(page, "mobile-language-model-selection.png");
     });
@@ -1728,10 +1772,14 @@ if (process.env.JEST_WORKER_ID) {
       test.skip(shouldSkip("first-workflow-inspector.png"), "Already captured");
       await openFirstWorkflow(page);
       await selectNode(page, "fw-agent");
-      await page
-        .getByRole("tab", { name: /^Params/ })
-        .first()
-        .waitFor({ state: "visible", timeout: 10000 });
+      const paramsTab = page.getByRole("tab", { name: /^Params/ }).first();
+      if (!(await paramsTab.isVisible())) {
+        await page
+          .getByRole("button", { name: /toggle inspector/i })
+          .first()
+          .click();
+      }
+      await paramsTab.waitFor({ state: "visible", timeout: 10000 });
       await waitForAnimation(page, 800);
       await saveScreenshot(page, "first-workflow-inspector.png");
     });
@@ -1744,11 +1792,16 @@ if (process.env.JEST_WORKER_ID) {
       );
       await openFirstWorkflow(page);
       // The finished graph already has its Preview. Remove it to show the
-      // step that adds it, then close the Inspector the selection opened.
+      // step that adds it, then close the Inspector if it opened.
       await selectNode(page, "fw-preview");
       await page.keyboard.press("Delete");
       await expect(page.locator(".react-flow__node")).toHaveCount(3);
-      await page.getByRole("button", { name: "Close inspector" }).click();
+      const closeInspector = page.getByRole("button", {
+        name: "Close inspector"
+      });
+      if (await closeInspector.isVisible()) {
+        await closeInspector.click();
+      }
       await waitForAnimation(page, 400);
       const handle = page
         .locator(
@@ -1932,8 +1985,10 @@ if (process.env.JEST_WORKER_ID) {
       await shotCards
         .first()
         .waitFor({ state: "visible", timeout: 20000 });
-      const settings = page.getByRole("button", { name: /board settings/i });
-      if ((await settings.getAttribute("aria-expanded")) === "false") {
+      const settings = page.getByRole("button", {
+        name: /brief & style|board settings/i
+      });
+      if ((await settings.getAttribute("aria-expanded")) !== "true") {
         await settings.click();
       }
       await page
@@ -1976,9 +2031,8 @@ if (process.env.JEST_WORKER_ID) {
 
     test("Projects – new project", async ({ page }) => {
       test.skip(shouldSkip("project-new.png"), "Already captured");
-      // A veteran's view: the getting-started checklist otherwise sits above
-      // the prompt and is documented elsewhere.
       await seedFinishedOnboarding(page);
+      await seedChatModel(page);
       await seedWorkspaceTabs(
         page,
         [{ type: "project-new", ref: "new", title: "New project" }],
@@ -1986,29 +2040,16 @@ if (process.env.JEST_WORKER_ID) {
       );
       await gotoPage(page, "/workspace");
       await page
-        .getByText("What would you like to create?")
+        .getByRole("group", { name: /^Show$/i })
         .first()
         .waitFor({ state: "visible", timeout: 20000 });
-      // Returning Home folds the skill row, Studios and examples behind
-      // "Show all ways to start" (UX study 25, C5).
-      await page.getByRole("button", { name: "Show all ways to start" }).click();
-      // A project starts from a skill: a `/name` in the prompt lights that
-      // skill's pill (folded ones included) and shows its description under
-      // the row. The spend estimate ("from N past projects") is read off past
-      // projects whose kind equals the skill's name, and the two fixture
-      // trailers are kind "trailer-template".
-      await page
-        .getByPlaceholder(/Describe what you want to create/)
-        .fill(
-          "/trailer-template A 60-second teaser for a desert convoy chase, rust and dust, no dialogue"
-        );
-      await expect(
-        page.locator('[aria-pressed="true"]').filter({ hasText: /trailer template/i })
-      ).toHaveCount(1);
-      await page
-        .getByText(/from 2 past projects/i)
-        .first()
-        .waitFor({ state: "visible", timeout: 15000 });
+      const prompt = page
+        .getByRole("textbox", { name: /describe what to create/i })
+        .first();
+      await prompt.waitFor({ state: "visible", timeout: 15000 });
+      await prompt.fill(
+        "/trailer-template A 60-second teaser for a desert convoy chase, rust and dust, no dialogue"
+      );
       await ensureNoVisibleProgress(page);
       await waitForImages(page);
       await waitForAnimation(page, 600);
@@ -2325,7 +2366,11 @@ if (process.env.JEST_WORKER_ID) {
         "Already captured"
       );
       await openDocument(page);
-      await page.getByRole("button", { name: "More actions" }).click();
+      await page
+        .getByRole("toolbar")
+        .getByRole("button", { name: "More actions" })
+        .first()
+        .click();
       await page.getByRole("menuitemcheckbox", { name: /Version history/ }).click();
       await page.getByText("First draft").first().click();
       await page
@@ -2376,13 +2421,51 @@ if (process.env.JEST_WORKER_ID) {
     // shown is Workflow, started from the + New menu.
     test("Guided flow – new workflow", async ({ page }) => {
       test.skip(shouldSkip("guided-flow.png"), "Already captured");
-      await captureTab(
-        page,
-        { type: "project-new", ref: "new", title: "New project" },
-        "What would you like to create?"
+      const backendPort = Number(process.env.SCREENSHOT_BACKEND_PORT ?? 7777);
+      const created = await page.request.post(
+        `http://127.0.0.1:${backendPort}/trpc/workflows.create`,
+        {
+          data: {
+            name: "New Workflow",
+            project_id: "proj-scrapheart",
+            graph: { nodes: [], edges: [] },
+            settings: { setup: { stage: "idea", brief: "" } }
+          }
+        }
       );
-      await page.getByRole("button", { name: "Open or create a tab" }).first().click();
-      await page.getByRole("menuitem", { name: /^Workflow/ }).first().click();
+      if (!created.ok()) {
+        throw new Error(
+          `workflows.create failed (${created.status()}): ${await created.text()}`
+        );
+      }
+      const body = (await created.json()) as {
+        result: { data: { id: string } };
+      };
+      const workflowId = body.result.data.id;
+      await seedFinishedOnboarding(page);
+      await seedChatModel(page);
+      await seedWorkspaceTabs(
+        page,
+        [{ type: "project-new", ref: "new", title: "New project" }],
+        "project-new:new",
+        "proj-scrapheart"
+      );
+      await page.addInitScript((id: string) => {
+        window.sessionStorage.setItem(
+          "nodetool-guided-setup-target",
+          JSON.stringify({
+            version: 1,
+            target: {
+              kind: "workflow",
+              id,
+              projectId: "proj-scrapheart",
+              name: "Workflow",
+              ownsProject: false
+            }
+          })
+        );
+      }, workflowId);
+      await gotoPage(page, "/workspace");
       await page
         .getByText("What should this workflow do?")
         .first()
@@ -2408,8 +2491,9 @@ if (process.env.JEST_WORKER_ID) {
           /* ignore */
         }
       });
+      const backendPort = Number(process.env.SCREENSHOT_BACKEND_PORT ?? 7777);
       const response = await page.request.post(
-        "http://localhost:7777/trpc/games.installExample",
+        `http://127.0.0.1:${backendPort}/trpc/games.installExample`,
         { data: { slug: "kindle", projectId: "proj-scrapheart" } }
       );
       expect(response.ok()).toBe(true);

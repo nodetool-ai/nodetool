@@ -26,6 +26,13 @@ import { defineConfig, devices } from "@playwright/test";
  * The webServer entry below auto-starts Vite so you don't need to run it manually.
  * If Vite is already running, set reuseExistingServer: true to reuse it.
  */
+const SCREENSHOT_BACKEND_PORT = Number(
+  process.env.SCREENSHOT_BACKEND_PORT ?? 7777
+);
+const SCREENSHOT_WEB_PORT = Number(process.env.SCREENSHOT_WEB_PORT ?? 3000);
+const CUSTOM_PORTS =
+  SCREENSHOT_BACKEND_PORT !== 7777 || SCREENSHOT_WEB_PORT !== 3000;
+
 export default defineConfig({
   testDir: "./tests",
 
@@ -58,12 +65,12 @@ export default defineConfig({
 
   /**
    * Start the real backend server before any tests run, and tear it down after.
-   * The server listens on port 7777 and provides the full NodeTool API.
+   * The server listens on port 7777 by default (override via SCREENSHOT_BACKEND_PORT).
    */
   globalSetup: "./tests/globalSetup.ts",
 
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: `http://localhost:${SCREENSHOT_WEB_PORT}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     ignoreHTTPSErrors: true
@@ -100,13 +107,16 @@ export default defineConfig({
   /**
    * Auto-start Vite dev server.
    * Vite's proxy routes /api/* and /ws to http://localhost:7777 (the real
-   * backend started by globalSetup) by default — no PROXY_API_TARGET needed.
-   * Set reuseExistingServer: false so Vite always starts fresh.
+   * backend started by globalSetup) by default — override with
+   * SCREENSHOT_BACKEND_PORT / SCREENSHOT_WEB_PORT to avoid colliding with a
+   * running dev server.
    */
   webServer: {
-    command: "npm start",
-    url: "http://localhost:3000",
-    reuseExistingServer: true,
+    command: CUSTOM_PORTS
+      ? `PROXY_API_TARGET=http://127.0.0.1:${SCREENSHOT_BACKEND_PORT} npx vite --port ${SCREENSHOT_WEB_PORT} --strictPort`
+      : "npm start",
+    url: `http://localhost:${SCREENSHOT_WEB_PORT}`,
+    reuseExistingServer: !CUSTOM_PORTS,
     timeout: 120_000
   }
 });

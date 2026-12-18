@@ -22,7 +22,9 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { resolve, dirname } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as net from "node:net";
 
@@ -111,6 +113,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     );
   }
 
+  // Isolate workspace folders, local caches, and generated files from the
+  // developer's ~/.local/share/nodetool so personal or stale local files never
+  // leak into seeded screenshots.
+  const isolatedDataHome = mkdtempSync(join(tmpdir(), "nodetool-screenshot-data-"));
+
   const serverProcess: ChildProcess = spawn(
     TSX_BIN,
     ["--conditions", "development", SERVER_SCRIPT],
@@ -120,6 +127,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         PORT: String(BACKEND_PORT),
         HOST: BACKEND_HOST,
         SECRETS_MASTER_KEY: screenshotTestMasterKey,
+        XDG_DATA_HOME: isolatedDataHome,
+        APPDATA: isolatedDataHome,
         // Suppress noisy Python detection on machines without Python
         METADATA_ROOTS: ""
       },
@@ -165,9 +174,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ]);
   } catch (err) {
     serverProcess.kill("SIGKILL");
+    rmSync(isolatedDataHome, { recursive: true, force: true });
     throw err;
   }
   if (exitState.exited) {
+    rmSync(isolatedDataHome, { recursive: true, force: true });
     throw new Error(
       `[globalSetup] Backend exited during startup (code=${exitState.exited.code}).`
     );
@@ -191,6 +202,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         done();
       });
     });
+    rmSync(isolatedDataHome, { recursive: true, force: true });
     console.log("[globalSetup] Backend server stopped");
   };
 }

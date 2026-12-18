@@ -31,6 +31,9 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
+import { trpc } from "../trpc/client";
+import { createTrpcLinks } from "../trpc/links";
+
 import { NodeContext } from "../contexts/NodeContext";
 import { WorkflowManagerProvider } from "../contexts/WorkflowManagerContext";
 import { createNodeStore } from "../stores/NodeStore";
@@ -188,6 +191,9 @@ const previewNodeStore = createNodeStore();
 const previewQueryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } }
 });
+const previewTrpcClient = trpc.createClient({
+  links: createTrpcLinks()
+});
 
 // The asset viewer that media controls mount refuses to render without a signed
 // -in user. Nothing here talks to Supabase, so a stub id is enough to get past
@@ -332,32 +338,34 @@ const AppPreviewApp: React.FC = () => {
       {/* The asset viewer behind image controls calls useNavigate; nothing in
           the preview routes anywhere, so an in-memory router is enough. */}
       <MemoryRouter>
-        <QueryClientProvider client={previewQueryClient}>
-          <WorkflowManagerProvider queryClient={previewQueryClient}>
-            <NodeContext.Provider value={previewNodeStore}>
-              <AppRuntimeContext.Provider value={runtime}>
-                <Box
-                  ref={frameRef}
-                  className="app-preview-frame"
-                  data-preview-ready={ready ? "true" : "false"}
-                  sx={{
-                    width: 980,
-                    mx: "auto",
-                    my: 4,
-                    borderRadius: BORDER_RADIUS.lg,
-                    overflow: "hidden",
-                    border: "1px solid",
-                    borderColor: "divider",
-                    backgroundColor: "background.default",
-                    boxShadow: "var(--shadow-xl)"
-                  }}
-                >
-                  <Render config={appConfig} data={data} />
-                </Box>
-              </AppRuntimeContext.Provider>
-            </NodeContext.Provider>
-          </WorkflowManagerProvider>
-        </QueryClientProvider>
+        <trpc.Provider client={previewTrpcClient} queryClient={previewQueryClient}>
+          <QueryClientProvider client={previewQueryClient}>
+            <WorkflowManagerProvider queryClient={previewQueryClient}>
+              <NodeContext.Provider value={previewNodeStore}>
+                <AppRuntimeContext.Provider value={runtime}>
+                  <Box
+                    ref={frameRef}
+                    className="app-preview-frame"
+                    data-preview-ready={ready ? "true" : "false"}
+                    sx={{
+                      width: 980,
+                      mx: "auto",
+                      my: 4,
+                      borderRadius: BORDER_RADIUS.lg,
+                      overflow: "hidden",
+                      border: "1px solid",
+                      borderColor: "divider",
+                      backgroundColor: "background.default",
+                      boxShadow: "var(--shadow-xl)"
+                    }}
+                  >
+                    <Render config={appConfig} data={data} />
+                  </Box>
+                </AppRuntimeContext.Provider>
+              </NodeContext.Provider>
+            </WorkflowManagerProvider>
+          </QueryClientProvider>
+        </trpc.Provider>
       </MemoryRouter>
     </ThemeRoot>
   );

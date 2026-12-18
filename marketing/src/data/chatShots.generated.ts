@@ -9,21 +9,21 @@ export const CHAT_SHOTS: ChatShot[] = [
   {
     "id": "chat-capability-map",
     "width": 2360,
-    "height": 1766
+    "height": 1962
   },
   {
     "id": "chat-storyboard-stills",
     "width": 2360,
-    "height": 1958
+    "height": 2272
   },
   {
     "id": "chat-cost-preview",
     "width": 2360,
-    "height": 1932
+    "height": 2166
   },
   {
     "id": "chat-trailer-delivered",
     "width": 2360,
-    "height": 2316
+    "height": 2644
   }
 ];
