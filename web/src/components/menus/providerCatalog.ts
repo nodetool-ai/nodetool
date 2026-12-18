@@ -811,6 +811,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://cloud.atlara.ai/docs"
   },
   {
+    key: "BF16_API_KEY",
+    providerId: PROVIDER_IDS.BF16,
+    name: "bf16.ai",
+    description: "Uncensored open-weight chat models and smart routing through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://bf16.ai/docs"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

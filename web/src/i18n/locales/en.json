@@ -9555,6 +9555,10 @@
           "button": "Get Atlara API key",
           "tooltip": "Go to Atlara API keys page"
         },
+        "BF16_API_KEY": {
+          "button": "Get bf16.ai API key",
+          "tooltip": "Go to bf16.ai API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"
