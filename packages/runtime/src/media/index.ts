@@ -3,7 +3,7 @@
  * filter graphs, stream copy, and encode via the `ffmpeg` CLI.
  */
 
-export { hasEncoder, hasFilter, hasNativeMedia } from "./codecs.js";
+export { hasDecoder, hasEncoder, hasFilter, hasNativeMedia } from "./codecs.js";
 export {
   packetTimes,
   probeDurationSec,
