@@ -266,6 +266,11 @@ export function createExtensionTab(
         async (current) => {
           await current.client.Page.setWebLifecycleState({ state: "active" }).catch(() => undefined);
           signal?.throwIfAborted();
+          // On macOS, occluded or hidden Chrome tabs drop CDP Input.dispatchMouseEvent
+          // unless focus emulation is active, preventing isTrusted clicks on controls
+          // like Flow's submit button without stealing window focus.
+          await current.client.Emulation?.setFocusEmulationEnabled?.({ enabled: true })?.catch(() => undefined);
+          signal?.throwIfAborted();
           await current.client.Input.dispatchMouseEvent({ type: "mouseMoved", x, y });
           await current.client.Input.dispatchMouseEvent({
             type: "mousePressed",
@@ -861,7 +866,8 @@ export async function pollTab<T>(
 
 /**
  * Put `bytes` into the page as `window.__ntStage[id]` (a base64 string) and
- * return the id. A page script reads and deletes it.
+ * return the id. A page script reads and deletes it. Cleans up any partially
+ * staged entry on abort or error before rethrowing.
  */
 export async function stageBytesInTab(
   tab: ExtensionTab,
@@ -872,15 +878,27 @@ export async function stageBytesInTab(
   const id = randomUUID();
   const key = JSON.stringify(id);
   const base64 = Buffer.from(bytes).toString("base64");
-  await tab.evaluate(
-    `(() => { window.__ntStage ??= {}; window.__ntStage[${key}] = ""; return true; })()`,
-    undefined,
-    signal
-  );
-  for (let at = 0; at < base64.length; at += STAGE_PIECE_CHARS) {
-    signal?.throwIfAborted();
-    const piece = JSON.stringify(base64.slice(at, at + STAGE_PIECE_CHARS));
-    await tab.evaluate(`(() => { window.__ntStage[${key}] += ${piece}; return true; })()`, undefined, signal);
+  try {
+    await tab.evaluate(
+      `(() => { window.__ntStage ??= {}; window.__ntStage[${key}] = ""; return true; })()`,
+      undefined,
+      signal
+    );
+    for (let at = 0; at < base64.length; at += STAGE_PIECE_CHARS) {
+      signal?.throwIfAborted();
+      const piece = JSON.stringify(base64.slice(at, at + STAGE_PIECE_CHARS));
+      await tab.evaluate(`(() => { window.__ntStage[${key}] += ${piece}; return true; })()`, undefined, signal);
+    }
+    return id;
+  } catch (err) {
+    try {
+      await tab.evaluate(
+        `(() => { if (window.__ntStage && ${key} in window.__ntStage) delete window.__ntStage[${key}]; return true; })()`,
+        5_000
+      );
+    } catch {
+      // Best-effort cleanup if the tab closed or detached.
+    }
+    throw err;
   }
-  return id;
 }

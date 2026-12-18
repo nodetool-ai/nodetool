@@ -237,4 +237,28 @@ describe("payload parsers", () => {
       language: "de"
     });
   });
+
+  it("parses storyboard batch_id and storyboard_id while ignoring client batch_scope", () => {
+    const request = parseGenerateMediaData(
+      {
+        mode: "image",
+        prompt: "Shot 1",
+        batch_id: "  batch-42  ",
+        storyboard_id: "  board-7  ",
+        batch_scope: "storyboard:other-user:other-board:hijack"
+      },
+      DEFAULTS
+    );
+    expect(request.batchId).toBe("batch-42");
+    expect(request.storyboardId).toBe("board-7");
+    expect("batchScope" in request).toBe(false);
+    expect("batch_scope" in request).toBe(false);
+
+    const blank = parseGenerateMediaData(
+      { mode: "image", prompt: "Solo", batch_id: "   ", storyboard_id: "" },
+      DEFAULTS
+    );
+    expect(blank.batchId).toBeUndefined();
+    expect(blank.storyboardId).toBeUndefined();
+  });
 });

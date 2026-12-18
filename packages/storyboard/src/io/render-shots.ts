@@ -35,6 +35,7 @@ type RenderParams = {
   entities: ShotRenderPlan["entities"];
   aspect_ratio: string;
   resolution: string;
+  batch_scope?: string;
   duration_seconds?: number;
   image?: Uint8Array;
   images?: Uint8Array[];
@@ -118,6 +119,13 @@ export interface RenderShotsOptions {
    * those images as inputs. Otherwise stills render from text alone.
    */
   stillModelTakesImages?: boolean;
+  /**
+   * Optional per-invocation batch scope forwarded as `params.batch_scope` on
+   * multi-shot still renders (`plans.length > 1`, `kind === "keyframe"`), so
+   * coalescing providers group shots from the same board render without ever
+   * mixing concurrent boards or users.
+   */
+  batchScope?: string;
 }
 
 /** One shot's outcome, in plan order. */
@@ -261,6 +269,10 @@ export async function renderShots(
   options: RenderShotsOptions = {}
 ): Promise<ShotRenderOutcome[]> {
   const newId = options.newId ?? (() => crypto.randomUUID());
+  const batchScope =
+    plans.length > 1 && options.batchScope
+      ? options.batchScope.trim() || undefined
+      : undefined;
   const serialize = serialQueue();
   const writeShot = (shotId: string, patch: (shot: Shot) => Shot) =>
     serialize(() => patchShot(host, ref.id, shotId, patch));
@@ -297,6 +309,9 @@ export async function renderShots(
           options.resolution ??
           (plan.kind === "keyframe" ? STILL_RESOLUTION : CLIP_RESOLUTION)
       };
+      if (plan.kind === "keyframe" && batchScope !== undefined) {
+        params.batch_scope = batchScope;
+      }
       if (plan.kind === "clip" && plan.durationSeconds !== undefined) {
         params.duration_seconds = plan.durationSeconds;
       }

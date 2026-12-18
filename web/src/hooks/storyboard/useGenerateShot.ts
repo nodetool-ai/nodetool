@@ -526,13 +526,18 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             ? injectEntities(basePrompt, entities, entityIds).prompt
             : basePrompt;
 
+      const normalizedBatchId = batchId?.trim();
       const data: Record<string, unknown> = {
         ...(compiled.applied.length > 0 && { preset_ids: compiled.applied }),
         mode: "image",
         prompt,
         aspect_ratio: aspectRatio,
         resolution: STILL_RESOLUTION,
-        variations: 1
+        variations: 1,
+        ...(normalizedBatchId && {
+          batch_id: normalizedBatchId,
+          storyboard_id: boardId
+        })
       };
       const shotModel = model ? toShotModelRef(model) : undefined;
       if (shotModel) {
@@ -1198,11 +1203,27 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             }
           }
         : undefined;
+      const normalizedRetryBatchId = batchId?.trim();
+      const {
+        batch_id: _previousBatchId,
+        storyboard_id: _previousStoryboardId,
+        ...baseOperationData
+      } = operation.data;
+      const retryData: Record<string, unknown> =
+        record.kind === "keyframe" && baseOperationData.mode === "image"
+          ? {
+              ...baseOperationData,
+              ...(normalizedRetryBatchId && {
+                batch_id: normalizedRetryBatchId,
+                storyboard_id: record.boardId
+              })
+            }
+          : operation.data;
       await startDirectGeneration(
         record.boardId,
         operation.render?.shot ?? shot,
         record.kind,
-        operation.data,
+        retryData,
         operation.render?.board,
         operation.mediaEdit,
         production,

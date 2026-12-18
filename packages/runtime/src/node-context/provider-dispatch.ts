@@ -361,6 +361,7 @@ export async function dispatchCapability(
         resolution: params.resolution as string | undefined,
         negativePrompt: params.negative_prompt as string | undefined,
         quality: params.quality as string | undefined,
+        batchScope: typeof params.batch_scope === "string" ? params.batch_scope : undefined,
         ...imageReasoningParams(params)
       });
     case "image_to_image":
@@ -376,6 +377,7 @@ export async function dispatchCapability(
         resolution: params.resolution as string | undefined,
         strength: params.strength as number | undefined,
         quality: params.quality as string | undefined,
+        batchScope: typeof params.batch_scope === "string" ? params.batch_scope : undefined,
         ...imageReasoningParams(params)
       });
     case "inpainting":

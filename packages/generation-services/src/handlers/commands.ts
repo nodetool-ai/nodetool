@@ -258,6 +258,12 @@ function optionalString(value: unknown): string | undefined {
   return isString(value) ? value : undefined;
 }
 
+function optionalNonEmptyTrimmedString(value: unknown): string | undefined {
+  if (!isString(value)) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 function optionalNumber(value: unknown): number | undefined {
   return isNumber(value) ? value : undefined;
 }
@@ -353,6 +359,8 @@ export function parseGenerateMediaData(
     useReferenceVideoAudio: references.use_reference_video_audio,
     projectId: optionalString(data.project_id),
     threadId: isNonEmptyString(data.thread_id) ? data.thread_id : undefined,
+    batchId: optionalNonEmptyTrimmedString(data.batch_id),
+    storyboardId: optionalNonEmptyTrimmedString(data.storyboard_id),
     sourceContext: sourceContextOf(data.source_context),
     timelineContext: references.timeline_context
       ? {

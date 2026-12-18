@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { DreaminaProvider, setDreaminaPageRunner, setDreaminaPendingStore } from "../../src/providers/dreamina-provider.js";
 import { memoryPendingStore } from "../../src/providers/dreamina-pending.js";
+import { WebProviderContractError } from "../../src/providers/web-provider-contract.js";
 import { GenerationScopeError, runWithGenerationReceipt } from "../../src/generation-receipt.js";
 import type { ImageModel, MusicModel, VideoModel } from "../../src/providers/types.js";
 
@@ -61,6 +62,12 @@ const VIDEO_CONFIG = {
 const IMAGE_MODEL: ImageModel = { id: "high_aes_general_v40", name: "Seedream 4.0", provider: "dreamina" };
 const INSTRUMENTAL: MusicModel = { id: "instrumental", name: "Dreamina Instrumental", provider: "dreamina" };
 const videoModel = (id: string): VideoModel => ({ id, name: id, provider: "dreamina" });
+
+const VALID_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const VALID_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const VALID_MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+const VALID_MP3 = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0, 0, 0, 0, 4, 5]);
+const VALID_WAV = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]);
 
 /** A meta list as the editor shows it: `<image 0>` for a mention, the text as is. */
 const metaShape = (meta: Array<{ meta_type: string; text: string; material_ref?: { material_idx: number } }>): string =>
@@ -122,13 +129,13 @@ describe("DreaminaProvider", () => {
       { task: { status: 20 } },
       { task: { status: 50 }, item_list: [{ image: { large_images: [{ image_url: "https://example.com/a.png" }] } }] }
     ]);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_PNG)));
     const provider = new DreaminaProvider();
     const models = [IMAGE_MODEL];
 
     const pending = provider.textToImage({ model: models[0], prompt: "an apple", aspectRatio: "16:9", seed: 7 });
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(Array.from(await pending)).toEqual([1, 2, 3]);
+    expect(Array.from(await pending)).toEqual(Array.from(VALID_PNG));
 
     const generate = calls.find((c) => c.url.pathname.endsWith("aigc_draft/generate"))!;
     const { sign, "device-time": deviceTime } = generate.headers;
@@ -156,10 +163,10 @@ describe("DreaminaProvider", () => {
         return { ret: "0", data: { [JSON.parse(request.body).submit_ids[0]]: done } };
       }
     });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([4, 5]))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_JPEG)));
     const pending = new DreaminaProvider().textToImage({ model: IMAGE_MODEL, prompt: "x" });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(Array.from(await pending)).toEqual([4, 5]);
+    expect(Array.from(await pending)).toEqual(Array.from(VALID_JPEG));
     expect(polls).toBe(2);
   });
 
@@ -172,7 +179,7 @@ describe("DreaminaProvider", () => {
         if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
         if (expression.includes("btoa(")) {
           tabDownloads++;
-          return Buffer.from([7, 8, 9]).toString("base64");
+          return Buffer.from(VALID_PNG).toString("base64");
         }
         const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
         const url = new URL(request.url);
@@ -185,7 +192,7 @@ describe("DreaminaProvider", () => {
     vi.stubGlobal("fetch", fetchMock);
     const pending = new DreaminaProvider().textToImage({ model: IMAGE_MODEL, prompt: "x" });
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(Array.from(await pending)).toEqual([7, 8, 9]);
+    expect(Array.from(await pending)).toEqual(Array.from(VALID_PNG));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(tabDownloads).toBe(1);
   });
@@ -243,7 +250,7 @@ describe("DreaminaProvider", () => {
   it("records the submit id as the request id once Dreamina accepts the job", async () => {
     vi.useFakeTimers();
     const { calls } = fakeRunner([{ task: { status: 50 }, item_list: [{ image: { large_images: [{ image_url: "https://example.com/a.png" }] } }] }]);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([1]))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_PNG)));
     const pending = runWithGenerationReceipt(() => new DreaminaProvider().textToImage({ model: IMAGE_MODEL, prompt: "x" }));
     await vi.advanceTimersByTimeAsync(5_000);
     const { receipt } = await pending;
@@ -276,13 +283,13 @@ describe("DreaminaProvider", () => {
     it("submits a video draft and downloads the result", async () => {
       vi.useFakeTimers();
       const { calls } = fakeRunner([{ task: { status: 20 } }, videoRecord]);
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([9, 8]))));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
       const provider = new DreaminaProvider();
       const model = videoModel("dreamina_seedance_40_mini");
 
       const pending = provider.textToVideo({ model, prompt: "a teapot", durationSeconds: 5, aspectRatio: "9:16", resolution: "1080P", seed: 3 });
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(Array.from(await pending)).toEqual([9, 8]);
+      expect(Array.from(await pending)).toEqual(Array.from(VALID_MP4));
 
       const generate = calls.find((c) => c.url.pathname.endsWith("aigc_draft/generate"))!;
       const component = JSON.parse(generate.body.draft_content).component_list[0];
@@ -296,7 +303,7 @@ describe("DreaminaProvider", () => {
     it("uses the model defaults when nothing is requested", async () => {
       vi.useFakeTimers();
       const { calls } = fakeRunner([videoRecord]);
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([1]))));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
       const provider = new DreaminaProvider();
       const model = videoModel("dreamina_seedance_40_mini");
       const pending = provider.textToVideo({ model, prompt: "x" });
@@ -341,12 +348,12 @@ describe("DreaminaProvider", () => {
           return { ret: "0", data: { [submitId]: videoRecord } };
         }
       });
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([5]))));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
       const provider = new DreaminaProvider();
       const model = videoModel("dreamina_seedance_40_mini");
       const pending = provider.textToVideo({ model, prompt: "x" });
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(Array.from(await pending)).toEqual([5]);
+      expect(Array.from(await pending)).toEqual(Array.from(VALID_MP4));
     });
 
     describe("when nobody collects a job", () => {
@@ -372,7 +379,7 @@ describe("DreaminaProvider", () => {
         vi.useFakeTimers();
         const state = { finished: false, submits: [] as string[] };
         queuedRunner(state);
-        vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([7]))));
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
         const provider = new DreaminaProvider();
         const model = videoModel("dreamina_seedance_40_mini");
         const first = provider.textToVideo({ model, prompt: "a lake at night", timeoutSeconds: 60 });
@@ -383,7 +390,7 @@ describe("DreaminaProvider", () => {
         state.finished = true;
         const second = provider.textToVideo({ model, prompt: "a lake at night", timeoutSeconds: 60 });
         await vi.advanceTimersByTimeAsync(5_000);
-        expect(Array.from(await second)).toEqual([7]);
+        expect(Array.from(await second)).toEqual(Array.from(VALID_MP4));
         expect(state.submits).toHaveLength(1);
 
         // Collected, so the next request is a new job.
@@ -397,7 +404,7 @@ describe("DreaminaProvider", () => {
         vi.useFakeTimers();
         const state = { finished: false, submits: [] as string[] };
         queuedRunner(state);
-        vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([7]))));
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
         const provider = new DreaminaProvider();
         const model = videoModel("dreamina_seedance_40_mini");
         const first = provider.textToVideo({ model, prompt: "a lake at night", timeoutSeconds: 60 });
@@ -422,7 +429,7 @@ describe("DreaminaProvider", () => {
         await settled;
         const remove = vi.spyOn(store, "find");
         fakeRunner([videoRecord]);
-        vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([1]))));
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
         const again = new DreaminaProvider().textToVideo({ model: videoModel("dreamina_seedance_40_mini"), prompt: "x" });
         await vi.advanceTimersByTimeAsync(5_000);
         await again;
@@ -458,7 +465,7 @@ describe("DreaminaProvider", () => {
             return { ret: "0", data: submitted ? { [submitId]: videoRecord } : {} };
           }
         });
-        vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([7]))));
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
         return { paths };
       }
 
@@ -469,7 +476,7 @@ describe("DreaminaProvider", () => {
         const { paths } = detachingRunner("video_generate/get_common_config", false);
         const pending = new DreaminaProvider().textToVideo({ model: videoModel("dreamina_seedance_40_mini"), prompt: "x" });
         await vi.advanceTimersByTimeAsync(10_000);
-        expect(Array.from(await pending)).toEqual([7]);
+        expect(Array.from(await pending)).toEqual(Array.from(VALID_MP4));
         expect(paths.filter((p) => p.endsWith("get_common_config"))).toHaveLength(2);
         expect(submits(paths)).toBe(1);
       });
@@ -479,7 +486,7 @@ describe("DreaminaProvider", () => {
         const { paths } = detachingRunner("aigc_draft/generate", true);
         const pending = new DreaminaProvider().textToVideo({ model: videoModel("dreamina_seedance_40_mini"), prompt: "x" });
         await vi.advanceTimersByTimeAsync(10_000);
-        expect(Array.from(await pending)).toEqual([7]);
+        expect(Array.from(await pending)).toEqual(Array.from(VALID_MP4));
         expect(submits(paths)).toBe(1);
       });
 
@@ -545,7 +552,7 @@ describe("DreaminaProvider", () => {
           return { ret: "0", data: { [submitId]: videoRecord } };
         }
       });
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([7]))));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
       return { seen };
     }
 
@@ -562,7 +569,7 @@ describe("DreaminaProvider", () => {
       vi.useFakeTimers();
       const { seen } = referenceRunner();
       const result = await render("Open on [Image 1] then cut to [Image 2] slowly.");
-      expect(Array.from(result as Uint8Array)).toEqual([7]);
+      expect(Array.from(result as Uint8Array)).toEqual(Array.from(VALID_MP4));
 
       const apply = seen.find((c) => c.url.searchParams.get("Action") === "ApplyImageUpload")!;
       expect(apply.headers.Authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AK\/\d{8}\/ap-singapore-1\/imagex\/aws4_request, SignedHeaders=x-amz-date;x-amz-security-token, Signature=[0-9a-f]{64}$/);
@@ -684,7 +691,7 @@ describe("DreaminaProvider", () => {
           return { ret: "0", data: { [body.submit_ids[0]]: record } };
         }
       });
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([9]))));
+      vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => new Response(String(input).endsWith(".mp4") ? VALID_MP4 : VALID_JPEG)));
       return { seen };
     }
 
@@ -702,7 +709,7 @@ describe("DreaminaProvider", () => {
       const provider = new DreaminaProvider();
       const model = IMAGE_MODEL;
       const out = await settle(provider.imageToImage([new Uint8Array([1]), new Uint8Array([2])], { model, prompt: "same scene at night", strength: 0.8, seed: 5 }));
-      expect(Array.from(out as Uint8Array)).toEqual([9]);
+      expect(Array.from(out as Uint8Array)).toEqual(Array.from(VALID_JPEG));
 
       const component = draftOf(seen);
       expect(component.generate_type).toBe("blend");
@@ -746,7 +753,7 @@ describe("DreaminaProvider", () => {
         references: [{ name: "Mara", image: new Uint8Array([3]) }],
         durationSeconds: 4
       }));
-      expect(Array.from(out as Uint8Array)).toEqual([9]);
+      expect(Array.from(out as Uint8Array)).toEqual(Array.from(VALID_MP4));
 
       const component = draftOf(seen);
       const input = component.abilities.gen_video.text_to_video_params.video_gen_inputs[0];
@@ -840,7 +847,7 @@ describe("DreaminaProvider", () => {
         { images: [new Uint8Array([1])], videos: [new Uint8Array([2, 2]), new Uint8Array([3, 3, 3])] },
         { model, prompt: "Keep [Image 1] and copy the motion of [Video 2] then [Video 1].", durationSeconds: 4 }
       ));
-      expect(Array.from(out as Uint8Array)).toEqual([9]);
+      expect(Array.from(out as Uint8Array)).toEqual(Array.from(VALID_MP4));
 
       const apply = seen.filter((c) => c.url.searchParams.get("Action") === "ApplyUploadInner");
       expect(apply).toHaveLength(2);
@@ -873,7 +880,7 @@ describe("DreaminaProvider", () => {
         { images: [new Uint8Array([1])], videos: [new Uint8Array([2])], audios: [new Uint8Array([3, 3, 3])] },
         { model, prompt: "Show [Image 1] to the beat of [Audio 1] with the motion of [Video 1].", durationSeconds: 4 }
       ));
-      expect(Array.from(out as Uint8Array)).toEqual([9]);
+      expect(Array.from(out as Uint8Array)).toEqual(Array.from(VALID_MP4));
 
       expect(seen.filter((c) => c.url.searchParams.get("Action") === "ApplyUploadInner").map((c) => c.url.searchParams.get("FileType"))).toEqual(["video", "video"]);
       const audit = seen.find((c) => c.path.endsWith("execute_generate_audit"))!.body.material_list;
@@ -984,13 +991,13 @@ describe("DreaminaProvider", () => {
         { task: { status: 20 } },
         { task: { status: 50 }, item_list: [{ audio: { origin_audio: { url: "https://example.com/a.mp3", format: "mp3" } } }] }
       ]);
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([4, 5]))));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP3)));
       const provider = new DreaminaProvider();
 
       const pending = provider.textToSpeechEncoded({ model: "seed_audio_1.5", text: "rain on a tin roof" });
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
-      expect(Array.from(result.data)).toEqual([4, 5]);
+      expect(Array.from(result.data)).toEqual(Array.from(VALID_MP3));
       expect(result.mimeType).toBe("audio/mpeg");
 
       const generate = calls.find((c) => c.url.pathname.endsWith("aigc_draft/generate"))!;
@@ -1015,14 +1022,14 @@ describe("DreaminaProvider", () => {
         { task: { status: 20 } },
         { task: { status: 50 }, item_list: [{ audio: { origin_audio: { url: "https://example.com/t.wav", format: "wav" } } }] }
       ]);
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([9, 8, 7]))));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_WAV)));
       const provider = new DreaminaProvider();
       const model = INSTRUMENTAL;
 
       const pending = provider.textToMusic({ model, prompt: "calm piano", durationSeconds: 12 });
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
-      expect(Array.from(result.data)).toEqual([9, 8, 7]);
+      expect(Array.from(result.data)).toEqual(Array.from(VALID_WAV));
       expect(result.mimeType).toBe("audio/wav");
 
       const generate = calls.find((c) => c.url.pathname.endsWith("aigc_draft/generate"))!;
@@ -1087,12 +1094,15 @@ describe("DreaminaProvider", () => {
         }
       });
 
+      const taggedPng = (name: string): Uint8Array =>
+        new Uint8Array(Buffer.concat([VALID_PNG, Buffer.from(`:DREAMINA:${name}`)]));
+
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: string | URL) => {
           const url = String(input);
           const name = decodeURIComponent(url.slice(url.lastIndexOf("/") + 1, -4));
-          return new Response(new Uint8Array(Buffer.from(`DREAMINA:${name}`)));
+          return new Response(taggedPng(name));
         })
       );
 
@@ -1112,12 +1122,12 @@ describe("DreaminaProvider", () => {
 
       expect(configCalls).toBe(1);
       expect(jobs.size).toBe(4);
-      expect(outcomes[0]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("DREAMINA:shot-a")) });
+      expect(outcomes[0]).toEqual({ status: "fulfilled", value: taggedPng("shot-a") });
       expect(outcomes[1].status).toBe("rejected");
       expect((outcomes[1] as PromiseRejectedResult).reason.message).toMatch(/Rejected prompt/);
       expect(outcomes[2].status).toBe("rejected");
       expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/aborted/i);
-      expect(outcomes[3]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("DREAMINA:shot-d")) });
+      expect(outcomes[3]).toEqual({ status: "fulfilled", value: taggedPng("shot-d") });
     });
 
     it("cancels before paid submission and during a stalled history poll without waiting for request timeout", async () => {
@@ -1159,6 +1169,840 @@ describe("DreaminaProvider", () => {
       expect(generateCalls).toBe(1);
       pollCtrl.abort(new Error("stop during stalled poll"));
       await pollAssertion;
+    });
+  });
+
+  describe("contract validation and drift detection", () => {
+    const VERIFY_CENTER_HTML =
+      "<!DOCTYPE html><html><head><title>Verification</title></head><body><div id='verify-center'>Please complete captcha verification</div></body></html>";
+
+    it("classifies ByteDance verify-center HTML in accountUserId as CHALLENGE_DETECTED without drift", async () => {
+      const calls: string[] = [];
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) {
+            return { status: 200, text: VERIFY_CENTER_HTML };
+          }
+          calls.push(expression);
+          return { ret: "0", data: CONFIG };
+        }
+      });
+
+      const err = await new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "x" })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(WebProviderContractError);
+      expect(err).toMatchObject({
+        provider: "dreamina",
+        code: "CHALLENGE_DETECTED",
+        phase: "account-check",
+        drift: false
+      });
+      expect(calls).toEqual([]);
+    });
+
+    it("classifies ByteDance verify-center HTML in callApiOnce as CHALLENGE_DETECTED without drift", async () => {
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          return { status: 200, text: VERIFY_CENTER_HTML };
+        }
+      });
+
+      const err = await new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "x" })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(WebProviderContractError);
+      expect(err).toMatchObject({
+        provider: "dreamina",
+        code: "CHALLENGE_DETECTED",
+        phase: "/mweb/v1/get_common_config",
+        drift: false
+      });
+    });
+
+    it("detects upstream MWeb envelope drift when ret is missing or payload is non-object", async () => {
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          return { ok: true, models: [] };
+        }
+      });
+
+      const missingRetErr = await new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "x" })
+        .catch((e: unknown) => e);
+      expect(missingRetErr).toBeInstanceOf(WebProviderContractError);
+      expect(missingRetErr).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        drift: true
+      });
+
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          return null;
+        }
+      });
+
+      const nullErr = await new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "x" })
+        .catch((e: unknown) => e);
+      expect(nullErr).toBeInstanceOf(WebProviderContractError);
+      expect(nullErr).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        drift: true
+      });
+    });
+
+    it("detects malformed JSON on upload apply response as API_CONTRACT_DRIFT instead of SyntaxError", async () => {
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              ret: "0",
+              data: {
+                access_key_id: "AK",
+                secret_access_key: "SK",
+                session_token: "TOKEN",
+                space_name: "space",
+                upload_domain: "imagex.example.com",
+                region: "sg"
+              }
+            };
+          }
+          if (url.host.startsWith("imagex")) {
+            return { status: 200, text: "not-valid-json{{" };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const err = await new DreaminaProvider()
+        .imageToImage([new Uint8Array([1, 2, 3])], { model: IMAGE_MODEL, prompt: "edit" })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(WebProviderContractError);
+      expect(err).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        phase: "ApplyImageUpload",
+        drift: true
+      });
+    });
+
+    it("cleans up staged upload buffer and includes body diagnostics when binary upload fails", async () => {
+      const stagedDeletes: string[] = [];
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          if (expression.includes("window.__ntUp ??=")) {
+            if (expression.includes("delete window.__ntUp[")) stagedDeletes.push(expression);
+            return true;
+          }
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              ret: "0",
+              data: {
+                access_key_id: "AK",
+                secret_access_key: "SK",
+                session_token: "TOKEN",
+                space_name: "space",
+                upload_domain: "imagex.example.com",
+                region: "sg"
+              }
+            };
+          }
+          if (url.host.startsWith("imagex")) {
+            return {
+              status: 200,
+              text: JSON.stringify({
+                Result: {
+                  UploadAddress: {
+                    StoreInfos: [{ StoreUri: "tos/abc", Auth: "auth" }],
+                    UploadHosts: ["upload.example.com"],
+                    SessionKey: "sess"
+                  }
+                }
+              })
+            };
+          }
+          if (url.host === "upload.example.com") {
+            throw new Error("upload network aborted");
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      await expect(
+        new DreaminaProvider().imageToImage([new Uint8Array([1, 2, 3])], { model: IMAGE_MODEL, prompt: "edit" })
+      ).rejects.toThrow("upload network aborted");
+      expect(stagedDeletes).toHaveLength(1);
+    });
+
+    it("detects empty model_list config drift and does not cache the broken config", async () => {
+      let configAttempt = 0;
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) {
+            configAttempt += 1;
+            return configAttempt === 1 ? { ret: "0", data: { model_list: [] } } : { ret: "0", data: CONFIG };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const provider = new DreaminaProvider();
+      const firstErr = await provider
+        .textToImage({ model: IMAGE_MODEL, prompt: "x" })
+        .catch((e: unknown) => e);
+      expect(firstErr).toBeInstanceOf(WebProviderContractError);
+      expect(firstErr).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        phase: "/mweb/v1/get_common_config",
+        drift: true
+      });
+
+      // Next call retries config fetch rather than reading a cached empty list.
+      await expect(
+        provider.textToImage({ model: IMAGE_MODEL, prompt: "x", aspectRatio: "21:9" })
+      ).rejects.toThrow("does not offer 21:9");
+      expect(configAttempt).toBe(2);
+    });
+
+    it("guards against non-object history payload during polling as API_CONTRACT_DRIFT", async () => {
+      vi.useFakeTimers();
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("aigc_draft/generate")) return { ret: "0", data: {} };
+          return { ret: "0", data: null };
+        }
+      });
+
+      const pending = new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "x" })
+        .catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const err = await pending;
+      expect(err).toBeInstanceOf(WebProviderContractError);
+      expect(err).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        phase: "/mweb/v1/get_history_by_ids",
+        drift: true
+      });
+    });
+
+    it("treats bridge connection closed during generate as unconfirmed to prevent double billing", async () => {
+      vi.useFakeTimers();
+      const videoRecord = {
+        task: { status: 50 },
+        item_list: [{ video: { transcoded_video: { origin: { video_url: "https://example.com/v.mp4" } } } }]
+      };
+      const paths: string[] = [];
+      let dropped = false;
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const path = new URL(request.url).pathname;
+          paths.push(path);
+          if (path.includes("video_generate")) return { ret: "0", data: VIDEO_CONFIG };
+          if (path.endsWith("aigc_draft/generate") && !dropped) {
+            dropped = true;
+            throw new Error("Native bridge connection closed");
+          }
+          const submitId = JSON.parse(request.body).submit_ids[0];
+          return { ret: "0", data: { [submitId]: videoRecord } };
+        }
+      });
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_MP4)));
+
+      const pending = runWithGenerationReceipt(() =>
+        new DreaminaProvider().textToVideo({ model: videoModel("dreamina_seedance_40_mini"), prompt: "ocean" })
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      const { value, receipt } = await pending;
+      expect(Array.from(value)).toEqual(Array.from(VALID_MP4));
+      expect(receipt?.provider_request_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(paths.filter((p) => p.endsWith("aigc_draft/generate"))).toHaveLength(1);
+    });
+
+    it("rejects empty and HTML downloaded media responses with POSTCONDITION_FAILED and CHALLENGE_DETECTED", async () => {
+      vi.useFakeTimers();
+      const done = {
+        task: { status: 50 },
+        item_list: [{ image: { large_images: [{ image_url: "https://example.com/a.png" }] } }]
+      };
+      const setupTab = (tabDownloadBytes: Uint8Array) => {
+        setDreaminaPageRunner({
+          async evaluate(expression: string) {
+            if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+            if (expression.includes("btoa(")) return Buffer.from(tabDownloadBytes).toString("base64");
+            const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+            const url = new URL(request.url);
+            if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+            if (url.pathname.endsWith("aigc_draft/generate")) return { ret: "0", data: {} };
+            return { ret: "0", data: { [JSON.parse(request.body).submit_ids[0]]: done } };
+          }
+        });
+      };
+
+      // Empty download payload -> POSTCONDITION_FAILED
+      setupTab(new Uint8Array(0));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(0))));
+      const emptyPending = new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "empty" })
+        .catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const emptyErr = await emptyPending;
+      expect(emptyErr).toBeInstanceOf(WebProviderContractError);
+      expect(emptyErr).toMatchObject({
+        provider: "dreamina",
+        code: "POSTCONDITION_FAILED",
+        phase: "download",
+        drift: false
+      });
+
+      // Generic HTML error page -> POSTCONDITION_FAILED
+      const errorHtml = Buffer.from("<html><body>Access Denied</body></html>");
+      setupTab(errorHtml);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(errorHtml)));
+      const htmlPending = new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "html" })
+        .catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const htmlErr = await htmlPending;
+      expect(htmlErr).toBeInstanceOf(WebProviderContractError);
+      expect(htmlErr).toMatchObject({
+        provider: "dreamina",
+        code: "POSTCONDITION_FAILED",
+        phase: "download",
+        drift: false
+      });
+
+      // CAPTCHA HTML page -> CHALLENGE_DETECTED
+      const captchaHtml = Buffer.from(VERIFY_CENTER_HTML);
+      setupTab(captchaHtml);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(captchaHtml)));
+      const captchaPending = new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "captcha" })
+        .catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const captchaErr = await captchaPending;
+      expect(captchaErr).toBeInstanceOf(WebProviderContractError);
+      expect(captchaErr).toMatchObject({
+        provider: "dreamina",
+        code: "CHALLENGE_DETECTED",
+        phase: "download",
+        drift: false
+      });
+    });
+
+    it("propagates abort signal to checkTab across video, recreate, music, and TTS", async () => {
+      const evaluate = vi.fn(async () => LOGGED_IN);
+      setDreaminaPageRunner({ evaluate });
+      const ctrl = new AbortController();
+      ctrl.abort(new Error("stop"));
+      const provider = new DreaminaProvider();
+
+      await expect(
+        provider.textToVideo({ model: videoModel("dreamina_seedance_40_mini"), prompt: "x", signal: ctrl.signal })
+      ).rejects.toThrow(/aborted/i);
+      await expect(
+        provider.videoToVideo(new Uint8Array([2]), {
+          model: videoModel("dreamina_seedance_45_pro_recast"),
+          mode: "creative_remix",
+          signal: ctrl.signal
+        })
+      ).rejects.toThrow(/aborted/i);
+      await expect(
+        provider.textToMusic({ model: INSTRUMENTAL, prompt: "piano", signal: ctrl.signal })
+      ).rejects.toThrow(/aborted/i);
+      await expect(
+        provider.textToSpeechEncoded({ model: "seed_audio_1.5", text: "rain", signal: ctrl.signal })
+      ).rejects.toThrow(/aborted/i);
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
+    it("never exposes upload token or apply-upload credential secrets in error messages or diagnostics (F7)", async () => {
+      const akSentinel = "SENTINEL_DREAMINA_AK_111";
+      const skSentinel = "SENTINEL_DREAMINA_SK_222";
+      const sessSentinel = "SENTINEL_DREAMINA_SESSION_333";
+      const authSentinel = "SENTINEL_IMAGEX_AUTH_444";
+      const applySessKeySentinel = "SENTINEL_IMAGEX_SESSKEY_555";
+
+      // 1) Incomplete upload token (missing upload_domain, but carries real AK/SK/session_token)
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              ret: "0",
+              data: {
+                access_key_id: akSentinel,
+                secret_access_key: skSentinel,
+                session_token: sessSentinel,
+                space_name: "space"
+                // upload_domain intentionally missing
+              }
+            };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const tokenErr = await new DreaminaProvider()
+        .imageToImage([VALID_PNG], { model: IMAGE_MODEL, prompt: "edit" })
+        .catch((e: unknown) => e);
+      expect(tokenErr).toBeInstanceOf(WebProviderContractError);
+      const tokenContractErr = tokenErr as WebProviderContractError;
+      expect(tokenContractErr).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        phase: "get_upload_token",
+        drift: true
+      });
+      expect(tokenContractErr.diagnostics.rawSample).toBeUndefined();
+      expect(tokenContractErr.diagnostics.observed).toMatchObject({
+        missingFields: ["upload_domain"],
+        shape: {
+          access_key_id: "string",
+          secret_access_key: "string",
+          session_token: "string",
+          space_name: "string"
+        }
+      });
+      const serializedTokenErr = JSON.stringify({
+        message: tokenContractErr.message,
+        diagnostics: tokenContractErr.diagnostics
+      });
+      for (const sentinel of [akSentinel, skSentinel, sessSentinel]) {
+        expect(serializedTokenErr).not.toContain(sentinel);
+      }
+
+      // 2) Incomplete ApplyImageUpload response (missing UploadHosts, but carries Auth + SessionKey)
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              ret: "0",
+              data: {
+                access_key_id: akSentinel,
+                secret_access_key: skSentinel,
+                session_token: sessSentinel,
+                space_name: "space",
+                upload_domain: "imagex.example.com",
+                region: "sg"
+              }
+            };
+          }
+          if (url.host.startsWith("imagex")) {
+            return {
+              status: 200,
+              text: JSON.stringify({
+                Result: {
+                  UploadAddress: {
+                    StoreInfos: [{ StoreUri: "tos/abc", Auth: authSentinel }],
+                    SessionKey: applySessKeySentinel
+                    // UploadHosts intentionally missing
+                  }
+                }
+              })
+            };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const applyErr = await new DreaminaProvider()
+        .imageToImage([VALID_PNG], { model: IMAGE_MODEL, prompt: "edit" })
+        .catch((e: unknown) => e);
+      expect(applyErr).toBeInstanceOf(WebProviderContractError);
+      const applyContractErr = applyErr as WebProviderContractError;
+      expect(applyContractErr).toMatchObject({
+        provider: "dreamina",
+        code: "API_CONTRACT_DRIFT",
+        phase: "ApplyImageUpload",
+        drift: true
+      });
+      expect(applyContractErr.diagnostics.rawSample).toBeUndefined();
+      expect(applyContractErr.diagnostics.url).toBe("https://imagex.example.com/");
+      const serializedApplyErr = JSON.stringify({
+        message: applyContractErr.message,
+        diagnostics: applyContractErr.diagnostics
+      });
+      for (const sentinel of [akSentinel, skSentinel, sessSentinel, authSentinel, applySessKeySentinel]) {
+        expect(serializedApplyErr).not.toContain(sentinel);
+      }
+
+      // 3) Malformed/non-JSON ApplyUploadInner carrying Auth/SessionKey must also omit rawSample
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.includes("video_generate")) return { ret: "0", data: VIDEO_CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              ret: "0",
+              data: {
+                access_key_id: akSentinel,
+                secret_access_key: skSentinel,
+                session_token: sessSentinel,
+                space_name: "space",
+                upload_domain: "imagex.example.com",
+                region: "sg"
+              }
+            };
+          }
+          if (url.host.startsWith("imagex")) {
+            return {
+              status: 200,
+              text: `{"Result":{"InnerUploadAddress":{"UploadNodes":[{"Auth":"${authSentinel}","SessionKey":"${applySessKeySentinel}"`
+            };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const vodApplyErr = await new DreaminaProvider()
+        .referenceToVideo(
+          { images: [], videos: [VALID_MP4] },
+          { model: videoModel("dreamina_seedance_40_mini"), prompt: "clip", durationSeconds: 4 }
+        )
+        .catch((e: unknown) => e);
+      expect(vodApplyErr).toBeInstanceOf(WebProviderContractError);
+      const vodContractErr = vodApplyErr as WebProviderContractError;
+      expect(vodContractErr.diagnostics.rawSample).toBeUndefined();
+      const serializedVodErr = JSON.stringify({
+        message: vodContractErr.message,
+        diagnostics: vodContractErr.diagnostics
+      });
+      expect(serializedVodErr).not.toContain(authSentinel);
+      expect(serializedVodErr).not.toContain(applySessKeySentinel);
+
+      // 4) HTTP 503 on get_upload_token containing Auth, SessionKey, and secret_access_key
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              status: 503,
+              text: JSON.stringify({
+                Auth: authSentinel,
+                SessionKey: applySessKeySentinel,
+                secret_access_key: skSentinel
+              })
+            };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const token503Err = await new DreaminaProvider()
+        .imageToImage([VALID_PNG], { model: IMAGE_MODEL, prompt: "edit" })
+        .catch((e: unknown) => e);
+      expect(token503Err).toBeInstanceOf(WebProviderContractError);
+      const token503ContractErr = token503Err as WebProviderContractError;
+      expect(token503ContractErr).toMatchObject({
+        provider: "dreamina",
+        code: "TRANSIENT_HTTP_ERROR",
+        phase: "/mweb/v1/get_upload_token",
+        drift: false,
+        diagnostics: { httpStatus: 503 }
+      });
+      expect(token503ContractErr.diagnostics.rawSample).toBeUndefined();
+      const serialized503Err = JSON.stringify({
+        message: token503ContractErr.message,
+        diagnostics: token503ContractErr.diagnostics
+      });
+      for (const sentinel of [authSentinel, applySessKeySentinel, skSentinel]) {
+        expect(serialized503Err).not.toContain(sentinel);
+      }
+
+      // 5) Application error (ret != "0") on get_upload_token whose errmsg embeds credentials
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("get_upload_token")) {
+            return {
+              ret: "2001",
+              errmsg: `token error Auth=${authSentinel} SessionKey=${applySessKeySentinel} sk=${skSentinel}`,
+              data: { secret_access_key: skSentinel }
+            };
+          }
+          return { ret: "0", data: {} };
+        }
+      });
+
+      const tokenRetErr = await new DreaminaProvider()
+        .imageToImage([VALID_PNG], { model: IMAGE_MODEL, prompt: "edit" })
+        .catch((e: unknown) => e);
+      expect(tokenRetErr).toBeInstanceOf(WebProviderContractError);
+      const tokenRetContractErr = tokenRetErr as WebProviderContractError;
+      expect(tokenRetContractErr.diagnostics.rawSample).toBeUndefined();
+      const serializedRetErr = JSON.stringify({
+        message: tokenRetContractErr.message,
+        diagnostics: tokenRetContractErr.diagnostics
+      });
+      for (const sentinel of [authSentinel, applySessKeySentinel, skSentinel]) {
+        expect(serializedRetErr).not.toContain(sentinel);
+      }
+    });
+
+    it("retries HTTP 503 during history polling as TRANSIENT_HTTP_ERROR instead of aborting as API_CONTRACT_DRIFT (F13)", async () => {
+      vi.useFakeTimers();
+      const done = {
+        task: { status: 50 },
+        item_list: [{ image: { large_images: [{ image_url: "https://example.com/a.png" }] } }]
+      };
+      let historyPolls = 0;
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("aigc_draft/generate")) return { ret: "0", data: {} };
+          historyPolls += 1;
+          if (historyPolls <= 2) {
+            return { status: 503, text: "Service Temporarily Unavailable" };
+          }
+          return { ret: "0", data: { [JSON.parse(request.body).submit_ids[0]]: done } };
+        }
+      });
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(VALID_PNG)));
+
+      const pending = new DreaminaProvider().textToImage({ model: IMAGE_MODEL, prompt: "recover 503" });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(Array.from(await pending)).toEqual(Array.from(VALID_PNG));
+      expect(historyPolls).toBe(3);
+
+      // Persistent 503 fails after bounded retries with TRANSIENT_HTTP_ERROR (drift: false).
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+          if (url.pathname.endsWith("aigc_draft/generate")) return { ret: "0", data: {} };
+          return { status: 503, text: "Service Temporarily Unavailable" };
+        }
+      });
+
+      const failed = new DreaminaProvider()
+        .textToImage({ model: IMAGE_MODEL, prompt: "persistent 503" })
+        .catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const err = await failed;
+      expect(err).toBeInstanceOf(WebProviderContractError);
+      expect(err).toMatchObject({
+        provider: "dreamina",
+        code: "TRANSIENT_HTTP_ERROR",
+        phase: "/mweb/v1/get_history_by_ids",
+        drift: false,
+        diagnostics: { httpStatus: 503 }
+      });
+    });
+
+    it("unconditionally rejects short error text and JSON bodies masquerading as downloaded media (F14)", async () => {
+      vi.useFakeTimers();
+      const done = {
+        task: { status: 50 },
+        item_list: [{ image: { large_images: [{ image_url: "https://example.com/a.png" }] } }]
+      };
+      const setupPayload = (bytes: Uint8Array) => {
+        setDreaminaPageRunner({
+          async evaluate(expression: string) {
+            if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+            if (expression.includes("btoa(")) return Buffer.from(bytes).toString("base64");
+            const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+            const url = new URL(request.url);
+            if (url.pathname.endsWith("get_common_config")) return { ret: "0", data: CONFIG };
+            if (url.pathname.endsWith("aigc_draft/generate")) return { ret: "0", data: {} };
+            return { ret: "0", data: { [JSON.parse(request.body).submit_ids[0]]: done } };
+          }
+        });
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(bytes)));
+      };
+
+      for (const badBytes of [
+        new Uint8Array(Buffer.from("error")),
+        new Uint8Array(Buffer.from('{"error":"denied"}')),
+        new Uint8Array([1, 2, 3])
+      ]) {
+        setupPayload(badBytes);
+        const pending = new DreaminaProvider()
+          .textToImage({ model: IMAGE_MODEL, prompt: "bad payload" })
+          .catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(5_000);
+        const err = await pending;
+        expect(err).toBeInstanceOf(WebProviderContractError);
+        expect(err).toMatchObject({
+          provider: "dreamina",
+          code: "POSTCONDITION_FAILED",
+          phase: "download",
+          drift: false
+        });
+      }
+    });
+
+    it("rejects AVIF, video-only MP4, and fabricated/truncated ftyp headers on audio downloads while accepting valid M4A (F14)", async () => {
+      vi.useFakeTimers();
+      const isoBox = (type: string, payload: Uint8Array): Uint8Array => {
+        const out = new Uint8Array(8 + payload.length);
+        const view = new DataView(out.buffer);
+        view.setUint32(0, out.length, false);
+        for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+        out.set(payload, 8);
+        return out;
+      };
+      const concatBytes = (...parts: Uint8Array[]): Uint8Array => {
+        const total = parts.reduce((sum, p) => sum + p.length, 0);
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const p of parts) {
+          out.set(p, offset);
+          offset += p.length;
+        }
+        return out;
+      };
+      const ftypBox = (major: string, compat: string[] = []): Uint8Array =>
+        isoBox(
+          "ftyp",
+          concatBytes(
+            Buffer.from(major, "ascii"),
+            new Uint8Array(4),
+            ...compat.map((brand) => Buffer.from(brand, "ascii"))
+          )
+        );
+      const hdlrBox = (handler: string): Uint8Array =>
+        isoBox("hdlr", concatBytes(new Uint8Array(8), Buffer.from(handler, "ascii"), new Uint8Array(12)));
+      const isoMedia = (major: string, compat: string[], handlers: string[]): Uint8Array => {
+        const tracks = handlers.map((h) => isoBox("trak", isoBox("mdia", hdlrBox(h))));
+        return concatBytes(
+          ftypBox(major, compat),
+          isoBox("moov", concatBytes(...tracks)),
+          isoBox("mdat", new Uint8Array([1, 2, 3, 4]))
+        );
+      };
+
+      const validM4a = isoMedia("M4A ", ["isom", "iso2"], ["soun"]);
+      const validFragmentedM4a = concatBytes(
+        ftypBox("M4A ", ["isom", "iso2"]),
+        isoBox("moov", isoBox("trak", isoBox("mdia", hdlrBox("soun")))),
+        isoBox("moof", new Uint8Array(16)),
+        isoBox("mdat", new Uint8Array([1, 2, 3, 4]))
+      );
+      const avifImage = concatBytes(ftypBox("avif", ["mif1"]), isoBox("mdat", new Uint8Array([1, 2, 3, 4])));
+      const videoOnlyMp4 = isoMedia("isom", ["iso2", "mp41"], ["vide"]);
+      const videoWithM4aBrand = isoMedia("M4A ", ["isom"], ["vide"]);
+      const fabricated12 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+      const fabricatedFtypOnly = ftypBox("M4A ");
+      const truncatedM4a = validM4a.subarray(0, validM4a.length - 5);
+      const emptyMdatM4a = concatBytes(
+        ftypBox("M4A ", ["isom", "iso2"]),
+        isoBox("moov", isoBox("trak", isoBox("mdia", hdlrBox("soun")))),
+        isoBox("mdat", new Uint8Array(0))
+      );
+      const metadataOnlyMoof = concatBytes(
+        ftypBox("M4A ", ["isom", "iso2"]),
+        isoBox("moov", isoBox("trak", isoBox("mdia", hdlrBox("soun")))),
+        isoBox("moof", new Uint8Array(16))
+      );
+      const moofWithEmptyMdat = concatBytes(
+        ftypBox("M4A ", ["isom", "iso2"]),
+        isoBox("moov", isoBox("trak", isoBox("mdia", hdlrBox("soun")))),
+        isoBox("moof", new Uint8Array(16)),
+        isoBox("mdat", new Uint8Array(0))
+      );
+
+      const audioDone = {
+        task: { status: 50 },
+        item_list: [{ audio: { origin_audio: { url: "https://example.com/track.m4a", format: "m4a" } } }]
+      };
+      const setupAudioPayload = (bytes: Uint8Array) => {
+        setDreaminaPageRunner({
+          async evaluate(expression: string) {
+            if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+            if (expression.includes("btoa(")) return Buffer.from(bytes).toString("base64");
+            const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+            const url = new URL(request.url);
+            if (url.pathname.endsWith("aigc_draft/generate")) return { ret: "0", data: {} };
+            return { ret: "0", data: { [JSON.parse(request.body).submit_ids[0]]: audioDone } };
+          }
+        });
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(bytes)));
+      };
+
+      for (const badAudio of [
+        avifImage,
+        videoOnlyMp4,
+        videoWithM4aBrand,
+        fabricated12,
+        fabricatedFtypOnly,
+        truncatedM4a,
+        emptyMdatM4a,
+        metadataOnlyMoof,
+        moofWithEmptyMdat
+      ]) {
+        setupAudioPayload(badAudio);
+        const pending = new DreaminaProvider()
+          .textToSpeechEncoded({ model: "seed_audio_1.5", text: "test audio" })
+          .catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(5_000);
+        const err = await pending;
+        expect(err).toBeInstanceOf(WebProviderContractError);
+        expect(err).toMatchObject({
+          provider: "dreamina",
+          code: "POSTCONDITION_FAILED",
+          phase: "download",
+          drift: false
+        });
+      }
+
+      // Valid M4A audio (regular and fragmented with non-empty mdat) succeeds.
+      for (const goodAudio of [validM4a, validFragmentedM4a]) {
+        setupAudioPayload(goodAudio);
+        const okPending = new DreaminaProvider().textToSpeechEncoded({
+          model: "seed_audio_1.5",
+          text: "valid m4a"
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const okResult = await okPending;
+        expect(Array.from(okResult.data)).toEqual(Array.from(goodAudio));
+        expect(okResult.mimeType).toBe("audio/mp4");
+      }
     });
   });
 });

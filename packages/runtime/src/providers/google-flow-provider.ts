@@ -19,6 +19,7 @@
  * Only the short interactive composer phase is serialized; generation polling
  * and downloads run in parallel across tabs. Local installs only.
  */
+import { createHash } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
@@ -33,6 +34,20 @@ import {
   type ExtensionTabFactory,
   type ExtensionTabSlot
 } from "./extension-tab.js";
+import {
+  FLOW_AGENT_CONTRACT,
+  FLOW_AGENT_MAX_BATCH_SIZE,
+  FLOW_AGENT_MAX_REFERENCES,
+  FlowAgentClient,
+  FlowAgentError,
+  type FlowBatchItemRequest,
+  type FlowConfirmPolicy,
+  type FlowReferenceInput
+} from "./google-flow-agent-client.js";
+import {
+  validateWebMediaBytes,
+  WebProviderContractError
+} from "./web-provider-contract.js";
 import {
   FLOW_IMAGE_SPECS,
   FLOW_VIDEO_SPECS,
@@ -103,28 +118,79 @@ const INLINE_CHIP_SELECTOR =
 const BLOCKING_DIALOG_KEYWORDS =
   "rights to use|terms of service|privacy|verify you|captcha|sign in|log in|agree and continue|consent|policy violation|not available|upgrade";
 const MAX_REFERENCE_IMAGES = 10;
+const DEFAULT_BATCH_COALESCE_MS = 150;
 /** Default maximum concurrent Flow tabs (matches Storyboard batch concurrency). */
 export const MAX_CONCURRENT_IMAGE_TABS = DEFAULT_MAX_CONCURRENT_TABS;
 
 /** Project pathname (`/project/<id>`) currently owned by each active pool slot. */
 const slotProjects = new Map<number, string>();
 
+/**
+ * Set when an opted-in batch temporarily changed Flow's account-level confirmation
+ * preference and bounded restoration inside the submit lock could not be verified.
+ * Subsequent batches reconcile this under the submit lock before proceeding (F18).
+ */
+let confirmRestoreQuarantine: FlowConfirmPolicy | null = null;
+
+let injectedTabOverride = false;
+let batchCoalesceMsOverride: number | null = null;
+
+function effectiveBatchCoalesceMs(): number {
+  if (batchCoalesceMsOverride !== null) {
+    return batchCoalesceMsOverride;
+  }
+  if (injectedTabOverride) {
+    return 0;
+  }
+  if (process.env.NODETOOL_GOOGLE_FLOW_AGENT_BATCH === "0") {
+    return 0;
+  }
+  const envMs = process.env.NODETOOL_GOOGLE_FLOW_BATCH_COALESCE_MS;
+  if (envMs !== undefined && envMs !== "") {
+    const parsed = Number(envMs);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_BATCH_COALESCE_MS;
+}
+
+/**
+ * Override the Flow Agent batch coalescing window in milliseconds.
+ * Pass `0` to disable automatic coalescing (direct single-shot mode), or `null`
+ * to restore the default (`150ms` in production, `0ms` under injected test tabs).
+ */
+export function setGoogleFlowBatchCoalesceMs(ms: number | null): void {
+  batchCoalesceMsOverride = ms === null ? null : Math.max(0, Math.floor(ms));
+}
+
 const flowPool = createExtensionTabPool({
   host: HOST,
   createUrl: `${BASE_URL}/`,
   maxConcurrency: MAX_CONCURRENT_IMAGE_TABS,
   envVar: "NODETOOL_GOOGLE_FLOW_CONCURRENCY",
-  onReset: () => slotProjects.clear(),
+  onReset: () => {
+    slotProjects.clear();
+    confirmRestoreQuarantine = null;
+  },
   onSlotDrop: (slotId) => slotProjects.delete(slotId)
 });
 
 /** Replace the pool with a single injected tab (concurrency = 1). Tests use this to avoid a real browser. */
 export function setGoogleFlowTab(next: ExtensionTab | null): void {
+  injectedTabOverride = next !== null;
+  if (next === null) {
+    batchCoalesceMsOverride = null;
+  }
   flowPool.setSingleTab(next);
 }
 
 /** Inject a tab factory creating one isolated tab per concurrent slot. Pass `null` to restore real tabs. */
 export function setGoogleFlowTabFactory(factory: ExtensionTabFactory | null): void {
+  injectedTabOverride = factory !== null;
+  if (factory === null) {
+    batchCoalesceMsOverride = null;
+  }
   flowPool.setTabFactory(factory);
 }
 
@@ -284,13 +350,21 @@ async function assertNoBlockingChallenge(
     };
   })()`);
   if (state.captcha) {
-    throw new Error(
-      "Google Flow requested a CAPTCHA verification. Complete it in your flow.google.com Chrome tab and try again"
+    throw new WebProviderContractError(
+      "google-flow",
+      "CHALLENGE_DETECTED",
+      "challenge",
+      "Google Flow requested a CAPTCHA verification. Complete it in your flow.google.com Chrome tab and try again",
+      { unexpectedSignals: ["recaptcha_bframe"] }
     );
   }
   if (state.dialog) {
-    throw new Error(
-      `Google Flow is showing a confirmation dialog in Chrome ("${state.dialog.split("\n")[0]}"). Complete it in your flow.google.com tab and try again`
+    throw new WebProviderContractError(
+      "google-flow",
+      "CHALLENGE_DETECTED",
+      "challenge",
+      `Google Flow is showing a confirmation dialog in Chrome ("${state.dialog.split("\n")[0]}"). Complete it in your flow.google.com tab and try again`,
+      { unexpectedSignals: [state.dialog] }
     );
   }
 }
@@ -467,17 +541,103 @@ export async function trustedClick(
   }
 }
 
-/** Close any open Angular CDK overlay menus/popovers. */
+/**
+ * Close ONLY positively identified Flow-owned overlays (settings popover,
+ * dropdown menu, or media picker). Never clicks generic CDK backdrops or
+ * dispatches document-wide Escape, and aborts immediately if an unexpected
+ * modal or CAPTCHA is visible (F6).
+ */
 async function closeOverlays(ctx: FlowTabContext): Promise<void> {
-  await evaluate(ctx, `/*nt:flow:close-overlays*/ (() => {
-    const backdrops = [...document.querySelectorAll(".cdk-overlay-backdrop")];
-    for (const b of backdrops) b.click();
-    const ov = document.querySelector(${JSON.stringify(OVERLAY)});
-    if (ov && ov.querySelector("[role=menu], [role=listbox], button[aria-label='Select model family']")) {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  const res = await evaluate<
+    boolean | number | { captcha?: boolean; blockingDialog?: string | null; closed?: boolean }
+  >(ctx, `/*nt:flow:close-overlays*/ (() => {
+    const blockingRe = new RegExp(${JSON.stringify(BLOCKING_DIALOG_KEYWORDS)}, "i");
+    const isVisible = (el) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const s = window.getComputedStyle(el);
+      return r.width > 20 && r.height > 20 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity || "1") > 0.2;
+    };
+    const captcha = [...document.querySelectorAll('iframe[src*="recaptcha"]')].some((f) =>
+      (f.getAttribute("src") || "").includes("bframe") && isVisible(f)
+    );
+    if (captcha) return { captcha: true, blockingDialog: null, closed: false };
+
+    const isOwnedPicker = (el) => {
+      const text = (el.innerText || el.textContent || "").trim();
+      const hasPickerControls =
+        [...el.querySelectorAll("button")].some((b) => /upload media|add to prompt/i.test(b.innerText || b.textContent || "")) ||
+        Boolean(el.querySelector('input[type="file"]'));
+      return hasPickerControls && !blockingRe.test(text);
+    };
+    const isOwnedSettings = (el) => {
+      const text = (el.innerText || el.textContent || "").trim();
+      const hasSettingsControls = Boolean(
+        el.querySelector("button[aria-label='Select model family'], button[aria-label^='Aspect ratio']")
+      );
+      return hasSettingsControls && !blockingRe.test(text);
+    };
+
+    const unexpectedDialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], mat-dialog-container')].find((el) => {
+      if (!isVisible(el)) return false;
+      if (isOwnedPicker(el) || isOwnedSettings(el)) return false;
+      return true;
+    });
+    if (unexpectedDialog) {
+      return {
+        captcha: false,
+        blockingDialog: (unexpectedDialog.innerText || unexpectedDialog.textContent || "").trim().slice(0, 300) || "Unexpected dialog",
+        closed: false
+      };
     }
-    return backdrops.length;
+
+    const ov = document.querySelector(${JSON.stringify(OVERLAY)});
+    if (!ov) return { captcha: false, blockingDialog: null, closed: false };
+
+    let closed = false;
+    if (ov.querySelector("button[aria-label='Select model family'], button[aria-label^='Aspect ratio'], [role='menu'], [role='menuitemradio'], [role='listbox']")) {
+      const settingsBtn = document.querySelector(${JSON.stringify(SETTINGS_TRIGGER)});
+      if (settingsBtn) {
+        settingsBtn.click();
+        closed = true;
+      }
+    } else if (
+      [...ov.querySelectorAll("button")].some((b) => /upload media|add to prompt/i.test(b.innerText || b.textContent || "")) ||
+      ov.querySelector('input[type="file"]')
+    ) {
+      const closeBtn = ov.querySelector('button[aria-label="Close"], button[aria-label*="Close"]');
+      const addBtn = document.querySelector(${JSON.stringify(ADD_INGREDIENTS_BUTTON)});
+      if (closeBtn) {
+        closeBtn.click();
+        closed = true;
+      } else if (addBtn && addBtn.getAttribute("aria-expanded") === "true") {
+        addBtn.click();
+        closed = true;
+      }
+    }
+    return { captcha: false, blockingDialog: null, closed };
   })()`);
+
+  if (res && typeof res === "object") {
+    if (res.captcha) {
+      throw new WebProviderContractError(
+        "google-flow",
+        "CHALLENGE_DETECTED",
+        "challenge",
+        "Google Flow requested a CAPTCHA verification. Complete it in your flow.google.com Chrome tab and try again",
+        { unexpectedSignals: ["recaptcha_bframe"] }
+      );
+    }
+    if (res.blockingDialog) {
+      throw new WebProviderContractError(
+        "google-flow",
+        "CHALLENGE_DETECTED",
+        "challenge",
+        `Google Flow is showing a confirmation dialog in Chrome ("${res.blockingDialog.split("\n")[0]}"). Complete it in your flow.google.com tab and try again`,
+        { unexpectedSignals: [res.blockingDialog] }
+      );
+    }
+  }
   await sleep(250, ctx.signal);
 }
 
@@ -536,211 +696,433 @@ function projectIdOf(pathOrHref: string): string | null {
   return match?.[1] ?? null;
 }
 
+function throwNotSignedIn(url?: string): never {
+  throw new WebProviderContractError(
+    "google-flow",
+    "NOT_SIGNED_IN",
+    "auth",
+    `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`,
+    url ? { url } : {}
+  );
+}
+
+function isProjectClaimedByOther(slotId: number, projectId: string): boolean {
+  for (const [otherSlotId, claimedId] of slotProjects) {
+    if (otherSlotId !== slotId && claimedId === projectId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getOtherClaimedProjects(slotId: number): Set<string> {
+  const claimed = new Set<string>();
+  for (const [otherSlotId, projectId] of slotProjects) {
+    if (otherSlotId !== slotId) {
+      claimed.add(projectId);
+    }
+  }
+  return claimed;
+}
+
+function tryClaimProject(slotId: number, projectId: string): boolean {
+  if (isProjectClaimedByOther(slotId, projectId)) {
+    return false;
+  }
+  slotProjects.set(slotId, projectId);
+  return true;
+}
+
+function releaseProjectClaim(slotId: number, expectedProjectId?: string): void {
+  if (expectedProjectId === undefined || slotProjects.get(slotId) === expectedProjectId) {
+    slotProjects.delete(slotId);
+  }
+}
+
+/**
+ * Atomically claim an isolated `/project/<id>` page for `ctx.slot` that is not
+ * owned by any sibling pool slot, revalidating ownership after any navigation.
+ */
+async function ensureIsolatedProject(ctx: FlowTabContext): Promise<string> {
+  let status = await readFlowPageStatus(ctx);
+  if (!status.signedIn) {
+    throwNotSignedIn(status.href);
+  }
+
+  let assignedProjectId = projectIdOf(status.pathname);
+  if (assignedProjectId && tryClaimProject(ctx.slot.id, assignedProjectId)) {
+    return assignedProjectId;
+  }
+
+  const findUnclaimedCandidate = (
+    pageStatus: FlowPageStatus
+  ): { href: string; projectId: string } | null => {
+    const candidateHrefs =
+      pageStatus.projectHrefs && pageStatus.projectHrefs.length > 0
+        ? pageStatus.projectHrefs
+        : pageStatus.firstProjectHref
+          ? [pageStatus.firstProjectHref]
+          : [];
+    for (const href of candidateHrefs) {
+      const candidateId = projectIdOf(href);
+      if (candidateId !== null && !isProjectClaimedByOther(ctx.slot.id, candidateId)) {
+        return { href, projectId: candidateId };
+      }
+    }
+    return null;
+  };
+
+  const navigateAndVerifyProject = async (href: string, targetId: string): Promise<string> => {
+    if (!tryClaimProject(ctx.slot.id, targetId)) {
+      throw new Error(
+        "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+      );
+    }
+    try {
+      await ctx.slot.tab.navigate(href, ctx.signal);
+      const after = await readFlowPageStatus(ctx);
+      if (!after.signedIn) {
+        throwNotSignedIn(after.href);
+      }
+      const actualId = projectIdOf(after.pathname);
+      if (!actualId || !tryClaimProject(ctx.slot.id, actualId)) {
+        throw new Error(
+          "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+        );
+      }
+      return actualId;
+    } catch (err) {
+      releaseProjectClaim(ctx.slot.id, targetId);
+      throw err;
+    }
+  };
+
+  const createFreshProject = async (): Promise<string> => {
+    const takenBefore = [...getOtherClaimedProjects(ctx.slot.id)];
+    await evaluate(ctx, `/*nt:flow:new-project*/ (() => {
+      const btn =
+        document.querySelector("button.projects-grid-new-project-button") ||
+        [...document.querySelectorAll("button")].find((b) =>
+          b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+        );
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    const entered = await poll<string | boolean>(
+      ctx,
+      `/*nt:flow:project-url*/ (() => {
+        const m = /^\\/project\\/([^/?#]+)/.exec(location.pathname);
+        const taken = new Set(${JSON.stringify(takenBefore)});
+        return m && !taken.has(m[1]) ? location.pathname : null;
+      })()`,
+      READY_TIMEOUT_MS
+    );
+    if (!entered) {
+      throw new Error(
+        "Could not open a Google Flow project. Open a project at https://flow.google.com and try again"
+      );
+    }
+    const enteredId = typeof entered === "string" ? projectIdOf(entered) : null;
+    if (enteredId && tryClaimProject(ctx.slot.id, enteredId)) {
+      return enteredId;
+    }
+    const afterStatus = await readFlowPageStatus(ctx);
+    if (!afterStatus.signedIn) {
+      throwNotSignedIn(afterStatus.href);
+    }
+    const actualId = projectIdOf(afterStatus.pathname);
+    if (actualId && tryClaimProject(ctx.slot.id, actualId)) {
+      return actualId;
+    }
+    throw new Error(
+      "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+    );
+  };
+
+  // If this tab landed on another active slot's project, switch to an unclaimed
+  // project or return to Flow home so it can open/create its own isolated project.
+  if (assignedProjectId && isProjectClaimedByOther(ctx.slot.id, assignedProjectId)) {
+    const directCandidate = findUnclaimedCandidate(status);
+    if (directCandidate && !status.hasNewProjectButton) {
+      return navigateAndVerifyProject(directCandidate.href, directCandidate.projectId);
+    }
+    await ctx.slot.tab.navigate(`${BASE_URL}/`, ctx.signal);
+    status = await readFlowPageStatus(ctx);
+    if (!status.signedIn) {
+      throwNotSignedIn(status.href);
+    }
+    assignedProjectId = projectIdOf(status.pathname);
+    if (assignedProjectId && tryClaimProject(ctx.slot.id, assignedProjectId)) {
+      return assignedProjectId;
+    }
+  }
+
+  let unclaimed = findUnclaimedCandidate(status);
+
+  // Newly opened Flow tabs expose window.WIZ_global_data in SSR HTML (signedIn: true)
+  // before Angular hydrates <flow-home-page>. Poll for home UI or project redirect first.
+  if (!unclaimed && !status.hasNewProjectButton && !status.hasProjectsTab) {
+    const hydrated = await poll<boolean>(
+      ctx,
+      `/*nt:flow:home-ready*/ Boolean(
+        /^\\/project\\/([^/?#]+)/.test(location.pathname) ||
+        document.querySelector('a[aria-label="Open project"]') ||
+        document.querySelector("button.projects-grid-new-project-button") ||
+        [...document.querySelectorAll("button")].find((b) =>
+          b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+        ) ||
+        [...document.querySelectorAll('button[role="tab"]')].find((b) =>
+          b.getAttribute("aria-selected") !== "true" &&
+          (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
+            /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
+        )
+      )`,
+      READY_TIMEOUT_MS
+    );
+    if (hydrated) {
+      status = await readFlowPageStatus(ctx);
+      if (!status.signedIn) {
+        throwNotSignedIn(status.href);
+      }
+      assignedProjectId = projectIdOf(status.pathname);
+      if (assignedProjectId && tryClaimProject(ctx.slot.id, assignedProjectId)) {
+        return assignedProjectId;
+      }
+      unclaimed = findUnclaimedCandidate(status);
+    }
+  }
+
+  if (!unclaimed && !status.hasNewProjectButton && status.hasProjectsTab) {
+    const clickedProjectsTab = await evaluate<boolean>(ctx, `/*nt:flow:projects-tab*/ (() => {
+      const tab = [...document.querySelectorAll('button[role="tab"]')].find((b) =>
+        b.getAttribute("aria-selected") !== "true" &&
+        (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
+          /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
+      );
+      if (!tab) return false;
+      tab.click();
+      return true;
+    })()`);
+    if (clickedProjectsTab) {
+      await poll<boolean>(
+        ctx,
+        `/*nt:flow:projects-ready*/ Boolean(
+          document.querySelector('a[aria-label="Open project"]') ||
+          document.querySelector("button.projects-grid-new-project-button") ||
+          [...document.querySelectorAll("button")].find((b) =>
+            b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+          )
+        )`,
+        READY_TIMEOUT_MS
+      );
+      status = await readFlowPageStatus(ctx);
+      if (!status.signedIn) {
+        throwNotSignedIn(status.href);
+      }
+      unclaimed = findUnclaimedCandidate(status);
+    }
+  }
+
+  if (getOtherClaimedProjects(ctx.slot.id).size === 0) {
+    if (unclaimed) {
+      return navigateAndVerifyProject(unclaimed.href, unclaimed.projectId);
+    }
+    if (status.hasNewProjectButton) {
+      return createFreshProject();
+    }
+    throw new Error("Open a project in your https://flow.google.com Chrome tab and try again");
+  }
+  if (status.hasNewProjectButton) {
+    return createFreshProject();
+  }
+  if (unclaimed) {
+    return navigateAndVerifyProject(unclaimed.href, unclaimed.projectId);
+  }
+  throw new Error(
+    "Could not open an isolated Google Flow project for concurrent generation. Create another project at https://flow.google.com and try again"
+  );
+}
+
 /**
  * Ensure the Flow tab is signed in, inside a dedicated project not owned by
  * any sibling pool slot, on the All media view, with the Creative Agent
  * sidebar/switch off so the direct media composer is active.
  */
-async function ensureProjectComposerReady(ctx: FlowTabContext): Promise<void> {
-  const otherClaimed = new Set<string>();
-  for (const [slotId, projectId] of slotProjects) {
-    if (slotId !== ctx.slot.id) otherClaimed.add(projectId);
-  }
+const EXISTING_AGENT_CHAT_PATH_RE = /^\/project\/([^/?#]+)\/chat\/([^/?#]+)/i;
 
-  let status = await readFlowPageStatus(ctx);
-  if (!status.signedIn) {
-    throw new Error(
-      `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
-    );
-  }
+function isExistingAgentChatPath(pathname: string): boolean {
+  const match = EXISTING_AGENT_CHAT_PATH_RE.exec(pathname);
+  return Boolean(match && match[2] && match[2].toLowerCase() !== "new");
+}
 
-  let assignedProjectId = projectIdOf(status.pathname);
-  if (assignedProjectId && !otherClaimed.has(assignedProjectId)) {
-    // Already inside a dedicated project not owned by any sibling slot.
-  } else {
-    // If this tab landed on another active slot's project, return to Flow home
-    // so it can open or create its own isolated project.
-    if (assignedProjectId && otherClaimed.has(assignedProjectId)) {
-      await ctx.slot.tab.navigate(`${BASE_URL}/`, ctx.signal);
-      status = await readFlowPageStatus(ctx);
-      if (!status.signedIn) {
-        throw new Error(
-          `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
-        );
+/**
+ * If an idle, clean Flow Agent tab is sitting on an existing chat thread
+ * (`/project/<id>/chat/<uuid>`), navigate back to `/project/<id>` so a fresh
+ * composer and new BrowserChannel XHR are created (L9, L10, L11).
+ * Never navigates away from an active stream, populated draft, or mismatched project.
+ */
+async function ensureFreshAgentChatRoute(
+  ctx: FlowTabContext,
+  assignedProjectId: string
+): Promise<boolean> {
+  const chatState = await evaluate<
+    | boolean
+    | null
+    | {
+        pathname: string;
+        liveProjectId: string | null;
+        editorReady?: boolean;
+        submitOrStopReady?: boolean;
+        isStreaming: boolean;
+        composerDirty: boolean;
       }
-    }
-
-    const pickUnclaimedHref = (pageStatus: FlowPageStatus): string | undefined => {
-      const candidateHrefs =
-        pageStatus.projectHrefs && pageStatus.projectHrefs.length > 0
-          ? pageStatus.projectHrefs
-          : pageStatus.firstProjectHref
-            ? [pageStatus.firstProjectHref]
-            : [];
-      return candidateHrefs.find((href) => {
-        const candidateId = projectIdOf(href);
-        return candidateId !== null && !otherClaimed.has(candidateId);
-      });
-    };
-
-    let unclaimedHref = pickUnclaimedHref(status);
-
-    // Newly opened Flow tabs expose window.WIZ_global_data in SSR HTML (signedIn: true)
-    // before Angular hydrates <flow-home-page>. Poll for home UI or project redirect first.
-    if (!unclaimedHref && !status.hasNewProjectButton && !status.hasProjectsTab) {
-      const hydrated = await poll<boolean>(
-        ctx,
-        `/*nt:flow:home-ready*/ Boolean(
-          /^\\/project\\/([^/?#]+)/.test(location.pathname) ||
-          document.querySelector('a[aria-label="Open project"]') ||
-          document.querySelector("button.projects-grid-new-project-button") ||
-          [...document.querySelectorAll("button")].find((b) =>
-            b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
-          ) ||
-          [...document.querySelectorAll('button[role="tab"]')].find((b) =>
-            b.getAttribute("aria-selected") !== "true" &&
-            (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
-              /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
-          )
-        )`,
-        READY_TIMEOUT_MS
-      );
-      if (hydrated) {
-        status = await readFlowPageStatus(ctx);
-        if (!status.signedIn) {
-          throw new Error(
-            `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
-          );
-        }
-        assignedProjectId = projectIdOf(status.pathname);
-        unclaimedHref = pickUnclaimedHref(status);
-      }
-    }
-
-    if (assignedProjectId && !otherClaimed.has(assignedProjectId)) {
-      // Flow redirected straight into an isolated project during hydration.
-    } else {
-      if (!unclaimedHref && !status.hasNewProjectButton && status.hasProjectsTab) {
-        const clickedProjectsTab = await evaluate<boolean>(ctx, `/*nt:flow:projects-tab*/ (() => {
-          const tab = [...document.querySelectorAll('button[role="tab"]')].find((b) =>
-            b.getAttribute("aria-selected") !== "true" &&
-            (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
-              /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
-          );
-          if (!tab) return false;
-          tab.click();
-          return true;
-        })()`);
-        if (clickedProjectsTab) {
-          await poll<boolean>(
-            ctx,
-            `/*nt:flow:projects-ready*/ Boolean(
-              document.querySelector('a[aria-label="Open project"]') ||
-              document.querySelector("button.projects-grid-new-project-button") ||
-              [...document.querySelectorAll("button")].find((b) =>
-                b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
-              )
-            )`,
-            READY_TIMEOUT_MS
-          );
-          status = await readFlowPageStatus(ctx);
-          if (!status.signedIn) {
-            throw new Error(
-              `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
-            );
-          }
-          unclaimedHref = pickUnclaimedHref(status);
-        }
-      }
-
-      const navigateAndVerifyProject = async (href: string): Promise<string> => {
-        await ctx.slot.tab.navigate(href, ctx.signal);
-        const after = await readFlowPageStatus(ctx);
-        if (!after.signedIn) {
-          throw new Error(
-            `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
-          );
-        }
-        const actualId = projectIdOf(after.pathname);
-        if (!actualId || otherClaimed.has(actualId)) {
-          throw new Error(
-            "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
-          );
-        }
-        return actualId;
-      };
-
-      const createFreshProject = async (): Promise<string> => {
-        await evaluate(ctx, `/*nt:flow:new-project*/ (() => {
-          const btn =
-            document.querySelector("button.projects-grid-new-project-button") ||
-            [...document.querySelectorAll("button")].find((b) =>
-              b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
-            );
-          if (btn) btn.click();
-          return Boolean(btn);
-        })()`);
-        const entered = await poll<string | boolean>(
-          ctx,
-          `/*nt:flow:project-url*/ (() => {
-            const m = /^\\/project\\/([^/?#]+)/.exec(location.pathname);
-            const taken = new Set(${JSON.stringify([...otherClaimed])});
-            return m && !taken.has(m[1]) ? location.pathname : null;
-          })()`,
-          READY_TIMEOUT_MS
-        );
-        if (!entered) {
-          throw new Error(
-            "Could not open a Google Flow project. Open a project at https://flow.google.com and try again"
-          );
-        }
-        const enteredId = typeof entered === "string" ? projectIdOf(entered) : null;
-        if (enteredId && !otherClaimed.has(enteredId)) {
-          return enteredId;
-        }
-        const afterStatus = await readFlowPageStatus(ctx);
-        const actualId = projectIdOf(afterStatus.pathname);
-        if (actualId && !otherClaimed.has(actualId)) {
-          return actualId;
-        }
-        throw new Error(
-          "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
-        );
-      };
-
-      if (otherClaimed.size === 0) {
-        if (unclaimedHref) {
-          assignedProjectId = await navigateAndVerifyProject(unclaimedHref);
-        } else if (status.hasNewProjectButton) {
-          assignedProjectId = await createFreshProject();
-        } else {
-          throw new Error("Open a project in your https://flow.google.com Chrome tab and try again");
-        }
-      } else if (status.hasNewProjectButton) {
-        assignedProjectId = await createFreshProject();
-      } else if (unclaimedHref) {
-        assignedProjectId = await navigateAndVerifyProject(unclaimedHref);
-      } else {
-        throw new Error(
-          "Could not open an isolated Google Flow project for concurrent generation. Create another project at https://flow.google.com and try again"
-        );
-      }
-    }
-  }
-
-  slotProjects.set(ctx.slot.id, assignedProjectId);
-
-  // Wait for either the direct prompt box or the Flow Agent sidebar/switch to finish rendering.
-  const loaded = await poll<boolean>(
+  >(
     ctx,
-    `/*nt:flow:project-ready*/ !!(document.querySelector(${JSON.stringify(PROMPT_BOX)}) || document.querySelector(${JSON.stringify(AGENT_PANEL_CLOSE)}) || document.querySelector(${JSON.stringify(AGENT_SWITCH)}))`,
+    `/*nt:flow:agent-chat-state*/ (() => {
+      const c = ${JSON.stringify(FLOW_AGENT_CONTRACT)};
+      const isVisible = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity || "1") > 0;
+      };
+      const pathname = location.pathname || "";
+      const m = /^\\/project\\/([^/?#]+)/.exec(pathname);
+      const root = document.querySelector(c.composerRoot);
+      const editorEl = root ? root.querySelector('div.ProseMirror[role="textbox"]') : null;
+      const stopEl = document.querySelector(c.stopButtonSelector);
+      const submitEl = document.querySelector(c.submitButtonSelector);
+      const editorReady = Boolean(editorEl && isVisible(editorEl));
+      const submitOrStopReady = Boolean((submitEl && isVisible(submitEl)) || (stopEl && isVisible(stopEl)));
+      const composerText = editorEl ? (editorEl.innerText || editorEl.textContent || "").trim() : "";
+      const ingredientCount = document.querySelectorAll(c.ingredientChipSelector).length;
+      return {
+        pathname,
+        liveProjectId: m ? m[1] : null,
+        editorReady,
+        submitOrStopReady,
+        isStreaming: Boolean(stopEl && isVisible(stopEl)),
+        composerDirty: composerText.length > 0 || ingredientCount > 0
+      };
+    })()`
+  );
+  // Fail closed (F62): only navigate away from an existing chat route when we
+  // positively observe a visible editor AND settled submit/stop controls on the
+  // assigned project with an idle, clean composer.
+  if (
+    !chatState ||
+    typeof chatState !== "object" ||
+    typeof chatState.pathname !== "string" ||
+    chatState.liveProjectId !== assignedProjectId ||
+    chatState.editorReady !== true ||
+    chatState.submitOrStopReady !== true ||
+    chatState.isStreaming ||
+    chatState.composerDirty ||
+    !isExistingAgentChatPath(chatState.pathname)
+  ) {
+    return false;
+  }
+
+  await ctx.slot.tab.navigate(`${BASE_URL}/project/${assignedProjectId}/chat/new`, ctx.signal);
+  return true;
+}
+
+async function ensureProjectComposerReady(
+  ctx: FlowTabContext,
+  options?: { readonly allowUnifiedAgent?: boolean }
+): Promise<{ readonly mode: "direct" | "unified-agent"; readonly projectId: string }> {
+  const claimedProjectId = await ensureIsolatedProject(ctx);
+  const allowUnifiedAgent = Boolean(options?.allowUnifiedAgent);
+
+  // Wait for either the direct prompt box, unified Creative Agent composer (when
+  // allowed for single-shot images/videos), or legacy Agent sidebar/switch toggles (L3, F42, L11, L14).
+  // Precedence: direct `flow-prompt-box` (when it does not wrap `flow-creative-agent-prompt-box`,
+  // or exposes a direct `.settings-trigger-button`) > unified `flow-creative-agent-prompt-box`
+  // (when allowed) > legacy Agent controls requiring a mode transition.
+  // Returns "direct", "unified-agent", or (for legacy test stubs) boolean true.
+  const loaded = await poll<boolean | "direct" | "unified-agent">(
+    ctx,
+    `/*nt:flow:project-ready*/ (() => {
+      const directBox = document.querySelector(${JSON.stringify(PROMPT_BOX)});
+      const agentBox = document.querySelector(${JSON.stringify(FLOW_AGENT_CONTRACT.composerRoot)});
+      const hasDirectSettingsTrigger = Boolean(
+        directBox &&
+        [...directBox.querySelectorAll(".settings-trigger-button")].some(
+          (el) => !agentBox || !agentBox.contains(el)
+        )
+      );
+      const hasDirectPromptBox = Boolean(
+        directBox &&
+        (!agentBox || !directBox.contains(agentBox) || hasDirectSettingsTrigger)
+      );
+      if (hasDirectPromptBox) return "direct";
+      if (${JSON.stringify(allowUnifiedAgent)} && agentBox) {
+        return "unified-agent";
+      }
+      if (
+        document.querySelector(${JSON.stringify(AGENT_PANEL_CLOSE)}) ||
+        document.querySelector(${JSON.stringify(AGENT_SWITCH)})
+      ) {
+        return "direct";
+      }
+      return null;
+    })()`,
     READY_TIMEOUT_MS
   );
   if (!loaded) {
+    releaseProjectClaim(ctx.slot.id, claimedProjectId);
     throw new Error("The Google Flow project editor did not load. Reload your flow.google.com tab and try again");
   }
 
   await assertNoBlockingChallenge(ctx);
+
+  // Unified Agent UI detection (L3, F42): when `flow-prompt-box` is absent and
+  // `flow-creative-agent-prompt-box` is present, route single-shot image/video
+  // generation through a 1-item FlowAgentClient turn carrying the claimed project ID (F40).
+  if (allowUnifiedAgent && loaded === "unified-agent") {
+    const resetToFreshChat = await ensureFreshAgentChatRoute(ctx, claimedProjectId);
+    if (resetToFreshChat) {
+      const reloaded = await poll<boolean>(
+        ctx,
+        `/*nt:flow:agent-ready*/ (() => {
+          const c = ${JSON.stringify(FLOW_AGENT_CONTRACT)};
+          const isVisible = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity || "1") > 0;
+          };
+          const root = document.querySelector(c.composerRoot);
+          if (!root) return false;
+          const editor = root.querySelector('div.ProseMirror[role="textbox"]');
+          const submit = document.querySelector(c.submitButtonSelector);
+          const stop = document.querySelector(c.stopButtonSelector);
+          return Boolean(editor && isVisible(editor) && ((submit && isVisible(submit)) || (stop && isVisible(stop))));
+        })()`,
+        READY_TIMEOUT_MS
+      );
+      if (!reloaded) {
+        releaseProjectClaim(ctx.slot.id, claimedProjectId);
+        throw new Error("The Google Flow project editor did not reload cleanly. Reload your flow.google.com tab and try again");
+      }
+      await assertNoBlockingChallenge(ctx);
+      const after = await readFlowPageStatus(ctx);
+      if (!after.signedIn) {
+        releaseProjectClaim(ctx.slot.id, claimedProjectId);
+        throwNotSignedIn(after.href);
+      }
+      const actualId = projectIdOf(after.pathname);
+      if (!actualId || actualId !== claimedProjectId || !tryClaimProject(ctx.slot.id, actualId)) {
+        releaseProjectClaim(ctx.slot.id, claimedProjectId);
+        throw new Error(
+          "Could not maintain an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+        );
+      }
+      return { mode: "unified-agent", projectId: actualId };
+    }
+    return { mode: "unified-agent", projectId: claimedProjectId };
+  }
+
   await closeOverlays(ctx);
 
   // Close the right-hand Flow Agent panel if it is open, then switch Flow Agent mode OFF.
@@ -788,6 +1170,7 @@ async function ensureProjectComposerReady(ctx: FlowTabContext): Promise<void> {
     return true;
   })()`);
   await sleep(250, ctx.signal);
+  return { mode: "direct", projectId: claimedProjectId };
 }
 
 /** Click a radio button inside the open settings overlay matching `predicate`. */
@@ -1193,35 +1576,38 @@ async function uploadImageInOpenPicker(
   const ext = extForImageMime(mime);
   const uploadStem = `${filenamePrefix}-${Date.now().toString(36)}`;
   const filename = `${uploadStem}.${ext}`;
-  const stageId = await stageBytesInTab(ctx.slot.tab, bytes, ctx.signal);
 
+  // Capture baselines BEFORE staging bytes so no async step runs between
+  // staging and the cleanup try/finally block (F15).
   const beforeOverlayImgs = await snapshotSettledOverlayImages(ctx);
   const beforeFailed = await readFailedUploadTiles(ctx);
 
-  const attachToInputJs = `
-    const attach = (input, st) => {
-      const binary = atob(window.__ntStage[${JSON.stringify(stageId)}]);
-      const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      const dt = new DataTransfer();
-      dt.items.add(new File([data], ${JSON.stringify(filename)}, { type: ${JSON.stringify(mime)} }));
-      input.files = dt.files;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-      if (st && typeof st.origClick === "function") {
-        HTMLInputElement.prototype.click = st.origClick;
-      }
-      delete window.__ntUploadState;
-      if (window.__ntStage) delete window.__ntStage[${JSON.stringify(stageId)}];
-      return { ok: true };
-    };
-  `;
-
+  let stageId: string | null = null;
   let triggered: { ok: boolean; pending?: boolean; reason?: string } = {
     ok: false,
     reason: "Upload media did not open a file input"
   };
   let needsCleanup = true;
   try {
+    stageId = await stageBytesInTab(ctx.slot.tab, bytes, ctx.signal);
+    const attachToInputJs = `
+      const attach = (input, st) => {
+        const binary = atob(window.__ntStage[${JSON.stringify(stageId)}]);
+        const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([data], ${JSON.stringify(filename)}, { type: ${JSON.stringify(mime)} }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        if (st && typeof st.origClick === "function") {
+          HTMLInputElement.prototype.click = st.origClick;
+        }
+        delete window.__ntUploadState;
+        if (window.__ntStage) delete window.__ntStage[${JSON.stringify(stageId)}];
+        return { ok: true };
+      };
+    `;
+
     triggered = await evaluate<{ ok: boolean; pending?: boolean; reason?: string }>(
       ctx,
       `/*nt:flow:upload-trigger*/ (async () => {
@@ -1326,7 +1712,7 @@ async function uploadImageInOpenPicker(
       }
     }
   } finally {
-    if (needsCleanup) {
+    if (needsCleanup && stageId) {
       try {
         await ctx.slot.tab.evaluate(
           `/*nt:flow:upload-cleanup*/ (() => {
@@ -1902,6 +2288,7 @@ async function awaitGeneratedAsset(
       }
       if (
         ctx.signal?.aborted ||
+        error instanceof WebProviderContractError ||
         (error instanceof Error &&
           (error.message.startsWith("Google Flow ") || error.name === "AbortError"))
       ) {
@@ -1923,6 +2310,309 @@ async function awaitGeneratedAsset(
       );
     }
   }
+}
+
+/** One item submitted to {@link GoogleFlowProvider.generateImageBatch}. */
+export interface FlowImageBatchItem {
+  readonly id?: string;
+  readonly prompt: string;
+  readonly images?: readonly Uint8Array[];
+  readonly negativePrompt?: string | null;
+  /** Optional per-item cancellation signal. */
+  readonly signal?: AbortSignal;
+}
+
+/** Options shared across a batch of Flow image requests. */
+export interface FlowImageBatchOptions {
+  readonly modelId: string;
+  readonly aspectRatio?: string | null;
+  readonly resolution?: string | null;
+  readonly width?: number | null;
+  readonly height?: number | null;
+  readonly signal?: AbortSignal;
+  /** Fall back to direct single-shot generation for safe pre-submission failures. Defaults to true. */
+  readonly fallbackToDirect?: boolean;
+  /**
+   * Explicitly opt in to temporarily switching Flow's 'Confirm before generating'
+   * preference from 'Always' to 'Never' (restored in finally). Defaults to false.
+   */
+  readonly allowDisableConfirmation?: boolean;
+}
+
+/** Per-item outcome returned by {@link GoogleFlowProvider.generateImageBatch}. */
+export interface FlowImageBatchOutcome {
+  readonly index: number;
+  readonly id: string;
+  readonly ok: boolean;
+  readonly bytes?: Uint8Array;
+  readonly mediaId?: string | null;
+  readonly error?: string;
+  /** Original typed error when this item failed due to a terminal blocker (F2). */
+  readonly errorCause?: unknown;
+  readonly via: "agent-batch" | "direct-fallback";
+}
+
+interface DeduplicatedChunk {
+  readonly indices: readonly number[];
+  readonly items: readonly FlowBatchItemRequest[];
+  readonly references: readonly FlowReferenceInput[];
+}
+
+/**
+ * Partition `items` into Flow Agent chunks obeying both the 24-item batch limit
+ * and the 100-unique-reference limit, deduplicating identical reference images
+ * by SHA-256 hash within each chunk.
+ */
+function partitionAndDeduplicateImageBatch(
+  items: readonly FlowImageBatchItem[]
+): DeduplicatedChunk[] {
+  const chunks: DeduplicatedChunk[] = [];
+  let curIndices: number[] = [];
+  let curItems: FlowBatchItemRequest[] = [];
+  let curRefs: FlowReferenceInput[] = [];
+  let curHashToKey = new Map<string, string>();
+
+  const flush = (): void => {
+    if (curItems.length === 0) {
+      return;
+    }
+    chunks.push({ indices: curIndices, items: curItems, references: curRefs });
+    curIndices = [];
+    curItems = [];
+    curRefs = [];
+    curHashToKey = new Map<string, string>();
+  };
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]!;
+    const rawImages = (item.images ?? []).filter((b) => b instanceof Uint8Array && b.byteLength > 0);
+    const uniqueHashes = rawImages.map((bytes) => ({
+      bytes,
+      hash: createHash("sha256").update(bytes).digest("hex")
+    }));
+    const newUniqueCount = new Set(
+      uniqueHashes.filter((u) => !curHashToKey.has(u.hash)).map((u) => u.hash)
+    ).size;
+
+    if (
+      curItems.length >= FLOW_AGENT_MAX_BATCH_SIZE ||
+      (curItems.length > 0 && curRefs.length + newUniqueCount > FLOW_AGENT_MAX_REFERENCES)
+    ) {
+      flush();
+    }
+
+    const refKeys: string[] = [];
+    const seenInItem = new Set<string>();
+    for (const { bytes, hash } of uniqueHashes) {
+      let key = curHashToKey.get(hash);
+      if (!key) {
+        const refNum = curRefs.length + 1;
+        key = `ref-${refNum}`;
+        curHashToKey.set(hash, key);
+        curRefs.push({ key, label: `Ref ${refNum}`, bytes });
+      }
+      if (!seenInItem.has(key)) {
+        seenInItem.add(key);
+        refKeys.push(key);
+      }
+    }
+
+    const promptText = buildPromptText(item.prompt, item.negativePrompt);
+    curIndices.push(i);
+    curItems.push({
+      id: item.id ?? `item-${i + 1}`,
+      prompt: promptText,
+      referenceKeys: refKeys
+    });
+  }
+  flush();
+  return chunks;
+}
+
+/**
+ * Ensure the Flow tab is signed in and inside an isolated `/project/<id>` page
+ * with the Creative Agent composer rendered (without switching Agent mode off).
+ */
+async function ensureProjectPageForAgent(ctx: FlowTabContext): Promise<string> {
+  const assignedProjectId = await ensureIsolatedProject(ctx);
+
+  const waitForAgentReady = async (requireAgentOnly: boolean): Promise<void> => {
+    const ready = await poll<boolean>(
+      ctx,
+      `/*nt:flow:agent-ready*/ (() => {
+        const c = ${JSON.stringify(FLOW_AGENT_CONTRACT)};
+        const isVisible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity || "1") > 0;
+        };
+        const root = document.querySelector(c.composerRoot);
+        if (!${JSON.stringify(requireAgentOnly)}) {
+          const directBox = document.querySelector(${JSON.stringify(PROMPT_BOX)});
+          const hasDirectSettingsTrigger = Boolean(
+            directBox &&
+            [...directBox.querySelectorAll(".settings-trigger-button")].some(
+              (el) => !root || !root.contains(el)
+            )
+          );
+          if (
+            directBox &&
+            isVisible(directBox) &&
+            (!root || !directBox.contains(root) || hasDirectSettingsTrigger)
+          ) {
+            return true;
+          }
+        }
+        if (!root) return false;
+        const editor = root.querySelector('div.ProseMirror[role="textbox"]');
+        const submit = document.querySelector(c.submitButtonSelector);
+        const stop = document.querySelector(c.stopButtonSelector);
+        return Boolean(editor && isVisible(editor) && ((submit && isVisible(submit)) || (stop && isVisible(stop))));
+      })()`,
+      READY_TIMEOUT_MS
+    );
+    if (!ready) {
+      releaseProjectClaim(ctx.slot.id, assignedProjectId);
+      throw new Error(
+        "The Google Flow Agent composer did not finish loading. Reload your flow.google.com tab and try again"
+      );
+    }
+  };
+
+  await waitForAgentReady(false);
+  const resetToFreshChat = await ensureFreshAgentChatRoute(ctx, assignedProjectId);
+  if (resetToFreshChat) {
+    await waitForAgentReady(true);
+  }
+  await assertNoBlockingChallenge(ctx);
+
+  // Revalidate exclusive ownership of the EXACT assigned project (F9, F64).
+  const after = await readFlowPageStatus(ctx);
+  if (!after.signedIn) {
+    releaseProjectClaim(ctx.slot.id, assignedProjectId);
+    throwNotSignedIn(after.href);
+  }
+  const actualId = projectIdOf(after.pathname);
+  if (!actualId || actualId !== assignedProjectId || !tryClaimProject(ctx.slot.id, actualId)) {
+    releaseProjectClaim(ctx.slot.id, assignedProjectId);
+    throw new Error(
+      "Could not maintain an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+    );
+  }
+  return actualId;
+}
+
+interface PendingCoalescedImage {
+  readonly prompt: string;
+  readonly images: readonly Uint8Array[];
+  readonly negativePrompt?: string | null;
+  readonly signal?: AbortSignal;
+  readonly resolve: (bytes: Uint8Array) => void;
+  readonly reject: (error: unknown) => void;
+  settled: boolean;
+  abortHandler?: () => void;
+}
+
+interface CoalescingBucket {
+  readonly key: string;
+  readonly modelId: string;
+  readonly ratio: string;
+  readonly resolution?: string | null;
+  readonly entries: PendingCoalescedImage[];
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+const coalescingBuckets = new Map<string, CoalescingBucket>();
+
+function createAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const err = new Error(typeof reason === "string" && reason ? reason : "Aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (error instanceof Error && error.name === "AbortError") {
+    return true;
+  }
+  if (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError") {
+    return true;
+  }
+  return false;
+}
+
+function linkAbortSignals(
+  primary?: AbortSignal,
+  secondary?: AbortSignal
+): { signal: AbortSignal | undefined; cleanup: () => void } {
+  if (!primary) return { signal: secondary, cleanup: () => {} };
+  if (!secondary) return { signal: primary, cleanup: () => {} };
+  const controller = new AbortController();
+  if (primary.aborted) {
+    controller.abort(createAbortError(primary));
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  if (secondary.aborted) {
+    controller.abort(createAbortError(secondary));
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onPrimary = (): void => controller.abort(createAbortError(primary));
+  const onSecondary = (): void => controller.abort(createAbortError(secondary));
+  primary.addEventListener("abort", onPrimary, { once: true });
+  secondary.addEventListener("abort", onSecondary, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      primary.removeEventListener("abort", onPrimary);
+      secondary.removeEventListener("abort", onSecondary);
+    }
+  };
+}
+
+/**
+ * Explicit safe allowlist of pre-submission failures that may fall back from
+ * Flow Agent batch mode to direct single-shot generation.
+ *
+ * Never permits fallback after submission (`submitted === true`), on CAPTCHA or
+ * confirmation challenges, sign-in loss, agent stall cards, aborts, or unknown
+ * runtime errors.
+ */
+function canFallbackToDirect(error: unknown, submitted: boolean): boolean {
+  if (submitted) {
+    return false;
+  }
+  if (isAbortError(error)) {
+    return false;
+  }
+  if (error instanceof WebProviderContractError) {
+    return false;
+  }
+  if (error instanceof FlowAgentError) {
+    if (error.diagnostics.submitted === true) {
+      return false;
+    }
+    if (
+      error.code === "FLOW_DOM_CHANGED" &&
+      (error.phase === "probe" || error.phase === "settings" || error.phase === "compose")
+    ) {
+      return true;
+    }
+    if (error.code === "FLOW_MODEL_OPTION_MISSING" && error.phase === "settings") {
+      return true;
+    }
+    if (error.code === "FLOW_MENTION_SCHEMA_CHANGED" && error.phase === "compose") {
+      return true;
+    }
+    return false;
+  }
+  return false;
 }
 
 function buildPromptText(prompt: string, negativePrompt?: string | null): string {
@@ -1985,6 +2675,7 @@ export class GoogleFlowProvider extends BaseProvider {
       width: params.width,
       height: params.height,
       negativePrompt: params.negativePrompt,
+      batchScope: params.batchScope,
       signal: params.signal
     });
   }
@@ -2002,6 +2693,7 @@ export class GoogleFlowProvider extends BaseProvider {
       width: params.targetWidth,
       height: params.targetHeight,
       negativePrompt: params.negativePrompt,
+      batchScope: params.batchScope,
       signal: params.signal
     });
   }
@@ -2034,7 +2726,10 @@ export class GoogleFlowProvider extends BaseProvider {
           : [image, ...refs];
       return this.runVideoGeneration(params.model.id, params.prompt ?? "", {
         subMode: "ingredients",
+        startImage: image,
+        endImage: params.endImage ?? null,
         ingredientImages,
+        extraReferenceImages: refs,
         aspectRatio: params.aspectRatio,
         resolution: params.resolution,
         durationSeconds: params.durationSeconds,
@@ -2084,6 +2779,418 @@ export class GoogleFlowProvider extends BaseProvider {
     });
   }
 
+  /**
+   * Generate up to 24+ images in batches through Google Flow's native Creative Agent
+   * with SHA-256 reference deduplication, per-frame `@` mention binding, `x1` credit
+   * protection, and optional transparent fallback to direct mode for any failed/missed item.
+   */
+  async generateImageBatch(
+    items: readonly FlowImageBatchItem[],
+    options: FlowImageBatchOptions
+  ): Promise<FlowImageBatchOutcome[]> {
+    if (items.length === 0) {
+      return [];
+    }
+    const spec = imageSpecFor(options.modelId);
+    const ratio = resolveAspectRatio(
+      spec.aspectRatios,
+      options.aspectRatio,
+      options.width,
+      options.height,
+      "16:9"
+    );
+    const fallbackToDirect = options.fallbackToDirect !== false;
+    const chunks = partitionAndDeduplicateImageBatch(items);
+    const outcomes = new Array<FlowImageBatchOutcome>(items.length);
+    let hasAnyPreservedOutcome = false;
+
+    const fillRemainingChunksFailed = (startChunkIdx: number, cause: unknown): void => {
+      const errMsg = cause instanceof Error ? cause.message : String(cause);
+      for (let c = startChunkIdx; c < chunks.length; c += 1) {
+        for (const globalIdx of chunks[c]!.indices) {
+          if (outcomes[globalIdx]) continue;
+          const reqItem = items[globalIdx]!;
+          const itemId = reqItem.id ?? `item-${globalIdx + 1}`;
+          outcomes[globalIdx] = {
+            index: globalIdx,
+            id: itemId,
+            ok: false,
+            mediaId: null,
+            error: reqItem.signal?.aborted ? createAbortError(reqItem.signal).message : errMsg,
+            errorCause: reqItem.signal?.aborted ? createAbortError(reqItem.signal) : cause,
+            via: "agent-batch"
+          };
+        }
+      }
+    };
+
+    for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx += 1) {
+      const chunk = chunks[chunkIdx]!;
+      options.signal?.throwIfAborted();
+
+      // Skip leasing a slot if every item in this chunk was already aborted.
+      if (chunk.indices.every((globalIdx) => items[globalIdx]!.signal?.aborted)) {
+        for (const globalIdx of chunk.indices) {
+          const reqItem = items[globalIdx]!;
+          outcomes[globalIdx] = {
+            index: globalIdx,
+            id: reqItem.id ?? `item-${globalIdx + 1}`,
+            ok: false,
+            error: createAbortError(reqItem.signal).message,
+            via: "agent-batch"
+          };
+        }
+        continue;
+      }
+
+      let activeGlobalIndices: number[] = chunk.indices.filter(
+        (globalIdx) => !items[globalIdx]!.signal?.aborted
+      );
+      let chunkResult: Awaited<ReturnType<FlowAgentClient["observeAndDownloadBatch"]>> | null = null;
+      let batchError: unknown = null;
+      let chunkSubmitted = false;
+      let allowChunkFallback = false;
+
+      try {
+        chunkResult = await flowPool.run({
+          signal: options.signal,
+          submit: async (slot) => {
+            const ctx: FlowTabContext = { slot, signal: options.signal };
+            const claimedProjectId = await ensureProjectPageForAgent(ctx);
+            const client = new FlowAgentClient({ tab: slot.tab });
+            return withSubmitFocusLock(options.signal, async () => {
+              // Recompute active items & references AFTER acquiring slot + submit lock
+              // so items aborted while waiting are excluded before upload & submit (F8).
+              const freshGlobalIndices: number[] = [];
+              const freshBatchItems: FlowImageBatchItem[] = [];
+              for (const globalIdx of chunk.indices) {
+                const reqItem = items[globalIdx]!;
+                if (reqItem.signal?.aborted) {
+                  outcomes[globalIdx] = {
+                    index: globalIdx,
+                    id: reqItem.id ?? `item-${globalIdx + 1}`,
+                    ok: false,
+                    error: createAbortError(reqItem.signal).message,
+                    via: "agent-batch"
+                  };
+                  continue;
+                }
+                freshGlobalIndices.push(globalIdx);
+                freshBatchItems.push(reqItem);
+              }
+              activeGlobalIndices = freshGlobalIndices;
+              if (freshGlobalIndices.length === 0) {
+                return null;
+              }
+              const freshChunk = partitionAndDeduplicateImageBatch(freshBatchItems)[0]!;
+              const freshChunkItems: FlowBatchItemRequest[] = freshChunk.items.map((item, localIdx) => {
+                const globalIdx = freshGlobalIndices[localIdx]!;
+                const reqItem = items[globalIdx]!;
+                return {
+                  ...item,
+                  id: reqItem.id ?? `item-${globalIdx + 1}`,
+                  signal: reqItem.signal
+                };
+              });
+
+              if (confirmRestoreQuarantine !== null) {
+                // Verify the tab is still on the claimed project before touching settings (F40).
+                await client.probeContract(
+                  { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: claimedProjectId },
+                  options.signal
+                );
+                const reconciled = await client.restoreSettings(
+                  {
+                    previousConfirm: confirmRestoreQuarantine,
+                    changedConfirm: true
+                  },
+                  { expectedProjectId: claimedProjectId }
+                );
+                if (reconciled) {
+                  confirmRestoreQuarantine = null;
+                } else if (!options.allowDisableConfirmation) {
+                  throw new FlowAgentError(
+                    "FLOW_CHALLENGE_DETECTED",
+                    "settings",
+                    `Google Flow confirmation preference could not be restored to "${confirmRestoreQuarantine}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
+                  );
+                }
+              }
+
+              const batchSettings: {
+                modelLabel: string;
+                aspectRatio: string;
+                resolution: string | undefined;
+                outputCount: number;
+                confirmBeforeGenerating: "never";
+                allowDisableConfirmation?: boolean;
+              } = {
+                modelLabel: spec.menuLabel,
+                aspectRatio: ratio,
+                resolution: options.resolution ?? undefined,
+                outputCount: 1,
+                confirmBeforeGenerating: "never"
+              };
+              if (options.allowDisableConfirmation) {
+                batchSettings.allowDisableConfirmation = true;
+              }
+              const prepared = await client.prepareAndSubmitBatch(
+                {
+                  mediaType: "image",
+                  references: freshChunk.references,
+                  items: freshChunkItems,
+                  expectedProjectId: claimedProjectId,
+                  allowResetComposer: false,
+                  settings: batchSettings,
+                  download: true,
+                  strict: false,
+                  onSubmitted: () => {
+                    chunkSubmitted = true;
+                  },
+                  onConfirmRestorationPending: (previousConfirm) => {
+                    confirmRestoreQuarantine = previousConfirm;
+                  }
+                },
+                options.signal
+              );
+              if (prepared.confirmRestorationPending) {
+                confirmRestoreQuarantine = prepared.settingsChange.previousConfirm ?? "always";
+              }
+              chunkSubmitted = chunkSubmitted || prepared.submitted;
+              return { client, prepared };
+            });
+          },
+          waitAndDownload: async (_slot, state) => {
+            if (!state) {
+              return null;
+            }
+            return state.client.observeAndDownloadBatch(state.prepared, options.signal);
+          }
+        });
+      } catch (error) {
+        // Extract any partial succeeded items / mediaIds preserved on a terminal
+        // download or stream error before deciding whether to throw or return (F2).
+        if (
+          error instanceof FlowAgentError &&
+          Array.isArray(error.diagnostics.partialItems) &&
+          error.diagnostics.partialItems.length > 0
+        ) {
+          // Index partialItems safely by (itemIndex, itemId) and unique itemId so
+          // compacted or reordered partial results can never attribute a sibling's
+          // generated mediaId to the wrong/cancelled shot (F23).
+          const idCounts = new Map<string, number>();
+          const byId = new Map<string, (typeof error.diagnostics.partialItems)[number]>();
+          const byIndex = new Map<number, (typeof error.diagnostics.partialItems)[number]>();
+          for (const part of error.diagnostics.partialItems) {
+            if (typeof part.itemId === "string" && part.itemId.length > 0) {
+              idCounts.set(part.itemId, (idCounts.get(part.itemId) ?? 0) + 1);
+              byId.set(part.itemId, part);
+            }
+            if (typeof part.itemIndex === "number" && !byIndex.has(part.itemIndex)) {
+              byIndex.set(part.itemIndex, part);
+            }
+          }
+          for (let localIdx = 0; localIdx < activeGlobalIndices.length; localIdx += 1) {
+            const globalIdx = activeGlobalIndices[localIdx]!;
+            const reqItem = items[globalIdx]!;
+            const itemId = reqItem.id ?? `item-${globalIdx + 1}`;
+            const byIdxMatch = byIndex.get(localIdx);
+            const exactPairMatch =
+              byIdxMatch && (!byIdxMatch.itemId || byIdxMatch.itemId === itemId) ? byIdxMatch : undefined;
+            const uniqueIdMatch = idCounts.get(itemId) === 1 ? byId.get(itemId) : undefined;
+            const matched = exactPairMatch ?? uniqueIdMatch;
+            if (!matched) continue;
+            if (reqItem.signal?.aborted) {
+              if (matched.mediaId) {
+                hasAnyPreservedOutcome = true;
+              }
+              outcomes[globalIdx] = {
+                index: globalIdx,
+                id: itemId,
+                ok: false,
+                mediaId: matched.mediaId ?? null,
+                error: createAbortError(reqItem.signal).message,
+                errorCause: createAbortError(reqItem.signal),
+                via: "agent-batch"
+              };
+              continue;
+            }
+            const isMatchedSuccess =
+              matched.status === "succeeded" &&
+              Boolean(matched.bytes && matched.bytes.byteLength > 0) &&
+              !matched.referenceMismatch &&
+              matched.matchConfidence !== "unmatched";
+            if (isMatchedSuccess) {
+              hasAnyPreservedOutcome = true;
+              outcomes[globalIdx] = {
+                index: globalIdx,
+                id: itemId,
+                ok: true,
+                bytes: matched.bytes,
+                mediaId: matched.mediaId,
+                via: "agent-batch"
+              };
+            } else {
+              if (matched.mediaId) {
+                hasAnyPreservedOutcome = true;
+              }
+              outcomes[globalIdx] = {
+                index: globalIdx,
+                id: itemId,
+                ok: false,
+                mediaId: matched.mediaId ?? null,
+                error: matched.errorMessage ?? error.message,
+                errorCause: error,
+                via: "agent-batch"
+              };
+            }
+          }
+        }
+
+        if (options.signal?.aborted || !canFallbackToDirect(error, chunkSubmitted)) {
+          // Preserve earlier succeeded items and generated mediaIds on terminal
+          // blockers instead of discarding paid work; stop further chunks (F2).
+          if (!options.signal?.aborted && hasAnyPreservedOutcome) {
+            fillRemainingChunksFailed(chunkIdx, error);
+            return outcomes;
+          }
+          throw error;
+        }
+        batchError = error;
+        allowChunkFallback = fallbackToDirect;
+        log.warn("Google Flow Agent batch fell back to direct mode before submission", {
+          count: activeGlobalIndices.length,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+
+      if (activeGlobalIndices.length === 0) {
+        continue;
+      }
+
+      const fallbackQueue: number[] = [];
+      for (let localIdx = 0; localIdx < activeGlobalIndices.length; localIdx += 1) {
+        const globalIdx = activeGlobalIndices[localIdx]!;
+        if (outcomes[globalIdx]) continue;
+        const reqItem = items[globalIdx]!;
+        const itemId = reqItem.id ?? `item-${globalIdx + 1}`;
+        const matched = chunkResult?.items[localIdx];
+        if (reqItem.signal?.aborted) {
+          if (matched?.mediaId) {
+            hasAnyPreservedOutcome = true;
+          }
+          outcomes[globalIdx] = {
+            index: globalIdx,
+            id: itemId,
+            ok: false,
+            mediaId: matched?.mediaId ?? null,
+            error: createAbortError(reqItem.signal).message,
+            via: "agent-batch"
+          };
+          continue;
+        }
+        const isMatchedSuccess =
+          Boolean(matched) &&
+          matched!.status === "succeeded" &&
+          Boolean(matched!.bytes && matched!.bytes.byteLength > 0) &&
+          !matched!.referenceMismatch &&
+          matched!.matchConfidence !== "unmatched";
+        if (isMatchedSuccess) {
+          hasAnyPreservedOutcome = true;
+          outcomes[globalIdx] = {
+            index: globalIdx,
+            id: itemId,
+            ok: true,
+            bytes: matched!.bytes,
+            mediaId: matched!.mediaId,
+            via: "agent-batch"
+          };
+        } else if (allowChunkFallback && !chunkSubmitted) {
+          fallbackQueue.push(globalIdx);
+        } else {
+          if (matched?.mediaId) {
+            hasAnyPreservedOutcome = true;
+          }
+          outcomes[globalIdx] = {
+            index: globalIdx,
+            id: itemId,
+            ok: false,
+            mediaId: matched?.mediaId ?? null,
+            error:
+              matched?.errorMessage ??
+              (matched?.referenceMismatch
+                ? "Flow Agent reference mismatch"
+                : matched?.matchConfidence === "unmatched"
+                  ? "Flow Agent output correlation unmatched"
+                  : matched?.status === "succeeded"
+                    ? "Flow Agent media download missing"
+                    : undefined) ??
+              (batchError instanceof Error ? batchError.message : "Flow Agent batch failed"),
+            via: "agent-batch"
+          };
+        }
+      }
+
+      if (fallbackQueue.length > 0) {
+        await Promise.all(
+          fallbackQueue.map(async (globalIdx) => {
+            const reqItem = items[globalIdx]!;
+            const itemId = reqItem.id ?? `item-${globalIdx + 1}`;
+            if (reqItem.signal?.aborted) {
+              outcomes[globalIdx] = {
+                index: globalIdx,
+                id: itemId,
+                ok: false,
+                error: createAbortError(reqItem.signal).message,
+                via: "direct-fallback"
+              };
+              return;
+            }
+            const linked = linkAbortSignals(options.signal, reqItem.signal);
+            try {
+              const bytes = await this.runDirectImageGeneration(
+                options.modelId,
+                reqItem.prompt,
+                reqItem.images ?? [],
+                {
+                  aspectRatio: ratio,
+                  resolution: options.resolution,
+                  negativePrompt: reqItem.negativePrompt,
+                  signal: linked.signal,
+                  allowUnifiedAgent: false
+                }
+              );
+              hasAnyPreservedOutcome = true;
+              outcomes[globalIdx] = {
+                index: globalIdx,
+                id: itemId,
+                ok: true,
+                bytes,
+                via: "direct-fallback"
+              };
+            } catch (err) {
+              if (options.signal?.aborted || (!reqItem.signal?.aborted && isAbortError(err))) {
+                throw err;
+              }
+              outcomes[globalIdx] = {
+                index: globalIdx,
+                id: itemId,
+                ok: false,
+                error: err instanceof Error ? err.message : String(err),
+                errorCause: err,
+                via: "direct-fallback"
+              };
+            } finally {
+              linked.cleanup();
+            }
+          })
+        );
+      }
+    }
+
+    return outcomes;
+  }
+
   private async runImageGeneration(
     modelId: string,
     prompt: string,
@@ -2094,6 +3201,7 @@ export class GoogleFlowProvider extends BaseProvider {
       width?: number | null;
       height?: number | null;
       negativePrompt?: string | null;
+      batchScope?: string | null;
       signal?: AbortSignal;
     }
   ): Promise<Uint8Array> {
@@ -2108,27 +3216,337 @@ export class GoogleFlowProvider extends BaseProvider {
     const text = buildPromptText(prompt, options.negativePrompt);
     if (!text) throw new Error("Google Flow image generation needs a prompt");
 
+    const coalesceMs = effectiveBatchCoalesceMs();
+    const batchScope = typeof options.batchScope === "string" ? options.batchScope.trim() : "";
+    if (coalesceMs <= 0 || !batchScope) {
+      return this.runDirectImageGeneration(modelId, prompt, images, { ...options, aspectRatio: ratio });
+    }
+
+    options.signal?.throwIfAborted();
+    return new Promise<Uint8Array>((resolve, reject) => {
+      const bucketKey = `${batchScope}|${modelId}|${ratio}|${options.resolution ?? ""}`;
+      let bucket = coalescingBuckets.get(bucketKey);
+      if (!bucket) {
+        bucket = {
+          key: bucketKey,
+          modelId,
+          ratio,
+          resolution: options.resolution,
+          entries: [],
+          timer: null
+        };
+        coalescingBuckets.set(bucketKey, bucket);
+      }
+
+      const entry: PendingCoalescedImage = {
+        prompt,
+        images,
+        negativePrompt: options.negativePrompt,
+        signal: options.signal,
+        resolve,
+        reject,
+        settled: false
+      };
+
+      const settleResolve = (item: PendingCoalescedImage, bytes: Uint8Array): void => {
+        if (item.settled) return;
+        item.settled = true;
+        item.resolve(bytes);
+      };
+      const settleReject = (item: PendingCoalescedImage, err: unknown): void => {
+        if (item.settled) return;
+        item.settled = true;
+        item.reject(err);
+      };
+
+      const flushBucket = (target: CoalescingBucket): void => {
+        if (target.timer !== null) {
+          clearTimeout(target.timer);
+          target.timer = null;
+        }
+        if (coalescingBuckets.get(target.key) === target) {
+          coalescingBuckets.delete(target.key);
+        }
+        const active: PendingCoalescedImage[] = [];
+        for (const e of target.entries) {
+          if (e.abortHandler && e.signal) {
+            e.signal.removeEventListener("abort", e.abortHandler);
+            e.abortHandler = undefined;
+          }
+          if (e.settled) {
+            continue;
+          }
+          if (e.signal?.aborted) {
+            settleReject(e, createAbortError(e.signal));
+            continue;
+          }
+          active.push(e);
+        }
+        if (active.length === 0) {
+          return;
+        }
+        if (active.length === 1) {
+          const solo = active[0]!;
+          void this.runDirectImageGeneration(target.modelId, solo.prompt, solo.images, {
+            aspectRatio: target.ratio,
+            resolution: target.resolution,
+            negativePrompt: solo.negativePrompt,
+            signal: solo.signal
+          }).then(
+            (bytes) => settleResolve(solo, bytes),
+            (err) => settleReject(solo, err)
+          );
+          return;
+        }
+
+        // 2..24 concurrent compatible requests in the same batchScope -> ONE Flow Agent batch.
+        const batchController = new AbortController();
+        const postFlushCleanups: Array<() => void> = [];
+        const cleanupPostFlushListeners = (): void => {
+          for (const cleanup of postFlushCleanups) {
+            cleanup();
+          }
+          postFlushCleanups.length = 0;
+        };
+
+        for (const item of active) {
+          if (!item.signal) continue;
+          const onItemAbort = (): void => {
+            settleReject(item, createAbortError(item.signal));
+            if (active.every((e) => e.settled || e.signal?.aborted)) {
+              batchController.abort(createAbortError(item.signal));
+            }
+          };
+          item.signal.addEventListener("abort", onItemAbort, { once: true });
+          postFlushCleanups.push(() => item.signal?.removeEventListener("abort", onItemAbort));
+        }
+
+        void this.generateImageBatch(
+          active.map((e, idx) => ({
+            id: `batch-${idx + 1}`,
+            prompt: e.prompt,
+            images: e.images,
+            negativePrompt: e.negativePrompt,
+            signal: e.signal
+          })),
+          {
+            modelId: target.modelId,
+            aspectRatio: target.ratio,
+            resolution: target.resolution,
+            signal: batchController.signal,
+            fallbackToDirect: true
+          }
+        ).then(
+          (outcomes) => {
+            cleanupPostFlushListeners();
+            for (let i = 0; i < active.length; i += 1) {
+              const item = active[i]!;
+              if (item.settled) continue;
+              const out = outcomes[i];
+              if (item.signal?.aborted) {
+                settleReject(item, createAbortError(item.signal));
+              } else if (out?.ok && out.bytes) {
+                settleResolve(item, out.bytes);
+              } else {
+                settleReject(item, out?.errorCause ?? new Error(out?.error ?? "Google Flow batch generation failed"));
+              }
+            }
+          },
+          (err) => {
+            cleanupPostFlushListeners();
+            for (const item of active) {
+              if (item.settled) continue;
+              if (item.signal?.aborted) {
+                settleReject(item, createAbortError(item.signal));
+              } else {
+                settleReject(item, err);
+              }
+            }
+          }
+        );
+      };
+
+      if (options.signal) {
+        const onAbort = (): void => {
+          const idx = bucket!.entries.indexOf(entry);
+          if (idx !== -1) {
+            bucket!.entries.splice(idx, 1);
+            entry.abortHandler = undefined;
+            settleReject(entry, createAbortError(options.signal));
+            if (bucket!.entries.length === 0 && bucket!.timer !== null) {
+              clearTimeout(bucket!.timer);
+              bucket!.timer = null;
+              if (coalescingBuckets.get(bucket!.key) === bucket) {
+                coalescingBuckets.delete(bucket!.key);
+              }
+            }
+          }
+        };
+        entry.abortHandler = onAbort;
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+
+      bucket.entries.push(entry);
+      if (bucket.entries.length >= FLOW_AGENT_MAX_BATCH_SIZE) {
+        flushBucket(bucket);
+      } else if (bucket.timer === null) {
+        bucket.timer = setTimeout(() => flushBucket(bucket!), coalesceMs);
+        bucket.timer.unref?.();
+      }
+    });
+  }
+
+  private async runDirectImageGeneration(
+    modelId: string,
+    prompt: string,
+    images: readonly Uint8Array[],
+    options: {
+      aspectRatio?: string | null;
+      resolution?: string | null;
+      width?: number | null;
+      height?: number | null;
+      negativePrompt?: string | null;
+      signal?: AbortSignal;
+      /**
+       * When true (default for standalone single-shot calls), routes through a
+       * 1-item FlowAgentClient turn if the live Flow UI renders ONLY the unified
+       * `flow-creative-agent-prompt-box` without `flow-prompt-box` (L3).
+       * Set to false when called as a fallback from `generateImageBatch`.
+       */
+      allowUnifiedAgent?: boolean;
+    }
+  ): Promise<Uint8Array> {
+    const spec = imageSpecFor(modelId);
+    const ratio = resolveAspectRatio(
+      spec.aspectRatios,
+      options.aspectRatio,
+      options.width,
+      options.height,
+      "16:9"
+    );
+    const text = buildPromptText(prompt, options.negativePrompt);
+    if (!text) throw new Error("Google Flow image generation needs a prompt");
+    const allowUnifiedAgent = options.allowUnifiedAgent !== false;
+
     return flowPool.run({
       signal: options.signal,
       submit: async (slot) => {
         const ctx: FlowTabContext = { slot, signal: options.signal };
-        await ensureProjectComposerReady(ctx);
+        const { mode: composerMode, projectId: claimedProjectId } = await ensureProjectComposerReady(ctx, {
+          allowUnifiedAgent
+        });
+
+        if (composerMode === "unified-agent") {
+          const singleChunk = partitionAndDeduplicateImageBatch([
+            {
+              id: "single-1",
+              prompt,
+              negativePrompt: options.negativePrompt,
+              images,
+              signal: options.signal
+            }
+          ])[0]!;
+          const client = new FlowAgentClient({ tab: slot.tab });
+          return withSubmitFocusLock(options.signal, async () => {
+            if (confirmRestoreQuarantine !== null) {
+              // Verify the tab is still on the claimed project before touching settings (F40).
+              await client.probeContract(
+                { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: claimedProjectId },
+                options.signal
+              );
+              const reconciled = await client.restoreSettings(
+                {
+                  previousConfirm: confirmRestoreQuarantine,
+                  changedConfirm: true
+                },
+                { expectedProjectId: claimedProjectId }
+              );
+              if (reconciled) {
+                confirmRestoreQuarantine = null;
+              } else {
+                throw new FlowAgentError(
+                  "FLOW_CHALLENGE_DETECTED",
+                  "settings",
+                  `Google Flow confirmation preference could not be restored to "${confirmRestoreQuarantine}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
+                );
+              }
+            }
+            const prepared = await client.prepareAndSubmitBatch(
+              {
+                mediaType: "image",
+                references: singleChunk.references,
+                items: [
+                  {
+                    ...singleChunk.items[0]!,
+                    id: "single-1",
+                    signal: options.signal
+                  }
+                ],
+                expectedProjectId: claimedProjectId,
+                allowResetComposer: false,
+                settings: {
+                  modelLabel: spec.menuLabel,
+                  aspectRatio: ratio,
+                  resolution: options.resolution ?? undefined,
+                  outputCount: 1,
+                  confirmBeforeGenerating: "never"
+                },
+                download: true,
+                strict: false,
+                onConfirmRestorationPending: (previousConfirm) => {
+                  confirmRestoreQuarantine = previousConfirm;
+                }
+              },
+              options.signal
+            );
+            if (prepared.confirmRestorationPending) {
+              confirmRestoreQuarantine = prepared.settingsChange.previousConfirm ?? "always";
+            }
+            return { mode: "unified-agent" as const, client, prepared };
+          });
+        }
+
         await configureImageSettings(ctx, spec, ratio, options.resolution);
         await clearComposerAttachments(ctx);
         await attachIngredientImages(ctx, images);
 
         const before = await readGridBaseline(ctx, IMAGE_TIMEOUT_MS);
         await submitPrompt(ctx, text, before.pendingCount, before.tileCount);
-        return before;
+        return { mode: "direct" as const, before };
       },
-      waitAndDownload: async (slot, before) => {
+      waitAndDownload: async (slot, state) => {
+        if (state.mode === "unified-agent") {
+          const result = await state.client.observeAndDownloadBatch(state.prepared, options.signal);
+          const matched = result.items[0];
+          if (
+            matched &&
+            matched.status === "succeeded" &&
+            matched.bytes &&
+            matched.bytes.byteLength > 0 &&
+            !matched.referenceMismatch &&
+            matched.matchConfidence !== "unmatched"
+          ) {
+            return matched.bytes;
+          }
+          throw new Error(
+            matched?.errorMessage ??
+              (matched?.referenceMismatch
+                ? "Google Flow Agent reference mismatch"
+                : matched?.matchConfidence === "unmatched"
+                  ? "Google Flow Agent output correlation unmatched"
+                  : "Google Flow Agent single-shot image generation failed")
+          );
+        }
+
         const ctx: FlowTabContext = { slot, signal: options.signal };
-        const baseUrl = await awaitGeneratedAsset(ctx, "image", before, IMAGE_TIMEOUT_MS);
-        return slot.tab.download(
+        const baseUrl = await awaitGeneratedAsset(ctx, "image", state.before, IMAGE_TIMEOUT_MS);
+        const bytes = await slot.tab.download(
           flowImageDownloadUrl(baseUrl),
           DOWNLOAD_TIMEOUT_MS,
           options.signal
         );
+        validateWebMediaBytes({ provider: "google-flow", mediaType: "image", bytes, url: baseUrl });
+        return bytes;
       }
     });
   }
@@ -2141,6 +3559,8 @@ export class GoogleFlowProvider extends BaseProvider {
       startImage?: Uint8Array;
       endImage?: Uint8Array | null;
       ingredientImages?: readonly Uint8Array[];
+      /** Extra reference images besides startImage/endImage for unified Agent routing. */
+      extraReferenceImages?: readonly Uint8Array[];
       aspectRatio?: string | null;
       resolution?: string | null;
       durationSeconds?: number | null;
@@ -2169,7 +3589,139 @@ export class GoogleFlowProvider extends BaseProvider {
       signal: options.signal,
       submit: async (slot) => {
         const ctx: FlowTabContext = { slot, signal: options.signal };
-        await ensureProjectComposerReady(ctx);
+        const { mode: composerMode, projectId: claimedProjectId } = await ensureProjectComposerReady(ctx, {
+          allowUnifiedAgent: true
+        });
+
+        if (composerMode === "unified-agent") {
+          const references: FlowReferenceInput[] = [];
+          const hashToKey = new Map<string, string>();
+          let refSeq = 0;
+          const registerRef = (bytes: Uint8Array, labelPrefix: string): string => {
+            const hash = createHash("sha256").update(bytes).digest("hex");
+            const existing = hashToKey.get(hash);
+            if (existing) {
+              return existing;
+            }
+            refSeq += 1;
+            const mime = detectImageMime(bytes);
+            const ext = extForImageMime(mime);
+            const key = `${labelPrefix}-${refSeq}`;
+            hashToKey.set(hash, key);
+            references.push({
+              key,
+              label: key,
+              filename: `${key}.${ext}`,
+              bytes
+            });
+            return key;
+          };
+
+          const startFrameKey =
+            options.startImage && options.startImage.length > 0
+              ? registerRef(options.startImage, "start-frame")
+              : undefined;
+          const endFrameKey =
+            options.endImage && options.endImage.length > 0
+              ? registerRef(options.endImage, "end-frame")
+              : undefined;
+          const extraImages = options.startImage
+            ? (options.extraReferenceImages ?? [])
+            : (options.ingredientImages ?? []);
+          const referenceKeys: string[] = [];
+          const seenRefKeys = new Set<string>(
+            [startFrameKey, endFrameKey].filter((k): k is string => typeof k === "string")
+          );
+          for (const imgBytes of extraImages) {
+            if (!imgBytes || imgBytes.length === 0) {
+              continue;
+            }
+            const key = registerRef(imgBytes, "ref");
+            if (!seenRefKeys.has(key)) {
+              seenRefKeys.add(key);
+              referenceKeys.push(key);
+            }
+          }
+
+          const basePrompt =
+            text ||
+            (endFrameKey
+              ? "Animate smoothly from the starting frame to the ending frame."
+              : "Animate this starting frame smoothly with natural motion.");
+          const videoPromptParts = [basePrompt];
+          if (options.durationSeconds != null) {
+            videoPromptParts.push(`Duration: ${options.durationSeconds} seconds.`);
+          }
+          if (options.resolution) {
+            videoPromptParts.push(`Resolution: ${options.resolution}.`);
+          }
+          const videoPrompt = videoPromptParts.join(" ");
+
+          const client = new FlowAgentClient({
+            tab: slot.tab,
+            defaultBatchTimeoutMs: timeoutMs
+          });
+          return withSubmitFocusLock(options.signal, async () => {
+            if (confirmRestoreQuarantine !== null) {
+              await client.probeContract(
+                { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: claimedProjectId },
+                options.signal
+              );
+              const reconciled = await client.restoreSettings(
+                {
+                  previousConfirm: confirmRestoreQuarantine,
+                  changedConfirm: true
+                },
+                { expectedProjectId: claimedProjectId }
+              );
+              if (reconciled) {
+                confirmRestoreQuarantine = null;
+              } else {
+                throw new FlowAgentError(
+                  "FLOW_CHALLENGE_DETECTED",
+                  "settings",
+                  `Google Flow confirmation preference could not be restored to "${confirmRestoreQuarantine}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
+                );
+              }
+            }
+            const prepared = await client.prepareAndSubmitBatch(
+              {
+                mediaType: "video",
+                references,
+                items: [
+                  {
+                    id: "single-video-1",
+                    prompt: videoPrompt,
+                    startFrameKey,
+                    endFrameKey,
+                    referenceKeys,
+                    signal: options.signal
+                  }
+                ],
+                expectedProjectId: claimedProjectId,
+                allowResetComposer: false,
+                timeoutMs,
+                settings: {
+                  modelLabel: spec.menuLabel,
+                  aspectRatio: ratio,
+                  outputCount: 1,
+                  confirmBeforeGenerating: "never"
+                },
+                download: true,
+                strict: false,
+                onConfirmRestorationPending: (previousConfirm) => {
+                  confirmRestoreQuarantine = previousConfirm;
+                }
+              },
+              options.signal
+            );
+            if (prepared.confirmRestorationPending) {
+              confirmRestoreQuarantine = prepared.settingsChange.previousConfirm ?? "always";
+            }
+            return { mode: "unified-agent" as const, client, prepared };
+          });
+        }
+
         await configureVideoSettings(
           ctx,
           spec,
@@ -2187,16 +3739,41 @@ export class GoogleFlowProvider extends BaseProvider {
 
         const before = await readGridBaseline(ctx, timeoutMs);
         await submitPrompt(ctx, text, before.pendingCount, before.tileCount);
-        return before;
+        return { mode: "direct" as const, before };
       },
-      waitAndDownload: async (slot, before) => {
+      waitAndDownload: async (slot, state) => {
+        if (state.mode === "unified-agent") {
+          const result = await state.client.observeAndDownloadBatch(state.prepared, options.signal);
+          const matched = result.items[0];
+          if (
+            matched &&
+            matched.status === "succeeded" &&
+            matched.bytes &&
+            matched.bytes.byteLength > 0 &&
+            !matched.referenceMismatch &&
+            matched.matchConfidence !== "unmatched"
+          ) {
+            return matched.bytes;
+          }
+          throw new Error(
+            matched?.errorMessage ??
+              (matched?.referenceMismatch
+                ? "Google Flow Agent video reference mismatch"
+                : matched?.matchConfidence === "unmatched"
+                  ? "Google Flow Agent video output correlation unmatched"
+                  : "Google Flow Agent single-shot video generation failed")
+          );
+        }
+
         const ctx: FlowTabContext = { slot, signal: options.signal };
-        const baseUrl = await awaitGeneratedAsset(ctx, "video", before, timeoutMs);
-        return slot.tab.download(
+        const baseUrl = await awaitGeneratedAsset(ctx, "video", state.before, timeoutMs);
+        const bytes = await slot.tab.download(
           flowVideoDownloadUrl(baseUrl),
           DOWNLOAD_TIMEOUT_MS,
           options.signal
         );
+        validateWebMediaBytes({ provider: "google-flow", mediaType: "video", bytes, url: baseUrl });
+        return bytes;
       }
     });
   }

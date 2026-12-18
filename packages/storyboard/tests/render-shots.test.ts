@@ -705,4 +705,74 @@ describe("recorded render ejection", () => {
       );
     }
   );
+
+  it("forwards batch_scope on multi-shot still renders without polluting render_inputs freshness", async () => {
+    const entity: Entity = {
+      type: "entity",
+      id: "person",
+      kind: "character",
+      name: "Mara",
+      descriptor: "runner",
+      reference_images: [{ type: "image", asset_id: "ref-1" }]
+    };
+    const doc = board([
+      shot({ id: "s1", index: 0, entity_ids: ["person"] }),
+      shot({ id: "s2", index: 1 })
+    ]);
+    const { host, state, requests } = fakeHost(doc);
+    const plans = planShotRenders(doc, [entity], "keyframe");
+    plans[0].stillModelTakesImages = true;
+    plans[1].stillModelTakesImages = true;
+
+    const outcomes = await renderShots(host, { id: "b1" }, plans, {
+      concurrency: 2,
+      batchScope: "storyboard:u1:b1:batch-1",
+      newId: ids()
+    });
+
+    expect(outcomes.every((o) => o.ok)).toBe(true);
+    expect(requests.map((r) => r.capability)).toEqual([
+      "image_to_image",
+      "text_to_image"
+    ]);
+    expect(requests.map((r) => r.params.batch_scope)).toEqual([
+      "storyboard:u1:b1:batch-1",
+      "storyboard:u1:b1:batch-1"
+    ]);
+    for (const saved of state.document.shots) {
+      expect(saved.keyframe?.render_inputs?.generation?.params).not.toHaveProperty(
+        "batch_scope"
+      );
+    }
+    const postPlans = planShotRenders(state.document, [entity], "keyframe");
+    expect(postPlans.every((p) => p.fresh)).toBe(true);
+  });
+
+  it("omits batch_scope on single-shot still renders and clip renders", async () => {
+    const soloDoc = board([shot({ id: "s1", index: 0 })]);
+    const solo = fakeHost(soloDoc);
+    await renderShots(
+      solo.host,
+      { id: "b1" },
+      planShotRenders(soloDoc, NO_ENTITIES, "keyframe"),
+      { batchScope: "storyboard:u1:b1:solo-batch", newId: ids() }
+    );
+    expect(solo.requests[0].params.batch_scope).toBeUndefined();
+
+    const clipDoc = board([
+      shot({ id: "s1", index: 0, render_mode: "direct" }),
+      shot({ id: "s2", index: 1, render_mode: "direct" })
+    ]);
+    const clips = fakeHost(clipDoc);
+    await renderShots(
+      clips.host,
+      { id: "b1" },
+      planShotRenders(clipDoc, NO_ENTITIES, "clip"),
+      { concurrency: 2, batchScope: "storyboard:u1:b1:clip-batch", newId: ids() }
+    );
+    expect(clips.requests.map((r) => r.params.batch_scope)).toEqual([
+      undefined,
+      undefined
+    ]);
+  });
 });
