@@ -78,6 +78,7 @@ RenderParamApplier::RenderParamApplier(const ParamTable& table, const AudioAppli
 
 std::size_t RenderParamApplier::beginFrame(std::span<const ParamRead> reads, const RenderClockView& now) noexcept {
     std::size_t changed = 0;
+    m_pendingSynced = false;
     for (const auto& read : reads) {
         auto& current = m_values[read.slot];
         if (read.policy == SyncPolicy::immediate) {
@@ -92,9 +93,18 @@ std::size_t RenderParamApplier::beginFrame(std::span<const ParamRead> reads, con
             AppliedParam applied;
             if (!m_applied.tryLoadParam(read.slot, applied)) {
                 ++m_failed;
-            } else if (applied.revision > current.revision && syncedDue(applied.streamFrame, applied.clockGeneration, now)) {
-                current = {applied.revision, applied.lanes, applied.width};
-                ++changed;
+                m_pendingSynced = true;
+            } else if (applied.revision > current.revision) {
+                if (syncedDue(applied.streamFrame, applied.clockGeneration, now)) {
+                    current = {applied.revision, applied.lanes, applied.width};
+                    ++changed;
+                } else {
+                    m_pendingSynced = true;
+                }
+            }
+            ParamValue latest;
+            if (m_table.tryLoad(read.slot, latest) && latest.revision > current.revision) {
+                m_pendingSynced = true;
             }
         }
     }

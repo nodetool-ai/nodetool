@@ -28,6 +28,10 @@ struct Node {
     std::vector<const float*> parameterFrames;
     std::array<const float*, 2> sample{};
     std::uint64_t sampleFrames = 0;
+    int bufferSlotIndex = -1;
+    AudioStreamRing* streamRing = nullptr;
+    std::vector<float> streamScratch; // planar [channel * quantum + frame]
+    bool pendingSlotReset = false;
     nt_dsp_meter meter{};
     unsigned eventStart = 0;
     unsigned eventCount = 0;
@@ -48,7 +52,9 @@ struct AudioExecutor::Storage {
     std::vector<Node> nodes;
     std::vector<Sink> sinks;
     std::vector<AudioBufferSlot> slots;
+    std::vector<std::string> bufferSlotIds;
     std::vector<unsigned> parameterSlots;
+    unsigned channels = 2;
     std::vector<float> initial;
     // The last rendered value of each param. Linked from the state store when
     // the caller gave one, so a ramp continues across a plan swap.
@@ -62,6 +68,56 @@ struct AudioExecutor::Storage {
     std::uint64_t streamFrame = 0;
     std::size_t linked = 0;
 };
+
+AudioStreamRing::AudioStreamRing(unsigned channels, std::size_t capacityFrames)
+    : m_channels(std::clamp(channels, 1u, 2u)),
+      m_capacity(std::max<std::size_t>(capacityFrames, 256)),
+      m_storage(static_cast<std::size_t>(m_channels) * m_capacity, 0.0f) {}
+
+std::size_t AudioStreamRing::pushPlanar(std::span<const float> planar, std::size_t frames) noexcept {
+    if (frames == 0 || planar.size() < static_cast<std::size_t>(m_channels) * frames) { return 0; }
+    const auto write = m_write.load(std::memory_order_relaxed);
+    const auto read = m_read.load(std::memory_order_acquire);
+    const auto used = static_cast<std::size_t>(write - read);
+    const auto space = m_capacity - used;
+    const auto count = std::min(frames, space);
+    for (unsigned c = 0; c < m_channels; ++c) {
+        const float* src = planar.data() + static_cast<std::size_t>(c) * frames;
+        float* dst = m_storage.data() + static_cast<std::size_t>(c) * m_capacity;
+        for (std::size_t i = 0; i < count; ++i) {
+            dst[(write + i) % m_capacity] = std::isfinite(src[i]) ? src[i] : 0.0f;
+        }
+    }
+    m_write.store(write + count, std::memory_order_release);
+    return count;
+}
+
+std::size_t AudioStreamRing::popPlanar(std::span<float> outPlanar, std::size_t frames) noexcept {
+    if (frames == 0 || outPlanar.size() < static_cast<std::size_t>(m_channels) * frames) { return 0; }
+    const auto read = m_read.load(std::memory_order_relaxed);
+    const auto write = m_write.load(std::memory_order_acquire);
+    const auto avail = static_cast<std::size_t>(write - read);
+    const auto count = std::min(frames, avail);
+    for (unsigned c = 0; c < m_channels; ++c) {
+        const float* src = m_storage.data() + static_cast<std::size_t>(c) * m_capacity;
+        float* dst = outPlanar.data() + static_cast<std::size_t>(c) * frames;
+        for (std::size_t i = 0; i < count; ++i) {
+            dst[i] = src[(read + i) % m_capacity];
+        }
+        for (std::size_t i = count; i < frames; ++i) {
+            dst[i] = 0.0f;
+        }
+    }
+    m_read.store(read + count, std::memory_order_release);
+    if (count < frames) { m_underruns.fetch_add(1, std::memory_order_relaxed); }
+    return count;
+}
+
+std::size_t AudioStreamRing::availableFrames() const noexcept {
+    const auto write = m_write.load(std::memory_order_acquire);
+    const auto read = m_read.load(std::memory_order_acquire);
+    return static_cast<std::size_t>(write - read);
+}
 
 AudioStateBlock::AudioStateBlock(std::size_t bytes) : m_cells((bytes + sizeof(Cell) - 1) / sizeof(Cell)) {}
 
@@ -108,6 +164,41 @@ void registerAudioKernels(Registry& registry) {
 AudioExecutor::AudioExecutor(std::unique_ptr<Storage> storage) : storage_(std::move(storage)) {}
 AudioExecutor::~AudioExecutor() = default;
 std::span<const unsigned> AudioExecutor::parameterSlots() const noexcept { return storage_->parameterSlots; }
+std::span<const std::string> AudioExecutor::bufferSlots() const noexcept { return storage_->bufferSlotIds; }
+void AudioExecutor::bindBufferSlot(std::size_t slotIndex, std::span<const float* const> planarChannels,
+                                   std::uint64_t frames, bool resetCursor) noexcept {
+    auto& data = *storage_;
+    if (slotIndex >= data.bufferSlotIds.size()) { return; }
+    for (auto& node : data.nodes) {
+        if (node.bufferSlotIndex != static_cast<int>(slotIndex)) { continue; }
+        node.streamRing = nullptr;
+        node.sample = {};
+        if (frames > 0 && planarChannels.size() >= data.channels) {
+            for (unsigned c = 0; c < data.channels; ++c) { node.sample[c] = planarChannels[c]; }
+            node.sampleFrames = frames;
+        } else {
+            node.sampleFrames = 0;
+        }
+        if (resetCursor) { node.pendingSlotReset = true; }
+    }
+}
+void AudioExecutor::bindStreamSlot(std::size_t slotIndex, AudioStreamRing* stream) noexcept {
+    auto& data = *storage_;
+    if (slotIndex >= data.bufferSlotIds.size()) { return; }
+    for (auto& node : data.nodes) {
+        if (node.bufferSlotIndex != static_cast<int>(slotIndex)) { continue; }
+        node.streamRing = stream;
+        if (stream) {
+            for (unsigned c = 0; c < data.channels; ++c) {
+                node.sample[c] = node.streamScratch.data() + static_cast<std::size_t>(c) * data.quantum;
+            }
+            node.sampleFrames = data.quantum;
+        } else {
+            node.sample = {};
+            node.sampleFrames = 0;
+        }
+    }
+}
 void AudioExecutor::continueAt(std::uint64_t streamFrame) noexcept { storage_->streamFrame = streamFrame; }
 std::size_t AudioExecutor::linkedStates() const noexcept { return storage_->linked; }
 std::span<const float> AudioExecutor::sink(unsigned index) const noexcept {
@@ -180,8 +271,29 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
             node.begin[i] = data.parameterFrames[slot * data.quantum];
             node.end[i] = data.parameterFrames[(slot + 1) * data.quantum - 1];
         }
+        nt_dsp_event syntheticReset{0, NT_DSP_RESET, 0.0};
+        const nt_dsp_event* nodeEvents = data.events.data() + node.eventStart;
+        unsigned nodeEventCount = node.eventCount;
+        if (node.streamRing != nullptr) {
+            // Section 10.4: stream slot ring; empty ring gives silence and a count.
+            const auto got = node.streamRing->popPlanar(node.streamScratch, data.quantum);
+            if (got < data.quantum) { ++result.streamSlotUnderruns; }
+            for (unsigned c = 0; c < data.channels; ++c) {
+                node.sample[c] = node.streamScratch.data() + static_cast<std::size_t>(c) * data.quantum;
+            }
+            node.sampleFrames = data.quantum;
+            node.kernel->init(node.state->data(), &node.config);
+        } else if (node.pendingSlotReset) {
+            node.pendingSlotReset = false;
+            if (nodeEventCount == 0) {
+                nodeEvents = &syntheticReset;
+                nodeEventCount = 1;
+            } else {
+                node.kernel->init(node.state->data(), &node.config);
+            }
+        }
         const nt_dsp_args args{node.inputs.data(), node.outputs.data(), node.begin.data(), node.end.data(),
-            data.events.data() + node.eventStart, node.eventCount, data.quantum, data.streamFrame,
+            nodeEvents, nodeEventCount, data.quantum, data.streamFrame,
             node.sample.data(), node.sampleFrames, &node.meter, node.parameterFrames.data()};
         node.kernel->process(node.state->data(), &args);
     }
@@ -215,6 +327,7 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
         data->quantum = document["session"]["quantum"].get<unsigned>();
         const auto rate = document["session"]["sampleRate"].get<unsigned>();
         const auto layout = channels(document["session"]["channels"]);
+        data->channels = layout;
         std::size_t bytes = 0;
         const auto reserve = [&](std::size_t amount) {
             if (amount > options.maxBytes - bytes) { throw std::length_error("Audio storage exceeds budget"); }
@@ -276,6 +389,7 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
         for (const auto& node : document["audio"]["nodes"]) { nodeDescriptions.emplace(node["node"].get<std::string>(), &node); }
         reserve(document["audio"]["nodes"].size() * sizeof(Node));
         data->nodes.reserve(document["audio"]["nodes"].size());
+        std::unordered_map<std::string, std::size_t> bufferSlotIndices;
         for (const auto& description : document["audio"]["nodes"]) {
             current = description["node"].get<std::string>();
             const auto name = description["kernel"].get<std::string>();
@@ -289,10 +403,20 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
             } else if (description.contains("delayFrames")) { return failure("delay", "Only delay accepts delayFrames"); }
             if (name == "sample-player") {
                 if (!description.contains("bufferSlot")) { return failure("buffer_slot", "Sample player requires bufferSlot"); }
-                const auto slot = sampleIndices.find(description["bufferSlot"].get<std::string>());
-                if (slot == sampleIndices.end()) { return failure("buffer_slot", "Missing prepared PCM"); }
-                const auto& source = data->slots[slot->second]; node.sampleFrames = source.samples.size() / layout;
-                for (unsigned c = 0; c < layout; ++c) { node.sample[c] = source.samples.data() + c * node.sampleFrames; }
+                const auto slotId = description["bufferSlot"].get<std::string>();
+                auto [idxIt, inserted] = bufferSlotIndices.emplace(slotId, data->bufferSlotIds.size());
+                if (inserted) { data->bufferSlotIds.push_back(slotId); }
+                node.bufferSlotIndex = static_cast<int>(idxIt->second);
+                reserve(static_cast<std::size_t>(layout) * data->quantum * sizeof(float));
+                node.streamScratch.assign(static_cast<std::size_t>(layout) * data->quantum, 0.0f);
+                const auto slot = sampleIndices.find(slotId);
+                if (slot == sampleIndices.end()) {
+                    if (!options.allowPendingSlots) { return failure("buffer_slot", "Missing prepared PCM"); }
+                    node.sampleFrames = 0;
+                } else {
+                    const auto& source = data->slots[slot->second]; node.sampleFrames = source.samples.size() / layout;
+                    for (unsigned c = 0; c < layout; ++c) { node.sample[c] = source.samples.data() + c * node.sampleFrames; }
+                }
             } else if (description.contains("bufferSlot")) { return failure("buffer_slot", "Only sample-player accepts bufferSlot"); }
             const auto bytesNeeded = node.kernel->state_size(&node.config);
             reserve((bytesNeeded + sizeof(Cell) - 1) / sizeof(Cell) * sizeof(Cell));

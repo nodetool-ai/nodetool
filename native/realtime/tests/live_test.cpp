@@ -76,7 +76,7 @@ void domainSwapsUnderLoad() {
         });
         for (int i = 1; i <= swaps; ++i) {
             domain.publishPlan(std::make_unique<Counted>(i));
-            auto value = std::make_shared<const live::SlotValue>(live::SlotValue{"pcm", static_cast<std::uint64_t>(i), {0.0f, 1.0f}});
+            auto value = std::make_shared<const live::SlotValue>(live::SlotValue{"pcm", static_cast<std::uint64_t>(i), {0.0f, 1.0f}, 0, 1, {}});
             domain.publishSlot(static_cast<std::size_t>(i) % maxSlots, std::move(value));
             if (i % 64 == 0) { std::this_thread::yield(); }
         }
@@ -131,7 +131,7 @@ void slotValueSharedByTwoDomains() {
     std::thread renderThread(consume, std::ref(render));
     std::thread audioThread(consume, std::ref(audio));
     for (int i = 0; i < 5000; ++i) {
-        auto value = std::make_shared<const live::SlotValue>(live::SlotValue{"pcm", static_cast<std::uint64_t>(i), {}});
+        auto value = std::make_shared<const live::SlotValue>(live::SlotValue{"pcm", static_cast<std::uint64_t>(i), {}, 0, 1, {}});
         if (i == 0) { first = value; }
         render.publishSlot(0, value);
         audio.publishSlot(0, std::move(value));

@@ -38,6 +38,7 @@ import {
 import { AUDIO_RUN_KEY, resolveAudioRun, supportsPlatform } from "@nodetool-ai/protocol";
 import { createContext } from "./host/context.mjs";
 import { outputValue } from "./host/output.mjs";
+import { compileRealtime } from "./realtime-compiler.mjs";
 import { fromJson, fromReply, fromWire, toJson, toWire, wireReply } from "./values.mjs";
 // `{ nodeType: [{ spec, name, reason, note }] }`: the unavailable exports of
 // the module contract each node type's code reaches, computed when the
@@ -416,8 +417,12 @@ globalThis.__nodetool = {
     if (!buildId || lazyNodes) return Promise.resolve("null");
     return globalThis.__nodetool.types().then((typesJson) => {
       const flags = {};
-      for (const cls of classes.values()) flags[cls.nodeType] = describe(cls, { type: cls.nodeType });
-      return JSON.stringify({ buildId, types: JSON.parse(typesJson), flags });
+      const liveDescriptors = {};
+      for (const cls of classes.values()) {
+        flags[cls.nodeType] = describe(cls, { type: cls.nodeType });
+        if (cls.liveDescriptor) liveDescriptors[cls.nodeType] = cls.liveDescriptor;
+      }
+      return JSON.stringify({ buildId, types: JSON.parse(typesJson), flags, liveDescriptors });
     });
   },
 
@@ -484,6 +489,11 @@ globalThis.__nodetool = {
   /** The Output node's value step for a media value; see host/output.mjs. */
   outputValue(nodeId, valueJson, blobs) {
     return settle(outputValue(fromWire(valueJson, blobs), context, nodeId));
+  },
+
+  /** Compiles a workflow graph into a realtime plan IR + batch regions (WP16/WP19). */
+  compileRealtime(requestJson) {
+    return compileRealtime(requestJson, classes, lazyNodes);
   },
 
   run(id, ioId) {

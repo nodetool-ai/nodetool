@@ -87,6 +87,8 @@ add_library(gr_kernel STATIC
   src/kernel/wire.cpp
   src/kernel/normalize.cpp
   src/kernel/output_node.cpp
+  src/kernel/slot_write_node.cpp
+  src/live_audio_decode.cpp
   src/host/capabilities.cpp
   src/host/sqlite.cpp
   src/host/sqlite_schema_guard.cpp
@@ -149,11 +151,26 @@ if(GR_HTTP_ENABLED)
 endif()
 target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
+# Realtime engine (native/realtime): LiveSession runner API (WP19).
+if(NOT TARGET nodetool_realtime_live)
+  set(NT_REALTIME_BUILD_SPIKES OFF CACHE BOOL "" FORCE)
+  set(NT_REALTIME_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  if(NODETOOL_GRAPH_RUNNER_GPU)
+    set(NT_REALTIME_OFFLINE_GPU ON CACHE BOOL "" FORCE)
+  else()
+    set(NT_REALTIME_OFFLINE_GPU OFF CACHE BOOL "" FORCE)
+  endif()
+  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../realtime ${CMAKE_CURRENT_BINARY_DIR}/realtime EXCLUDE_FROM_ALL)
+endif()
+
 # The library hosts link: one worker thread with a loaded guest. Its public
 # header (include/nodetool/graph_runner.h) exposes no engine or JSON types.
-add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_bridge.cpp src/provider_jobs.cpp src/module_runtime.cpp)
+add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/live_session.cpp src/provider_bridge.cpp src/provider_jobs.cpp src/module_runtime.cpp)
 target_include_directories(nodetool_graph_runner PUBLIC include ${GR_CORE_INCLUDE_DIR})
-target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js Threads::Threads)
+target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js nodetool_realtime_live Threads::Threads)
+if(NODETOOL_GRAPH_RUNNER_GPU)
+  target_compile_definitions(nodetool_graph_runner PRIVATE NODETOOL_GRAPH_RUNNER_GPU=1)
+endif()
 if(GR_HTTP_ENABLED)
   target_compile_definitions(nodetool_graph_runner PRIVATE GR_HAVE_CURL)
   target_link_libraries(nodetool_graph_runner PRIVATE nodetool_net)
@@ -162,11 +179,6 @@ endif()
 # The CLI and the tests build only when this is the top-level project.
 if(PROJECT_IS_TOP_LEVEL)
   option(NODETOOL_GRAPH_RUNNER_REALTIME "Enable provisional offline realtime plan exports" OFF)
-  if(NODETOOL_GRAPH_RUNNER_REALTIME)
-    set(NT_REALTIME_OFFLINE_GPU ON)
-    set(NT_REALTIME_BUILD_SPIKES OFF)
-    add_subdirectory(../realtime realtime)
-  endif()
   add_executable(nodetool-graph-runner src/main.cpp)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
@@ -588,6 +600,27 @@ if(PROJECT_IS_TOP_LEVEL)
     add_dependencies(gr_gpu_tests gr_render_test_bundle)
   endif()
   add_test(NAME gr_gpu_tests COMMAND gr_gpu_tests "${NODETOOL_GPU_CATALOG}" "${GR_RENDER_TEST}")
+  # Realtime LiveSession runner API, slots and SlotWrite node integration suite (WP19 #7410).
+  add_executable(gr_live_session_tests unittests/live_session.cpp)
+  target_link_libraries(gr_live_session_tests PRIVATE nodetool_graph_runner nodetool_realtime_live
+                        nlohmann_json::nlohmann_json Threads::Threads)
+  add_dependencies(gr_live_session_tests gr_gpu_catalog)
+  if(GR_ESBUILD)
+    set(GR_LIVE_SESSION_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/live-session-test.js")
+    add_custom_command(
+      OUTPUT "${GR_LIVE_SESSION_BUNDLE}"
+      COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-live-session.mjs" "${GR_LIVE_SESSION_BUNDLE}"
+      DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-live-session.mjs"
+        "${CMAKE_CURRENT_SOURCE_DIR}/unittests/live-session-nodes.mjs"
+        "${CMAKE_CURRENT_SOURCE_DIR}/guest/entry.mjs"
+        "${CMAKE_CURRENT_SOURCE_DIR}/guest/realtime-compiler.mjs"
+      VERBATIM)
+    add_custom_target(gr_live_session_bundle ALL DEPENDS "${GR_LIVE_SESSION_BUNDLE}")
+    add_dependencies(gr_live_session_tests gr_live_session_bundle)
+    add_test(NAME gr_live_session_tests COMMAND gr_live_session_tests "${GR_LIVE_SESSION_BUNDLE}" "${NODETOOL_GPU_CATALOG}")
+    set_tests_properties(gr_live_session_tests PROPERTIES TIMEOUT 180)
+  endif()
   set(_lavapipe /usr/share/vulkan/icd.d/lvp_icd.json)
   if(EXISTS ${_lavapipe})
     set_tests_properties(gr_gpu_tests PROPERTIES

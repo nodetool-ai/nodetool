@@ -78,4 +78,15 @@ using OutputValueStep = std::function<Task<Json>(Json value)>;
 std::unique_ptr<Executor> makeOutputExecutor(const Json& properties,
                                              OutputValueStep valueStep = nullptr);
 
+// Native `nodetool.realtime.SlotWrite` node (design section 5.5, slot_write_node.cpp).
+// Called on the runner worker thread when a batch subgraph finishes a boundary
+// value or emits a streaming audio chunk.
+using SlotWriteHandler = std::function<void(const std::string& slotId,
+                                            const std::string& kind,
+                                            const Json& value,
+                                            bool isStreamChunk,
+                                            bool eos)>;
+std::unique_ptr<Executor> makeSlotWriteExecutor(const Json& properties,
+                                                SlotWriteHandler handler);
+
 }  // namespace gr

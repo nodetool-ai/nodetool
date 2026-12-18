@@ -49,12 +49,16 @@ constexpr std::int64_t kQuantumFrames = 128; // ring arithmetic is signed
 class AudioPlan final : public live::Retirable {
 public:
     struct Binding { unsigned parameter; unsigned control; };
+    struct ConstantBinding { std::uint32_t slot; unsigned control; std::uint32_t width; };
     struct Initial { std::uint32_t slot; std::array<double, 4> lanes; std::uint32_t width; };
     struct Result {
         bool controlAccepted = true;
         std::uint64_t nonFinite = 0;
         std::uint64_t lateEvents = 0;
         std::uint64_t rejectedEvents = 0;
+        std::uint64_t streamSlotUnderruns = 0;
+        float peak = 0.0f;
+        float rms = 0.0f;
     };
 
     std::uint64_t revision = 0;
@@ -66,6 +70,9 @@ public:
     std::unique_ptr<ControlExecutor> control;
     std::vector<float> snapshot;
     std::vector<Binding> bindings;
+    std::vector<ConstantBinding> constantBindings;
+    std::vector<std::size_t> domainSlotIndices;
+    std::vector<std::uint64_t> boundSlotVersions;
     std::vector<unsigned> deviceSinks;
     // Per device sink: the continuity hashes of its node id and subgraphHash.
     std::vector<std::uint64_t> sinkNodes;
@@ -99,6 +106,15 @@ public:
                 ++result.nonFinite;
             }
         }
+        for (const auto& cb : constantBindings) {
+            const auto& pv = params.value(cb.slot);
+            if (pv.revision != 0 && pv.width == cb.width) {
+                ControlValue cv;
+                cv.lanes = pv.lanes;
+                cv.width = pv.width;
+                (void)control->setConstant(cb.control, cv);
+            }
+        }
         const double rate = sampleRate;
         const double seconds = static_cast<double>(streamFrame + kQuantum) / rate;
         const TickContext context{seconds, seconds * 2, kQuantum / rate, 2, streamFrame / kQuantum + 1, width, height};
@@ -125,6 +141,7 @@ public:
             result.lateEvents += processed.lateEvents;
         }
         result.nonFinite += processed.nonFiniteSamples;
+        result.streamSlotUnderruns += processed.streamSlotUnderruns;
         std::fill(out.begin(), out.end(), 0.0f);
         const std::span<float> left(sinkScratch.data(), kQuantum);
         const std::span<float> right(sinkScratch.data() + kQuantum, kQuantum);
@@ -142,6 +159,15 @@ public:
                 out[frame * 2 + 1] += right[frame];
             }
         }
+        double sumSq = 0.0;
+        float peak = 0.0f;
+        for (float s : out) {
+            const float a = std::abs(s);
+            if (a > peak) { peak = a; }
+            sumSq += static_cast<double>(s) * static_cast<double>(s);
+        }
+        result.peak = peak;
+        result.rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(out.size())));
         continuity.endQuantum();
         return result;
     }
@@ -152,9 +178,25 @@ public:
 // nodes whose state key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
                                           const LiveConfig& config, AudioStateStore& states,
-                                          ControlStateStore& controlStates, Diagnostic& error) {
+                                          ControlStateStore& controlStates,
+                                          const std::function<std::size_t(const std::string&)>& slotIndexFor,
+                                          Diagnostic& error) {
     try {
-        auto loaded = loadPlan(json, registry);
+        std::string audioJsonStorage;
+        std::string_view toLoad = json;
+        if (registry.modules.empty() && json.find("\"module\"") != std::string_view::npos) {
+            // Audio-only registry: project render passes out so mixed plans load
+            // on the audio domain while the render domain validates render passes
+            // against the GPU shader catalog.
+            auto parsed = Plan::parse(json);
+            if (parsed.is_object() && parsed.contains("render") && parsed["render"].is_object() &&
+                parsed["render"].contains("passes") && !parsed["render"]["passes"].empty()) {
+                parsed["render"] = {{"passes", Plan::array()}};
+                audioJsonStorage = parsed.dump();
+                toLoad = audioJsonStorage;
+            }
+        }
+        auto loaded = loadPlan(toLoad, registry);
         if (!loaded.plan) {
             error = loaded.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
@@ -173,6 +215,7 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
         result->height = session["height"].get<unsigned>();
         AudioPrepareOptions options;
         options.states = &states;
+        options.allowPendingSlots = true;
         auto audio = AudioExecutor::prepare(plan, {}, options);
         if (!audio.executor) {
             error = audio.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
@@ -188,6 +231,7 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
         result->audio = std::move(audio.executor);
         result->control = std::move(control.executor);
         std::vector<const Plan*> bySlot;
+        std::unordered_set<std::uint32_t> readSlots;
         for (const auto& parameter : plan["params"]) {
             const auto slot = parameter["slot"].get<unsigned>();
             if (slot >= config.maxParams) {
@@ -205,13 +249,20 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
                 initial.lanes[0] = value.is_boolean() ? (value.get<bool>() ? 1.0 : 0.0) : value.get<double>();
             }
             result->initial.push_back(initial);
+            if (parameter.contains("audioConstant")) {
+                const auto reg = parameter["audioConstant"].get<unsigned>();
+                result->constantBindings.push_back({slot, reg, initial.width});
+                if (readSlots.insert(slot).second) {
+                    result->reads.push_back({slot, parameter["sync"] == "synced" ? SyncPolicy::synced : SyncPolicy::audio});
+                }
+            }
         }
         for (const auto slot : result->audio->parameterSlots()) {
             const auto& parameter = *bySlot.at(slot);
             const bool isBound = parameter.contains("audioControl");
             result->snapshotSlots.push_back(slot);
             result->bound.push_back(isBound);
-            if (!isBound) {
+            if (!isBound && readSlots.insert(slot).second) {
                 result->reads.push_back({slot, parameter["sync"] == "synced" ? SyncPolicy::synced : SyncPolicy::audio});
             }
             if (isBound) {
@@ -224,6 +275,10 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             }
             const auto& value = parameter["value"];
             result->snapshot.push_back(value.is_boolean() ? (value.get<bool>() ? 1.0f : 0.0f) : value.get<float>());
+        }
+        for (const auto& slotId : result->audio->bufferSlots()) {
+            result->domainSlotIndices.push_back(slotIndexFor(slotId));
+            result->boundSlotVersions.push_back(0);
         }
         const auto& sinks = plan["audio"]["sinks"];
         for (unsigned i = 0; i < sinks.size(); ++i) {
@@ -352,6 +407,10 @@ struct AudioStats {
     std::uint64_t longestOverBudgetRun = 0;
     bool realtimeRequested = false;
     bool realtimeGranted = false;
+    bool playing = true;
+    float lastAudioPeak = 0.0f;
+    float lastAudioRms = 0.0f;
+    std::uint64_t streamSlotUnderruns = 0;
 };
 // Value published by the device callback.
 struct CallbackStats {
@@ -427,6 +486,13 @@ struct LiveSession::Impl {
     // Prepare thread only: the value each slot had in the plans published so
     // far, revision 1 once a plan named the slot.
     std::vector<ParamValue> planValues;
+    // Prepare thread only: stable slot ID -> live::Domain slot index mapping.
+    std::unordered_map<std::string, std::size_t> slotIndices;
+    std::uint64_t nextSlotVersion = 1;
+
+    std::atomic<bool> playingFlag{true};
+    std::atomic<std::uint64_t> resetEpoch{0};
+    std::atomic<bool> audioStopped{false};
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -440,10 +506,13 @@ struct LiveSession::Impl {
     // restart, and the device callback reads it for the clock anchor.
     std::atomic<double> outputLatencySeconds{0.0};
 
-    // Guards jobs, stopPrepare and rejection. The prepare thread waits on cv.
+    // Guards jobs, prepareTasks, hooks, stopPrepare and rejection. The prepare thread waits on cv.
     mutable std::mutex mutex;
     std::condition_variable cv;
     std::deque<std::string> jobs;
+    std::deque<std::function<void()>> prepareTasks;
+    std::function<void()> onPrepareCycle;
+    std::function<void()> onPrepareShutdown;
     bool stopPrepare = false;
     std::optional<Diagnostic> rejection;
     // Written by the prepare thread, read by stats().
@@ -458,7 +527,9 @@ struct LiveSession::Impl {
 
     explicit Impl(const LiveConfig& c)
         : config(c), audio(c.maxSlots), params(c.maxParams), applied(c.maxParams), events(c.eventCapacity),
-          planValues(c.maxParams) {}
+          planValues(c.maxParams) {
+        playingFlag.store(c.startPlaying, std::memory_order_relaxed);
+    }
 
     // ---- device callback ----
     static void render(void* user, float* interleaved, std::uint32_t frames) {
@@ -584,7 +655,50 @@ struct LiveSession::Impl {
             applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
             return true;
         };
+        std::uint64_t seenReset = resetEpoch.load(std::memory_order_acquire);
+        // Tracks the last slot version actually applied on the audio thread so
+        // a newly published slot (including pending -> ready) resets the sample
+        // player cursor to frame 0 while a plan swap seeing the same slot
+        // version preserves its cursor across swaps (section 11.3).
+        std::vector<std::uint64_t> appliedSlotVersions(config.maxSlots, 0);
+        const auto bindSlots = [this, &appliedSlotVersions](AudioPlan& plan) noexcept {
+            for (std::size_t i = 0; i < plan.domainSlotIndices.size(); ++i) {
+                const auto domIdx = plan.domainSlotIndices[i];
+                if (domIdx >= audio.maxSlots()) { continue; }
+                const auto* ref = audio.slot(domIdx);
+                if (!ref || ref->value().version == plan.boundSlotVersions[i]) { continue; }
+                const auto& val = ref->value();
+                const bool isNewContent = val.version != appliedSlotVersions[domIdx];
+                plan.boundSlotVersions[i] = val.version;
+                appliedSlotVersions[domIdx] = val.version;
+                if (val.payload) {
+                    auto* stream = const_cast<AudioStreamRing*>(static_cast<const AudioStreamRing*>(val.payload.get()));
+                    plan.audio->bindStreamSlot(i, stream);
+                } else if (!val.samples.empty() && val.channels == plan.channels) {
+                    const std::uint64_t frames = val.samples.size() / val.channels;
+                    std::array<const float*, 2> ptrs{};
+                    for (unsigned c = 0; c < val.channels && c < 2; ++c) {
+                        ptrs[c] = val.samples.data() + static_cast<std::size_t>(c) * frames;
+                    }
+                    plan.audio->bindBufferSlot(i, std::span<const float* const>(ptrs.data(), val.channels), frames, isNewContent);
+                } else {
+                    plan.audio->bindBufferSlot(i, {}, 0, false);
+                }
+            }
+        };
         while (wait.ready() && !stop.stop_requested()) {
+            const auto currentReset = resetEpoch.load(std::memory_order_acquire);
+            if (currentReset != seenReset) {
+                seenReset = currentReset;
+                stats.streamFrame = 0;
+                continuity.beginPlan();
+                if (auto* plan = audio.plan()) {
+                    plan->audio->reset();
+                    plan->control->reset();
+                    for (auto& v : plan->boundSlotVersions) { v = 0; }
+                }
+                audioStats.store(stats);
+            }
             if (ring->writeEnd() - ring->readFloor() >= lead.load(std::memory_order_relaxed)) {
                 if (deviceStopped.load(std::memory_order_acquire)) {
                     // No callback drains the ring, so no quantum renders until
@@ -595,6 +709,7 @@ struct LiveSession::Impl {
                     const bool swapped = takePlan(generation);
                     const auto appliedBefore = reader.syncedApplied();
                     if (auto* plan = audio.plan()) {
+                        bindSlots(*plan);
                         reader.beginQuantum(plan->reads, stats.streamFrame, generation);
                         stats.planRevision = plan->revision;
                     }
@@ -602,6 +717,7 @@ struct LiveSession::Impl {
                         stats.paramReadFailures = reader.failedReads();
                         stats.syncedParamsApplied = reader.syncedApplied();
                         stats.deferredTakes = audio.deferredTakes();
+                        stats.playing = playingFlag.load(std::memory_order_acquire);
                         audioStats.store(stats);
                     }
                 }
@@ -611,24 +727,38 @@ struct LiveSession::Impl {
             if (quantumStart) { quantumStart(hooks.user, stats.streamFrame); }
             const auto generation = clockGeneration.load(std::memory_order_acquire);
             takePlan(generation);
+            const bool isPlaying = playingFlag.load(std::memory_order_acquire);
+            stats.playing = isPlaying;
             if (auto* plan = audio.plan()) {
-                const auto started = std::chrono::steady_clock::now();
+                bindSlots(*plan);
                 reader.beginQuantum(plan->reads, stats.streamFrame, generation);
-                const auto result = plan->process(stats.streamFrame, block, reader, events, continuity);
-                if (!result.controlAccepted) { ++stats.controlRejections; }
-                stats.nonFiniteSamples += result.nonFinite;
-                stats.lateEvents += result.lateEvents;
-                stats.rejectedEvents += result.rejectedEvents;
                 stats.planRevision = plan->revision;
-                recordRenderTime(stats, std::chrono::steady_clock::now() - started, quantumBudget);
+                if (isPlaying) {
+                    const auto started = std::chrono::steady_clock::now();
+                    const auto result = plan->process(stats.streamFrame, block, reader, events, continuity);
+                    if (!result.controlAccepted) { ++stats.controlRejections; }
+                    stats.nonFiniteSamples += result.nonFinite;
+                    stats.lateEvents += result.lateEvents;
+                    stats.rejectedEvents += result.rejectedEvents;
+                    stats.streamSlotUnderruns += result.streamSlotUnderruns;
+                    stats.lastAudioPeak = result.peak;
+                    stats.lastAudioRms = result.rms;
+                    recordRenderTime(stats, std::chrono::steady_clock::now() - started, quantumBudget);
+                } else {
+                    block.fill(0.0f);
+                    stats.lastAudioPeak = 0.0f;
+                    stats.lastAudioRms = 0.0f;
+                }
             } else {
                 block.fill(0.0f);
+                stats.lastAudioPeak = 0.0f;
+                stats.lastAudioRms = 0.0f;
             }
             stats.sinkRamps = continuity.ramps();
             stats.paramReadFailures = reader.failedReads();
             stats.syncedParamsApplied = reader.syncedApplied();
             ring->write(block.data(), kQuantumFrames);
-            stats.streamFrame += kQuantum;
+            if (isPlaying) { stats.streamFrame += kQuantum; }
             ++stats.quanta;
             stats.deferredTakes = audio.deferredTakes();
             audioStats.store(stats);
@@ -655,28 +785,48 @@ struct LiveSession::Impl {
     std::uint64_t overBudgetRun = 0; // audio render thread only
 
     // ---- prepare thread ----
+    std::size_t slotIndexFor(const std::string& id) {
+        const auto found = slotIndices.find(id);
+        if (found != slotIndices.end()) { return found->second; }
+        if (slotIndices.size() >= config.maxSlots) { return config.maxSlots; }
+        const std::size_t idx = slotIndices.size();
+        slotIndices.emplace(id, idx);
+        return idx;
+    }
+
     void prepareLoop() {
         for (;;) {
-            std::optional<std::string> job;
+            std::function<void()> task;
+            std::function<void()> cycleHook;
             {
                 std::unique_lock lock(mutex);
-                cv.wait_for(lock, 5ms, [this] { return stopPrepare || !jobs.empty(); });
+                cv.wait_for(lock, 5ms, [this] { return stopPrepare || !prepareTasks.empty(); });
                 if (stopPrepare) { break; }
-                if (!jobs.empty()) {
-                    job = std::move(jobs.front());
-                    jobs.pop_front();
+                if (!prepareTasks.empty()) {
+                    task = std::move(prepareTasks.front());
+                    prepareTasks.pop_front();
                 }
+                cycleHook = onPrepareCycle;
             }
             audio.drain();
+            if (cycleHook) { cycleHook(); }
             // Section 11.3: the blocks no plan names went with the plans drain destroyed.
             states.collect();
             controlStates.collect();
-            if (job) { publish(*job); }
+            if (task) { task(); }
             retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
             stateBlocks.store(states.size(), std::memory_order_relaxed);
             controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         }
-        // The audio render thread has stopped: destroy its plans here.
+        // Both audio and render threads have stopped: destroy all plans and state here.
+        std::function<void()> shutdownHook;
+        {
+            const std::lock_guard lock(mutex);
+            shutdownHook = std::move(onPrepareShutdown);
+            onPrepareCycle = nullptr;
+            prepareTasks.clear();
+        }
+        if (shutdownHook) { shutdownHook(); }
         audio.reclaim();
         states.collect();
         controlStates.collect();
@@ -686,7 +836,8 @@ struct LiveSession::Impl {
     }
     void publish(const std::string& json) {
         Diagnostic error;
-        auto plan = buildAudioPlan(json, registry, config, states, controlStates, error);
+        auto plan = buildAudioPlan(json, registry, config, states, controlStates,
+                                   [this](const std::string& id) { return slotIndexFor(id); }, error);
         if (!plan) {
             // Section 11.3: a rejected plan leaves the store as the running plan uses it.
             states.discard();
@@ -730,6 +881,7 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
     }
     auto impl = std::make_shared<Impl>(config);
     impl->hooks = hooks;
+    if (config.registry) { impl->registry = *config.registry; }
     registerControlOperations(impl->registry);
     registerAudioKernels(impl->registry);
     const std::int64_t lead = std::max<std::int64_t>(std::int64_t{2} * config.periodFrames,
@@ -789,14 +941,19 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
     return session;
 }
 
+void LiveSession::stopAudio() {
+    if (m_impl->audioStopped.exchange(true, std::memory_order_acq_rel)) { return; }
+    m_impl->deviceOpen.store(false, std::memory_order_release);
+    m_impl->applied.setDeviceRunning(false);
+    if (m_impl->device) { m_impl->device->close(); }
+    m_impl->audioThread.request_stop();
+    if (m_impl->audioThread.joinable()) { m_impl->audioThread.join(); }
+}
+
 LiveSession::~LiveSession() {
     // Section 7: stop the device, then join the audio render thread, then the
     // prepare thread, which destroys the plans before it returns.
-    m_impl->deviceOpen.store(false, std::memory_order_release);
-    m_impl->applied.setDeviceRunning(false);
-    m_impl->device->close();
-    m_impl->audioThread.request_stop();
-    if (m_impl->audioThread.joinable()) { m_impl->audioThread.join(); }
+    stopAudio();
     {
         const std::lock_guard lock(m_impl->mutex);
         m_impl->stopPrepare = true;
@@ -806,11 +963,74 @@ LiveSession::~LiveSession() {
 }
 
 void LiveSession::update(std::string planJson) {
+    std::weak_ptr<Impl> weak = m_impl;
+    postPrepareWork([weak, json = std::move(planJson)]() {
+        if (const auto self = weak.lock()) { self->publish(json); }
+    });
+}
+
+void LiveSession::play() { m_impl->playingFlag.store(true, std::memory_order_release); }
+void LiveSession::pause() { m_impl->playingFlag.store(false, std::memory_order_release); }
+void LiveSession::reset() { m_impl->resetEpoch.fetch_add(1, std::memory_order_acq_rel); }
+bool LiveSession::playing() const noexcept { return m_impl->playingFlag.load(std::memory_order_acquire); }
+
+void LiveSession::publishBufferSlot(std::string slotId, unsigned channels, std::vector<float> planarSamples) {
+    std::weak_ptr<Impl> weak = m_impl;
+    postPrepareWork([weak, id = std::move(slotId), channels, samples = std::move(planarSamples)]() mutable {
+        const auto self = weak.lock();
+        if (!self) { return; }
+        const auto idx = self->slotIndexFor(id);
+        if (idx >= self->config.maxSlots) { return; }
+        auto val = std::make_shared<live::SlotValue>();
+        val->id = id;
+        val->version = self->nextSlotVersion++;
+        val->sampleRate = self->config.sampleRate;
+        val->channels = channels;
+        val->samples = std::move(samples);
+        (void)self->audio.publishSlot(idx, std::move(val));
+    });
+}
+
+void LiveSession::publishStreamSlot(std::string slotId, std::shared_ptr<AudioStreamRing> stream) {
+    std::weak_ptr<Impl> weak = m_impl;
+    postPrepareWork([weak, id = std::move(slotId), stream = std::move(stream)]() mutable {
+        const auto self = weak.lock();
+        if (!self) { return; }
+        const auto idx = self->slotIndexFor(id);
+        if (idx >= self->config.maxSlots) { return; }
+        auto val = std::make_shared<live::SlotValue>();
+        val->id = id;
+        val->version = self->nextSlotVersion++;
+        val->sampleRate = self->config.sampleRate;
+        val->channels = stream ? stream->channels() : 2;
+        val->payload = std::move(stream);
+        (void)self->audio.publishSlot(idx, std::move(val));
+    });
+}
+
+void LiveSession::postPrepareWork(std::function<void()> task) {
+    if (!task) { return; }
     {
         const std::lock_guard lock(m_impl->mutex);
-        m_impl->jobs.push_back(std::move(planJson));
+        if (m_impl->stopPrepare) { return; }
+        m_impl->prepareTasks.push_back(std::move(task));
     }
     m_impl->cv.notify_one();
+}
+
+void LiveSession::setPrepareHooks(std::function<void()> onCycle, std::function<void()> onShutdown) {
+    const std::lock_guard lock(m_impl->mutex);
+    m_impl->onPrepareCycle = std::move(onCycle);
+    m_impl->onPrepareShutdown = std::move(onShutdown);
+}
+
+ControlStateStore& LiveSession::controlStateStore() { return m_impl->controlStates; }
+
+RenderClockView LiveSession::renderClockView(double presentationSeconds) const {
+    const auto c = m_impl->callbackStats.load();
+    const double seconds = std::max(0.0, predictAudioSeconds(presentationSeconds));
+    const auto audibleFrame = static_cast<std::uint64_t>(seconds * static_cast<double>(m_impl->config.sampleRate));
+    return {audibleFrame, c.clockGeneration, m_impl->applied.deviceRunning()};
 }
 
 double LiveSession::predictAudioSeconds(double presentationSeconds) const {
@@ -845,6 +1065,10 @@ LiveStats LiveSession::stats() const {
     result.droppedEvents = m_impl->events.dropped();
     result.realtimeRequested = audio.realtimeRequested;
     result.realtimeGranted = audio.realtimeGranted;
+    result.playing = audio.playing;
+    result.lastAudioPeak = audio.lastAudioPeak;
+    result.lastAudioRms = audio.lastAudioRms;
+    result.streamSlotUnderruns = audio.streamSlotUnderruns;
     result.callbackFrames = callback.callbackFrames;
     result.underruns = callback.underruns;
     result.missingFrames = callback.missingFrames;

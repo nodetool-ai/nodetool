@@ -778,6 +778,38 @@ public:
     return textures_.size();
   }
 
+  DetachedTexture detach(uint64_t id) override {
+    std::lock_guard lock(mutex_);
+    auto it = textures_.find(id);
+    if (it == textures_.end()) throw std::runtime_error("GPU texture " + std::to_string(id) + " was released");
+    if (pending_.encoder) flushBatch(false);
+    Stored stored = std::move(it->second);
+    textures_.erase(it);
+    DetachedTexture out;
+    out.width = stored.tex.width;
+    out.height = stored.tex.height;
+    out.format = static_cast<uint32_t>(stored.tex.format);
+    out.straightAlpha = stored.tex.straight;
+    const uint64_t bpp = stored.tex.format == WGPUTextureFormat_RGBA16Float ? 8u : 4u;
+    out.bytes = uint64_t(stored.tex.width) * uint64_t(stored.tex.height) * bpp;
+    if (stored.share) {
+      // Aliasing shared_ptr keeps ShareState alive while exposing the raw WGPUTexture*.
+      auto share = std::move(stored.share);
+      WGPUTexture raw = stored.tex.texture;
+      out.texture = std::shared_ptr<void>(std::move(share), raw);
+    } else {
+      WGPUTexture raw = stored.tex.texture;
+      out.texture = std::shared_ptr<void>(raw, [](void* p) {
+        if (p) {
+          auto* t = static_cast<WGPUTexture>(p);
+          wgpuTextureDestroy(t);
+          wgpuTextureRelease(t);
+        }
+      });
+    }
+    return out;
+  }
+
 private:
   struct DoneState {
     std::shared_ptr<WgpuDevice> self;

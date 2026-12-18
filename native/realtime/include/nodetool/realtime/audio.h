@@ -1,6 +1,7 @@
 #pragma once
 #include "dsp.h"
 #include "plan.h"
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -17,6 +18,43 @@ struct AudioBufferSlot {
     unsigned channels = 0;
     std::vector<float> samples;
 };
+// Single-producer, single-consumer lock-free ring of planar float32 PCM frames
+// for stream slots (design section 10.4). Producer (batch/prepare thread) pushes
+// chunks; consumer (audio render thread) pops one quantum per tick, filling
+// silence and counting underruns when empty. Storage is fixed at construction.
+class AudioStreamRing {
+public:
+    AudioStreamRing(unsigned channels, std::size_t capacityFrames);
+    ~AudioStreamRing() = default;
+    AudioStreamRing(const AudioStreamRing&) = delete;
+    AudioStreamRing& operator=(const AudioStreamRing&) = delete;
+
+    unsigned channels() const noexcept { return m_channels; }
+    std::size_t capacityFrames() const noexcept { return m_capacity; }
+    // Producer thread: writes up to `frames` planar frames (`planar.size() == channels * frames`).
+    // Returns frames written (may be less if the ring is full).
+    std::size_t pushPlanar(std::span<const float> planar, std::size_t frames) noexcept;
+    // Consumer (audio render) thread: reads up to `frames` planar frames into
+    // `outPlanar` (`outPlanar.size() == channels * frames`). Pads missing frames
+    // with 0.0f. Returns frames actually read from the ring.
+    std::size_t popPlanar(std::span<float> outPlanar, std::size_t frames) noexcept;
+    // Producer thread: marks end-of-stream (optional diagnostic flag).
+    void markEos() noexcept { m_eos.store(true, std::memory_order_release); }
+    bool eos() const noexcept { return m_eos.load(std::memory_order_acquire); }
+    // Consumer thread: number of quanta that observed fewer frames than requested.
+    std::uint64_t underruns() const noexcept { return m_underruns.load(std::memory_order_relaxed); }
+    // Any thread: frames currently readable.
+    std::size_t availableFrames() const noexcept;
+
+private:
+    unsigned m_channels = 2;
+    std::size_t m_capacity = 0;
+    std::vector<float> m_storage; // [channel * m_capacity + pos]
+    std::atomic<std::uint64_t> m_write{0};
+    std::atomic<std::uint64_t> m_read{0};
+    std::atomic<std::uint64_t> m_underruns{0};
+    std::atomic<bool> m_eos{false};
+};
 // Caller supplies a stable, bounded snapshot. A failed read uses valid=false.
 // Values follow parameterSlots(), not the potentially sparse IR slot numbers.
 struct AudioParamSnapshot { std::span<const float> values; bool valid = false; };
@@ -27,6 +65,7 @@ struct AudioQuantumResult {
     std::size_t consumedEvents = 0;
     std::size_t lateEvents = 0;
     std::size_t nonFiniteSamples = 0;
+    std::size_t streamSlotUnderruns = 0;
 };
 // The DSP state of one audio node (section 11.3). A state store owns it and
 // each plan that links it shares it, because consecutive plans of a domain
@@ -97,6 +136,9 @@ struct AudioPrepareOptions {
     // Borrowed for the call. When set, nodes and smoothed params link state
     // by key instead of owning fresh state.
     AudioStateStore* states = nullptr;
+    // Live sessions allow sample-player buffer slots that have not been
+    // populated by a batch run yet (they render silence until bound).
+    bool allowPendingSlots = false;
 };
 
 // Prepared by the host, then exclusively owned by one audio-render thread.
@@ -116,6 +158,18 @@ public:
     // per declared sink, detached from compiler-reused working buffers.
     std::span<const float> sink(unsigned index) const noexcept;
     std::span<const unsigned> parameterSlots() const noexcept;
+    // Ordered buffer slot IDs referenced by sample-player nodes in this plan.
+    std::span<const std::string> bufferSlots() const noexcept;
+    // Owner (audio render) thread, realtime-safe, zero allocations: binds an
+    // immutable planar buffer slot value (or empty silence when frames == 0)
+    // to every sample-player node referencing `slotIndex`. Caller keeps the
+    // backing storage alive until the slot is replaced or the plan retires.
+    void bindBufferSlot(std::size_t slotIndex, std::span<const float* const> planarChannels,
+                        std::uint64_t frames, bool resetCursor = false) noexcept;
+    // Owner (audio render) thread, realtime-safe, zero allocations: binds a
+    // stream slot ring (design 10.4) to every sample-player node referencing
+    // `slotIndex`. Pass nullptr to unbind.
+    void bindStreamSlot(std::size_t slotIndex, AudioStreamRing* stream) noexcept;
     // Owner thread, before the first process of a plan that takes over a
     // running stream: the next quantum starts at `streamFrame`.
     void continueAt(std::uint64_t streamFrame) noexcept;

@@ -191,6 +191,9 @@ struct RenderLoopConfig {
     std::function<double()> nowSeconds;
     // Optional callback invoked once if the GPU device is lost (design 17).
     std::function<void(const std::string&)> onDeviceLost;
+    // Optional lock-free predicate checked on the render thread: returns true
+    // while staged dual-plan swaps or synced params await their audible time.
+    std::function<bool()> hasPendingWork;
 };
 
 // Snapshot published by the render thread through a seqlock.
