@@ -1,4 +1,4 @@
-import type { GraphData } from "@nodetool-ai/protocol";
+import type { Edge, GraphData, NodeDescriptor } from "@nodetool-ai/protocol";
 
 export type ColorSpace = "linear" | "srgb" | "encoded-sdr" | "data";
 export interface TextureContract {
@@ -84,6 +84,8 @@ export interface CompileInput {
   readonly revision: number;
   readonly batchTextures?: readonly BatchTexture[];
   readonly batchPcm?: readonly BatchPcm[];
+  /** When true, missing batchTextures/batchPcm boundaries use default pending contracts instead of failing. */
+  readonly allowPendingBoundaries?: boolean;
   readonly allocation?: ParameterAllocation;
 }
 export interface ParameterIdentity { readonly node: string; readonly field: string; readonly slot: number; }
@@ -147,10 +149,58 @@ export interface RealtimePlan {
 }
 export type RenderPlan = RealtimePlan;
 export interface BatchBoundary { readonly node: string; readonly output: string; readonly slot: string; readonly reason: "no_live_descriptor"; }
+export type LiveDomain = "render" | "audio" | "both";
+export type WalkStopReason = "no_live_descriptor";
+export interface LiveNodeReport {
+  readonly node: string;
+  readonly domain: LiveDomain;
+  readonly kind: LiveDescriptor["kind"];
+}
+export interface StoppedNodeReport {
+  readonly node: string;
+  readonly reason: WalkStopReason;
+  readonly detail: string;
+  readonly outputs: readonly string[];
+  readonly slots: readonly string[];
+}
+export interface CompileReport {
+  readonly liveNodes: readonly LiveNodeReport[];
+  readonly stoppedNodes: readonly StoppedNodeReport[];
+  readonly batchNodes: readonly string[];
+  readonly inactiveNodes: readonly string[];
+}
+export interface SlotWriteTextureProperties {
+  readonly slot: string;
+  readonly kind: "texture";
+  readonly sourceNode: string;
+  readonly sourceOutput: string;
+  readonly format: TextureContract["format"];
+  readonly colorSpace: TextureContract["colorSpace"];
+  readonly alpha: TextureContract["alpha"];
+  readonly size: TextureContract["size"];
+}
+export interface SlotWriteBufferProperties {
+  readonly slot: string;
+  readonly kind: "buffer" | "stream";
+  readonly sourceNode: string;
+  readonly sourceOutput: string;
+  readonly channels: Session["channels"];
+  readonly sampleRate: Session["sampleRate"];
+}
+export type SlotWriteProperties = SlotWriteTextureProperties | SlotWriteBufferProperties;
+export interface BatchRegion {
+  readonly id: string;
+  readonly slots: readonly string[];
+  readonly graph: { readonly nodes: readonly NodeDescriptor[]; readonly edges: readonly Edge[] };
+  readonly inputHash: string;
+  readonly slotHashes: Readonly<Record<string, string>>;
+}
 export interface CompileSuccess {
   readonly status: "ok";
   readonly plan: RealtimePlan;
   readonly boundaries: readonly BatchBoundary[];
+  readonly batchRegions: readonly BatchRegion[];
+  readonly report: CompileReport;
   readonly warnings: readonly Diagnostic[];
   readonly allocation: ParameterAllocation;
   readonly stateKeys: readonly StateKey[];

@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "session": {
+    "sampleRate": 48000,
+    "quantum": 128,
+    "channels": "stereo",
+    "width": 4,
+    "height": 4,
+    "seed": 17
+  },
+  "params": [
+    {
+      "slot": 0,
+      "node": "invert",
+      "field": "amount",
+      "value": 1,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 0
+    },
+    {
+      "slot": 1,
+      "node": "key",
+      "field": "keyColor",
+      "value": [
+        0,
+        1,
+        0
+      ],
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 1
+    },
+    {
+      "slot": 2,
+      "node": "key",
+      "field": "tolerance",
+      "value": 0,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 2
+    },
+    {
+      "slot": 3,
+      "node": "key",
+      "field": "softness",
+      "value": 0.1,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 3
+    },
+    {
+      "slot": 4,
+      "node": "key",
+      "field": "spill",
+      "value": 0,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 4
+    }
+  ],
+  "slots": [
+    {
+      "id": "@slot:batch:image",
+      "kind": "texture",
+      "source": "[\"batch\",\"image\"]",
+      "output": {
+        "format": "rgba16float",
+        "alpha": "straight",
+        "colorSpace": "encoded-sdr",
+        "size": {
+          "kind": "session"
+        }
+      }
+    }
+  ],
+  "control": {
+    "registers": 5,
+    "ops": [
+      {
+        "node": "@uniform:invert:amount",
+        "op": "constant",
+        "domain": "render",
+        "out": 0,
+        "in": [],
+        "values": [
+          1
+        ]
+      },
+      {
+        "node": "@uniform:key:keyColor",
+        "op": "constant",
+        "domain": "render",
+        "out": 1,
+        "in": [],
+        "values": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "node": "@uniform:key:tolerance",
+        "op": "constant",
+        "domain": "render",
+        "out": 2,
+        "in": [],
+        "values": [
+          0
+        ]
+      },
+      {
+        "node": "@uniform:key:softness",
+        "op": "constant",
+        "domain": "render",
+        "out": 3,
+        "in": [],
+        "values": [
+          0.1
+        ]
+      },
+      {
+        "node": "@uniform:key:spill",
+        "op": "constant",
+        "domain": "render",
+        "out": 4,
+        "in": [],
+        "values": [
+          0
+        ]
+      }
+    ],
+    "stateful": []
+  },
+  "render": {
+    "passes": [
+      {
+        "node": "@alpha:batch:image",
+        "module": "alpha.straightToPremul@1",
+        "inputs": {
+          "source": "@slot:batch:image"
+        },
+        "uniforms": [],
+        "retention": "retained",
+        "output": {
+          "format": "rgba16float",
+          "alpha": "premultiplied",
+          "colorSpace": "encoded-sdr",
+          "size": {
+            "kind": "input",
+            "input": "source",
+            "scale": 1
+          }
+        }
+      },
+      {
+        "node": "invert",
+        "module": "color.invert@1",
+        "inputs": {
+          "source": "@alpha:batch:image"
+        },
+        "uniforms": [
+          0
+        ],
+        "retention": "retained",
+        "output": {
+          "format": "rgba16float",
+          "alpha": "premultiplied",
+          "colorSpace": "encoded-sdr",
+          "size": {
+            "kind": "session"
+          }
+        }
+      },
+      {
+        "node": "@alpha-straight:invert:image",
+        "module": "alpha.premulToStraight@1",
+        "inputs": {
+          "source": "invert"
+        },
+        "uniforms": [],
+        "retention": "retained",
+        "output": {
+          "format": "rgba16float",
+          "alpha": "straight",
+          "colorSpace": "encoded-sdr",
+          "size": {
+            "kind": "input",
+            "input": "source",
+            "scale": 1
+          }
+        }
+      },
+      {
+        "node": "key",
+        "module": "keyer.chromaKey@1",
+        "inputs": {
+          "source": "@alpha-straight:invert:image"
+        },
+        "uniforms": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "retention": "retained",
+        "output": {
+          "format": "rgba8unorm",
+          "alpha": "premultiplied",
+          "colorSpace": "encoded-sdr",
+          "size": {
+            "kind": "input",
+            "input": "source",
+            "scale": 1
+          }
+        }
+      }
+    ],
+    "present": {
+      "source": "key",
+      "colorSpace": "srgb"
+    }
+  },
+  "audio": {
+    "buffers": [],
+    "nodes": [],
+    "sinks": []
+  }
+}

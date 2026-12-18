@@ -1,9 +1,10 @@
-import type { Edge } from "@nodetool-ai/protocol";
+import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
+import { buildBatchRegionsAndReport, DEFAULT_PENDING_BATCH_TEXTURE } from "./BatchRewrite.js";
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
-import { compileAudioGraph } from "./compileAudioGraph.js";
-import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, PlanParameter, RenderPass, RenderPlan, TextureContract } from "./Types.js";
+import { compileAudioGraph, compileAudioRegion } from "./compileAudioGraph.js";
+import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, ParameterAllocation, PlanParameter, RenderPass, RenderPlan, StateKey, TextureContract } from "./Types.js";
 
 function copyTexture(texture: TextureContract, node: string): TextureContract {
   if (!PLAN_SCHEMA.properties.render.properties.passes.items.properties.output.properties.format.enum.some((value) => value === texture.format) ||
@@ -42,8 +43,8 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
   const renderOutputs = input.outputs.filter((id) => !audioSet.has(id));
   if (renderOutputs.length !== 1) { fail(renderOutputs[1], "outputs", "A plan has at most one render output"); }
   // Both regions draw from one session ledger. Audio allocates first, so render edits never move audio slots.
-  const audio = compileAudioGraph({ ...input, outputs: audioOutputs });
-  const render = compile({ ...input, outputs: renderOutputs, allocation: audio.allocation });
+  const audio = compileAudioRegion({ ...input, outputs: audioOutputs });
+  const render = compileRenderRegion({ ...input, outputs: renderOutputs, allocation: audio.allocation });
   const audioStateful = new Set(audio.plan.control.stateful.map((op) => op.node));
   const shared = render.plan.control.stateful.find((op) => audioStateful.has(op.node));
   if (shared) { fail(shared.node, "stateful_domain", "A stateful control read by audio and render requires the signal history (WP22)"); }
@@ -65,10 +66,49 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
     params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
   }
   const plan: RenderPlan = { ...audio.plan, params: [...params.values()].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
-  return { status: "ok", plan, boundaries: [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot)),
-    warnings: [...render.warnings, ...audio.warnings], allocation: render.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
+  const boundaries = [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot));
+  const { batchRegions, report } = buildBatchRegionsAndReport({
+    input,
+    nodes: render.nodes,
+    plan,
+    boundaries,
+    renderLiveNodes: render.liveNodes,
+    audioLiveNodes: audio.liveNodes
+  });
+  return { status: "ok", plan, boundaries, batchRegions, report,
+    warnings: [...render.warnings], allocation: render.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
+}
+interface RenderRegionResult {
+  readonly plan: RenderPlan;
+  readonly boundaries: readonly BatchBoundary[];
+  readonly warnings: readonly Diagnostic[];
+  readonly allocation: ParameterAllocation;
+  readonly stateKeys: readonly StateKey[];
+  readonly nodes: ReadonlyMap<string, NodeDescriptor>;
+  readonly liveNodes: ReadonlySet<string>;
 }
 function compile(input: CompileInput): CompileSuccess {
+  const region = compileRenderRegion(input);
+  const { batchRegions, report } = buildBatchRegionsAndReport({
+    input,
+    nodes: region.nodes,
+    plan: region.plan,
+    boundaries: region.boundaries,
+    renderLiveNodes: region.liveNodes,
+    audioLiveNodes: new Set()
+  });
+  return {
+    status: "ok",
+    plan: region.plan,
+    boundaries: region.boundaries,
+    batchRegions,
+    report,
+    warnings: region.warnings,
+    allocation: region.allocation,
+    stateKeys: region.stateKeys
+  };
+}
+function compileRenderRegion(input: CompileInput): RenderRegionResult {
   const { descriptors, session } = input;
   const { nodes, incoming } = prepareGraph(input);
   const allocation = parameterAllocator(input.allocation);
@@ -137,8 +177,11 @@ function compile(input: CompileInput): CompileSuccess {
     if (existing) { return existing; }
     const source = nodes.get(edge.source);
     if (!source || descriptors.has(source.type)) { return fail(edge.target, "kind", `No texture output ${key}`); }
-    const contract = batch.get(key);
-    if (!contract) { return fail(edge.source, "boundary_contract", `Supply the batch texture contract for ${edge.sourceHandle}`); }
+    let contract = batch.get(key);
+    if (!contract) {
+      if (!input.allowPendingBoundaries) { return fail(edge.source, "boundary_contract", `Supply the batch texture contract for ${edge.sourceHandle}`); }
+      contract = DEFAULT_PENDING_BATCH_TEXTURE;
+    }
     if (contract.size.kind === "input") { fail(edge.source, "boundary_contract", "Batch textures require session or fixed dimensions"); }
     const result = { id: synthetic("slot", edge.source, edge.sourceHandle), contract: copyTexture(contract, edge.source), retained: true };
     textures.set(key, result);
@@ -195,5 +238,5 @@ function compile(input: CompileInput): CompileSuccess {
     slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(),
     render: { passes, present: { source: presented.id, colorSpace: sinkDescriptor.colorSpace } }, audio: { buffers: [], nodes: [], sinks: [] } };
   const stateKeys = controls.stateKeys();
-  return { status: "ok", plan, boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)), warnings, allocation: allocation.snapshot(), stateKeys };
+  return { plan, boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)), warnings, allocation: allocation.snapshot(), stateKeys, nodes, liveNodes: live };
 }

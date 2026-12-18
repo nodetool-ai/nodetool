@@ -128,11 +128,23 @@ signals cannot feed the render region. A batch output used as both a texture and
 boundary rejects with `identity_collision`. The audio region keeps its plan, parameter
 slots, state keys and sink hashes when only the render region changes.
 
-WP16 remains open. Stateful controls shared across domains, params for
-expression leaves, floating-point alpha conversion, the full descriptor
-expression vocabulary, delayed feedback,
-batch graph rewriting and cross-domain stateful handoffs remain unimplemented.
-This package does not register product node descriptors or integrate the runner,
-editor or live devices. Media preparation/publication and live slot lifecycle
-remain [WP19](https://github.com/nodetool-ai/nodetool/issues/7410).
+A successful result also returns rewritten `batchRegions` and a `report`:
+
+- `batchRegions` partitions the batch subgraph upstream of every boundary slot into
+  connected regions, appending one `SLOT_WRITE_NODE_TYPE` (`nodetool.realtime.SlotWrite`)
+  node per boundary output with its slot metadata and incoming `value` edge (design
+  section 5.5). Each region carries deterministic `inputHash` and per-slot `slotHashes`
+  over semantic node/edge inputs (excluding `ui_properties` and observed output contracts)
+  so hosts re-run only dirty batch regions on edit.
+- Set `allowPendingBoundaries: true` on `CompileInput` when compiling before slow batch
+  nodes complete: missing `batchTextures` entries default to `DEFAULT_PENDING_BATCH_TEXTURE`
+  and missing `batchPcm` entries emit schema-valid `buffer` slots with deterministic pending
+  state keys. Default mode stays strict and rejects missing contracts.
+- `report` lists every graph node's role: `liveNodes` (with `domain` and descriptor `kind`),
+  `stoppedNodes` (every node that stopped the live-region walk, its `reason`, `detail`,
+  `outputs`, and `slots`), `batchNodes`, and `inactiveNodes` (nodes reaching no live output).
+
+Remaining deferred work belongs to later milestones: stateful controls shared across
+domains and audio-to-render analysis taps (WP22), delayed feedback (`FrameDelay`/`BlockDelay`,
+WP23), live-to-batch taps (WP27), and runner/editor integration (WP19/WP20).
 See the [deferral ledger](../../native/realtime/M1_STATUS.md#deferred-acceptance-work).

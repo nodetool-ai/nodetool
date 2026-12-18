@@ -1,7 +1,8 @@
-import type { Edge } from "@nodetool-ai/protocol";
+import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
+import { buildBatchRegionsAndReport } from "./BatchRewrite.js";
 import { compareNames, fail, hash, identity, integer, parameterAllocator, prepareGraph, stateKey, values } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
-import type { AudioNode, BatchBoundary, BatchPcm, CompileInput, CompileSuccess, DspDescriptor, DspKernel, PlanParameter, RealtimePlan, StateKey } from "./Types.js";
+import type { AudioNode, BatchBoundary, BatchPcm, CompileInput, CompileSuccess, DspDescriptor, DspKernel, ParameterAllocation, PlanParameter, RealtimePlan, Session, StateKey } from "./Types.js";
 
 // ABI 1 built-in contracts from native/realtime/audio.md. Product descriptors remain host supplied.
 const KERNELS: ReadonlyMap<DspKernel, readonly [number, number]> = new Map([
@@ -10,8 +11,22 @@ const KERNELS: ReadonlyMap<DspKernel, readonly [number, number]> = new Map([
   ["biquad.allpass", [1, 3]], ["biquad.peaking", [1, 3]], ["biquad.lowshelf", [1, 3]], ["biquad.highshelf", [1, 3]]
 ]);
 
-/** Audio DSP/control lowering with prepared PCM boundaries. Feedback rejects. */
-export function compileAudioGraph(input: CompileInput): CompileSuccess {
+interface PreparedPcmContract {
+  readonly channels: Session["channels"];
+  readonly frames: number;
+  readonly contentHash: string;
+  readonly pending: boolean;
+}
+export interface AudioRegionResult {
+  readonly plan: RealtimePlan;
+  readonly boundaries: readonly BatchBoundary[];
+  readonly allocation: ParameterAllocation;
+  readonly stateKeys: readonly StateKey[];
+  readonly nodes: ReadonlyMap<string, NodeDescriptor>;
+  readonly liveNodes: ReadonlySet<string>;
+}
+/** Audio DSP/control lowering with prepared or pending PCM boundaries. Feedback rejects. */
+export function compileAudioRegion(input: CompileInput): AudioRegionResult {
   const { nodes, incoming } = prepareGraph(input, true); const { descriptors, session } = input;
   const allocator = parameterAllocator(input.allocation);
   const controls = createControlCompiler("audio", input, nodes, incoming);
@@ -24,29 +39,34 @@ export function compileAudioGraph(input: CompileInput): CompileSuccess {
     return { node, descriptor, edge };
   });
   const live = new Map<string, DspDescriptor>(); const pending = sinks.map((sink) => sink.edge.source); const controlSeeds: string[] = [];
-  const pcm = new Map<string, BatchPcm>(); const prepared = new Map<string, { id: string; contract: BatchPcm }>();
+  const pcm = new Map<string, BatchPcm>(); const prepared = new Map<string, { id: string; contract: PreparedPcmContract }>();
   const slots: Array<RealtimePlan["slots"][number]> = []; const boundaries: BatchBoundary[] = [];
   for (const entry of input.batchPcm ?? []) {
     const key = identity(entry.node, entry.output);
     if (pcm.has(key)) { fail(entry.node, "duplicate_slot", entry.output); }
     pcm.set(key, entry);
   }
-  function resolvePcm(edge: Edge): { id: string; contract: BatchPcm } {
+  function resolvePcm(edge: Edge): { id: string; contract: PreparedPcmContract } {
     const source = nodes.get(edge.source);
     if (!source || descriptors.has(source.type) || edge.edge_type === "control") { fail(edge.target, "kind", "PCM boundaries require a batch value producer"); }
     const key = identity(edge.source, edge.sourceHandle); const existing = prepared.get(key);
     if (existing) { return existing; }
     const contract = pcm.get(key);
-    if (!contract) { return fail(edge.source, "boundary_contract", `Supply prepared PCM metadata for ${edge.sourceHandle}`); }
-    if (contract.sampleRate !== session.sampleRate) { fail(edge.source, "sample_rate", "Prepared PCM requires the session sample rate"); }
-    if (contract.channels !== session.channels) { fail(edge.source, "channels", "Prepared PCM requires the session channel layout"); }
-    integer(contract.frames, 1, 4294967295, edge.source);
-    if (!/^[0-9a-f]{64}$/.test(contract.contentHash)) { fail(edge.source, "boundary_contract", "Prepared PCM requires a full SHA-256 content hash"); }
+    let resolved: PreparedPcmContract;
+    if (!contract) {
+      if (!input.allowPendingBoundaries) { return fail(edge.source, "boundary_contract", `Supply prepared PCM metadata for ${edge.sourceHandle}`); }
+      resolved = { channels: session.channels, frames: 0, contentHash: "pending", pending: true };
+    } else {
+      if (contract.sampleRate !== session.sampleRate) { fail(edge.source, "sample_rate", "Prepared PCM requires the session sample rate"); }
+      if (contract.channels !== session.channels) { fail(edge.source, "channels", "Prepared PCM requires the session channel layout"); }
+      integer(contract.frames, 1, 4294967295, edge.source);
+      if (!/^[0-9a-f]{64}$/.test(contract.contentHash)) { fail(edge.source, "boundary_contract", "Prepared PCM requires a full SHA-256 content hash"); }
+      resolved = { channels: contract.channels, frames: contract.frames, contentHash: contract.contentHash, pending: false };
+    }
     const id = `@slot:${encodeURIComponent(edge.source)}:${encodeURIComponent(edge.sourceHandle)}`;
     if (nodes.has(id)) { fail(edge.source, "identity_collision", id); }
-    const result = { id, contract: { node: contract.node, output: contract.output, sampleRate: contract.sampleRate,
-      channels: contract.channels, frames: contract.frames, contentHash: contract.contentHash } };
-    prepared.set(key, result); slots.push({ id, kind: "buffer", source: key, channels: contract.channels });
+    const result = { id, contract: resolved };
+    prepared.set(key, result); slots.push({ id, kind: "buffer", source: key, channels: resolved.channels });
     boundaries.push({ node: edge.source, output: edge.sourceHandle, slot: id, reason: "no_live_descriptor" });
     return result;
   }
@@ -164,7 +184,9 @@ export function compileAudioGraph(input: CompileInput): CompileSuccess {
     if (descriptor.bufferInput !== undefined) {
       const edge = incoming.get(id)?.get(descriptor.bufferInput); if (!edge) { fail(id, "missing_input", descriptor.bufferInput); }
       const source = resolvePcm(edge); structural = { bufferSlot: source.id };
-      pcmKey = [null, source.id, source.contract.frames, source.contract.contentHash];
+      pcmKey = source.contract.pending
+        ? [null, source.id, "pending"]
+        : [null, source.id, source.contract.frames, source.contract.contentHash];
     }
     // No in-place alias contract: release input buffers only after assigning this output.
     const buffer = free.pop() ?? buffers.length;
@@ -190,5 +212,40 @@ export function compileAudioGraph(input: CompileInput): CompileSuccess {
     session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed },
     params: [...params, ...controls.params(allocator)].sort((a, b) => a.slot - b.slot), slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(), render: { passes: [] },
     audio: { buffers, nodes: audio, sinks: outputs } };
-  return { status: "ok", plan, boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)), warnings: [], allocation: allocator.snapshot(), stateKeys: [...stateKeys, ...controls.stateKeys()] };
+  const liveNodes = new Set<string>([
+    ...sinks.map((sink) => sink.node.id),
+    ...live.keys(),
+    ...controls.nodeIds()
+  ]);
+  return {
+    plan,
+    boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)),
+    allocation: allocator.snapshot(),
+    stateKeys: [...stateKeys, ...controls.stateKeys()],
+    nodes,
+    liveNodes
+  };
+}
+
+/** Audio DSP/control lowering with prepared or pending PCM boundaries, batch rewrites and report. */
+export function compileAudioGraph(input: CompileInput): CompileSuccess {
+  const region = compileAudioRegion(input);
+  const { batchRegions, report } = buildBatchRegionsAndReport({
+    input,
+    nodes: region.nodes,
+    plan: region.plan,
+    boundaries: region.boundaries,
+    renderLiveNodes: new Set(),
+    audioLiveNodes: region.liveNodes
+  });
+  return {
+    status: "ok",
+    plan: region.plan,
+    boundaries: region.boundaries,
+    batchRegions,
+    report,
+    warnings: [],
+    allocation: region.allocation,
+    stateKeys: region.stateKeys
+  };
 }

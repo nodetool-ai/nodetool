@@ -58,6 +58,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
   const ops: ControlInstruction[] = []; const stateful: Array<ControlInstruction & { stateVersion: number }> = [];
   const registers = new Map<string, { index: number; width: number }>(); let registerCount = 0;
   const registerHashes = new Map<number, string>();
+  const loweredNodes = new Set<string>();
   // Property-sourced constant registers. Each becomes a plan param that the session can edit live.
   const constants: { node: string; field: string; index: number; values: number[] }[] = [];
   function synthetic(kind: string, node: string, field: string): string {
@@ -187,6 +188,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       const operation = { ...instruction, stateVersion: descriptor.stateVersion }; stateful.push(operation); instructionHash(operation);
     } else { ops.push(instruction); instructionHash(instruction); }
     registers.set(identity(id, descriptor.output), { index: output, width });
+    loweredNodes.add(id);
   }
   function inputPorts(descriptor: ControlDescriptor | ShaderDescriptor, node: string): string[] {
     if (descriptor.kind === "control" && !descriptor.output) { fail(node, "descriptor", "Control output must be nonempty"); }
@@ -243,6 +245,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
         value: constant.values.length === 1 ? constant.values[0] : constant.values, smooth: "none" as const,
         ...(domain === "render" ? { sync: "immediate" as const, renderConstant: constant.index } : { sync: "audio" as const, audioConstant: constant.index }) }));
     },
-    stateKeys() { return stateful.map((op) => ({ node: op.node, kind: "control" as const, key: stateKey(op.node, op.op, op.stateVersion, session) })); }
+    stateKeys() { return stateful.map((op) => ({ node: op.node, kind: "control" as const, key: stateKey(op.node, op.op, op.stateVersion, session) })); },
+    nodeIds(): ReadonlySet<string> { return loweredNodes; }
   };
 }
