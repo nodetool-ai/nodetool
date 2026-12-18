@@ -1,5 +1,6 @@
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/control.h"
+#include "nodetool/realtime/dsp.h"
 #include "nodetool/realtime/feedback.h"
 #include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/offline.h"
@@ -321,7 +322,9 @@ void blockDelayReferenceBytesAndSwapFollow() {
             require(er.sink(0)[i] == 1.5f, "A2/S3: 192-frame delay lost post-reset sample in Q3[0..63]");
         }
     }
-    // A5/S2: O(1) logical reset under max-length (480,000 stereo frames = 3.84 MB) burst of 256 resets in 1 quantum.
+    // A5/S2 & AC4/SC4: O(1) logical reset under max-length (480,000 stereo frames = 3.84 MB)
+    // burst of 256 resets in 1 quantum (behavioral test without flaky wall-clock gate) +
+    // deterministic C-ABI sentinel check proving NT_DSP_RESET does not touch ring memory.
     {
         auto maxPlan = audioFeedbackPlan(480000, 1, 2);
         auto prepMax = AudioExecutor::prepare(maxPlan, impulsePcm(2));
@@ -331,11 +334,55 @@ void blockDelayReferenceBytesAndSwapFollow() {
         for (unsigned i = 0; i < 256; ++i) {
             burst.push_back({i / 2u, 1, NT_DSP_RESET, 0.0});
         }
-        const auto start = std::chrono::steady_clock::now();
         const auto res = prepMax.executor->process({}, burst);
-        const auto elapsedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         require(res.accepted && res.consumedEvents == 256, "Max-length BlockDelay reset burst rejected");
-        require(elapsedMs < 25.0, "A5/S2: BlockDelay reset burst took " + std::to_string(elapsedMs) + " ms (O(delay) memset)");
+        const auto s = prepMax.executor->sink(0);
+        for (unsigned i = 0; i < 128; ++i) {
+            require(s[i] == 1.0f && s[128 + i] == -1.0f,
+                "A5/S2: max-length BlockDelay reset burst leaked non-zero feedback");
+        }
+
+        // Deterministic O(1) verification directly on the C ABI: plant a known sentinel float
+        // in the untouched tail of the ring buffer and verify 256 NT_DSP_RESET events leave
+        // every sentinel untouched while emitting exact zeros.
+        const nt_dsp_kernel* desc = nt_dsp_builtin("block-delay");
+        require(desc != nullptr, "Missing BlockDelay C ABI kernel");
+        constexpr std::uint32_t delay = 4096;
+        constexpr std::uint32_t quantum = 128;
+        const nt_dsp_config cfg{48000, quantum, 1, 1, delay};
+        const std::size_t stateBytes = desc->state_size(&cfg);
+        constexpr std::size_t ringBytes = std::size_t{delay} * sizeof(float);
+        require(stateBytes > ringBytes, "BlockDelay state_size smaller than ring storage");
+        struct alignas(NT_DSP_STATE_ALIGNMENT) AlignedChunk { std::byte data[NT_DSP_STATE_ALIGNMENT]; };
+        std::vector<AlignedChunk> raw((stateBytes + sizeof(AlignedChunk) - 1) / sizeof(AlignedChunk));
+        desc->init(raw.data(), &cfg);
+        auto* bytePtr = reinterpret_cast<std::byte*>(raw.data());
+        auto* ringPtr = reinterpret_cast<float*>(bytePtr + (stateBytes - ringBytes));
+        constexpr std::uint32_t sentinelOffset = 256;
+        constexpr float sentinel = 1234.5f;
+        for (std::uint32_t i = sentinelOffset; i < delay; ++i) {
+            ringPtr[i] = sentinel;
+        }
+        std::array<float, quantum> outBuf{};
+        std::array<float*, 1> outPtrs{outBuf.data()};
+        std::vector<nt_dsp_event> cBurst;
+        cBurst.reserve(256);
+        for (std::uint32_t i = 0; i < 256; ++i) {
+            cBurst.push_back({i / 2u, NT_DSP_RESET, 0.0});
+        }
+        nt_dsp_args args{};
+        args.frames = quantum;
+        args.in = nullptr;
+        args.out = outPtrs.data();
+        args.events = cBurst.data();
+        args.event_count = static_cast<std::uint32_t>(cBurst.size());
+        desc->process(raw.data(), &args);
+        for (float sample : outBuf) {
+            require(sample == 0.0f, "AC4/SC4: logical reset emitted non-zero sample");
+        }
+        for (std::uint32_t i = sentinelOffset; i < delay; ++i) {
+            require(ringPtr[i] == sentinel, "AC4/SC4: NT_DSP_RESET touched untouched ring memory (O(delay) write)");
+        }
     }
 
     // 4. AudioStateStore swap state follow across plan swaps (section 11.3):
@@ -429,6 +476,7 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
 
     auto prep1 = RenderSchedule::prepare(plan, reg, {exactBudget, 0, &store});
     require(prep1.schedule != nullptr, "Exact feedback budget was rejected");
+    store.commit();
     auto& s1 = *prep1.schedule;
     require(s1.textureBytes() == exactBudget && s1.textures().size() == 4,
         "Feedback pair + pool texture accounting incorrect");
@@ -520,31 +568,79 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
     }
     regs[0].lanes[0] = 1.0;
 
-    // 4. A3/S4: completeFrame(false) (e.g. pre-submit failure) must preserve committed front
-    // after BOTH odd (3 -> front=1) and even (4 -> front=0) committed frames!
+    // 4. A3/S4 & AC2/SC2 & SC5:
+    // - Pre-submit failure (`failedBeforeSubmit`) must preserve committed front & pausedReadIndex
+    //   after BOTH odd (3 -> front=1) and even (4 -> front=0) committed frames.
+    // - Post-submit failure (`failedAfterSubmit` / conservative `completeFrame(false)`) may have
+    //   overwritten the capture target (aliasing pausedReadIndex), so subsequent paused redraw and
+    //   running beginFrame MUST be rejected until `acknowledgeFeedbackReset()` after re-clear!
     {
         const auto failedOdd = s1.beginFrame({regs, {}, true, false});
         require(failedOdd.accepted && failedOdd.commands.size() >= 2, "Pre-fail frame after odd commit rejected");
         require(failedOdd.commands.back().pass == 0 && failedOdd.commands.back().output == fbCands[0],
             "Pre-fail frame after odd commit targeted wrong write texture");
-        s1.completeFrame(false);
+        s1.completeFrame(RenderFrameOutcome::failedBeforeSubmit);
+        // Paused redraw after pre-submit failure still safely reads fbCands[0] (never overwritten).
+        const auto pausedAfterPreFail = s1.beginFrame({regs, {}, false, true});
+        require(pausedAfterPreFail.accepted && pausedAfterPreFail.commands.size() >= 1,
+            "Paused redraw after pre-submit failure was rejected");
+        const auto& pausedAccum = pausedAfterPreFail.commands.back();
+        require(pausedAccum.pass == 2 && pausedAccum.inputs.size() >= 2 && pausedAccum.inputs[1] == fbCands[0],
+            "Paused redraw after pre-submit failure read wrong texture");
+        s1.completeFrame(RenderFrameOutcome::succeeded);
         // Retry must STILL read fbCands[1] and write fbCands[0] (NOT roll back to front=0)!
         const auto retryOdd = s1.beginFrame({regs, {}, true, false});
         require(retryOdd.accepted && retryOdd.commands.size() >= 2, "Retry after odd commit failed");
-        require(retryOdd.commands[retryOdd.commands.size() - 2].inputs[1] == fbCands[1] &&
+        const auto& retryOddAccum = retryOdd.commands[retryOdd.commands.size() - 2];
+        require(retryOddAccum.pass == 2 && retryOddAccum.inputs.size() >= 2 &&
+                retryOddAccum.inputs[1] == fbCands[1] && retryOdd.commands.back().pass == 0 &&
                 retryOdd.commands.back().output == fbCands[0],
-            "A3/S4: completeFrame(false) after odd committed frame rolled back front index");
-        s1.completeFrame(true); // Now 4 committed frames (even -> front=0).
+            "A3/S4: failedBeforeSubmit after odd committed frame rolled back front index");
+        s1.completeFrame(RenderFrameOutcome::succeeded); // Now 4 committed frames (even -> front=0).
 
         const auto failedEven = s1.beginFrame({regs, {}, true, false});
         require(failedEven.accepted && failedEven.commands.size() >= 2, "Pre-fail frame after even commit rejected");
-        s1.completeFrame(false);
+        s1.completeFrame(RenderFrameOutcome::failedBeforeSubmit);
         const auto retryEven = s1.beginFrame({regs, {}, true, false});
         require(retryEven.accepted && retryEven.commands.size() >= 2, "Retry after even commit failed");
-        require(retryEven.commands[retryEven.commands.size() - 2].inputs[1] == fbCands[0] &&
+        const auto& retryEvenAccum = retryEven.commands[retryEven.commands.size() - 2];
+        require(retryEvenAccum.pass == 2 && retryEvenAccum.inputs.size() >= 2 &&
+                retryEvenAccum.inputs[1] == fbCands[0] && retryEven.commands.back().pass == 0 &&
                 retryEven.commands.back().output == fbCands[1],
-            "A3/S4: completeFrame(false) after even committed frame corrupted front index");
-        s1.completeFrame(true); // Now 5 committed frames (odd -> front=1).
+            "A3/S4: failedBeforeSubmit after even committed frame corrupted front index");
+        s1.completeFrame(RenderFrameOutcome::succeeded); // Now 5 committed frames (odd -> front=1).
+
+        // AC2/SC2: Separate schedule tests post-submit capture failure + paused redraw refusal + reset recovery.
+        RenderStateStore postFailStore;
+        auto prepPost = RenderSchedule::prepare(renderFeedbackPlan(10, 4, 4, "rgba16float"), reg, {exactBudget, 0, &postFailStore});
+        require(prepPost.schedule != nullptr, "Post-fail schedule prepare failed");
+        postFailStore.commit();
+        auto& sPost = *prepPost.schedule;
+        const auto postCands = sPost.outputCandidates(0);
+        // Frame 0 succeeds: read=postCands[0], write=postCands[1], advances -> front=1, lastRead=0.
+        require(sPost.beginFrame({regs, {}, true, false}).accepted, "Post-fail frame 0 failed");
+        sPost.completeFrame(RenderFrameOutcome::succeeded);
+        // Frame 1 submits capture write into postCands[0] (aliasing lastRead!), then fails presentation.
+        const auto postFailFrame = sPost.beginFrame({regs, {}, true, false});
+        require(postFailFrame.accepted && postFailFrame.commands.size() >= 2 &&
+                postFailFrame.commands.back().output == postCands[0],
+            "Post-fail frame 1 did not target aliased lastRead capture texture");
+        sPost.completeFrame(RenderFrameOutcome::failedAfterSubmit);
+        // Paused redraw MUST be rejected rather than reading the overwritten postCands[0]!
+        const auto pausedAfterPostFail = sPost.beginFrame({regs, {}, false, true});
+        require(!pausedAfterPostFail.accepted,
+            "AC2/SC2: paused redraw after post-submit failure read overwritten capture texture");
+        // Running frame is also refused until backend clears/recreates pair and acknowledges reset.
+        require(!sPost.beginFrame({regs, {}, true, false}).accepted,
+            "AC2/SC2: running frame accepted before feedback reset acknowledgement");
+        sPost.acknowledgeFeedbackReset();
+        const auto resumed = sPost.beginFrame({regs, {}, true, false});
+        require(resumed.accepted && resumed.commands.size() >= 2 &&
+                resumed.commands[resumed.commands.size() - 2].pass == 2 &&
+                resumed.commands[resumed.commands.size() - 2].inputs.size() >= 2 &&
+                resumed.commands[resumed.commands.size() - 2].inputs[1] == postCands[0],
+            "AC2/SC2: schedule did not resume cleanly from cleared texture 0 after acknowledgeFeedbackReset");
+        sPost.completeFrame(RenderFrameOutcome::succeeded);
     }
 
     // 5. Plan swap state follow (section 11.3):
@@ -552,6 +648,7 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
     // After 5 playing frames (front flipped 5 times -> frontIndex == 1, so next read is fbId1!).
     auto prep2 = RenderSchedule::prepare(renderFeedbackPlan(2, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
     require(prep2.schedule != nullptr, "Swap rev 2 prepare failed");
+    store.commit();
     auto& s2 = *prep2.schedule;
     require(s2.linkedFeedbackPairs() == 1 && s2.linkedRetainedOutputs() == 1, "Swap rev 2 did not link feedback pair");
     prep1.schedule.reset();
@@ -565,24 +662,12 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
         "Post-swap feedback frame failed or had wrong command count");
     const auto& accumCmd = fAfterSwap.commands[0];
     const auto& capCmd = fAfterSwap.commands[1];
-    require(accumCmd.pass == 2 && capCmd.pass == 0, "Post-swap command ordering wrong");
+    require(accumCmd.pass == 2 && accumCmd.inputs.size() >= 2 && capCmd.pass == 0, "Post-swap command ordering wrong");
     require(s2.textureIds()[accumCmd.inputs[1]] == fbId1, "Post-swap FrameDelay did not continue from prior front texture");
     require(s2.textureIds()[capCmd.output] == fbId0, "Post-swap FrameDelay did not write back texture");
     s2.completeFrame(true);
 
-    // 6. S6: A (rgba16float) -> B (rgba8unorm) -> C (rgba16float) while A is pending retirement
-    // MUST NOT resurrect A's stale feedback state!
-    auto prep3 = RenderSchedule::prepare(renderFeedbackPlan(3, 4, 4, "rgba8unorm"), reg, {exactBudget, 0, &store});
-    require(prep3.schedule != nullptr && prep3.schedule->linkedFeedbackPairs() == 0,
-        "Format change must create fresh feedback pair");
-    // Keep prep2 (A) alive (pending retirement!) and switch back to rgba16float in prep4 (C).
-    auto prep4 = RenderSchedule::prepare(renderFeedbackPlan(4, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
-    require(prep4.schedule != nullptr && prep4.schedule->linkedFeedbackPairs() == 0,
-        "S6: A->B->A while A is pending retirement resurrected stale feedback history");
-    const auto fb4Cands = prep4.schedule->outputCandidates(0);
-    require(prep4.schedule->textureIds()[fb4Cands[0]] != fbId0 && prep4.schedule->textureIds()[fb4Cands[1]] != fbId1,
-        "S6: fresh feedback pair after A->B->A reused stale resource IDs");
-    // Also test A (with fb) -> B (without fb) -> C (with fb) while A is pending retirement.
+    // 6. AC1/SC1 (S6): Separate candidate preparation from committed activation!
     auto noFbPlan = baseRenderPlan(4, 4);
     noFbPlan["revision"] = 5;
     noFbPlan["render"]["passes"] = {
@@ -590,11 +675,65 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
          {"uniforms", {0}}, {"retention", "retained"}, {"output", textureContract("rgba16float")}}
     };
     noFbPlan["render"]["present"] = {{"source", "solid"}, {"colorSpace", "linear"}};
+
+    // 6a. Discarded candidate path: A -> B(format change) discarded -> A MUST preserve A's pair & IDs,
+    //     and collect() must reclaim B's discarded candidate IDs!
+    {
+        auto discardedB = RenderSchedule::prepare(renderFeedbackPlan(3, 4, 4, "rgba8unorm"), reg, {exactBudget, 0, &store});
+        require(discardedB.schedule != nullptr && discardedB.schedule->linkedFeedbackPairs() == 0,
+            "Discarded format-change candidate failed to prepare");
+        const auto discCands = discardedB.schedule->outputCandidates(0);
+        const std::uint64_t discId0 = discardedB.schedule->textureIds()[discCands[0]];
+        const std::uint64_t discId1 = discardedB.schedule->textureIds()[discCands[1]];
+        store.discard();
+        discardedB.schedule.reset();
+        std::vector<std::uint64_t> discReclaimed;
+        const auto hasReclaimed = [&](std::uint64_t id) {
+            for (const auto x : discReclaimed) { if (x == id) { return true; } }
+            return false;
+        };
+        // Reclaims discardedB's 2 feedback texture IDs plus its unused rgba8unorm retained pass ID (3 total).
+        require(store.collect(&discReclaimed) == 2 && discReclaimed.size() == 3 &&
+                hasReclaimed(discId0) && hasReclaimed(discId1),
+            "AC1/SC1: discarded candidate feedback IDs were not reclaimed by collect()");
+
+        // Also test A(fb) -> B(no fb) discarded -> A(fb) without explicit discard() (superseded by C):
+        auto discardedNoFb = RenderSchedule::prepare(noFbPlan, reg, {exactBudget, 0, &store});
+        require(discardedNoFb.schedule != nullptr, "Discarded no-feedback candidate failed");
+        discardedNoFb.schedule.reset();
+
+        auto afterDiscard = RenderSchedule::prepare(renderFeedbackPlan(4, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
+        require(afterDiscard.schedule != nullptr && afterDiscard.schedule->linkedFeedbackPairs() == 1,
+            "AC1/SC1: A -> B discarded -> A lost A's live feedback pair");
+        const auto afterCands = afterDiscard.schedule->outputCandidates(0);
+        require(afterDiscard.schedule->textureIds()[afterCands[0]] == fbId0 &&
+                afterDiscard.schedule->textureIds()[afterCands[1]] == fbId1,
+            "AC1/SC1: A -> B discarded -> A changed live feedback resource IDs");
+        store.discard();
+    }
+
+    // 6b. Activated candidate path: A (rgba16float) -> B (rgba8unorm, committed) -> C (rgba16float)
+    //     while A is pending retirement MUST NOT resurrect A's stale feedback state!
+    auto prep3 = RenderSchedule::prepare(renderFeedbackPlan(3, 4, 4, "rgba8unorm"), reg, {exactBudget, 0, &store});
+    require(prep3.schedule != nullptr && prep3.schedule->linkedFeedbackPairs() == 0,
+        "Format change must create fresh feedback pair");
+    store.commit();
+    // Keep prep2 (A) alive (pending retirement!) and switch back to rgba16float in prep4 (C).
+    auto prep4 = RenderSchedule::prepare(renderFeedbackPlan(4, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
+    require(prep4.schedule != nullptr && prep4.schedule->linkedFeedbackPairs() == 0,
+        "S6: A->B(activated)->A while A is pending retirement resurrected stale feedback history");
+    store.commit();
+    const auto fb4Cands = prep4.schedule->outputCandidates(0);
+    require(prep4.schedule->textureIds()[fb4Cands[0]] != fbId0 && prep4.schedule->textureIds()[fb4Cands[1]] != fbId1,
+        "S6: fresh feedback pair after A->B->A reused stale resource IDs");
+    // Also test A (with fb) -> B (without fb, committed) -> C (with fb) while A is pending retirement.
     auto prep5 = RenderSchedule::prepare(noFbPlan, reg, {exactBudget, 0, &store});
     require(prep5.schedule != nullptr, "Plan without FrameDelay failed");
+    store.commit();
     auto prep6 = RenderSchedule::prepare(renderFeedbackPlan(6, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
     require(prep6.schedule != nullptr && prep6.schedule->linkedFeedbackPairs() == 0,
-        "S6: A(fb)->B(no fb)->C(fb) while A is pending retirement resurrected stale feedback history");
+        "S6: A(fb)->B(no fb, activated)->C(fb) while A is pending retirement resurrected stale feedback history");
+    store.commit();
 
     prep2.schedule.reset();
     prep3.schedule.reset();
@@ -604,6 +743,34 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
     std::vector<std::uint64_t> reclaimed;
     require(store.collect(&reclaimed) > 0 && store.size() == 0,
         "Final store collect should reclaim all feedback and retained entries");
+
+    // 7. AC3/SC3: Multi-entry retirement & linear compaction reclamation check.
+    {
+        RenderStateStore bulkStore;
+        std::vector<std::shared_ptr<RenderFeedbackState>> pinned;
+        pinned.reserve(250);
+        for (unsigned i = 0; i < 500; ++i) {
+            const RenderPassKey key{"fb", FRAME_DELAY_MODULE, {4 + i, 4, RenderFormat::rgba16float},
+                RenderColorSpace::linear, RenderAlphaMode::premultiplied};
+            bool created = false;
+            auto st = bulkStore.acquireFeedback(key, created);
+            require(created, "AC3/SC3: distinct size key did not allocate fresh feedback pair");
+            if (i % 2 == 0) {
+                pinned.push_back(std::move(st));
+            }
+        }
+        // Last entry (i=499) is active in m_feedback (unpinned); 499 earlier entries are in m_retiredFeedback
+        // (250 pinned, 249 unpinned). First collect reclaims 250 pairs = 500 resource IDs.
+        std::vector<std::uint64_t> firstPass;
+        const std::size_t removed1 = bulkStore.collect(&firstPass);
+        require(removed1 == 250 && firstPass.size() == 500 && bulkStore.feedbackCount() == 250,
+            "AC3/SC3: partial multi-entry collect reclaimed wrong count");
+        pinned.clear();
+        std::vector<std::uint64_t> secondPass;
+        const std::size_t removed2 = bulkStore.collect(&secondPass);
+        require(removed2 == 250 && secondPass.size() == 500 && bulkStore.size() == 0,
+            "AC3/SC3: final multi-entry collect did not reclaim all remaining retired feedback pairs");
+    }
     // Downstream retained pass reading FrameDelay must be rejected because FrameDelay is volatile (§9.4).
     {
         auto retainedPlan = renderFeedbackPlan(7, 4, 4, "rgba16float");

@@ -77,34 +77,54 @@ public:
     // Texture index read on paused redraws (reproduces last presented frame, §9.4).
     unsigned pausedReadIndex() const noexcept;
     bool initialized() const noexcept;
+    // True after a post-submit failure or device loss until the backend clears
+    // or recreates the pair's backing textures and calls markCleared().
+    bool needsReset() const noexcept;
     std::uint64_t advances() const noexcept;
     // Advances the feedback pair by one frame while transport runs (9.4, 9.5).
     void advance() noexcept;
-    // Marks the pair uninitialized (for example after true GPU device loss).
+    // Marks the pair uninitialized and dirty (post-submit failure or GPU device loss).
     void invalidate() noexcept;
+    // Clears the dirty-reset latch after the backend zeroes or recreates both textures.
+    void markCleared() noexcept;
 
 private:
     std::array<std::uint64_t, 2> m_resourceIds{};
     unsigned m_front = 0;
     unsigned m_lastRead = 0;
     bool m_initialized = false;
+    bool m_needsReset = false;
     std::uint64_t m_advances = 0;
 };
 // The session's render state store (section 11.3, last paragraph). Prepare
 // thread only. Links retained outputs and feedback pairs by RenderPassKey
-// (node, module, output contract, size). `collect` removes entries no schedule
-// names and optionally reports freed resource IDs so a GPU backend can release
-// their textures on the prepare thread.
+// (node, module, output contract, size). Schedule preparation stages candidate
+// feedback pairs without mutating committed active entries until `commit()` is
+// called on activation; `discard()` drops an uncommitted candidate while
+// keeping active history intact. `collect` discards uncommitted staged entries,
+// removes entries no schedule names, and optionally reports freed resource IDs
+// so a GPU backend can release their textures on the prepare thread.
 class RenderStateStore {
 public:
     bool hasRetained(const RenderPassKey& key) const;
     std::shared_ptr<RenderRetainedState> acquireRetained(
         const RenderPassKey& key, std::size_t inputCount, std::size_t uniformCount, bool& created);
+    // Immediate active feedback acquisition for direct store callers.
     std::shared_ptr<RenderFeedbackState> acquireFeedback(const RenderPassKey& key, bool& created);
-    // Retires active feedback entries whose node is absent from the newly accepted
-    // schedule so a later re-introduction never resurrects stale history (§11.3).
-    void pruneInactiveFeedback(const std::unordered_set<std::string>& activeNodes);
-    // Removes entries referenced only by the store. Returns dropped entry count.
+    // Begins staging feedback pairs for a candidate schedule without mutating
+    // committed active entries. Discards any prior uncommitted staging first.
+    void beginFeedbackStaging();
+    // Links against committed active feedback when key matches, or allocates a
+    // fresh staged pair without replacing the committed entry until commit().
+    std::shared_ptr<RenderFeedbackState> stageFeedback(const RenderPassKey& key, bool& created);
+    // Activates the staged feedback set, retiring replaced/omitted active pairs
+    // so later plans cannot resurrect stale history while old schedules retire (§11.3).
+    void commit();
+    // Drops uncommitted staged feedback pairs (queuing newly allocated ones for
+    // resource reclamation) while leaving committed active feedback intact.
+    void discard();
+    // Discards uncommitted staged feedback and removes entries referenced only
+    // by the store. Returns dropped entry count.
     std::size_t collect(std::vector<std::uint64_t>* reclaimedResourceIds = nullptr);
     std::size_t retainedCount() const noexcept { return m_retained.size(); }
     std::size_t feedbackCount() const noexcept { return m_feedback.size() + m_retiredFeedback.size(); }
@@ -119,6 +139,8 @@ private:
     std::uint64_t m_nextResourceId = 1;
     std::unordered_map<std::string, std::shared_ptr<RenderRetainedState>> m_retained;
     std::unordered_map<std::string, ActiveFeedback> m_feedback;
+    std::unordered_map<std::string, ActiveFeedback> m_stagedFeedback;
+    bool m_hasStagedFeedback = false;
     std::vector<std::shared_ptr<RenderFeedbackState>> m_retiredFeedback;
 };
 struct RenderSlotSpec {
@@ -167,6 +189,15 @@ struct RenderFramePlan {
     std::size_t evictions = 0;
     std::span<const RenderCommand> commands;
 };
+enum class RenderFrameOutcome {
+    // All commands submitted and presented; advances feedback pairs.
+    succeeded,
+    // Frame aborted before GPU submission (no capture writes ran); preserves feedback indices.
+    failedBeforeSubmit,
+    // Failure after GPU submission or device loss (capture target may have been written);
+    // invalidates feedback pairs until the backend re-clears/recreates them.
+    failedAfterSubmit
+};
 
 // Prepared on the host, then exclusively owned by one render thread.
 // Owns scheduling metadata and command storage, not GPU handles. A GPU backend
@@ -201,9 +232,15 @@ public:
     // No allocation, JSON, I/O or GPU calls. An accepted frame with present=true
     // must be completed before another frame. Returned spans last until then.
     RenderFramePlan beginFrame(const RenderFrameInput& input) noexcept;
-    // success means the backend encoded/submitted every command and presented.
-    // On failure all outputs are invalidated. GPU device loss still stops the host.
+    // Reports frame execution outcome. `failedBeforeSubmit` preserves committed
+    // feedback pair indices; `failedAfterSubmit` (and `completeFrame(false)`)
+    // invalidates feedback pairs until `acknowledgeFeedbackReset()` is called
+    // after re-clearing/recreating their textures.
+    void completeFrame(RenderFrameOutcome outcome) noexcept;
     void completeFrame(bool success) noexcept;
+    // Clears post-submit feedback invalidation latches after the backend clears
+    // or recreates feedback pair textures.
+    void acknowledgeFeedbackReset() noexcept;
 private:
     std::unique_ptr<Storage> storage_;
 };

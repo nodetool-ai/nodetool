@@ -31,6 +31,16 @@ export function validateDelayedShaderDescriptor(nodeId: string, descriptor: Shad
   if (inputNames.length !== 1 || inputNames[0] !== "source" || descriptor.uniforms.length !== 0) {
     fail(nodeId, "descriptor", `${FRAME_DELAY_MODULE} requires one 'source' texture input and no uniforms`);
   }
+  const sourceInput = descriptor.textureInputs.source;
+  if (sourceInput.optional === true) {
+    fail(nodeId, "descriptor", `${FRAME_DELAY_MODULE} 'source' texture input must be required`);
+  }
+  if (sourceInput.alpha !== "premultiplied" || descriptor.texture.alpha !== "premultiplied") {
+    fail(nodeId, "descriptor", `${FRAME_DELAY_MODULE} requires premultiplied alpha on input and output`);
+  }
+  if (sourceInput.colorSpace !== "linear" || descriptor.texture.colorSpace !== "linear") {
+    fail(nodeId, "descriptor", `${FRAME_DELAY_MODULE} requires linear colorSpace on input and output`);
+  }
 }
 
 /**

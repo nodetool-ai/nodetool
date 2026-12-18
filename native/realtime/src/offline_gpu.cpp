@@ -195,7 +195,10 @@ OfflineFrameResult OfflineGpu::render(const RenderFrameInput& input, bool readba
     auto frameInput = input; frameInput.targetChanged = input.targetChanged || readback;
     const auto frame = data.schedule->beginFrame(frameInput);
     if (!frame.accepted || !frame.present) { return {frame.accepted, false, false}; }
-    const auto reject = [&]() { data.schedule->completeFrame(false); return OfflineFrameResult{}; };
+    const auto reject = [&]() {
+        data.schedule->completeFrame(RenderFrameOutcome::failedBeforeSubmit);
+        return OfflineFrameResult{};
+    };
     // Validate/pack all uniforms before staging a queue write or encoding work.
     for (const auto& command : frame.commands) {
         auto& pass = data.passes[command.pass];
@@ -264,7 +267,9 @@ OfflineFrameResult OfflineGpu::render(const RenderFrameInput& input, bool readba
         };
         wgpuBufferMapAsync(data.staging[staging].get(), WGPUMapMode_Read, 0, static_cast<std::size_t>(data.rowStride) * data.height, cb);
     }
-    ++data.frame; const bool success = healthy(); data.schedule->completeFrame(success);
+    ++data.frame;
+    const bool success = healthy();
+    data.schedule->completeFrame(success ? RenderFrameOutcome::succeeded : RenderFrameOutcome::failedAfterSubmit);
     return {success, success, success && readback};
 }
 

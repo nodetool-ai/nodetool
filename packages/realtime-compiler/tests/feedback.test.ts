@@ -538,6 +538,63 @@ describe("WP23 feedback compiler (FrameDelay and BlockDelay)", () => {
     );
   });
 
+  it("A7/S9 follow-up: rejects FrameDelay descriptor with optional source or non-premultiplied alpha", () => {
+    const optionalDescriptors = renderDescriptors();
+    const fbOpt = optionalDescriptors.get("frame-delay");
+    if (fbOpt?.kind !== "shader") { throw new Error("Missing frame-delay"); }
+    optionalDescriptors.set("frame-delay", {
+      ...fbOpt,
+      textureInputs: {
+        source: { ...fbOpt.textureInputs.source, optional: true }
+      }
+    });
+    expectRejected(
+      {
+        graph: {
+          nodes: [
+            { id: "fb", type: "frame-delay" },
+            { id: "out", type: "video-out" }
+          ],
+          edges: [{ source: "fb", sourceHandle: "output", target: "out", targetHandle: "image" }]
+        },
+        descriptors: optionalDescriptors,
+        outputs: ["out"],
+        session: SESSION,
+        revision: 1
+      },
+      "descriptor",
+      "fb"
+    );
+
+    const straightDescriptors = renderDescriptors();
+    const fbStraight = straightDescriptors.get("frame-delay");
+    if (fbStraight?.kind !== "shader") { throw new Error("Missing frame-delay"); }
+    straightDescriptors.set("frame-delay", {
+      ...fbStraight,
+      texture: { ...fbStraight.texture, alpha: "straight" }
+    });
+    expectRejected(
+      {
+        graph: {
+          nodes: [
+            { id: "fb", type: "frame-delay" },
+            { id: "out", type: "video-out" }
+          ],
+          edges: [
+            { source: "fb", sourceHandle: "output", target: "fb", targetHandle: "source" },
+            { source: "fb", sourceHandle: "output", target: "out", targetHandle: "image" }
+          ]
+        },
+        descriptors: straightDescriptors,
+        outputs: ["out"],
+        session: SESSION,
+        revision: 1
+      },
+      "descriptor",
+      "fb"
+    );
+  });
+
   it("A4/S7: keeps an unrelated acyclic sink subgraphHash unchanged when a BlockDelay branch is added", () => {
     const descriptors = audioDescriptors();
     const baseline = expectSuccess({
