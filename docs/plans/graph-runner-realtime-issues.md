@@ -32,11 +32,11 @@ between this plan and the design is a defect in this plan. Fix the plan.
 
 | Milestone | Design phase | Goal | Gate to the next milestone |
 |---|---|---|---|
-| RT M0: Spike | P0 | Measure the risky parts outside the product | WP04 report merged. R1 and R2 decided. Section 13 budgets replaced by measured values |
+| RT M0: Spike | P0 | Measure the risky parts outside the product | WP04 report includes physical click and flash evidence for D7h. Resolve misses, decide R1 and R2 and update section 13 budgets |
 | RT M1: Headless core | P1 | `native/realtime` runs plans offline | [Provisional P1 evidence](graph-runner-realtime.md#152-provisional-m1-progress-gate) passes. Deferred requirements remain open under their owning issues |
 | RT M2: Live engine | P2 | Device, surface, clocks and params in real time | Stall test passes. `live bench` meets section 13 |
-| RT M3: Editor integration | P3 | Compiler, descriptors, slots, editor picture | The example of section 1 runs in the editor. Swap state test passes |
-| RT M4: Creative nodes | P4 | Custom shaders, analysis taps, feedback | Tap and feedback fixtures pass the frame goldens |
+| RT M3: Editor integration | P3 | Compiler, descriptors, slots, editor picture | The [shared control fixture](graph-runner-realtime.md#editor-acceptance) and swap state test pass in the editor |
+| RT M4: Creative nodes | P4 | Custom shaders, analysis taps, feedback | [Level drives Glow](graph-runner-realtime.md#editor-acceptance) in the editor. Tap and feedback fixtures pass the frame goldens |
 | RT M5: Browser | P5 | Browser executors | Audio parity in the browser. P1 frame fixtures meet level 2 |
 | RT M6: Export and logs | P6 | Export, capture, batch taps, session log | Export plays in sync. A log replay repeats a session |
 | RT M7: Data kernels | P7 | User and pack kernels in isolated mode | Loader tests pass. An endless-loop kernel causes no underrun |
@@ -55,11 +55,14 @@ Keep unfinished issues and milestones open. A deferral does not satisfy a test,
 qualify a platform or enable live/shared-device use. It changes implementation
 order. Required verification and the existing PR merge order still apply.
 
-The next independent track is WP16's pure compiler and IR snapshots, using
-WP09's current schema/loader/offline contracts while WP09 remains open. Node
-descriptors, runner/editor integration and live-device behavior stay with their
-assigned work packages. Reconcile compiler fixtures with the merged dependency
-before claiming that integration is qualified.
+Before WP19, verify WP16 on the integrated branch against the WP05 loader.
+The [float conversion evidence](../../native/realtime/M1_STATUS.md#wp16-floating-point-alpha-conversion)
+covers both directions. Check slot stability and state keys across edits as
+well. Track acceptance in [#7407](https://github.com/nodetool-ai/nodetool/issues/7407).
+
+WP20 and WP22 can proceed in parallel after WP19 once each has the required
+descriptors. WP22 can test taps offline before WP20 ships. Its editor
+acceptance requires WP20. Keep the WP23 feedback test independent.
 
 ## Work packages
 
@@ -84,9 +87,9 @@ before claiming that integration is qualified.
 | WP17 | M3 | Live descriptors and generated catalog nodes | 6.1, Q2, Q5 | WP16 |
 | WP18 | M3 | State store, state keys and click-free plan swap | 11.3, D9 | WP13 |
 | WP19 | M3 | `LiveSession` runner API, slots and the slot-write node | 5.5, 14.1, 10.4 | WP15, WP16, WP18 |
-| WP20 | M3 | Node editor picture window and transport | 14.2, Q1, Q4 | WP17, WP19 |
+| WP20 | M3 | Node editor picture window and transport | 14.2, Q1, Q4, Q10 | WP17, WP19 |
 | WP21 | M4 | Custom shader node | 9.6, R7 | WP19 |
-| WP22 | M4 | Analysis thread, taps and signal history | 10.4, D7h, 5.4 | WP19 |
+| WP22 | M4 | Analysis thread, taps and signal history | 10.4, D7h, 5.4, 14.2 | WP19 for taps, WP20 for editor acceptance |
 | WP23 | M4 | Feedback, `FrameDelay` and `BlockDelay` nodes | 5.3, 9.4, 9.5 | WP19 |
 | WP24 | M5 | Browser audio executor in an AudioWorklet | 10.5, 14.5, 15.1 | WP07, WP16 |
 | WP25 | M5 | Browser render executor and render loop | 14.5, Q7, Q8 | WP10, WP16, WP24 |
@@ -107,6 +110,7 @@ M1             WP05 ─▶ WP06 ─┬─▶ WP07 ─┐               │
 M3                                    WP09 ─▶ WP16 ─▶ WP17           WP13 ─▶ WP18
                                        WP15, WP16, WP18 ─▶ WP19 ─▶ WP20 (with WP17)
 M4                                     WP19 ─▶ WP21, WP22, WP23
+                                       WP20 + WP22 taps ─▶ WP22 editor acceptance
 M5                                     WP07 + WP16 ─▶ WP24 ─▶ WP25 (with WP10)
 M6                                     WP19 ─▶ WP26 ─▶ WP27
 M7                                     WP19 ─▶ WP28 ─▶ WP29 (with WP24)

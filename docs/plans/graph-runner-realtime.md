@@ -12,10 +12,10 @@ runner (D16, D17). Its citations refer to `5c6bf19efa`.
 Cross-plan references use `RT-`, for example `RT-D4`. Local IDs stay unchanged.
 
 Citations of this repository are relative to its root at `15c446f645`.
-Citations of TiXL refer to [tixl3d/tixl][tixl] at `5bc0c54`. The findings come
-from source inspection and from one micro-benchmark (section 3.4). No frame
-pacing, GPU or audio device measurement was made. Phase P0 (section 16) makes
-those measurements before any design here is treated as proven.
+Citations of TiXL refer to [tixl3d/tixl][tixl] at `5bc0c54`. The initial review
+used source inspection and one micro-benchmark (section 3.4). See
+[section 13](#13-performance-budgets) for subsequent device measurements
+and the outstanding physical sync test.
 
 ## 1. Problem
 
@@ -31,10 +31,15 @@ MusicModel (seconds) ══slot══▶ Player ──▶ LowPass ──┬─�
                                                     └──▶ Level
 ```
 
-The native graph runner runs finite jobs. It cannot hold a deadline of 16.7 ms
-for a frame or 2.9 ms for an audio block, and it has no path for data to enter
-or leave a run on a clock (F1 to F3). This design adds that path and keeps the
-finite kernel as it is.
+This graph is the P4 acceptance case. Its Level output measures the signal
+after LowPass. P3 uses a shared scalar to drive both gain and shader amount,
+as in the [mixed fixture](../../packages/realtime-compiler/tests/fixtures/MixedGraph.ts).
+That earlier test exercises both domains without reading audio samples back.
+
+The finite job scheduler has no frame or audio deadline (F1 to F3).
+The [realtime engine](../../native/realtime/README.md) handles clocked work.
+[WP19](https://github.com/nodetool-ai/nodetool/issues/7410) connects the
+two through slots so a slow producer can update a playing session.
 
 ## 2. Goals and non-goals
 
@@ -664,7 +669,13 @@ require (F50):
     it, 16.7 ms at 60 Hz. The error has three parts: the quantum of 2.9 ms,
     the estimate of the display latency (D7e) and the correction of the visual
     clock (D7c). The session cannot observe the light of the display, so P0
-    measures this value with a camera and a microphone.
+    measures this value with a camera and a microphone. For
+    [WP04](https://github.com/nodetool-ai/nodetool/issues/7395), capture
+    the display and speaker together. Report capture rate, calibration,
+    sample count, offset distribution and uncertainty against the refresh
+    period. [Predicted offsets](graph-runner-realtime-bench/wp04-macos-sync-telemetry.json)
+    alone cannot qualify the device. Record any miss and keep qualification
+    open until resolved.
 
 The ring lead helps this match. The audio for a stream time is produced before
 it is audible, by the ring lead plus the device latency. Its analysis value is
@@ -1412,7 +1423,7 @@ Latency:
 |---|---|
 | Immediate param to picture | Target: 2 frames |
 | Param change to sound | Ring lead (23.2 ms) + CoreAudio output latency (measured 22.65 ms on MacBook Pro Speakers) + 1 quantum (2.9 ms) ≈ 48.8 ms on built-in speakers |
-| Synced param to picture | The time of the sound, or 2 frames when that is longer. Software/clock telemetry in WP04 (`realtime-wp04-sync-spike`) shows 1.21–8.41 ms predicted offset (mean 4.70 ms, inside one 8.33 ms refresh) |
+| Synced param to picture | The time of the sound, or 2 frames when that is longer. Software/clock telemetry in WP04 (`realtime-wp04-sync-spike`) shows 1.21–8.41 ms predicted offset (mean 4.70 ms, maximum 8.41 ms against an 8.33 ms refresh) |
 | Analysis value to picture | Target: within one refresh period (D7h). Physical phone camera + microphone measurement in WP04 remains open |
 | Edit to active plan, no new shader | Target: 100 ms |
 
@@ -1473,6 +1484,23 @@ Play, pause and reset sit beside the picture. A graph with a live output opens
 a session when the creator runs it, and the status text names the nodes that
 run live. The container window is the first presenter, and the executor does
 not depend on it (D14).
+
+#### Editor acceptance
+
+- **P3 · [WP20](https://github.com/nodetool-ai/nodetool/issues/7411).**
+  Use local fixtures with a delayed image producer and a tone. During the
+  pending batch, move a shared scalar and verify the gain and shader amount
+  both change. The new image must appear without a transport restart.
+  Exercise play, pause, reset, state preservation across a swap and surface
+  detach before close. Capture the running editor and test for leaks.
+- **P4 · [WP22](https://github.com/nodetool-ai/nodetool/issues/7413).**
+  Run the [section 1 graph](#1-problem) with local substitutes for both
+  models. Fix the controls, alternate silence and a known tone, and verify
+  that the post-filter Level drives Glow at the audible time. Connect the
+  timestamped analysis output only. Reject raw audio on a shader input.
+  Compare offline frames with goldens. Inject a late entry and verify the
+  previous value and late counter. Hold an entry beyond 100 ms and check
+  the stale counter. Record the editor output and both counters.
 
 ### 14.3 Command line
 
@@ -1622,8 +1650,8 @@ into work packages, one GitHub issue each, with one milestone for each phase.
 | P0 | A spike outside the product on macOS. One shader chain on a wgpu surface in a Qt container window. One audio chain on the buffered driver. A synced param and one plan swap each second, with state that follows the node. A batch GPU workload on the shared device. One built-in kernel as WebAssembly in an AudioWorklet. A deliberate worker stall | Recorded frame interval statistics. The audio measures of section 13 for each load profile. The offset between sound and picture for a synced change, from a camera and a microphone. Frame misses with the gate, without it and with a second device. Pipeline creation times. Equal bytes from the native and the browser kernel |
 | P1 | `native/realtime` core, headless: IR loader, control executor, render executor, audio executor, first kernels, offline driver, CLI. A `wasm32` build of the render executor | The [provisional progress gate](#152-provisional-m1-progress-gate) passes. Deferred qualification remains open |
 | P2 | `audio-io` extraction, buffered driver, surface presenter, submit gate, clocks, params with sync policies | Stall test passes. `live bench` meets section 13 on the reference machine |
-| P3 | Compiler, live descriptors for the catalog nodes and the audio nodes, slots, slot-write node, editor picture and transport | The example of section 1 runs in the editor. The swap state test passes |
-| P4 | Custom shader node, analysis taps, feedback nodes | A tap fixture and a feedback fixture pass the frame goldens |
+| P3 | Compiler, live descriptors for the catalog nodes and the audio nodes, slots, slot-write node, editor picture and transport | The [shared control fixture](#editor-acceptance) and swap state test pass in the editor |
+| P4 | Custom shader node, analysis taps, feedback nodes | The [Level to Glow example](#editor-acceptance) runs in the editor. Tap and feedback fixtures pass the frame goldens |
 | P5 | Browser executors | Audio parity passes in the browser. The P1 frame fixtures meet level 2 there |
 | P6 | Encoded export, capture sinks, taps into batch regions, session log | An export of a fixture plays in sync. An export from a session log repeats the session |
 | P7 | Kernels that arrive as data, in isolated mode | The loader tests of the memory contract pass. A kernel with an endless loop gives late blocks and no underrun, on the desktop and in a browser |
