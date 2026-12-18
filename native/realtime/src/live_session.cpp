@@ -168,38 +168,7 @@ void registerLiveCatalogModules(Registry& registry) {
             std::string text(static_cast<std::size_t>(size), '\0');
             stream.read(text.data(), static_cast<std::streamsize>(text.size()));
             if (stream && stream.peek() == std::char_traits<char>::eof()) {
-                const auto catalog = Plan::parse(text, nullptr, false);
-                if (!catalog.is_discarded() && catalog.is_object() &&
-                    catalog.contains("format") && catalog["format"] == 1 &&
-                    catalog.contains("modules") && catalog["modules"].is_object()) {
-                    for (const auto& [name, module] : catalog["modules"].items()) {
-                        if (!module.is_object() || !module.contains("kind") || !module["kind"].is_string()) { continue; }
-                        const auto kind = module["kind"].get<std::string>();
-                        if (kind != "fragment" && kind != "compute") { continue; }
-                        ModuleDefinition definition;
-                        if (module.contains("io") && module["io"].is_object()) {
-                            const auto& io = module["io"];
-                            if (io.contains("inputs") && io["inputs"].is_object()) {
-                                for (const auto& [input, contract] : io["inputs"].items()) {
-                                    definition.inputs.emplace(
-                                        input,
-                                        TextureInput{"linear", contract.value("alpha", "premultiplied"), {},
-                                                     contract.value("optional", false)});
-                                }
-                            }
-                            if (io.contains("output") && io["output"].is_object()) {
-                                definition.outputAlpha = io["output"].value("alpha", "premultiplied");
-                            }
-                        }
-                        if (module.contains("uniform") && module["uniform"].is_object() &&
-                            module["uniform"].contains("fields") && module["uniform"]["fields"].is_array()) {
-                            definition.uniforms = module["uniform"]["fields"].size();
-                        }
-                        definition.floatOutput =
-                            kind == "fragment" || (module.contains("working") && module["working"].is_object());
-                        registry.modules.emplace(name, std::move(definition));
-                    }
-                }
+                (void)registerShaderCatalogJson(text, registry);
             }
         }
     }

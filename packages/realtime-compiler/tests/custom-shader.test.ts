@@ -463,7 +463,7 @@ describe("WP21 custom shader compilation & WGSL wrapper", () => {
       import.meta.dirname,
       "../../../native/realtime/tests/fixtures/custom-shader-ts-oracle.json"
     );
-    const oraclePlan = JSON.parse(readFileSync(fixturePath, "utf8")) as unknown;
-    expect(result.plan).toEqual(oraclePlan);
+    const oracleJson = readFileSync(fixturePath, "utf8");
+    expect(`${JSON.stringify(result.plan, null, 2)}\n`).toBe(oracleJson);
   });
 });

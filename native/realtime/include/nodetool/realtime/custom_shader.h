@@ -120,4 +120,10 @@ std::optional<Diagnostic> extractCustomShaders(
     std::unordered_map<std::string, ModuleDefinition>& customModules,
     std::unordered_map<std::string, CustomShaderDefinition>* definitions = nullptr);
 
+// Defensively parse a format-1 GPU shader catalog JSON string into `registry`.
+// Validates all nested `io`/`inputs`/`output`/`uniform` contracts into a
+// temporary map before committing so malformed entries never throw or leave
+// partial registrations. Returns true if the catalog was valid and merged.
+bool registerShaderCatalogJson(std::string_view catalogJson, Registry& registry) noexcept;
+
 } // namespace nt::realtime

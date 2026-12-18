@@ -451,6 +451,40 @@ void testPlanLoaderValidation() {
         require(!badOracle.plan && badOracle.error && badOracle.error->reason == "custom_shader",
                 "SC2: mutated TS oracle digest must reject");
     }
+
+    // AC2_1/SC2_1: defensive format-1 GPU shader catalog parser must never throw on
+    // null input contracts or wrong field types, and must commit atomically.
+    {
+        const std::vector<std::string> malformedCatalogs = {
+            "{not-json",
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"inputs":{"source":null}}}}})",
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"inputs":{"source":{"alpha":123}}}}}})",
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"inputs":{"source":{"alpha":"bogus"}}}}}})",
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"inputs":{"source":{"optional":"yes"}}}}}})",
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"output":{"alpha":42}}}}})",
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","uniform":{"fields":"not-array"}}}})",
+            // Mixed valid + malformed: must reject atomically without registering "good".
+            R"({"format":1,"modules":{"good":{"kind":"fragment","io":{"inputs":{"source":{"alpha":"premultiplied"}}}},"bad":{"kind":"fragment","io":{"inputs":{"source":null}}}}})"
+        };
+        for (const auto& json : malformedCatalogs) {
+            Registry reg;
+            require(!registerShaderCatalogJson(json, reg),
+                    "AC2_1/SC2_1: malformed shader catalog should return false: " + json);
+            require(reg.modules.empty(),
+                    "AC2_1/SC2_1: malformed shader catalog must not leave partial registrations: " + json);
+        }
+
+        Registry okReg;
+        const std::string validCatalog =
+            R"({"format":1,"modules":{"color.invert@1":{"kind":"fragment","io":{"inputs":{"source":{"alpha":"premultiplied","optional":false},"mask":{"alpha":"premultiplied","optional":true}},"output":{"alpha":"premultiplied"}},"uniform":{"size":4,"fields":[{"name":"amount","type":"f32","offset":0}]}}}})";
+        require(registerShaderCatalogJson(validCatalog, okReg),
+                "AC2_1/SC2_1: valid format-1 catalog should register cleanly");
+        require(okReg.modules.contains("color.invert@1") &&
+                    okReg.modules.at("color.invert@1").uniforms == 1 &&
+                    okReg.modules.at("color.invert@1").inputs.at("mask").optional &&
+                    !okReg.modules.at("color.invert@1").inputs.at("source").optional,
+                "AC2_1/SC2_1: valid catalog module metadata mismatch");
+    }
 }
 
 void testScheduleAndStateInvalidationOnEdit() {

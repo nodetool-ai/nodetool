@@ -769,4 +769,76 @@ std::optional<Diagnostic> extractCustomShaders(
     return std::nullopt;
 }
 
+bool registerShaderCatalogJson(std::string_view catalogJson, Registry& registry) noexcept {
+    try {
+        const auto catalog = Plan::parse(catalogJson, nullptr, false);
+        if (catalog.is_discarded() || !catalog.is_object() ||
+            !catalog.contains("format") || !catalog["format"].is_number() || catalog["format"] != 1 ||
+            !catalog.contains("modules") || !catalog["modules"].is_object()) {
+            return false;
+        }
+        std::unordered_map<std::string, ModuleDefinition> parsed;
+        for (const auto& [name, module] : catalog["modules"].items()) {
+            if (!module.is_object() || !module.contains("kind") || !module["kind"].is_string()) {
+                return false;
+            }
+            const auto kind = module["kind"].get<std::string>();
+            if (kind != "fragment" && kind != "compute") {
+                continue;
+            }
+            ModuleDefinition definition;
+            if (module.contains("io")) {
+                if (!module["io"].is_object()) { return false; }
+                const auto& io = module["io"];
+                if (io.contains("inputs")) {
+                    if (!io["inputs"].is_object()) { return false; }
+                    for (const auto& [input, contract] : io["inputs"].items()) {
+                        if (!contract.is_object()) { return false; }
+                        std::string alpha = "premultiplied";
+                        if (contract.contains("alpha")) {
+                            if (!contract["alpha"].is_string()) { return false; }
+                            alpha = contract["alpha"].get<std::string>();
+                            if (!isValidAlpha(alpha)) { return false; }
+                        }
+                        bool optional = false;
+                        if (contract.contains("optional")) {
+                            if (!contract["optional"].is_boolean()) { return false; }
+                            optional = contract["optional"].get<bool>();
+                        }
+                        definition.inputs.emplace(
+                            input, TextureInput{"linear", std::move(alpha), std::nullopt, optional});
+                    }
+                }
+                if (io.contains("output")) {
+                    if (!io["output"].is_object()) { return false; }
+                    const auto& output = io["output"];
+                    if (output.contains("alpha")) {
+                        if (!output["alpha"].is_string()) { return false; }
+                        const auto outAlpha = output["alpha"].get<std::string>();
+                        if (!isValidAlpha(outAlpha)) { return false; }
+                        definition.outputAlpha = outAlpha;
+                    }
+                }
+            }
+            if (module.contains("uniform") && !module["uniform"].is_null()) {
+                if (!module["uniform"].is_object()) { return false; }
+                const auto& uniform = module["uniform"];
+                if (uniform.contains("fields")) {
+                    if (!uniform["fields"].is_array()) { return false; }
+                    definition.uniforms = uniform["fields"].size();
+                }
+            }
+            definition.floatOutput =
+                kind == "fragment" || (module.contains("working") && module["working"].is_object());
+            parsed.emplace(name, std::move(definition));
+        }
+        for (auto& [name, definition] : parsed) {
+            registry.modules.emplace(name, std::move(definition));
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace nt::realtime
