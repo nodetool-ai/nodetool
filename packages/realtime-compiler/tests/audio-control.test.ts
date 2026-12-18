@@ -268,4 +268,88 @@ describe("audio control bindings", () => {
       }
     }, "descriptor", "gain");
   });
+  it("SC2_1: unsmoothed connected DSP expression skips unused stored property evaluation", () => {
+    const base = audioControlFixture("damp");
+    const descriptors = new Map(base.descriptors);
+    descriptors.set("gain-unsmoothed", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain",
+        smoothing: { kind: "none" },
+        expression: { kind: "property", property: "gain", default: 0.5 }
+      }]
+    });
+    const unsmoothed = success({
+      ...base, descriptors,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((n) => n.id === "gain" ? { ...n, type: "gain-unsmoothed", properties: { gain: "unused" } } : n)
+      }
+    });
+    expect(unsmoothed.plan.params.find((p) => p.node === "gain")).toMatchObject({ field: "gain", value: 0, smooth: "none" });
+  });
+  it("AC2_1/SC2_2: DSP initial smoothing endpoint matches native math.cpp semantics", () => {
+    const base = audioControlFixture("damp");
+    const descriptors = new Map(base.descriptors);
+    // 1) equal(pow(3, 2), 9) => 0 (native exp(2*ln(3)) != 9.0)
+    descriptors.set("gain-pow-equal", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain", smoothing: { kind: "ramp" },
+        expression: {
+          kind: "operation", op: "equal", inputs: [
+            { kind: "operation", op: "pow", inputs: [{ kind: "literal", value: 3 }, { kind: "literal", value: 2 }] },
+            { kind: "literal", value: 9 }
+          ]
+        }
+      }]
+    });
+    const powEqual = success({
+      ...base, descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) => n.id === "gain" ? { ...n, type: "gain-pow-equal" } : n),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    });
+    expect(powEqual.plan.params.find((p) => p.node === "gain")?.value).toBe(0);
+
+    // 2) tanh(pow(0, -1)) => 1 (intermediate +Inf survives into tanh)
+    descriptors.set("gain-tanh-inf", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain", smoothing: { kind: "ramp" },
+        expression: {
+          kind: "operation", op: "tanh", inputs: [
+            { kind: "operation", op: "pow", inputs: [{ kind: "literal", value: 0 }, { kind: "literal", value: -1 }] }
+          ]
+        }
+      }]
+    });
+    const tanhInf = success({
+      ...base, descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) => n.id === "gain" ? { ...n, type: "gain-tanh-inf" } : n),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    });
+    expect(tanhInf.plan.params.find((p) => p.node === "gain")?.value).toBe(1);
+
+    // 3) pow(-1, 1e20) => NaN (rejects smoothed endpoint unless explicit `initial` is given)
+    descriptors.set("gain-pow-nan", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain", smoothing: { kind: "ramp" },
+        expression: {
+          kind: "operation", op: "pow", inputs: [{ kind: "literal", value: -1 }, { kind: "literal", value: 1e20 }]
+        }
+      }]
+    });
+    rejected({
+      ...base, descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) => n.id === "gain" ? { ...n, type: "gain-pow-nan" } : n),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    }, "parameter", "gain");
+  });
 });

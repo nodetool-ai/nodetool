@@ -208,12 +208,12 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
               fail(id, "parameter", "Audio parameters require finite float32 scalars");
             }
             initialValue = binding.initial;
+          } else if (smooth === "none") {
+            initialValue = 0;
           } else {
             const evaluatedInitial = controls.initialExpressionScalar(node, binding);
             if (evaluatedInitial !== undefined && Math.abs(evaluatedInitial) <= 3.4028234663852886e38) {
               initialValue = evaluatedInitial;
-            } else if (smooth === "none") {
-              initialValue = 0;
             } else {
               fail(id, "parameter", "DSP expression requires a finite float32 initial smoothing value");
             }

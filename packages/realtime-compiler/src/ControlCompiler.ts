@@ -22,6 +22,80 @@ function operationWidth(op: string, args: readonly { width: number }[], node: st
   return width;
 }
 
+const MATH_BUFFER = new ArrayBuffer(8);
+const MATH_VIEW = new DataView(MATH_BUFFER);
+const LN2 = Math.LN2;
+
+function float64ToBits(value: number): bigint {
+  MATH_VIEW.setFloat64(0, value, true);
+  return MATH_VIEW.getBigUint64(0, true);
+}
+
+function bitsToFloat64(bits: bigint): number {
+  MATH_VIEW.setBigUint64(0, bits, true);
+  return MATH_VIEW.getFloat64(0, true);
+}
+
+// Mirrors `native/realtime/src/math.cpp` deterministically for initial smoothing endpoints.
+function nativeLogarithm(value: number): number {
+  if (!(value > 0) || !Number.isFinite(value)) { return Number.NaN; }
+  let normalized = value;
+  let correction = 0;
+  if (normalized < 2 ** -1022) { normalized *= 2 ** 52; correction = -52; }
+  const bits = float64ToBits(normalized);
+  const exponent = Number((bits >> 52n) & 2047n) - 1023 + correction;
+  const mantissa = bitsToFloat64((bits & 0x000fffffffffffffn) | 0x3ff0000000000000n);
+  const z = (mantissa - 1) / (mantissa + 1);
+  const square = z * z;
+  let term = z;
+  let sum = term;
+  for (let divisor = 3; divisor <= 41; divisor += 2) {
+    term *= square;
+    sum += term / divisor;
+  }
+  return exponent * LN2 + 2 * sum;
+}
+
+function nativeExponential(value: number): number {
+  if (Number.isNaN(value)) { return Number.NaN; }
+  if (value < -700) { return 0; }
+  if (value > 700) { return Number.POSITIVE_INFINITY; }
+  const exponent = Math.trunc(value / LN2);
+  const remainder = value - exponent * LN2;
+  let sum = 1;
+  let term = 1;
+  for (let n = 1; n <= 18; n++) { term *= remainder / n; sum += term; }
+  const scale = bitsToFloat64(BigInt(exponent + 1023) << 52n);
+  return sum * scale;
+}
+
+function nativePower(base: number, exponent: number): number {
+  if (!Number.isFinite(base) || !Number.isFinite(exponent)) { return Number.NaN; }
+  if (exponent === 0) { return 1; }
+  if (base === 0) { return exponent > 0 ? 0 : Number.POSITIVE_INFINITY; }
+  let sign = 1;
+  let absBase = base;
+  if (absBase < 0) {
+    if (exponent < -(2 ** 53) || exponent > 2 ** 53) { return Number.NaN; }
+    const truncated = Math.trunc(exponent);
+    if (truncated !== exponent) { return Number.NaN; }
+    if (truncated % 2 !== 0) { sign = -1; }
+    absBase = -absBase;
+  }
+  return sign * nativeExponential(exponent * nativeLogarithm(absBase));
+}
+
+function nativeHyperbolicTangent(value: number): number {
+  if (Number.isNaN(value)) { return Number.NaN; }
+  if (value > 20) { return 1; }
+  if (value < -20) { return -1; }
+  const magnitude = value < 0 ? -value : value;
+  if (magnitude < 1e-5) { return value * (1 - value * value / 3); }
+  const e = nativeExponential(2 * magnitude);
+  const result = (e - 1) / (e + 1);
+  return value < 0 ? -result : result;
+}
+
 // RT-D3: only fold operations whose double arithmetic matches the executor.
 // Project transcendental math and tick-context sources remain native instructions.
 function fold(op: AnalyticOperation, args: readonly number[][], width: number): number[] | undefined {
@@ -262,11 +336,6 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
         args.push(value);
       }
       const width = operationWidth(expression.op, args.map((arg) => ({ width: arg.length })), node.id);
-      const folded = fold(expression.op, args, width);
-      if (folded) {
-        evaluated.set(expression, folded);
-        continue;
-      }
       const lanes: number[] = [];
       for (let lane = 0; lane < width; lane++) {
         const inputAt = (port: number) => args[port][args[port].length === 1 ? 0 : lane];
@@ -276,11 +345,24 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
           case "time.dt": laneValue = session.quantum / session.sampleRate; break;
           case "output.width": laneValue = session.width; break;
           case "output.height": laneValue = session.height; break;
-          case "pow": laneValue = Math.pow(inputAt(0), inputAt(1)); break;
-          case "tanh": laneValue = Math.tanh(inputAt(0)); break;
+          case "add": laneValue = inputAt(0) + inputAt(1); break;
+          case "subtract": laneValue = inputAt(0) - inputAt(1); break;
+          case "multiply": laneValue = inputAt(0) * inputAt(1); break;
+          case "divide": laneValue = inputAt(1) === 0 ? 0 : inputAt(0) / inputAt(1); break;
+          case "min": laneValue = inputAt(1) < inputAt(0) ? inputAt(1) : inputAt(0); break;
+          case "max": laneValue = inputAt(0) < inputAt(1) ? inputAt(1) : inputAt(0); break;
+          case "less": laneValue = Number(inputAt(0) < inputAt(1)); break;
+          case "equal": laneValue = Number(inputAt(0) === inputAt(1)); break;
+          case "remap": {
+            const range = inputAt(2) - inputAt(1);
+            laneValue = range === 0 ? inputAt(3) : inputAt(3) + (inputAt(0) - inputAt(1)) / range * (inputAt(4) - inputAt(3));
+            break;
+          }
+          case "vec2": case "vec3": case "vec4": laneValue = args[lane][0]; break;
+          case "pow": laneValue = nativePower(inputAt(0), inputAt(1)); break;
+          case "tanh": laneValue = nativeHyperbolicTangent(inputAt(0)); break;
           default: return undefined;
         }
-        if (!Number.isFinite(laneValue)) { return undefined; }
         lanes.push(laneValue);
       }
       evaluated.set(expression, lanes);

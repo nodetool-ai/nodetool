@@ -773,6 +773,92 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     }, "batch_property", "prompt");
   });
 
+  it("AC2_2/SC2_4: invokes stateful toJSON() once so emitted graph matches inputHash", () => {
+    const base = renderBatchFixture();
+    let callCount = 0;
+    const stateful = {
+      toJSON() {
+        callCount += 1;
+        return { seq: callCount };
+      }
+    };
+    const onceResult = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { stateful } } : node
+        )
+      }
+    });
+    const fixedOne = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { stateful: { seq: 1 } } } : node
+        )
+      }
+    });
+    expect(callCount).toBe(1);
+    expect(onceResult.batchRegions[0].graph.nodes.find((n) => n.id === "prompt")?.properties).toEqual({
+      stateful: { seq: 1 }
+    });
+    expect(onceResult.batchRegions[0].inputHash).toBe(fixedOne.batchRegions[0].inputHash);
+  });
+
+  it("AC2_3/SC2_3: passes containing key/index to toJSON(key) and checks toJSON before Array.isArray", () => {
+    const base = renderBatchFixture();
+    const seenKeys: unknown[] = [];
+    const keyAware = {
+      toJSON(key: string) {
+        seenKeys.push(key);
+        return `key:${key}`;
+      }
+    };
+    const arrayWithToJson = Object.assign([1, 2], {
+      toJSON(key: string) {
+        seenKeys.push(key);
+        return 42;
+      }
+    });
+    const keyResult = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt"
+            ? { ...node, properties: { x: keyAware, list: [keyAware], arrOverride: arrayWithToJson } }
+            : node
+        )
+      }
+    });
+    expect(keyResult.batchRegions[0].graph.nodes.find((n) => n.id === "prompt")?.properties).toEqual({
+      x: "key:x",
+      list: ["key:0"],
+      arrOverride: 42
+    });
+    expect(seenKeys).toEqual(["x", "0", "arrOverride"]);
+  });
+
+  it("AC2_4: catches exceptions thrown inside toJSON() as a node-scoped batch_property diagnostic", () => {
+    const base = renderBatchFixture();
+    const throwing = {
+      toJSON() {
+        throw new Error("boom in toJSON");
+      }
+    };
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { broken: throwing } } : node
+        )
+      }
+    }, "batch_property", "prompt");
+  });
+
   it("SC4: reserves JSON value budget before allocating or reading elements of an oversized shallow array", () => {
     const base = renderBatchFixture();
     const oversized = new Array<number>(500001);
