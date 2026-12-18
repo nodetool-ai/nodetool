@@ -850,6 +850,12 @@ void WorkflowGraphModel::setCanvasMediaNodes(const QSet<QString> &nodes) {
   canvasMediaNodes_ = nodes;
   for (const auto &id : affected) { refreshRuntimeNode(id); }
 }
+void WorkflowGraphModel::setLiveNodes(const QSet<QString> &nodes) {
+  if (liveNodes_ == nodes) { return; }
+  const auto affected = liveNodes_ | nodes;
+  liveNodes_ = nodes;
+  for (const auto &id : affected) { refreshRuntimeNode(id); }
+}
 QRectF WorkflowGraphModel::canvasPlaybackRect(NodeId id) const {
   if (!canvasMediaNodes_.contains(resourceId(id)) || collapsed(id)) { return {}; }
   const auto &card = layout(id);

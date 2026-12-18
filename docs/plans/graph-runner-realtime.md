@@ -1752,8 +1752,7 @@ R6 serves both.
 
 ## 19. Open questions
 
-- Q1. Does a run of a graph with a live output always open a session, or does
-  the creator choose between a session and a finite render?
+- Q1. **Decided (WP20): running a graph with a live output (`nodetool.live.VideoOut` or `nodetool.audio.realtime.AudioOutput`) always opens a live session in the node editor.** Finite renders use batch or record outputs (`nodetool.output.Output`, `ChunksToAudio`) or the explicit offline CLI/export path (section 14.3, WP26). Because output nodes already declare intent (Q2/WP17) and device sinks have no finite duration, opening a live session directly keeps the primary Run action unambiguous and activates transport and live parameter edits without a mode picker.
 - Q2. **Decided (WP17): reuse `nodetool.audio.realtime.AudioOutput` for live audio and add `nodetool.live.VideoOut` for live picture.** `AudioOutput` (`AudioOutputNode`, already titled "Audio Out" with `audioSink = "live"`) declares `{ kind: "audio-output", input: "chunk", sink: "device" }`, and `ChunksToAudio` declares `{ kind: "audio-output", input: "chunk", sink: "record" }`. `nodetool.output.Output` stays the generic batch workflow output that persists arbitrary artifacts, while `nodetool.live.VideoOut` (`VideoOutNode`) marks the live picture presentation target with `{ kind: "render-output", input: "image", colorSpace: "srgb" }`.
 - Q3. **Decided (WP02): 44.1 kHz default session rate with miniaudio linear
   conversion on 48 kHz devices.** On Apple M4 Pro, 44.1→48 kHz conversion costs
@@ -1762,7 +1761,7 @@ R6 serves both.
   CoreAudio device (`Loopback Audio`) produced 0 underruns and 0.22 µs mean
   callback time. Keeping 44.1 kHz as default preserves deterministic offline
   results across machines while still allowing explicit 48 kHz sessions.
-- Q4. Is the picture size a session setting or the size of the window?
+- Q4. **Decided (WP20): picture size is a session setting (`LiveOptions::width` and `LiveOptions::height`, reading `VideoOut` dimensions when configured or defaulting to `1920x1080`), decoupled from the host window size.** Passes that take the session size, retained textures, feedback pairs (sections 9.4, 9.5), and offline frame goldens (section 15) require a deterministic render resolution independent of dock resizing or display DPI. Resizing the container window calls `resizeSurface` to reconfigure only the presentation swapchain, while adaptive quality (section 9.7) scales cleanly against the fixed session size.
 - Q5. **Decided (WP17): generate canonical nodes from every published catalog module and also attach live descriptors to existing single-pass GPU image nodes.** `generateCatalogShaderNodes()` produces one `nodetool.shader.<id>` node per `surface: "published"` module in `@nodetool-ai/gpu/pool` with 1:1 uniform fields and I/O contracts. Existing single-pass GPU image filter nodes (`lib.image.filter.{Invert,ConvertToGrayscale,Solarize,Posterize,Emboss,FindEdges,Contour,Smooth}`) also declare static `liveDescriptor` expressions so existing image graphs join live regions without rewriting, while multi-pass recipes and CPU-only image nodes remain batch boundaries.
 - Q6. Which tap policy does a live-to-batch loop need first: on request or
   when idle?
@@ -1772,8 +1771,7 @@ R6 serves both.
   accept the larger download. Section 14.5 records the measurements and limits.
 - Q9. Do user kernels need a metered mode on the deadline thread, or is
   isolated mode with its latency enough?
-- Q10. Does the sync policy of a param need a control in the editor, or is the
-  compiler's default enough?
+- Q10. **Decided (WP20): the compiler's automatic sync policy default (section 11.1, D7g) is sufficient, and the node editor exposes no per-param sync policy control.** Static reachability already assigns `immediate` to render-only params, `audio` to audio-only params, and `synced` to params read by both plans so shared controls stay A/V aligned automatically. Leaving per-param policy out of the editor keeps inspector and card controls compact (`native/ui_primitives/DESIGN.md`), while node authors can still mark an individual param `immediate` in a live descriptor when low visual latency overrides A/V alignment (R10).
 - Q11. Does the web app run the C++ finite kernel as WebAssembly at all? The
   alternative keeps the TypeScript kernel of the in-browser runner (F53) and
   takes only the kernel library of D17. D16 applies only to the first answer.

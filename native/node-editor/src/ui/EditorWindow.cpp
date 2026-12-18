@@ -1,6 +1,7 @@
 #include "canvas/GraphCanvas.h"
 #include "canvas/MiniMapItem.h"
 #include "ui/CanvasOverlay.h"
+#include "ui/LivePicturePanel.h"
 #include "document/ChildPorts.h"
 #include "EditorWindow.h"
 #include "run/GenerationWorkflow.h"
@@ -255,7 +256,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   setWindowTitle(tr("NodeTool Workflow[*]"));
   resize(1440, 900);
   connect(&document_, &node_editor::WorkflowDocument::replaced, this, [this] {
-    // A loaded workflow has other nodes than the run in progress.
+    // A loaded workflow has other nodes than the run or live session in progress.
+    closeLiveSession();
     trackLiveRun({});
     if (lineage_) { lineage_->clear(); }
     model_.resetOnNextProjection();
@@ -1064,6 +1066,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     });
     connect(&document_, &node_editor::WorkflowDocument::changed, this, [this] {
         sendLiveEdits();
+        if (liveController_ && liveController_->isActive()) {
+            liveController_->onGraphEdited(document_.typedGraph());
+        }
         // A cloud workflow's draft is its graph and its name, so a rename
         // reaches the server with the next save (WorkflowCloudSaver).
         if (cloud_ && !cloudLoading_) {
@@ -1260,6 +1265,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(this, &EditorWindow::panelChanged, this, &EditorWindow::notifyTabs);
 }
 EditorWindow::~EditorWindow() {
+    // Design section 7: detach the live wgpu surface and close the live session
+    // BEFORE any QDockWidget, QQuickWidget, or container QWindow is destroyed.
+    closeLiveSession();
     // Popups retain callbacks into their Quick children and the inspector.
     // Cancel every generation before panels or scene selection are destroyed.
     clearDynamicPortDialogs();
@@ -2012,6 +2020,7 @@ void EditorWindow::updateShownQueue(bool settled) {
 }
 bool EditorWindow::runActive() const {
   if (!tabOwner_) { return activeEditor_->runActive(); }
+  if (liveSessionActive()) { return true; }
   for (const auto &item : session_.queue()) {
     const auto job = item.toMap();
     if (job.contains("order") && job["workflow_id"].toString() == document_.snapshot()["id"].toString()
@@ -3263,6 +3272,122 @@ QDockWidget *EditorWindow::ensureOutputDock() {
     outputDock_ = widget;
     return outputDock_;
 }
+node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureLiveController() : nullptr; }
+    if (!liveController_) {
+        liveController_ = std::make_unique<node_editor::LiveSessionController>(&liveSessionState_, this);
+        connect(liveController_.get(), &node_editor::LiveSessionController::liveNodesChanged, this,
+                [this](const QSet<QString> &liveIds) {
+                    model_.setLiveNodes(liveIds);
+                });
+        connect(liveController_.get(), &node_editor::LiveSessionController::activeChanged, this,
+                [this](bool active) {
+                    if (!active && liveDock_) {
+                        liveDock_->hide();
+                    }
+                    syncRuns();
+                    schedulePanelChanged();
+                });
+        connect(liveController_.get(), &node_editor::LiveSessionController::errorOccurred, this,
+                [this](const QString &msg) {
+                    if (!msg.isEmpty()) {
+                        message_ = msg;
+                        notify(QStringLiteral("error"), msg);
+                        schedulePanelChanged();
+                    }
+                });
+    }
+    return liveController_.get();
+}
+QDockWidget *EditorWindow::ensureLiveDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureLiveDock() : nullptr; }
+    if (liveDock_) { return liveDock_; }
+    if (!dockHost_) { return nullptr; }
+    auto *dock = new QDockWidget(tr("Live"), dockHost_); // NOLINT(cppcoreguidelines-owning-memory): parented to dockHost_
+    dock->setObjectName(QStringLiteral("live-picture-dock"));
+    dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(dock); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    dock->setTitleBarWidget(titleBar);
+    auto *panelWidget = new node_editor::LivePicturePanel(engine_, &liveSessionState_, dock); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    dock->setWidget(panelWidget);
+    dock->setAllowedAreas(Qt::BottomDockWidgetArea);
+    dockHost_->addDockWidget(Qt::BottomDockWidgetArea, dock);
+    dockHost_->resizeDocks({dock}, {std::max(260, height() / 3)}, Qt::Vertical);
+    dock->hide();
+    connect(dock, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
+    connect(panelWidget, &node_editor::LivePicturePanel::panelClosed, this, &EditorWindow::closeLiveSession);
+    liveDock_ = dock;
+    livePanel_ = panelWidget;
+    return liveDock_;
+}
+node_editor::LiveSessionController *EditorWindow::liveSessionController() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->liveSessionController() : nullptr; }
+    return ensureLiveController();
+}
+node_editor::LivePicturePanel *EditorWindow::livePicturePanel() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->livePicturePanel() : nullptr; }
+    return livePanel_.data();
+}
+bool EditorWindow::liveSessionActive() const {
+    if (!tabOwner_) { return activeEditor_ && activeEditor_->liveSessionActive(); }
+    return liveController_ && liveController_->isActive();
+}
+bool EditorWindow::openLiveSession(QString *error) {
+    if (!tabOwner_) { return activeEditor_ && activeEditor_->openLiveSession(error); }
+    auto *controller = ensureLiveController();
+    auto *dock = ensureLiveDock();
+    if (!controller || !dock || !livePanel_) {
+        if (error) { *error = tr("Live picture panel could not be initialized."); }
+        return false;
+    }
+    if (outputDock_) { outputDock_->hide(); }
+    dock->show();
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    QString err;
+    const bool ok = controller->open(document_.typedGraph(), document_.workflowId(),
+                                     livePanel_.data(), node_editor::RunController::localRunner(), &err);
+    if (!ok) {
+        if (error) { *error = err; }
+        return false;
+    }
+    message_ = tr("Live session running");
+    syncRuns();
+    schedulePanelChanged();
+    return true;
+}
+void EditorWindow::closeLiveSession() {
+    if (!tabOwner_) {
+        for (auto *tab : tabs_) {
+            if (tab) { tab->closeLiveSession(); }
+        }
+        return;
+    }
+    if (livePanel_) {
+        livePanel_->detachSurfaceNow();
+    }
+    if (liveController_) {
+        liveController_->close();
+    }
+    model_.setLiveNodes({});
+    if (liveDock_) {
+        liveDock_->hide();
+    }
+}
+void EditorWindow::setLiveSessionFactory(node_editor::LiveSessionFactory factory) {
+    if (!tabOwner_) {
+        if (activeEditor_) { activeEditor_->setLiveSessionFactory(std::move(factory)); }
+        return;
+    }
+    liveCustomFactory_ = static_cast<bool>(factory);
+    ensureLiveController()->setSessionFactory(std::move(factory));
+}
+void EditorWindow::setLiveSessionPreferences(const node_editor::LiveSessionPreferences &preferences) {
+    if (!tabOwner_) {
+        if (activeEditor_) { activeEditor_->setLiveSessionPreferences(preferences); }
+        return;
+    }
+    ensureLiveController()->setPreferences(preferences);
+}
 void EditorWindow::syncChrome() {
   // The web document bar of a subgraph tab names the workflow (WorkflowDocumentBar.tsx).
   const auto *host = (tabOwner_ || !activeEditor_ ? this : activeEditor_)->workflowHost();
@@ -3313,10 +3438,11 @@ void EditorWindow::syncViewport() {
 void EditorWindow::syncRuns() {
   // A subgraph surface shows the run state of the workflow it belongs to.
   const auto *host = workflowHost();
-  editorCommands_.setRunning(host->shownRunActive());
+  editorCommands_.setRunning(host->shownRunActive() || host->liveSessionActive());
   runState_.jobs()->setQueue(host->shownQueue());
   runState_.setConnected(host->session_.connected() ||
-                         (host->session_.serverUrl().isEmpty() && host->session_.localRunnerReady()));
+                         (host->session_.serverUrl().isEmpty() && host->session_.localRunnerReady()) ||
+                         host->liveCustomFactory_);
   runState_.jobs()->setJobsError(host->session_.jobsError());
   runState_.setWorkflowId(host->session_.workflow()["id"].toString());
 }
@@ -3557,6 +3683,7 @@ bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name
   return changed;
 }
 void EditorWindow::scheduleInstantRerun(const QString &node, const QJsonObject &draft, bool cardBody, bool immediate) { // json-boundary: dynamic property draft payload
+    if (liveSessionActive()) { return; }
     const InstantEdit edit{node, draft, !instantUpdate_};
     if (edit.localOnly && !cardBody) { return; }
     // Like Run selected, a rerun needs the server or the in-process runner.
@@ -3688,6 +3815,10 @@ void EditorWindow::sendLiveEdits() {
     }
 }
 void EditorWindow::sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value) { // json-boundary: dynamic property value
+    if (liveController_ && liveController_->isActive()) {
+        liveController_->onParamDraft(node, name, value);
+        return;
+    }
     const auto known = liveProperties_.find(node);
     if (liveRun_.isEmpty() || known == liveProperties_.end()) { return; }
     // The run now has the draft. The next document change sends the saved
@@ -4557,6 +4688,13 @@ void EditorWindow::action(const QString &name) {
     // Save As creates a new workflow under a new name; Export writes a local .json file.
     session_.save();
   } else if (name == "Run") {
+    // Q1 (WP20): A graph with a live output (VideoOut / AudioOutput) opens a
+    // live session directly when run in the node editor.
+    if (node_editor::LiveSessionController::hasLiveOutput(document_.typedGraph())
+        && (liveCustomFactory_ || session_.localRunnerReady())) {
+      openLiveSession();
+      return;
+    }
     // The web saves a "Before execution" checkpoint and waits for its reply before it runs
     // (useFloatingToolbarActions.ts handleRun). The run reads the document after that wait.
     QPointer<EditorWindow> self(this);
@@ -4566,6 +4704,12 @@ void EditorWindow::action(const QString &name) {
       if (!id.isEmpty()) { self->run_ = id; }
     });
   } else if (name == "Stop") {
+    if (liveSessionActive()) {
+      closeLiveSession();
+      message_ = tr("Live session stopped");
+      schedulePanelChanged();
+      return;
+    }
     // Match Toolbar.qml's currentJob: stop the oldest non-terminal run (the
     // active one) rather than a newer queued run sitting behind it.
     QString target;
@@ -4840,6 +4984,9 @@ void EditorWindow::presentation(const QVariantMap &roles) {
         "QMenuBar::item:selected { background: %5; }")
         .arg(css(color("panel")), css(color("text")), roles.value("sans").toString(), css(color("border")), css(color("field"))));
   }
+  if (livePanel_) {
+    livePanel_->setChromeColors(color("canvas"), chromeRule);
+  }
   const auto theme = CanvasTheme::fromRoles(roles);
   canvas_->scene().setTheme(theme);
 }
@@ -4874,6 +5021,7 @@ void EditorWindow::closeEvent(QCloseEvent *event) {
     if (!tab->confirmTabClose()) { event->ignore(); return; }
   }
   owner->persistTabs();
+  owner->closeLiveSession();
   event->accept();
 }
 
