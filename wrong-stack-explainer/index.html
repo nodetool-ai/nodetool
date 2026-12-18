@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wrong.systems × NodeTool: Integration Architecture</title>
+  <meta name="description" content="Interactive architectural guide showing how the six wrong.systems Rust/WASM 2D and 3D engines integrate with NodeTool's workflows, agents, Sketch editor, and game engines.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to architecture</a>
+
+  <header class="site-header">
+    <div class="shell header-inner">
+      <div class="brand-mark">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title">NodeTool × wrong.systems</span>
+        <span class="brand-tag">Integration Spec</span>
+      </div>
+
+      <nav class="site-nav" aria-label="Page sections">
+        <a href="#gaps">Gaps Solved</a>
+        <a href="#engines">Six Engines</a>
+        <a href="#layers">Architecture</a>
+        <a href="#boundaries">License &amp; Risk</a>
+        <a href="#roadmap">Roadmap</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO: Committed Drafting-Cobalt Architectural Band -->
+    <section class="hero-band" aria-labelledby="hero-heading">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <p class="sheet-code">SPEC 01 / 2D &amp; 3D HEADLESS EXECUTION</p>
+          <h1 id="hero-heading">Six tiny Rust engines.<br>One editable workspace.</h1>
+          <p class="hero-lead">
+            <strong>wrong.systems</strong> ships six headless Rust and WebAssembly engines (8.4 MB combined native) for 2D vector CAD, 3D solid modeling, mesh conditioning, rigging, path tracing, and procedural worlds. Here is how they fit into NodeTool's existing glTF, Sketch, Game, and MCP seams without breaking MIT package licensing or cloud sandboxing.
+          </p>
+
+          <div class="profile-switcher" role="group" aria-label="Simulate deployment profile">
+            <span class="profile-label">Deployment profile</span>
+            <div class="segmented" id="profile-controls">
+              <button type="button" class="seg-btn is-active" data-profile="desktop" aria-pressed="true">Desktop Studio</button>
+              <button type="button" class="seg-btn" data-profile="cloud" aria-pressed="false">Cloud Alpha</button>
+              <button type="button" class="seg-btn" data-profile="selfhosted" aria-pressed="false">Self-Hosted Docker</button>
+              <button type="button" class="seg-btn" data-profile="browser" aria-pressed="false">Browser Runner</button>
+            </div>
+            <p class="profile-summary" id="profile-summary" aria-live="polite">
+              Desktop Studio runs native Rust binaries with optional Metal 3 GPU acceleration, local stdio MCP servers, and Blender fallback.
+            </p>
+          </div>
+
+          <div class="hero-actions">
+            <a class="btn-primary" href="#engines">Inspect the six engines</a>
+            <a class="btn-ghost" href="#roadmap">Jump to phased plan</a>
+          </div>
+        </div>
+
+        <!-- Interactive Pipeline Stage -->
+        <div class="hero-stage" aria-label="Interactive asset pipeline from wrong.systems engines into NodeTool surfaces">
+          <div class="stage-bar">
+            <span class="stage-title">Live Asset Pipeline</span>
+            <span class="stage-status" id="stage-profile-badge">Desktop: Native + WASM + Stdio MCP</span>
+          </div>
+
+          <div class="stage-canvas-wrap">
+            <canvas id="hero-canvas" width="580" height="310" aria-label="Interactive 3D orthographic preview of the selected engine stage"></canvas>
+            <div class="stage-readout" id="stage-readout" aria-live="polite">
+              <span class="readout-name">Hullyeah (Condition)</span>
+              <span class="readout-meta">GLB -> Repair + UV/ORM + UCX_* Hulls -> Game &amp; Model3D</span>
+            </div>
+          </div>
+
+          <div class="stage-nodes" id="hero-stage-nodes" role="list" aria-label="Pipeline engines">
+            <button type="button" class="stage-node" data-stage="clipen" role="listitem">
+              <span class="sn-index">01</span>
+              <span class="sn-name">Clipen</span>
+              <span class="sn-role">2D CAD / SVG</span>
+              <span class="sn-mode" data-mode-for="clipen">Native + WASM</span>
+            </button>
+            <button type="button" class="stage-node" data-stage="sculta" role="listitem">
+              <span class="sn-index">02</span>
+              <span class="sn-name">Sculta</span>
+              <span class="sn-role">3D B-rep CAD</span>
+              <span class="sn-mode" data-mode-for="sculta">External CLI</span>
+            </button>
+            <button type="button" class="stage-node is-active" data-stage="hullyeah" role="listitem">
+              <span class="sn-index">03</span>
+              <span class="sn-name">Hullyeah</span>
+              <span class="sn-role">Repair &amp; Hulls</span>
+              <span class="sn-mode" data-mode-for="hullyeah">WASM + Metal</span>
+            </button>
+            <button type="button" class="stage-node" data-stage="bonedry" role="listitem">
+              <span class="sn-index">04</span>
+              <span class="sn-name">BoneDry</span>
+              <span class="sn-role">Rig &amp; Animate</span>
+              <span class="sn-mode" data-mode-for="bonedry">Native + WASM</span>
+            </button>
+            <button type="button" class="stage-node" data-stage="jolteon" role="listitem">
+              <span class="sn-index">05</span>
+              <span class="sn-name">Jolteon</span>
+              <span class="sn-role">OpenPBR Render</span>
+              <span class="sn-mode" data-mode-for="jolteon">Source / Metal</span>
+            </button>
+            <button type="button" class="stage-node" data-stage="rootcause" role="listitem">
+              <span class="sn-index">06</span>
+              <span class="sn-name">Rootcause</span>
+              <span class="sn-role">Flora &amp; Worlds</span>
+              <span class="sn-mode" data-mode-for="rootcause">Source / Defer</span>
+            </button>
+          </div>
+
+          <div class="stage-targets" id="stage-targets">
+            <span class="targets-label">Feeds into NodeTool:</span>
+            <span class="target-chip is-lit" data-target="game">Web &amp; Native 3D Games</span>
+            <span class="target-chip is-lit" data-target="model3d">Model3D Editor</span>
+            <span class="target-chip" data-target="sketch">Sketch Vectors</span>
+            <span class="target-chip" data-target="timeline">Timeline 3D Clips</span>
+            <span class="target-chip is-lit" data-target="workflow">Workflow Nodes</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: GAPS SOLVED (Interactive Diagnostic Workbench) -->
+    <section id="gaps" class="band band-vellum" aria-labelledby="gaps-heading">
+      <div class="shell">
+        <div class="section-head">
+          <div class="section-head-main">
+            <h2 id="gaps-heading">Four places where NodeTool hits a wall today</h2>
+            <p class="section-desc">
+              Each tab contrasts verified constraints in the current NodeTool codebase against what the wrong.systems stack changes, including real visual proofs and format boundaries.
+            </p>
+          </div>
+        </div>
+
+        <div class="diagnostic-shell">
+          <div class="diagnostic-tabs" role="tablist" aria-label="Current NodeTool bottlenecks">
+            <button type="button" class="diag-tab is-active" role="tab" aria-selected="true" aria-controls="diag-panel-colliders" id="tab-colliders" data-diag="colliders">
+              <span class="diag-code">F2</span>
+              <span class="diag-title">8-Corner Game Colliders</span>
+            </button>
+            <button type="button" class="diag-tab" role="tab" aria-selected="false" aria-controls="diag-panel-cloud" id="tab-cloud" data-diag="cloud">
+              <span class="diag-code">F1</span>
+              <span class="diag-title">Cloud 3D Render Block</span>
+            </button>
+            <button type="button" class="diag-tab" role="tab" aria-selected="false" aria-controls="diag-panel-authoring" id="tab-authoring" data-diag="authoring">
+              <span class="diag-code">F3 / F4</span>
+              <span class="diag-title">No Headless CAD or Vector</span>
+            </button>
+            <button type="button" class="diag-tab" role="tab" aria-selected="false" aria-controls="diag-panel-gltf" id="tab-gltf" data-diag="gltf">
+              <span class="diag-code">F6</span>
+              <span class="diag-title">glTF Profile Sanitizer</span>
+            </button>
+          </div>
+
+          <!-- Panel 1: Interactive Collider Demo -->
+          <div class="diag-panel is-active" id="diag-panel-colliders" role="tabpanel" aria-labelledby="tab-colliders">
+            <div class="diag-split">
+              <div class="diag-visual">
+                <div class="visual-toolbar">
+                  <span class="visual-caption">Interactive Collider Proof: Stone Archway Prop</span>
+                  <div class="toggle-group" role="group" aria-label="Collider mode">
+                    <button type="button" class="mini-toggle is-active" data-collider-mode="aabb" aria-pressed="true">Today: 8-Corner AABB</button>
+                    <button type="button" class="mini-toggle" data-collider-mode="ucx" aria-pressed="false">Hullyeah: UCX_* Hulls</button>
+                  </div>
+                </div>
+                <canvas id="collider-canvas" width="540" height="300" aria-label="Interactive simulation showing a player capsule blocked by an AABB collider versus walking cleanly through decomposed UCX convex hulls"></canvas>
+                <div class="visual-footer">
+                  <span id="collider-status-text">Player blocked: <code>createGameColliderCandidate3D</code> emits only the 8 bounding-box corners, sealing the archway opening.</span>
+                  <button type="button" class="btn-inline" id="collider-replay">Replay walk test</button>
+                </div>
+              </div>
+
+              <div class="diag-notes">
+                <h3>From bounding-box stub to compound convex hulls</h3>
+                <p>
+                  In <code>packages/game-renderer/src/renderer3d/import.ts</code> (lines 259-263), requesting a <code>convexHull</code> collider currently emits only the 8 corners of the mesh's axis-aligned bounding box. Concave doorways, furniture, and vehicles become solid bricks.
+                </p>
+                <p>
+                  Meanwhile, <code>RepairMesh</code> in <code>packages/video-nodes</code> drops materials during cleanup, and full UV unwrap, AO baking, and LOD generation live behind a 1.1 GB Blender install in <code>packages/blender-nodes/src/nodes/prepare-for-engine.ts</code>.
+                </p>
+                <div class="fact-list">
+                  <div class="fact-row">
+                    <span class="fact-key">With Hullyeah</span>
+                    <span class="fact-val">903 KB WASM (MIT/Apache-2.0) runs in-process on Node, Cloud, and Browser. Produces watertight meshes, packed UVs, baked AO/ORM maps, and multi-hull <code>UCX_*</code> physics shapes.</span>
+                  </div>
+                  <div class="fact-row">
+                    <span class="fact-key">Wiring point</span>
+                    <span class="fact-val">Parse <code>UCX_*</code> submeshes into Rapier compound convex hulls (<code>game-runtime/src/spatial3d/world.ts</code>) and Jolt collider assets (<code>NativeGameColliderOption1</code>).</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 2: Footprint & Latency Comparison -->
+          <div class="diag-panel" id="diag-panel-cloud" role="tabpanel" aria-labelledby="tab-cloud" hidden>
+            <div class="diag-split">
+              <div class="diag-visual">
+                <div class="visual-toolbar">
+                  <span class="visual-caption">True-Scale Footprint &amp; Cold-Start Comparison</span>
+                  <div class="toggle-group" role="group" aria-label="Metric selector">
+                    <button type="button" class="mini-toggle is-active" data-bench-mode="footprint" aria-pressed="true">Install Size (MB)</button>
+                    <button type="button" class="mini-toggle" data-bench-mode="latency" aria-pressed="false">Cold Render (ms)</button>
+                    <button type="button" class="mini-toggle" data-bench-mode="memory" aria-pressed="false">Peak RAM (MB)</button>
+                  </div>
+                </div>
+                <div class="chart-stage" id="bench-chart" aria-live="polite"></div>
+                <div class="visual-footer">
+                  <span id="bench-footnote">Figures taken from wrong.systems published benchmarks (macOS arm64) and NodeTool's AppBinaryRuntimePackage sizes.</span>
+                </div>
+              </div>
+
+              <div class="diag-notes">
+                <h3>Unlocking <code>render_model3d</code> on Cloud Alpha</h3>
+                <p>
+                  Today, <code>packages/agents/src/blender-gate.ts</code> strips <code>render_model3d</code> from the cloud agent toolbelt because managed servers do not ship Blender 5.2 (1.1 GB). Timeline 3D previews and <code>RenderToImage</code> on Node depend on headless Chromium (400 MB) running software SwiftShader WebGL.
+                </p>
+                <p>
+                  <strong>Jolteon</strong> (1.0 MB native, 479 KB WASM, MIT) renders OpenPBR stills on CPU, Metal 3, or Vulkan 1.2 without a browser or Blender, and returns a 95-token <code>--strict</code> oracle verifying framing, exposure, clearance, and occlusion.
+                </p>
+                <div class="fact-list">
+                  <div class="fact-row">
+                    <span class="fact-key">Honest caveat</span>
+                    <span class="fact-val">Jolteon is v0.1.0 source-only (no prebuilt GitHub Releases yet), collapses Mix/Add shader nodes, and skips programmable shaders on Vulkan. Keep Blender for complex Cycles scenes and .blend libraries.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 3: Headless Authoring -->
+          <div class="diag-panel" id="diag-panel-authoring" role="tabpanel" aria-labelledby="tab-authoring" hidden>
+            <div class="diag-split">
+              <div class="diag-visual">
+                <div class="visual-toolbar">
+                  <span class="visual-caption">Agent Authoring Loop: Today vs. Pipe DSLs</span>
+                  <div class="toggle-group" role="group" aria-label="Surface comparison">
+                    <button type="button" class="mini-toggle is-active" data-author-mode="3d" aria-pressed="true">3D CAD (Sculta)</button>
+                    <button type="button" class="mini-toggle" data-author-mode="2d" aria-pressed="false">Sketch Vector (Clipen)</button>
+                  </div>
+                </div>
+                <div class="code-compare" id="author-compare"></div>
+                <div class="visual-footer">
+                  <span id="author-footnote">Sculta-Pipe uses 3.49× fewer tokens than bpy (95.5% vs 79.1% Pass@3 across 12 models).</span>
+                </div>
+              </div>
+
+              <div class="diag-notes">
+                <h3>Declarative geometry where agents currently work blind</h3>
+                <p>
+                  <code>edit_model3d</code> only adds boxes, spheres, cylinders, planes, tori, and 5-pose mannequins. Any machined or parametric part requires calling a paid TextTo3D API or scripting Blender.
+                </p>
+                <p>
+                  In Sketch documents, <code>packages/image-editor</code> already renders and scales sanitized SVG vector layers, yet headless <code>edit_sketch</code> cannot create them. <strong>Clipen</strong> compiles concise 2D NURBS scripts into presentation-attribute SVGs and traces 8-bit PNGs offline without paid <code>fal-ai/recraft/vectorize</code> calls.
+                </p>
+                <div class="fact-list">
+                  <div class="fact-row">
+                    <span class="fact-key">Shared handoff</span>
+                    <span class="fact-val">Clipen exports 2D profiles directly as Sculta <code>extrude2d()</code> scripts, linking Sketch vector authoring to watertight 3D GLB assets.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 4: glTF Profile Sanitizer -->
+          <div class="diag-panel" id="diag-panel-gltf" role="tabpanel" aria-labelledby="tab-gltf" hidden>
+            <div class="diag-split">
+              <div class="diag-visual">
+                <div class="visual-toolbar">
+                  <span class="visual-caption">NodeTool glTF Target Profile Checker</span>
+                  <div class="toggle-group" role="group" aria-label="Target surface">
+                    <button type="button" class="mini-toggle is-active" data-gltf-target="native_game" aria-pressed="true">Native C++ Game (Jolt)</button>
+                    <button type="button" class="mini-toggle" data-gltf-target="web_game" aria-pressed="false">Web 3D Game (Rapier)</button>
+                    <button type="button" class="mini-toggle" data-gltf-target="model3d" aria-pressed="false">Model3D Editor</button>
+                  </div>
+                </div>
+                <div class="gltf-matrix" id="gltf-matrix" aria-live="polite"></div>
+                <div class="visual-footer">
+                  <span>Every engine bridge must run a target-profile pass before persisting GLBs to NodeTool assets.</span>
+                </div>
+              </div>
+
+              <div class="diag-notes">
+                <h3>Raw outputs need a lightweight profile adapter</h3>
+                <p>
+                  NodeTool's 3D consumers do not accept every glTF 2.0 extension equally. <code>packages/model3d/src/validate.ts</code> rejects Draco, meshopt, and KTX2. <code>native/game</code>'s <code>PreparedAssets</code> rejects <code>occlusionTexture</code>, morph targets, sparse accessors, and <code>CUBICSPLINE</code> animation curves.
+                </p>
+                <p>
+                  Rather than letting Hullyeah's <code>--quantize</code> or BoneDry's morph exports fail validation downstream, NodeTool's wrapper selects engine flags per target profile and splits <code>UCX_*</code> nodes into prepared collider JSON automatically.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: SIX ENGINES + PLANNER WORKBENCH -->
+    <section id="engines" class="band band-stone" aria-labelledby="engines-heading">
+      <div class="shell">
+        <div class="section-head">
+          <div class="section-head-main">
+            <h2 id="engines-heading">Engine-by-engine integration map</h2>
+            <p class="section-desc">
+              Select any engine to inspect its verified license, packaging readiness, Pipe DSL, NodeTool wiring points, and honest caveats measured from upstream repos.
+            </p>
+          </div>
+          <div class="legend-inline" aria-label="License key">
+            <span class="pill pill-mit">MIT / Apache-2.0</span>
+            <span class="pill pill-gpl">GPL-3.0 (Process Isolated)</span>
+            <span class="pill pill-py">Python MCP Only</span>
+          </div>
+        </div>
+
+        <div class="workbench">
+          <div class="engine-rail" id="engine-rail" role="tablist" aria-label="wrong.systems engines" aria-orientation="vertical"></div>
+
+          <article class="engine-detail" id="engine-detail" role="tabpanel" aria-live="polite"></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: 4-LAYER INTEGRATION ARCHITECTURE -->
+    <section id="layers" class="band band-vellum" aria-labelledby="layers-heading">
+      <div class="shell">
+        <div class="section-head">
+          <div class="section-head-main">
+            <h2 id="layers-heading">Four layers that fit NodeTool's existing seams</h2>
+            <p class="section-desc">
+              Instead of bolting on a separate Python orchestrator, integration maps cleanly onto four subsystems NodeTool already ships and tests. Click a layer to inspect its contract and exact files.
+            </p>
+          </div>
+        </div>
+
+        <div class="arch-layout">
+          <div class="arch-stack" id="arch-stack" role="tablist" aria-label="Architecture integration layers" aria-orientation="vertical">
+            <button type="button" class="arch-layer is-active" role="tab" aria-selected="true" data-layer="l4">
+              <span class="al-num">Layer 04</span>
+              <span class="al-name">Game &amp; Timeline Bridges</span>
+              <span class="al-meta">UCX_* colliders, glTF target sanitizer, Chrome-free timeline preview</span>
+            </button>
+            <button type="button" class="arch-layer" role="tab" aria-selected="false" data-layer="l3">
+              <span class="al-num">Layer 03</span>
+              <span class="al-name">Workflow Nodes, Agent Capabilities &amp; Host Modules</span>
+              <span class="al-meta">ConditionMesh, DrawVector, CadFromScript, cloud render_model3d, sandbox://media handles</span>
+            </button>
+            <button type="button" class="arch-layer" role="tab" aria-selected="false" data-layer="l2">
+              <span class="al-num">Layer 02</span>
+              <span class="al-name">Dual Execution Substrate (WASM Workers + Managed Binaries)</span>
+              <span class="al-meta">worker_threads WASM, AppBinaryRuntimePackage SHA-256 installs, runHostBinary</span>
+            </button>
+            <button type="button" class="arch-layer" role="tab" aria-selected="false" data-layer="l1">
+              <span class="al-num">Layer 01</span>
+              <span class="al-name">External MCP (Available Today, Zero Core Changes)</span>
+              <span class="al-meta">https://wrong.systems/mcp on Cloud + local stdio MCP on Desktop</span>
+            </button>
+          </div>
+
+          <div class="arch-inspector" id="arch-inspector" role="tabpanel" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: LICENSE BOUNDARY & RISKS -->
+    <section id="boundaries" class="band band-ink" aria-labelledby="boundaries-heading">
+      <div class="shell">
+        <div class="section-head section-head-dark">
+          <div class="section-head-main">
+            <h2 id="boundaries-heading">License boundaries and verified risks</h2>
+            <p class="section-desc">
+              NodeTool's top-level application is AGPL-3.0, while individual workspace npm packages are MIT. Keeping that boundary clean determines how Sculta is packaged.
+            </p>
+          </div>
+        </div>
+
+        <!-- License Boundary SVG Diagram -->
+        <div class="boundary-diagram" role="img" aria-label="Diagram showing MIT npm packages holding permissive WASM modules Hullyeah, Clipen, BoneDry, Jolteon, and Rootcause, separated by an OS process boundary from GPL-3.0 Sculta and Blender binaries">
+          <div class="b-zone b-zone-mit">
+            <div class="b-zone-head">
+              <span class="b-zone-title">MIT Workspace Packages (<code>@nodetool-ai/*</code>)</span>
+              <span class="pill pill-mit">In-Process WASM Allowed</span>
+            </div>
+            <p class="b-zone-desc">
+              Published to npm under MIT (<code>model3d</code>, <code>video-nodes</code>, <code>image-editor</code>, <code>game-renderer</code>). Can depend on permissive WASM modules directly or via <code>NpmRuntimePackage</code>.
+            </p>
+            <div class="b-chips">
+              <span class="b-chip b-chip-ok">Hullyeah (MIT/Apache-2.0)</span>
+              <span class="b-chip b-chip-ok">Clipen (MIT/Apache-2.0)</span>
+              <span class="b-chip b-chip-ok">BoneDry (MIT/Apache-2.0)</span>
+              <span class="b-chip b-chip-ok">Jolteon (MIT)</span>
+              <span class="b-chip b-chip-ok">Rootcause (MIT/Apache-2.0)</span>
+            </div>
+          </div>
+
+          <div class="b-wall" aria-hidden="true">
+            <span class="b-wall-label">OS PROCESS / MCP BOUNDARY</span>
+          </div>
+
+          <div class="b-zone b-zone-gpl">
+            <div class="b-zone-head">
+              <span class="b-zone-title">Runtime-Installed External Binaries &amp; MCP</span>
+              <span class="pill pill-gpl">Never Bundled in MIT npm</span>
+            </div>
+            <p class="b-zone-desc">
+              Installed on demand via <code>nodetool runtime add</code> or external MCP, invoked through <code>runHostBinary</code> with workspace staging and declared output allowlists. Identical to how MIT <code>@nodetool-ai/blender-nodes</code> drives GPL Blender.
+            </p>
+            <div class="b-chips">
+              <span class="b-chip b-chip-warn">Sculta (GPL-3.0-or-later)</span>
+              <span class="b-chip b-chip-warn">Blender 5.2+ (GPL-3.0)</span>
+              <span class="b-chip b-chip-neutral">Goal Planner (Python MCP)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Risk Table (Compact, No Generic Card Grid) -->
+        <div class="risk-table-wrap">
+          <table class="risk-table">
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Risk &amp; Evidence</th>
+                <th scope="col">Architectural Mitigation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="code-cell">R1</td>
+                <td><strong>Sculta GPL-3.0 vs. MIT npm packages.</strong> Bundling <code>sculta.wasm</code> inside MIT packages creates a license conflict.</td>
+                <td>Ship Sculta as an external runtime binary (<code>nodetool runtime add sculta</code>), remote MCP, or a separate GPL-3.0 optional pack.</td>
+              </tr>
+              <tr>
+                <td class="code-cell">R2</td>
+                <td><strong>Upstream release gaps.</strong> <code>jolteon</code> and <code>rootcause</code> have no GitHub Release binaries yet. Note npm <code>jolteon@0.0.3</code> is an unrelated ISC package.</td>
+                <td>Start with packaged engines (Hullyeah, Clipen, Sculta, BoneDry). Pin a Rust commit in CI for Jolteon evaluation or wait for official releases.</td>
+              </tr>
+              <tr>
+                <td class="code-cell">R3</td>
+                <td><strong>Real-world geometry and backend limits.</strong> Hullyeah drops from 100% procedural to 70.5% watertight on Kenney assets. Jolteon Vulkan skips surface shaders. Clipen traces 8-bit non-interlaced PNGs only.</td>
+                <td>Expose <code>--strict</code> verdicts as structured node outputs, normalize PNGs with <code>sharp</code> before Clipen, and document caveats directly in node descriptions.</td>
+              </tr>
+              <tr>
+                <td class="code-cell">R4</td>
+                <td><strong>glTF extension rejections.</strong> <code>model3d/validate.ts</code> and <code>native/game</code> reject <code>KHR_mesh_quantization</code>, morph targets, and <code>occlusionTexture</code>.</td>
+                <td>Add explicit target profiles (<code>game_native</code>, <code>game_web</code>, <code>model3d</code>) in wrappers to disable unsupported flags and split <code>UCX_*</code> hulls.</td>
+              </tr>
+              <tr>
+                <td class="code-cell">R5</td>
+                <td><strong>Multi-tenant cloud CPU/RAM exhaustion.</strong> Heavy booleans, subdivision, or path tracing can starve shared workers.</td>
+                <td>Run WASM in disposable <code>worker_threads</code> with wall-clock timeouts, triangle caps, and <code>AbortSignal</code> termination. Gate native binaries via <code>runHostBinary</code> semaphores.</td>
+              </tr>
+              <tr>
+                <td class="code-cell">R6</td>
+                <td><strong>QuickJS WASM sandbox is scalar-only.</strong> <code>packages/agents/src/wasm-sandbox/</code> allows only <code>i32/f32/f64</code> scalars.</td>
+                <td>Expose Pipe engines to CodeAct via <code>packages/agents/src/host-modules/</code> returning <code>sandbox://media/&lt;id&gt;</code> handles instead.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: PHASED ROADMAP -->
+    <section id="roadmap" class="band band-vellum" aria-labelledby="roadmap-heading">
+      <div class="shell">
+        <div class="section-head">
+          <div class="section-head-main">
+            <h2 id="roadmap-heading">Recommended rollout order</h2>
+            <p class="section-desc">
+              Ordered by user payoff, upstream packaging readiness, and zero license friction. Select any phase to inspect exact deliverables, target files, and verification gates.
+            </p>
+          </div>
+        </div>
+
+        <div class="roadmap-track" id="roadmap-track" role="tablist" aria-label="Implementation phases"></div>
+        <div class="roadmap-detail" id="roadmap-detail" role="tabpanel" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <p>
+        Grounded in the NodeTool repository (<code>packages/model3d</code>, <code>packages/video-nodes</code>, <code>packages/blender-nodes</code>, <code>packages/game-renderer</code>, <code>packages/runtime-install</code>, <code>packages/agents</code>, <code>native/game</code>) and verified upstream manifests from <a href="https://wrong.systems/stack/" target="_blank" rel="noopener noreferrer">wrong.systems/stack/</a>.
+      </p>
+      <p class="footer-note">Static standalone explainer. Works offline via file:// or any local HTTP server.</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
