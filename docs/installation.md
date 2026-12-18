@@ -4,6 +4,8 @@ title: "Install NodeTool on Windows, macOS, or Linux"
 description: "Download NodeTool for Windows (Nodetool-Setup .exe), macOS (.dmg), or Linux (AppImage), then connect an AI provider so agents and media generation can run."
 ---
 
+[العربية](installation.ar.md)
+
 Download the installer from [nodetool.ai](https://nodetool.ai) (`.dmg` on macOS, `.exe` on Windows, AppImage on Linux), open NodeTool, then [connect a provider](#connect-an-ai-provider). Expected result: NodeTool opens, and the model dropdown in a node or chat lists at least one connected provider.
 
 ---
