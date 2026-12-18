@@ -1,5 +1,5 @@
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
-import { compareNames, CompileFailure, fail, hash } from "./CompilerSupport.js";
+import { compareNames, fail, hash } from "./CompilerSupport.js";
 import type {
   BatchBoundary,
   BatchRegion,
@@ -99,6 +99,17 @@ function isJsonSerializable(value: unknown): value is { toJSON(key: string): Can
   return typeof value === "object" && value !== null && "toJSON" in value && typeof value.toJSON === "function";
 }
 
+function formatThrownError(error: unknown): string {
+  if (error instanceof Error && typeof error.message === "string" && error.message.length > 0) {
+    return error.message;
+  }
+  try {
+    return String(error);
+  } catch {
+    return "non-convertible error value";
+  }
+}
+
 function invokeToJson(value: unknown, propertyKey: string, nodeId: string): { readonly replaced: boolean; readonly value: CanonicalJson } {
   try {
     if (!isJsonSerializable(value)) {
@@ -106,11 +117,7 @@ function invokeToJson(value: unknown, propertyKey: string, nodeId: string): { re
     }
     return { replaced: true, value: value.toJSON(propertyKey) };
   } catch (error) {
-    if (error instanceof CompileFailure) {
-      throw error;
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    fail(nodeId, "batch_property", `Batch node metadata toJSON() failed: ${detail}`);
+    fail(nodeId, "batch_property", `Batch node metadata toJSON() failed: ${formatThrownError(error)}`);
   }
 }
 
@@ -160,60 +167,54 @@ function cloneJsonValue(
     if (depth > MAX_JSON_DEPTH) {
       fail(nodeId, "limit", `Batch node metadata exceeds maximum nesting depth (${MAX_JSON_DEPTH})`);
     }
-    if (value === undefined) {
+    let current = value;
+    if ((typeof current === "object" && current !== null) || typeof current === "bigint") {
+      const converted = invokeToJson(current, propertyKey, nodeId);
+      if (converted.replaced) {
+        current = converted.value;
+      }
+    }
+    if (current === undefined) {
       if (!omitIfUndefined) {
         write(null);
       }
       continue;
     }
-    if (value === null) {
+    if (current === null) {
       write(null);
       continue;
     }
-    if (typeof value === "string" || typeof value === "boolean") {
-      write(value);
+    if (typeof current === "string" || typeof current === "boolean") {
+      write(current);
       continue;
     }
-    if (typeof value === "number") {
-      write(Number.isFinite(value) ? value : null);
+    if (typeof current === "number") {
+      write(Number.isFinite(current) ? current : null);
       continue;
     }
-    if (typeof value === "bigint") {
+    if (typeof current === "bigint") {
       fail(nodeId, "batch_property", "Batch node metadata must be JSON-serializable plain values");
     }
-    if (typeof value !== "object") {
+    if (typeof current !== "object") {
       if (!omitIfUndefined) {
         write(null);
       }
       continue;
     }
-    if (active.has(value)) {
+    if (active.has(current)) {
       fail(nodeId, "batch_property", "Batch node metadata contains a circular reference");
     }
-    active.add(value);
-    stack.push({ kind: "leave", container: value });
-    const converted = invokeToJson(value, propertyKey, nodeId);
-    if (converted.replaced) {
-      reserveBudget(1);
-      stack.push({
-        kind: "assign",
-        value: converted.value,
-        propertyKey,
-        depth: depth + 1,
-        omitIfUndefined,
-        write
-      });
-      continue;
-    }
-    if (Array.isArray(value)) {
-      reserveBudget(value.length);
-      const copy: CanonicalJson[] = new Array<CanonicalJson>(value.length);
+    active.add(current);
+    stack.push({ kind: "leave", container: current });
+    if (Array.isArray(current)) {
+      reserveBudget(current.length);
+      const copy: CanonicalJson[] = new Array<CanonicalJson>(current.length);
       write(copy);
-      for (let index = value.length - 1; index >= 0; index--) {
+      for (let index = current.length - 1; index >= 0; index--) {
         const slot = index;
         stack.push({
           kind: "assign",
-          value: value[slot],
+          value: current[slot],
           propertyKey: String(slot),
           depth: depth + 1,
           omitIfUndefined: false,
@@ -222,14 +223,14 @@ function cloneJsonValue(
       }
       continue;
     }
-    const proto: unknown = Object.getPrototypeOf(value);
+    const proto: unknown = Object.getPrototypeOf(current);
     if (proto !== Object.prototype && proto !== null) {
       fail(nodeId, "batch_property", "Batch node metadata must be JSON-serializable plain values");
     }
-    reserveBudget(Object.keys(value).length);
+    reserveBudget(Object.keys(current).length);
     const copy: Record<string, CanonicalJson> = {};
     write(copy);
-    const entries = Object.entries(value);
+    const entries = Object.entries(current);
     for (let index = entries.length - 1; index >= 0; index--) {
       const [key, entry] = entries[index];
       if (entry === undefined) {
@@ -324,11 +325,32 @@ function createBudget(nodeId: string): (count: number) => void {
   };
 }
 
+function unwrapTopLevelRecord(
+  source: NodeDescriptor | Edge,
+  nodeId: string,
+  label: string
+): NodeDescriptor | Edge | Record<string, CanonicalJson> {
+  const converted = invokeToJson(source, "", nodeId);
+  if (!converted.replaced) {
+    return source;
+  }
+  const replaced = converted.value;
+  if (typeof replaced !== "object" || replaced === null || Array.isArray(replaced)) {
+    fail(nodeId, "batch_property", `${label} toJSON() must return a plain object`);
+  }
+  const proto: unknown = Object.getPrototypeOf(replaced);
+  if (proto !== Object.prototype && proto !== null) {
+    fail(nodeId, "batch_property", `${label} toJSON() must return a plain object`);
+  }
+  return replaced;
+}
+
 function cloneNode(node: NodeDescriptor): NodeDescriptor {
+  const source = unwrapTopLevelRecord(node, node.id, "Batch node");
   const reserveBudget = createBudget(node.id);
-  reserveBudget(Object.keys(node).length);
+  reserveBudget(Object.keys(source).length);
   const copy: NodeDescriptor = { id: node.id, type: node.type };
-  for (const [key, entry] of Object.entries(node)) {
+  for (const [key, entry] of Object.entries(source)) {
     if (entry === undefined) {
       continue;
     }
@@ -341,15 +363,16 @@ function cloneNode(node: NodeDescriptor): NodeDescriptor {
 }
 
 function cloneEdge(edge: Edge): Edge {
+  const source = unwrapTopLevelRecord(edge, edge.target, "Batch edge");
   const reserveBudget = createBudget(edge.target);
-  reserveBudget(Object.keys(edge).length);
+  reserveBudget(Object.keys(source).length);
   const copy: Edge = {
     source: edge.source,
     sourceHandle: edge.sourceHandle,
     target: edge.target,
     targetHandle: edge.targetHandle
   };
-  for (const [key, entry] of Object.entries(edge)) {
+  for (const [key, entry] of Object.entries(source)) {
     if (entry === undefined) {
       continue;
     }

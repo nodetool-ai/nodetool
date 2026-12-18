@@ -288,6 +288,31 @@ describe("audio control bindings", () => {
     });
     expect(unsmoothed.plan.params.find((p) => p.node === "gain")).toMatchObject({ field: "gain", value: 0, smooth: "none" });
   });
+  it("SC3_1: unsmoothed DSP expression without connected property preserves evaluated initial value", () => {
+    const base = audioControlFixture("damp");
+    const descriptors = new Map(base.descriptors);
+    descriptors.set("gain-unsmoothed-expr", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain",
+        smoothing: { kind: "none" },
+        expression: {
+          kind: "operation", op: "pow", inputs: [
+            { kind: "literal", value: 0 },
+            { kind: "operation", op: "subtract", inputs: [{ kind: "literal", value: 0 }, { kind: "operation", op: "time.frame", inputs: [] }] }
+          ]
+        }
+      }]
+    });
+    const res = success({
+      ...base, descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) => n.id === "gain" ? { ...n, type: "gain-unsmoothed-expr" } : n),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    });
+    expect(res.plan.params.find((p) => p.node === "gain")).toMatchObject({ field: "gain", value: 1, smooth: "none" });
+  });
   it("AC2_1/SC2_2: DSP initial smoothing endpoint matches native math.cpp semantics", () => {
     const base = audioControlFixture("damp");
     const descriptors = new Map(base.descriptors);

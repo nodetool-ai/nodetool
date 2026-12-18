@@ -1,13 +1,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import {
-  compileRealtimeGraph,
-  createPendingPcmPlaceholder,
-  DEFAULT_PENDING_BATCH_TEXTURE,
-  DEFAULT_PENDING_PCM_FRAMES,
-  PLAN_SCHEMA,
-  SLOT_WRITE_NODE_TYPE
-} from "../src/index.js";
+import { compileRealtimeGraph, createPendingPcmPlaceholder, DEFAULT_PENDING_BATCH_TEXTURE, DEFAULT_PENDING_PCM_FRAMES, PLAN_SCHEMA, SLOT_WRITE_NODE_TYPE } from "../src/index.js";
+import { CompileFailure } from "../src/CompilerSupport.js";
 import type { CompileInput, LiveDescriptor } from "../src/index.js";
 import { mixedFixture } from "./fixtures/MixedGraph.js";
 import { pcmFixture, PCM_SOURCE_ID } from "./fixtures/PcmGraph.js";
@@ -857,6 +851,102 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
         )
       }
     }, "batch_property", "prompt");
+  });
+
+  it("AC2_4 (hardened): handles null-prototype throws and blocks CompileFailure spoofing inside toJSON()", () => {
+    const base = renderBatchFixture();
+    const nullProtoThrow = {
+      toJSON() {
+        throw Object.create(null);
+      }
+    };
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { broken: nullProtoThrow } } : node
+        )
+      }
+    }, "batch_property", "prompt");
+
+    const spoofedThrow = {
+      toJSON() {
+        throw new CompileFailure({ node: "spoofed", reason: "fake_reason", detail: "spoof" });
+      }
+    };
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { broken: spoofedThrow } } : node
+        )
+      }
+    }, "batch_property", "prompt");
+  });
+
+  it("AC3_1/SC3_3: invokes toJSON once per position (self-returning array succeeds and returned object toJSON is not re-invoked)", () => {
+    const base = renderBatchFixture();
+    const selfArray = Object.assign([1, 2], {
+      toJSON() {
+        return this;
+      }
+    });
+    let innerToJsonCalls = 0;
+    const returnsObjWithToJson = {
+      toJSON() {
+        return {
+          x: 7,
+          toJSON() {
+            innerToJsonCalls += 1;
+            return 999;
+          }
+        };
+      }
+    };
+    const res = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt"
+            ? { ...node, properties: { arr: selfArray, wrapped: returnsObjWithToJson } }
+            : node
+        )
+      }
+    });
+    expect(innerToJsonCalls).toBe(0);
+    expect(res.batchRegions[0].graph.nodes.find((n) => n.id === "prompt")?.properties).toEqual({
+      arr: [1, 2],
+      wrapped: { x: 7 }
+    });
+  });
+
+  it("SC3_2: honors node-level toJSON() hook once so emitted snapshot and inputHash agree", () => {
+    const base = renderBatchFixture();
+    let nodeToJsonCalls = 0;
+    const makeInput = (version: number): CompileInput => ({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt"
+            ? Object.assign({ ...node }, {
+              toJSON() {
+                nodeToJsonCalls += 1;
+                return { id: node.id, type: node.type, properties: { value: `v${version}` } };
+              }
+            })
+            : node
+        )
+      }
+    });
+    const r1 = success(makeInput(1));
+    expect(nodeToJsonCalls).toBe(1);
+    expect(r1.batchRegions[0].graph.nodes.find((n) => n.id === "prompt")?.properties).toEqual({ value: "v1" });
+    const r2 = success(makeInput(2));
+    expect(r2.batchRegions[0].inputHash).not.toBe(r1.batchRegions[0].inputHash);
   });
 
   it("SC4: reserves JSON value budget before allocating or reading elements of an oversized shallow array", () => {

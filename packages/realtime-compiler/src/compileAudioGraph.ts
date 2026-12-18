@@ -1,6 +1,6 @@
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import { buildBatchRegionsAndReport } from "./BatchRewrite.js";
-import { compareNames, fail, hash, identity, integer, parameterAllocator, prepareGraph, stateKey, values } from "./CompilerSupport.js";
+import { compareNames, CompileFailure, fail, hash, identity, integer, parameterAllocator, prepareGraph, stateKey, values } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
 import type { AudioNode, BatchBoundary, BatchPcm, CompileInput, CompileSuccess, DspDescriptor, DspKernel, ParameterAllocation, PlanParameter, RealtimePlan, Session, StateKey } from "./Types.js";
 
@@ -209,7 +209,16 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
             }
             initialValue = binding.initial;
           } else if (smooth === "none") {
-            initialValue = 0;
+            let evaluatedInitial: number | undefined;
+            try {
+              evaluatedInitial = controls.initialExpressionScalar(node, binding);
+            } catch (error) {
+              if (!(error instanceof CompileFailure)) { throw error; }
+              evaluatedInitial = undefined;
+            }
+            initialValue = evaluatedInitial !== undefined && Math.abs(evaluatedInitial) <= 3.4028234663852886e38
+              ? evaluatedInitial
+              : 0;
           } else {
             const evaluatedInitial = controls.initialExpressionScalar(node, binding);
             if (evaluatedInitial !== undefined && Math.abs(evaluatedInitial) <= 3.4028234663852886e38) {
