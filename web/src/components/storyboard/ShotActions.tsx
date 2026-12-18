@@ -24,6 +24,7 @@ import {
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
 
 import {
   Box,
@@ -38,6 +39,11 @@ import { isShotGenerating } from "./ShotStatusPill";
 import { downloadResolvedMedia, shotDownloadName } from "./shotMediaDownload";
 import { shotWorkflowMedia } from "./shotWorkflowMedia";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import {
+  cancelShotGeneration,
+  coveringOneTakeJob,
+  useStoryboardGenerationStore
+} from "../../stores/storyboard/StoryboardGenerationStore";
 import { sceneOrder } from "../../lib/storyboard/sceneOrder";
 import { useBoardImageModel } from "../../hooks/storyboard/useShotCostEstimate";
 import { priceRenderStep } from "../../hooks/storyboard/shotCostPricing";
@@ -168,7 +174,10 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
   );
   const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
-  const isGenerating = isShotGenerating(shot);
+  const coveringJob = useStoryboardGenerationStore((state) =>
+    coveringOneTakeJob(state.shotJobs, shot.id)
+  );
+  const isGenerating = isShotGenerating(shot) || coveringJob !== undefined;
   const renderMode = shotRenderMode(shot);
   // A keyframe shot animates its still, so its clip waits for one.
   const clipNeedsStill = renderMode === "keyframe" && !shot.keyframe;
@@ -197,6 +206,9 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
   const handleRenderStill = useCallback(() => setRenderStep("still"), []);
   const handleRenderClip = useCallback(() => setRenderStep("clip"), []);
   const handleCloseRender = useCallback(() => setRenderStep(null), []);
+  const handleStopGeneration = useCallback(() => {
+    cancelShotGeneration(boardId, shot.id);
+  }, [boardId, shot.id]);
 
   const handleOpenAsWorkflow = useCallback(() => {
     if (generationRecord?.generation) {
@@ -395,6 +407,8 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
         onRenderClip={showMenuRenderClip ? handleRenderClip : undefined}
         renderClipDisabled={clipNeedsStill}
         renderDisabled={isGenerating}
+        onStopGeneration={!readOnly && isGenerating ? handleStopGeneration : undefined}
+        pinned={!readOnly && isGenerating}
         onUploadStill={readOnly ? undefined : handleTriggerUpload}
         onOpenAsWorkflow={
           hasGenerationRecord ? handleOpenAsWorkflow : undefined
@@ -430,7 +444,19 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
       >
         {!readOnly && (
           <>
-            {primaryActionIsStill ? (
+            {isGenerating ? (
+              <ToolbarIconButton
+                icon={<StopOutlinedIcon fontSize="inherit" />}
+                variant="error"
+                tooltip={t("screens4_15.storyboard.shotCard.stopGeneration", {
+                  defaultValue: "Stop generation"
+                })}
+                ariaLabel={t("screens4_15.storyboard.shotCard.stopGeneration", {
+                  defaultValue: "Stop generation"
+                })}
+                onClick={handleStopGeneration}
+              />
+            ) : primaryActionIsStill ? (
               <ToolbarIconButton
                 icon={<ImageOutlinedIcon fontSize="inherit" />}
                 tooltip={stillTooltip}

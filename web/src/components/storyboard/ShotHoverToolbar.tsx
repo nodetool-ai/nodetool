@@ -24,6 +24,7 @@ import LastPageIcon from "@mui/icons-material/LastPage";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
+import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
 import UploadOutlinedIcon from "@mui/icons-material/UploadOutlined";
 
 import { useInStudio } from "../../studio/StudioContext";
@@ -34,6 +35,7 @@ import {
   FloatingToolbar,
   MenuItemPrimitive,
   ToolbarIconButton,
+  MOTION,
   SPACING
 } from "../ui_primitives";
 import type { WorkflowMediaItem } from "../../hooks/handlers/useGenerationToCanvas";
@@ -63,6 +65,10 @@ interface ShotHoverToolbarProps {
   renderClipDisabled?: boolean;
   /** Disables render items while the shot is rendering. */
   renderDisabled?: boolean;
+  /** Stops an in-flight render for this shot. */
+  onStopGeneration?: () => void;
+  /** Keeps the floating toolbar visible even without card hover (e.g. while rendering). */
+  pinned?: boolean;
   /** Takes the previous shot's last frame as this shot's still. */
   useLastFrame?: { label: string; disabled: boolean; onSelect: () => void };
   /** Saves the still or clip. Omitted while there is nothing to save. */
@@ -90,7 +96,9 @@ const rowSx = {
   top: SPACING.xs,
   right: SPACING.xs,
   opacity: 0,
+  transition: MOTION.opacity,
   ".shot-card:hover &": { opacity: 1 },
+  "&:hover": { opacity: 1 },
   "&:focus-within": { opacity: 1 },
   // Touch devices cannot hover; keep the menu trigger reachable.
   "@media (pointer: coarse)": { opacity: 1 }
@@ -122,6 +130,8 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
   onRenderClip,
   renderClipDisabled,
   renderDisabled,
+  onStopGeneration,
+  pinned,
   useLastFrame,
   onDownload,
   downloadLabel,
@@ -155,6 +165,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
   const hasPrimary = Boolean(
     onEditMenu ||
       onPlay ||
+      onStopGeneration ||
       onRenderStill ||
       onRenderClip ||
       onUploadStill ||
@@ -234,6 +245,16 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
             })}
             icon={<PlayArrowOutlinedIcon fontSize="small" />}
             onClick={runAndClose(onPlay)}
+          />
+        )}
+        {onStopGeneration && (
+          <MenuItemPrimitive
+            color="error"
+            label={t("screens4_17.storyboard.shotHoverToolbar.stopGeneration", {
+              defaultValue: "Stop generation"
+            })}
+            icon={<StopOutlinedIcon fontSize="small" />}
+            onClick={runAndClose(onStopGeneration)}
           />
         )}
         {onRenderStill && (
@@ -366,7 +387,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
   ) : (
     <FloatingToolbar
       {...rowProps}
-      sx={menuOpen || sendOpen ? pinnedRowSx : rowSx}
+      sx={menuOpen || sendOpen || pinned ? pinnedRowSx : rowSx}
     >
       {content}
     </FloatingToolbar>

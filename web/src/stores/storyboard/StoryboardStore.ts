@@ -360,6 +360,8 @@ interface StoryboardStoreState {
     versionIndex: number
   ) => void;
   removeShot: (boardId: string, shotId: string) => void;
+  /** Remove multiple shots in one atomic undo step, clearing stale coverage links. */
+  removeShots: (boardId: string, shotIds: readonly string[]) => void;
   /**
    * Append a blank planned shot and select it, so the inspector opens on it.
    * Returns the new shot's id, or null when the board is not in the store.
@@ -1689,6 +1691,45 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           next && {
             ...next,
             activeShotId: b.activeShotId === shotId ? null : b.activeShotId
+          }
+        );
+      })
+    ),
+
+  removeShots: (boardId, shotIds) =>
+    set((state) =>
+      withBoard(state, boardId, (b) => {
+        const removed = new Set(shotIds);
+        if (removed.size === 0 || !b.shots.some((s) => removed.has(s.id))) {
+          return null;
+        }
+        const next = structural(
+          b,
+          b.shots
+            .filter((s) => !removed.has(s.id))
+            .map(
+              (s): Shot =>
+                s.covered_by && removed.has(s.covered_by.shot_id)
+                  ? {
+                      ...s,
+                      covered_by: null,
+                      status:
+                        s.status === "rendered" && !s.clip
+                          ? s.keyframe
+                            ? "keyframe_ready"
+                            : "planned"
+                          : s.status
+                    }
+                  : s
+            )
+        );
+        return (
+          next && {
+            ...next,
+            activeShotId:
+              b.activeShotId && removed.has(b.activeShotId)
+                ? null
+                : b.activeShotId
           }
         );
       })

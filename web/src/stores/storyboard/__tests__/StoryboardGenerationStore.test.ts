@@ -14,7 +14,8 @@
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
     ensureConnection: jest.fn().mockResolvedValue(undefined),
-    subscribe: jest.fn().mockReturnValue(() => {})
+    subscribe: jest.fn().mockReturnValue(() => {}),
+    send: jest.fn().mockResolvedValue(undefined)
   }
 }));
 
@@ -25,10 +26,17 @@ jest.mock("../timelineSync", () => ({
 import {
   useStoryboardGenerationStore,
   stopTrackingShotRequest,
+  cancelShotGeneration,
+  cancelBoardGenerations,
   __handleShotJobMessageForTests,
   __resetStoryboardSubscriptionsForTests,
   type DirectShotJobContext
 } from "../StoryboardGenerationStore";
+import { globalWebSocketManager } from "../../../lib/websocket/GlobalWebSocketManager";
+import {
+  __resetRenderBatchQueueForTests,
+  runRenderBatch
+} from "../../../hooks/storyboard/renderBatchQueue";
 import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { isVersionStale } from "@nodetool-ai/protocol";
 import {
@@ -775,5 +783,85 @@ describe("render record on enqueue and land", () => {
     const record = shotOf("s-model-clip").clip_versions?.at(-1)?.render_inputs;
     expect(record?.kind).toBe("clip");
     expect(record?.model).toBe(boardA.video_model);
+  });
+});
+
+describe("cancelShotGeneration and cancelBoardGenerations", () => {
+  const mockSend = globalWebSocketManager.send as jest.Mock;
+
+  beforeEach(() => {
+    __resetRenderBatchQueueForTests();
+    useStoryboardGenerationStore.setState({
+      shotJobs: {},
+      productionJobs: {},
+      requestRecords: {},
+      jobToShot: {},
+      generatingShotIds: [],
+      failedShotIds: [],
+      pendingJobs: {}
+    });
+    mockSend.mockClear();
+  });
+
+  it("sends cancel_generation, drops pendingJobs, and settles a single shot", () => {
+    seedShot("s-cancel-1");
+    useStoryboardGenerationStore
+      .getState()
+      .registerJob("s-cancel-1", BOARD, "req-cancel-1", "keyframe");
+
+    cancelShotGeneration(BOARD, "s-cancel-1");
+
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: "cancel_generation",
+        data: { request_ids: ["req-cancel-1"] }
+      })
+    );
+    expect(
+      useStoryboardGenerationStore.getState().pendingJobs[BOARD]
+    ).toBeUndefined();
+    expect(
+      useStoryboardStore
+        .getState()
+        .getBoard(BOARD)
+        ?.shots.find((s) => s.id === "s-cancel-1")?.status
+    ).toBe("planned");
+  });
+
+  it("cancels all active board requests and prevents queued batch shots from starting", async () => {
+    seedShot("s-b1");
+    seedShot("s-b2");
+    seedShot("s-b3");
+
+    const started: string[] = [];
+    const batchPromise = runRenderBatch(
+      "keyframe",
+      ["s-b1", "s-b2", "s-b3"],
+      async (shotId) => {
+        started.push(shotId);
+        useStoryboardGenerationStore
+          .getState()
+          .registerJob(shotId, BOARD, `req-${shotId}`, "keyframe");
+        if (shotId === "s-b1") {
+          // Cancel the whole board while s-b1 is running and s-b2/s-b3 are queued.
+          cancelBoardGenerations(BOARD);
+        }
+      },
+      1,
+      BOARD
+    );
+
+    await batchPromise;
+
+    expect(started).toEqual(["s-b1"]);
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: "cancel_generation",
+        data: { request_ids: ["req-s-b1"] }
+      })
+    );
+    expect(
+      useStoryboardGenerationStore.getState().pendingJobs[BOARD]
+    ).toBeUndefined();
   });
 });

@@ -9,26 +9,38 @@
  * resolution, so the next clip dialog opens on it.
  */
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CLIP_RESOLUTION, shotRenderMode } from "@nodetool-ai/protocol";
-import type { Shot, ShotModelRef } from "@nodetool-ai/protocol";
+import AddIcon from "@mui/icons-material/AddOutlined";
+import {
+  boardEntityIdsWithShots,
+  CLIP_RESOLUTION,
+  entitiesForShot,
+  shotRenderMode
+} from "@nodetool-ai/protocol";
+import type { Entity, Shot, ShotModelRef } from "@nodetool-ai/protocol";
 import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 
 import {
   AlertBanner,
+  Box,
   Caption,
   Dialog,
   EditorButton,
   FlexColumn,
+  FlexRow,
   FormField,
+  FormSection,
+  Popover,
   SPACING,
   SelectField
 } from "../ui_primitives";
 import ImageModelSelect from "../properties/ImageModelSelect";
 import VideoModelSelect from "../properties/VideoModelSelect";
+import EntityPicker from "../entities/EntityPicker";
 import EntityStillModelWarning from "./EntityStillModelWarning";
 import RenderCostSummary from "./RenderCostSummary";
+import SceneClipReferenceTile from "./SceneClipReferenceTile";
 import {
   STILL_MODEL_TASKS,
   clipTaskForShot,
@@ -39,7 +51,12 @@ import {
 } from "./shotRenderModels";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useStoryboardRenderPrefsStore } from "../../stores/storyboard/StoryboardRenderPrefsStore";
-import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
+import {
+  useGenerateShot,
+  type ClipRenderInputOverride
+} from "../../hooks/storyboard/useGenerateShot";
+import { ONE_TAKE_MAX_IMAGES } from "../../hooks/storyboard/useRenderOneTake";
+import { useEntities } from "../../serverState/useEntities";
 import {
   useImageModelsByProvider,
   useMediaOptions,
@@ -89,6 +106,8 @@ interface ShotRenderDialogProps {
   /** Set by a timeline whose shot has a linked Blockout clip. */
   blockout?: ShotRenderBlockout;
 }
+
+const EMPTY_IDS: readonly string[] = [];
 
 const rememberedRef = (
   remembered: { provider?: string; model?: string } | undefined
@@ -157,17 +176,150 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
   const imageDefault = useModelPreferencesStore(
     (state) => state.defaults["image_model"]
   );
-  const hasEntities = useStoryboardStore(
-    (state) => (state.boards[boardId]?.entityIds.length ?? 0) > 0
+  const boardEntityIds = useStoryboardStore(
+    (state) => state.boards[boardId]?.entityIds ?? EMPTY_IDS
   );
+  const hasEntities = boardEntityIds.length > 0;
+  const { data: allEntities } = useEntities();
   // What the creator picked in this dialog; null falls back to the default.
   const [pickedStill, setPickedStill] = useState<ImageModelValue | null>(null);
   const [pickedClip, setPickedClip] = useState<VideoModelValue | null>(null);
 
+  // Still & entity reference selection for clip renders, mirroring SceneClipDialog.
+  const stillAssetId = shot.keyframe?.asset_id ?? undefined;
+  const initialMode = shotRenderMode(shot);
+  const [hasCustomInputs, setHasCustomInputs] = useState(false);
+  const [useStill, setUseStill] = useState(
+    () => initialMode === "keyframe" && Boolean(stillAssetId)
+  );
+  const [customEntityIds, setCustomEntityIds] = useState<string[] | null>(null);
+  const [pickedEntities, setPickedEntities] = useState<Entity[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const addEntityRef = useRef<HTMLButtonElement | null>(null);
+
+  const castEntities = useMemo(() => {
+    const ids = new Set(boardEntityIdsWithShots([...boardEntityIds], [shot]));
+    return (allEntities ?? []).filter((entity) => ids.has(entity.id));
+  }, [allEntities, boardEntityIds, shot]);
+
+  const entityTiles = useMemo(() => {
+    const inCast = new Set(castEntities.map((entity) => entity.id));
+    return [
+      ...castEntities,
+      ...pickedEntities.filter((entity) => !inCast.has(entity.id))
+    ];
+  }, [castEntities, pickedEntities]);
+
+  const defaultEntityIds = useMemo(() => {
+    if (initialMode !== "reference") {
+      return [];
+    }
+    return entitiesForShot(shot, castEntities)
+      .filter((entity) => Boolean(entity.reference_images?.[0]?.asset_id))
+      .map((entity) => entity.id);
+  }, [initialMode, shot, castEntities]);
+
+  const selectedEntityIds = customEntityIds ?? defaultEntityIds;
+
+  const selectedEntityAssets = useMemo(() => {
+    const byId = new Map(entityTiles.map((entity) => [entity.id, entity]));
+    const assets: Array<{ entityId: string; assetId: string }> = [];
+    for (const id of selectedEntityIds) {
+      const assetId = byId.get(id)?.reference_images?.[0]?.asset_id;
+      if (assetId) {
+        assets.push({ entityId: id, assetId });
+      }
+    }
+    return assets;
+  }, [entityTiles, selectedEntityIds]);
+
+  const selectedReferenceAssets = useMemo(() => {
+    const list: Array<{ kind: "still" | "entity"; id: string; assetId: string }> =
+      [];
+    if (useStill && stillAssetId) {
+      list.push({ kind: "still", id: shot.id, assetId: stillAssetId });
+    }
+    for (const entry of selectedEntityAssets) {
+      list.push({
+        kind: "entity",
+        id: entry.entityId,
+        assetId: entry.assetId
+      });
+    }
+    return list;
+  }, [useStill, stillAssetId, shot.id, selectedEntityAssets]);
+
+  const handleToggleStill = useCallback(() => {
+    if (!stillAssetId) {
+      return;
+    }
+    setHasCustomInputs(true);
+    setUseStill((current) => !current);
+  }, [stillAssetId]);
+
+  const handleToggleEntity = useCallback(
+    (entityId: string) => {
+      setHasCustomInputs(true);
+      setCustomEntityIds((current) => {
+        const base = current ?? defaultEntityIds;
+        return base.includes(entityId)
+          ? base.filter((id) => id !== entityId)
+          : [...base, entityId];
+      });
+    },
+    [defaultEntityIds]
+  );
+
+  const handlePickEntity = useCallback(
+    (entity: Entity) => {
+      setPickedEntities((current) =>
+        current.some((item) => item.id === entity.id)
+          ? current
+          : [...current, entity]
+      );
+      if (entity.reference_images?.[0]?.asset_id) {
+        handleToggleEntity(entity.id);
+      }
+    },
+    [handleToggleEntity]
+  );
+
   // SAFETY: clipTaskForShot returns the task names that ClipModelTask enumerates.
-  const clipTask = clipTaskForShot(shot) as ClipModelTask;
-  // A keyframe shot animates its still, so there is nothing to animate yet.
-  const needsStill = shotRenderMode(shot) === "keyframe" && !shot.keyframe;
+  const clipTask: ClipModelTask = !hasCustomInputs
+    ? (clipTaskForShot(shot) as ClipModelTask)
+    : selectedEntityAssets.length > 0
+      ? "reference_to_video"
+      : useStill && stillAssetId
+        ? "image_to_video"
+        : "text_to_video";
+
+  const inputOverride: ClipRenderInputOverride | undefined = useMemo(() => {
+    if (!hasCustomInputs) {
+      return undefined;
+    }
+    if (selectedEntityAssets.length > 0) {
+      return {
+        mode: "references",
+        assetIds: selectedReferenceAssets.map((entry) => entry.assetId)
+      };
+    }
+    if (useStill && stillAssetId) {
+      return { mode: "still", stillAssetId };
+    }
+    return { mode: "none" };
+  }, [
+    hasCustomInputs,
+    selectedEntityAssets.length,
+    selectedReferenceAssets,
+    useStill,
+    stillAssetId
+  ]);
+
+  // A keyframe shot with no custom input selection still needs a still to animate.
+  const needsStill = !hasCustomInputs && initialMode === "keyframe" && !shot.keyframe;
+  const tooManyReferences =
+    selectedEntityAssets.length > 0 &&
+    selectedReferenceAssets.length > ONE_TAKE_MAX_IMAGES;
 
   const defaultStill = useMemo((): ImageModelValue | null => {
     const candidates = [
@@ -216,7 +368,18 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
   }, [shot.clip_model, boardVideoModel, videoModels, clipTask]);
 
   const stillSelection = pickedStill ?? defaultStill;
-  const clipSelection = pickedClip ?? defaultClip;
+  const pickedClipFitsTask = useMemo(() => {
+    if (!pickedClip) {
+      return false;
+    }
+    const model = videoModels.find(
+      (candidate) =>
+        candidate.id === pickedClip.id &&
+        candidate.provider === pickedClip.provider
+    );
+    return model ? modelMatchesTask(model.supported_tasks, clipTask) : true;
+  }, [pickedClip, videoModels, clipTask]);
+  const clipSelection = (pickedClipFitsTask ? pickedClip : null) ?? defaultClip;
   const selection = step === "clip" ? clipSelection : stillSelection;
 
   // The resolutions the clip model declares, or the standard set when it
@@ -292,6 +455,10 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
     if (step === "clip") {
       setClipResolution(resolution);
     }
+    const clipOptions = {
+      resolution,
+      ...(inputOverride && { inputOverride })
+    };
     const render =
       step !== "clip"
         ? generateKeyframe(boardId, shot, selection)
@@ -301,11 +468,11 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
               .prepare(takesReferenceVideo)
               .then((source) =>
                 generateClip(boardId, shot, selection, undefined, {
-                  resolution,
+                  ...clipOptions,
                   blockout: source
                 })
               )
-          : generateClip(boardId, shot, selection, undefined, { resolution });
+          : generateClip(boardId, shot, selection, undefined, clipOptions);
     void render.catch(() => undefined);
     onClose();
   }, [
@@ -316,6 +483,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
     boardId,
     shot,
     resolution,
+    inputOverride,
     setClipResolution,
     onClose,
     blockout,
@@ -347,7 +515,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
             })
           : verb
       }
-      confirmDisabled={!selection || (isClip && needsStill)}
+      confirmDisabled={!selection || (isClip && (needsStill || tooManyReferences))}
     >
       <FlexColumn gap={SPACING.lg}>
         <Caption color="secondary">
@@ -357,6 +525,159 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
         </Caption>
         {isClip ? (
           <>
+            <FormSection
+              label={t("screens4_14.storyboard.sceneClip.references")}
+            >
+              <Caption color="secondary">
+                {t("i18n-cont-storyboard-04.storyboard.shotRender.referencesHelp", {
+                  defaultValue:
+                    "Choose the shot still or entity references to guide this clip. Turning all off renders from the prompt alone."
+                })}
+              </Caption>
+              <FormField label={t("screens4_14.storyboard.sceneClip.stills")}>
+                <FlexRow gap={SPACING.sm} wrap data-testid="shot-render-stills">
+                  <SceneClipReferenceTile
+                    assetId={stillAssetId}
+                    alt={
+                      shot.slug ??
+                      t("screens4_14.storyboard.sceneClip.shotStillAlt")
+                    }
+                    selected={useStill && Boolean(stillAssetId)}
+                    unavailableText={
+                      stillAssetId
+                        ? undefined
+                        : t("screens4_14.storyboard.sceneClip.noStill")
+                    }
+                    imageLabel={
+                      useStill && stillAssetId
+                        ? selectedEntityAssets.length > 0
+                          ? t(
+                              "screens4_14.storyboard.sceneClip.imageReference",
+                              {
+                                number: new Intl.NumberFormat(
+                                  i18n.language
+                                ).format(1)
+                              }
+                            ).trim()
+                          : t("screens4_17.storyboard.shotHoverToolbar.media.still", {
+                              defaultValue: "Still"
+                            })
+                        : undefined
+                    }
+                    detail={
+                      shot.slug ??
+                      t("screens4_15.storyboard.shotCard.shotNumber", {
+                        number: new Intl.NumberFormat(i18n.language).format(
+                          shot.index + 1
+                        )
+                      })
+                    }
+                    onToggle={handleToggleStill}
+                    testId="shot-render-still"
+                  />
+                </FlexRow>
+              </FormField>
+              <FormField label={t("screens4_14.storyboard.sceneClip.entities")}>
+                <FlexColumn gap={SPACING.sm}>
+                  {entityTiles.length > 0 && (
+                    <FlexRow
+                      gap={SPACING.sm}
+                      wrap
+                      data-testid="shot-render-entities"
+                    >
+                      {entityTiles.map((entity) => {
+                        const assetId = entity.reference_images?.[0]?.asset_id;
+                        const refIndex = selectedReferenceAssets.findIndex(
+                          (entry) =>
+                            entry.kind === "entity" && entry.id === entity.id
+                        );
+                        return (
+                          <SceneClipReferenceTile
+                            key={entity.id}
+                            assetId={assetId ?? undefined}
+                            alt={entity.name}
+                            selected={refIndex >= 0}
+                            unavailableText={
+                              assetId
+                                ? undefined
+                                : t(
+                                    "screens4_14.storyboard.sceneClip.noEntityImage"
+                                  )
+                            }
+                            imageLabel={
+                              refIndex >= 0
+                                ? t(
+                                    "screens4_14.storyboard.sceneClip.imageReference",
+                                    {
+                                      number: new Intl.NumberFormat(
+                                        i18n.language
+                                      ).format(refIndex + 1)
+                                    }
+                                  ).trim()
+                                : undefined
+                            }
+                            detail={entity.name}
+                            onToggle={() => handleToggleEntity(entity.id)}
+                            testId={`shot-render-entity-${entity.id}`}
+                          />
+                        );
+                      })}
+                    </FlexRow>
+                  )}
+                  <Box>
+                    <EditorButton
+                      ref={addEntityRef}
+                      variant="outlined"
+                      startIcon={<AddIcon />}
+                      onClick={() => setPickerOpen(true)}
+                      aria-haspopup="dialog"
+                      aria-expanded={pickerOpen}
+                    >
+                      {t("screens4_14.storyboard.sceneClip.addEntity")}
+                    </EditorButton>
+                  </Box>
+                  {pickerOpen && (
+                    <Popover
+                      open
+                      anchorEl={addEntityRef.current}
+                      onClose={() => setPickerOpen(false)}
+                      placement="bottom-left"
+                      maxWidth="28rem"
+                    >
+                      <Box
+                        sx={{
+                          p: SPACING.md,
+                          width: "28rem",
+                          maxWidth: "100%"
+                        }}
+                      >
+                        <EntityPicker
+                          onSelect={handlePickEntity}
+                          selectedIds={selectedEntityIds}
+                          height="20rem"
+                          autoFocus
+                        />
+                      </Box>
+                    </Popover>
+                  )}
+                </FlexColumn>
+              </FormField>
+              {tooManyReferences && (
+                <AlertBanner severity="error">
+                  {t("screens4_14.storyboard.sceneClip.blockers.imageLimit", {
+                    imageCount: new Intl.NumberFormat(i18n.language).format(
+                      selectedReferenceAssets.length
+                    ),
+                    limit: new Intl.NumberFormat(i18n.language).format(
+                      ONE_TAKE_MAX_IMAGES
+                    ),
+                    remove: new Intl.NumberFormat(i18n.language).format(
+                      selectedReferenceAssets.length - ONE_TAKE_MAX_IMAGES
+                    )
+                  })}
+                </AlertBanner>
+              )}
+            </FormSection>
             <FormField
               label={t(
                 `i18n-cont-storyboard-04.storyboard.shotRender.clipTask.${clipTask}`

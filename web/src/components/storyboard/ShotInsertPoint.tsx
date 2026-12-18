@@ -42,7 +42,15 @@ const slotSx = {
   // the seam between two cards rather than sitting inside either one.
   right: `-${SPACING_PX.md}px`,
   opacity: 0,
-  transition: MOTION.opacity
+  transition: MOTION.opacity,
+  // Only the centered `+` button takes pointer events: the full-height
+  // container overlaps the card's top-right hover toolbar (⋮ menu) and would
+  // otherwise steal hover from `.shot-card:hover`.
+  pointerEvents: "none"
+} as const;
+
+const buttonSx = {
+  pointerEvents: "auto"
 } as const;
 
 const ShotInsertPointInner: React.FC<ShotInsertPointProps> = ({
@@ -69,6 +77,7 @@ const ShotInsertPointInner: React.FC<ShotInsertPointProps> = ({
         tooltip={insertLabel}
         aria-label={insertLabel}
         onClick={handleClick}
+        sx={buttonSx}
       />
     </FlexRow>
   );

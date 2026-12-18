@@ -50,18 +50,36 @@ const shotSettled = (shotId: string): Promise<void> =>
 /**
  * Start `start` for each shot id, at most `limit` rendering at once. A shot
  * already in a batch of the same kind is left to that batch. A start that
- * throws has recorded its own failure, so the batch moves on.
+ * throws has recorded its own failure, so the batch moves on. Passing `boardId`
+ * lets `cancelBoardGenerations(boardId)` stop remaining queued shots before
+ * they dispatch.
  */
 export async function runRenderBatch(
   kind: ShotJobKind,
   shotIds: readonly string[],
   start: (shotId: string) => Promise<void>,
-  limit: number = RENDER_BATCH_CONCURRENCY
+  limit: number = RENDER_BATCH_CONCURRENCY,
+  boardId?: string
 ): Promise<void> {
   const queue = shotIds.filter((shotId) => !batchedShots.has(`${kind}:${shotId}`));
   for (const shotId of queue) {
     batchedShots.add(`${kind}:${shotId}`);
   }
+  const initialState = useStoryboardGenerationStore.getState();
+  const startBoardEpoch = boardId
+    ? (initialState.cancelEpochByBoard[boardId] ?? 0)
+    : 0;
+  const startShotEpochs = new Map<string, number>(
+    queue.map((shotId) => [shotId, initialState.cancelEpochByShot[shotId] ?? 0])
+  );
+  const isBoardCancelled = (): boolean =>
+    boardId !== undefined &&
+    (useStoryboardGenerationStore.getState().cancelEpochByBoard[boardId] ?? 0) !==
+      startBoardEpoch;
+  const isShotCancelled = (shotId: string): boolean =>
+    (useStoryboardGenerationStore.getState().cancelEpochByShot[shotId] ?? 0) !==
+    (startShotEpochs.get(shotId) ?? 0);
+
   let next = 0;
   const workers = Array.from(
     { length: Math.max(1, Math.min(limit, queue.length)) },
@@ -72,6 +90,9 @@ export async function runRenderBatch(
           return;
         }
         try {
+          if (isBoardCancelled() || isShotCancelled(shotId)) {
+            continue;
+          }
           await start(shotId);
           await shotSettled(shotId);
         } catch {
