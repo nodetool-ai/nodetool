@@ -825,6 +825,9 @@ bool registerShaderCatalogJson(std::string_view catalogJson, Registry& registry)
                 const auto& uniform = module["uniform"];
                 if (uniform.contains("fields")) {
                     if (!uniform["fields"].is_array()) { return false; }
+                    for (const auto& field : uniform["fields"]) {
+                        if (!field.is_object()) { return false; }
+                    }
                     definition.uniforms = uniform["fields"].size();
                 }
             }

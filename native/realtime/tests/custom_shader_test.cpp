@@ -463,8 +463,10 @@ void testPlanLoaderValidation() {
             R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"inputs":{"source":{"optional":"yes"}}}}}})",
             R"({"format":1,"modules":{"bad":{"kind":"fragment","io":{"output":{"alpha":42}}}}})",
             R"({"format":1,"modules":{"bad":{"kind":"fragment","uniform":{"fields":"not-array"}}}})",
-            // Mixed valid + malformed: must reject atomically without registering "good".
-            R"({"format":1,"modules":{"good":{"kind":"fragment","io":{"inputs":{"source":{"alpha":"premultiplied"}}}},"bad":{"kind":"fragment","io":{"inputs":{"source":null}}}}})"
+            R"({"format":1,"modules":{"bad":{"kind":"fragment","uniform":{"fields":[null]}}}})",
+            // Mixed valid + malformed (`"a_good"` sorts before `"z_bad"` in nlohmann::json):
+            // must parse `"a_good"` first, then reject atomically without registering it.
+            R"({"format":1,"modules":{"a_good":{"kind":"fragment","io":{"inputs":{"source":{"alpha":"premultiplied"}}}},"z_bad":{"kind":"fragment","io":{"inputs":{"source":null}}}}})"
         };
         for (const auto& json : malformedCatalogs) {
             Registry reg;
