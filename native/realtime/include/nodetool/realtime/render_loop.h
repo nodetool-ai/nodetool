@@ -2,6 +2,10 @@
 // Live render loop, surface description, adaptive render scale, prepare-thread
 // device polling, and device-lost isolation (realtime design 8 D7c-D7f, 9.2,
 // 9.3, 9.4, 9.7, 17, RT-R1, RT-R2, RT-F44, RT-F51).
+#include "control.h"
+#include "live.h"
+#include "params.h"
+#include "signal_history.h"
 #include "submit_gate.h"
 #include "visual_clock.h"
 
@@ -9,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 
 namespace nt::realtime {
@@ -149,6 +154,22 @@ struct RenderFrameContext {
     std::uint64_t frameIndex = 0;
     bool running = false;
     bool surfaceChanged = false;
+    // Live render-domain control evaluation at predicted audible time (WP22, D7h).
+    std::uint64_t controlRevision = 0;
+    std::span<const ControlValue> controlRegisters{};
+    std::uint64_t signalLateReads = 0;
+    std::uint64_t signalStaleReads = 0;
+};
+
+// Render-domain control executor + revision-matched SignalHistoryBank handed from
+// the prepare/host thread to RenderLoop via live::Domain (design 5.4, 11.2, 11.4).
+// Shared ownership of `signals` keeps the prior bank alive until RenderLoop retires
+// this bundle off the render thread.
+struct RenderControlBundle final : public live::Retirable {
+    std::uint64_t revision = 0;
+    bool synced = false;
+    std::unique_ptr<ControlExecutor> executor;
+    std::shared_ptr<const SignalHistoryBank> signals;
 };
 
 // Abstract target backend owned exclusively by RenderLoop.
@@ -191,6 +212,14 @@ struct RenderLoopConfig {
     std::function<double()> nowSeconds;
     // Optional callback invoked once if the GPU device is lost (design 17).
     std::function<void(const std::string&)> onDeviceLost;
+    // Optional live audio-applied table + sample rate for staged synced control swaps (D7g).
+    // Borrowed; must outlive RenderLoop when set.
+    const AudioAppliedTable* audioApplied = nullptr;
+    std::function<std::uint64_t()> audioClockGeneration;
+    std::uint32_t audioSampleRate = 48000;
+    // Optional fallback SignalHistoryBank provider when a RenderControlBundle does not
+    // carry its own revision-pinned SignalHistoryBank.
+    std::function<std::shared_ptr<const SignalHistoryBank>()> fallbackSignalHistory;
 };
 
 // Snapshot published by the render thread through a seqlock.
@@ -212,6 +241,9 @@ struct RenderStats {
     std::uint64_t frameIntervalMaxNs = 0;
     std::uint64_t frameIntervalP999Ns = 0;
     std::uint64_t measuredRefreshPeriodNs = 0;
+    std::uint64_t signalLateReads = 0;
+    std::uint64_t signalStaleReads = 0;
+    std::uint64_t controlRevision = 0;
     double renderScale = 1.0;
     bool running = false;
     bool deviceLost = false;
@@ -253,6 +285,10 @@ public:
     void resizeSurface(std::uint32_t width, std::uint32_t height);
     void exposeSurface();
     void setLatencyOffset(double seconds);
+    // Prepare/host thread: installs a render-domain ControlExecutor and its
+    // revision-matched SignalHistoryBank (design 5.4, 11.2, 11.4, A2/S2/S4).
+    // Retired bundles are reclaimed off the render thread.
+    void setControlBundle(std::unique_ptr<RenderControlBundle> bundle);
 
     // Design section 7: stops the render loop and releases/unconfigures the
     // surface swapchain before returning so the host can destroy its window.

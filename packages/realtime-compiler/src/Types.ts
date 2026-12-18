@@ -58,6 +58,7 @@ export interface DspDescriptor {
 }
 export interface AudioOutputDescriptor { readonly kind: "audio-output"; readonly input: string; readonly sink: "device" | "tap" | "record"; }
 export type AnalysisKind = "level" | "spectrum" | "onset";
+export type PlanAnalysisKind = AnalysisKind | "control";
 export interface AnalysisDescriptor {
   readonly kind: "analysis";
   readonly analysis: AnalysisKind;
@@ -144,19 +145,27 @@ export interface RenderPass {
   readonly retention: "retained" | "volatile";
   readonly output: TextureContract;
 }
-export interface AnalysisNode {
-  readonly id: number;
-  readonly node: string;
-  readonly tap: number;
-  readonly kind: AnalysisKind;
-  readonly windowSize: number;
-  readonly hopSize?: number;
-  readonly mode?: "rms" | "peak";
-  readonly bandLowHz?: number;
-  readonly bandHighHz?: number;
-  readonly threshold?: number;
-  readonly smoothing?: number;
-}
+export type AnalysisNode =
+  | {
+      readonly id: number;
+      readonly node: string;
+      readonly tap: number;
+      readonly kind: AnalysisKind;
+      readonly windowSize: number;
+      readonly hopSize?: number;
+      readonly mode?: "rms" | "peak";
+      readonly bandLowHz?: number;
+      readonly bandHighHz?: number;
+      readonly threshold?: number;
+      readonly smoothing?: number;
+    }
+  | {
+      readonly id: number;
+      readonly node: string;
+      readonly kind: "control";
+      readonly register: number;
+      readonly width?: number;
+    };
 export interface RealtimePlan {
   readonly schemaVersion: 1;
   readonly revision: number;

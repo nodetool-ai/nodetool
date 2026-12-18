@@ -4,10 +4,12 @@
  */
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import { compareNames, fail, integer, prepareGraph, values } from "./CompilerSupport.js";
+import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import type { AnalysisDescriptor, AnalysisNode, CompileInput, Session } from "./Types.js";
 
 const VALID_WINDOW_SIZES = new Set([128, 256, 512, 1024, 2048, 4096]);
 const VALID_ANALYSIS_KINDS = new Set(["level", "spectrum", "onset"]);
+const MAX_ANALYSIS_ENTRIES = PLAN_SCHEMA.properties.analysis.maxItems;
 
 export interface ExtraAudioTapSink {
   readonly node: NodeDescriptor;
@@ -220,6 +222,9 @@ export function collectReachableAnalysis(
     }
   }
 
+  if (found.size > MAX_ANALYSIS_ENTRIES) {
+    fail("$analysis", "limit", `Too many analysis entries (max ${MAX_ANALYSIS_ENTRIES})`);
+  }
   return [...found.entries()]
     .sort(([a], [b]) => compareNames(a, b))
     .map(([, resolved], signalId) => ({ ...resolved, signalId }));
@@ -229,6 +234,9 @@ export function buildAnalysisPlanEntries(
   resolved: readonly ResolvedAnalysis[],
   tapSinkIndexByNode: ReadonlyMap<string, number>
 ): readonly AnalysisNode[] {
+  if (resolved.length > MAX_ANALYSIS_ENTRIES) {
+    fail("$analysis", "limit", `Too many analysis entries (max ${MAX_ANALYSIS_ENTRIES})`);
+  }
   return resolved.map((entry) => {
     const tap = tapSinkIndexByNode.get(entry.node.id);
     if (tap === undefined) {
@@ -238,7 +246,7 @@ export function buildAnalysisPlanEntries(
       id: number;
       node: string;
       tap: number;
-      kind: AnalysisNode["kind"];
+      kind: "level" | "spectrum" | "onset";
       windowSize: number;
       hopSize: number;
       mode?: "rms" | "peak";

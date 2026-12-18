@@ -18,6 +18,12 @@ interface PreparedPcmContract {
   readonly contentHash: string;
   readonly pending: boolean;
 }
+export interface AudioStatefulOutput {
+  readonly node: string;
+  readonly outputPort: string;
+  readonly register: number;
+  readonly width: number;
+}
 export interface AudioRegionResult {
   readonly plan: RealtimePlan;
   readonly boundaries: readonly BatchBoundary[];
@@ -26,6 +32,7 @@ export interface AudioRegionResult {
   readonly nodes: ReadonlyMap<string, NodeDescriptor>;
   readonly liveNodes: ReadonlySet<string>;
   readonly tapSinkIndices: ReadonlyMap<string, number>;
+  readonly statefulOutputs: ReadonlyMap<string, AudioStatefulOutput>;
 }
 /** Audio DSP/control lowering with prepared or pending PCM boundaries. Feedback rejects. */
 export function compileAudioRegion(input: CompileInput, extraTapSinks: readonly ExtraAudioTapSink[] = []): AudioRegionResult {
@@ -225,6 +232,22 @@ export function compileAudioRegion(input: CompileInput, extraTapSinks: readonly 
     ...live.keys(),
     ...controls.nodeIds()
   ]);
+  const statefulOutputs = new Map<string, AudioStatefulOutput>();
+  for (const op of plan.control.stateful) {
+    const node = nodes.get(op.node);
+    const desc = node && descriptors.get(node.type);
+    if (desc?.kind === "control") {
+      const reg = controls.outputOf(op.node, desc.output);
+      if (reg) {
+        statefulOutputs.set(op.node, {
+          node: op.node,
+          outputPort: desc.output,
+          register: reg.index,
+          width: reg.width
+        });
+      }
+    }
+  }
   return {
     plan,
     boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)),
@@ -232,7 +255,8 @@ export function compileAudioRegion(input: CompileInput, extraTapSinks: readonly 
     stateKeys: [...stateKeys, ...controls.stateKeys()],
     nodes,
     liveNodes,
-    tapSinkIndices
+    tapSinkIndices,
+    statefulOutputs
   };
 }
 

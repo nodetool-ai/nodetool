@@ -75,6 +75,12 @@ public:
     std::vector<Binding> bindings;
     std::vector<unsigned> deviceSinks;
     std::vector<TapSink> tapSinks;
+    // Shared audio-to-render stateful control signals published directly on the
+    // audio thread at the end of each quantum (section 5.4, zero alloc, zero lock).
+    std::vector<ControlSignalBinding> controlSignals;
+    // Borrowed bank for anchoring unwritten channels' warm-up epoch on takePlan().
+    std::shared_ptr<SignalHistoryBank> signals;
+    std::size_t linkedAnalysis = 0;
     // Per device sink: the continuity hashes of its node id and subgraphHash.
     std::vector<std::uint64_t> sinkNodes;
     std::vector<std::uint64_t> sinkSubgraphs;
@@ -112,6 +118,18 @@ public:
         const TickContext context{seconds, seconds * 2, kQuantum / rate, 2, streamFrame / kQuantum + 1, width, height};
         result.controlAccepted = control->tick(context).accepted;
         const auto registers = control->registers();
+        // Section 5.4: publish shared audio-domain stateful controls to SignalHistory
+        // (single writer: audio thread; zero alloc, zero lock).
+        for (const auto& ctrlSig : controlSignals) {
+            if (!ctrlSig.history) { continue; }
+            const auto& regVal = registers[ctrlSig.controlRegister];
+            std::array<double, 4> lanes{};
+            for (std::uint32_t lane = 0; lane < ctrlSig.width; ++lane) {
+                const double v = regVal.lanes[lane];
+                lanes[lane] = std::isfinite(v) ? v : 0.0;
+            }
+            ctrlSig.history->write(streamFrame + kQuantum, std::span<const double>(lanes.data(), ctrlSig.width));
+        }
         for (const auto& binding : bindings) {
             const double value = registers[binding.control].lanes[0];
             if (std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max()) {
@@ -166,15 +184,27 @@ public:
 };
 
 // Prepare thread. Loads, validates and lowers a plan for the audio domain.
-// `states` and `controlStates` are the session's state stores, which link
-// nodes whose state key is equal to a block of an earlier plan (section 11.3).
+// `states`, `controlStates`, and `analysisStates` are the session's state stores,
+// which link nodes whose state key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
                                           const LiveConfig& config, AudioStateStore& states,
                                           ControlStateStore& controlStates,
+                                          AnalysisStateStore& analysisStates,
                                           std::unique_ptr<AnalysisBundle>& analysisOut,
                                           Diagnostic& error) {
     try {
-        auto loaded = loadPlan(json, registry);
+        // A1/S1: project away GPU render passes/present so compiled mixed audio+render+analysis
+        // plans validate and execute cleanly in LiveSession without a WGSL shader catalog
+        // (matching audio_wasm.cpp:145 while keeping full schema/control/audio/analysis validation).
+        if (json.size() > 64ull * 1024 * 1024) {
+            error = {"$plan", "size", "Plan exceeds 64 MiB"};
+            return {};
+        }
+        auto parsed = Plan::parse(json);
+        if (parsed.is_object() && parsed.contains("render") && parsed["render"].is_object()) {
+            parsed["render"] = {{"passes", Plan::array()}};
+        }
+        auto loaded = loadPlan(parsed.dump(), registry);
         if (!loaded.plan) {
             error = loaded.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
@@ -257,12 +287,27 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             result->sinkSubgraphs.push_back(continuityHash(sinks[i]["subgraphHash"].get<std::string>()));
         }
         if (plan.contains("analysis") && !plan["analysis"].empty()) {
-            auto preparedAnalysis = AnalysisProcessor::prepare(plan);
+            AnalysisPrepareOptions analysisOpts;
+            analysisOpts.states = &analysisStates;
+            auto preparedAnalysis = AnalysisProcessor::prepare(plan, analysisOpts);
             if (!preparedAnalysis.processor) {
                 error = preparedAnalysis.error.value_or(Diagnostic{"$analysis", "analysis", "Failed to prepare analysis"});
                 return {};
             }
+            // Verify control signal widths match the audio-domain control registers.
+            const auto audioRegs = result->control->registers();
+            for (const auto& ctrlSig : preparedAnalysis.controlSignals) {
+                if (ctrlSig.controlRegister >= audioRegs.size() ||
+                    audioRegs[ctrlSig.controlRegister].width != ctrlSig.width) {
+                    error = {"$analysis", "signal_width", "Control signal width does not match audio register width"};
+                    return {};
+                }
+            }
+            result->controlSignals = std::move(preparedAnalysis.controlSignals);
+            result->signals = preparedAnalysis.signals;
+            result->linkedAnalysis = preparedAnalysis.linkedChannels;
             auto bundle = std::make_unique<AnalysisBundle>();
+            bundle->revision = result->revision;
             bundle->processor = std::move(preparedAnalysis.processor);
             bundle->signals = std::move(preparedAnalysis.signals);
             for (const auto tapIndex : preparedAnalysis.tapSinkIndices) {
@@ -456,6 +501,7 @@ struct LiveSession::Impl {
     // and removes the entries no plan names after drain.
     AudioStateStore states;
     ControlStateStore controlStates;
+    AnalysisStateStore analysisStates;
     // Audio render thread only. Outlives the plans, so the first quantum of a
     // new plan can continue the old plan's sink output.
     SinkContinuity continuity;
@@ -464,6 +510,8 @@ struct LiveSession::Impl {
     std::atomic<std::uint64_t> linkedStates{0};
     std::atomic<std::uint64_t> controlStateBlocks{0};
     std::atomic<std::uint64_t> linkedControlStates{0};
+    std::atomic<std::uint64_t> analysisStateBlocks{0};
+    std::atomic<std::uint64_t> linkedAnalysisStates{0};
     // Prepare thread only: the value each slot had in the plans published so
     // far, revision 1 once a plan named the slot.
     std::vector<ParamValue> planValues;
@@ -620,9 +668,20 @@ struct LiveSession::Impl {
             // the state it linked, from this quantum.
             audio.plan()->audio->continueAt(stats.streamFrame);
             audio.plan()->control->continueAt(stats.streamFrame);
+            // A10/S14: anchor warm-up firstDueFrame for newly created analysis
+            // channels at the exact activation streamFrame (preserved channels
+            // already have writes and keep their existing epoch).
+            if (audio.plan()->signals) {
+                audio.plan()->signals->setEpochIfEmpty(stats.streamFrame);
+            }
             continuity.beginPlan();
             // D7g: the render thread swaps a synced plan when this quantum is audible.
             applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
+            // A3/S3: atomically signal AnalysisThread that audio has switched to this
+            // revision so it drains the prior rings and activates the staged bundle.
+            if (analysisThread) {
+                analysisThread->activateRevision(audio.plan()->revision);
+            }
             return true;
         };
         while (wait.ready() && !stop.stop_requested()) {
@@ -714,30 +773,37 @@ struct LiveSession::Impl {
             // Section 11.3: the blocks no plan names went with the plans drain destroyed.
             states.collect();
             controlStates.collect();
+            analysisStates.collect();
             if (job) { publish(*job); }
             retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
             stateBlocks.store(states.size(), std::memory_order_relaxed);
             controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
+            analysisStateBlocks.store(analysisStates.size(), std::memory_order_relaxed);
         }
         // The audio render thread has stopped: destroy its plans here.
         audio.reclaim();
         states.collect();
         controlStates.collect();
+        analysisStates.collect();
         stateBlocks.store(states.size(), std::memory_order_relaxed);
         controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
+        analysisStateBlocks.store(analysisStates.size(), std::memory_order_relaxed);
         retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
     }
     void publish(const std::string& json) {
         Diagnostic error;
         std::unique_ptr<AnalysisBundle> bundle;
-        auto plan = buildAudioPlan(json, registry, config, states, controlStates, bundle, error);
+        auto plan = buildAudioPlan(json, registry, config, states, controlStates, analysisStates, bundle, error);
         if (!plan) {
-            // Section 11.3: a rejected plan leaves the store as the running plan uses it.
+            // Section 11.3: a rejected plan leaves the stores as the running plan uses them.
             states.discard();
+            analysisStates.discard();
             controlStates.collect();
-            rejectedPlans.fetch_add(1, std::memory_order_relaxed);
-            const std::lock_guard lock(mutex);
-            rejection = std::move(error);
+            {
+                const std::lock_guard lock(mutex);
+                rejection = std::move(error);
+            }
+            rejectedPlans.fetch_add(1, std::memory_order_release);
             return;
         }
         // Section 11.1: the plan's values enter the param table before the
@@ -752,12 +818,17 @@ struct LiveSession::Impl {
             previous = {1, value.lanes, value.width};
         }
         states.commit();
+        analysisStates.commit();
+        // A3/S3: stage the revision's analysis bundle BEFORE publishing the audio
+        // plan so that when audioLoop takes the plan at a quantum boundary and calls
+        // activateRevision(rev), the bundle is already staged without prematurely
+        // displacing the currently running revision's rings or SignalHistoryBank.
         if (analysisThread) {
-            if (bundle) { analysisThread->setBundle(std::move(bundle)); }
-            else { analysisThread->clearBundle(); }
+            analysisThread->stageBundle(plan->revision, std::move(bundle));
         }
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
         linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
+        linkedAnalysisStates.store(plan->linkedAnalysis, std::memory_order_relaxed);
         if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
         publishedPlans.fetch_add(1, std::memory_order_relaxed);
     }
@@ -939,6 +1010,8 @@ LiveStats LiveSession::stats() const {
     result.devicePeriodFrames = callback.devicePeriodFrames;
     result.tapQuantaWritten = audio.tapQuantaWritten;
     result.tapQuantaDropped = audio.tapQuantaDropped;
+    result.analysisStateBlocks = m_impl->analysisStateBlocks.load(std::memory_order_relaxed);
+    result.linkedAnalysisStates = m_impl->linkedAnalysisStates.load(std::memory_order_relaxed);
     if (m_impl->analysisThread) {
         result.analysisEntriesWritten = m_impl->analysisThread->stats().entriesWritten;
         if (const auto bank = m_impl->analysisThread->activeSignals()) {
@@ -976,6 +1049,10 @@ const AudioAppliedTable& LiveSession::audioApplied() const { return m_impl->appl
 
 std::shared_ptr<const SignalHistoryBank> LiveSession::signalHistory() const {
     return m_impl->analysisThread ? m_impl->analysisThread->activeSignals() : nullptr;
+}
+
+std::shared_ptr<const SignalHistoryBank> LiveSession::signalHistoryForRevision(std::uint64_t revision) const {
+    return m_impl->analysisThread ? m_impl->analysisThread->signalHistoryForRevision(revision) : nullptr;
 }
 
 void LiveSession::simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds) {

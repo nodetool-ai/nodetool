@@ -139,9 +139,16 @@ struct RenderLoop::Impl {
     std::atomic<bool> dirty{true};
     std::atomic<bool> exposed{false};
     std::atomic<bool> reanchorRequested{false};
+    std::atomic<bool> resetControlRequested{false};
     std::atomic<bool> latencyOffsetChanged{false};
     std::atomic<double> pendingLatencyOffset{0.0};
     std::atomic<std::uint64_t> pendingResize{0}; // (width << 32) | height
+
+    // Prepare/poll thread only mutex serializing controlDomain publishPlan & drain
+    // so retired RenderControlBundles are destroyed off the render thread (S4).
+    // Never taken by the render thread.
+    std::mutex controlHostMutex;
+    live::Domain<RenderControlBundle> controlDomain{0, true};
 
     std::atomic<std::uint64_t> pollCycles{0};
     std::atomic<bool> detached{false};
@@ -206,6 +213,10 @@ struct RenderLoop::Impl {
             // their submitters learn that.
             if (detached.load(std::memory_order_acquire)) { gate.discardQueued(); }
             else { gate.collectSpent(); }
+            {
+                const std::lock_guard lock(controlHostMutex);
+                controlDomain.drain();
+            }
             pollCycles.fetch_add(1, std::memory_order_relaxed);
             if (backend->deviceLost()) {
                 recordDeviceLost(backend->deviceLostReason());
@@ -381,6 +392,61 @@ struct RenderLoop::Impl {
             lastStreamSec = tick.seconds;
             hasLastStreamSec = true;
 
+            // A2/S2, A3/S3, S4: take staged render control bundle lock-free and
+            // evaluate signal.read against the active revision's SignalHistoryBank
+            // at predicted audible stream time without touching any mutex.
+            live::StagedSwapClock swapClock;
+            if (config.audioApplied) {
+                AppliedPlans appliedPlans{};
+                config.audioApplied->tryLoadPlans(appliedPlans);
+                const double rawFrame = tick.seconds * static_cast<double>(config.audioSampleRate);
+                const std::uint64_t audibleFrame = (std::isfinite(rawFrame) && rawFrame > 0.0)
+                    ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
+                    : 0;
+                const std::uint64_t clockGen = config.audioClockGeneration ? config.audioClockGeneration() : 0;
+                swapClock = stagedSwapClock(
+                    appliedPlans,
+                    RenderClockView{audibleFrame, clockGen, config.audioApplied->deviceRunning()});
+            } else {
+                swapClock.swapNow = true;
+            }
+            controlDomain.takePendingStaged(swapClock);
+
+            std::uint64_t controlRev = 0;
+            std::span<const ControlValue> controlRegs{};
+            std::uint64_t frameLateReads = 0;
+            std::uint64_t frameStaleReads = 0;
+            std::shared_ptr<const SignalHistoryBank> fallbackBank;
+            if (auto* ctrl = controlDomain.plan(); ctrl && ctrl->executor) {
+                if (resetControlRequested.exchange(false, std::memory_order_acq_rel)) {
+                    ctrl->executor->reset();
+                }
+                const SignalHistoryBank* bankPtr = ctrl->signals.get();
+                if (!bankPtr && config.fallbackSignalHistory) {
+                    fallbackBank = config.fallbackSignalHistory();
+                    bankPtr = fallbackBank.get();
+                }
+                const TickContext ctrlTick{
+                    tick.seconds,
+                    tick.seconds * 2.0,
+                    dtSec,
+                    2.0,
+                    st.framesRendered,
+                    scaledW,
+                    scaledH,
+                };
+                const auto ctrlRes = ctrl->executor->tick(ctrlTick, bankPtr, true);
+                controlRev = ctrl->revision;
+                controlRegs = ctrl->executor->registers();
+                frameLateReads = ctrlRes.lateReads;
+                frameStaleReads = ctrlRes.staleReads;
+                st.signalLateReads += frameLateReads;
+                st.signalStaleReads += frameStaleReads;
+                st.controlRevision = controlRev;
+            } else {
+                resetControlRequested.store(false, std::memory_order_release);
+            }
+
             dirty.store(false, std::memory_order_release);
             const RenderFrameContext frameCtx{
                 tick.seconds,
@@ -395,6 +461,10 @@ struct RenderLoop::Impl {
                 st.framesRendered,
                 playing.load(std::memory_order_acquire),
                 surfaceChanged,
+                controlRev,
+                controlRegs,
+                frameLateReads,
+                frameStaleReads,
             };
 
             // Step 6 (design 9.2 rules 1-2): submit the frame first through SubmitGate.
@@ -482,6 +552,7 @@ void RenderLoop::pause() {
 
 void RenderLoop::reset() {
     m_impl->reanchorRequested.store(true, std::memory_order_release);
+    m_impl->resetControlRequested.store(true, std::memory_order_release);
     m_impl->dirty.store(true, std::memory_order_release);
     m_impl->wake();
 }
@@ -514,6 +585,16 @@ void RenderLoop::setLatencyOffset(double seconds) {
     m_impl->latencyOffsetChanged.store(true, std::memory_order_release);
 }
 
+void RenderLoop::setControlBundle(std::unique_ptr<RenderControlBundle> bundle) {
+    if (!m_impl) { return; }
+    {
+        const std::lock_guard lock(m_impl->controlHostMutex);
+        m_impl->controlDomain.publishPlan(std::move(bundle));
+    }
+    m_impl->dirty.store(true, std::memory_order_release);
+    m_impl->wake();
+}
+
 void RenderLoop::detachSurface() {
     if (!m_impl) { return; }
     m_impl->gate.close();
@@ -532,6 +613,12 @@ void RenderLoop::detachSurface() {
     m_impl->pollThread.request_stop();
     if (m_impl->pollThread.joinable()) {
         m_impl->pollThread.join();
+    }
+    // Both render and poll threads are joined: reclaim all remaining control
+    // bundles and revision-pinned SignalHistoryBanks safely.
+    {
+        const std::lock_guard lock(m_impl->controlHostMutex);
+        m_impl->controlDomain.reclaim();
     }
 }
 

@@ -1,7 +1,9 @@
 #include "nodetool/realtime/offline.h"
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -9,6 +11,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
@@ -69,6 +72,38 @@ std::string frameName(std::uint64_t frame) {
     return "frame-" + std::string(6 - number.size(), '0') + number + ".png";
 }
 
+// Reads interleaved stereo IEEE-754 float32 samples from the exported WAV file
+// (written by offline.cpp: 58-byte RIFF/WAVEfmt/fact/data header).
+std::vector<float> readWavStereoFloat32(const std::string& wav) {
+    require(wav.size() >= 58 && wav.substr(0, 4) == "RIFF" && wav.substr(50, 4) == "data",
+            "Unexpected WAV header layout");
+    const auto dataBytes = wav.size() - 58;
+    require(dataBytes % 8 == 0, "Unexpected stereo float32 WAV payload size");
+    const std::size_t floats = dataBytes / 4;
+    std::vector<float> out(floats);
+    for (std::size_t i = 0; i < floats; ++i) {
+        const auto off = 58 + i * 4;
+        const std::uint32_t bits =
+            static_cast<std::uint8_t>(wav[off]) |
+            (static_cast<std::uint32_t>(static_cast<std::uint8_t>(wav[off + 1])) << 8u) |
+            (static_cast<std::uint32_t>(static_cast<std::uint8_t>(wav[off + 2])) << 16u) |
+            (static_cast<std::uint32_t>(static_cast<std::uint8_t>(wav[off + 3])) << 24u);
+        out[i] = std::bit_cast<float>(bits);
+    }
+    return out;
+}
+
+double wavWindowRms(const std::vector<float>& interleavedStereo, std::size_t startFrame, std::size_t frames) {
+    require((startFrame + frames) * 2 <= interleavedStereo.size(), "WAV window out of bounds");
+    double sumSq = 0.0;
+    for (std::size_t f = 0; f < frames; ++f) {
+        const double l = interleavedStereo[(startFrame + f) * 2];
+        const double r = interleavedStereo[(startFrame + f) * 2 + 1];
+        sumSq += l * l + r * r;
+    }
+    return std::sqrt(sumSq / static_cast<double>(frames * 2));
+}
+
 } // namespace
 
 int main() {
@@ -106,6 +141,44 @@ int main() {
         require(readFile(runA / "manifest.json") == readFile(runB / "manifest.json"), "Manifest repeat mismatch");
         require(readFile(runA / "audio.wav") == readFile(runB / "audio.wav"), "Audio WAV repeat mismatch");
 
+        // S17: Assert 1-refresh timing bound directly around the 100 ms tone transition
+        // against the exported WAV's exact 128-sample analysis window at each frame:
+        // - Frame 5 (83.3 ms, sample 4000, last quantum [3840, 3968)): silent -> red = 64.
+        // - Frame 6 (100.0 ms, sample 4800, last quantum [4608, 4736)): still silent -> red = 64.
+        // - Frame 7 (116.7 ms, sample 5600, 1 refresh period after 100 ms, last quantum [5376, 5504)):
+        //   MUST already reflect the active tone's WAV RMS (a 2..5 frame delay fails here!).
+        // - Frame 12 (200.0 ms, sample 9600, last quantum [9472, 9600)): steady active tone.
+        const auto wavSamples = readWavStereoFloat32(readFile(runA / "audio.wav"));
+        const auto expectedRedForQuantum = [&](std::size_t endFrame) {
+            const double rms = wavWindowRms(wavSamples, endFrame - 128, 128);
+            // solid red = 0.25, mixer.add adds 0.25 * level -> 0.25 * (1 + rms) in encoded-sdr.
+            return static_cast<int>(std::lround(std::clamp(0.25 * (1.0 + rms), 0.0, 1.0) * 255.0));
+        };
+
+        const auto frame5Pixel = readPixel0(readFile(runA / frameName(5)));
+        const auto frame6Pixel = readPixel0(readFile(runA / frameName(6)));
+        const auto frame7Png = readFile(runA / frameName(7));
+        const auto frame7Pixel = readPixel0(frame7Png);
+        require(frame7Png == readFile(runB / frameName(7)), "Transition frame 7 repeat mismatch");
+
+        const int exp5 = expectedRedForQuantum(3968);
+        const int exp6 = expectedRedForQuantum(4736);
+        const int exp7 = expectedRedForQuantum(5504);
+        require(exp5 == 64 && exp6 == 64 && exp7 >= 100, "Unexpected WAV RMS around 100 ms transition");
+        assertPixelNear(frame5Pixel, {exp5, 0, 0, 255}, 2, "Frame 5 (83.3 ms) did not match WAV silent golden");
+        assertPixelNear(frame6Pixel, {exp6, 0, 0, 255}, 2, "Frame 6 (100.0 ms) did not match WAV pre-tone golden");
+        assertPixelNear(frame7Pixel, {exp7, 0, 0, 255}, 3, "S17: Frame 7 (1 refresh after 100 ms tone start) missed 1-refresh timing bound");
+        require(frame7Pixel[0] - frame6Pixel[0] >= 35, "S17: Level->Glow did not brighten within 1 refresh of tone onset");
+
+        // Negative control on 1-refresh bound: frame 7 must FAIL the silent/pre-tone golden.
+        bool rejectedDelayedFrame7 = false;
+        try {
+            assertPixelNear(frame7Pixel, {64, 0, 0, 255}, 2, "expected failure");
+        } catch (const std::runtime_error&) {
+            rejectedDelayedFrame7 = true;
+        }
+        require(rejectedDelayedFrame7, "S17 negative control failed: frame 7 matched silent golden");
+
         // Check silent golden (frame 2: t = 0.033s) and active tone golden (frame 12: t = 0.20s).
         const auto silentPng = readFile(runA / frameName(2));
         const auto loudPng = readFile(runA / frameName(12));
@@ -114,9 +187,9 @@ int main() {
 
         const auto silentPixel = readPixel0(silentPng);
         const auto loudPixel = readPixel0(loudPng);
+        const int exp12 = expectedRedForQuantum(9600);
         assertPixelNear(silentPixel, {64, 0, 0, 255}, 2, "Silent frame did not match baseline red=64 golden");
-        // Post-filter 500 Hz sine through 1500 Hz lowpass has gain ~0.994, RMS ~0.703 -> 0.25*(1+0.703)*255 = 108.6.
-        assertPixelNear(loudPixel, {109, 0, 0, 255}, 6, "Loud frame did not match post-filter Level->Glow golden");
+        assertPixelNear(loudPixel, {exp12, 0, 0, 255}, 3, "Loud frame did not match post-filter Level->Glow WAV golden");
         require(loudPixel[0] - silentPixel[0] >= 35, "Level->Glow did not brighten frame during tone");
 
         // Negative control 1: loud frame must FAIL the silent golden.

@@ -4,6 +4,7 @@
 #include "nodetool/realtime/offline.h"
 #include "nodetool/realtime/plan.h"
 #include "nodetool/realtime/render.h"
+#include "nodetool/realtime/render_loop.h"
 #include "nodetool/realtime/signal_history.h"
 #include "audio/SanitizerBuild.h"
 #ifndef NT_SANITIZED
@@ -14,7 +15,10 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -222,15 +226,15 @@ void testAnalysisProcessorAlgorithmsAndZeroAlloc() {
     require(r5k.lanes[0] < 0.02, "5 kHz spectrum band should be near zero for 1 kHz sine");
 
     // Onset: must have fired (1.0) on transition from silence -> 1 kHz tone, then settled to 0.0.
+    // Reuse sOnset sequentially (SignalMode::Pulse consumes intervals per reader state).
     bool sawOnset = false;
     for (std::uint64_t q = 13; q <= 22; ++q) {
-        SignalReadState probe{};
-        if (prepared.signals->get(4)->readAt(q * 128, sampleRate, probe, false).lanes[0] > 0.5) {
+        if (prepared.signals->get(4)->readAt(q * 128, sampleRate, sOnset, true).lanes[0] > 0.5) {
             sawOnset = true;
         }
     }
     require(sawOnset, "Expected onset detection trigger at silence->tone transition");
-    const auto rSteadyOnset = prepared.signals->get(4)->readAt(endFrame, sampleRate, sOnset);
+    const auto rSteadyOnset = prepared.signals->get(4)->readAt(endFrame, sampleRate, sOnset, true);
     require(rSteadyOnset.lanes[0] == 0.0, "Steady-state tone should not keep triggering onset");
 
     // Negative control: switch to 5000 Hz sine -> 5 kHz band rises, 1 kHz band drops.
@@ -503,19 +507,723 @@ void testLiveSessionTapZeroAllocAndAnalysisThread() {
             "Audio render thread allocated while pushing tap quanta");
 }
 
+// A1/S1: LiveSession must accept compiled mixed audio+render+analysis plans (like offline-tap.json).
+void testLiveSessionCompiledMixedPlanA1() {
+    std::ifstream stream(std::filesystem::path(NT_FIXTURES) / "offline-tap.json", std::ios::binary);
+    require(bool(stream), "A1: missing offline-tap.json fixture");
+    const std::string json{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error);
+    require(session != nullptr, "A1: LiveSession::open failed");
+
+    session->update(json);
+    const bool accepted = session->waitForRevision(1, 2000ms);
+    const auto rej = session->lastRejection();
+    require(accepted && !rej.has_value(),
+            rej ? ("A1: LiveSession rejected mixed plan: " + rej->node + "/" + rej->reason + ": " + rej->detail).c_str()
+                : "A1: LiveSession timed out on compiled mixed plan");
+}
+
+// A4/S3: Unrelated plan update must preserve unchanged 4096-sample FFT analysis state across swaps.
+void testUnrelatedSwapPreservesAnalysisStateA4() {
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error);
+    require(session != nullptr, "A4: LiveSession::open failed");
+
+    Plan plan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 7}}},
+        {"params", {
+            {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 500}},
+            {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.8}}
+        }},
+        {"slots", Plan::array()},
+        {"control", {{"registers", 1}, {"ops", {
+            {{"node", "unrelated"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0}}}
+        }}, {"stateful", Plan::array()}}},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+            {"sinks", {
+                {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "1234abcd"}},
+                {{"node", "spec"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}}
+            }}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "spec"}, {"tap", 1}, {"kind", "spectrum"}, {"windowSize", 4096}, {"hopSize", 128}, {"bandLowHz", 300}, {"bandHighHz", 700}}
+        }}
+    };
+    session->update(plan.dump());
+    require(session->waitForRevision(1, 3000ms), "A4: rev 1 not applied");
+    const auto dl1 = std::chrono::steady_clock::now() + 3000ms;
+    while (std::chrono::steady_clock::now() < dl1) {
+        if (const auto b = session->signalHistory(); b && b->get(0) && b->get(0)->stats().writes >= 3) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto bank1 = session->signalHistory();
+    require(bank1 && bank1->get(0) && bank1->get(0)->stats().writes >= 3, "A4: rev 1 produced no 4096-FFT entries");
+    const auto* histBefore = bank1->get(0);
+
+    // Unrelated render constant change -> revision 2.
+    plan["revision"] = 2;
+    plan["control"]["ops"][0]["values"] = {2.0};
+    session->update(plan.dump());
+    require(session->waitForRevision(2, 3000ms), "A4: rev 2 not applied");
+    const auto dl2 = std::chrono::steady_clock::now() + 3000ms;
+    while (std::chrono::steady_clock::now() < dl2) {
+        if (const auto b = session->signalHistory(); b && b->get(0) == histBefore) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto bank2 = session->signalHistory();
+    require(bank2 && bank2->get(0) == histBefore,
+            "A4: unrelated swap destroyed and recreated unchanged 4096-FFT SignalHistory instead of preserving state");
+    require(session->stats().linkedAnalysisStates >= 1,
+            "A4: expected linkedAnalysisStates >= 1 after unrelated swap");
+}
+
+// A2/S2: Live RenderLoop consumes LiveSession::signalHistoryForRevision at predicted audible
+// time, delivers evaluated controlRegisters to the render backend, and reports late/stale stats.
+void testLiveRenderLoopConsumesSignalHistoryA2() {
+    std::ifstream stream(std::filesystem::path(NT_FIXTURES) / "offline-tap.json", std::ios::binary);
+    require(bool(stream), "A2: missing offline-tap.json fixture");
+    const std::string json{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const auto plan = Plan::parse(json);
+
+    LiveConfig liveCfg;
+    liveCfg.sampleRate = 48000;
+    liveCfg.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(liveCfg, &error);
+    require(session != nullptr, "A2: LiveSession::open failed");
+    session->update(json);
+    require(session->waitForRevision(1, 3000ms), "A2: LiveSession did not activate offline-tap.json");
+
+    // Wait for analysis thread to start writing entries (>100ms tone onset).
+    const auto dl1 = std::chrono::steady_clock::now() + 3000ms;
+    while (std::chrono::steady_clock::now() < dl1) {
+        const auto st = session->stats();
+        if (st.streamFrame >= 9600 && st.analysisEntriesWritten >= 40) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto rev1Bank = session->signalHistoryForRevision(1);
+    require(rev1Bank != nullptr, "A2: missing revision-1 SignalHistoryBank");
+
+    auto preparedCtrl = ControlExecutor::prepare(plan, ControlDomain::render);
+    require(preparedCtrl.executor != nullptr, "A2: ControlExecutor::prepare failed");
+
+    struct Observed {
+        std::atomic<double> maxObservedLevel{0.0};
+        std::atomic<std::uint64_t> framesWithRegs{0};
+        std::atomic<std::uint64_t> lastControlRev{0};
+    };
+    Observed obs;
+
+    struct HeadlessBackend final : public RenderTargetBackend {
+        Observed& obs;
+        explicit HeadlessBackend(Observed& o) : obs(o) {}
+        bool configure(std::uint32_t, std::uint32_t, std::string*) override { return true; }
+        AcquireStatus acquire(std::chrono::milliseconds) override {
+            std::this_thread::sleep_for(4ms);
+            return AcquireStatus::Optimal;
+        }
+        bool renderAndSubmit(const RenderFrameContext& frame) override {
+            if (frame.controlRegisters.size() >= 3) {
+                obs.framesWithRegs.fetch_add(1, std::memory_order_relaxed);
+                obs.lastControlRev.store(frame.controlRevision, std::memory_order_relaxed);
+                const double lvl = frame.controlRegisters[2].lanes[0];
+                double prev = obs.maxObservedLevel.load(std::memory_order_relaxed);
+                while (lvl > prev && !obs.maxObservedLevel.compare_exchange_weak(prev, lvl, std::memory_order_relaxed)) {}
+            }
+            return true;
+        }
+        void present() override {}
+        void unconfigure() override {}
+        void poll() override {}
+        bool deviceLost() const override { return false; }
+        std::string deviceLostReason() const override { return {}; }
+    };
+
+    auto backend = std::make_unique<HeadlessBackend>(obs);
+    RenderLoopConfig loopCfg;
+    loopCfg.width = 4;
+    loopCfg.height = 4;
+    loopCfg.modePeriodSeconds = 1.0 / 60.0;
+    loopCfg.audioSampleRate = 48000;
+    loopCfg.audioApplied = &session->audioApplied();
+    loopCfg.audioClockGeneration = [s = session.get()] { return s->stats().clockGeneration; };
+    loopCfg.predictAudioSeconds = [s = session.get()](double presSec) {
+        return s->predictAudioSeconds(presSec);
+    };
+    auto loop = RenderLoop::open(std::move(backend), std::move(loopCfg), &error);
+    require(loop != nullptr, "A2: RenderLoop::open failed");
+
+    auto ctrlBundle = std::make_unique<RenderControlBundle>();
+    ctrlBundle->revision = 1;
+    ctrlBundle->synced = true;
+    ctrlBundle->executor = std::move(preparedCtrl.executor);
+    ctrlBundle->signals = rev1Bank;
+    loop->setControlBundle(std::move(ctrlBundle));
+
+    const auto dl2 = std::chrono::steady_clock::now() + 3000ms;
+    while (std::chrono::steady_clock::now() < dl2) {
+        if (obs.framesWithRegs.load(std::memory_order_relaxed) >= 4 &&
+            obs.maxObservedLevel.load(std::memory_order_relaxed) > 0.35) {
+            break;
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto rStats = loop->stats();
+    loop->detachSurface();
+    loop.reset();
+    session.reset();
+
+    require(obs.framesWithRegs.load() >= 4, "A2/S2: RenderLoop never delivered controlRegisters");
+    require(obs.lastControlRev.load() == 1 && rStats.controlRevision == 1,
+            "A2/S2: RenderLoop controlRevision mismatch");
+    require(obs.maxObservedLevel.load() > 0.35,
+            "A2/S2: RenderLoop did not read live post-filter Level from SignalHistoryBank");
+}
+
+// A3/S3 & S4: Staged bundle must not displace activeSignals() until activateRevision() is called,
+// must drain remaining quanta from prior ring before switching, and must retain prior bank lookup.
+void testStagedBundleActivationAndRetentionA3S4() {
+    AnalysisSpec s1;
+    s1.id = 0; s1.node = "lvl1"; s1.tapSinkIndex = 0; s1.kind = AnalysisKind::Level; s1.windowSize = 128; s1.hopSize = 128;
+    AnalysisSpec s2;
+    s2.id = 0; s2.node = "lvl2"; s2.tapSinkIndex = 0; s2.kind = AnalysisKind::Level; s2.windowSize = 128; s2.hopSize = 128;
+
+    auto p1 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&s1, 1));
+    auto p2 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&s2, 1));
+    auto ring1 = std::make_shared<TapRing>(16);
+    auto ring2 = std::make_shared<TapRing>(16);
+    auto bank1 = p1.signals;
+    auto bank2 = p2.signals;
+
+    auto b1 = std::make_unique<AnalysisBundle>();
+    b1->revision = 1; b1->processor = std::move(p1.processor); b1->signals = bank1; b1->taps.push_back({0, ring1});
+    auto b2 = std::make_unique<AnalysisBundle>();
+    b2->revision = 2; b2->processor = std::move(p2.processor); b2->signals = bank2; b2->taps.push_back({0, ring2});
+
+    AnalysisThread worker(std::chrono::microseconds(200));
+    worker.stageBundle(1, std::move(b1));
+    std::this_thread::sleep_for(5ms);
+    // Before activateRevision(1), activeSignals() must still be null and activeRevision() == 0!
+    require(worker.activeRevision() == 0 && worker.activeSignals() == nullptr,
+            "A3/S3: staged rev 1 became visible before audio activated revision 1");
+    require(worker.signalHistoryForRevision(1) == bank1,
+            "A3/S3: signalHistoryForRevision(1) did not expose staged bank");
+
+    worker.activateRevision(1);
+    const auto dl1 = std::chrono::steady_clock::now() + 1000ms;
+    while (std::chrono::steady_clock::now() < dl1 && worker.activeRevision() < 1) {
+        std::this_thread::sleep_for(2ms);
+    }
+    require(worker.activeRevision() == 1 && worker.activeSignals() == bank1,
+            "A3/S3: worker did not activate rev 1");
+
+    // Stage rev 2 while rev 1 is still running: activeSignals() must STAY bank1!
+    worker.stageBundle(2, std::move(b2));
+    std::this_thread::sleep_for(5ms);
+    require(worker.activeRevision() == 1 && worker.activeSignals() == bank1,
+            "A3/S3: staging rev 2 prematurely displaced active rev 1 SignalHistoryBank");
+
+    // Push a final quantum into ring1 right before switching to rev 2; worker must drain it!
+    const std::vector<float> pcm1(256, 0.4f);
+    const std::vector<float> pcm2(256, 0.8f);
+    require(ring1->tryPush(0, pcm1, 128, 2), "A3: ring1 push failed");
+    require(ring2->tryPush(128, pcm2, 128, 2), "A3: ring2 push failed");
+    worker.activateRevision(2);
+
+    const auto dl2 = std::chrono::steady_clock::now() + 1000ms;
+    while (std::chrono::steady_clock::now() < dl2) {
+        if (worker.activeRevision() == 2 && bank1->get(0)->stats().writes >= 1 && bank2->get(0)->stats().writes >= 1) {
+            break;
+        }
+        std::this_thread::sleep_for(2ms);
+    }
+    require(worker.activeRevision() == 2 && worker.activeSignals() == bank2,
+            "A3/S3: worker did not activate rev 2");
+    require(bank1->get(0)->stats().writes >= 1,
+            "A3/S3: worker abandoned rev 1 ring quanta instead of draining before switching to rev 2");
+    require(bank2->get(0)->stats().writes >= 1,
+            "A3/S3: worker did not process rev 2 ring quanta");
+    require(worker.signalHistoryForRevision(1) == bank1,
+            "A3/S3: rev 1 bank was lost before render retired it");
+}
+
+// A9: Shared stateful audio+render control (kind="control") executes once in audio domain
+// and publishes identical curve to render via SignalHistory in both offline and live modes.
+void testSharedStatefulControlSignalA9() {
+    const Plan plan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", {
+            {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440}},
+            {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}, {"audioControl", 2}},
+            {{"slot", 2}, {"node", "shared_damp"}, {"field", "target"}, {"smooth", "none"}, {"sync", "synced"}, {"value", 0.8}, {"audioConstant", 0}},
+            {{"slot", 3}, {"node", "shared_damp"}, {"field", "time"}, {"smooth", "none"}, {"sync", "synced"}, {"value", 0.02}, {"audioConstant", 1}}
+        }},
+        {"slots", Plan::array()},
+        {"control", {
+            {"registers", 3},
+            {"ops", {
+                {{"node", "@u0"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Plan::array()}, {"values", {0.8}}},
+                {{"node", "@u1"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", Plan::array()}, {"values", {0.02}}},
+                {{"node", "shared_damp"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {0}}}
+            }},
+            {"stateful", {
+                {{"node", "shared_damp"}, {"op", "damp"}, {"domain", "audio"}, {"out", 2}, {"in", {0, 1}}, {"values", Plan::array()}, {"stateVersion", 1}}
+            }}
+        }},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+            {"sinks", {{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "1234abcd"}}}}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "shared_damp"}, {"kind", "control"}, {"register", 2}, {"width", 1}}
+        }}
+    };
+
+    // Offline execution verifies control signal writes and zero late/stale reads.
+    const auto tmpDir = std::filesystem::temp_directory_path() /
+        ("nt-a9-ctrl-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto offRes = runOffline(plan.dump(), OfflineOptions{"0.1", "60", tmpDir, "", {}, true});
+    const auto manifestPath = tmpDir / "manifest.json";
+    std::string manifestText;
+    if (std::ifstream ms(manifestPath, std::ios::binary); ms) {
+        manifestText.assign(std::istreambuf_iterator<char>(ms), std::istreambuf_iterator<char>());
+    }
+    std::error_code ignored;
+    std::filesystem::remove_all(tmpDir, ignored);
+    require(!offRes.error, "A9: offline run with kind='control' failed");
+    const auto manifest = Plan::parse(manifestText);
+    require(manifest.at("analysisEntries").get<std::uint64_t>() >= 30, "A9: offline control signal wrote no entries");
+    require(manifest.at("analysisLateReads").get<std::uint64_t>() == 0, "A9: unexpected late reads offline");
+
+    // Live execution verifies audio thread publishes damp curve directly to SignalHistory with zero alloc.
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.requestRealtimeClass = false;
+    std::string err;
+    auto session = LiveSession::open(cfg, &err);
+    require(session != nullptr, "A9: LiveSession::open failed");
+    session->update(plan.dump());
+    require(session->waitForRevision(1, 3000ms), "A9: LiveSession did not take control-signal plan");
+    const auto dl = std::chrono::steady_clock::now() + 2000ms;
+    while (std::chrono::steady_clock::now() < dl) {
+        if (const auto b = session->signalHistory(); b && b->get(0) && b->get(0)->stats().writes >= 16) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    const auto bank = session->signalHistory();
+    require(bank && bank->get(0) && bank->get(0)->stats().writes >= 16,
+            "A9: LiveSession did not publish shared stateful control signal");
+    SignalReadState st{};
+    const auto r = bank->get(0)->readAt(session->stats().streamFrame, 48000, st, false);
+    require(r.hasValue && r.lanes[0] > 0.5 && r.lanes[0] <= 0.81,
+            "A9: shared damp control signal value out of expected range");
+}
+
+// A5/S6: Dropped tap quanta must invalidate crossing windows and suppress false onset while keeping hop grid aligned.
+void testDroppedQuantumGapHandlingA5() {
+    AnalysisSpec levelSpec;
+    levelSpec.id = 0;
+    levelSpec.node = "lvl";
+    levelSpec.tapSinkIndex = 0;
+    levelSpec.kind = AnalysisKind::Level;
+    levelSpec.windowSize = 512;
+    levelSpec.hopSize = 256;
+    levelSpec.mode = LevelMode::Rms;
+
+    AnalysisSpec onsetSpec;
+    onsetSpec.id = 1;
+    onsetSpec.node = "ons";
+    onsetSpec.tapSinkIndex = 0;
+    onsetSpec.kind = AnalysisKind::Onset;
+    onsetSpec.windowSize = 512;
+    onsetSpec.hopSize = 256;
+    onsetSpec.threshold = 0.05;
+
+    const std::array<AnalysisSpec, 2> specs{levelSpec, onsetSpec};
+    auto prepared = AnalysisProcessor::prepare(48000, 2, specs);
+    require(prepared.processor != nullptr, "A5: prepare failed");
+    auto* lvlHist = prepared.signals->get(0);
+    auto* onsHist = prepared.signals->get(1);
+
+    // Feed 4 contiguous silent quanta (0..512) -> emits at 512.
+    const std::vector<float> silence(256, 0.0f);
+    for (std::uint64_t q = 0; q < 4; ++q) {
+        prepared.processor->processQuantum(0, q * 128, silence, 128, 2);
+    }
+    require(lvlHist->stats().writes == 1, "A5: expected first emission at frame 512");
+
+    // Now drop quantum 4 (frame 512..640) and jump straight to quantum 5 (frame 640..768) with loud sine!
+    // Old code spliced silence + sine and emitted immediately at frame 768 (AND triggered false onset!).
+    const auto writesBefore = lvlHist->stats().writes;
+    const auto loud5 = makeSineStereo(500.0, 0.8, 48000, 640, 128);
+    const auto w5 = prepared.processor->processQuantum(0, 640, loud5, 128, 2);
+    require(w5 == 0 && lvlHist->stats().writes == writesBefore,
+            "A5: dropped quantum was spliced into window and emitted invalid entry at frame 768");
+
+    // Feed 3 more contiguous quanta (768, 896, 1024 -> end 1152 = 4 contiguous quanta = 512 samples).
+    // Note 1152 is NOT on hop grid 512 + k*256 (512, 768, 1024, 1280), so emission waits for 1280!
+    for (std::uint64_t f : {768ull, 896ull, 1024ull}) {
+        const auto pcm = makeSineStereo(500.0, 0.8, 48000, f, 128);
+        prepared.processor->processQuantum(0, f, pcm, 128, 2);
+    }
+    require(lvlHist->stats().writes == writesBefore,
+            "A5: post-gap emission drifted off hop grid (emitted at 1152 instead of 1280)");
+
+    const auto pcm1152 = makeSineStereo(500.0, 0.8, 48000, 1152, 128);
+    prepared.processor->processQuantum(0, 1152, pcm1152, 128, 2);
+    require(lvlHist->stats().writes == writesBefore + 1, "A5: did not resume on hop grid at 1280");
+    SignalReadState onsState{};
+    const auto onsRes = onsHist->readAt(1280, 48000, onsState, false);
+    require(onsRes.hasValue && onsRes.streamFrame == 1280 && onsRes.lanes[0] == 0.0,
+            "A5: post-gap recovery emitted false onset across gap");
+}
+
+// A6/S5: Fair bounded tap draining must not starve tap 1 or block shutdown when tap 0 is flooded.
+void testFairBoundedDrainingA6() {
+    AnalysisSpec s0;
+    s0.id = 0; s0.node = "t0"; s0.tapSinkIndex = 0; s0.kind = AnalysisKind::Spectrum;
+    s0.windowSize = 4096; s0.hopSize = 128; s0.bandLowHz = 100.0; s0.bandHighHz = 1000.0;
+    AnalysisSpec s1;
+    s1.id = 1; s1.node = "t1"; s1.tapSinkIndex = 1; s1.kind = AnalysisKind::Level;
+    s1.windowSize = 128; s1.hopSize = 128;
+    const std::array<AnalysisSpec, 2> specs{s0, s1};
+    auto prepared = AnalysisProcessor::prepare(48000, 2, specs);
+    require(prepared.processor != nullptr, "A6: prepare failed");
+    auto ring0 = std::make_shared<TapRing>(64);
+    auto ring1 = std::make_shared<TapRing>(64);
+    auto bank = prepared.signals;
+
+    auto bundle = std::make_unique<AnalysisBundle>();
+    bundle->processor = std::move(prepared.processor);
+    bundle->signals = bank;
+    bundle->taps.push_back({0, ring0});
+    bundle->taps.push_back({1, ring1});
+
+    AnalysisThread thread(std::chrono::microseconds(100));
+    thread.setBundle(std::move(bundle));
+
+    std::atomic<bool> stopFlood{false};
+    const std::vector<float> pcm(256, 0.5f);
+    // Flood heavy 4096-FFT tap 0 continuously from a tight loop; push 8 quanta to tap 1.
+    std::jthread flooder([&] {
+        std::uint64_t frame = 0;
+        while (!stopFlood.load(std::memory_order_relaxed)) {
+            if (ring0->tryPush(frame, pcm, 128, 2)) { frame += 128; }
+        }
+    });
+    std::this_thread::sleep_for(10ms);
+    for (std::uint64_t q = 0; q < 8; ++q) {
+        ring1->tryPush(q * 128, pcm, 128, 2);
+    }
+    const auto dl = std::chrono::steady_clock::now() + 250ms;
+    while (std::chrono::steady_clock::now() < dl) {
+        if (bank->get(1)->stats().writes >= 8) { break; }
+        std::this_thread::sleep_for(2ms);
+    }
+    const auto t1Writes = bank->get(1)->stats().writes;
+    stopFlood.store(true, std::memory_order_relaxed);
+    flooder.join();
+    require(t1Writes >= 8, "A6/S5: flooding tap 0 starved tap 1");
+}
+
+// A10/S14: Warm-up epoch after live swap (no false lateReads before first due frame).
+void testSignalHistoryWarmupA10() {
+    AnalysisSpec spec;
+    spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0;
+    spec.kind = AnalysisKind::Level; spec.windowSize = 512; spec.hopSize = 128;
+    const std::array<AnalysisSpec, 1> specs{spec};
+    auto prepared = AnalysisProcessor::prepare(48000, 2, specs);
+    require(prepared.processor != nullptr, "A10: prepare failed");
+    auto* hist = prepared.signals->get(0);
+    const std::vector<float> pcm(256, 0.5f);
+    // Feed first quantum at 12928 (window not complete yet: needs 4 quanta -> 13440).
+    prepared.processor->processQuantum(0, 12928, pcm, 128, 2);
+    SignalReadState state{};
+    const auto beforeFirstDue = hist->readAt(13056, 48000, state, true);
+    require(!beforeFirstDue.late && hist->stats().lateReads == 0,
+            "A10/S14: warm-up read before first due frame (13056 < 13440) falsely incremented lateReads");
+    const auto atFirstDue = hist->readAt(13440, 48000, state, true);
+    require(atFirstDue.late && hist->stats().lateReads == 1,
+            "A10/S14: missing entry at first due frame (13440) must increment lateReads");
+}
+
+// S15: Rewind safety (never return future entry from SignalReadState).
+void testSignalHistoryRewindS15() {
+    SignalHistory hRewind(128, 128, 1);
+    hRewind.writeScalar(1024, 0.77);
+    SignalReadState rState{};
+    const auto at1024 = hRewind.readAt(1024, 48000, rState, false);
+    require(at1024.hasValue && std::abs(at1024.lanes[0] - 0.77) < 1e-9, "S15: initial read at 1024 failed");
+    const auto rewound = hRewind.readAt(512, 48000, rState, false);
+    require(!rewound.hasValue && rewound.lanes[0] == 0.0,
+            "S15: rewind to 512 leaked future entry from 1024 via SignalReadState");
+}
+
+// A11/S12: Stereo downmix with FLT_MAX must not overflow to Inf/NaN or poison smoothing/FFT.
+void testNumericSafetyFltMaxA11() {
+    AnalysisSpec specSpec;
+    specSpec.id = 0; specSpec.node = "spec"; specSpec.tapSinkIndex = 0;
+    specSpec.kind = AnalysisKind::Spectrum; specSpec.windowSize = 128; specSpec.hopSize = 128;
+    specSpec.bandLowHz = 0.0; specSpec.bandHighHz = 24000.0; specSpec.smoothing = 0.5;
+    const std::array<AnalysisSpec, 1> specs{specSpec};
+    auto prepared = AnalysisProcessor::prepare(48000, 2, specs);
+    require(prepared.processor != nullptr, "A11: prepare failed");
+
+    const std::vector<float> huge(256, std::numeric_limits<float>::max());
+    prepared.processor->processQuantum(0, 0, huge, 128, 2);
+    SignalReadState st{};
+    const auto r0 = prepared.signals->get(0)->readAt(128, 48000, st, false);
+    require(r0.hasValue && std::isfinite(r0.lanes[0]), "A11/S12: FLT_MAX stereo downmix produced non-finite output");
+
+    // Subsequent normal quantum must remain finite (smoothing not poisoned with NaN).
+    const auto normal = makeSineStereo(1000.0, 0.5, 48000, 128, 128);
+    prepared.processor->processQuantum(0, 128, normal, 128, 2);
+    const auto r1 = prepared.signals->get(0)->readAt(256, 48000, st, false);
+    require(r1.hasValue && std::isfinite(r1.lanes[0]), "A11/S12: smoothing remained poisoned after FLT_MAX quantum");
+}
+
+// A12/S13: Public AnalysisProcessor::prepare must validate NaN bands and out-of-range IDs.
+void testPublicPrepareValidationA12() {
+    AnalysisSpec nanBand;
+    nanBand.id = 0; nanBand.node = "spec"; nanBand.tapSinkIndex = 0;
+    nanBand.kind = AnalysisKind::Spectrum; nanBand.windowSize = 128; nanBand.hopSize = 128;
+    nanBand.bandLowHz = std::numeric_limits<double>::quiet_NaN();
+    nanBand.bandHighHz = 2000.0;
+    const std::array<AnalysisSpec, 1> s1{nanBand};
+    const auto r1 = AnalysisProcessor::prepare(48000, 2, s1);
+    require(!r1.processor && r1.error.has_value(), "A12/S13: AnalysisProcessor::prepare accepted NaN bandLowHz");
+
+    AnalysisSpec hugeId;
+    hugeId.id = 200000; hugeId.node = "lvl"; hugeId.tapSinkIndex = 0;
+    hugeId.kind = AnalysisKind::Level; hugeId.windowSize = 128; hugeId.hopSize = 128;
+    const std::array<AnalysisSpec, 1> s2{hugeId};
+    const auto r2 = AnalysisProcessor::prepare(48000, 2, s2);
+    require(!r2.processor && r2.error.has_value(), "A12/S13: AnalysisProcessor::prepare accepted id > 99999");
+}
+
+// A13/S10/S11 & A14: RenderSchedule::prepare must reject invalid analysis & huge float registers;
+// signal.read width must match scalar analysis producer.
+void testRenderScheduleAndSignalWidthA13A14() {
+    Registry reg;
+    registerControlOperations(reg);
+    registerAudioKernels(reg);
+    reg.modules.emplace("sources.solid@1", ModuleDefinition{{}, 1, false, "premultiplied", false});
+
+    const Plan base = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()},
+        {"slots", Plan::array()},
+        {"control", {
+            {"registers", 2},
+            {"ops", {
+                {{"node", "c0"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0, 0.0, 0.0, 1.0}}},
+                {{"node", "lvl"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", {0}}}
+            }},
+            {"stateful", Plan::array()}
+        }},
+        {"render", {
+            {"passes", {{
+                {"node", "solid"}, {"module", "sources.solid@1"}, {"inputs", Plan::object()},
+                {"uniforms", {0}}, {"retention", "retained"},
+                {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "encoded-sdr"}, {"alpha", "premultiplied"}}}
+            }}},
+            {"present", {{"source", "solid"}, {"colorSpace", "srgb"}}}
+        }},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", Plan::array()}}}},
+            {"sinks", {{{"node", "lvl"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}}}}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "lvl"}, {"tap", 0}, {"kind", "level"}, {"windowSize", 128}, {"hopSize", 128}, {"mode", "rms"}}
+        }}
+    };
+
+    // A13/S10: RenderSchedule::prepare must reject invalid analysis windowSize / kind / duplicate node.
+    Plan badWin = base;
+    badWin["analysis"][0]["windowSize"] = 100;
+    require(!RenderSchedule::prepare(badWin, reg).schedule,
+            "A13/S10: RenderSchedule::prepare accepted invalid analysis windowSize=100");
+
+    Plan badKind = base;
+    badKind["analysis"][0]["kind"] = "bogus";
+    require(!RenderSchedule::prepare(badKind, reg).schedule,
+            "A13/S10: RenderSchedule::prepare accepted unknown analysis kind");
+
+    Plan dupNode = base;
+    dupNode["analysis"].push_back(
+        {{"id", 1}, {"node", "lvl"}, {"tap", 0}, {"kind", "level"}, {"windowSize", 128}, {"hopSize", 128}});
+    require(!RenderSchedule::prepare(dupNode, reg).schedule,
+            "A13/S10: RenderSchedule::prepare accepted duplicate analysis node");
+
+    // S11: huge float out / renderConstant must fail cleanly without float->unsigned UB.
+    Plan hugeOut = base;
+    hugeOut["control"]["ops"][1]["out"] = 1e100;
+    require(!RenderSchedule::prepare(hugeOut, reg).schedule,
+            "S11: RenderSchedule::prepare accepted signal.read out=1e100");
+    Plan hugeParam = base;
+    hugeParam["params"] = {
+        {{"slot", 0}, {"node", "c0"}, {"field", "v"}, {"smooth", "none"}, {"sync", "immediate"}, {"value", 1.0}, {"renderConstant", 4294967296.0}}
+    };
+    require(!RenderSchedule::prepare(hugeParam, reg).schedule,
+            "S11: RenderSchedule::prepare accepted renderConstant=4294967296");
+}
+
+// A14: signal.read width must match declared analysis producer width.
+void testSignalWidthMatchA14() {
+    Registry reg;
+    registerControlOperations(reg);
+    registerAudioKernels(reg);
+    reg.modules.emplace("sources.solid@1", ModuleDefinition{{}, 1, false, "premultiplied", false});
+
+    const Plan badWidth = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", {
+            {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440}},
+            {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}}
+        }},
+        {"slots", Plan::array()},
+        {"control", {
+            {"registers", 2},
+            {"ops", {
+                {{"node", "c0"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0, 0.0, 0.0, 1.0}}},
+                {{"node", "lvl"}, {"op", "signal.read"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", {0, 4}}}
+            }},
+            {"stateful", Plan::array()}
+        }},
+        {"render", {
+            {"passes", {{
+                {"node", "solid"}, {"module", "sources.solid@1"}, {"inputs", Plan::object()},
+                {"uniforms", {0}}, {"retention", "retained"},
+                {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "encoded-sdr"}, {"alpha", "premultiplied"}}}
+            }}},
+            {"present", {{"source", "solid"}, {"colorSpace", "srgb"}}}
+        }},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+            {"sinks", {{{"node", "lvl"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}}}}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "lvl"}, {"tap", 0}, {"kind", "level"}, {"windowSize", 128}, {"hopSize", 128}, {"mode", "rms"}}
+        }}
+    };
+    const auto loadRes = loadPlan(badWidth.dump(), reg);
+    require(!loadRes.plan && loadRes.error && loadRes.error->reason == "signal_width",
+            "A14: loadPlan accepted width-4 signal.read on scalar level analysis");
+    const auto ctrlRes = ControlExecutor::prepare(badWidth, ControlDomain::render);
+    require(!ctrlRes.executor && ctrlRes.error && ctrlRes.error->reason == "signal_width",
+            "A14: ControlExecutor::prepare accepted width-4 signal.read on scalar level analysis");
+    const auto rendRes = RenderSchedule::prepare(badWidth, reg);
+    require(!rendRes.schedule && rendRes.error && rendRes.error->reason == "signal_width",
+            "A14: RenderSchedule::prepare accepted width-4 signal.read on scalar level analysis");
+}
+
+// A16/S7: Onset pulse must be observed on exactly 1 frame at 30, 60, and 120 Hz across arbitrary phases.
+void testOnsetIntervalAcrossFrameRatesA16() {
+    AnalysisSpec ons;
+    ons.id = 0; ons.node = "ons"; ons.tapSinkIndex = 0;
+    ons.kind = AnalysisKind::Onset; ons.windowSize = 512; ons.hopSize = 128; ons.threshold = 0.05;
+    const std::array<AnalysisSpec, 1> specs{ons};
+    auto prepared = AnalysisProcessor::prepare(48000, 2, specs);
+    require(prepared.processor != nullptr, "A16: prepare failed");
+
+    const std::vector<float> silence(256, 0.0f);
+    // 10 silent quanta, then steady 1 kHz tone for 40 quanta (single onset around quantum 10).
+    for (std::uint64_t q = 0; q < 50; ++q) {
+        const auto pcm = q < 10 ? silence : makeSineStereo(1000.0, 0.9, 48000, q * 128, 128);
+        prepared.processor->processQuantum(0, q * 128, pcm, 128, 2);
+    }
+    const auto* hist = prepared.signals->get(0);
+    for (const double fps : {30.0, 60.0, 120.0}) {
+        for (const double phase : {0.0, 0.25, 0.5, 0.75}) {
+            SignalReadState st{};
+            int triggers = 0;
+            const int totalFrames = static_cast<int>(std::ceil(50.0 * 128.0 / 48000.0 * fps));
+            for (int f = 0; f <= totalFrames; ++f) {
+                const double sec = (static_cast<double>(f) + phase) / fps;
+                const auto frame = static_cast<std::uint64_t>(std::floor(sec * 48000.0));
+                const auto r = hist->readAt(frame, 48000, st, true);
+                if (r.hasValue && r.lanes[0] > 0.5) { ++triggers; }
+            }
+            require(triggers == 1,
+                    "A16/S7: single onset must trigger on exactly 1 video frame across 30/60/120 Hz and all phases");
+        }
+    }
+}
+
+// S16: Spectrum bin selection must reject DC bin 0 for [100, 200] Hz and not expand sub-bin bands.
+void testSpectrumBinSelectionS16() {
+    // 48 kHz / 128-FFT -> binHz = 375 Hz -> no bin center in [100, 200] Hz (bin 0 = 0 Hz, bin 1 = 375 Hz).
+    AnalysisSpec subBin;
+    subBin.id = 0; subBin.node = "s128"; subBin.tapSinkIndex = 0;
+    subBin.kind = AnalysisKind::Spectrum; subBin.windowSize = 128; subBin.hopSize = 128;
+    subBin.bandLowHz = 100.0; subBin.bandHighHz = 200.0;
+    const std::array<AnalysisSpec, 1> specs128{subBin};
+    auto p128 = AnalysisProcessor::prepare(48000, 2, specs128);
+    require(p128.processor != nullptr, "S16: prepare 128 failed");
+    const std::vector<float> dc(256, 1.0f);
+    p128.processor->processQuantum(0, 0, dc, 128, 2);
+    SignalReadState st{};
+    const auto r128 = p128.signals->get(0)->readAt(128, 48000, st, false);
+    require(r128.hasValue && r128.lanes[0] < 1e-6,
+            "S16: [100, 200] Hz band at 48k/128-FFT falsely included DC bin 0");
+}
+
 } // namespace
 
 int main() {
-    try {
-        testTapRingZeroAllocAndDrop();
-        testSignalHistoryD7hLateAndStale();
-        testAnalysisProcessorAlgorithmsAndZeroAlloc();
-        testPlanLoaderAndControlExecutorSignalRead();
-        testLiveSessionTapZeroAllocAndAnalysisThread();
-        std::cout << "Realtime analysis, taps and signal history checks passed\n";
-        return 0;
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
+    const std::pair<const char*, void (*)()> tests[] = {
+        {"testTapRingZeroAllocAndDrop", testTapRingZeroAllocAndDrop},
+        {"testSignalHistoryD7hLateAndStale", testSignalHistoryD7hLateAndStale},
+        {"testAnalysisProcessorAlgorithmsAndZeroAlloc", testAnalysisProcessorAlgorithmsAndZeroAlloc},
+        {"testPlanLoaderAndControlExecutorSignalRead", testPlanLoaderAndControlExecutorSignalRead},
+        {"testLiveSessionTapZeroAllocAndAnalysisThread", testLiveSessionTapZeroAllocAndAnalysisThread},
+        {"testLiveSessionCompiledMixedPlanA1", testLiveSessionCompiledMixedPlanA1},
+        {"testLiveRenderLoopConsumesSignalHistoryA2", testLiveRenderLoopConsumesSignalHistoryA2},
+        {"testStagedBundleActivationAndRetentionA3S4", testStagedBundleActivationAndRetentionA3S4},
+        {"testUnrelatedSwapPreservesAnalysisStateA4", testUnrelatedSwapPreservesAnalysisStateA4},
+        {"testSharedStatefulControlSignalA9", testSharedStatefulControlSignalA9},
+        {"testDroppedQuantumGapHandlingA5", testDroppedQuantumGapHandlingA5},
+        {"testFairBoundedDrainingA6", testFairBoundedDrainingA6},
+        {"testSignalHistoryWarmupA10", testSignalHistoryWarmupA10},
+        {"testSignalHistoryRewindS15", testSignalHistoryRewindS15},
+        {"testNumericSafetyFltMaxA11", testNumericSafetyFltMaxA11},
+        {"testPublicPrepareValidationA12", testPublicPrepareValidationA12},
+        {"testRenderScheduleAndSignalWidthA13A14", testRenderScheduleAndSignalWidthA13A14},
+        {"testSignalWidthMatchA14", testSignalWidthMatchA14},
+        {"testOnsetIntervalAcrossFrameRatesA16", testOnsetIntervalAcrossFrameRatesA16},
+        {"testSpectrumBinSelectionS16", testSpectrumBinSelectionS16},
+    };
+    int failed = 0;
+    for (const auto& [name, fn] : tests) {
+        try {
+            fn();
+        } catch (const std::exception& error) {
+            std::cerr << "FAIL [" << name << "]: " << error.what() << '\n';
+            ++failed;
+        }
+    }
+    if (failed > 0) {
+        std::cerr << failed << " test(s) failed\n";
         return 1;
     }
+    std::cout << "Realtime analysis, taps and signal history checks passed\n";
+    return 0;
 }

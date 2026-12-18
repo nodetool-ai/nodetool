@@ -1,6 +1,7 @@
 #pragma once
 // Audio tap rings, analysis processor (level RMS/peak, FFT spectrum, spectral-flux
-// onset), and dedicated AnalysisThread (realtime design 3.3 F20, 5.4, 7, 8 D7h, 10.4).
+// onset, shared audio-to-render controls), state preservation store, and dedicated
+// AnalysisThread (realtime design 3.3 F20, 5.4, 7, 8 D7h, 10.4, 11.3).
 #include "plan.h"
 #include "signal_history.h"
 #include <array>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace nt::realtime {
@@ -47,6 +49,8 @@ public:
     ~TapRing() = default;
     TapRing(const TapRing&) = delete;
     TapRing& operator=(const TapRing&) = delete;
+    TapRing(TapRing&&) = delete;
+    TapRing& operator=(TapRing&&) = delete;
 
     // Audio render thread only. Zero alloc, zero lock.
     bool tryPush(std::uint64_t streamFrame,
@@ -73,21 +77,82 @@ private:
     std::atomic<std::uint64_t> m_popped{0};
 };
 
-enum class AnalysisKind { Level, Spectrum, Onset };
+enum class AnalysisKind { Level, Spectrum, Onset, Control };
 enum class LevelMode { Rms, Peak };
 
 struct AnalysisSpec {
     std::uint32_t id = 0;
     std::string node;
-    std::uint32_t tapSinkIndex = 0; // index into plan["audio"]["sinks"]
+    std::uint32_t tapSinkIndex = 0;    // index into plan["audio"]["sinks"] (tap kinds)
     AnalysisKind kind = AnalysisKind::Level;
-    std::uint32_t windowSize = 128; // power of 2 in [128, 4096]
-    std::uint32_t hopSize = 128;    // multiple of 128, <= windowSize
+    std::uint32_t windowSize = 128;    // power of 2 in [128, 4096] (tap kinds)
+    std::uint32_t hopSize = 128;       // multiple of 128, <= windowSize (tap kinds)
     LevelMode mode = LevelMode::Rms;
     double bandLowHz = 0.0;
     double bandHighHz = 24000.0;
     double threshold = 0.15;
     double smoothing = 0.0;
+    std::uint32_t controlRegister = 0; // audio-domain control register (AnalysisKind::Control)
+    std::uint32_t width = 1;           // 1 for tap kinds; 1..4 for Control
+};
+
+// Binding for one audio-domain stateful control register published directly to
+// SignalHistory on each audio quantum (design 5.4, zero alloc, zero lock).
+struct ControlSignalBinding {
+    std::uint32_t signalId = 0;
+    std::uint32_t controlRegister = 0;
+    std::uint32_t width = 1;
+    std::shared_ptr<SignalHistory> history; // single writer: audio render (or offline host) thread
+};
+
+// Persistent per-channel analysis state preserved across coordinated plan swaps
+// (design 11.3). Owned by AnalysisStateStore and shared with consecutive
+// AnalysisProcessor revisions. Immutable config + SignalHistory pointer are set
+// at construction; runtime buffers are mutated exclusively by the single analysis
+// thread (or offline host thread) after activation.
+struct AnalysisChannelBlock;
+
+// Prepare-thread-only store linking unchanged analysis channels across swaps so
+// unrelated edits (e.g. shader uniforms) never reset 4096-sample FFT windows,
+// smoothing, or SignalHistory entries. Mirrors AudioStateStore commit/discard/collect.
+class AnalysisStateStore {
+public:
+    AnalysisStateStore() = default;
+    ~AnalysisStateStore() = default;
+    AnalysisStateStore(const AnalysisStateStore&) = delete;
+    AnalysisStateStore& operator=(const AnalysisStateStore&) = delete;
+
+    // Prepare thread only. Looks up an existing committed block by canonical key
+    // or stages a newly constructed block via `factory`.
+    std::shared_ptr<AnalysisChannelBlock> acquire(
+        const std::string& key,
+        bool& created,
+        std::shared_ptr<AnalysisChannelBlock> (*factory)(const AnalysisSpec&, std::uint32_t, std::uint32_t),
+        const AnalysisSpec& spec,
+        std::uint32_t sampleRate,
+        std::uint32_t channels);
+
+    // Prepare thread only. Looks up or stages a SignalHistory for a shared control signal.
+    std::shared_ptr<SignalHistory> acquireControl(const std::string& key,
+                                                  std::uint32_t width,
+                                                  bool& created);
+
+    void commit();
+    void discard();
+    std::size_t collect();
+    std::size_t size() const noexcept { return m_committed.size() + m_committedControls.size(); }
+
+private:
+    std::unordered_map<std::string, std::shared_ptr<AnalysisChannelBlock>> m_committed;
+    std::unordered_map<std::string, std::shared_ptr<AnalysisChannelBlock>> m_staged;
+    std::unordered_map<std::string, std::shared_ptr<SignalHistory>> m_committedControls;
+    std::unordered_map<std::string, std::shared_ptr<SignalHistory>> m_stagedControls;
+};
+
+struct AnalysisPrepareOptions {
+    // Borrowed for the prepare() call. When set, compatible analysis channels
+    // link existing state blocks across swaps (design 11.3).
+    AnalysisStateStore* states = nullptr;
 };
 
 // Pure-C++ deterministic analysis engine shared by AnalysisThread (live) and
@@ -98,22 +163,25 @@ struct AnalysisSpec {
 // - Mutated exclusively by one thread (analysis thread in live mode, host thread
 //   in offline mode). Zero allocations in processQuantum().
 class AnalysisProcessor {
-    struct Channel;
+    struct ChannelBinding;
 
 public:
     struct Prepared {
         std::unique_ptr<AnalysisProcessor> processor;
         std::shared_ptr<SignalHistoryBank> signals;
         std::vector<std::uint32_t> tapSinkIndices; // unique sorted tap sink indices
+        std::vector<ControlSignalBinding> controlSignals;
+        std::size_t linkedChannels = 0;
         std::optional<Diagnostic> error;
     };
 
-    static Prepared prepare(const Plan& plan);
+    static Prepared prepare(const Plan& plan, AnalysisPrepareOptions options = {});
     static Prepared prepare(std::uint32_t sampleRate,
                             std::uint32_t channels,
-                            std::span<const AnalysisSpec> specs);
+                            std::span<const AnalysisSpec> specs,
+                            AnalysisPrepareOptions options = {});
 
-    AnalysisProcessor(std::vector<Channel> channelsState,
+    AnalysisProcessor(std::vector<ChannelBinding> channelsState,
                       std::shared_ptr<SignalHistoryBank> signals);
     ~AnalysisProcessor();
     AnalysisProcessor(const AnalysisProcessor&) = delete;
@@ -135,11 +203,11 @@ public:
     const std::shared_ptr<SignalHistoryBank>& signals() const noexcept { return m_signals; }
     std::size_t channelCount() const noexcept;
     // Latest computed normalized FFT magnitude spectrum (bins 0..windowSize/2)
-    // for channel `index` (empty for Level channels). Owner thread only.
+    // for channel `index` (empty for Level/Control channels). Owner thread only.
     std::span<const float> latestSpectrum(std::size_t index) const noexcept;
 
 private:
-    std::vector<Channel> m_analysis;
+    std::vector<ChannelBinding> m_analysis;
     std::shared_ptr<SignalHistoryBank> m_signals;
 };
 
@@ -156,6 +224,7 @@ struct AnalysisBundle {
         std::uint32_t sinkIndex = 0;
         std::shared_ptr<TapRing> ring;
     };
+    std::uint64_t revision = 0;
     std::unique_ptr<AnalysisProcessor> processor;
     std::shared_ptr<SignalHistoryBank> signals;
     std::vector<TapBinding> taps;
@@ -166,9 +235,10 @@ struct AnalysisBundle {
 // entries into SignalHistoryBank. Never runs on the audio callback.
 //
 // Thread affinity:
-// - Host/prepare thread: constructor, setPlan(), clearPlan(), destructor.
-// - Any thread: stats(), activeSignals().
-// - Analysis worker thread (internal): drains TapRings and runs AnalysisProcessor.
+// - Host/prepare thread: constructor, setBundle(), stageBundle(), clearBundle(), destructor.
+// - Audio render thread: activateRevision() (lock-free atomic store, zero alloc).
+// - Any thread: stats(), activeSignals(), activeRevision(), signalHistoryForRevision().
+// - Analysis worker thread (internal): drains TapRings fairly and activates staged bundles.
 class AnalysisThread {
     struct Impl;
 
@@ -178,13 +248,27 @@ public:
     AnalysisThread(const AnalysisThread&) = delete;
     AnalysisThread& operator=(const AnalysisThread&) = delete;
 
-    // Prepare/host thread: replaces the active analysis bundle. The previous
-    // bundle is destroyed off the audio thread once the worker releases it.
+    // Prepare/host thread: immediate activation (standalone usage & tests).
+    // Retired bundles are always destroyed outside the lock.
     void setBundle(std::unique_ptr<AnalysisBundle> bundle);
     void clearBundle();
 
-    // Thread-safe: returns the currently installed SignalHistoryBank (may be null).
+    // Prepare/host thread: stages a revision bundle without replacing the active
+    // bundle or visible SignalHistoryBank until the audio thread applies `revision`
+    // at a quantum boundary via activateRevision().
+    void stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle);
+
+    // Audio render thread (lock-free, zero alloc): signals that the audio thread
+    // has switched to `revision` at a quantum boundary so the worker drains prior
+    // rings and activates the staged bundle for `revision`.
+    void activateRevision(std::uint64_t revision) noexcept;
+
+    // Thread-safe: returns the SignalHistoryBank of the activated revision (may be null).
+    // Never contends with bundle destruction.
     std::shared_ptr<const SignalHistoryBank> activeSignals() const;
+    // Thread-safe: returns the SignalHistoryBank staged/active for `revision` (or null).
+    std::shared_ptr<const SignalHistoryBank> signalHistoryForRevision(std::uint64_t revision) const;
+    std::uint64_t activeRevision() const noexcept;
     AnalysisThreadStats stats() const noexcept;
 
 private:

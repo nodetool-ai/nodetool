@@ -1,5 +1,6 @@
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/math.h"
+#include "plan_analysis.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -226,6 +227,7 @@ struct ControlExecutor::Storage {
 
     std::uint64_t evaluate(const TickContext& tick, bool advance, std::uint64_t stepNumber,
                            const SignalHistoryBank* signals,
+                           bool recordSignalStats,
                            std::uint64_t& lateReads, std::uint64_t& staleReads) noexcept {
         std::uint64_t evaluated = 0;
         for (const auto& instruction : instructions) {
@@ -302,9 +304,10 @@ struct ControlExecutor::Storage {
                             (std::isfinite(rawFrame) && rawFrame > 0.0)
                                 ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
                                 : 0;
+                        const bool consume = !advance && recordSignalStats;
                         const auto res = history->readAt(
-                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, !advance);
-                        if (!advance) {
+                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, consume);
+                        if (consume) {
                             if (res.late) { ++lateReads; }
                             if (res.stale) { ++staleReads; }
                         }
@@ -406,10 +409,12 @@ void ControlExecutor::reset() noexcept {
 }
 
 ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
-    return tick(context, nullptr);
+    return tick(context, nullptr, true);
 }
 
-ControlTickResult ControlExecutor::tick(const TickContext& context, const SignalHistoryBank* signals) noexcept {
+ControlTickResult ControlExecutor::tick(const TickContext& context,
+                                        const SignalHistoryBank* signals,
+                                        bool recordSignalStats) noexcept {
     auto& data = *storage_;
     const double steps = context.seconds * data.sampleRate / data.quantum;
     if (!std::isfinite(steps) || steps < 0 || steps >= 0x1p53 || context.seconds < data.lastSeconds ||
@@ -421,7 +426,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context, const Signal
     std::uint64_t lateReads = 0;
     std::uint64_t staleReads = 0;
     if (!data.hasState) {
-        const auto operations = data.evaluate(context, false, 0, signals, lateReads, staleReads);
+        const auto operations = data.evaluate(context, false, 0, signals, recordSignalStats, lateReads, staleReads);
         data.completed = target; data.lastSeconds = context.seconds;
         return {true, 0, 0, operations, lateReads, staleReads};
     }
@@ -472,7 +477,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context, const Signal
                 step.seconds = static_cast<double>(s) * data.quantum / data.sampleRate;
                 step.beats = context.beats - (context.seconds - step.seconds) * context.beatsPerSecond;
                 step.frame = s;
-                operations += data.evaluate(step, true, s, signals, lateReads, staleReads);
+                operations += data.evaluate(step, true, s, signals, false, lateReads, staleReads);
                 stepped = true;
             }
         }
@@ -486,11 +491,11 @@ ControlTickResult ControlExecutor::tick(const TickContext& context, const Signal
         step.seconds = static_cast<double>(data.completed) * data.quantum / data.sampleRate;
         step.beats = context.beats - (context.seconds - step.seconds) * context.beatsPerSecond;
         step.frame = data.completed;
-        operations += data.evaluate(step, true, data.completed, signals, lateReads, staleReads);
+        operations += data.evaluate(step, true, data.completed, signals, false, lateReads, staleReads);
         stepped = true;
     }
     if (stepped) { data.publishSnapshots(); }
-    operations += data.evaluate(context, false, 0, signals, lateReads, staleReads);
+    operations += data.evaluate(context, false, 0, signals, recordSignalStats, lateReads, staleReads);
     data.lastSeconds = context.seconds;
     return {true, count, missing - count, operations, lateReads, staleReads};
 }
@@ -510,6 +515,13 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
         const auto count = control.at("registers").get<unsigned>();
         if (count > 100000) { return failure("register", "Too many registers"); }
         data->registers.resize(count);
+        const bool hasAnalysis = plan.contains("analysis");
+        detail::ValidatedAnalysisInfo analysisInfo;
+        if (domain == ControlDomain::render && hasAnalysis) {
+            if (const auto analysisError = detail::validatePlanAnalysis(plan, nullptr, &analysisInfo)) {
+                return {nullptr, analysisError};
+            }
+        }
         std::vector<const Plan*> operations;
         std::vector<Instruction> unsorted;
         std::vector<std::optional<std::size_t>> producers(count);
@@ -537,19 +549,24 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                 if (found->op == Op::signalRead) {
                     if (domain != ControlDomain::render) { return failure("signal_domain", "signal.read is only valid in the render domain"); }
                     if (size != 1 && size != 2) { return failure("control_values", name); }
-                    const double rawId = values[0].get<double>();
-                    if (!std::isfinite(rawId) || rawId < 0 || rawId > 99999 || std::floor(rawId) != rawId) {
+                    std::uint32_t sigId = 0;
+                    if (!detail::readBoundedUint(values[0], 0, detail::kMaxAnalysisId, sigId)) {
                         return failure("control_values", "Invalid signal id");
                     }
-                    unsigned signalWidth = 1;
-                    if (size == 2) {
-                        const double rawWidth = values[1].get<double>();
-                        if (!std::isfinite(rawWidth) || rawWidth < 1 || rawWidth > 4 || std::floor(rawWidth) != rawWidth) {
-                            return failure("control_values", "Invalid signal width");
-                        }
-                        signalWidth = static_cast<unsigned>(rawWidth);
+                    std::uint32_t signalWidth = 1;
+                    if (size == 2 && !detail::readBoundedUint(values[1], 1, 4, signalWidth)) {
+                        return failure("control_values", "Invalid signal width");
                     }
-                    instruction.signalId = static_cast<std::uint32_t>(rawId);
+                    if (hasAnalysis) {
+                        const auto it = analysisInfo.signalWidths.find(sigId);
+                        if (it == analysisInfo.signalWidths.end()) {
+                            return failure("missing_signal", "signal.read references an undeclared analysis signal");
+                        }
+                        if (signalWidth != it->second) {
+                            return failure("signal_width", "signal.read width does not match analysis producer width");
+                        }
+                    }
+                    instruction.signalId = sigId;
                     instruction.literal.width = signalWidth;
                 } else {
                     if ((found->op == Op::constant && (size < 1 || size > 4)) ||

@@ -1,8 +1,11 @@
 #include "nodetool/realtime/analysis.h"
 #include "nodetool/realtime/math.h"
+#include "plan_analysis.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <limits>
 #include <set>
 #include <unordered_set>
 #ifndef __EMSCRIPTEN__
@@ -14,6 +17,11 @@
 namespace nt::realtime {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+constexpr std::uint32_t kQuantumFrames = 128;
+#ifndef __EMSCRIPTEN__
+constexpr std::size_t kMaxQuantaPerTapPerPass = 4;
+constexpr std::size_t kRetainedBankHistory = 16;
+#endif
 
 std::size_t nextPowerOfTwo(std::size_t value) noexcept {
     std::size_t power = 1;
@@ -23,6 +31,30 @@ std::size_t nextPowerOfTwo(std::size_t value) noexcept {
 
 bool isValidWindowSize(std::uint32_t n) noexcept {
     return n == 128 || n == 256 || n == 512 || n == 1024 || n == 2048 || n == 4096;
+}
+
+std::string encodeChannelKey(const AnalysisSpec& spec, std::uint32_t sampleRate, std::uint32_t channels) {
+    const char* kind = "level";
+    if (spec.kind == AnalysisKind::Spectrum) { kind = "spectrum"; }
+    else if (spec.kind == AnalysisKind::Onset) { kind = "onset"; }
+    const char* mode = spec.mode == LevelMode::Peak ? "peak" : "rms";
+    return Plan::array({
+        spec.node,
+        kind,
+        spec.windowSize,
+        spec.hopSize,
+        mode,
+        spec.bandLowHz,
+        spec.bandHighHz,
+        spec.threshold,
+        spec.smoothing,
+        sampleRate,
+        channels
+    }).dump();
+}
+
+std::string encodeControlSignalKey(const AnalysisSpec& spec, std::uint32_t sampleRate) {
+    return Plan::array({"control", spec.node, spec.width, sampleRate}).dump();
 }
 
 // Deterministic iterative radix-2 Cooley-Tukey FFT using precomputed twiddle
@@ -60,7 +92,252 @@ void runRadix2Fft(std::vector<double>& re,
         }
     }
 }
+
+std::optional<Diagnostic> validateSpecCanonical(std::uint32_t sampleRate,
+                                                const AnalysisSpec& spec) {
+    const std::string nodeName = spec.node.empty() ? "$analysis" : spec.node;
+    if (spec.id > detail::kMaxAnalysisId) {
+        return Diagnostic{nodeName, "analysis", "Analysis signal id exceeds maximum (99999)"};
+    }
+    if (spec.kind == AnalysisKind::Control) {
+        if (spec.controlRegister > detail::kMaxAnalysisId) {
+            return Diagnostic{nodeName, "analysis", "Control signal register exceeds maximum (99999)"};
+        }
+        if (spec.width < 1u || spec.width > 4u) {
+            return Diagnostic{nodeName, "analysis", "Control signal width must be in [1, 4]"};
+        }
+        return std::nullopt;
+    }
+    if (spec.tapSinkIndex > detail::kMaxAnalysisId) {
+        return Diagnostic{nodeName, "analysis_tap", "Analysis tap index exceeds maximum (99999)"};
+    }
+    if (spec.width != 1u) {
+        return Diagnostic{nodeName, "analysis", "Tap analysis signals are scalar (width 1)"};
+    }
+    if (!isValidWindowSize(spec.windowSize)) {
+        return Diagnostic{nodeName, "analysis", "Window size must be a power of 2 between 128 and 4096"};
+    }
+    if (spec.hopSize == 0 || spec.hopSize % kQuantumFrames != 0 || spec.hopSize > spec.windowSize) {
+        return Diagnostic{nodeName, "analysis", "Hop size must be a multiple of 128 and <= windowSize"};
+    }
+    if (!std::isfinite(spec.smoothing) || spec.smoothing < 0.0 || spec.smoothing > 0.9999) {
+        return Diagnostic{nodeName, "analysis", "Smoothing must be finite and in [0, 0.9999]"};
+    }
+    if (spec.kind == AnalysisKind::Spectrum) {
+        const double nyquist = static_cast<double>(sampleRate) * 0.5;
+        if (!std::isfinite(spec.bandLowHz) || !std::isfinite(spec.bandHighHz) ||
+            spec.bandLowHz < 0.0 || spec.bandLowHz > nyquist ||
+            spec.bandHighHz <= 0.0 || spec.bandHighHz > nyquist ||
+            spec.bandLowHz >= spec.bandHighHz) {
+            return Diagnostic{nodeName, "analysis", "Spectrum band must satisfy 0 <= bandLowHz < bandHighHz <= Nyquist"};
+        }
+    }
+    if (spec.kind == AnalysisKind::Onset) {
+        if (!std::isfinite(spec.threshold) || spec.threshold < 0.0 || spec.threshold > 100.0) {
+            return Diagnostic{nodeName, "analysis", "Onset threshold must be finite and in [0, 100]"};
+        }
+    }
+    return std::nullopt;
+}
 } // namespace
+
+// Shared persistent analysis state for one tap-backed channel (level/spectrum/onset).
+// Immutable configuration + `history` shared_ptr are set once at construction.
+// Runtime sample rings, FFT scratch, gap tracking, and smoothing are mutated
+// exclusively by the single analysis thread (live) or host thread (offline).
+struct AnalysisChannelBlock {
+    AnalysisKind kind = AnalysisKind::Level;
+    std::uint32_t windowSize = 128;
+    std::uint32_t hopSize = 128;
+    LevelMode mode = LevelMode::Rms;
+    double threshold = 0.15;
+    double smoothing = 0.0;
+    std::shared_ptr<SignalHistory> history;
+
+    // Circular sample history in double precision so stereo downmix of large
+    // finite float32 samples cannot overflow to Inf/NaN (A11/S12).
+    std::vector<double> monoRing;
+    std::vector<double> ch0Ring;
+    std::vector<double> ch1Ring;
+    std::uint32_t ringPos = 0;
+    std::uint32_t validSamples = 0;
+    bool hasExpectedFrame = false;
+    std::uint64_t expectedNextFrame = 0;
+    std::uint64_t epochStartFrame = 0;
+    double smoothedValue = 0.0;
+    bool hasSmoothed = false;
+    bool inOnset = false;
+
+    // Preallocated FFT tables and scratch (Spectrum & Onset).
+    std::vector<double> window;
+    double windowEnergy = 1.0;
+    std::vector<std::uint32_t> bitRev;
+    std::vector<double> cosTable;
+    std::vector<double> sinTable;
+    std::vector<double> fftRe;
+    std::vector<double> fftIm;
+    std::vector<float> magSpectrum;
+    std::vector<double> prevMag;
+    bool hasPrevMag = false;
+    std::uint32_t binLow = 0;
+    std::uint32_t binHigh = 0;
+    bool hasBins = true;
+};
+
+namespace {
+std::shared_ptr<AnalysisChannelBlock> createChannelBlock(const AnalysisSpec& spec,
+                                                         std::uint32_t sampleRate,
+                                                         std::uint32_t /*channels*/) {
+    auto block = std::make_shared<AnalysisChannelBlock>();
+    block->kind = spec.kind;
+    block->windowSize = spec.windowSize;
+    block->hopSize = spec.hopSize;
+    block->mode = spec.mode;
+    block->threshold = spec.threshold;
+    block->smoothing = spec.smoothing;
+    const SignalMode sigMode = (spec.kind == AnalysisKind::Onset) ? SignalMode::Pulse : SignalMode::Sample;
+    block->history = std::make_shared<SignalHistory>(
+        spec.windowSize, spec.hopSize, 1u, SignalHistory::kDefaultCapacity, sigMode);
+
+    const std::size_t n = spec.windowSize;
+    if (spec.kind == AnalysisKind::Level) {
+        block->ch0Ring.assign(n, 0.0);
+        block->ch1Ring.assign(n, 0.0);
+    } else {
+        block->monoRing.assign(n, 0.0);
+        block->window.resize(n);
+        double energy = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const double angle = 2.0 * kPi * static_cast<double>(i) / static_cast<double>(n - 1);
+            // cos(x) = sin(x + pi/2) via deterministic project sine (RT-N6).
+            const double w = 0.5 * (1.0 - math::sine(angle + kPi * 0.5));
+            block->window[i] = w;
+            energy += w * w;
+        }
+        block->windowEnergy = energy > 0.0 ? energy : 1.0;
+
+        block->bitRev.resize(n);
+        unsigned bits = 0;
+        for (std::size_t tmp = n; tmp > 1; tmp >>= 1u) { ++bits; }
+        for (std::size_t i = 0; i < n; ++i) {
+            std::uint32_t rev = 0;
+            for (unsigned b = 0; b < bits; ++b) {
+                if ((i & (std::size_t{1} << b)) != 0) {
+                    rev |= (1u << (bits - 1u - b));
+                }
+            }
+            block->bitRev[i] = rev;
+        }
+        block->cosTable.resize(n / 2);
+        block->sinTable.resize(n / 2);
+        for (std::size_t i = 0; i < n / 2; ++i) {
+            const double theta = -2.0 * kPi * static_cast<double>(i) / static_cast<double>(n);
+            block->cosTable[i] = math::sine(theta + kPi * 0.5);
+            block->sinTable[i] = math::sine(theta);
+        }
+        block->fftRe.assign(n, 0.0);
+        block->fftIm.assign(n, 0.0);
+        const std::size_t bins = n / 2 + 1;
+        block->magSpectrum.assign(bins, 0.0f);
+        block->prevMag.assign(bins, 0.0);
+
+        // S16: select FFT bins whose bin center k * (sampleRate / N) lies inside [lowHz, highHz].
+        // Strictly reject DC bin 0 whenever bandLowHz > 0, and return zero power when no bin center
+        // falls inside a sub-bin band.
+        const double nyquist = static_cast<double>(sampleRate) * 0.5;
+        const double lowHz = std::clamp(spec.bandLowHz, 0.0, nyquist);
+        const double highHz = std::clamp(spec.bandHighHz, lowHz, nyquist);
+        const double binHz = static_cast<double>(sampleRate) / static_cast<double>(n);
+        std::size_t kLow = 0;
+        if (lowHz > 0.0) {
+            const double rawLow = std::ceil(lowHz / binHz - 1e-9);
+            kLow = rawLow <= 1.0 ? 1u : static_cast<std::size_t>(rawLow);
+        }
+        const double rawHigh = std::floor(highHz / binHz + 1e-9);
+        const std::size_t kHigh = rawHigh < 0.0
+            ? 0u
+            : std::min<std::size_t>(bins - 1, static_cast<std::size_t>(rawHigh));
+        if (kLow < bins && kLow <= kHigh && !(lowHz > 0.0 && kHigh == 0)) {
+            block->binLow = static_cast<std::uint32_t>(kLow);
+            block->binHigh = static_cast<std::uint32_t>(kHigh);
+            block->hasBins = true;
+        } else {
+            block->binLow = 0;
+            block->binHigh = 0;
+            block->hasBins = false;
+        }
+    }
+    return block;
+}
+} // namespace
+
+std::shared_ptr<AnalysisChannelBlock> AnalysisStateStore::acquire(
+    const std::string& key,
+    bool& created,
+    std::shared_ptr<AnalysisChannelBlock> (*factory)(const AnalysisSpec&, std::uint32_t, std::uint32_t),
+    const AnalysisSpec& spec,
+    std::uint32_t sampleRate,
+    std::uint32_t channels) {
+    if (const auto it = m_committed.find(key); it != m_committed.end()) {
+        created = false;
+        return it->second;
+    }
+    created = true;
+    auto block = factory(spec, sampleRate, channels);
+    m_staged[key] = block;
+    return block;
+}
+
+std::shared_ptr<SignalHistory> AnalysisStateStore::acquireControl(const std::string& key,
+                                                                  std::uint32_t width,
+                                                                  bool& created) {
+    if (const auto it = m_committedControls.find(key); it != m_committedControls.end()) {
+        created = false;
+        return it->second;
+    }
+    created = true;
+    auto hist = std::make_shared<SignalHistory>(
+        0u, kQuantumFrames, width, SignalHistory::kDefaultCapacity, SignalMode::Sample);
+    m_stagedControls[key] = hist;
+    return hist;
+}
+
+void AnalysisStateStore::commit() {
+    for (auto& [key, block] : m_staged) {
+        m_committed[key] = std::move(block);
+    }
+    m_staged.clear();
+    for (auto& [key, hist] : m_stagedControls) {
+        m_committedControls[key] = std::move(hist);
+    }
+    m_stagedControls.clear();
+}
+
+void AnalysisStateStore::discard() {
+    m_staged.clear();
+    m_stagedControls.clear();
+}
+
+std::size_t AnalysisStateStore::collect() {
+    std::size_t removed = 0;
+    for (auto it = m_committed.begin(); it != m_committed.end();) {
+        if (it->second.use_count() == 1) {
+            it = m_committed.erase(it);
+            ++removed;
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_committedControls.begin(); it != m_committedControls.end();) {
+        if (it->second.use_count() == 1) {
+            it = m_committedControls.erase(it);
+            ++removed;
+        } else {
+            ++it;
+        }
+    }
+    return removed;
+}
 
 TapRing::TapRing(std::size_t capacity)
     : m_capacity(nextPowerOfTwo(std::max<std::size_t>(capacity, 2))),
@@ -104,36 +381,15 @@ bool TapRing::tryPop(TapQuantum& out) noexcept {
     return true;
 }
 
-struct AnalysisProcessor::Channel {
-    AnalysisSpec spec;
-    SignalHistory* history = nullptr; // non-owning; owned by m_signals
-    // Circular sample history of length windowSize * maxChannels (for Level)
-    // and mono history of length windowSize (for Spectrum/Onset).
-    std::vector<float> monoRing;
-    std::vector<float> ch0Ring;
-    std::vector<float> ch1Ring;
-    std::uint32_t ringPos = 0;
-    std::uint64_t samplesSeen = 0;
-    std::uint32_t sinceLastHop = 0;
-    double smoothedValue = 0.0;
-    bool hasSmoothed = false;
-    bool inOnset = false;
-    // Preallocated FFT tables and scratch (Spectrum & Onset).
-    std::vector<double> window;
-    double windowEnergy = 1.0;
-    std::vector<std::uint32_t> bitRev;
-    std::vector<double> cosTable;
-    std::vector<double> sinTable;
-    std::vector<double> fftRe;
-    std::vector<double> fftIm;
-    std::vector<float> magSpectrum;
-    std::vector<double> prevMag;
-    bool hasPrevMag = false;
-    std::uint32_t binLow = 0;
-    std::uint32_t binHigh = 0;
+struct AnalysisProcessor::ChannelBinding {
+    std::uint32_t tapSinkIndex = 0;
+    // Shared with AnalysisStateStore so unchanged channels survive swaps.
+    // Runtime fields inside `block` are mutated exclusively by the active
+    // AnalysisThread (live) or host thread (offline).
+    std::shared_ptr<AnalysisChannelBlock> block;
 };
 
-AnalysisProcessor::AnalysisProcessor(std::vector<Channel> channelsState,
+AnalysisProcessor::AnalysisProcessor(std::vector<ChannelBinding> channelsState,
                                      std::shared_ptr<SignalHistoryBank> signals)
     : m_analysis(std::move(channelsState)),
       m_signals(std::move(signals)) {}
@@ -143,18 +399,21 @@ AnalysisProcessor::~AnalysisProcessor() = default;
 std::size_t AnalysisProcessor::channelCount() const noexcept { return m_analysis.size(); }
 
 std::span<const float> AnalysisProcessor::latestSpectrum(std::size_t index) const noexcept {
-    if (index >= m_analysis.size()) { return {}; }
-    return m_analysis[index].magSpectrum;
+    if (index >= m_analysis.size() || !m_analysis[index].block) { return {}; }
+    return m_analysis[index].block->magSpectrum;
 }
 
 void AnalysisProcessor::reset() noexcept {
-    for (auto& ch : m_analysis) {
-        std::fill(ch.monoRing.begin(), ch.monoRing.end(), 0.0f);
-        std::fill(ch.ch0Ring.begin(), ch.ch0Ring.end(), 0.0f);
-        std::fill(ch.ch1Ring.begin(), ch.ch1Ring.end(), 0.0f);
+    for (auto& binding : m_analysis) {
+        auto& ch = *binding.block;
+        std::fill(ch.monoRing.begin(), ch.monoRing.end(), 0.0);
+        std::fill(ch.ch0Ring.begin(), ch.ch0Ring.end(), 0.0);
+        std::fill(ch.ch1Ring.begin(), ch.ch1Ring.end(), 0.0);
         ch.ringPos = 0;
-        ch.samplesSeen = 0;
-        ch.sinceLastHop = 0;
+        ch.validSamples = 0;
+        ch.hasExpectedFrame = false;
+        ch.expectedNextFrame = 0;
+        ch.epochStartFrame = 0;
         ch.smoothedValue = 0.0;
         ch.hasSmoothed = false;
         ch.inOnset = false;
@@ -167,122 +426,118 @@ void AnalysisProcessor::reset() noexcept {
 
 AnalysisProcessor::Prepared AnalysisProcessor::prepare(std::uint32_t sampleRate,
                                                        std::uint32_t channels,
-                                                       std::span<const AnalysisSpec> specs) {
+                                                       std::span<const AnalysisSpec> specs,
+                                                       AnalysisPrepareOptions options) {
     Prepared result;
     if ((sampleRate != 44100 && sampleRate != 48000) || (channels != 1 && channels != 2)) {
         result.error = Diagnostic{"$analysis", "session", "Unsupported sample rate or channel layout"};
         return result;
     }
-    auto bank = std::make_shared<SignalHistoryBank>();
-    std::vector<Channel> state;
-    state.reserve(specs.size());
-    std::unordered_set<std::uint32_t> seenIds;
-    std::set<std::uint32_t> uniqueTaps;
+    if (specs.size() > detail::kMaxAnalysisItems) {
+        result.error = Diagnostic{"$analysis", "limit", "Too many analysis entries (max 10000)"};
+        return result;
+    }
 
+    // Validate EVERY spec before acquiring or mutating AnalysisStateStore (fail-closed).
+    std::unordered_set<std::uint32_t> seenIds;
+    std::unordered_set<std::string> seenNodes;
     for (const auto& spec : specs) {
         const std::string nodeName = spec.node.empty() ? "$analysis" : spec.node;
         if (!seenIds.insert(spec.id).second) {
             result.error = Diagnostic{nodeName, "duplicate_analysis", "Duplicate analysis signal id"};
             return result;
         }
-        if (!isValidWindowSize(spec.windowSize)) {
-            result.error = Diagnostic{nodeName, "analysis", "Window size must be a power of 2 between 128 and 4096"};
+        if (!spec.node.empty() && !seenNodes.insert(spec.node).second) {
+            result.error = Diagnostic{nodeName, "duplicate_analysis", "Duplicate analysis node"};
             return result;
         }
-        if (spec.hopSize == 0 || spec.hopSize % 128 != 0 || spec.hopSize > spec.windowSize) {
-            result.error = Diagnostic{nodeName, "analysis", "Hop size must be a multiple of 128 and <= windowSize"};
+        if (const auto err = validateSpecCanonical(sampleRate, spec)) {
+            result.error = err;
             return result;
         }
-        if (!std::isfinite(spec.smoothing) || spec.smoothing < 0.0 || spec.smoothing >= 1.0) {
-            result.error = Diagnostic{nodeName, "analysis", "Smoothing must be in [0, 1)"};
-            return result;
+    }
+
+    auto bank = std::make_shared<SignalHistoryBank>();
+    std::vector<ChannelBinding> state;
+    state.reserve(specs.size());
+    std::set<std::uint32_t> uniqueTaps;
+    std::size_t linked = 0;
+
+    for (const auto& spec : specs) {
+        if (spec.kind == AnalysisKind::Control) {
+            std::shared_ptr<SignalHistory> hist;
+            if (options.states && !spec.node.empty()) {
+                bool created = true;
+                hist = options.states->acquireControl(encodeControlSignalKey(spec, sampleRate), spec.width, created);
+                if (!created) { ++linked; }
+            } else {
+                hist = std::make_shared<SignalHistory>(
+                    0u, kQuantumFrames, spec.width, SignalHistory::kDefaultCapacity, SignalMode::Sample);
+            }
+            if (!bank->attach(spec.id, hist)) {
+                result.error = Diagnostic{spec.node.empty() ? "$analysis" : spec.node, "analysis", "Failed to attach control signal"};
+                return result;
+            }
+            result.controlSignals.push_back({spec.id, spec.controlRegister, spec.width, std::move(hist)});
+            continue;
         }
+
         uniqueTaps.insert(spec.tapSinkIndex);
-
-        Channel ch;
-        ch.spec = spec;
-        ch.history = &bank->create(spec.id, spec.windowSize, spec.hopSize, 1);
-        const std::size_t n = spec.windowSize;
-        if (spec.kind == AnalysisKind::Level) {
-            ch.ch0Ring.assign(n, 0.0f);
-            ch.ch1Ring.assign(n, 0.0f);
+        std::shared_ptr<AnalysisChannelBlock> block;
+        if (options.states && !spec.node.empty()) {
+            bool created = true;
+            block = options.states->acquire(
+                encodeChannelKey(spec, sampleRate, channels),
+                created,
+                &createChannelBlock,
+                spec,
+                sampleRate,
+                channels);
+            if (!created) { ++linked; }
         } else {
-            ch.monoRing.assign(n, 0.0f);
-            ch.window.resize(n);
-            double energy = 0.0;
-            for (std::size_t i = 0; i < n; ++i) {
-                const double angle = 2.0 * kPi * static_cast<double>(i) / static_cast<double>(n - 1);
-                // cos(x) = sin(x + pi/2) via deterministic project sine (RT-N6).
-                const double w = 0.5 * (1.0 - math::sine(angle + kPi * 0.5));
-                ch.window[i] = w;
-                energy += w * w;
-            }
-            ch.windowEnergy = energy > 0.0 ? energy : 1.0;
-
-            ch.bitRev.resize(n);
-            unsigned bits = 0;
-            for (std::size_t tmp = n; tmp > 1; tmp >>= 1u) { ++bits; }
-            for (std::size_t i = 0; i < n; ++i) {
-                std::uint32_t rev = 0;
-                for (unsigned b = 0; b < bits; ++b) {
-                    if ((i & (std::size_t{1} << b)) != 0) {
-                        rev |= (1u << (bits - 1u - b));
-                    }
-                }
-                ch.bitRev[i] = rev;
-            }
-            ch.cosTable.resize(n / 2);
-            ch.sinTable.resize(n / 2);
-            for (std::size_t i = 0; i < n / 2; ++i) {
-                const double theta = -2.0 * kPi * static_cast<double>(i) / static_cast<double>(n);
-                ch.cosTable[i] = math::sine(theta + kPi * 0.5);
-                ch.sinTable[i] = math::sine(theta);
-            }
-            ch.fftRe.assign(n, 0.0);
-            ch.fftIm.assign(n, 0.0);
-            const std::size_t bins = n / 2 + 1;
-            ch.magSpectrum.assign(bins, 0.0f);
-            ch.prevMag.assign(bins, 0.0);
-
-            const double nyquist = static_cast<double>(sampleRate) * 0.5;
-            const double lowHz = std::clamp(spec.bandLowHz, 0.0, nyquist);
-            const double highHz = std::clamp(spec.bandHighHz, lowHz, nyquist);
-            const double binHz = static_cast<double>(sampleRate) / static_cast<double>(n);
-            ch.binLow = static_cast<std::uint32_t>(
-                std::min<std::size_t>(bins - 1, static_cast<std::size_t>(std::floor(lowHz / binHz))));
-            ch.binHigh = static_cast<std::uint32_t>(
-                std::min<std::size_t>(bins - 1, static_cast<std::size_t>(std::ceil(highHz / binHz))));
-            if (ch.binHigh < ch.binLow) { ch.binHigh = ch.binLow; }
+            block = createChannelBlock(spec, sampleRate, channels);
         }
-        state.push_back(std::move(ch));
+        if (!bank->attach(spec.id, block->history)) {
+            result.error = Diagnostic{spec.node.empty() ? "$analysis" : spec.node, "analysis", "Failed to attach analysis signal"};
+            return result;
+        }
+        state.push_back({spec.tapSinkIndex, std::move(block)});
     }
 
     result.tapSinkIndices.assign(uniqueTaps.begin(), uniqueTaps.end());
+    result.linkedChannels = linked;
     result.signals = bank;
     result.processor = std::make_unique<AnalysisProcessor>(std::move(state), std::move(bank));
     return result;
 }
 
-AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan) {
+AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan, AnalysisPrepareOptions options) {
     Prepared result;
     try {
+        if (const auto err = detail::validatePlanAnalysis(plan)) {
+            result.error = err;
+            return result;
+        }
         const auto rate = plan.at("session").at("sampleRate").get<std::uint32_t>();
         const auto channels = plan.at("session").at("channels") == "mono" ? 1u : 2u;
         std::vector<AnalysisSpec> specs;
         if (plan.contains("analysis")) {
             const auto& arr = plan.at("analysis");
-            const auto& sinks = plan.at("audio").at("sinks");
             specs.reserve(arr.size());
             for (const auto& item : arr) {
                 AnalysisSpec spec;
                 spec.id = item.at("id").get<std::uint32_t>();
                 spec.node = item.at("node").get<std::string>();
-                spec.tapSinkIndex = item.at("tap").get<std::uint32_t>();
-                if (spec.tapSinkIndex >= sinks.size() || sinks[spec.tapSinkIndex].at("kind") != "tap") {
-                    result.error = Diagnostic{spec.node, "analysis_tap", "Analysis tap must reference an audio tap sink"};
-                    return result;
-                }
                 const auto kind = item.at("kind").get<std::string>();
+                if (kind == "control") {
+                    spec.kind = AnalysisKind::Control;
+                    spec.controlRegister = item.at("register").get<std::uint32_t>();
+                    spec.width = item.value("width", 1u);
+                    specs.push_back(std::move(spec));
+                    continue;
+                }
+                spec.tapSinkIndex = item.at("tap").get<std::uint32_t>();
+                spec.width = item.value("width", 1u);
                 if (kind == "level") { spec.kind = AnalysisKind::Level; }
                 else if (kind == "spectrum") { spec.kind = AnalysisKind::Spectrum; }
                 else if (kind == "onset") { spec.kind = AnalysisKind::Onset; }
@@ -291,7 +546,7 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan) {
                     return result;
                 }
                 spec.windowSize = item.at("windowSize").get<std::uint32_t>();
-                spec.hopSize = item.value("hopSize", 128u);
+                spec.hopSize = item.value("hopSize", kQuantumFrames);
                 if (item.contains("mode")) {
                     spec.mode = item.at("mode") == "peak" ? LevelMode::Peak : LevelMode::Rms;
                 }
@@ -302,7 +557,7 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan) {
                 specs.push_back(std::move(spec));
             }
         }
-        return prepare(rate, channels, specs);
+        return prepare(rate, channels, specs, options);
     } catch (const Plan::exception& error) {
         result.error = Diagnostic{"$analysis", "structure", error.what()};
         return result;
@@ -320,51 +575,77 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
     const std::uint64_t windowEndFrame = streamFrame + frames;
     std::uint64_t entriesWritten = 0;
 
-    for (auto& ch : m_analysis) {
-        if (ch.spec.tapSinkIndex != tapSinkIndex) { continue; }
-        const std::uint32_t n = ch.spec.windowSize;
+    for (auto& binding : m_analysis) {
+        if (binding.tapSinkIndex != tapSinkIndex || !binding.block) { continue; }
+        auto& ch = *binding.block;
+        const std::uint32_t n = ch.windowSize;
+
+        // A5/S6: detect dropped quanta / discontinuities so non-contiguous samples
+        // are never spliced into one analysis window and hop grid stays phase-aligned.
+        if (!ch.hasExpectedFrame) {
+            ch.hasExpectedFrame = true;
+            ch.epochStartFrame = streamFrame;
+            ch.expectedNextFrame = streamFrame;
+            if (ch.history) {
+                ch.history->setFirstDueFrame(streamFrame + n);
+            }
+        } else if (streamFrame != ch.expectedNextFrame) {
+            std::fill(ch.monoRing.begin(), ch.monoRing.end(), 0.0);
+            std::fill(ch.ch0Ring.begin(), ch.ch0Ring.end(), 0.0);
+            std::fill(ch.ch1Ring.begin(), ch.ch1Ring.end(), 0.0);
+            ch.ringPos = 0;
+            ch.validSamples = 0;
+            ch.hasPrevMag = false;
+            ch.inOnset = false;
+            std::fill(ch.prevMag.begin(), ch.prevMag.end(), 0.0);
+            if (streamFrame < ch.epochStartFrame) {
+                ch.epochStartFrame = streamFrame;
+                if (ch.history) {
+                    ch.history->setFirstDueFrame(streamFrame + n);
+                }
+            }
+        }
+        ch.expectedNextFrame = windowEndFrame;
+
         const float* c0 = planarPcm.data();
         const float* c1 = channels > 1 ? planarPcm.data() + frames : c0;
 
-        if (ch.spec.kind == AnalysisKind::Level) {
+        if (ch.kind == AnalysisKind::Level) {
             for (std::uint32_t f = 0; f < frames; ++f) {
-                const float s0 = std::isfinite(c0[f]) ? c0[f] : 0.0f;
-                const float s1 = std::isfinite(c1[f]) ? c1[f] : 0.0f;
+                const double s0 = std::isfinite(c0[f]) ? static_cast<double>(c0[f]) : 0.0;
+                const double s1 = std::isfinite(c1[f]) ? static_cast<double>(c1[f]) : 0.0;
                 ch.ch0Ring[ch.ringPos] = s0;
                 ch.ch1Ring[ch.ringPos] = s1;
                 ch.ringPos = (ch.ringPos + 1u) % n;
             }
         } else {
             for (std::uint32_t f = 0; f < frames; ++f) {
-                const float s0 = std::isfinite(c0[f]) ? c0[f] : 0.0f;
-                const float s1 = std::isfinite(c1[f]) ? c1[f] : 0.0f;
-                ch.monoRing[ch.ringPos] = channels > 1 ? 0.5f * (s0 + s1) : s0;
+                const double s0 = std::isfinite(c0[f]) ? static_cast<double>(c0[f]) : 0.0;
+                const double s1 = std::isfinite(c1[f]) ? static_cast<double>(c1[f]) : 0.0;
+                // A11/S12: downmix in double (halving before adding) so large finite
+                // float32 samples cannot overflow to Inf and poison FFT/smoothing.
+                ch.monoRing[ch.ringPos] = channels > 1 ? (0.5 * s0 + 0.5 * s1) : s0;
                 ch.ringPos = (ch.ringPos + 1u) % n;
             }
         }
 
-        ch.samplesSeen += frames;
-        if (ch.samplesSeen < n) { continue; }
+        ch.validSamples = std::min<std::uint32_t>(n, ch.validSamples + frames);
+        if (ch.validSamples < n) { continue; }
 
-        // First completed window emits immediately when samplesSeen == n; subsequent
-        // windows emit every hopSize frames.
-        const bool isFirstWindow = (ch.samplesSeen - frames) < n;
-        if (!isFirstWindow) {
-            ch.sinceLastHop += frames;
-            if (ch.sinceLastHop < ch.spec.hopSize) { continue; }
-            ch.sinceLastHop -= ch.spec.hopSize;
-        } else {
-            ch.sinceLastHop = 0;
+        // Emit only on the hop grid anchored at epochStartFrame + windowSize.
+        const std::uint64_t firstDue = ch.epochStartFrame + n;
+        if (windowEndFrame < firstDue || ((windowEndFrame - firstDue) % ch.hopSize) != 0) {
+            continue;
         }
 
         double rawValue = 0.0;
-        if (ch.spec.kind == AnalysisKind::Level) {
-            if (ch.spec.mode == LevelMode::Peak) {
+        if (ch.kind == AnalysisKind::Level) {
+            if (ch.mode == LevelMode::Peak) {
                 double peak = 0.0;
                 for (std::uint32_t i = 0; i < n; ++i) {
-                    peak = std::max(peak, static_cast<double>(std::abs(ch.ch0Ring[i])));
+                    peak = std::max(peak, std::abs(ch.ch0Ring[i]));
                     if (channels > 1) {
-                        peak = std::max(peak, static_cast<double>(std::abs(ch.ch1Ring[i])));
+                        peak = std::max(peak, std::abs(ch.ch1Ring[i]));
                     }
                 }
                 rawValue = peak;
@@ -385,33 +666,34 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
             // Unwrap circular buffer oldest -> newest and apply Hann window.
             for (std::uint32_t i = 0; i < n; ++i) {
                 const std::uint32_t idx = (ch.ringPos + i) % n;
-                ch.fftRe[i] = static_cast<double>(ch.monoRing[idx]) * ch.window[i];
+                ch.fftRe[i] = ch.monoRing[idx] * ch.window[i];
                 ch.fftIm[i] = 0.0;
             }
             runRadix2Fft(ch.fftRe, ch.fftIm, ch.bitRev, ch.cosTable, ch.sinTable);
 
             const std::size_t bins = n / 2 + 1;
             const double norm = 1.0 / std::sqrt(static_cast<double>(n) * ch.windowEnergy);
-            if (ch.spec.kind == AnalysisKind::Spectrum) {
+            constexpr double kMaxFloat = static_cast<double>(std::numeric_limits<float>::max());
+            if (ch.kind == AnalysisKind::Spectrum) {
                 double bandPower = 0.0;
                 for (std::size_t k = 0; k < bins; ++k) {
                     const double magSq = ch.fftRe[k] * ch.fftRe[k] + ch.fftIm[k] * ch.fftIm[k];
                     const double weight = (k == 0 || k == bins - 1) ? 1.0 : 2.0;
-                    const double mag = std::sqrt(magSq * weight) * norm;
-                    ch.magSpectrum[k] = static_cast<float>(mag);
-                    if (k >= ch.binLow && k <= ch.binHigh) {
+                    const double mag = std::isfinite(magSq) ? (std::sqrt(magSq * weight) * norm) : 0.0;
+                    ch.magSpectrum[k] = static_cast<float>(std::min(mag, kMaxFloat));
+                    if (ch.hasBins && k >= ch.binLow && k <= ch.binHigh && std::isfinite(magSq)) {
                         bandPower += magSq * weight;
                     }
                 }
-                rawValue = std::sqrt(bandPower) * norm;
+                rawValue = (ch.hasBins && std::isfinite(bandPower)) ? (std::sqrt(bandPower) * norm) : 0.0;
             } else {
                 // Half-wave rectified spectral flux onset detection.
                 double flux = 0.0;
                 for (std::size_t k = 0; k < bins; ++k) {
                     const double magSq = ch.fftRe[k] * ch.fftRe[k] + ch.fftIm[k] * ch.fftIm[k];
                     const double weight = (k == 0 || k == bins - 1) ? 1.0 : 2.0;
-                    const double mag = std::sqrt(magSq * weight) * norm;
-                    ch.magSpectrum[k] = static_cast<float>(mag);
+                    const double mag = std::isfinite(magSq) ? (std::sqrt(magSq * weight) * norm) : 0.0;
+                    ch.magSpectrum[k] = static_cast<float>(std::min(mag, kMaxFloat));
                     if (ch.hasPrevMag) {
                         const double diff = mag - ch.prevMag[k];
                         if (diff > 0.0) { flux += diff; }
@@ -419,20 +701,24 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
                     ch.prevMag[k] = mag;
                 }
                 ch.hasPrevMag = true;
-                if (!ch.inOnset && flux > ch.spec.threshold) {
+                if (!std::isfinite(flux)) { flux = 0.0; }
+                if (!ch.inOnset && flux > ch.threshold) {
                     rawValue = 1.0;
                     ch.inOnset = true;
                 } else {
                     rawValue = 0.0;
-                    if (flux <= ch.spec.threshold * 0.5) { ch.inOnset = false; }
+                    if (flux <= ch.threshold * 0.5) { ch.inOnset = false; }
                 }
             }
         }
 
+        // A11/S12: never let a non-finite value poison smoothing state or SignalHistory.
+        if (!std::isfinite(rawValue)) { rawValue = 0.0; }
         double outValue = rawValue;
-        if (ch.spec.smoothing > 0.0 && ch.hasSmoothed) {
-            outValue = ch.spec.smoothing * ch.smoothedValue + (1.0 - ch.spec.smoothing) * rawValue;
+        if (ch.smoothing > 0.0 && ch.hasSmoothed && std::isfinite(ch.smoothedValue)) {
+            outValue = ch.smoothing * ch.smoothedValue + (1.0 - ch.smoothing) * rawValue;
         }
+        if (!std::isfinite(outValue)) { outValue = 0.0; }
         ch.smoothedValue = outValue;
         ch.hasSmoothed = true;
 
@@ -446,13 +732,33 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
 
 #ifndef __EMSCRIPTEN__
 struct AnalysisThread::Impl {
+    struct StagedEntry {
+        std::uint64_t revision = 0;
+        std::unique_ptr<AnalysisBundle> bundle;
+    };
+    struct BankEntry {
+        std::uint64_t revision = 0;
+        std::shared_ptr<const SignalHistoryBank> bank;
+    };
+
     std::chrono::microseconds idleSleep{500};
-    // Guards pendingBundle, hasPending, and activeSignalsPtr. Never taken by
-    // the audio render thread.
-    mutable std::mutex mutex;
-    std::unique_ptr<AnalysisBundle> pendingBundle;
-    bool hasPending = false;
+
+    // Guards staged/immediate queues only. Never holds bundle destruction (S4).
+    mutable std::mutex queueMutex;
+    std::deque<StagedEntry> stagedQueue;
+    std::unique_ptr<AnalysisBundle> immediateBundle;
+    bool hasImmediate = false;
+
+    // Lightweight lock guarding only small shared_ptr copies for revision bank
+    // lookup. Never held while freeing AnalysisBundle buffers or running DSP (S4).
+    mutable std::mutex bankMutex;
     std::shared_ptr<const SignalHistoryBank> activeSignalsPtr;
+    std::deque<BankEntry> recentBanks;
+
+    // Lock-free atomic revision signal written by the audio render thread at
+    // quantum boundaries via activateRevision() (A3/S3).
+    std::atomic<std::uint64_t> activatedRevision{0};
+    std::atomic<std::uint64_t> currentRevision{0};
 
     std::atomic<std::uint64_t> quantaProcessed{0};
     std::atomic<std::uint64_t> entriesWritten{0};
@@ -460,34 +766,150 @@ struct AnalysisThread::Impl {
 
     std::jthread worker;
 
+    void recordRevisionBank(std::uint64_t rev, std::shared_ptr<const SignalHistoryBank> bank, bool setActive) {
+        std::shared_ptr<const SignalHistoryBank> evicted;
+        {
+            const std::lock_guard lock(bankMutex);
+            bool updated = false;
+            for (auto& entry : recentBanks) {
+                if (entry.revision == rev) {
+                    evicted = std::move(entry.bank);
+                    entry.bank = bank;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                recentBanks.push_back({rev, bank});
+                if (recentBanks.size() > kRetainedBankHistory) {
+                    evicted = std::move(recentBanks.front().bank);
+                    recentBanks.pop_front();
+                }
+            }
+            if (setActive) {
+                activeSignalsPtr = std::move(bank);
+            }
+        }
+        // Destroy evicted shared_ptr outside bankMutex (S4).
+        evicted.reset();
+    }
+
+    void publishActiveBank(std::shared_ptr<const SignalHistoryBank> bank) {
+        std::shared_ptr<const SignalHistoryBank> old;
+        {
+            const std::lock_guard lock(bankMutex);
+            old = std::move(activeSignalsPtr);
+            activeSignalsPtr = std::move(bank);
+        }
+        old.reset();
+    }
+
+    void drainAllRings(AnalysisBundle& bundle, const std::stop_token& stop) noexcept {
+        if (!bundle.processor) { return; }
+        TapQuantum quantum;
+        bool more = true;
+        while (more && !stop.stop_requested()) {
+            more = false;
+            for (const auto& binding : bundle.taps) {
+                if (!binding.ring) { continue; }
+                for (std::size_t n = 0; n < kMaxQuantaPerTapPerPass && !stop.stop_requested(); ++n) {
+                    if (!binding.ring->tryPop(quantum)) { break; }
+                    more = true;
+                    const auto count = static_cast<std::size_t>(quantum.frames) * quantum.channels;
+                    const auto written = bundle.processor->processQuantum(
+                        binding.sinkIndex,
+                        quantum.streamFrame,
+                        std::span<const float>(quantum.pcm.data(), count),
+                        quantum.frames,
+                        quantum.channels);
+                    quantaProcessed.fetch_add(1, std::memory_order_relaxed);
+                    entriesWritten.fetch_add(written, std::memory_order_relaxed);
+                }
+            }
+        }
+    }
+
     void loop(const std::stop_token& stop) {
         std::unique_ptr<AnalysisBundle> active;
         TapQuantum quantum;
+        std::size_t rrCursor = 0;
+
         while (!stop.stop_requested()) {
+            // Check for immediate bundle swap (standalone setBundle) or revision-staged
+            // activation (LiveSession audio thread quantum boundary, A3/S3).
+            std::unique_ptr<AnalysisBundle> nextBundle;
+            std::vector<std::unique_ptr<AnalysisBundle>> discarded;
+            bool shouldSwap = false;
+            std::uint64_t nextRev = currentRevision.load(std::memory_order_relaxed);
+
             {
-                std::lock_guard lock(mutex);
-                if (hasPending) {
-                    active = std::move(pendingBundle);
-                    hasPending = false;
-                    planSwaps.fetch_add(1, std::memory_order_relaxed);
+                const std::lock_guard lock(queueMutex);
+                if (hasImmediate) {
+                    nextBundle = std::move(immediateBundle);
+                    hasImmediate = false;
+                    shouldSwap = true;
+                    nextRev = nextBundle ? nextBundle->revision : 0;
+                    while (!stagedQueue.empty()) {
+                        discarded.push_back(std::move(stagedQueue.front().bundle));
+                        stagedQueue.pop_front();
+                    }
+                } else {
+                    const std::uint64_t targetRev = activatedRevision.load(std::memory_order_acquire);
+                    if (targetRev > 0 && !stagedQueue.empty()) {
+                        // Pop every staged bundle up to targetRev; keep the newest one <= targetRev.
+                        while (!stagedQueue.empty() && stagedQueue.front().revision <= targetRev) {
+                            if (nextBundle) { discarded.push_back(std::move(nextBundle)); }
+                            nextRev = stagedQueue.front().revision;
+                            nextBundle = std::move(stagedQueue.front().bundle);
+                            stagedQueue.pop_front();
+                            shouldSwap = true;
+                        }
+                    }
                 }
             }
+            // Free discarded unconsumed bundles outside queueMutex (S4).
+            discarded.clear();
+
+            if (shouldSwap) {
+                // Before switching to the newly activated revision, drain remaining quanta
+                // from the old revision's rings (audio thread has already switched away from
+                // them) so preserved channels see every contiguous quantum with zero gap.
+                if (active) {
+                    drainAllRings(*active, stop);
+                }
+                std::unique_ptr<AnalysisBundle> retired = std::move(active);
+                active = std::move(nextBundle);
+                rrCursor = 0;
+                currentRevision.store(nextRev, std::memory_order_release);
+                publishActiveBank(active ? active->signals : nullptr);
+                planSwaps.fetch_add(1, std::memory_order_relaxed);
+                // Destroy retired bundle completely outside all mutexes (S4).
+                retired.reset();
+            }
+
+            // A6/S5: Bounded fair round-robin draining across taps.
             bool didWork = false;
             if (active && active->processor) {
-                for (const auto& binding : active->taps) {
-                    if (!binding.ring) { continue; }
-                    while (binding.ring->tryPop(quantum)) {
-                        didWork = true;
-                        const auto count = static_cast<std::size_t>(quantum.frames) * quantum.channels;
-                        const auto written = active->processor->processQuantum(
-                            binding.sinkIndex,
-                            quantum.streamFrame,
-                            std::span<const float>(quantum.pcm.data(), count),
-                            quantum.frames,
-                            quantum.channels);
-                        quantaProcessed.fetch_add(1, std::memory_order_relaxed);
-                        entriesWritten.fetch_add(written, std::memory_order_relaxed);
+                const std::size_t tapCount = active->taps.size();
+                if (tapCount > 0) {
+                    for (std::size_t step = 0; step < tapCount && !stop.stop_requested(); ++step) {
+                        const auto& binding = active->taps[(rrCursor + step) % tapCount];
+                        if (!binding.ring) { continue; }
+                        for (std::size_t n = 0; n < kMaxQuantaPerTapPerPass && !stop.stop_requested(); ++n) {
+                            if (!binding.ring->tryPop(quantum)) { break; }
+                            didWork = true;
+                            const auto count = static_cast<std::size_t>(quantum.frames) * quantum.channels;
+                            const auto written = active->processor->processQuantum(
+                                binding.sinkIndex,
+                                quantum.streamFrame,
+                                std::span<const float>(quantum.pcm.data(), count),
+                                quantum.frames,
+                                quantum.channels);
+                            quantaProcessed.fetch_add(1, std::memory_order_relaxed);
+                            entriesWritten.fetch_add(written, std::memory_order_relaxed);
+                        }
                     }
+                    rrCursor = (rrCursor + 1) % tapCount;
                 }
             }
             if (!didWork) {
@@ -512,19 +934,61 @@ AnalysisThread::~AnalysisThread() {
 }
 
 void AnalysisThread::setBundle(std::unique_ptr<AnalysisBundle> bundle) {
-    std::lock_guard lock(m_impl->mutex);
-    m_impl->activeSignalsPtr = bundle ? bundle->signals : nullptr;
-    m_impl->pendingBundle = std::move(bundle);
-    m_impl->hasPending = true;
+    const std::uint64_t rev = bundle ? bundle->revision : 0;
+    const auto signals = bundle ? bundle->signals : nullptr;
+    std::unique_ptr<AnalysisBundle> displaced;
+    {
+        const std::lock_guard lock(m_impl->queueMutex);
+        displaced = std::move(m_impl->immediateBundle);
+        m_impl->immediateBundle = std::move(bundle);
+        m_impl->hasImmediate = true;
+    }
+    m_impl->recordRevisionBank(rev, signals, true);
+    displaced.reset();
 }
 
 void AnalysisThread::clearBundle() {
     setBundle(nullptr);
 }
 
+void AnalysisThread::stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle) {
+    const auto signals = bundle ? bundle->signals : nullptr;
+    if (bundle) { bundle->revision = revision; }
+    std::unique_ptr<AnalysisBundle> evicted;
+    {
+        const std::lock_guard lock(m_impl->queueMutex);
+        m_impl->stagedQueue.push_back({revision, std::move(bundle)});
+        if (m_impl->stagedQueue.size() > kRetainedBankHistory) {
+            evicted = std::move(m_impl->stagedQueue.front().bundle);
+            m_impl->stagedQueue.pop_front();
+        }
+    }
+    // Record for signalHistoryForRevision(revision), but do NOT overwrite activeSignalsPtr
+    // until the audio thread actually activates `revision` (A3/S3).
+    m_impl->recordRevisionBank(revision, signals, false);
+    evicted.reset();
+}
+
+void AnalysisThread::activateRevision(std::uint64_t revision) noexcept {
+    // Audio render thread: single atomic release store, zero locks, zero allocs.
+    m_impl->activatedRevision.store(revision, std::memory_order_release);
+}
+
 std::shared_ptr<const SignalHistoryBank> AnalysisThread::activeSignals() const {
-    std::lock_guard lock(m_impl->mutex);
+    const std::lock_guard lock(m_impl->bankMutex);
     return m_impl->activeSignalsPtr;
+}
+
+std::shared_ptr<const SignalHistoryBank> AnalysisThread::signalHistoryForRevision(std::uint64_t revision) const {
+    const std::lock_guard lock(m_impl->bankMutex);
+    for (auto it = m_impl->recentBanks.rbegin(); it != m_impl->recentBanks.rend(); ++it) {
+        if (it->revision == revision) { return it->bank; }
+    }
+    return nullptr;
+}
+
+std::uint64_t AnalysisThread::activeRevision() const noexcept {
+    return m_impl->currentRevision.load(std::memory_order_acquire);
 }
 
 AnalysisThreadStats AnalysisThread::stats() const noexcept {

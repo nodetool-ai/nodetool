@@ -1,4 +1,5 @@
 #include "nodetool/realtime/render.h"
+#include "plan_analysis.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -372,94 +373,24 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
     try {
         auto projection = plan;
         // Audio taps and analysis live outside the render schedule projection.
-        // Validate analysis and signal.read invariants fail-closed before
-        // stripping audio/analysis so invalid signal specs cannot be masked.
+        // Run the canonical plan-loader analysis validator fail-closed before
+        // stripping audio/analysis so invalid signal specs cannot be masked (A13/S10/S11/A14).
+        detail::ValidatedAnalysisInfo analysisInfo;
+        if (const auto analysisError = detail::validatePlanAnalysis(projection, nullptr, &analysisInfo)) {
+            return {nullptr, analysisError};
+        }
         if (projection.contains("analysis")) {
-            if (!projection["analysis"].is_array()) { return failure("structure", "/analysis"); }
-            const auto& sinks = (plan.contains("audio") && plan["audio"].is_object() &&
-                                 plan["audio"].contains("sinks") && plan["audio"]["sinks"].is_array())
-                                    ? plan["audio"]["sinks"]
-                                    : Plan::array();
-            std::unordered_set<unsigned> analysisIds;
-            for (const auto& entry : projection["analysis"]) {
-                if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_number() ||
-                    !entry.contains("tap") || !entry["tap"].is_number() ||
-                    !entry.contains("node") || !entry["node"].is_string()) {
-                    return failure("structure", "/analysis");
-                }
-                current = entry["node"].get<std::string>();
-                const double rawId = entry["id"].get<double>();
-                const double rawTap = entry["tap"].get<double>();
-                if (!std::isfinite(rawId) || rawId < 0 || rawId > 99999 || std::floor(rawId) != rawId ||
-                    !std::isfinite(rawTap) || rawTap < 0 || rawTap > 99999 || std::floor(rawTap) != rawTap) {
-                    return failure("structure", "/analysis");
-                }
-                if (!analysisIds.insert(static_cast<unsigned>(rawId)).second) {
-                    return failure("duplicate_analysis", "Duplicate analysis id");
-                }
-                const auto tapIdx = static_cast<std::size_t>(rawTap);
-                if (tapIdx >= sinks.size() || !sinks[tapIdx].is_object() ||
-                    sinks[tapIdx].value("kind", std::string()) != "tap") {
-                    return failure("analysis_tap", "Analysis tap must reference an audio tap sink");
-                }
-            }
-            std::unordered_set<unsigned> signalReadRegisters;
             if (projection.contains("control") && projection["control"].is_object() &&
                 projection["control"].contains("ops") && projection["control"]["ops"].is_array()) {
                 for (auto& op : projection["control"]["ops"]) {
                     if (!op.is_object() || op.value("op", std::string()) != "signal.read") { continue; }
-                    current = op.contains("node") && op["node"].is_string() ? op["node"].get<std::string>() : "$control";
-                    if (!op.contains("domain") || op["domain"] != "render") {
-                        return failure("signal_domain", "signal.read is only valid in the render domain");
-                    }
-                    if (!op.contains("in") || !op["in"].is_array() || !op["in"].empty()) {
-                        return failure("control_arity", "signal.read takes no register inputs");
-                    }
-                    if (!op.contains("values") || !op["values"].is_array() ||
-                        (op["values"].size() != 1 && op["values"].size() != 2)) {
-                        return failure("control_values", "signal.read requires [signalId] or [signalId, width]");
-                    }
-                    if (!op["values"][0].is_number()) { return failure("control_values", "Invalid signal id"); }
-                    const double rawId = op["values"][0].get<double>();
-                    if (!std::isfinite(rawId) || rawId < 0 || rawId > 99999 || std::floor(rawId) != rawId) {
-                        return failure("control_values", "Invalid signal id");
-                    }
-                    if (!analysisIds.contains(static_cast<unsigned>(rawId))) {
-                        return failure("missing_signal", "signal.read references an undeclared analysis signal");
-                    }
-                    unsigned width = 1;
+                    std::uint32_t width = 1;
                     if (op["values"].size() == 2) {
-                        if (!op["values"][1].is_number()) { return failure("control_values", "Invalid signal width"); }
-                        const double rawWidth = op["values"][1].get<double>();
-                        if (!std::isfinite(rawWidth) || rawWidth < 1 || rawWidth > 4 || std::floor(rawWidth) != rawWidth) {
-                            return failure("control_values", "Invalid signal width");
-                        }
-                        width = static_cast<unsigned>(rawWidth);
-                    }
-                    if (op.contains("out") && op["out"].is_number()) {
-                        const double rawOut = op["out"].get<double>();
-                        if (std::isfinite(rawOut) && rawOut >= 0 && std::floor(rawOut) == rawOut) {
-                            signalReadRegisters.insert(static_cast<unsigned>(rawOut));
-                        }
+                        detail::readBoundedUint(op["values"][1], 1, 4, width);
                     }
                     op["op"] = "constant";
                     op["values"] = Plan::array();
-                    for (unsigned lane = 0; lane < width; ++lane) { op["values"].push_back(0.0); }
-                }
-            }
-            if (projection.contains("params") && projection["params"].is_array()) {
-                for (const auto& param : projection["params"]) {
-                    if (!param.is_object() || !param.contains("renderConstant") || !param["renderConstant"].is_number()) {
-                        continue;
-                    }
-                    const double rawReg = param["renderConstant"].get<double>();
-                    if (std::isfinite(rawReg) && rawReg >= 0 && std::floor(rawReg) == rawReg &&
-                        signalReadRegisters.contains(static_cast<unsigned>(rawReg))) {
-                        current = param.contains("node") && param["node"].is_string()
-                                      ? param["node"].get<std::string>()
-                                      : "$params";
-                        return failure("register", "Parameter register must have a constant producer");
-                    }
+                    for (std::uint32_t lane = 0; lane < width; ++lane) { op["values"].push_back(0.0); }
                 }
             }
             projection.erase("analysis");

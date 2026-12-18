@@ -91,6 +91,8 @@ struct LiveStats {
     std::uint64_t analysisEntriesWritten = 0;
     std::uint64_t analysisLateReads = 0;
     std::uint64_t analysisStaleReads = 0;
+    std::uint64_t analysisStateBlocks = 0;
+    std::uint64_t linkedAnalysisStates = 0;
 };
 
 // Test-only observation of the audio render thread. Every function runs on
@@ -151,6 +153,10 @@ public:
     const ParamTable& params() const;
     const AudioAppliedTable& audioApplied() const;
     std::shared_ptr<const SignalHistoryBank> signalHistory() const;
+    // Thread-safe: returns the SignalHistoryBank staged/active for a specific
+    // plan revision so the render loop can borrow and retain its revision's bank
+    // until render retires that revision (design 11.2, 11.4, A3/S3/S4).
+    std::shared_ptr<const SignalHistoryBank> signalHistoryForRevision(std::uint64_t revision) const;
     // Tests only: what the device reports on a reroute, with the output
     // latency of the device it rerouted to when one is given.
     void simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds = std::nullopt);

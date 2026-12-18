@@ -441,4 +441,119 @@ describe("WP22 analysis taps and signal history compilation", () => {
       diagnostics: [{ node: "spec", reason: "analysis" }]
     });
   });
+
+  it("compiles shared stateful audio+render controls via kind='control' SignalHistory and synced params (A9)", () => {
+    const descriptors = makeDescriptors();
+    descriptors.set("const", { kind: "control", op: "constant", output: "value", value: { property: "value", default: 0.5 } });
+    descriptors.set("damp", {
+      kind: "control",
+      op: "damp",
+      output: "value",
+      stateVersion: 1,
+      inputs: [
+        { property: "target", default: 1 },
+        { property: "time", default: 0.1 }
+      ]
+    });
+
+    const input: CompileInput = {
+      session: SESSION,
+      revision: 1,
+      descriptors,
+      outputs: ["video-out", "audio-out"],
+      graph: {
+        nodes: [
+          { id: "src_val", type: "const", properties: { value: 0.75 } },
+          { id: "shared_damp", type: "damp", properties: { time: 0.05 } },
+          { id: "scale", type: "mul" },
+          { id: "tone", type: "osc" },
+          { id: "audio-out", type: "audio-out" },
+          { id: "solid", type: "solid" },
+          { id: "glow", type: "glow" },
+          { id: "video-out", type: "video-out" }
+        ],
+        edges: [
+          { source: "src_val", sourceHandle: "value", target: "shared_damp", targetHandle: "target" },
+          { source: "shared_damp", sourceHandle: "value", target: "scale", targetHandle: "a" },
+          { source: "scale", sourceHandle: "output", target: "tone", targetHandle: "amplitude" },
+          { source: "tone", sourceHandle: "chunk", target: "audio-out", targetHandle: "chunk" },
+          { source: "solid", sourceHandle: "image", target: "glow", targetHandle: "source" },
+          { source: "solid", sourceHandle: "image", target: "glow", targetHandle: "over" },
+          { source: "scale", sourceHandle: "output", target: "glow", targetHandle: "gain" },
+          { source: "glow", sourceHandle: "image", target: "video-out", targetHandle: "image" }
+        ]
+      }
+    };
+
+    const result = compileOk(input);
+    // Stateful damp runs once in audio domain only.
+    expect(result.plan.control.stateful.filter((op) => op.node === "shared_damp")).toEqual([
+      expect.objectContaining({ node: "shared_damp", domain: "audio", op: "damp" })
+    ]);
+    // Audio thread publishes damp register through analysis kind='control'.
+    const ctrlEntry = result.plan.analysis?.find((a) => a.node === "shared_damp");
+    expect(ctrlEntry).toMatchObject({ kind: "control", node: "shared_damp", width: 1 });
+    // Render reads damp via signal.read and marks downstream pass volatile.
+    expect(result.plan.control.ops).toContainEqual(
+      expect.objectContaining({ node: "shared_damp", op: "signal.read", domain: "render", values: [ctrlEntry?.id] })
+    );
+    expect(result.plan.render.passes.find((p) => p.node === "glow")?.retention).toBe("volatile");
+    // Feeding params (src_val.value and shared_damp.time) get Synced policy (section 5.4).
+    expect(result.plan.params.find((p) => p.node === "src_val" && p.field === "value")?.sync).toBe("synced");
+    expect(result.plan.params.find((p) => p.node === "shared_damp" && p.field === "time")?.sync).toBe("synced");
+  });
+
+  it("enforces schema's 10,000 analysis entry cap with deterministic limit diagnostic (A15)", () => {
+    const descriptors = makeDescriptors();
+    const buildWithCount = (count: number): CompileInput => {
+      const nodes: CompileInput["graph"]["nodes"] = [
+        { id: "tone", type: "osc" },
+        { id: "solid", type: "solid" },
+        { id: "glow", type: "glow" },
+        { id: "video-out", type: "video-out" }
+      ];
+      const edges: CompileInput["graph"]["edges"] = [
+        { source: "solid", sourceHandle: "image", target: "glow", targetHandle: "source" },
+        { source: "solid", sourceHandle: "image", target: "glow", targetHandle: "over" },
+        { source: "glow", sourceHandle: "image", target: "video-out", targetHandle: "image" }
+      ];
+      for (let i = 0; i < count; ++i) {
+        const id = `lvl_${String(i).padStart(5, "0")}`;
+        nodes.push({ id, type: "level" });
+        edges.push({ source: "tone", sourceHandle: "chunk", target: id, targetHandle: "chunk" });
+        if (i === 0) {
+          edges.push({ source: id, sourceHandle: "level", target: "glow", targetHandle: "gain" });
+        } else {
+          const prev = `mul_${String(i - 1).padStart(5, "0")}`;
+          const cur = `mul_${String(i).padStart(5, "0")}`;
+          nodes.push({ id: cur, type: "mul" });
+          edges.push({ source: i === 1 ? "lvl_00000" : prev, sourceHandle: i === 1 ? "level" : "output", target: cur, targetHandle: "a" });
+          edges.push({ source: id, sourceHandle: "level", target: cur, targetHandle: "b" });
+        }
+      }
+      if (count > 1) {
+        // Point glow.gain to the final mul so all analysis nodes are reachable.
+        const idx = edges.findIndex((e) => e.target === "glow" && e.targetHandle === "gain");
+        edges[idx] = {
+          source: `mul_${String(count - 1).padStart(5, "0")}`,
+          sourceHandle: "output",
+          target: "glow",
+          targetHandle: "gain"
+        };
+      }
+      return { session: SESSION, revision: 1, descriptors, outputs: ["video-out"], graph: { nodes, edges } };
+    };
+
+    const atLimit = compileRealtimeGraph(buildWithCount(10000));
+    expect(atLimit.status).toBe("ok");
+    if (atLimit.status === "ok") {
+      expect(atLimit.plan.analysis?.length).toBe(10000);
+    }
+
+    const tooMany = compileRealtimeGraph(buildWithCount(10001));
+    expect(tooMany).toMatchObject({
+      status: "error",
+      diagnostics: [{ node: "$analysis", reason: "limit" }]
+    });
+  }, 30_000);
 });

@@ -4,8 +4,12 @@ import { buildBatchRegionsAndReport, DEFAULT_PENDING_BATCH_TEXTURE } from "./Bat
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
-import { compileAudioGraph, compileAudioRegion } from "./compileAudioGraph.js";
-import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, ParameterAllocation, PlanParameter, RenderPass, RenderPlan, StateKey, TextureContract } from "./Types.js";
+import { compileAudioGraph, compileAudioRegion, type AudioStatefulOutput } from "./compileAudioGraph.js";
+import type { AnalysisNode, BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, ParameterAllocation, PlanParameter, RenderPass, RenderPlan, StateKey, TextureContract } from "./Types.js";
+
+interface SharedControlSignal extends AudioStatefulOutput {
+  readonly signalId: number;
+}
 
 function copyTexture(texture: TextureContract, node: string): TextureContract {
   if (!PLAN_SCHEMA.properties.render.properties.passes.items.properties.output.properties.format.enum.some((value) => value === texture.format) ||
@@ -41,9 +45,72 @@ export function compileRealtimeGraph(input: CompileInput): CompileResult {
     throw error;
   }
 }
-// RT-F47: each domain lowers its own control region, so an analytic operation that both
-// domains read is placed in both. A stateful operation may run in one domain only. When both
-// domains read it, the audio thread must publish it through the signal history (WP22).
+// RT-F47 / section 5.4: each domain lowers its own analytic control region. A stateful
+// control read by both audio and render runs once in the audio domain, publishes its
+// value to SignalHistory (analysis kind="control"), is read via signal.read on the render
+// side, and promotes its feeding audio params to sync="synced" (WP22).
+function collectSharedStatefulControls(
+  input: CompileInput,
+  renderOutputs: readonly string[],
+  audioStatefulOutputs: ReadonlyMap<string, AudioStatefulOutput>,
+  startSignalId: number
+): readonly SharedControlSignal[] {
+  if (audioStatefulOutputs.size === 0) { return []; }
+  const { nodes, incoming } = prepareGraph({ ...input, outputs: renderOutputs });
+  const visited = new Set<string>();
+  const pending = [...renderOutputs];
+  const shared = new Set<string>();
+  while (pending.length > 0) {
+    const id = pending.pop();
+    if (id === undefined || visited.has(id)) { continue; }
+    visited.add(id);
+    const node = nodes.get(id);
+    if (!node) { continue; }
+    const descriptor = input.descriptors.get(node.type);
+    if (!descriptor || descriptor.kind === "analysis" || descriptor.kind === "dsp" || descriptor.kind === "audio-output") {
+      continue;
+    }
+    if (audioStatefulOutputs.has(id)) {
+      shared.add(id);
+      continue;
+    }
+    for (const edge of incoming.get(id)?.values() ?? []) {
+      pending.push(edge.source);
+    }
+  }
+  return [...shared]
+    .sort(compareNames)
+    .map((id, idx) => {
+      const info = audioStatefulOutputs.get(id);
+      if (!info) { return fail(id, "analysis", "Missing audio stateful output metadata"); }
+      return { ...info, signalId: startSignalId + idx };
+    });
+}
+
+function collectFeedingAudioRegisters(
+  audioControl: RenderPlan["control"],
+  rootRegisters: readonly number[]
+): ReadonlySet<number> {
+  const byOut = new Map<number, readonly number[]>();
+  for (const op of audioControl.ops) {
+    if (op.domain === "audio") { byOut.set(op.out, op.in); }
+  }
+  for (const op of audioControl.stateful) {
+    if (op.domain === "audio") { byOut.set(op.out, op.in); }
+  }
+  const visited = new Set<number>();
+  const pending = [...rootRegisters];
+  while (pending.length > 0) {
+    const reg = pending.pop();
+    if (reg === undefined || visited.has(reg)) { continue; }
+    visited.add(reg);
+    for (const inputReg of byOut.get(reg) ?? []) {
+      pending.push(inputReg);
+    }
+  }
+  return visited;
+}
+
 function compileMixed(
   input: CompileInput,
   audioOutputs: readonly string[],
@@ -54,10 +121,24 @@ function compileMixed(
   const extraTaps = reachableAnalysis.map((entry) => ({ node: entry.node, edge: entry.audioEdge }));
   const audio = compileAudioRegion({ ...input, outputs: audioOutputs }, extraTaps);
   const analysisByNode = new Map(reachableAnalysis.map((entry) => [entry.node.id, entry]));
-  const render = compileRenderRegion({ ...input, outputs: renderOutputs, allocation: audio.allocation }, analysisByNode);
+  const sharedControls = collectSharedStatefulControls(
+    input,
+    renderOutputs,
+    audio.statefulOutputs,
+    reachableAnalysis.length
+  );
+  if (reachableAnalysis.length + sharedControls.length > PLAN_SCHEMA.properties.analysis.maxItems) {
+    fail("$analysis", "limit", `Too many analysis entries (max ${PLAN_SCHEMA.properties.analysis.maxItems})`);
+  }
+  const sharedControlByNode = new Map(sharedControls.map((entry) => [entry.node, entry]));
+  const render = compileRenderRegion(
+    { ...input, outputs: renderOutputs, allocation: audio.allocation },
+    analysisByNode,
+    sharedControlByNode
+  );
   const audioStateful = new Set(audio.plan.control.stateful.map((op) => op.node));
   const shared = render.plan.control.stateful.find((op) => audioStateful.has(op.node));
-  if (shared) { fail(shared.node, "stateful_domain", "A stateful control read by audio and render requires the signal history (WP22)"); }
+  if (shared) { fail(shared.node, "stateful_domain", "A stateful control cannot execute in both domains"); }
   const slots = new Map<string, RenderPlan["slots"][number]>(render.plan.slots.map((slot) => [slot.id, slot]));
   const pcmSources = new Map(audio.boundaries.map((boundary) => [boundary.slot, boundary.node]));
   for (const slot of audio.plan.slots) {
@@ -69,15 +150,34 @@ function compileMixed(
     ops: [...render.plan.control.ops, ...audio.plan.control.ops],
     stateful: [...render.plan.control.stateful, ...audio.plan.control.stateful]
   };
-  // Section 11.1: a property read by both domains is one synced param that writes a register in each.
-  const params = new Map<string, PlanParameter>(audio.plan.params.map((param) => [identity(param.node, param.field), param]));
+  // Section 5.4 & 11.1: a property read by both domains OR feeding a shared stateful
+  // control gets the Synced policy.
+  const syncedAudioRegisters = sharedControls.length > 0
+    ? collectFeedingAudioRegisters(audio.plan.control, sharedControls.map((c) => c.register))
+    : new Set<number>();
+  const params = new Map<string, PlanParameter>(
+    audio.plan.params.map((param) => {
+      const promoteSynced =
+        param.audioConstant !== undefined && syncedAudioRegisters.has(param.audioConstant);
+      const effective: PlanParameter = promoteSynced ? { ...param, sync: "synced" } : param;
+      return [identity(param.node, param.field), effective];
+    })
+  );
   for (const param of render.plan.params) {
-    const key = identity(param.node, param.field); const shared = params.get(key);
-    params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
+    const key = identity(param.node, param.field); const sharedParam = params.get(key);
+    params.set(key, sharedParam ? { ...sharedParam, sync: "synced", renderConstant: param.renderConstant } : param);
   }
-  const analysisEntries = reachableAnalysis.length > 0
+  const tapEntries = reachableAnalysis.length > 0
     ? buildAnalysisPlanEntries(reachableAnalysis, audio.tapSinkIndices)
-    : undefined;
+    : [];
+  const controlEntries: AnalysisNode[] = sharedControls.map((entry) => ({
+    id: entry.signalId,
+    node: entry.node,
+    kind: "control",
+    register: entry.register,
+    width: entry.width
+  }));
+  const allAnalysis: readonly AnalysisNode[] = [...tapEntries, ...controlEntries];
   const basePlan: RenderPlan = {
     ...audio.plan,
     params: [...params.values()].sort((a, b) => a.slot - b.slot),
@@ -85,7 +185,7 @@ function compileMixed(
     control,
     render: render.plan.render
   };
-  const plan: RenderPlan = analysisEntries ? { ...basePlan, analysis: analysisEntries } : basePlan;
+  const plan: RenderPlan = allAnalysis.length > 0 ? { ...basePlan, analysis: allAnalysis } : basePlan;
   const boundaries = [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot));
   const { batchRegions, report } = buildBatchRegionsAndReport({
     input,
@@ -130,7 +230,8 @@ function compile(input: CompileInput): CompileSuccess {
 }
 function compileRenderRegion(
   input: CompileInput,
-  analysisByNode: ReadonlyMap<string, ResolvedAnalysis> = new Map()
+  analysisByNode: ReadonlyMap<string, ResolvedAnalysis> = new Map(),
+  sharedControlByNode: ReadonlyMap<string, SharedControlSignal> = new Map()
 ): RenderRegionResult {
   const { descriptors, session } = input;
   const { nodes, incoming } = prepareGraph(input);
@@ -155,9 +256,9 @@ function compileRenderRegion(
       fail(id, "unsupported", "Raw audio connections to shader or render inputs are invalid; connect through an analysis node (Level, Spectrum, Onset)");
     }
     live.add(id);
-    if (descriptor.kind === "analysis") {
-      // Analysis nodes bridge audio taps into render control values; their
-      // upstream audio edges belong to the audio region, not the render walk.
+    if (descriptor.kind === "analysis" || sharedControlByNode.has(id)) {
+      // Analysis nodes and shared audio-domain stateful controls cross into
+      // render via SignalHistory; their upstream edges belong to the audio region.
       continue;
     }
     const allowed = descriptor.kind === "render-output" ? [descriptor.input] : controls.inputPorts(descriptor, id);
@@ -173,7 +274,7 @@ function compileRenderRegion(
   for (const id of [...live].sort()) { indegree.set(id, 0); consumers.set(id, []); }
   for (const id of indegree.keys()) {
     const node = nodes.get(id);
-    if (node && descriptors.get(node.type)?.kind === "analysis") { continue; }
+    if ((node && descriptors.get(node.type)?.kind === "analysis") || sharedControlByNode.has(id)) { continue; }
     for (const edge of incoming.get(id)?.values() ?? []) {
       if (live.has(edge.source)) {
         indegree.set(id, (indegree.get(id) ?? 0) + 1); consumers.get(edge.source)?.push(id);
@@ -249,6 +350,10 @@ function compileRenderRegion(
       const resolved = analysisByNode.get(id);
       if (!resolved) { fail(id, "analysis", "Analysis node was not resolved for signal history"); }
       controls.lowerSignalRead(id, descriptor.output, resolved.signalId, 1);
+    } else if (sharedControlByNode.has(id)) {
+      const sharedControl = sharedControlByNode.get(id);
+      if (!sharedControl) { fail(id, "analysis", "Missing shared control signal binding"); }
+      controls.lowerSignalRead(id, sharedControl.outputPort, sharedControl.signalId, sharedControl.width);
     } else if (descriptor.kind === "control") {
       controls.lower(node, descriptor);
     } else if (descriptor.kind === "shader") {

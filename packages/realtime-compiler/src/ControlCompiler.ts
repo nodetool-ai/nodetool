@@ -251,6 +251,9 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
   return {
     inputPorts, lower, lowerSignalRead, lowerRegion, bind: binding,
     isSignalVolatile(index: number): boolean { return signalVolatile.has(index); },
+    outputOf(nodeId: string, outputPort: string): { index: number; width: number } | undefined {
+      return registers.get(identity(nodeId, outputPort));
+    },
     uniform(node: NodeDescriptor, field: ValueBinding | ExpressionBinding) { return "expression" in field ? expressionBinding(node, field) : binding(node, field); },
     hash(index: number): string {
       const result = registerHashes.get(index); if (!result) { return fail("$control", "register", "Missing logical control producer"); } return result;

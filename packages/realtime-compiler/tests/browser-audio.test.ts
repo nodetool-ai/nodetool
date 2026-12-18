@@ -5,6 +5,7 @@ import {
   createSharedParamBuffer,
   floatToInt32Bits,
   int32BitsToFloat,
+  RealtimeAudioWorkletCore,
   selectParamTransport,
   SharedParamReader,
   SharedParamWriter,
@@ -12,6 +13,7 @@ import {
   type BrowserAudioWorkletNodeLike,
   type LiveDescriptor,
   type MainToWorkletMessage,
+  type RealtimeAudioWasmModule,
   type WorkletToMainMessage,
 } from "../src/index.js";
 
@@ -301,5 +303,113 @@ describe("BrowserAudioSession transport selection and IR loading", () => {
 
       session.dispose();
     }
+  });
+
+  it("selects playback sink by kind === 'device' and emits silence when only tap sinks exist (A8/S8)", async () => {
+    const heapBuffer = new ArrayBuffer(65536);
+    const heapU8 = new Uint8Array(heapBuffer);
+    const heapU32 = new Uint32Array(heapBuffer);
+    const heapF32 = new Float32Array(heapBuffer);
+    // Sink 0 (tap) at byte offset 4096 filled with 0.9; sink 1 (device) at byte offset 8192 filled with 0.25.
+    const sink0Ptr = 4096;
+    const sink1Ptr = 8192;
+    heapF32.fill(0.9, sink0Ptr >>> 2, (sink0Ptr >>> 2) + 256);
+    heapF32.fill(0.25, sink1Ptr >>> 2, (sink1Ptr >>> 2) + 256);
+    const queriedSinks: number[] = [];
+    let currentSinkCount = 1;
+    let currentPlaybackSink = -1;
+    let nextAlloc = 16384;
+
+    const mockWasm: RealtimeAudioWasmModule = {
+      HEAPU8: heapU8,
+      HEAPU32: heapU32,
+      HEAPF32: heapF32,
+      UTF8ToString: () => "",
+      stringToUTF8: (str, outPtr) => {
+        const bytes = new TextEncoder().encode(str);
+        heapU8.set(bytes, outPtr);
+        heapU8[outPtr + bytes.length] = 0;
+      },
+      lengthBytesUTF8: (str) => new TextEncoder().encode(str).length,
+      _malloc: (bytes) => {
+        const ptr = nextAlloc;
+        nextAlloc += ((bytes + 7) & ~7);
+        return ptr;
+      },
+      _free: () => {},
+      _nt_rt_audio_create: () => 1,
+      _nt_rt_audio_destroy: () => {},
+      _nt_rt_audio_clear_slots: () => {},
+      _nt_rt_audio_stage_slot: () => 1,
+      _nt_rt_audio_load_plan: (_engine, jsonPtr, jsonLen) => {
+        const text = new TextDecoder().decode(heapU8.subarray(jsonPtr, jsonPtr + jsonLen));
+        const plan = JSON.parse(text) as { audio: { sinks: { kind: string }[] } };
+        currentSinkCount = plan.audio.sinks.length;
+        currentPlaybackSink = plan.audio.sinks.findIndex((s) => s.kind === "device");
+        return 1;
+      },
+      _nt_rt_audio_last_error: () => 0,
+      _nt_rt_audio_reset: () => {},
+      _nt_rt_audio_set_tempo: () => {},
+      _nt_rt_audio_has_plan: () => 1,
+      _nt_rt_audio_sample_rate: () => 48000,
+      _nt_rt_audio_quantum: () => 128,
+      _nt_rt_audio_channels: () => 2,
+      _nt_rt_audio_sink_count: () => currentSinkCount,
+      _nt_rt_audio_node_count: () => 1,
+      _nt_rt_audio_param_count: () => 0,
+      _nt_rt_audio_param_slot_ids: () => 0,
+      _nt_rt_audio_set_param_by_slot: () => 1,
+      _nt_rt_audio_push_event: () => 1,
+      _nt_rt_audio_process_quantum: () => 1,
+      _nt_rt_audio_sink_ptr: (_engine, sinkIndex) => {
+        queriedSinks.push(sinkIndex);
+        if (sinkIndex === 0) { return sink0Ptr; }
+        if (sinkIndex === 1) { return sink1Ptr; }
+        return 0;
+      },
+      _nt_rt_audio_meter_peak: () => 0,
+      _nt_rt_audio_meter_rms: () => 0,
+      _nt_rt_audio_stream_frame: () => 128,
+      _nt_rt_audio_non_finite_count: () => 0,
+      _nt_rt_audio_late_event_count: () => 0,
+      _nt_rt_audio_dropped_event_count: () => 0,
+      _nt_rt_audio_linked_states: () => 0,
+    };
+    const posted: WorkletToMainMessage[] = [];
+    const core = new RealtimeAudioWorkletCore(
+      { postMessage: (msg) => { posted.push(msg); } },
+      async () => mockWasm,
+      {},
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Case 1: tap-only plan (sink 0 is kind: "tap", no device sink) must output silence, never sink 0.
+    const tapOnlyPlan = JSON.stringify({
+      audio: { sinks: [{ node: "lvl", buffer: 0, kind: "tap", subgraphHash: "abcd" }] },
+    });
+    core.handleMessage({ type: "load-plan", requestId: 1, planJson: tapOnlyPlan, slots: [] });
+    const outTapOnly = [new Float32Array(128), new Float32Array(128)];
+    core.processBlock(outTapOnly);
+    expect(currentPlaybackSink).toBe(-1);
+    expect(Math.max(...outTapOnly[0].map(Math.abs))).toBe(0);
+    expect(queriedSinks).toEqual([]);
+
+    // Case 2: [tap, device] plan must play sink 1 (device = 0.25), not sink 0 (tap = 0.9).
+    const tapThenDevicePlan = JSON.stringify({
+      audio: {
+        sinks: [
+          { node: "lvl", buffer: 0, kind: "tap", subgraphHash: "abcd" },
+          { node: "out", buffer: 0, kind: "device", subgraphHash: "abcd" },
+        ],
+      },
+    });
+    core.handleMessage({ type: "load-plan", requestId: 2, planJson: tapThenDevicePlan, slots: [] });
+    const outDevice = [new Float32Array(128), new Float32Array(128)];
+    core.processBlock(outDevice);
+    expect(outDevice[0][0]).toBeCloseTo(0.25, 5);
+    expect(queriedSinks).toEqual([1]);
+    core.dispose();
   });
 });

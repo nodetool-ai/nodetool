@@ -801,7 +801,8 @@
             "enum": [
               "level",
               "spectrum",
-              "onset"
+              "onset",
+              "control"
             ]
           },
           "windowSize": {
@@ -845,14 +846,22 @@
             "type": "number",
             "minimum": 0,
             "maximum": 0.9999
+          },
+          "register": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
           }
         },
         "required": [
           "id",
           "node",
-          "tap",
-          "kind",
-          "windowSize"
+          "kind"
         ],
         "additionalProperties": false
       },

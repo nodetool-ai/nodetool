@@ -105,7 +105,9 @@ public:
     ControlExecutor(const ControlExecutor&) = delete;
     ControlExecutor& operator=(const ControlExecutor&) = delete;
     ControlTickResult tick(const TickContext& context) noexcept;
-    ControlTickResult tick(const TickContext& context, const SignalHistoryBank* signals) noexcept;
+    ControlTickResult tick(const TickContext& context,
+                           const SignalHistoryBank* signals,
+                           bool recordSignalStats = true) noexcept;
     std::span<const ControlValue> registers() const noexcept;
     // Owner thread, before the first tick of a plan that takes over a running
     // stream: positions the executor's quantum clock at `streamFrame` (11.3).

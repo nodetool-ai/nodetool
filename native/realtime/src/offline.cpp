@@ -55,8 +55,9 @@ private:
     std::ofstream stream_;
 };
 void tick(ControlExecutor& executor, double seconds, double dt, std::uint64_t frame,
-    unsigned width, unsigned height, const SignalHistoryBank* signals = nullptr) {
-    const auto result = executor.tick({seconds, seconds * 2, dt, 2, frame, width, height}, signals);
+    unsigned width, unsigned height, const SignalHistoryBank* signals = nullptr,
+    bool recordSignalStats = true) {
+    const auto result = executor.tick({seconds, seconds * 2, dt, 2, frame, width, height}, signals, recordSignalStats);
     if (!result.accepted || result.skipped != 0) { throw std::runtime_error("Offline control tick rejected or skipped state"); }
 }
 }
@@ -97,6 +98,12 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         if (hasAnalysis) {
             analysis = AnalysisProcessor::prepare(plan);
             if (!analysis.processor) { return {analysis.error, 0, 0}; }
+            for (const auto& ctrlSig : analysis.controlSignals) {
+                const auto regs = audioControl.executor->registers();
+                if (ctrlSig.controlRegister >= regs.size() || regs[ctrlSig.controlRegister].width != ctrlSig.width) {
+                    return {Diagnostic{"$analysis", "signal_width", "Control signal width does not match audio register width"}, 0, 0};
+                }
+            }
         }
         const SignalHistoryBank* signalBank = analysis.signals ? analysis.signals.get() : nullptr;
         std::uint64_t imageFrames = 0;
@@ -172,6 +179,20 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
             while (quantum < end) {
                 const double seconds = static_cast<double>((quantum + 1) * 128) / rate;
                 tick(*audioControl.executor, seconds, dt, quantum + 1, width, height);
+                if (!analysis.controlSignals.empty()) {
+                    const auto regs = audioControl.executor->registers();
+                    const std::uint64_t endFrame = (quantum + 1) * 128;
+                    for (const auto& ctrlSig : analysis.controlSignals) {
+                        if (!ctrlSig.history) { continue; }
+                        const auto& regVal = regs[ctrlSig.controlRegister];
+                        std::array<double, 4> lanes{};
+                        for (std::uint32_t lane = 0; lane < ctrlSig.width; ++lane) {
+                            const double v = regVal.lanes[lane];
+                            lanes[lane] = std::isfinite(v) ? v : 0.0;
+                        }
+                        ctrlSig.history->write(endFrame, std::span<const double>(lanes.data(), ctrlSig.width));
+                    }
+                }
                 for (const auto& binding : bindings) {
                     const auto value = audioControl.executor->registers()[binding.control].lanes[0];
                     if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
@@ -189,7 +210,7 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
                             tapIndex, quantumStart, audio.executor->sink(tapIndex), 128, channels);
                     }
                 }
-                tick(*renderControl.executor, seconds, seconds - lastRenderTime, frame, width, height, signalBank);
+                tick(*renderControl.executor, seconds, seconds - lastRenderTime, frame, width, height, signalBank, false);
                 lastRenderTime = seconds;
                 for (unsigned i = 0; i < waves.size(); ++i) {
                     const auto pcm = sinkCount == 0 ? std::span<const float>(silence).first(channels * 128) : audio.executor->sink(i);

@@ -1,4 +1,5 @@
 #include "nodetool/realtime/plan.h"
+#include "plan_analysis.h"
 #include "plan_schema.h"
 #include <algorithm>
 #include <cmath>
@@ -172,7 +173,6 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
     std::vector<std::string> opNames;
     std::unordered_map<std::string, std::size_t> registers;
     std::unordered_set<std::string> statefulNodes;
-    std::vector<std::pair<std::string, unsigned>> signalReads;
     for (const auto* list : {"ops", "stateful"}) {
         const bool stateful = std::string_view(list) == "stateful";
         for (const auto& op : plan["control"][list]) {
@@ -180,19 +180,6 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
             const auto operation = op["op"].get<std::string>();
             if (!(stateful ? registry.statefulOps : registry.analyticOps).contains(operation)) { reject(node, "unknown_control", operation); }
             if (stateful && !statefulNodes.insert(node).second) { reject(node, "stateful_domain", "Stateful node appears more than once"); }
-            if (operation == "signal.read") {
-                if (op["domain"] != "render") { reject(node, "signal_domain", "signal.read is only valid in the render domain"); }
-                if (!op["in"].empty()) { reject(node, "control_arity", "signal.read takes no register inputs"); }
-                const auto& vals = op["values"];
-                if (vals.size() != 1 && vals.size() != 2) { reject(node, "control_values", "signal.read requires [signalId] or [signalId, width]"); }
-                const double rawId = vals[0].get<double>();
-                if (rawId < 0 || rawId > 99999 || std::floor(rawId) != rawId) { reject(node, "control_values", "Invalid signal id"); }
-                if (vals.size() == 2) {
-                    const double rawWidth = vals[1].get<double>();
-                    if (rawWidth < 1 || rawWidth > 4 || std::floor(rawWidth) != rawWidth) { reject(node, "control_values", "Invalid signal width"); }
-                }
-                signalReads.emplace_back(node, static_cast<unsigned>(rawId));
-            }
             const auto output = op["out"].get<unsigned>();
             const auto key = op["domain"].get<std::string>() + ":" + std::to_string(output);
             if (output >= registerCount || !registers.emplace(key, ops.size()).second) { reject(node, "register", "Invalid or multiply-written register"); }
@@ -360,54 +347,210 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         }
     }
 
-    // WP22 (design 5.4, 8 D7h, 10.4): validate analysis entries and signal.read bindings.
-    std::unordered_set<unsigned> analysisIds;
-    std::unordered_set<std::string> analysisNodes;
-    if (plan.contains("analysis")) {
-        const double nyquist = plan["session"]["sampleRate"].get<double>() * 0.5;
-        const unsigned quantum = plan["session"]["quantum"].get<unsigned>();
-        const auto& sinks = plan["audio"]["sinks"];
-        for (const auto& entry : plan["analysis"]) {
-            const auto node = entry["node"].get<std::string>();
-            const auto id = entry["id"].get<unsigned>();
-            if (!analysisIds.insert(id).second || !analysisNodes.insert(node).second) {
-                reject(node, "duplicate_analysis", "Duplicate analysis id or node");
+    // WP22 (design 5.4, 8 D7h, 10.4): canonical validation for analysis entries and signal.read bindings.
+    if (const auto analysisError = detail::validatePlanAnalysis(plan, &registers)) {
+        reject(analysisError->node, analysisError->reason, analysisError->detail);
+    }
+}
+}
+
+namespace detail {
+
+bool readBoundedUint(const Plan& value,
+                     std::uint32_t minValue,
+                     std::uint32_t maxValue,
+                     std::uint32_t& out) {
+    if (!value.is_number()) { return false; }
+    const double raw = value.get<double>();
+    if (!std::isfinite(raw) || std::floor(raw) != raw) { return false; }
+    if (raw < static_cast<double>(minValue) || raw > static_cast<double>(maxValue)) { return false; }
+    out = static_cast<std::uint32_t>(raw);
+    return true;
+}
+
+std::optional<Diagnostic> validatePlanAnalysis(
+    const Plan& plan,
+    const std::unordered_map<std::string, std::size_t>* audioRegisters,
+    ValidatedAnalysisInfo* out) {
+    ValidatedAnalysisInfo info;
+    try {
+        if (!plan.is_object()) {
+            return Diagnostic{"$plan", "structure", ""};
+        }
+        if (plan.contains("analysis")) {
+            static const Json kAnalysisSchema = Json::parse(planSchema).at("properties").at("analysis");
+            shape(plan["analysis"], kAnalysisSchema, "$analysis", "/analysis");
+            if (!plan.contains("session") || !plan["session"].is_object()) {
+                return Diagnostic{"$session", "structure", "/session"};
             }
-            const auto tap = entry["tap"].get<unsigned>();
-            if (tap >= sinks.size() || sinks[tap]["kind"] != "tap") {
-                reject(node, "analysis_tap", "Analysis tap must reference an audio tap sink");
+            const auto& session = plan["session"];
+            std::uint32_t sampleRate = 0;
+            std::uint32_t quantum = 0;
+            if (!session.contains("sampleRate") || !readBoundedUint(session["sampleRate"], 44100, 48000, sampleRate) ||
+                (sampleRate != 44100u && sampleRate != 48000u) ||
+                !session.contains("quantum") || !readBoundedUint(session["quantum"], 128, 128, quantum)) {
+                return Diagnostic{"$session", "session", "Unsupported sample rate or quantum"};
             }
-            const auto windowSize = entry["windowSize"].get<unsigned>();
-            const auto hopSize = entry.value("hopSize", quantum);
-            if (hopSize == 0 || hopSize % quantum != 0 || hopSize > windowSize) {
-                reject(node, "analysis", "Analysis hopSize must be a multiple of quantum and <= windowSize");
+            const double nyquist = static_cast<double>(sampleRate) * 0.5;
+            const Json emptySinks = Json::array();
+            const Json& sinks = (plan.contains("audio") && plan["audio"].is_object() &&
+                                 plan["audio"].contains("sinks") && plan["audio"]["sinks"].is_array())
+                                    ? plan["audio"]["sinks"]
+                                    : emptySinks;
+
+            std::unordered_set<std::uint32_t> analysisIds;
+            std::unordered_set<std::string> analysisNodes;
+            for (const auto& entry : plan["analysis"]) {
+                const auto node = entry["node"].get<std::string>();
+                std::uint32_t id = 0;
+                if (!readBoundedUint(entry["id"], 0, kMaxAnalysisId, id)) {
+                    return Diagnostic{node, "structure", "/analysis/id"};
+                }
+                if (!analysisIds.insert(id).second || !analysisNodes.insert(node).second) {
+                    return Diagnostic{node, "duplicate_analysis", "Duplicate analysis id or node"};
+                }
+                const auto kind = entry["kind"].get<std::string>();
+                if (kind == "control") {
+                    if (!entry.contains("register")) {
+                        return Diagnostic{node, "analysis", "Control analysis requires register"};
+                    }
+                    if (entry.contains("tap") || entry.contains("windowSize") || entry.contains("hopSize") ||
+                        entry.contains("mode") || entry.contains("bandLowHz") || entry.contains("bandHighHz") ||
+                        entry.contains("threshold") || entry.contains("smoothing")) {
+                        return Diagnostic{node, "analysis", "Control analysis does not accept audio tap fields"};
+                    }
+                    std::uint32_t reg = 0;
+                    if (!readBoundedUint(entry["register"], 0, kMaxAnalysisId, reg)) {
+                        return Diagnostic{node, "structure", "/analysis/register"};
+                    }
+                    std::uint32_t width = 1;
+                    if (entry.contains("width") && !readBoundedUint(entry["width"], 1, 4, width)) {
+                        return Diagnostic{node, "structure", "/analysis/width"};
+                    }
+                    if (audioRegisters && !audioRegisters->contains("audio:" + std::to_string(reg))) {
+                        return Diagnostic{node, "register", "Control analysis register has no audio-domain producer"};
+                    }
+                    info.signalWidths.emplace(id, width);
+                    continue;
+                }
+
+                if (!entry.contains("tap") || !entry.contains("windowSize")) {
+                    return Diagnostic{node, "analysis", "Tap analysis requires tap and windowSize"};
+                }
+                if (entry.contains("register")) {
+                    return Diagnostic{node, "analysis", "Only control analysis accepts register"};
+                }
+                std::uint32_t width = 1;
+                if (entry.contains("width")) {
+                    if (!readBoundedUint(entry["width"], 1, 4, width) || width != 1u) {
+                        return Diagnostic{node, "analysis", "Tap analysis signals are scalar (width 1)"};
+                    }
+                }
+                std::uint32_t tap = 0;
+                if (!readBoundedUint(entry["tap"], 0, kMaxAnalysisId, tap)) {
+                    return Diagnostic{node, "structure", "/analysis/tap"};
+                }
+                if (tap >= sinks.size() || !sinks[tap].is_object() ||
+                    sinks[tap].value("kind", std::string()) != "tap") {
+                    return Diagnostic{node, "analysis_tap", "Analysis tap must reference an audio tap sink"};
+                }
+                std::uint32_t windowSize = 0;
+                if (!readBoundedUint(entry["windowSize"], 128, 4096, windowSize)) {
+                    return Diagnostic{node, "structure", "/analysis/windowSize"};
+                }
+                std::uint32_t hopSize = quantum;
+                if (entry.contains("hopSize") && !readBoundedUint(entry["hopSize"], 128, 4096, hopSize)) {
+                    return Diagnostic{node, "structure", "/analysis/hopSize"};
+                }
+                if (hopSize == 0 || hopSize % quantum != 0 || hopSize > windowSize) {
+                    return Diagnostic{node, "analysis", "Analysis hopSize must be a multiple of quantum and <= windowSize"};
+                }
+                if (entry.contains("mode") && kind != "level") {
+                    return Diagnostic{node, "analysis", "Only level analysis accepts mode"};
+                }
+                if ((entry.contains("bandLowHz") || entry.contains("bandHighHz")) && kind != "spectrum") {
+                    return Diagnostic{node, "analysis", "Only spectrum analysis accepts band limits"};
+                }
+                if (kind == "spectrum") {
+                    const double low = entry.value("bandLowHz", 0.0);
+                    const double high = entry.value("bandHighHz", nyquist);
+                    if (!std::isfinite(low) || !std::isfinite(high) ||
+                        low < 0.0 || low > nyquist || high > nyquist || low >= high) {
+                        return Diagnostic{node, "analysis", "Spectrum band must satisfy 0 <= bandLowHz < bandHighHz <= Nyquist"};
+                    }
+                }
+                if (entry.contains("threshold") && kind != "onset") {
+                    return Diagnostic{node, "analysis", "Only onset analysis accepts threshold"};
+                }
+                info.signalWidths.emplace(id, width);
             }
-            const auto kind = entry["kind"].get<std::string>();
-            if (entry.contains("mode") && kind != "level") {
-                reject(node, "analysis", "Only level analysis accepts mode");
+        }
+
+        if (plan.contains("control") && plan["control"].is_object() &&
+            plan["control"].contains("ops") && plan["control"]["ops"].is_array()) {
+            for (const auto& op : plan["control"]["ops"]) {
+                if (!op.is_object() || op.value("op", std::string()) != "signal.read") { continue; }
+                const std::string node = (op.contains("node") && op["node"].is_string())
+                                             ? op["node"].get<std::string>()
+                                             : "$control";
+                if (!op.contains("domain") || op["domain"] != "render") {
+                    return Diagnostic{node, "signal_domain", "signal.read is only valid in the render domain"};
+                }
+                if (!op.contains("in") || !op["in"].is_array() || !op["in"].empty()) {
+                    return Diagnostic{node, "control_arity", "signal.read takes no register inputs"};
+                }
+                if (!op.contains("values") || !op["values"].is_array() ||
+                    (op["values"].size() != 1 && op["values"].size() != 2)) {
+                    return Diagnostic{node, "control_values", "signal.read requires [signalId] or [signalId, width]"};
+                }
+                std::uint32_t sigId = 0;
+                if (!readBoundedUint(op["values"][0], 0, kMaxAnalysisId, sigId)) {
+                    return Diagnostic{node, "control_values", "Invalid signal id"};
+                }
+                std::uint32_t reqWidth = 1;
+                if (op["values"].size() == 2 && !readBoundedUint(op["values"][1], 1, 4, reqWidth)) {
+                    return Diagnostic{node, "control_values", "Invalid signal width"};
+                }
+                const auto found = info.signalWidths.find(sigId);
+                if (found == info.signalWidths.end()) {
+                    return Diagnostic{node, "missing_signal", "signal.read references an undeclared analysis signal"};
+                }
+                if (reqWidth != found->second) {
+                    return Diagnostic{node, "signal_width", "signal.read width does not match analysis producer width"};
+                }
+                std::uint32_t outReg = 0;
+                if (!op.contains("out") || !readBoundedUint(op["out"], 0, kMaxAnalysisId, outReg)) {
+                    return Diagnostic{node, "structure", "/control/ops/out"};
+                }
+                info.signalReadRegisters.insert(outReg);
             }
-            if ((entry.contains("bandLowHz") || entry.contains("bandHighHz")) && kind != "spectrum") {
-                reject(node, "analysis", "Only spectrum analysis accepts band limits");
-            }
-            if (kind == "spectrum") {
-                const double low = entry.value("bandLowHz", 0.0);
-                const double high = entry.value("bandHighHz", nyquist);
-                if (low > nyquist || high > nyquist || low >= high) {
-                    reject(node, "analysis", "Spectrum band must satisfy 0 <= bandLowHz < bandHighHz <= Nyquist");
+        }
+
+        if (!info.signalReadRegisters.empty() && plan.contains("params") && plan["params"].is_array()) {
+            for (const auto& param : plan["params"]) {
+                if (!param.is_object() || !param.contains("renderConstant")) { continue; }
+                const std::string node = (param.contains("node") && param["node"].is_string())
+                                             ? param["node"].get<std::string>()
+                                             : "$params";
+                std::uint32_t reg = 0;
+                if (!readBoundedUint(param["renderConstant"], 0, kMaxAnalysisId, reg)) {
+                    return Diagnostic{node, "structure", "/params/renderConstant"};
+                }
+                if (info.signalReadRegisters.contains(reg)) {
+                    return Diagnostic{node, "register", "Parameter register must have a constant producer"};
                 }
             }
-            if (entry.contains("threshold") && kind != "onset") {
-                reject(node, "analysis", "Only onset analysis accepts threshold");
-            }
         }
+    } catch (const Rejected& error) {
+        return error.diagnostic;
+    } catch (const Json::exception& error) {
+        return Diagnostic{"$analysis", "structure", error.what()};
     }
-    for (const auto& [node, signalId] : signalReads) {
-        if (!analysisIds.contains(signalId)) {
-            reject(node, "missing_signal", "signal.read references an undeclared analysis signal");
-        }
-    }
+    if (out) { *out = std::move(info); }
+    return std::nullopt;
 }
-}
+
+} // namespace detail
 
 LoadResult loadPlan(std::string_view source, const Registry& registry, const Plan* previous) {
     LoadResult result;
