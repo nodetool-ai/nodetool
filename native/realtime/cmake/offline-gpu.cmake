@@ -51,7 +51,7 @@ elseif(APPLE)
 else()
   target_link_libraries(nt_realtime_wgpu INTERFACE ${CMAKE_DL_LIBS} m Threads::Threads)
 endif()
-add_library(nodetool_realtime_offline_gpu STATIC src/offline_gpu.cpp)
+add_library(nodetool_realtime_offline_gpu STATIC src/offline_gpu.cpp src/custom_shader_gpu.cpp)
 FetchContent_Declare(rt_stb
   URL https://github.com/nothings/stb/archive/d14d46f6b44456eb88beac58cba833a4135d4c89.tar.gz
   URL_HASH SHA256=1b59a668a789a28a8fd4e01ff1413eec7eaeb28688bafdc66ec7068f4e7095e1
@@ -107,7 +107,16 @@ else()
     --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
 endif()
 set_tests_properties(realtime-live-bench-gpu PROPERTIES TIMEOUT 120)
-foreach(target nodetool_realtime_offline_gpu realtime-surface-presenter-test realtime-offline-render-test)
+add_executable(realtime-custom-shader-gpu-test tests/custom_shader_gpu_test.cpp)
+target_link_libraries(realtime-custom-shader-gpu-test PRIVATE nodetool_realtime_offline_gpu nodetool_realtime_live nt_realtime_wgpu)
+add_test(NAME realtime-custom-shader-gpu COMMAND realtime-custom-shader-gpu-test)
+set_tests_properties(realtime-custom-shader-gpu PROPERTIES TIMEOUT 180
+  ENVIRONMENT "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1")
+if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
+  set_property(TEST realtime-custom-shader-gpu APPEND PROPERTY
+    ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
+endif()
+foreach(target nodetool_realtime_offline_gpu realtime-surface-presenter-test realtime-offline-render-test realtime-custom-shader-gpu-test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /fp:strict)
   else()

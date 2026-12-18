@@ -1,0 +1,277 @@
+// Core (GPU-free) tests for WP21 custom WGSL fragment shaders:
+// - plan IR schema + semantic validation of render.customShaders
+// - deterministic WGSL error line/column mapping (Naga, Tint, generic formats)
+// - RenderSchedule & RenderStateStore behavior across custom shader edits
+#include "nodetool/realtime/custom_shader.h"
+#include "nodetool/realtime/control.h"
+#include "nodetool/realtime/plan.h"
+#include "nodetool/realtime/render.h"
+
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using namespace nt::realtime;
+
+void require(bool condition, const std::string& message) {
+    if (!condition) { throw std::runtime_error(message); }
+}
+
+std::string makeWrapped(const std::string& userSource, std::uint32_t& lineOffset, std::uint32_t& lineCount) {
+    const std::string preamble =
+        "struct CustomVertexOutput {\n"
+        "  @builtin(position) position: vec4f,\n"
+        "  @location(0) uv: vec2f,\n"
+        "};\n"
+        "@vertex fn vs_main(@builtin(vertex_index) idx: u32) -> CustomVertexOutput {\n"
+        "  var p = array<vec2f, 3>(vec2f(-1.0,-1.0), vec2f(3.0,-1.0), vec2f(-1.0,3.0));\n"
+        "  let pos = p[idx];\n"
+        "  return CustomVertexOutput(vec4f(pos, 0.0, 1.0), vec2f((pos.x+1.0)*0.5, (1.0-pos.y)*0.5));\n"
+        "}\n"
+        "struct CustomUniforms {\n"
+        "  time: f32,\n"
+        "  dt: f32,\n"
+        "  resolution: vec2f,\n"
+        "  beats: f32,\n"
+        "  frame: f32,\n"
+        "  param0: f32,\n"
+        "};\n"
+        "@group(0) @binding(0) var<uniform> uniforms: CustomUniforms;\n"
+        "@group(0) @binding(1) var linearSampler: sampler;\n"
+        "@group(0) @binding(2) var image0: texture_2d<f32>;\n";
+    lineOffset = countWgslLines(preamble) - 1; // trailing '\n' starts user line 1
+    lineCount = countWgslLines(userSource);
+    const std::string epilogue =
+        "\n@fragment fn fs_main(in: CustomVertexOutput) -> @location(0) vec4f {\n"
+        "  return fragment(in.uv);\n"
+        "}";
+    return preamble + userSource + epilogue;
+}
+
+Plan makeValidPlan(const std::string& moduleName, const std::string& userSource, const std::string& retention = "volatile") {
+    std::uint32_t offset = 0;
+    std::uint32_t count = 0;
+    const std::string wgsl = makeWrapped(userSource, offset, count);
+    return {
+        {"schemaVersion", 1},
+        {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 8}, {"height", 8}, {"seed", 1}}},
+        {"params", Plan::array()},
+        {"slots", Plan::array()},
+        {"control", {
+            {"registers", 6},
+            {"ops", {
+                {{"node", "t"}, {"op", "time.seconds"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", Plan::array()}},
+                {{"node", "dt"}, {"op", "time.dt"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", Plan::array()}},
+                {{"node", "res"}, {"op", "constant"}, {"domain", "render"}, {"out", 2}, {"in", Plan::array()}, {"values", {8.0, 8.0}}},
+                {{"node", "beats"}, {"op", "time.beats"}, {"domain", "render"}, {"out", 3}, {"in", Plan::array()}, {"values", Plan::array()}},
+                {{"node", "frame"}, {"op", "time.frame"}, {"domain", "render"}, {"out", 4}, {"in", Plan::array()}, {"values", Plan::array()}},
+                {{"node", "p0"}, {"op", "constant"}, {"domain", "render"}, {"out", 5}, {"in", Plan::array()}, {"values", {0.5}}}
+            }},
+            {"stateful", Plan::array()}
+        }},
+        {"render", {
+            {"customShaders", {{
+                {"module", moduleName},
+                {"node", "fx_shader"},
+                {"source", userSource},
+                {"wgsl", wgsl},
+                {"vertexEntryPoint", "vs_main"},
+                {"entryPoint", "fs_main"},
+                {"sourceLineOffset", offset},
+                {"sourceLineCount", count},
+                {"inputs", {{{"name", "image0"}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}, {"optional", true}}}},
+                {"uniforms", {
+                    {{"name", "time"}, {"type", "f32"}, {"offset", 0}},
+                    {{"name", "dt"}, {"type", "f32"}, {"offset", 4}},
+                    {{"name", "resolution"}, {"type", "vec2f"}, {"offset", 8}},
+                    {{"name", "beats"}, {"type", "f32"}, {"offset", 16}},
+                    {{"name", "frame"}, {"type", "f32"}, {"offset", 20}},
+                    {{"name", "param0"}, {"type", "f32"}, {"offset", 24}}
+                }},
+                {"uniformSize", 32}
+            }}},
+            {"passes", {{
+                {"node", "fx_shader"},
+                {"module", moduleName},
+                {"inputs", Plan::object()},
+                {"uniforms", {0, 1, 2, 3, 4, 5}},
+                {"retention", retention},
+                {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}}}
+            }}},
+            {"present", {{"source", "fx_shader"}, {"colorSpace", "linear"}}}
+        }},
+        {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+    };
+}
+
+void testErrorLineMapping() {
+    // 1. Naga diagnostic format (`┌─ wgsl:<line>:<col>`).
+    constexpr std::uint32_t kOffset = 30;
+    constexpr std::uint32_t kCount = 5;
+    const std::string nagaError =
+        "Shader '' parsing error: expected ';', found 'return'\n"
+        "   ┌─ wgsl:33:5\n"
+        "   │\n"
+        "33 │   return vec4f(1.0);\n"
+        "   │   ^^^^^^ expected ';'";
+    const auto mapped = mapCustomShaderError("fx_shader", nagaError, kOffset, kCount);
+    require(mapped.mapped && mapped.inUserSource, "Naga error should map inside user source");
+    require(mapped.node == "fx_shader", "Diagnostic node mismatch");
+    require(mapped.wrappedLine == 33 && mapped.wrappedColumn == 5, "Wrapped line/col mismatch");
+    require(mapped.sourceLine == 3 && mapped.sourceColumn == 5, "Mapped user line/col mismatch");
+    require(mapped.message.find("line 3, col 5:") == 0, "Prefix should report line 3, col 5: " + mapped.message);
+    require(mapped.message.find("source:3:5") != std::string::npos, "Rewritten wgsl span missing");
+    require(mapped.message.find("wgsl:33:5") == std::string::npos, "Raw wrapped line should be rewritten");
+
+    // 2. Negative control: wrong offset must produce a different line.
+    const auto wrongOffset = mapCustomShaderError("fx_shader", nagaError, kOffset + 1, kCount);
+    require(wrongOffset.sourceLine != 3, "Negative control: shifted offset must not map to line 3");
+
+    // 3. `line <L>, column <C>` format.
+    const auto lineKw = mapCustomShaderError("node_b", "type mismatch at line 34, column 12", kOffset, kCount);
+    require(lineKw.mapped && lineKw.inUserSource && lineKw.sourceLine == 4 && lineKw.sourceColumn == 12,
+            "line/column format mapping failed");
+
+    // 4. Generic `shader:<L>:<C>` format.
+    const auto generic = mapCustomShaderError("node_c", "shader:31:2: unknown identifier", kOffset, kCount);
+    require(generic.mapped && generic.inUserSource && generic.sourceLine == 1 && generic.sourceColumn == 2,
+            "generic colon format mapping failed");
+
+    // 5. Gutter-only format.
+    const auto gutter = mapCustomShaderError("node_d", "  35 | return vec4f(0.0);", kOffset, kCount);
+    require(gutter.mapped && gutter.inUserSource && gutter.sourceLine == 5 && gutter.sourceColumn == 0,
+            "gutter format mapping failed");
+
+    // 6. Epilogue error (for example missing `fn fragment`).
+    const auto epilogue = mapCustomShaderError("node_e", "unresolved function 'fragment' at wgsl:38:10", kOffset, kCount);
+    require(epilogue.mapped && !epilogue.inUserSource && epilogue.sourceLine == kCount,
+            "epilogue error should clamp to sourceLineCount");
+    require(epilogue.message.find("wrapper epilogue") != std::string::npos,
+            "epilogue error should mention wrapper epilogue");
+
+    // 7. Preamble error.
+    const auto preamble = mapCustomShaderError("node_f", "error at wgsl:10:1", kOffset, kCount);
+    require(preamble.mapped && !preamble.inUserSource && preamble.sourceLine == 1,
+            "preamble error should map to line 1");
+    require(preamble.message.find("wrapper preamble") != std::string::npos,
+            "preamble error should mention wrapper preamble");
+}
+
+void testPlanLoaderValidation() {
+    Registry registry;
+    registerControlOperations(registry);
+
+    const std::string goodSrc = "fn fragment(uv: vec2f) -> vec4f {\n  return vec4f(uv, uniforms.param0, 1.0);\n}";
+    const Plan valid = makeValidPlan("custom:fx_shader@1111222233334444", goodSrc);
+    const auto loaded = loadPlan(valid.dump(), registry);
+    require(loaded.plan != nullptr && !loaded.error.has_value(),
+            "Valid custom shader plan rejected: " + (loaded.error ? loaded.error->detail : ""));
+
+    // Negative control 1: non-custom: prefix rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["module"] = "sources.solid@1";
+        bad["render"]["passes"][0]["module"] = "sources.solid@1";
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "Non-custom: module prefix should reject");
+    }
+
+    // Negative control 2: mismatched sourceLineCount rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["sourceLineCount"] = 99;
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "Mismatched sourceLineCount should reject");
+    }
+
+    // Negative control 3: out-of-range sourceLineOffset rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["sourceLineOffset"] = 500;
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "Out-of-range sourceLineOffset should reject");
+    }
+
+    // Negative control 4: misaligned vec2f uniform offset rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["uniforms"][2]["offset"] = 12; // vec2f requires 8-byte alignment
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "Misaligned vec2f uniform offset should reject");
+    }
+
+    // Negative control 5: overlapping uniform offset rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["uniforms"][1]["offset"] = 0; // overlaps time at 0
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "Overlapping uniform offset should reject");
+    }
+
+    // Negative control 6: duplicate custom shader module rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"].push_back(bad["render"]["customShaders"][0]);
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->reason == "duplicate_module",
+                "Duplicate custom shader module should reject");
+    }
+
+    // Negative control 7: wrong pass uniform count rejected.
+    {
+        Plan bad = valid;
+        bad["render"]["passes"][0]["uniforms"] = {0, 1};
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "uniform",
+                "Wrong uniform count on custom shader pass should reject");
+    }
+}
+
+void testScheduleAndStateInvalidationOnEdit() {
+    Registry registry;
+    registerControlOperations(registry);
+    RenderStateStore store;
+
+    const std::string srcV1 = "fn fragment(uv: vec2f) -> vec4f {\n  return vec4f(1.0, 0.0, 0.0, 1.0);\n}";
+    const std::string srcV2 = "fn fragment(uv: vec2f) -> vec4f {\n  return vec4f(0.0, 1.0, 0.0, 1.0);\n}";
+
+    const Plan planV1 = makeValidPlan("custom:fx_shader@aaaaaaaaaaaaaaaa", srcV1, "retained");
+    const Plan planV1Same = makeValidPlan("custom:fx_shader@aaaaaaaaaaaaaaaa", srcV1, "retained");
+    const Plan planV2Edited = makeValidPlan("custom:fx_shader@bbbbbbbbbbbbbbbb", srcV2, "retained");
+
+    auto s1 = RenderSchedule::prepare(planV1, registry, {512ull * 1024 * 1024, 0, &store});
+    require(s1.schedule != nullptr && !s1.error, "Schedule v1 prepare failed");
+    require(s1.schedule->linkedRetainedOutputs() == 0, "First schedule should create fresh state");
+
+    // Unrelated edit keeping same custom shader module hash links retained state.
+    auto s1Again = RenderSchedule::prepare(planV1Same, registry, {512ull * 1024 * 1024, 0, &store});
+    require(s1Again.schedule != nullptr && s1Again.schedule->linkedRetainedOutputs() == 1,
+            "Unchanged custom shader module hash should link retained output");
+
+    // Editing WGSL changes the module hash, invalidating cached output.
+    auto s2 = RenderSchedule::prepare(planV2Edited, registry, {512ull * 1024 * 1024, 0, &store});
+    require(s2.schedule != nullptr && s2.schedule->linkedRetainedOutputs() == 0,
+            "Edited custom shader module hash must not reuse stale retained output");
+}
+
+} // namespace
+
+int main() {
+    try {
+        testErrorLineMapping();
+        testPlanLoaderValidation();
+        testScheduleAndStateInvalidationOnEdit();
+        std::cout << "realtime-custom-shader: all core validation and line-mapping tests passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "realtime-custom-shader failed: " << error.what() << '\n';
+        return 1;
+    }
+}

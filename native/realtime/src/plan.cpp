@@ -1,4 +1,5 @@
 #include "nodetool/realtime/plan.h"
+#include "nodetool/realtime/custom_shader.h"
 #include "plan_schema.h"
 #include <algorithm>
 #include <cmath>
@@ -223,23 +224,30 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         if (textures.contains(name) || nonTextures.contains(name) || !passIndices.emplace(name, i).second) { reject(name, "duplicate_node", name); }
         textures.emplace(name, &passes[i]["output"]); passNames.push_back(name);
     }
+    std::unordered_map<std::string, ModuleDefinition> customModules;
+    if (const auto customErr = extractCustomShaders(plan, registry, customModules)) {
+        reject(customErr->node, customErr->reason, customErr->detail);
+    }
     std::vector<std::vector<std::size_t>> renderEdges(passes.size());
     for (std::size_t i = 0; i < passes.size(); ++i) {
         const auto& pass = passes[i]; const auto& name = passNames[i];
-        const auto module = registry.modules.find(pass["module"].get<std::string>());
-        if (module == registry.modules.end()) { reject(name, "unknown_module", pass["module"]); }
-        if (pass["output"]["alpha"] != module->second.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
-        if (pass["output"]["format"] == "rgba16float" && !module->second.floatOutput) { reject(name, "format", "Module has no float output"); }
-        for (const auto& [input, contract] : module->second.inputs) {
+        const auto moduleName = pass["module"].get<std::string>();
+        const auto builtin = registry.modules.find(moduleName);
+        const auto custom = builtin == registry.modules.end() ? customModules.find(moduleName) : customModules.end();
+        if (builtin == registry.modules.end() && custom == customModules.end()) { reject(name, "unknown_module", pass["module"]); }
+        const auto& modDef = builtin != registry.modules.end() ? builtin->second : custom->second;
+        if (pass["output"]["alpha"] != modDef.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
+        if (pass["output"]["format"] == "rgba16float" && !modDef.floatOutput) { reject(name, "format", "Module has no float output"); }
+        for (const auto& [input, contract] : modDef.inputs) {
             if (!contract.optional && !pass["inputs"].contains(input)) { reject(name, "port", "Missing required module input: " + input); }
         }
-        if (pass["uniforms"].size() != module->second.uniforms) { reject(name, "uniform", "Module uniform count differs"); }
+        if (pass["uniforms"].size() != modDef.uniforms) { reject(name, "uniform", "Module uniform count differs"); }
         for (const auto& reg : pass["uniforms"]) {
             if (!registers.contains("render:" + std::to_string(reg.get<unsigned>()))) { reject(name, "register", "Uniform has no render-domain producer"); }
         }
         for (auto input = pass["inputs"].begin(); input != pass["inputs"].end(); ++input) {
-            const auto contract = module->second.inputs.find(input.key());
-            if (contract == module->second.inputs.end()) { reject(name, "port", input.key()); }
+            const auto contract = modDef.inputs.find(input.key());
+            if (contract == modDef.inputs.end()) { reject(name, "port", input.key()); }
             const auto source = input.value().get<std::string>();
             const auto texture = textures.find(source);
             if (texture == textures.end()) { reject(name, nonTextures.contains(source) ? "kind" : "missing_source", source); }
@@ -248,7 +256,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
             if (contract->second.format && output["format"] != *contract->second.format) { reject(name, "format", source); }
             if (output["colorSpace"] != contract->second.colorSpace) { warnings.push_back({name, "color_space", source}); }
             const auto producer = passIndices.find(source);
-            if (producer != passIndices.end() && !module->second.delayedInputs) { renderEdges[producer->second].push_back(i); }
+            if (producer != passIndices.end() && !modDef.delayedInputs) { renderEdges[producer->second].push_back(i); }
         }
         const auto& size = pass["output"]["size"];
         if (size["kind"] == "input" && !pass["inputs"].contains(size["input"].get<std::string>())) { reject(name, "size", "Size rule names an unknown input"); }

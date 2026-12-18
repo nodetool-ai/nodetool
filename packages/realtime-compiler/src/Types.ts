@@ -38,6 +38,16 @@ export interface ShaderDescriptor {
   readonly texture: TextureContract;
   readonly retention: "retained" | "volatile";
 }
+export interface CustomShaderDescriptor {
+  readonly kind: "custom-shader";
+  readonly sourceProperty: string;
+  readonly defaultSource?: string;
+  readonly output: string;
+  readonly textureInputs: Readonly<Record<string, TextureInput>>;
+  readonly uniforms: readonly (ValueBinding | ExpressionBinding)[];
+  readonly texture: TextureContract;
+  readonly retention: "retained" | "volatile";
+}
 export interface RenderOutputDescriptor { readonly kind: "render-output"; readonly input: string; readonly colorSpace: ColorSpace; }
 export type DspKernel = "oscillator" | "noise" | "gain" | "mix" | "level-meter" | "delay" | "sample-player" |
   "biquad.lowpass" | "biquad.highpass" | "biquad.bandpass" | "biquad.notch" | "biquad.allpass" |
@@ -57,7 +67,7 @@ export interface DspDescriptor {
   readonly bufferInput?: string;
 }
 export interface AudioOutputDescriptor { readonly kind: "audio-output"; readonly input: string; readonly sink: "device" | "tap" | "record"; }
-export type LiveDescriptor = ControlDescriptor | ShaderDescriptor | RenderOutputDescriptor | DspDescriptor | AudioOutputDescriptor;
+export type LiveDescriptor = ControlDescriptor | ShaderDescriptor | CustomShaderDescriptor | RenderOutputDescriptor | DspDescriptor | AudioOutputDescriptor;
 export interface Session {
   readonly sampleRate: 44100 | 48000;
   readonly quantum: 128;
@@ -130,6 +140,31 @@ export interface RenderPass {
   readonly retention: "retained" | "volatile";
   readonly output: TextureContract;
 }
+export type CustomShaderUniformType = "f32" | "i32" | "u32" | "vec2f" | "vec3f" | "vec4f";
+export interface CustomShaderInputSpec {
+  readonly name: string;
+  readonly colorSpace: ColorSpace;
+  readonly alpha: "premultiplied" | "straight";
+  readonly optional?: boolean;
+}
+export interface CustomShaderUniformField {
+  readonly name: string;
+  readonly type: CustomShaderUniformType;
+  readonly offset: number;
+}
+export interface CustomShaderSpec {
+  readonly module: string;
+  readonly node: string;
+  readonly source: string;
+  readonly wgsl: string;
+  readonly vertexEntryPoint: string;
+  readonly entryPoint: string;
+  readonly sourceLineOffset: number;
+  readonly sourceLineCount: number;
+  readonly inputs: readonly CustomShaderInputSpec[];
+  readonly uniforms: readonly CustomShaderUniformField[];
+  readonly uniformSize: number;
+}
 export interface RealtimePlan {
   readonly schemaVersion: 1;
   readonly revision: number;
@@ -140,7 +175,11 @@ export interface RealtimePlan {
     { readonly id: string; readonly kind: "buffer"; readonly source: string; readonly channels: Session["channels"] }
   )[];
   readonly control: { readonly registers: number; readonly ops: readonly ControlInstruction[]; readonly stateful: readonly (ControlInstruction & { readonly stateVersion: number })[] };
-  readonly render: { readonly passes: readonly RenderPass[]; readonly present?: { readonly source: string; readonly colorSpace: ColorSpace } };
+  readonly render: {
+    readonly passes: readonly RenderPass[];
+    readonly customShaders?: readonly CustomShaderSpec[];
+    readonly present?: { readonly source: string; readonly colorSpace: ColorSpace };
+  };
   readonly audio: {
     readonly buffers: readonly { readonly id: number; readonly channels: Session["channels"] }[];
     readonly nodes: readonly AudioNode[];

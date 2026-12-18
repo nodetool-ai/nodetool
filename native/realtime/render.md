@@ -215,3 +215,63 @@ Driver allocation checks and live preparation remain pending.
 Live/shared-device support still requires
 supported asynchronous compilation/error reporting outside the offline
 exception. See [verification details and M0 gaps](M1_STATUS.md).
+
+## Custom shaders and device-lost recovery (WP21, RT-F44, RT-R7)
+
+Custom fragment shaders enter the plan IR through the optional
+`render.customShaders` array. Each entry pairs a unique `custom:` module key
+with the user's WGSL fragment snippet (`fn fragment(uv: vec2f) -> vec4f`), the
+generated wrapped WGSL (fullscreen `vs_main` vertex shader, `CustomUniforms`
+block with `time`, `dt`, `resolution`, `beats`, `frame` plus descriptor
+uniforms, `linearSampler`, declared `texture_2d<f32>` inputs, and `fs_main`),
+and deterministic `sourceLineOffset` and `sourceLineCount` metadata.
+
+### Prepare-thread compilation under pinned `wgpu-native` `v29.0.1.1` (RT-F44)
+
+Because pinned `wgpu-native` `v29.0.1.1` stubs
+`wgpuShaderModuleGetCompilationInfo` and `wgpuDeviceCreateRenderPipelineAsync`
+with `unimplemented!()`, `CustomShaderCompiler` (`custom_shader_gpu.h`) never
+calls those entry points. Instead, it owns a dedicated private prepare-thread
+`WGPUInstance`/`WGPUDevice` and validates each custom shader module and render
+pipeline inside a validation error scope on that private device. No error scope
+is ever pushed concurrently on a shared live device. `OfflineGpu::prepare`
+applies the same validation scope on its single-threaded private device.
+
+When WGSL parsing, type checking, or pipeline creation fails,
+`mapCustomShaderError` parses Naga's wrapped line and column numbers, subtracts
+`sourceLineOffset`, and returns a node diagnostic (`reason: "custom_shader"`)
+pointing to the user's source line and column (or the wrapper preamble/epilogue
+when `fn fragment` is missing). Failed compilation rejects the candidate plan
+before activation so the previous active plan continues running without
+interruption.
+
+### Device-lost recovery path (RT-R7)
+
+A custom WGSL fragment shader with an unbounded or long loop can stall the GPU.
+WebGPU has no shader cancellation API, so device loss is the only defense.
+
+1. The device owner attaches `DeviceLostSignal::attach` to
+   `WGPUDeviceDescriptor` and exposes `DeviceLostSignal::reasonSource` through
+   `WgpuSharedDeviceContext::lostReason`.
+2. When the GPU resets (or a test simulates device loss through
+   `DeviceLostSignal::mark`), `WgpuSurfacePresenter::deviceLost` and
+   `WgpuHeadlessBackend::deviceLost` immediately report lost. `RenderLoop`
+   stops encoding and submitting work, publishes `stats().deviceLost == true`,
+   and invokes `onDeviceLost(reason)` once.
+3. The audio session (`LiveSession`) runs independently of the GPU and keeps
+   rendering quanta without underruns.
+4. To recover, the host calls `RenderLoop::detachSurface()`, destroys the dead
+   render loop and dead `WGPUDevice` (pinned `wgpu-native` `v29.0.1.1` does not
+   invoke `deviceLostCallbackInfo` on `wgpuDeviceDestroy` and aborts if a
+   concurrent `wgpuQueueSubmit` hits a destroyed device, so the loop must stop
+   before calling `wgpuDeviceDestroy`), creates a fresh `WGPUDevice`,
+   `DeviceLostSignal`, backend, and `RenderLoop`, and re-prepares the active
+   plan on the new device.
+
+`realtime-custom-shader` tests plan validation, line-number mapping, and state
+invalidation on edit. `realtime-custom-shader-gpu` verifies real-GPU custom
+shader frame goldens (plus pixel-mutation and shader-mutation negative
+controls), mapped line-number rejection on syntax/type/epilogue errors while
+keeping the previous plan running, and full device-lost isolation and recovery
+on both `OfflineGpu` and live `RenderLoop` + `WgpuHeadlessBackend` +
+`LiveSession`.

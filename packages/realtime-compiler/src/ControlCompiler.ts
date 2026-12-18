@@ -1,7 +1,7 @@
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, fail, hash, identity, integer, literalValues, stateKey, values } from "./CompilerSupport.js";
-import type { AnalyticOperation, CompileInput, ControlDescriptor, ControlExpression, ControlInstruction, ExpressionBinding, LiveDescriptor, PlanParameter, ShaderDescriptor, ValueBinding } from "./Types.js";
+import type { AnalyticOperation, CompileInput, ControlDescriptor, ControlExpression, ControlInstruction, CustomShaderDescriptor, ExpressionBinding, PlanParameter, ShaderDescriptor, ValueBinding } from "./Types.js";
 
 const ARITIES: ReadonlyMap<string, number> = new Map([
   ["time.seconds", 0], ["time.beats", 0], ["time.dt", 0], ["time.frame", 0], ["output.width", 0], ["output.height", 0],
@@ -98,7 +98,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     }
     expressionOrders.set(root, ordered); return ordered;
   }
-  function shaderInputs(descriptor: Extract<LiveDescriptor, { kind: "shader" }>, node: string): string[] {
+  function shaderInputs(descriptor: ShaderDescriptor | CustomShaderDescriptor, node: string): string[] {
     const fields = new Set<string>(); const properties = new Set<string>();
     for (const uniform of descriptor.uniforms) {
       const field = "expression" in uniform ? uniform.field : uniform.property;
@@ -190,9 +190,9 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     registers.set(identity(id, descriptor.output), { index: output, width });
     loweredNodes.add(id);
   }
-  function inputPorts(descriptor: ControlDescriptor | ShaderDescriptor, node: string): string[] {
+  function inputPorts(descriptor: ControlDescriptor | ShaderDescriptor | CustomShaderDescriptor, node: string): string[] {
     if (descriptor.kind === "control" && !descriptor.output) { fail(node, "descriptor", "Control output must be nonempty"); }
-    const ports = descriptor.kind === "shader" ? shaderInputs(descriptor, node) : descriptor.op === "constant" ? [] : descriptor.inputs.map((field) => field.property);
+    const ports = (descriptor.kind === "shader" || descriptor.kind === "custom-shader") ? shaderInputs(descriptor, node) : descriptor.op === "constant" ? [] : descriptor.inputs.map((field) => field.property);
     if (ports.some((port) => !port) || new Set(ports).size !== ports.length) { fail(node, "descriptor", "Descriptor input names overlap or are empty"); }
     return ports;
   }

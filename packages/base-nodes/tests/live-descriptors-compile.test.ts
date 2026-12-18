@@ -10,6 +10,7 @@ import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import {
   ALL_BASE_NODES,
   ALL_LIVE_NODES,
+  CustomShaderNode,
   LIVE_SHADER_CATALOG_NODES,
   VideoOutNode
 } from "../src/index.js";
@@ -409,5 +410,46 @@ describe("WP17 live descriptors compile in fixture graphs", () => {
       outputs: ["out"]
     });
     expect(result.status).toBe("error");
+  });
+
+  it("compiles CustomShaderNode with standard time, resolution, bound textures, and uniform params", () => {
+    const result = compile({
+      graph: {
+        nodes: [
+          node("src", "test.BatchImage"),
+          {
+            ...node("custom", CustomShaderNode.nodeType),
+            properties: {
+              code: "fn fragment(uv: vec2f) -> vec4f {\n  let s = textureSample(image0, linearSampler, uv);\n  return vec4f(s.r, uniforms.param0, uniforms.time * 0.1, 1.0) * uniforms.color;\n}",
+              param0: 0.4
+            }
+          },
+          node("out", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "src", "image", "custom", "image0"),
+          edge("e2", "custom", "output", "out", "image")
+        ]
+      },
+      outputs: ["out"],
+      batchTextures: [
+        {
+          node: "src",
+          output: "image",
+          texture: {
+            format: "rgba8unorm",
+            colorSpace: "encoded-sdr",
+            alpha: "premultiplied",
+            size: { kind: "session" }
+          }
+        }
+      ]
+    });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") { return; }
+    expect(result.plan.render.customShaders).toHaveLength(1);
+    expect(result.plan.render.customShaders![0].node).toBe("custom");
+    expect(result.plan.render.customShaders![0].sourceLineCount).toBe(4);
+    expect(result.plan.render.passes[0].node).toBe("custom");
   });
 });
