@@ -23,8 +23,13 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
+let mockEntities: Array<{
+  id: string;
+  name: string;
+  reference_images?: Array<{ type: "image"; asset_id?: string; uri?: string }>;
+}> = [];
 jest.mock("../../../serverState/useEntities", () => ({
-  useEntities: () => ({ data: [] })
+  useEntities: () => ({ data: mockEntities })
 }));
 
 jest.mock("../../../serverState/useAssetUpload", () => ({
@@ -152,6 +157,7 @@ const openMenuItem = async (name: string): Promise<void> => {
 };
 
 beforeEach(() => {
+  mockEntities = [];
   mockGenerateKeyframe.mockClear();
   mockGenerateClip.mockClear();
 });
@@ -350,18 +356,103 @@ describe("ShotCard render dialog", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("disables both renders while the shot is rendering", async () => {
+  it("shows Stop generation and disables clip render in the menu while rendering", async () => {
     const shot = seedShot({ status: "clip_generating" });
     renderCard(shot);
 
     expect(
-      screen.getByRole("button", { name: "Generate still" })
-    ).toBeDisabled();
+      screen.getByRole("button", { name: "Stop generation" })
+    ).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Shot actions" }));
 
     expect(
       screen.getByRole("menuitem", { name: "Render clip…" })
     ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("lets the creator toggle still and entity references when rendering a clip", async () => {
+    mockEntities = [
+      {
+        id: "ent-1",
+        name: "Marta",
+        reference_images: [{ type: "image", asset_id: "ent-asset-1" }]
+      }
+    ];
+    const shot = seedShot({
+      status: "keyframe_ready",
+      render_mode: "keyframe",
+      keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
+      clip_model: { id: "refvid", provider: "fal", name: "RefVid" }
+    });
+    useStoryboardStore.getState().setEntityIds(BOARD, ["ent-1"]);
+    renderCard(shot);
+
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
+    // Starts in image_to_video with the still selected.
+    expect(screen.getByTestId("video-model-select")).toHaveAttribute(
+      "data-task",
+      "image_to_video"
+    );
+    expect(screen.getByTestId("shot-render-still")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("shot-render-entity-ent-1")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+
+    // Turning on the entity switches to reference_to_video with still + entity.
+    await userEvent.click(screen.getByTestId("shot-render-entity-ent-1"));
+    expect(screen.getByTestId("video-model-select")).toHaveAttribute(
+      "data-task",
+      "reference_to_video"
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Render clip/ }));
+
+    expect(mockGenerateClip).toHaveBeenCalledWith(
+      BOARD,
+      shot,
+      expect.objectContaining({ id: "refvid", provider: "fal" }),
+      undefined,
+      {
+        resolution: "1080p",
+        inputOverride: {
+          mode: "references",
+          assetIds: ["img-1", "ent-asset-1"]
+        }
+      }
+    );
+  });
+
+  it("switches to text_to_video when the still and all references are turned off", async () => {
+    const shot = seedShot({
+      status: "keyframe_ready",
+      render_mode: "keyframe",
+      keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
+      clip_model: { id: "veo", provider: "gemini", name: "Veo" }
+    });
+    renderCard(shot);
+
+    await userEvent.click(screen.getByRole("button", { name: "Render clip" }));
+    await userEvent.click(screen.getByTestId("shot-render-still"));
+
+    expect(screen.getByTestId("video-model-select")).toHaveAttribute(
+      "data-task",
+      "text_to_video"
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Render clip/ }));
+
+    expect(mockGenerateClip).toHaveBeenCalledWith(
+      BOARD,
+      shot,
+      expect.objectContaining({ id: "veo", provider: "gemini" }),
+      undefined,
+      {
+        resolution: "1080p",
+        inputOverride: { mode: "none" }
+      }
+    );
   });
 });
 

@@ -193,6 +193,12 @@ interface StoryboardGenerationStoreState {
    */
   generatingShotIds: string[];
   failedShotIds: string[];
+  /**
+   * Monotonic counters bumped when the creator stops generation for a board or
+   * a single shot, so in-flight batch queues stop dispatching remaining shots.
+   */
+  cancelEpochByBoard: Record<string, number>;
+  cancelEpochByShot: Record<string, number>;
 
   /**
    * boardId → the requests that were in flight when state was last written.
@@ -433,6 +439,8 @@ export const useStoryboardGenerationStore =
         jobToShot: {},
         generatingShotIds: [],
         failedShotIds: [],
+        cancelEpochByBoard: {},
+        cancelEpochByShot: {},
         pendingJobs: {},
         durationSamples: {},
 
@@ -1047,6 +1055,135 @@ export const stopTrackingShotRequest = (requestId: string): void => {
     };
   });
   unsubscribeShotJob(requestId);
+};
+
+/**
+ * Ask the server to abort these `generate_media` requests. Settling locally
+ * happens immediately so the UI unlocks without waiting for the RPC reply.
+ */
+const sendCancelGeneration = (requestIds: readonly string[]): void => {
+  if (requestIds.length === 0) {
+    return;
+  }
+  globalWebSocketManager
+    .send({
+      command: "cancel_generation",
+      request_id: crypto.randomUUID(),
+      data: { request_ids: [...requestIds] }
+    })
+    .catch((error: unknown) => {
+      console.error("Failed to cancel storyboard generation on server:", error);
+    });
+};
+
+const settledStatusForShot = (shot: Shot): ShotStatus =>
+  shot.clip ? "rendered" : shot.keyframe ? "keyframe_ready" : "planned";
+
+/**
+ * Cancel any active generation for one shot (including a covering one-take
+ * clip), aborting the request on the server, dropping it from `pendingJobs`,
+ * and restoring the shot's status locally.
+ */
+export const cancelShotGeneration = (boardId: string, shotId: string): void => {
+  const state = useStoryboardGenerationStore.getState();
+  const requestIds = new Set<string>();
+  const directJob = state.shotJobs[shotId];
+  if (directJob && isActiveStatus(directJob.status)) {
+    requestIds.add(directJob.jobId);
+  }
+  for (const job of Object.values(state.productionJobs)) {
+    if (job.shotId === shotId && isActiveStatus(job.status)) {
+      requestIds.add(job.jobId);
+    }
+  }
+  const covering = coveringOneTakeJob(state.shotJobs, shotId);
+  if (covering && isActiveStatus(covering.status)) {
+    requestIds.add(covering.jobId);
+  }
+
+  useStoryboardGenerationStore.setState((current) => ({
+    cancelEpochByShot: {
+      ...current.cancelEpochByShot,
+      [shotId]: (current.cancelEpochByShot[shotId] ?? 0) + 1
+    }
+  }));
+
+  sendCancelGeneration([...requestIds]);
+  for (const requestId of requestIds) {
+    stopTrackingShotRequest(requestId);
+  }
+  useStoryboardGenerationStore.setState((current) => {
+    let nextPending = current.pendingJobs;
+    for (const requestId of requestIds) {
+      nextPending = withoutPendingJob(nextPending, boardId, shotId, requestId);
+    }
+    nextPending = withoutPendingJob(nextPending, boardId, shotId);
+    return nextPending === current.pendingJobs
+      ? current
+      : { pendingJobs: nextPending };
+  });
+
+  // Also clear a shot stuck in a generating status with no tracked job row.
+  const storyboard = useStoryboardStore.getState();
+  const shot = storyboard
+    .getBoard(boardId)
+    ?.shots.find((candidate) => candidate.id === shotId);
+  if (
+    shot &&
+    (shot.status === "keyframe_generating" || shot.status === "clip_generating")
+  ) {
+    storyboard.setShotStatus(boardId, shotId, settledStatusForShot(shot));
+  }
+};
+
+/**
+ * Cancel every active generation and queued batch render for a board, aborting
+ * all in-flight provider requests on the server and unlocking every shot.
+ */
+export const cancelBoardGenerations = (boardId: string): void => {
+  const state = useStoryboardGenerationStore.getState();
+  const requestIds = new Set<string>();
+  for (const job of Object.values(state.shotJobs)) {
+    if (job.boardId === boardId && isActiveStatus(job.status)) {
+      requestIds.add(job.jobId);
+    }
+  }
+  for (const job of Object.values(state.productionJobs)) {
+    if (job.boardId === boardId && isActiveStatus(job.status)) {
+      requestIds.add(job.jobId);
+    }
+  }
+
+  useStoryboardGenerationStore.setState((current) => ({
+    cancelEpochByBoard: {
+      ...current.cancelEpochByBoard,
+      [boardId]: (current.cancelEpochByBoard[boardId] ?? 0) + 1
+    }
+  }));
+
+  sendCancelGeneration([...requestIds]);
+  for (const requestId of requestIds) {
+    stopTrackingShotRequest(requestId);
+  }
+  useStoryboardGenerationStore.setState((current) => {
+    if (!current.pendingJobs[boardId]) {
+      return current;
+    }
+    const nextPending = { ...current.pendingJobs };
+    delete nextPending[boardId];
+    return { pendingJobs: nextPending };
+  });
+
+  const storyboard = useStoryboardStore.getState();
+  const shots = storyboard.getBoard(boardId)?.shots ?? [];
+  for (const shot of shots) {
+    if (
+      shot.status === "keyframe_generating" ||
+      shot.status === "clip_generating"
+    ) {
+      storyboard.setShotStatus(boardId, shot.id, settledStatusForShot(shot));
+    }
+  }
 };
 
 /** @deprecated Use request-level stop tracking semantics. */

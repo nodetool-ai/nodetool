@@ -792,4 +792,35 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
       useStoryboardStore.getState().boards[BOARD]?.entityIds
     ).toEqual(["e1"]);
   });
+
+  it("does not trigger a false conflict when editing Shot motion again after saving trailing whitespace", async () => {
+    seed([baseShot()]);
+    renderPanel();
+
+    const motionInput = screen.getByLabelText("Shot motion");
+    await userEvent.type(motionInput, "Slow pan ");
+    await userEvent.keyboard("{Control>}s{/Control}");
+    expect(storedShot().motion).toBe("Slow pan");
+
+    await userEvent.type(motionInput, "to the right");
+    await userEvent.keyboard("{Control>}s{/Control}");
+
+    expect(
+      screen.queryByRole("dialog", { name: /modified/i })
+    ).not.toBeInTheDocument();
+    expect(storedShot().motion).toBe("Slow pan to the right");
+  });
+
+  it("offers a Stop generation button while the shot is generating", async () => {
+    seed([baseShot()]);
+    useStoryboardStore
+      .getState()
+      .setShotStatus(BOARD, "shot-1", "keyframe_generating");
+    renderPanel();
+
+    const stopBtn = screen.getByRole("button", { name: "Stop generation" });
+    await userEvent.click(stopBtn);
+
+    expect(storedShot().status).toBe("planned");
+  });
 });

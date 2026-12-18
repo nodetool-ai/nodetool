@@ -437,4 +437,14 @@ describe("ShotCard upload (criterion 15)", () => {
       });
     }
   );
+
+  it("shows a Stop generation button while generating and settles the shot on click", async () => {
+    const shot = seedShot({ status: "keyframe_generating" });
+    renderCard(shot);
+
+    const stopBtn = screen.getByRole("button", { name: "Stop generation" });
+    await userEvent.click(stopBtn);
+
+    expect(currentShot()?.status).toBe("planned");
+  });
 });

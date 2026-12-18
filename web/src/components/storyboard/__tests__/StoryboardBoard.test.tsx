@@ -43,6 +43,7 @@ jest.mock("../../../utils/modelUnitPricing", () => ({
     mockPrice(model, params)
 }));
 const mockSelectShot = jest.fn();
+const mockRemoveShots = jest.fn();
 const mockAddShot = jest.fn();
 const mockInsertShot = jest.fn();
 const mockMoveShot = jest.fn();
@@ -85,6 +86,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
       undo: jest.Mock;
       redo: jest.Mock;
       selectShot: jest.Mock;
+      removeShots: jest.Mock;
       addShot: jest.Mock;
       insertShot: jest.Mock;
       moveShot: jest.Mock;
@@ -104,6 +106,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
       undo: jest.fn(),
       redo: jest.fn(),
       selectShot: mockSelectShot,
+      removeShots: mockRemoveShots,
       addShot: mockAddShot,
       insertShot: mockInsertShot,
       moveShot: mockMoveShot,
@@ -288,7 +291,7 @@ jest.mock("../ShotCard", () => ({
     sceneClipTag?: string;
     renderContext?: import("@nodetool-ai/protocol").BoardRenderContext | null;
     selected?: boolean;
-    onSelect?: (id: string) => void;
+    onSelect?: (id: string, event?: React.MouseEvent) => void;
     draggable?: boolean;
     dropTarget?: boolean;
     onDragStart?: (id: string) => void;
@@ -317,7 +320,7 @@ jest.mock("../ShotCard", () => ({
       tabIndex={0}
       aria-pressed={!!selected}
       aria-label={shot.id}
-      onClick={() => onSelect?.(shot.id)}
+      onClick={(event) => onSelect?.(shot.id, event)}
       onDragStart={() => onDragStart?.(shot.id)}
       onDragEnter={() => onDragEnter?.(shot.id)}
       onDrop={() => onDrop?.(shot.id)}
@@ -1780,5 +1783,112 @@ describe("StoryboardBoard in the document bar", () => {
     expect(
       screen.getByRole("menuitem", { name: /create timeline/i })
     ).toBeInTheDocument();
+  });
+});
+
+describe("StoryboardBoard multi-select and stop generation", () => {
+  beforeEach(() => {
+    mockShots = [makeShot("s1"), makeShot("s2"), makeShot("s3"), makeShot("s4")];
+    mockScenes = [];
+    activeShot = null;
+    mockSelectShot.mockClear();
+    mockRemoveShots.mockClear();
+    mockGenerateKeyframe.mockClear();
+    boardModels = {
+      imageModel: { id: "fal-ai/flux/schnell", provider: "fal_ai" },
+      videoModel: null
+    };
+  });
+
+  afterEach(() => {
+    boardModels = { imageModel: null, videoModel: null };
+  });
+
+  it("supports Ctrl/Cmd toggle and Shift range selection for bulk delete", async () => {
+    renderBoard(jest.fn());
+
+    fireEvent.click(screen.getByRole("button", { name: "s1" }));
+    fireEvent.click(screen.getByRole("button", { name: "s3" }), {
+      shiftKey: true
+    });
+
+    const bar = screen.getByTestId("shot-selection-bar");
+    expect(bar).toHaveTextContent("3 shots selected");
+    expect(screen.getByRole("button", { name: "s1" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "s2" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "s3" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "s4" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+
+    // Ctrl-click toggles s2 out of the selection.
+    fireEvent.click(screen.getByRole("button", { name: "s2" }), {
+      ctrlKey: true
+    });
+    expect(screen.getByTestId("shot-selection-bar")).toHaveTextContent(
+      "2 shots selected"
+    );
+
+    // Bulk delete removes only the selected shots in one atomic call.
+    await userEvent.click(within(bar).getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: /Delete 2 shots/ });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" })
+    );
+    expect(mockRemoveShots).toHaveBeenCalledWith("board-1", ["s1", "s3"]);
+  });
+
+  it("renders stills only for the selected shots from the selection bar", async () => {
+    const user = userEvent.setup();
+    renderBoard(jest.fn());
+
+    fireEvent.click(screen.getByRole("button", { name: "s2" }));
+    fireEvent.click(screen.getByRole("button", { name: "s4" }), {
+      ctrlKey: true
+    });
+
+    const bar = screen.getByTestId("shot-selection-bar");
+    await user.click(within(bar).getByRole("button", { name: "Render 2 stills" }));
+
+    const dialog = screen.getByRole("dialog", {
+      name: /Render 2 selected stills/
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Render stills" }));
+
+    expect(mockGenerateKeyframe).toHaveBeenCalledTimes(2);
+    expect(mockGenerateKeyframe).toHaveBeenNthCalledWith(
+      1,
+      "board-1",
+      expect.objectContaining({ id: "s2" }),
+      expect.anything(),
+      expect.any(String)
+    );
+    expect(mockGenerateKeyframe).toHaveBeenNthCalledWith(
+      2,
+      "board-1",
+      expect.objectContaining({ id: "s4" }),
+      expect.anything(),
+      expect.any(String)
+    );
+  });
+
+  it("shows a Stop generation button while any shot on the board is generating", () => {
+    mockShots = [
+      { ...makeShot("s1"), status: "keyframe_generating" },
+      makeShot("s2")
+    ];
+    renderBoard(jest.fn());
+
+    expect(screen.getByTestId("stop-board-generation")).toBeInTheDocument();
   });
 });

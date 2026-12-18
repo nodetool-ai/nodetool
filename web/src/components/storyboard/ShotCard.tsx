@@ -83,8 +83,8 @@ interface ShotCardProps {
     | null;
   /** True when this card is the board's selected shot. */
   selected?: boolean;
-  /** Selects (or, on the selected card, deselects) this shot. */
-  onSelect?: (shotId: string) => void;
+  /** Selects (or, with Ctrl/Cmd/Shift, extends/toggles selection of) this shot. */
+  onSelect?: (shotId: string, event?: React.MouseEvent<HTMLDivElement>) => void;
   /** Hide the per-shot actions (Retry) on a board that cannot be edited. */
   readOnly?: boolean;
   /** When set, the card can be dragged onto another card to reorder shots. */
@@ -222,9 +222,29 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
     title: shot.slug ?? t("screens4_15.storyboard.shotCard.untitledShot")
   });
 
-  const handleSelect = useCallback(() => {
-    onSelect?.(shot.id);
-  }, [onSelect, shot.id]);
+  const handleSelect = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (event.shiftKey) {
+        window.getSelection()?.removeAllRanges();
+      }
+      if (event.ctrlKey || event.metaKey || event.shiftKey) {
+        onSelect?.(shot.id, event);
+        return;
+      }
+      onSelect?.(shot.id);
+    },
+    [onSelect, shot.id]
+  );
+
+  const handleMouseDown = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      // Shift+click selects a range of cards; suppress native text highlight.
+      if (event.shiftKey) {
+        event.preventDefault();
+      }
+    },
+    []
+  );
 
   const handleDoubleClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -334,6 +354,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       variant="outlined"
       padding="none"
       clickable={!!onSelect}
+      onMouseDown={onSelect ? handleMouseDown : undefined}
       onClick={handleSelect}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleKeyDown}

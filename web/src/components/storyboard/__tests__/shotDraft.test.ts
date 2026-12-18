@@ -292,6 +292,23 @@ describe("changed-field save", () => {
 
     expect(conflictingDraftKeys(draft, original, current)).toEqual(["action"]);
   });
+
+  it("does not report a false conflict when autosave trims trailing whitespace in motion", () => {
+    const opened = draftFromShot(shot(), null);
+    const firstTyped = { ...opened, motion: "Slow dolly in " };
+    const patch = shotPatchFromChangedDraft(firstTyped, opened, shot());
+    expect(patch).toEqual({ motion: "Slow dolly in" });
+
+    // After autosave the stored shot holds the trimmed value.
+    const storedAfterFirst = savedShot(shot(), patch);
+    const currentAfterFirst = draftFromShot(storedAfterFirst, null);
+
+    // Editing motion again must not conflict even if original kept trailing whitespace.
+    const secondTyped = { ...firstTyped, motion: "Slow dolly in faster" };
+    expect(conflictingDraftKeys(secondTyped, firstTyped, currentAfterFirst)).toEqual([]);
+    expect(conflictingDraftKeys(secondTyped, currentAfterFirst, currentAfterFirst)).toEqual([]);
+    expect(isDraftDirty(firstTyped, currentAfterFirst)).toBe(false);
+  });
 });
 
 describe("savedShot", () => {

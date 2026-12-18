@@ -107,6 +107,50 @@ export const draftFromShot = (shot: Shot, scene: Scene | null): ShotDraft => ({
   sound: shot.sound ?? ""
 });
 
+const TRIMMED_TEXT_KEYS = new Set<ShotDraftKey>([
+  "slug",
+  "lighting",
+  "action",
+  "dialogue",
+  "framing",
+  "angle",
+  "movement",
+  "equipment",
+  "lens",
+  "notes",
+  "motion",
+  "endState",
+  "sound"
+]);
+
+/**
+ * Normalize a field to the canonical value persistence writes back via
+ * `draftFromShot`. Comparing normalized values keeps trailing whitespace or
+ * equivalent numeric strings (e.g. `"5.0"` vs `"5"`) from looking like an
+ * external edit after autosave.
+ */
+const normalizedDraftValue = (draft: ShotDraft, key: ShotDraftKey): unknown => {
+  const value = draft[key];
+  if (typeof value === "string") {
+    if (key === "durationSeconds") {
+      const parsed = parseDuration(value);
+      return parsed != null ? String(parsed) : value.trim();
+    }
+    if (TRIMMED_TEXT_KEYS.has(key)) {
+      return value.trim();
+    }
+  }
+  return value;
+};
+
+const draftFieldEquals = (
+  a: ShotDraft,
+  b: ShotDraft,
+  key: ShotDraftKey
+): boolean =>
+  JSON.stringify(normalizedDraftValue(a, key)) ===
+  JSON.stringify(normalizedDraftValue(b, key));
+
 /** Whether the creator has changed anything since the dialog opened. */
 export const isDraftDirty = (draft: ShotDraft, original: ShotDraft): boolean =>
   changedDraftKeys(draft, original).length > 0;
@@ -116,9 +160,7 @@ export const changedDraftKeys = (
   draft: ShotDraft,
   original: ShotDraft
 ): ShotDraftKey[] =>
-  DRAFT_KEYS.filter(
-    (key) => JSON.stringify(draft[key]) !== JSON.stringify(original[key])
-  );
+  DRAFT_KEYS.filter((key) => !draftFieldEquals(draft, original, key));
 
 /** Locally changed fields whose stored value also changed after open. */
 export const conflictingDraftKeys = (
@@ -127,7 +169,7 @@ export const conflictingDraftKeys = (
   current: ShotDraft
 ): ShotDraftKey[] =>
   changedDraftKeys(draft, original).filter(
-    (key) => JSON.stringify(current[key]) !== JSON.stringify(original[key])
+    (key) => !draftFieldEquals(current, original, key)
   );
 
 /** The header row's two fields; everything else belongs to the shot itself. */
@@ -143,9 +185,7 @@ export const hasShotFieldChanges = (
   original: ShotDraft
 ): boolean =>
   DRAFT_KEYS.some(
-    (key) =>
-      !HEADER_KEYS.includes(key) &&
-      JSON.stringify(draft[key]) !== JSON.stringify(original[key])
+    (key) => !HEADER_KEYS.includes(key) && !draftFieldEquals(draft, original, key)
   );
 
 /** A typed length, or null when the field is empty or not a positive number. */

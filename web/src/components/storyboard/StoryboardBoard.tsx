@@ -53,7 +53,10 @@ import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutline";
 import NotesOutlinedIcon from "@mui/icons-material/NotesOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
+import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
 import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
 import ViewTimelineOutlinedIcon from "@mui/icons-material/ViewTimelineOutlined";
 import { useMediaQuery } from "@mui/material";
@@ -118,6 +121,10 @@ import {
   useStoryboardCanUndo,
   useStoryboardCanRedo
 } from "../../stores/storyboard/StoryboardStore";
+import {
+  cancelBoardGenerations,
+  useStoryboardGenerationStore
+} from "../../stores/storyboard/StoryboardGenerationStore";
 import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
 import { useStoryboardShotFocus } from "../../hooks/storyboard/useStoryboardShotFocus";
 import {
@@ -179,7 +186,11 @@ import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import StoryboardEntitiesField from "./StoryboardEntitiesField";
 import { sceneDropTarget } from "./sceneDrop";
 import { isShotNavigationKey, navigateShots } from "./shotOrder";
-import { runRenderBatch } from "../../hooks/storyboard/renderBatchQueue";
+import {
+  RENDER_BATCH_CONCURRENCY,
+  runRenderBatch
+} from "../../hooks/storyboard/renderBatchQueue";
+import { isShotGenerating } from "./ShotStatusPill";
 import { isAssemblableShot } from "./assembleTimeline";
 import {
   getRememberedModel,
@@ -514,6 +525,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const setImageModel = useStoryboardStore((state) => state.setImageModel);
   const setVideoModel = useStoryboardStore((state) => state.setVideoModel);
   const selectShot = useStoryboardStore((state) => state.selectShot);
+  const removeShots = useStoryboardStore((state) => state.removeShots);
   const addShot = useStoryboardStore((state) => state.addShot);
   const insertShot = useStoryboardStore((state) => state.insertShot);
   const moveShot = useStoryboardStore((state) => state.moveShot);
@@ -555,9 +567,11 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const [styleOpen, setStyleOpen] = useState(false);
   const openStyle = useCallback(() => setStyleOpen(true), []);
   const closeStyle = useCallback(() => setStyleOpen(false), []);
-  const [renderDialog, setRenderDialog] = useState<"stills" | "clips" | null>(
-    null
-  );
+  const [renderDialog, setRenderDialog] = useState<{
+    kind: "stills" | "clips";
+    shotIds: string[] | null;
+  } | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [stillSelection, setStillSelection] = useState<ImageModelValue | null>(
     null
   );
@@ -779,13 +793,91 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
 
   const gridRef = useRef<HTMLDivElement>(null);
 
-  // Single click selects the shot (focus ring); double-click or Enter opens
-  // the shot editor; Space plays from the selected shot.
+  // Multi-selection for batch rendering or deleting specific shots.
+  // Plain clicks keep `activeShotId` as the single selected shot; Ctrl/Cmd
+  // toggles a card and Shift extends a range along `visibleShotIds`.
+  const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(
+    null
+  );
+  const shotIdSet = useMemo(() => new Set(shots.map((s) => s.id)), [shots]);
+  const selectedShotIds = useMemo(() => {
+    const valid = multiSelectedIds.filter((id) => shotIdSet.has(id));
+    if (valid.length > 0) {
+      return valid;
+    }
+    return activeShotId && shotIdSet.has(activeShotId) ? [activeShotId] : [];
+  }, [multiSelectedIds, activeShotId, shotIdSet]);
+  const selectedShotIdSet = useMemo(
+    () => new Set(selectedShotIds),
+    [selectedShotIds]
+  );
+  const selectedShots = useMemo(
+    () => shots.filter((shot) => selectedShotIdSet.has(shot.id)),
+    [shots, selectedShotIdSet]
+  );
+  const clearMultiSelection = useCallback(() => {
+    setMultiSelectedIds([]);
+    setSelectionAnchorId(null);
+    selectShot(boardId, null);
+  }, [selectShot, boardId]);
+
+  const handleConfirmBulkDelete = useCallback(() => {
+    setConfirmBulkDelete(false);
+    if (selectedShotIds.length === 0) {
+      return;
+    }
+    removeShots(boardId, selectedShotIds);
+    setMultiSelectedIds([]);
+    setSelectionAnchorId(null);
+  }, [removeShots, boardId, selectedShotIds]);
+
+  // Single click selects one shot; Ctrl/Cmd toggles membership; Shift extends
+  // a contiguous range; double-click or Enter opens the shot editor; Space
+  // plays from the selected shot.
   const handleSelectShot = useCallback(
-    (shotId: string) => {
+    (shotId: string, event?: React.MouseEvent<HTMLDivElement>) => {
+      if (event?.shiftKey) {
+        const anchor = selectionAnchorId ?? activeShotId ?? shotId;
+        const fromIndex = visibleShotIds.indexOf(anchor);
+        const toIndex = visibleShotIds.indexOf(shotId);
+        if (fromIndex >= 0 && toIndex >= 0) {
+          const start = Math.min(fromIndex, toIndex);
+          const end = Math.max(fromIndex, toIndex);
+          const range = visibleShotIds.slice(start, end + 1);
+          const next =
+            event.ctrlKey || event.metaKey
+              ? Array.from(new Set([...selectedShotIds, ...range]))
+              : range;
+          setMultiSelectedIds(next);
+          if (!selectionAnchorId) {
+            setSelectionAnchorId(anchor);
+          }
+          selectShot(boardId, shotId);
+          return;
+        }
+      }
+      if (event && (event.ctrlKey || event.metaKey)) {
+        const next = selectedShotIds.includes(shotId)
+          ? selectedShotIds.filter((id) => id !== shotId)
+          : [...selectedShotIds, shotId];
+        setMultiSelectedIds(next);
+        setSelectionAnchorId(shotId);
+        selectShot(boardId, next.at(-1) ?? null);
+        return;
+      }
+      setMultiSelectedIds([shotId]);
+      setSelectionAnchorId(shotId);
       selectShot(boardId, shotId);
     },
-    [selectShot, boardId]
+    [
+      selectionAnchorId,
+      activeShotId,
+      visibleShotIds,
+      selectedShotIds,
+      selectShot,
+      boardId
+    ]
   );
 
   // Arrow keys walk the selection along the grid and move focus with it;
@@ -822,10 +914,21 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         setSlideshowStart(targetShotId);
         return;
       }
+      if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        !insideNestedButton &&
+        !readOnly &&
+        !directing &&
+        selectedShotIds.length > 1
+      ) {
+        event.preventDefault();
+        setConfirmBulkDelete(true);
+        return;
+      }
       if (event.key === "Escape") {
-        if (activeShotId) {
+        if (activeShotId || multiSelectedIds.length > 0) {
           event.preventDefault();
-          selectShot(boardId, null);
+          clearMultiSelection();
         }
         return;
       }
@@ -837,6 +940,8 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         return;
       }
       event.preventDefault();
+      setMultiSelectedIds([]);
+      setSelectionAnchorId(next);
       if (next !== activeShotId) {
         selectShot(boardId, next);
       }
@@ -844,7 +949,18 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         ?.querySelector<HTMLElement>(`[data-shot-id="${next}"]`)
         ?.focus();
     },
-    [visibleShotIds, activeShotId, selectShot, boardId, readOnly, handleEditShot]
+    [
+      visibleShotIds,
+      activeShotId,
+      multiSelectedIds.length,
+      selectedShotIds.length,
+      directing,
+      clearMultiSelection,
+      selectShot,
+      boardId,
+      readOnly,
+      handleEditShot
+    ]
   );
 
   // Enter in the search field opens the first match: it is selected and
@@ -1019,6 +1135,77 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     [shots]
   );
 
+  const selectedStillTargets = useMemo(
+    () =>
+      selectedShots.filter(
+        (s) => shotRenderMode(s) !== "direct" && !isShotGenerating(s)
+      ),
+    [selectedShots]
+  );
+
+  const selectedClipTargets = useMemo(
+    () =>
+      selectedShots.filter(
+        (s) =>
+          (!!s.keyframe ||
+            shotRenderMode(s) === "direct" ||
+            shotRenderMode(s) === "reference") &&
+          !s.covered_by &&
+          !isShotGenerating(s)
+      ),
+    [selectedShots]
+  );
+
+  const dialogStillTargets = useMemo(() => {
+    if (renderDialog?.kind === "stills" && renderDialog.shotIds) {
+      const targetSet = new Set(renderDialog.shotIds);
+      return shots.filter(
+        (s) =>
+          targetSet.has(s.id) &&
+          shotRenderMode(s) !== "direct" &&
+          !isShotGenerating(s)
+      );
+    }
+    return pendingStills;
+  }, [renderDialog, shots, pendingStills]);
+
+  const dialogClipTargets = useMemo(() => {
+    if (renderDialog?.kind === "clips" && renderDialog.shotIds) {
+      const targetSet = new Set(renderDialog.shotIds);
+      return shots.filter(
+        (s) =>
+          targetSet.has(s.id) &&
+          (!!s.keyframe ||
+            shotRenderMode(s) === "direct" ||
+            shotRenderMode(s) === "reference") &&
+          !s.covered_by &&
+          !isShotGenerating(s)
+      );
+    }
+    return pendingClips;
+  }, [renderDialog, shots, pendingClips]);
+
+  const activeBoardJobCount = useStoryboardGenerationStore((state) => {
+    let count = 0;
+    for (const job of Object.values(state.shotJobs)) {
+      if (
+        job.boardId === boardId &&
+        (job.status === "queued" || job.status === "running")
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  });
+  const generatingShotCount = useMemo(
+    () => shots.filter(isShotGenerating).length,
+    [shots]
+  );
+  const isBoardGenerating = activeBoardJobCount > 0 || generatingShotCount > 0;
+  const handleStopAllGeneration = useCallback(() => {
+    cancelBoardGenerations(boardId);
+  }, [boardId]);
+
   const nextRenderStep = hasIncompleteStills
     ? pendingStills.length > 0
       ? "stills"
@@ -1028,7 +1215,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       : null;
   const stillStepActive = nextRenderStep === "stills";
   const clipStepActive = nextRenderStep === "clips";
-  const clipModelTasks = requiredVideoTasksForShots(pendingClips);
+  const clipModelTasks = requiredVideoTasksForShots(dialogClipTargets);
   const settingsVisible = settingsOpen;
 
   // The toolbar's one-line summary: how big the board is, how it looks, and
@@ -1129,45 +1316,75 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     [findRememberedImageModel, shots, resolveImageModel, imageModel, imageDefault]
   );
 
-  const defaultClipSelections = useMemo(() => {
-    const selections: Partial<Record<VideoModelTask, VideoModelValue>> = {};
-    for (const task of clipModelTasks) {
-      const shotModel = [...shots]
-        .reverse()
-        .filter((shot) => clipTaskForShot(shot) === task)
-        .map((shot) => resolveVideoModel(shot.clip_model, task))
-        .find((model): model is VideoModelValue => model !== null);
-      const selected =
-        findRememberedVideoModel(task) ??
-        shotModel ??
-        resolveVideoModel(videoModel, task);
-      if (selected) {
-        selections[task] = selected;
+  const defaultClipSelectionsForTasks = useCallback(
+    (tasks: readonly VideoModelTask[]) => {
+      const selections: Partial<Record<VideoModelTask, VideoModelValue>> = {};
+      for (const task of tasks) {
+        const shotModel = [...shots]
+          .reverse()
+          .filter((shot) => clipTaskForShot(shot) === task)
+          .map((shot) => resolveVideoModel(shot.clip_model, task))
+          .find((model): model is VideoModelValue => model !== null);
+        const selected =
+          findRememberedVideoModel(task) ??
+          shotModel ??
+          resolveVideoModel(videoModel, task);
+        if (selected) {
+          selections[task] = selected;
+        }
       }
-    }
-    return selections;
-  }, [
-    clipModelTasks,
-    shots,
-    findRememberedVideoModel,
-    resolveVideoModel,
-    videoModel
-  ]);
+      return selections;
+    },
+    [shots, findRememberedVideoModel, resolveVideoModel, videoModel]
+  );
+
+  const defaultClipSelections = useMemo(
+    () => defaultClipSelectionsForTasks(clipModelTasks),
+    [defaultClipSelectionsForTasks, clipModelTasks]
+  );
 
   const openStillRenderDialog = useCallback(() => {
     setStillSelection(defaultStillSelection);
-    setRenderDialog("stills");
+    setRenderDialog({ kind: "stills", shotIds: null });
   }, [defaultStillSelection]);
 
   const openClipRenderDialog = useCallback(() => {
-    setClipSelections(defaultClipSelections);
-    setRenderDialog("clips");
-  }, [defaultClipSelections]);
+    setClipSelections(
+      defaultClipSelectionsForTasks(requiredVideoTasksForShots(pendingClips))
+    );
+    setRenderDialog({ kind: "clips", shotIds: null });
+  }, [defaultClipSelectionsForTasks, pendingClips]);
+
+  const openSelectedStillRenderDialog = useCallback(() => {
+    if (selectedStillTargets.length === 0) {
+      return;
+    }
+    setStillSelection(defaultStillSelection);
+    setRenderDialog({
+      kind: "stills",
+      shotIds: selectedStillTargets.map((shot) => shot.id)
+    });
+  }, [defaultStillSelection, selectedStillTargets]);
+
+  const openSelectedClipRenderDialog = useCallback(() => {
+    if (selectedClipTargets.length === 0) {
+      return;
+    }
+    setClipSelections(
+      defaultClipSelectionsForTasks(
+        requiredVideoTasksForShots(selectedClipTargets)
+      )
+    );
+    setRenderDialog({
+      kind: "clips",
+      shotIds: selectedClipTargets.map((shot) => shot.id)
+    });
+  }, [defaultClipSelectionsForTasks, selectedClipTargets]);
 
   // A shot that cannot start records the reason on itself (its card shows it,
   // and it is toasted), so one failure must not stop the rest of the batch.
   const handleGenerateAllStills = useCallback(() => {
-    if (!stillSelection) {
+    if (!stillSelection || dialogStillTargets.length === 0) {
       return;
     }
     setImageModel(boardId, stillSelection);
@@ -1175,7 +1392,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     const batchId = crypto.randomUUID();
     void runRenderBatch(
       "keyframe",
-      pendingStills.map((shot) => shot.id),
+      dialogStillTargets.map((shot) => shot.id),
       async (shotId) => {
         // Read when its turn comes: a shot edited or removed while it waited
         // renders as it stands now, or not at all.
@@ -1186,11 +1403,16 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         if (shot) {
           await generateKeyframe(boardId, shot, stillSelection, batchId);
         }
-      }
+      },
+      RENDER_BATCH_CONCURRENCY,
+      boardId
     );
-  }, [pendingStills, generateKeyframe, boardId, stillSelection, setImageModel]);
+  }, [dialogStillTargets, generateKeyframe, boardId, stillSelection, setImageModel]);
   const handleGenerateAllClips = useCallback(() => {
-    if (clipModelTasks.some((task) => !clipSelections[task])) {
+    if (
+      dialogClipTargets.length === 0 ||
+      clipModelTasks.some((task) => !clipSelections[task])
+    ) {
       return;
     }
     // SAFETY: clipModelTasks is a non-empty constant list, so at(-1) is defined.
@@ -1202,7 +1424,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     const batchId = crypto.randomUUID();
     void runRenderBatch(
       "clip",
-      pendingClips.map((shot) => shot.id),
+      dialogClipTargets.map((shot) => shot.id),
       async (shotId) => {
         const shot = useStoryboardStore
           .getState()
@@ -1216,10 +1438,12 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
             batchId
           );
         }
-      }
+      },
+      RENDER_BATCH_CONCURRENCY,
+      boardId
     );
   }, [
-    pendingClips,
+    dialogClipTargets,
     generateClip,
     boardId,
     clipModelTasks,
@@ -1229,26 +1453,26 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
 
   // What each batch button is about to spend, over exactly the shots it loops.
   const effectiveStillSelection =
-    renderDialog === "stills" ? stillSelection : defaultStillSelection;
+    renderDialog?.kind === "stills" ? stillSelection : defaultStillSelection;
   const stillModelForShot = useCallback(
     () => effectiveStillSelection,
     [effectiveStillSelection]
   );
   const effectiveClipSelections =
-    renderDialog === "clips" ? clipSelections : defaultClipSelections;
+    renderDialog?.kind === "clips" ? clipSelections : defaultClipSelections;
   const clipModelForShot = useCallback(
     (shot: Shot) => effectiveClipSelections[clipTaskForShot(shot)] ?? null,
     [effectiveClipSelections]
   );
   const stillsCost = useRenderBatchCostEstimate(
     boardId,
-    pendingStills,
+    dialogStillTargets,
     "still",
     stillModelForShot
   );
   const clipsCost = useRenderBatchCostEstimate(
     boardId,
-    pendingClips,
+    dialogClipTargets,
     "clip",
     clipModelForShot
   );
@@ -1257,7 +1481,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   // job before the first half of it starts.
   const followUpClipsCost = useRenderBatchCostEstimate(
     boardId,
-    pendingStills,
+    dialogStillTargets,
     "clip"
   );
 
@@ -1348,6 +1572,19 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       hasShots={hasShots}
       workflowMedia={boardWorkflowMedia}
     />
+  );
+  const stopGenerationButton = isBoardGenerating && !readOnly && (
+    <EditorButton
+      variant="outlined"
+      color="error"
+      startIcon={<StopOutlinedIcon />}
+      onClick={handleStopAllGeneration}
+      data-testid="stop-board-generation"
+    >
+      {t("screens4_20.storyboardBoard.stopGeneration", {
+        defaultValue: "Stop generation"
+      })}
+    </EditorButton>
   );
   const renderStillsButton = (
     <RenderBatchButton
@@ -1710,6 +1947,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           ),
           actions: (
             <>
+              {stopGenerationButton}
               {primaryBarAction}
               {barMenu}
             </>
@@ -1833,6 +2071,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   >
                     {t("screens4_20.storyboardBoard.oneTake")}
                   </EditorButton>
+                  {stopGenerationButton}
                   {renderStillsButton}
                   {renderClipsButton}
                 </>
@@ -1899,6 +2138,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               </FlexRow>
               {!readOnly && (
                 <FlexRow gap={SPACING.sm}>
+                  {stopGenerationButton}
                   {renderStillsButton}
                   {renderClipsButton}
                 </FlexRow>
@@ -2056,16 +2296,26 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           )}
 
           <Dialog
-            open={renderDialog === "stills"}
+            open={renderDialog?.kind === "stills"}
             onClose={() => setRenderDialog(null)}
-            title={t("screens4_20.storyboardBoard.renderStills")}
+            title={
+              renderDialog?.shotIds
+                ? t("screens4_20.storyboardBoard.renderSelectedStillsTitle", {
+                    count: dialogStillTargets.length,
+                    defaultValue:
+                      dialogStillTargets.length === 1
+                        ? "Render {{count}} selected still"
+                        : "Render {{count}} selected stills"
+                  })
+                : t("screens4_20.storyboardBoard.renderStills")
+            }
             onConfirm={handleGenerateAllStills}
             confirmText={`${t("screens4_20.storyboardBoard.renderStills")}${
               stillsCost.pricedRequestCount > 0 && stillsCost.cost > 0
                 ? ` · ~${formatCost(stillsCost.cost)}`
                 : ""
             }`}
-            confirmDisabled={!stillSelection}
+            confirmDisabled={!stillSelection || dialogStillTargets.length === 0}
           >
             <FlexColumn gap={SPACING.md}>
               <Caption color="secondary">
@@ -2099,18 +2349,29 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           </Dialog>
 
           <Dialog
-            open={renderDialog === "clips"}
+            open={renderDialog?.kind === "clips"}
             onClose={() => setRenderDialog(null)}
-            title={t("screens4_20.storyboardBoard.renderClips")}
+            title={
+              renderDialog?.shotIds
+                ? t("screens4_20.storyboardBoard.renderSelectedClipsTitle", {
+                    count: dialogClipTargets.length,
+                    defaultValue:
+                      dialogClipTargets.length === 1
+                        ? "Render {{count}} selected clip"
+                        : "Render {{count}} selected clips"
+                  })
+                : t("screens4_20.storyboardBoard.renderClips")
+            }
             onConfirm={handleGenerateAllClips}
             confirmText={`${t("screens4_20.storyboardBoard.renderClips")}${
               clipsCost.pricedRequestCount > 0 && clipsCost.cost > 0
                 ? ` · ~${formatCost(clipsCost.cost)}`
                 : ""
             }`}
-            confirmDisabled={clipModelTasks.some(
-              (task) => !clipSelections[task]
-            )}
+            confirmDisabled={
+              dialogClipTargets.length === 0 ||
+              clipModelTasks.some((task) => !clipSelections[task])
+            }
           >
             <FlexColumn gap={SPACING.md}>
               <Caption color="secondary">
@@ -2178,6 +2439,26 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   : ""}
               </Caption>
             </FlexColumn>
+          </Dialog>
+
+          <Dialog
+            open={confirmBulkDelete}
+            onClose={() => setConfirmBulkDelete(false)}
+            title={t("screens4_20.storyboardBoard.deleteSelectedTitle", {
+              count: selectedShotIds.length,
+              defaultValue: "Delete {{count}} shots"
+            })}
+            onConfirm={handleConfirmBulkDelete}
+            confirmText={t("screens4_15.storyboard.shotCard.delete")}
+            destructive
+          >
+            <Text>
+              {t("screens4_20.storyboardBoard.deleteSelectedDescription", {
+                count: selectedShotIds.length,
+                defaultValue:
+                  "Remove the {{count}} selected shots from this storyboard? You can undo this."
+              })}
+            </Text>
           </Dialog>
 
           <Dialog
@@ -2289,6 +2570,72 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
             </ErrorBanner>
           )}
 
+          {!previewMode &&
+            !readOnly &&
+            !directing &&
+            selectedShotIds.length > 1 && (
+              <Panel
+                padding={SPACING.md}
+                data-testid="shot-selection-bar"
+                role="region"
+                aria-label={t("screens4_20.storyboardBoard.selectionActions", {
+                  defaultValue: "Selected shots"
+                })}
+              >
+                <FlexRow align="center" gap={SPACING.sm} wrap>
+                  <Text size="small">
+                    {t("screens4_20.storyboardBoard.selectedShotsCount", {
+                      count: selectedShotIds.length,
+                      defaultValue: "{{count}} shots selected"
+                    })}
+                  </Text>
+                  <Box sx={{ flex: 1 }} />
+                  <EditorButton
+                    variant="outlined"
+                    startIcon={<ImageOutlinedIcon />}
+                    disabled={selectedStillTargets.length === 0}
+                    onClick={openSelectedStillRenderDialog}
+                  >
+                    {t("screens4_20.storyboardBoard.renderSelectedStills", {
+                      count: selectedStillTargets.length,
+                      defaultValue:
+                        selectedStillTargets.length === 1
+                          ? "Render {{count}} still"
+                          : "Render {{count}} stills"
+                    })}
+                  </EditorButton>
+                  <EditorButton
+                    variant="outlined"
+                    startIcon={<MovieOutlinedIcon />}
+                    disabled={selectedClipTargets.length === 0}
+                    onClick={openSelectedClipRenderDialog}
+                  >
+                    {t("screens4_20.storyboardBoard.renderSelectedClips", {
+                      count: selectedClipTargets.length,
+                      defaultValue:
+                        selectedClipTargets.length === 1
+                          ? "Render {{count}} clip"
+                          : "Render {{count}} clips"
+                    })}
+                  </EditorButton>
+                  <EditorButton
+                    variant="outlined"
+                    color="error"
+                    startIcon={<DeleteOutlinedIcon />}
+                    onClick={() => setConfirmBulkDelete(true)}
+                  >
+                    {t("screens4_15.storyboard.shotCard.delete")}
+                  </EditorButton>
+                  <CloseButton
+                    tooltip={t("screens4_20.storyboardBoard.clearSelection", {
+                      defaultValue: "Clear selection"
+                    })}
+                    onClick={clearMultiSelection}
+                  />
+                </FlexRow>
+              </Panel>
+            )}
+
           {previewMode ? null : directing ? (
             <FlexColumn gap={SPACING.md}>
               <Caption color="primary">
@@ -2388,7 +2735,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                               durationSeconds={durations.get(shot.id)}
                               sceneClipTag={sceneClipTags.get(shot.id)}
                               renderContext={renderContext}
-                              selected={shot.id === activeShotId}
+                              selected={selectedShotIdSet.has(shot.id)}
                               onSelect={handleSelectShot}
                               onPlay={handlePlayShot}
                               readOnly={readOnly}

@@ -36,6 +36,7 @@ import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
 
 import {
   Box,
@@ -96,6 +97,11 @@ import {
   useStoryboardStore,
   type ShotDraftCommit
 } from "../../stores/storyboard/StoryboardStore";
+import {
+  cancelShotGeneration,
+  coveringOneTakeJob,
+  useStoryboardGenerationStore
+} from "../../stores/storyboard/StoryboardGenerationStore";
 import { entitiesForShot } from "../../stores/storyboard/shotEntities";
 import { displayNumber, sceneOrder } from "../../lib/storyboard/sceneOrder";
 import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
@@ -336,6 +342,13 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   const { generateClip, generateRevisedClip } = useGenerateShot();
   const { data: allEntities } = useEntities();
 
+  const coveringJob = useStoryboardGenerationStore((state) =>
+    coveringOneTakeJob(state.shotJobs, shotId)
+  );
+  const handleStopGeneration = useCallback(() => {
+    cancelShotGeneration(boardId, shotId);
+  }, [boardId, shotId]);
+
   const shot = shots.find((s) => s.id === shotId);
   const scene = useMemo(
     () => scenes.find((s) => s.id === shot?.scene_id) ?? null,
@@ -507,17 +520,27 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       commit.lighting = resolvedDraft.lighting.trim();
     }
     applyShotDraft(boardId, shot.id, commit);
+    const nextShot = savedShot(shot, patch);
+    const nextScene = changed.includes("sceneId")
+      ? (scenes.find((candidate) => candidate.id === resolvedDraft.sceneId) ??
+        null)
+      : scene;
+    const savedScene =
+      nextScene && changed.includes("lighting")
+        ? { ...nextScene, lighting: resolvedDraft.lighting.trim() }
+        : nextScene;
     const mergedDraft = withCurrentDraftFields(current, resolvedDraft, changed);
     setDraft(mergedDraft);
-    setOriginal(mergedDraft);
+    setOriginal(draftFromShot(nextShot, savedScene));
     setSaveConflicts([]);
-    return savedShot(shot, patch);
+    return nextShot;
   }, [
     shot,
     draft,
     original,
     readOnly,
     scene,
+    scenes,
     applyShotDraft,
     boardId
   ]);
@@ -847,7 +870,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     return null;
   }
 
-  const generating = isShotGenerating(shot);
+  const generating = isShotGenerating(shot) || coveringJob !== undefined;
   const stepCost = (label: string): string => {
     const cost = costEstimate.steps.find((step) => step.label === label)?.cost;
     return cost ? ` · ~${moneyFormat.format(cost)}` : "";
@@ -1042,6 +1065,18 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 ariaLabel={t("screens4_16.shotEditPanel.moreShotActions")}
                 onClick={(event) => setMenuAnchor(event.currentTarget)}
               />
+              {generating && (
+                <EditorButton
+                  variant="outlined"
+                  color="error"
+                  startIcon={<StopOutlinedIcon />}
+                  onClick={handleStopGeneration}
+                >
+                  {t("screens4_16.shotEditPanel.stopGeneration", {
+                    defaultValue: "Stop generation"
+                  })}
+                </EditorButton>
+              )}
               {stageMedium === "clip" ? (
                 <EditorButton
                   variant="contained"

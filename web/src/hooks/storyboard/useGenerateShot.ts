@@ -162,6 +162,12 @@ const STILL_VARIANT_TASKS: Record<StillVariantMode, string> = {
   outpaint: "outpaint"
 };
 
+/** Explicit visual input override selected in the clip render dialog. */
+export type ClipRenderInputOverride =
+  | { mode: "still"; stillAssetId: string }
+  | { mode: "references"; assetIds: readonly string[] }
+  | { mode: "none" };
+
 /** What a single clip render may set beyond its model. */
 export interface ClipRenderOptions {
   /** Output resolution, e.g. "720p". Defaults to {@link CLIP_RESOLUTION}. */
@@ -172,6 +178,11 @@ export interface ClipRenderOptions {
    * the camera move as prompt text (`applyBlockoutToClipRequest`).
    */
   blockout?: ClipBlockoutSource;
+  /**
+   * Explicit still or reference selection chosen in the clip render dialog.
+   * When omitted, the shot's own render mode and cast decide the input.
+   */
+  inputOverride?: ClipRenderInputOverride;
 }
 
 interface UseGenerateShotResult {
@@ -516,7 +527,15 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       }
       const board = useStoryboardStore.getState().getBoard(boardId);
       const model = modelOverride ?? shot.clip_model ?? board?.videoModel;
-      const renderMode = shotRenderMode(shot);
+      const inputOverride = options?.inputOverride;
+      const renderMode =
+        inputOverride?.mode === "still"
+          ? "keyframe"
+          : inputOverride?.mode === "references"
+            ? "reference"
+            : inputOverride?.mode === "none"
+              ? "direct"
+              : shotRenderMode(shot);
       const selectedModel = videoModels.find(
         (candidate) =>
           candidate.id === model?.id && candidate.provider === model.provider
@@ -535,7 +554,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         throw new Error(message);
       }
       let sourceAssetId: string | undefined;
-      if (renderMode === "keyframe") {
+      if (inputOverride?.mode === "still") {
+        sourceAssetId = inputOverride.stillAssetId;
+      } else if (!inputOverride && renderMode === "keyframe") {
         if (!shot.keyframe) {
           throw new Error(
             t("screens4_20.storyboard.errors.missingKeyframe", {
@@ -585,24 +606,31 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         boardEntities(boardEntityIdsWithShots(board?.entityIds ?? [], [shot]))
       );
       const entityIds = entities.map((entity) => entity.id);
-      const referenceAssetIds = [
-        ...new Set(
-          [
-            ...(renderMode === "reference"
-              ? entities
-                  .flatMap((entity) => entity.reference_images ?? [])
-                  .map(assetIdFromRef)
-              : []),
-            ...(board?.creativeContext?.reference_bindings ?? []).map(
-              (binding) => binding.asset_id
-            )
-          ].filter((id): id is string => id !== undefined)
-        )
-      ];
-      const referenceBindings = [
-        ...(board?.creativeContext?.reference_bindings ?? []),
-        ...(shot.production?.reference_bindings ?? [])
-      ];
+      const referenceAssetIds =
+        inputOverride?.mode === "references"
+          ? [...new Set(inputOverride.assetIds)]
+          : inputOverride
+            ? []
+            : [
+                ...new Set(
+                  [
+                    ...(renderMode === "reference"
+                      ? entities
+                          .flatMap((entity) => entity.reference_images ?? [])
+                          .map(assetIdFromRef)
+                      : []),
+                    ...(board?.creativeContext?.reference_bindings ?? []).map(
+                      (binding) => binding.asset_id
+                    )
+                  ].filter((id): id is string => id !== undefined)
+                )
+              ];
+      const referenceBindings = inputOverride
+        ? []
+        : [
+            ...(board?.creativeContext?.reference_bindings ?? []),
+            ...(shot.production?.reference_bindings ?? [])
+          ];
       const productionCandidates = compileProductionCandidates({
         batchId: batchId ?? crypto.randomUUID(),
         destinationId: shot.id,
@@ -628,6 +656,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       // A shot with no mode set renders from its entities' reference images.
       // With none to send it renders from the prompt, never from the still.
       const nothingToReference =
+        !inputOverride &&
         renderMode === "reference" &&
         productionCandidates[0]?.referenceAssetIds.length === 0;
       if (nothingToReference && shot.render_mode !== undefined) {
@@ -646,7 +675,11 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         modelTakesReferenceVideo(selectedModel?.supported_tasks);
       const productionRoute = blockoutReference
         ? "reference_to_video"
-        : productionCandidates[0]?.executionRoute;
+        : inputOverride?.mode === "references"
+          ? "reference_to_video"
+          : inputOverride
+            ? undefined
+            : productionCandidates[0]?.executionRoute;
       const requiredTask =
         productionRoute === "reference_to_video"
           ? "reference_to_video"
@@ -678,9 +711,14 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         variations: 1
       };
       if (productionRoute === "reference_to_video") {
-        data.reference_images = productionCandidates[0]?.referenceAssetIds.map(
-          (assetId) => ({ type: "image", asset_id: assetId })
-        );
+        const refIds =
+          inputOverride?.mode === "references"
+            ? referenceAssetIds
+            : (productionCandidates[0]?.referenceAssetIds ?? []);
+        data.reference_images = refIds.map((assetId) => ({
+          type: "image",
+          asset_id: assetId
+        }));
         data.capability = "reference_to_video";
       }
       if (sourceAssetId && productionRoute !== "reference_to_video") {
