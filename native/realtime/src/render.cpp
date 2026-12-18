@@ -160,8 +160,19 @@ std::shared_ptr<RenderRetainedState> RenderStateStore::acquireRetained(
     return entry;
 }
 
+template <typename T>
+void reserveGeometric(std::vector<T>& vec, std::size_t extra) {
+    if (extra == 0) { return; }
+    const std::size_t needed = vec.size() + extra;
+    if (vec.capacity() < needed) {
+        const std::size_t cap = vec.capacity();
+        const std::size_t doubled = cap <= std::numeric_limits<std::size_t>::max() / 2 ? cap * 2 : needed;
+        vec.reserve(std::max(needed, doubled));
+    }
+}
+
 std::shared_ptr<RenderFeedbackState> RenderStateStore::acquireFeedback(const RenderPassKey& key, bool& created) {
-    const auto encoded = encodeKey(key);
+    auto encoded = encodeKey(key);
     auto found = m_feedback.find(key.node);
     if (found != m_feedback.end() && found->second.encodedKey == encoded) {
         created = false;
@@ -170,13 +181,15 @@ std::shared_ptr<RenderFeedbackState> RenderStateStore::acquireFeedback(const Ren
     const auto a = m_nextResourceId;
     const auto b = m_nextResourceId + 1;
     auto state = std::make_shared<RenderFeedbackState>(a, b);
+    ActiveFeedback replacement{std::move(encoded), state};
     if (found != m_feedback.end()) {
-        // Pre-reserve before mutating so a throwing reserve leaves store unchanged.
-        m_retiredFeedback.reserve(m_retiredFeedback.size() + 1);
+        // Pre-reserve geometrically before mutating so a throwing reserve leaves store unchanged
+        // and repeated replacements stay amortized O(1).
+        reserveGeometric(m_retiredFeedback, 1);
         m_retiredFeedback.push_back(std::move(found->second.state));
-        found->second = ActiveFeedback{encoded, state};
+        found->second = std::move(replacement);
     } else {
-        m_feedback.emplace(key.node, ActiveFeedback{encoded, state});
+        m_feedback.emplace(key.node, std::move(replacement));
     }
     m_nextResourceId += 2;
     created = true;
@@ -209,7 +222,7 @@ void RenderStateStore::stageFeedbackPlan(
         }
     }
     if (m_hasStagedFeedback) {
-        m_retiredFeedback.reserve(m_retiredFeedback.size() + m_stagedFeedback.size());
+        reserveGeometric(m_retiredFeedback, m_stagedFeedback.size());
     }
     // No-throw commit point: replace any prior uncommitted staging atomically.
     if (m_hasStagedFeedback) {
@@ -229,8 +242,8 @@ void RenderStateStore::stageFeedbackPlan(
 
 void RenderStateStore::commit() {
     if (!m_hasStagedFeedback) { return; }
-    // Pre-reserve retirement capacity before moving pointers out of m_feedback.
-    m_retiredFeedback.reserve(m_retiredFeedback.size() + m_feedback.size());
+    // Pre-reserve retirement capacity geometrically before moving pointers out of m_feedback.
+    reserveGeometric(m_retiredFeedback, m_feedback.size());
     for (auto& [node, active] : m_feedback) {
         const auto next = m_stagedFeedback.find(node);
         if (next == m_stagedFeedback.end() || next->second.state != active.state) {
@@ -244,8 +257,8 @@ void RenderStateStore::commit() {
 
 void RenderStateStore::discard() {
     if (!m_hasStagedFeedback) { return; }
-    // Pre-reserve retirement capacity before moving pointers out of m_stagedFeedback.
-    m_retiredFeedback.reserve(m_retiredFeedback.size() + m_stagedFeedback.size());
+    // Pre-reserve retirement capacity geometrically before moving pointers out of m_stagedFeedback.
+    reserveGeometric(m_retiredFeedback, m_stagedFeedback.size());
     for (auto& [node, staged] : m_stagedFeedback) {
         const auto active = m_feedback.find(node);
         if (active == m_feedback.end() || active->second.state != staged.state) {
@@ -270,7 +283,7 @@ std::size_t RenderStateStore::collect(std::vector<std::uint64_t>* reclaimedResou
         for (const auto& entry : m_retiredFeedback) {
             if (entry.use_count() == 1) { pendingIds += 2; }
         }
-        reclaimedResourceIds->reserve(reclaimedResourceIds->size() + pendingIds);
+        reserveGeometric(*reclaimedResourceIds, pendingIds);
     }
     // No-throw compaction & reclamation below (all capacity pre-reserved).
     std::size_t removed = 0;
