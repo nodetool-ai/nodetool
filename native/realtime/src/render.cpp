@@ -163,10 +163,14 @@ std::shared_ptr<RenderRetainedState> RenderStateStore::acquireRetained(
 template <typename T>
 void reserveGeometric(std::vector<T>& vec, std::size_t extra) {
     if (extra == 0) { return; }
+    const std::size_t maxCap = vec.max_size();
+    if (extra > maxCap - vec.size()) {
+        throw std::length_error("RenderStateStore reservation exceeds vector max_size");
+    }
     const std::size_t needed = vec.size() + extra;
     if (vec.capacity() < needed) {
         const std::size_t cap = vec.capacity();
-        const std::size_t doubled = cap <= std::numeric_limits<std::size_t>::max() / 2 ? cap * 2 : needed;
+        const std::size_t doubled = cap <= maxCap / 2 ? cap * 2 : maxCap;
         vec.reserve(std::max(needed, doubled));
     }
 }
