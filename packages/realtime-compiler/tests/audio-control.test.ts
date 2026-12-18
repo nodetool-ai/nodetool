@@ -287,6 +287,23 @@ describe("audio control bindings", () => {
       }
     });
     expect(unsmoothed.plan.params.find((p) => p.node === "gain")).toMatchObject({ field: "gain", value: 0, smooth: "none" });
+
+    // SC4_3: unsmoothed connected DSP expression does not invoke a throwing getter on the overridden local property
+    const throwingProps: Record<string, unknown> = {};
+    Object.defineProperty(throwingProps, "gain", {
+      enumerable: true,
+      get() {
+        throw new Error("unused property getter must not run");
+      }
+    });
+    const unsmoothedGetter = success({
+      ...base, descriptors,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((n) => n.id === "gain" ? { ...n, type: "gain-unsmoothed", properties: throwingProps } : n)
+      }
+    });
+    expect(unsmoothedGetter.plan.params.find((p) => p.node === "gain")).toMatchObject({ field: "gain", value: 0, smooth: "none" });
   });
   it("SC3_1: unsmoothed DSP expression without connected property preserves evaluated initial value", () => {
     const base = audioControlFixture("damp");

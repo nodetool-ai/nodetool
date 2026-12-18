@@ -100,13 +100,13 @@ function isJsonSerializable(value: unknown): value is { toJSON(key: string): Can
 }
 
 function formatThrownError(error: unknown): string {
-  if (error instanceof Error && typeof error.message === "string" && error.message.length > 0) {
-    return error.message;
-  }
   try {
+    if (error instanceof Error && typeof error.message === "string" && error.message.length > 0) {
+      return error.message;
+    }
     return String(error);
   } catch {
-    return "non-convertible error value";
+    return "unserializable error";
   }
 }
 
@@ -359,6 +359,9 @@ function cloneNode(node: NodeDescriptor): NodeDescriptor {
       defineOwnProperty(copy, key, cloned.value);
     }
   }
+  if (copy.id !== node.id || copy.type !== node.type) {
+    fail(node.id, "batch_property", "Batch node toJSON() cannot alter structural node id or type");
+  }
   return copy;
 }
 
@@ -380,6 +383,18 @@ function cloneEdge(edge: Edge): Edge {
     if (cloned.present) {
       defineOwnProperty(copy, key, cloned.value);
     }
+  }
+  if (
+    copy.source !== edge.source ||
+    copy.target !== edge.target ||
+    (copy.id ?? undefined) !== (edge.id ?? undefined) ||
+    effectiveEdgeKey(copy) !== effectiveEdgeKey(edge) ||
+    typeof copy.sourceHandle !== "string" ||
+    !copy.sourceHandle ||
+    typeof copy.targetHandle !== "string" ||
+    !copy.targetHandle
+  ) {
+    fail(edge.target, "batch_property", "Batch edge toJSON() cannot alter structural edge identity or endpoints");
   }
   return copy;
 }
@@ -707,13 +722,17 @@ export function buildBatchRegionsAndReport(params: {
   }
 
   const batchNodes = [...allBatchNodeIds].sort(compareNames);
-  // Normalize each reachable batch node ONCE into a bounded JSON snapshot so both the
-  // canonical dirty-input hash and the rewritten batch region graph derive from the same value.
+  // Normalize each reachable batch node and incoming batch edge ONCE into bounded JSON snapshots
+  // so both the canonical dirty-input hash and the rewritten batch region graph derive from the same values.
   const clonedBatchNodes = new Map<string, NodeDescriptor>();
+  const clonedIncoming = new Map<string, Edge[]>();
   for (const id of batchNodes) {
     clonedBatchNodes.set(id, cloneNode(requireNode(nodes, id)));
+    const normalizedEdges = (incomingAll.get(id) ?? []).map((edge) => cloneEdge(edge));
+    normalizedEdges.sort(compareEdges);
+    clonedIncoming.set(id, normalizedEdges);
   }
-  const upstreamHashes = computeUpstreamNodeHashes(batchNodes, clonedBatchNodes, incomingAll);
+  const upstreamHashes = computeUpstreamNodeHashes(batchNodes, clonedBatchNodes, clonedIncoming);
 
   // Partition reachable batch nodes into undirected connected components in O(V + E).
   // Because `allBatchNodeIds` is upstream-closed, two boundaries share an ancestor iff
@@ -829,13 +848,13 @@ export function buildBatchRegionsAndReport(params: {
     const regionEdges: Edge[] = [];
     const regionEdgeKeys = new Set<string>();
     for (const id of regionNodeIds) {
-      for (const edge of incomingAll.get(id) ?? []) {
+      for (const edge of clonedIncoming.get(id) ?? []) {
         const key = effectiveEdgeKey(edge);
         if (regionEdgeKeys.has(key)) {
           fail(edge.target, "identity_collision", key);
         }
         regionEdgeKeys.add(key);
-        regionEdges.push(cloneEdge(edge));
+        regionEdges.push(edge);
       }
     }
     regionEdges.sort(compareEdges);

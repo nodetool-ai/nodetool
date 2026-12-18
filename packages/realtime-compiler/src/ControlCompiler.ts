@@ -317,7 +317,11 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     }
     if (count !== region.size) { fail([...degree.keys()].find((id) => (degree.get(id) ?? 0) > 0) ?? "$control", "cycle", "Control graph contains a cycle"); }
   }
-  function initialExpressionScalar(node: NodeDescriptor, field: ExpressionBinding): number | undefined {
+  function initialExpressionScalar(
+    node: NodeDescriptor,
+    field: ExpressionBinding,
+    skipConnectedProperties = false
+  ): number | undefined {
     const evaluated = new Map<ControlExpression, number[]>();
     const order = expressionOrder(field.expression, node.id);
     for (const expression of order) {
@@ -326,6 +330,9 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
         continue;
       }
       if (expression.kind === "property") {
+        if (skipConnectedProperties && incoming.get(node.id)?.has(expression.property)) {
+          return undefined;
+        }
         evaluated.set(expression, values(node, expression));
         continue;
       }

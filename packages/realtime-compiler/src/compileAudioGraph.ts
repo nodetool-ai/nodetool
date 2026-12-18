@@ -211,7 +211,7 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
           } else if (smooth === "none") {
             let evaluatedInitial: number | undefined;
             try {
-              evaluatedInitial = controls.initialExpressionScalar(node, binding);
+              evaluatedInitial = controls.initialExpressionScalar(node, binding, true);
             } catch (error) {
               if (!(error instanceof CompileFailure)) { throw error; }
               evaluatedInitial = undefined;

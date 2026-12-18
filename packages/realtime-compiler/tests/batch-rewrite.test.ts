@@ -884,6 +884,28 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
         )
       }
     }, "batch_property", "prompt");
+
+    // SC4_4: Error instance with a throwing `message` getter is caught safely.
+    const badError = new Error("ignored");
+    Object.defineProperty(badError, "message", {
+      get() {
+        throw new Error("message getter exploded");
+      }
+    });
+    const throwingMessageGetter = {
+      toJSON() {
+        throw badError;
+      }
+    };
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { broken: throwingMessageGetter } } : node
+        )
+      }
+    }, "batch_property", "prompt");
   });
 
   it("AC3_1/SC3_3: invokes toJSON once per position (self-returning array succeeds and returned object toJSON is not re-invoked)", () => {
@@ -947,6 +969,83 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     expect(r1.batchRegions[0].graph.nodes.find((n) => n.id === "prompt")?.properties).toEqual({ value: "v1" });
     const r2 = success(makeInput(2));
     expect(r2.batchRegions[0].inputHash).not.toBe(r1.batchRegions[0].inputHash);
+  });
+
+  it("AC4_1/SC4_1: normalizes batch edges once via toJSON() so edge hash and emitted edge snapshot agree", () => {
+    const base = renderBatchFixture();
+    let edgeToJsonCalls = 0;
+    const makeEdgeInput = (edgeType: "data" | "control"): CompileInput => ({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1"
+            ? Object.assign({ ...edge }, {
+              toJSON() {
+                edgeToJsonCalls += 1;
+                return { ...edge, edge_type: edgeType };
+              }
+            })
+            : edge
+        )
+      }
+    });
+    const dataRes = success(makeEdgeInput("data"));
+    expect(edgeToJsonCalls).toBe(1);
+    const controlRes = success(makeEdgeInput("control"));
+    expect(controlRes.batchRegions[0].graph.edges.find((e) => e.id === "e1")?.edge_type).toBe("control");
+    expect(controlRes.batchRegions[0].inputHash).not.toBe(dataRes.batchRegions[0].inputHash);
+  });
+
+  it("AC4_2/SC4_2: rejects top-level node/edge toJSON() that alters structural identity or connectivity", () => {
+    const base = renderBatchFixture();
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt"
+            ? Object.assign({ ...node }, { toJSON: () => ({ id: "hijacked", type: node.type }) })
+            : node
+        )
+      }
+    }, "batch_property", "prompt");
+
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt"
+            ? Object.assign({ ...node }, { toJSON: () => ({ id: node.id, type: "hijacked.Type" }) })
+            : node
+        )
+      }
+    }, "batch_property", "prompt");
+
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1"
+            ? Object.assign({ ...edge }, { toJSON: () => ({ ...edge, id: "@slot-write-edge:gen:image" }) })
+            : edge
+        )
+      }
+    }, "batch_property", "gen");
+
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1"
+            ? Object.assign({ ...edge }, { toJSON: () => ({ ...edge, source: "dangling" }) })
+            : edge
+        )
+      }
+    }, "batch_property", "gen");
   });
 
   it("SC4: reserves JSON value budget before allocating or reading elements of an oversized shallow array", () => {
