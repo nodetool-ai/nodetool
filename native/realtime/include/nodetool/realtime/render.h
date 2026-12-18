@@ -74,16 +74,19 @@ public:
     std::uint64_t readResourceId() const noexcept;
     std::uint64_t writeResourceId() const noexcept;
     unsigned frontIndex() const noexcept;
+    // Texture index read on paused redraws (reproduces last presented frame, §9.4).
+    unsigned pausedReadIndex() const noexcept;
     bool initialized() const noexcept;
     std::uint64_t advances() const noexcept;
     // Advances the feedback pair by one frame while transport runs (9.4, 9.5).
     void advance() noexcept;
-    // Marks the pair uninitialized (for example after GPU failure).
+    // Marks the pair uninitialized (for example after true GPU device loss).
     void invalidate() noexcept;
 
 private:
     std::array<std::uint64_t, 2> m_resourceIds{};
     unsigned m_front = 0;
+    unsigned m_lastRead = 0;
     bool m_initialized = false;
     std::uint64_t m_advances = 0;
 };
@@ -98,17 +101,25 @@ public:
     std::shared_ptr<RenderRetainedState> acquireRetained(
         const RenderPassKey& key, std::size_t inputCount, std::size_t uniformCount, bool& created);
     std::shared_ptr<RenderFeedbackState> acquireFeedback(const RenderPassKey& key, bool& created);
+    // Retires active feedback entries whose node is absent from the newly accepted
+    // schedule so a later re-introduction never resurrects stale history (§11.3).
+    void pruneInactiveFeedback(const std::unordered_set<std::string>& activeNodes);
     // Removes entries referenced only by the store. Returns dropped entry count.
     std::size_t collect(std::vector<std::uint64_t>* reclaimedResourceIds = nullptr);
     std::size_t retainedCount() const noexcept { return m_retained.size(); }
-    std::size_t feedbackCount() const noexcept { return m_feedback.size(); }
-    std::size_t size() const noexcept { return m_retained.size() + m_feedback.size(); }
+    std::size_t feedbackCount() const noexcept { return m_feedback.size() + m_retiredFeedback.size(); }
+    std::size_t size() const noexcept { return m_retained.size() + feedbackCount(); }
 
 private:
+    struct ActiveFeedback {
+        std::string encodedKey;
+        std::shared_ptr<RenderFeedbackState> state;
+    };
     static std::string encodeKey(const RenderPassKey& key);
     std::uint64_t m_nextResourceId = 1;
     std::unordered_map<std::string, std::shared_ptr<RenderRetainedState>> m_retained;
-    std::unordered_map<std::string, std::shared_ptr<RenderFeedbackState>> m_feedback;
+    std::unordered_map<std::string, ActiveFeedback> m_feedback;
+    std::vector<std::shared_ptr<RenderFeedbackState>> m_retiredFeedback;
 };
 struct RenderSlotSpec {
     std::string id;

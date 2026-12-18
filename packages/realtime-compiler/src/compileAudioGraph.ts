@@ -2,7 +2,7 @@ import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import { buildBatchRegionsAndReport } from "./BatchRewrite.js";
 import { compareNames, fail, hash, identity, integer, parameterAllocator, prepareGraph, stateKey, values } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
-import { computeCyclicAudioSubgraphHash, isDelayedAudioKernel } from "./FeedbackSupport.js";
+import { buildAudioSubgraphHasher, isDelayedAudioKernel } from "./FeedbackSupport.js";
 import type { AudioNode, BatchBoundary, BatchPcm, CompileInput, CompileSuccess, DspDescriptor, DspKernel, ParameterAllocation, PlanParameter, RealtimePlan, Session, StateKey } from "./Types.js";
 
 // ABI 1 built-in contracts from native/realtime/audio.md. Product descriptors remain host supplied.
@@ -224,10 +224,11 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
       const released = physical.get(source); if (released !== undefined) { free.push(released); }
     }
   }
+  const subgraphHasher = hasDelayedNodes ? buildAudioSubgraphHasher(audio, localNodeHashes) : undefined;
   const outputs = sinks.map((sink, index) => {
     const source = outputNodes[index]; const buffer = physical.get(source);
-    const subgraphHash = hasDelayedNodes
-      ? computeCyclicAudioSubgraphHash(source, audio, localNodeHashes)
+    const subgraphHash = subgraphHasher?.hasDelayedUpstream(source)
+      ? subgraphHasher.cyclicHash(source)
       : pathHashes.get(source);
     if (buffer === undefined || !subgraphHash) { fail(sink.node.id, "missing_input", "Audio output has no producer"); }
     return { node: sink.node.id, kind: sink.descriptor.sink, buffer, subgraphHash };

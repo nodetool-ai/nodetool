@@ -1,4 +1,5 @@
 #include "nodetool/realtime/render.h"
+#include "nodetool/realtime/feedback.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -106,9 +107,11 @@ std::array<std::uint64_t, 2> RenderFeedbackState::resourceIds() const noexcept {
 std::uint64_t RenderFeedbackState::readResourceId() const noexcept { return m_resourceIds[m_front]; }
 std::uint64_t RenderFeedbackState::writeResourceId() const noexcept { return m_resourceIds[1u - m_front]; }
 unsigned RenderFeedbackState::frontIndex() const noexcept { return m_front; }
+unsigned RenderFeedbackState::pausedReadIndex() const noexcept { return m_initialized ? m_lastRead : m_front; }
 bool RenderFeedbackState::initialized() const noexcept { return m_initialized; }
 std::uint64_t RenderFeedbackState::advances() const noexcept { return m_advances; }
 void RenderFeedbackState::advance() noexcept {
+    m_lastRead = m_front;
     m_initialized = true;
     m_front ^= 1u;
     ++m_advances;
@@ -116,6 +119,7 @@ void RenderFeedbackState::advance() noexcept {
 void RenderFeedbackState::invalidate() noexcept {
     m_initialized = false;
     m_front = 0;
+    m_lastRead = 0;
 }
 
 std::string RenderStateStore::encodeKey(const RenderPassKey& key) {
@@ -147,16 +151,35 @@ std::shared_ptr<RenderRetainedState> RenderStateStore::acquireRetained(
 }
 
 std::shared_ptr<RenderFeedbackState> RenderStateStore::acquireFeedback(const RenderPassKey& key, bool& created) {
-    auto& entry = m_feedback[encodeKey(key)];
-    if (entry) {
+    const auto encoded = encodeKey(key);
+    auto found = m_feedback.find(key.node);
+    if (found != m_feedback.end() && found->second.encodedKey == encoded) {
         created = false;
-        return entry;
+        return found->second.state;
+    }
+    if (found != m_feedback.end()) {
+        // Retire the replaced active entry so a later A->B->A swap while A is
+        // still pending retirement cannot resurrect A's stale feedback history (§11.3).
+        m_retiredFeedback.push_back(std::move(found->second.state));
+        m_feedback.erase(found);
     }
     created = true;
     const auto a = m_nextResourceId++;
     const auto b = m_nextResourceId++;
-    entry = std::make_shared<RenderFeedbackState>(a, b);
-    return entry;
+    auto state = std::make_shared<RenderFeedbackState>(a, b);
+    m_feedback.emplace(key.node, ActiveFeedback{encoded, state});
+    return state;
+}
+
+void RenderStateStore::pruneInactiveFeedback(const std::unordered_set<std::string>& activeNodes) {
+    for (auto it = m_feedback.begin(); it != m_feedback.end();) {
+        if (!activeNodes.contains(it->first)) {
+            m_retiredFeedback.push_back(std::move(it->second.state));
+            it = m_feedback.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 std::size_t RenderStateStore::collect(std::vector<std::uint64_t>* reclaimedResourceIds) {
@@ -171,13 +194,26 @@ std::size_t RenderStateStore::collect(std::vector<std::uint64_t>* reclaimedResou
         }
     }
     for (auto it = m_feedback.begin(); it != m_feedback.end();) {
-        if (it->second.use_count() == 1) {
+        if (it->second.state.use_count() == 1) {
             if (reclaimedResourceIds) {
-                const auto ids = it->second->resourceIds();
+                const auto ids = it->second.state->resourceIds();
                 reclaimedResourceIds->push_back(ids[0]);
                 reclaimedResourceIds->push_back(ids[1]);
             }
             it = m_feedback.erase(it);
+            ++removed;
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_retiredFeedback.begin(); it != m_retiredFeedback.end();) {
+        if (it->use_count() == 1) {
+            if (reclaimedResourceIds) {
+                const auto ids = (*it)->resourceIds();
+                reclaimedResourceIds->push_back(ids[0]);
+                reclaimedResourceIds->push_back(ids[1]);
+            }
+            it = m_retiredFeedback.erase(it);
             ++removed;
         } else {
             ++it;
@@ -264,11 +300,18 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
     std::size_t evictions = 0;
     // Feedback pairs expose their previous-frame read texture before regular passes
     // run, so cyclic consumers read frame N-1 without hazard (sections 9.4, 9.5).
+    // While paused, read the texture that produced the last presented frame so
+    // paused redraws/edits reproduce the same picture at the paused time (§9.4).
     for (unsigned i = 0; i < data.passes.size(); ++i) {
         auto& pass = data.passes[i];
         if (!pass.reachable || !data.specs[i].feedback) { continue; }
-        pass.texture = pass.feedbackTextures[pass.feedbackState->frontIndex()];
-        pass.version = pass.feedbackState->advances() + 1;
+        const unsigned readIndex = input.running
+            ? pass.feedbackState->frontIndex()
+            : pass.feedbackState->pausedReadIndex();
+        const std::uint64_t advances = pass.feedbackState->advances();
+        const std::uint64_t readGeneration = (!input.running && advances > 0) ? (advances - 1) : advances;
+        pass.texture = pass.feedbackTextures[readIndex];
+        pass.version = readGeneration + 1;
     }
     for (unsigned i = 0; i < data.passes.size(); ++i) {
         auto& pass = data.passes[i];
@@ -299,9 +342,15 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
             const auto source = pass.sources[j];
             const bool slot = source < data.slots.size();
             const auto version = slot ? data.slotVersions[source] : data.passes[source - data.slots.size()].version;
-            const std::uint64_t resourceId = (!slot && data.passes[source - data.slots.size()].retainedState)
-                ? data.passes[source - data.slots.size()].retainedState->resourceId()
-                : 0;
+            std::uint64_t resourceId = 0;
+            if (!slot) {
+                const auto& srcPass = data.passes[source - data.slots.size()];
+                if (srcPass.retainedState) {
+                    resourceId = srcPass.retainedState->resourceId();
+                } else if (srcPass.feedbackState && srcPass.texture != none && srcPass.texture < data.textureIds.size()) {
+                    resourceId = data.textureIds[srcPass.texture];
+                }
+            }
             dirty = dirty || version != pass.seen[j] || resourceId != pass.seenResources[j];
             pass.seen[j] = version;
             pass.seenResources[j] = resourceId;
@@ -398,7 +447,9 @@ void RenderSchedule::completeFrame(bool success) noexcept {
             pass.valid = false;
             pass.syncedFromState = false;
             if (pass.retainedState) { pass.retainedState->m_impl->valid = false; }
-            if (pass.feedbackState) { pass.feedbackState->invalidate(); }
+            // Preserve committed feedback front/read indices on transient or pre-submit
+            // failures so a retry continues from the last committed frame (sections 9.4, 9.5).
+            // True GPU device loss recreates textures and explicitly invalidates the pair.
         }
         // Rebuild only metadata after a rejected backend frame, without allocation.
         for (auto& group : data.groups) { group.head = none; group.tail = none; }
@@ -449,7 +500,7 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
             const auto& description = descriptions[idx];
             current = description["node"].get<std::string>();
             const auto module = description["module"].get<std::string>();
-            const bool isFeedback = registry.modules.at(module).delayedInputs;
+            const bool isFeedback = isFeedbackModule(registry, module);
             const bool isRetained = description["retention"] == "retained";
             if (isFeedback && isRetained) { return failure("retention", "Feedback passes must be volatile"); }
             Pass pass; pass.lastUse = static_cast<unsigned>(idx);
@@ -621,6 +672,7 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
         data->textureIds.assign(data->textures.size(), 0);
         // Link retained and feedback states only after all validation and budget checks succeed
         // so a rejected schedule never mutates RenderStateStore (section 11.3).
+        std::unordered_set<std::string> activeFeedbackNodes;
         for (unsigned i = 0; i < data->passes.size(); ++i) {
             auto& pass = data->passes[i];
             if (!pass.reachable || !data->specs[i].feedback) { continue; }
@@ -628,12 +680,16 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
                 bool created = true;
                 pass.feedbackState = options.states->acquireFeedback(passKeys[i], created);
                 if (!created) { ++data->linkedFeedback; }
+                activeFeedbackNodes.insert(passKeys[i].node);
                 const auto ids = pass.feedbackState->resourceIds();
                 data->textureIds[pass.feedbackTextures[0]] = ids[0];
                 data->textureIds[pass.feedbackTextures[1]] = ids[1];
             } else {
                 pass.feedbackState = std::make_shared<RenderFeedbackState>(0, 0);
             }
+        }
+        if (options.states) {
+            options.states->pruneInactiveFeedback(activeFeedbackNodes);
         }
         if (options.states) {
             std::vector<bool> wasLinked(data->passes.size(), false);

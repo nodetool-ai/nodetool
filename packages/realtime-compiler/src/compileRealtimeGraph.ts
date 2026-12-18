@@ -3,7 +3,7 @@ import { buildBatchRegionsAndReport, DEFAULT_PENDING_BATCH_TEXTURE } from "./Bat
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
-import { isDelayedShader, resolveShaderOutputContract, validateNoInputSizeCycles } from "./FeedbackSupport.js";
+import { isDelayedShader, resolveShaderOutputContract, validateDelayedShaderDescriptor, validateNoInputSizeCycles } from "./FeedbackSupport.js";
 import { compileAudioGraph, compileAudioRegion } from "./compileAudioGraph.js";
 import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, ParameterAllocation, PlanParameter, RenderPass, RenderPlan, ShaderDescriptor, StateKey, TextureContract } from "./Types.js";
 
@@ -130,6 +130,7 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
     const descriptor = descriptors.get(node.type);
     if (!descriptor) { continue; }
     if (descriptor.kind === "dsp" || descriptor.kind === "audio-output") { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
+    if (descriptor.kind === "shader") { validateDelayedShaderDescriptor(id, descriptor); }
     live.add(id);
     const allowed = descriptor.kind === "render-output" ? [descriptor.input] : controls.inputPorts(descriptor, id);
     const names = new Set(allowed);

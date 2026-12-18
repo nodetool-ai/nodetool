@@ -1,10 +1,12 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
+import { buildAudioSubgraphHasher } from "../src/FeedbackSupport.js";
 import {
   BLOCK_DELAY_KERNEL,
   compileRealtimeGraph,
   FRAME_DELAY_MODULE,
   PLAN_SCHEMA,
+  type AudioNode,
   type CompileInput,
   type LiveDescriptor,
   type Session,
@@ -507,5 +509,123 @@ describe("WP23 feedback compiler (FrameDelay and BlockDelay)", () => {
 
     expect(result.plan.render.passes.some((p) => p.module === FRAME_DELAY_MODULE)).toBe(true);
     expect(result.plan.audio.nodes.some((n) => n.kernel === BLOCK_DELAY_KERNEL)).toBe(true);
+  });
+
+  it("A7/S9: rejects delayedInputs on non-FrameDelay shader modules", () => {
+    const descriptors = renderDescriptors();
+    const inv = descriptors.get("invert");
+    if (inv?.kind !== "shader") { throw new Error("Missing invert"); }
+    descriptors.set("invert", { ...inv, retention: "volatile", delayedInputs: true });
+    expectRejected(
+      {
+        graph: {
+          nodes: [
+            { id: "inv", type: "invert" },
+            { id: "out", type: "video-out" }
+          ],
+          edges: [
+            { source: "inv", sourceHandle: "output", target: "inv", targetHandle: "source" },
+            { source: "inv", sourceHandle: "output", target: "out", targetHandle: "image" }
+          ]
+        },
+        descriptors,
+        outputs: ["out"],
+        session: SESSION,
+        revision: 1
+      },
+      "descriptor",
+      "inv"
+    );
+  });
+
+  it("A4/S7: keeps an unrelated acyclic sink subgraphHash unchanged when a BlockDelay branch is added", () => {
+    const descriptors = audioDescriptors();
+    const baseline = expectSuccess({
+      graph: {
+        nodes: [
+          { id: "oscA", type: "osc" },
+          { id: "outA", type: "audio-out" }
+        ],
+        edges: [{ source: "oscA", sourceHandle: "chunk", target: "outA", targetHandle: "chunk" }]
+      },
+      descriptors,
+      outputs: ["outA"],
+      session: SESSION,
+      revision: 1
+    });
+
+    const withUnrelatedFeedback = expectSuccess({
+      graph: {
+        nodes: [
+          { id: "oscA", type: "osc" },
+          { id: "outA", type: "audio-out" },
+          { id: "oscB", type: "osc" },
+          { id: "bdB", type: "block-delay" },
+          { id: "mixB", type: "audio-mix" },
+          { id: "outB", type: "audio-out" }
+        ],
+        edges: [
+          { source: "oscA", sourceHandle: "chunk", target: "outA", targetHandle: "chunk" },
+          { source: "oscB", sourceHandle: "chunk", target: "mixB", targetHandle: "in1" },
+          { source: "bdB", sourceHandle: "chunk", target: "mixB", targetHandle: "in2" },
+          { source: "mixB", sourceHandle: "chunk", target: "bdB", targetHandle: "chunk" },
+          { source: "mixB", sourceHandle: "chunk", target: "outB", targetHandle: "chunk" }
+        ]
+      },
+      descriptors,
+      outputs: ["outA", "outB"],
+      session: SESSION,
+      revision: 2
+    });
+
+    const hashBefore = baseline.plan.audio.sinks.find((s) => s.node === "outA")?.subgraphHash;
+    const hashAfter = withUnrelatedFeedback.plan.audio.sinks.find((s) => s.node === "outA")?.subgraphHash;
+    expect(hashAfter).toBe(hashBefore);
+  });
+
+  it("A8/S8: hashes a large multi-sink fan-out from a cyclic BlockDelay subgraph in linear time", () => {
+    const descriptors = audioDescriptors();
+    const nodes: Array<{ id: string; type: string }> = [
+      { id: "osc", type: "osc" },
+      { id: "bd", type: "block-delay" },
+      { id: "mix", type: "audio-mix" }
+    ];
+    const edges: Array<{ source: string; sourceHandle: string; target: string; targetHandle: string }> = [
+      { source: "osc", sourceHandle: "chunk", target: "mix", targetHandle: "in1" },
+      { source: "bd", sourceHandle: "chunk", target: "mix", targetHandle: "in2" },
+      { source: "mix", sourceHandle: "chunk", target: "bd", targetHandle: "chunk" }
+    ];
+    const outputs: string[] = [];
+    // Build a 300-node chain downstream of the feedback loop plus 300 sinks fanning out.
+    let prev = "mix";
+    for (let i = 0; i < 300; i++) {
+      const gid = `g${String(i).padStart(3, "0")}`;
+      const oid = `out${String(i).padStart(3, "0")}`;
+      nodes.push({ id: gid, type: "gain" }, { id: oid, type: "audio-out" });
+      edges.push(
+        { source: prev, sourceHandle: "chunk", target: gid, targetHandle: "chunk" },
+        { source: gid, sourceHandle: "chunk", target: oid, targetHandle: "chunk" }
+      );
+      outputs.push(oid);
+      prev = gid;
+    }
+    const res = expectSuccess({
+      graph: { nodes, edges },
+      descriptors,
+      outputs,
+      session: SESSION,
+      revision: 1
+    });
+    expect(res.plan.audio.sinks).toHaveLength(300);
+    expect(new Set(res.plan.audio.sinks.map((s) => s.subgraphHash)).size).toBe(300);
+    // Deterministic O(V + E) edge-visit bound (two passes over upstream edges: Tarjan + SCC rollup),
+    // independent of CI wall-clock variance.
+    const localHashes = new Map<string, string>(
+      res.plan.audio.nodes.map((n: AudioNode) => [n.node, `${n.node}:${n.kernel}`])
+    );
+    const hasher = buildAudioSubgraphHasher(res.plan.audio.nodes, localHashes);
+    const totalAudioEdges = res.plan.audio.nodes.reduce((sum: number, n: AudioNode) => sum + n.in.length, 0);
+    expect(hasher.stats.edgeVisits).toBe(totalAudioEdges * 2);
+    expect(hasher.stats.sccCount).toBe(res.plan.audio.nodes.length - 1);
   });
 });

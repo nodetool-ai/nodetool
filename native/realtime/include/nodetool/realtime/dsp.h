@@ -22,7 +22,15 @@ typedef struct nt_dsp_meter { float peak[2]; float rms[2]; } nt_dsp_meter;
 /* Pointers are borrowed from host-owned storage, never retained by a kernel.
  * Planar lanes are [port * channels + channel], each with frames samples.
  * All pointer regions live in the same linear memory in a future Wasm build.
- * Args/config/state layout uses the target's pointer width, not a wire format. */
+ * Args/config/state layout uses the target's pointer width, not a wire format.
+ *
+ * Delayed feedback kernels (such as `block-delay`, delay_frames >= quantum)
+ * support two-phase invocation within a quantum:
+ *   1. Emit phase: `in == NULL`, `out != NULL`, `events` delivered (O(1)
+ *      `NT_DSP_RESET` invalidates prior history and records the reset offset).
+ *   2. Capture phase: `in != NULL`, `out == NULL`, `event_count == 0`
+ *      (captures post-reset input frames and advances the delay cursor).
+ * Passing both `in != NULL` and `out != NULL` runs emit followed by capture. */
 typedef struct nt_dsp_args {
     const float* const* in;
     float* const* out;

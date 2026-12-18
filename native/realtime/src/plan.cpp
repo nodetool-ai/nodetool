@@ -258,6 +258,34 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
     for (std::size_t i = 0; i < renderEdges.size(); ++i) {
         for (auto target : renderEdges[i]) { if (i >= target) { reject(passNames[target], "order", "Render passes are not topologically ordered"); } }
     }
+    // Reject circular input-relative texture dimensions across all passes, including delayed edges.
+    {
+        std::vector<std::vector<std::size_t>> sizeEdges(passes.size());
+        std::vector<std::size_t> sizeIncoming(passes.size(), 0);
+        for (std::size_t i = 0; i < passes.size(); ++i) {
+            const auto& size = passes[i]["output"]["size"];
+            if (size["kind"] == "input") {
+                const auto sourceName = passes[i]["inputs"][size["input"].get<std::string>()].get<std::string>();
+                const auto producer = passIndices.find(sourceName);
+                if (producer != passIndices.end()) {
+                    sizeEdges[producer->second].push_back(i);
+                    ++sizeIncoming[i];
+                }
+            }
+        }
+        std::queue<std::size_t> sizeReady;
+        for (std::size_t i = 0; i < passes.size(); ++i) { if (sizeIncoming[i] == 0) { sizeReady.push(i); } }
+        std::size_t sizeVisited = 0;
+        while (!sizeReady.empty()) {
+            const auto idx = sizeReady.front(); sizeReady.pop(); ++sizeVisited;
+            for (auto target : sizeEdges[idx]) { if (--sizeIncoming[target] == 0) { sizeReady.push(target); } }
+        }
+        if (sizeVisited != passes.size()) {
+            for (std::size_t i = 0; i < passes.size(); ++i) {
+                if (sizeIncoming[i] != 0) { reject(passNames[i], "size", "Circular input-relative dimensions"); }
+            }
+        }
+    }
     if (plan["render"].contains("present")) {
         const auto source = plan["render"]["present"]["source"].get<std::string>();
         if (!textures.contains(source)) { reject(source, "missing_source", "Presenter requires a texture"); }
@@ -283,9 +311,13 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         const auto kernel = registry.kernels.find(node["kernel"].get<std::string>());
         if (kernel == registry.kernels.end()) { reject(name, "unknown_kernel", node["kernel"]); }
         if (node["in"].size() != kernel->second.inputs.size() || node["out"].size() != kernel->second.outputs.size()) { reject(name, "port", "Kernel port count differs"); }
-        if (kernel->second.delayedInputs && node.contains("delayFrames") &&
-            node["delayFrames"].get<unsigned>() < plan["session"]["quantum"].get<unsigned>()) {
-            reject(name, "delay", "BlockDelay requires delayFrames of at least one quantum");
+        if (kernel->second.delayedInputs) {
+            if (!node.contains("delayFrames")) {
+                reject(name, "delay", "BlockDelay requires delayFrames");
+            }
+            if (node["delayFrames"].get<unsigned>() < plan["session"]["quantum"].get<unsigned>()) {
+                reject(name, "delay", "BlockDelay requires delayFrames of at least one quantum");
+            }
         }
         for (std::size_t port = 0; port < node["out"].size(); ++port) {
             const auto buffer = buffers.find(node["out"][port].get<unsigned>());

@@ -65,7 +65,7 @@ target_compile_definitions(realtime-offline-test PRIVATE NT_FIXTURES="${CMAKE_CU
 add_test(NAME realtime-offline-driver COMMAND realtime-offline-test)
 set_tests_properties(realtime-offline-driver PROPERTIES TIMEOUT 60)
 add_executable(realtime-feedback-test tests/feedback_test.cpp)
-target_link_libraries(realtime-feedback-test PRIVATE nodetool_realtime_offline nodetool_audio_io_test_support)
+target_link_libraries(realtime-feedback-test PRIVATE nodetool_realtime_offline nodetool_realtime_live nodetool_audio_io_test_support)
 target_compile_definitions(realtime-feedback-test PRIVATE NT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 add_test(NAME realtime-feedback COMMAND realtime-feedback-test)
 set_tests_properties(realtime-feedback PROPERTIES TIMEOUT 120)

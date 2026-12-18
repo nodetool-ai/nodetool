@@ -165,14 +165,14 @@ void gpuFeedbackPauseHoldAndBudget() {
         checkRawGolden(readBack(gpu, frame), {playingRed[frame], 0, 0, 255});
     }
 
-    // Pause (running = false): feedback holds frame 2's captured value (0.4375) across repeated paused readbacks!
-    // accum = 0.25 + 0.5 * 0.4375 = 0.46875 -> red = 120, and MUST stay 120 on every subsequent paused frame.
+    // S5: Pause (running = false): paused redraws MUST reproduce frame 2's picture (112),
+    // holding frame 1's feedback texture (0.375) without advancing to frame 2's captured 0.4375!
     for (unsigned p = 0; p < 3; ++p) {
         require(gpu.render({regs, {}, false, false}, true).readbackQueued, "Paused GPU feedback readback rejected");
-        checkRawGolden(readBack(gpu, 3 + p), {120, 0, 0, 255});
+        checkRawGolden(readBack(gpu, 3 + p), {112, 0, 0, 255});
     }
 
-    // Resume playing (running = true): advances again from held 0.4375 -> writes 0.46875 -> next frame is 124!
+    // Resume playing (running = true): advances to frame 2's captured 0.4375 -> red = 120, then 124!
     require(gpu.render({regs, {}, true, false}, true).readbackQueued, "Resumed GPU feedback frame 0 rejected");
     checkRawGolden(readBack(gpu, 6), {120, 0, 0, 255});
     require(gpu.render({regs, {}, true, false}, true).readbackQueued, "Resumed GPU feedback frame 1 rejected");

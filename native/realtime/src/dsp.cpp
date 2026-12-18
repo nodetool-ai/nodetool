@@ -16,6 +16,11 @@ struct alignas(NT_DSP_STATE_ALIGNMENT) State {
     double phase = 0;
     std::uint64_t index = 0;
     std::uint32_t cursor = 0;
+    // BlockDelay O(1) logical reset state: validFrames counts post-reset frames
+    // currently held before cursor (<= delay_frames); resetOffset carries the
+    // last NT_DSP_RESET offset within a quantum from emit phase to capture phase.
+    std::uint32_t validFrames = 0;
+    std::uint32_t resetOffset = std::numeric_limits<std::uint32_t>::max();
     bool playing = true;
     std::array<double, 2> z1{};
     std::array<double, 2> z2{};
@@ -110,23 +115,33 @@ template<Kind kind> void process(void* storage, const nt_dsp_args* arguments) {
         if (delay == 0) { return; }
         float* ring = delayData(storage);
         if (args.out != nullptr) {
+            state.resetOffset = std::numeric_limits<std::uint32_t>::max();
             uint32_t readCursor = state.cursor;
             for (uint32_t frame = 0; frame < args.frames; ++frame) {
                 while (event < args.event_count && args.events[event].offset == frame) {
                     if (args.events[event++].type == NT_DSP_RESET) {
-                        std::fill_n(ring, static_cast<std::size_t>(delay) * channels, 0.0f);
-                        state.cursor = 0;
-                        readCursor = 0;
+                        // O(1) logical reset: invalidate stored history without touching ring memory.
+                        state.validFrames = 0;
+                        state.resetOffset = frame;
                     }
                 }
+                const bool valid = (delay - frame) <= state.validFrames;
                 for (uint32_t channel = 0; channel < channels; ++channel) {
-                    args.out[channel][frame] = ring[channel * delay + readCursor];
+                    args.out[channel][frame] = valid ? ring[channel * delay + readCursor] : 0.0f;
                 }
                 if (++readCursor == delay) { readCursor = 0; }
             }
         }
         if (args.in != nullptr) {
-            for (uint32_t frame = 0; frame < args.frames; ++frame) {
+            uint32_t startFrame = 0;
+            if (state.resetOffset < args.frames) {
+                // Mid-quantum reset: discard pre-reset samples [0, resetOffset) and
+                // advance cursor past them so post-reset samples emerge at exact delay.
+                startFrame = state.resetOffset;
+                state.cursor = (state.cursor + startFrame) % delay;
+                state.validFrames = 0;
+            }
+            for (uint32_t frame = startFrame; frame < args.frames; ++frame) {
                 for (uint32_t channel = 0; channel < channels; ++channel) {
                     const double next = clearSmall(args.in[channel][frame]);
                     ring[channel * delay + state.cursor] =
@@ -134,6 +149,9 @@ template<Kind kind> void process(void* storage, const nt_dsp_args* arguments) {
                 }
                 if (++state.cursor == delay) { state.cursor = 0; }
             }
+            const uint32_t captured = args.frames - startFrame;
+            state.validFrames = std::min(delay, state.validFrames + captured);
+            state.resetOffset = std::numeric_limits<std::uint32_t>::max();
         }
         return;
     }

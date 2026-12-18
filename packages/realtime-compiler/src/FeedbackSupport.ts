@@ -17,6 +17,23 @@ export function isDelayedAudioKernel(kernel: DspKernel): boolean {
 }
 
 /**
+ * Validate that only the canonical FrameDelay module/ABI declares `delayedInputs: true`
+ * before exempting its texture inputs from cycle detection (section 5.3, 9.4).
+ */
+export function validateDelayedShaderDescriptor(nodeId: string, descriptor: ShaderDescriptor): void {
+  if (!descriptor.delayedInputs) {
+    return;
+  }
+  if (descriptor.module !== FRAME_DELAY_MODULE) {
+    fail(nodeId, "descriptor", `Only ${FRAME_DELAY_MODULE} supports delayedInputs`);
+  }
+  const inputNames = Object.keys(descriptor.textureInputs);
+  if (inputNames.length !== 1 || inputNames[0] !== "source" || descriptor.uniforms.length !== 0) {
+    fail(nodeId, "descriptor", `${FRAME_DELAY_MODULE} requires one 'source' texture input and no uniforms`);
+  }
+}
+
+/**
  * Resolve a shader pass's output contract, applying an optional structural
  * `formatProperty` override (e.g. FrameDelay's `rgba16float` / `rgba8unorm`).
  */
@@ -79,47 +96,168 @@ export function validateNoInputSizeCycles(passes: readonly RenderPass[]): void {
   }
 }
 
+export interface AudioSubgraphHasher {
+  /** True iff `rootNode` reaches at least one delayed kernel (`block-delay`) upstream. */
+  hasDelayedUpstream(rootNode: string): boolean;
+  /** Deterministic O(1) lookup of the cyclic upstream subgraph hash for `rootNode` (RT-F48). */
+  cyclicHash(rootNode: string): string;
+  /** Deterministic traversal stats for complexity verification. */
+  readonly stats: { readonly edgeVisits: number; readonly sccCount: number };
+}
+
 /**
- * Compute a deterministic logical upstream subgraph hash (RT-F48) for an audio
- * sink whose graph contains delayed feedback edges. Traverses all reachable
- * upstream audio nodes across both regular and delayed edges, independent of
- * physical buffer IDs, param slot IDs, and graph input ordering.
+ * Build an iterative Tarjan SCC condensation over the audio graph
+ * (`O(V log V + E)` with canonical per-SCC member sorting) so each sink
+ * resolves both delayed-upstream membership and its logical subgraph hash
+ * in `O(1)` per sink without per-sink graph walks (RT-F48, §11.3).
  */
-export function computeCyclicAudioSubgraphHash(
-  rootNode: string,
+export function buildAudioSubgraphHasher(
   audioNodes: readonly AudioNode[],
   localNodeHashes: ReadonlyMap<string, string>
-): string {
-  const byId = new Map<string, AudioNode>(audioNodes.map((entry) => [entry.node, entry]));
-  const visited = new Set<string>();
-  const stack: string[] = [rootNode];
-  while (stack.length > 0) {
-    const id = stack.pop();
-    if (id === undefined || visited.has(id)) {
-      continue;
-    }
-    visited.add(id);
-    const node = byId.get(id);
-    if (!node) {
-      continue;
-    }
-    for (const edge of node.in) {
-      if (!visited.has(edge.node)) {
-        stack.push(edge.node);
+): AudioSubgraphHasher {
+  const n = audioNodes.length;
+  const idToIndex = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    idToIndex.set(audioNodes[i].node, i);
+  }
+
+  // Upstream adjacency: node -> indices of its producers (including delayed edges).
+  const upstream: number[][] = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i++) {
+    for (const edge of audioNodes[i].in) {
+      const producer = idToIndex.get(edge.node);
+      if (producer !== undefined) {
+        upstream[i].push(producer);
       }
     }
   }
-  const ordered = [...visited].sort(compareNames);
-  return hash([
-    "audio-cyclic-subgraph-v1",
-    rootNode,
-    ordered.map((id) => {
-      const node = byId.get(id);
-      return [
-        id,
-        localNodeHashes.get(id) ?? null,
-        node ? node.in.map((edge) => [edge.node, edge.output]) : []
-      ];
-    })
-  ]);
+
+  // Iterative Tarjan SCC on upstream edges.
+  // Because Tarjan emits an SCC after all nodes reachable upstream from it,
+  // `sccs` is emitted directly in upstream-first topological order!
+  const index = new Int32Array(n).fill(-1);
+  const lowlink = new Int32Array(n);
+  const onStack = new Uint8Array(n);
+  const tarjanStack: number[] = [];
+  const sccOf = new Int32Array(n).fill(-1);
+  const sccs: number[][] = [];
+  let nextIndex = 0;
+  let edgeVisits = 0;
+
+  for (let start = 0; start < n; start++) {
+    if (index[start] !== -1) {
+      continue;
+    }
+    const callNodes: number[] = [start];
+    const callIter: number[] = [0];
+    index[start] = nextIndex;
+    lowlink[start] = nextIndex;
+    nextIndex++;
+    tarjanStack.push(start);
+    onStack[start] = 1;
+
+    while (callNodes.length > 0) {
+      const top = callNodes.length - 1;
+      const v = callNodes[top];
+      const nextEdge = callIter[top];
+      if (nextEdge < upstream[v].length) {
+        callIter[top] = nextEdge + 1;
+        edgeVisits++;
+        const w = upstream[v][nextEdge];
+        if (index[w] === -1) {
+          index[w] = nextIndex;
+          lowlink[w] = nextIndex;
+          nextIndex++;
+          tarjanStack.push(w);
+          onStack[w] = 1;
+          callNodes.push(w);
+          callIter.push(0);
+        } else if (onStack[w] === 1 && index[w] < lowlink[v]) {
+          lowlink[v] = index[w];
+        }
+      } else {
+        callNodes.pop();
+        callIter.pop();
+        if (callNodes.length > 0) {
+          const parent = callNodes[callNodes.length - 1];
+          if (lowlink[v] < lowlink[parent]) {
+            lowlink[parent] = lowlink[v];
+          }
+        }
+        if (lowlink[v] === index[v]) {
+          const sccIndex = sccs.length;
+          const members: number[] = [];
+          while (tarjanStack.length > 0) {
+            const member = tarjanStack.pop();
+            if (member === undefined) {
+              break;
+            }
+            onStack[member] = 0;
+            sccOf[member] = sccIndex;
+            members.push(member);
+            if (member === v) {
+              break;
+            }
+          }
+          sccs.push(members);
+        }
+      }
+    }
+  }
+
+  // Evaluate delayed-upstream reachability and canonical SCC hashes in upstream-first order.
+  const sccDelayed = new Uint8Array(sccs.length);
+  const sccHashes = new Array<string>(sccs.length);
+  for (let c = 0; c < sccs.length; c++) {
+    const members = sccs[c];
+    let delayed = false;
+    for (const m of members) {
+      if (isDelayedAudioKernel(audioNodes[m].kernel)) {
+        delayed = true;
+      }
+      for (const u of upstream[m]) {
+        edgeVisits++;
+        if (sccOf[u] !== c && sccDelayed[sccOf[u]] === 1) {
+          delayed = true;
+        }
+      }
+    }
+    sccDelayed[c] = delayed ? 1 : 0;
+    const sortedMembers = [...members].sort((a, b) => compareNames(audioNodes[a].node, audioNodes[b].node));
+    sccHashes[c] = hash([
+      "audio-scc-v1",
+      sortedMembers.map((m) => {
+        const node = audioNodes[m];
+        return [
+          node.node,
+          localNodeHashes.get(node.node) ?? null,
+          node.in.map((edge) => {
+            const producer = idToIndex.get(edge.node);
+            if (producer === undefined) {
+              return [edge.node, edge.output, null];
+            }
+            const producerScc = sccOf[producer];
+            return producerScc === c
+              ? [edge.node, edge.output, "internal"]
+              : [edge.node, edge.output, sccHashes[producerScc]];
+          })
+        ];
+      })
+    ]);
+  }
+
+  return {
+    hasDelayedUpstream(rootNode: string): boolean {
+      const idx = idToIndex.get(rootNode);
+      return idx !== undefined && sccDelayed[sccOf[idx]] === 1;
+    },
+    cyclicHash(rootNode: string): string {
+      const idx = idToIndex.get(rootNode);
+      if (idx === undefined) {
+        return fail(rootNode, "missing_input", "Audio output has no producer");
+      }
+      return hash(["audio-cyclic-sink-v1", rootNode, sccHashes[sccOf[idx]]]);
+    },
+    stats: { edgeVisits, sccCount: sccs.length }
+  };
 }

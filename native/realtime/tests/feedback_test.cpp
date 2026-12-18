@@ -1,6 +1,7 @@
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/feedback.h"
+#include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/offline.h"
 #include "nodetool/realtime/plan.h"
 #include "nodetool/realtime/render.h"
@@ -186,18 +187,26 @@ void loaderCycleValidation() {
     const auto badShortExec = AudioExecutor::prepare(shortDelay, impulsePcm());
     require(!badShortExec.executor && badShortExec.error && badShortExec.error->reason == "delay", "BlockDelay < 1 quantum accepted by AudioExecutor");
 
-    // 7. BlockDelay missing delayFrames is rejected by AudioExecutor.
+    // 7. A6/S10: BlockDelay missing delayFrames is rejected by BOTH loadPlan() and AudioExecutor.
     auto missingDelay = validAudio;
     missingDelay["audio"]["nodes"][1].erase("delayFrames");
+    const auto badMissingLoader = loadPlan(missingDelay.dump(), reg);
+    require(!badMissingLoader.plan && badMissingLoader.error && badMissingLoader.error->reason == "delay",
+        "A6/S10: loadPlan accepted BlockDelay without delayFrames");
     const auto badMissing = AudioExecutor::prepare(missingDelay, impulsePcm());
-    require(!badMissing.executor && badMissing.error && badMissing.error->reason == "delay", "BlockDelay without delayFrames accepted");
+    require(!badMissing.executor && badMissing.error && badMissing.error->reason == "delay",
+        "BlockDelay without delayFrames accepted by AudioExecutor");
 
-    // 8. Circular input-relative size across FrameDelay is rejected by RenderSchedule.
+    // 8. A9/S11: Circular input-relative size across FrameDelay is rejected by BOTH loadPlan() and RenderSchedule.
     auto sizeCycle = validRender;
     sizeCycle["render"]["passes"][0]["output"]["size"] = {{"kind", "input"}, {"input", "source"}, {"scale", 1.0}};
     sizeCycle["render"]["passes"][2]["output"]["size"] = {{"kind", "input"}, {"input", "b"}, {"scale", 1.0}};
+    const auto badSizeLoader = loadPlan(sizeCycle.dump(), reg);
+    require(!badSizeLoader.plan && badSizeLoader.error && badSizeLoader.error->reason == "size",
+        "A9/S11: loadPlan accepted circular input-relative dimensions");
     const auto badSize = RenderSchedule::prepare(sizeCycle, reg);
-    require(!badSize.schedule && badSize.error && badSize.error->reason == "size", "Circular input-relative size cycle accepted");
+    require(!badSize.schedule && badSize.error && badSize.error->reason == "size",
+        "Circular input-relative size cycle accepted by RenderSchedule");
 }
 
 void blockDelayReferenceBytesAndSwapFollow() {
@@ -257,10 +266,77 @@ void blockDelayReferenceBytesAndSwapFollow() {
     for (unsigned i = 0; i < 64; ++i) { require(e192.sink(0)[i] == 0.5f, "192 Q2 first half mismatch"); }
     for (unsigned i = 64; i < 128; ++i) { require(e192.sink(0)[i] == 0.0f, "192 Q2 second half mismatch"); }
 
-    // 3. NT_DSP_RESET clears BlockDelay ring buffer cleanly.
-    const std::array<AudioEvent, 1> resetEvt{{{384, 1, NT_DSP_RESET, 0.0}}}; // node 1 is "bd"
-    require(e192.process({}, resetEvt).accepted, "192 reset quantum failed");
-    for (unsigned i = 0; i < 128; ++i) { require(e192.sink(0)[i] == 0.0f, "BlockDelay reset did not clear delayed samples"); }
+    // 3. A2/S3: Mid-quantum NT_DSP_RESET at offsets 1, 64, 127 (128-frame delay) and offset 64 (192-frame delay)
+    // must discard pre-reset samples from capture so they are NEVER replayed in the next quantum.
+    for (const unsigned offset : {1u, 64u, 127u}) {
+        auto resetPlan = audioFeedbackPlan(128, 1, 1);
+        // Constant 1.0 input across all quanta so pre-reset vs post-reset is unambiguous.
+        std::vector<float> ones(1024, 1.0f);
+        auto prepReset = AudioExecutor::prepare(resetPlan, {{"impulse", 48000, 1, ones}});
+        require(prepReset.executor != nullptr, "Mid-quantum reset prepare failed");
+        auto& er = *prepReset.executor;
+        // Q0: output 1.0, captured into ring.
+        require(er.process().accepted, "Reset test Q0 failed");
+        // Q1: reset at `offset` (streamFrame 128 + offset). Mix input is 1.0 + 0.5*bd.
+        // Frames [0, offset): bd emits 1.0 -> mix outputs 1.5 (PRE-RESET, MUST BE DISCARDED!).
+        // Frames [offset, 128): bd emits 0.0 -> mix outputs 1.0 (POST-RESET, MUST BE CAPTURED!).
+        const std::array<AudioEvent, 1> evt{{{128u + offset, 1, NT_DSP_RESET, 0.0}}};
+        require(er.process({}, evt).accepted, "Reset test Q1 failed");
+        for (unsigned i = 0; i < offset; ++i) {
+            require(er.sink(0)[i] == 1.5f, "Q1 pre-reset sample wrong at offset=" + std::to_string(offset));
+        }
+        for (unsigned i = offset; i < 128; ++i) {
+            require(er.sink(0)[i] == 1.0f, "Q1 post-reset sample wrong at offset=" + std::to_string(offset));
+        }
+        // Q2: frames [0, offset) must see bd=0.0 (pre-reset discarded -> mix=1.0),
+        // frames [offset, 128) must see bd=1.0 (post-reset captured -> mix=1.5).
+        require(er.process().accepted, "Reset test Q2 failed");
+        for (unsigned i = 0; i < offset; ++i) {
+            require(er.sink(0)[i] == 1.0f,
+                "A2/S3: Q2 replayed pre-reset sample at frame " + std::to_string(i) + " (offset=" + std::to_string(offset) + ")");
+        }
+        for (unsigned i = offset; i < 128; ++i) {
+            require(er.sink(0)[i] == 1.5f,
+                "A2/S3: Q2 lost post-reset sample at frame " + std::to_string(i) + " (offset=" + std::to_string(offset) + ")");
+        }
+    }
+    // Same mid-quantum reset check for 192-frame delay (offset 64):
+    // Post-reset samples start at frame 128+64=192 -> emerge at 192+192=384 (Q3 frame 0),
+    // so Q2 (frames 256..383) must see bd=0.0 across ALL 128 frames!
+    {
+        auto resetPlan192 = audioFeedbackPlan(192, 1, 1);
+        std::vector<float> ones(1024, 1.0f);
+        auto prepR192 = AudioExecutor::prepare(resetPlan192, {{"impulse", 48000, 1, ones}});
+        require(prepR192.executor != nullptr, "192 reset prepare failed");
+        auto& er = *prepR192.executor;
+        require(er.process().accepted, "192 reset Q0 failed");
+        const std::array<AudioEvent, 1> evt{{{128u + 64u, 1, NT_DSP_RESET, 0.0}}};
+        require(er.process({}, evt).accepted, "192 reset Q1 failed");
+        require(er.process().accepted, "192 reset Q2 failed");
+        for (unsigned i = 0; i < 128; ++i) {
+            require(er.sink(0)[i] == 1.0f, "A2/S3: 192-frame delay replayed pre-reset sample in Q2");
+        }
+        require(er.process().accepted, "192 reset Q3 failed");
+        for (unsigned i = 0; i < 64; ++i) {
+            require(er.sink(0)[i] == 1.5f, "A2/S3: 192-frame delay lost post-reset sample in Q3[0..63]");
+        }
+    }
+    // A5/S2: O(1) logical reset under max-length (480,000 stereo frames = 3.84 MB) burst of 256 resets in 1 quantum.
+    {
+        auto maxPlan = audioFeedbackPlan(480000, 1, 2);
+        auto prepMax = AudioExecutor::prepare(maxPlan, impulsePcm(2));
+        require(prepMax.executor != nullptr, "Max-length BlockDelay prepare failed");
+        std::vector<AudioEvent> burst;
+        burst.reserve(256);
+        for (unsigned i = 0; i < 256; ++i) {
+            burst.push_back({i / 2u, 1, NT_DSP_RESET, 0.0});
+        }
+        const auto start = std::chrono::steady_clock::now();
+        const auto res = prepMax.executor->process({}, burst);
+        const auto elapsedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        require(res.accepted && res.consumedEvents == 256, "Max-length BlockDelay reset burst rejected");
+        require(elapsedMs < 25.0, "A5/S2: BlockDelay reset burst took " + std::to_string(elapsedMs) + " ms (O(delay) memset)");
+    }
 
     // 4. AudioStateStore swap state follow across plan swaps (section 11.3):
     // Run 2 quanta on planA, swap to planB (with renumbered buffers!) and verify
@@ -410,31 +486,70 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
 #endif
     }
 
-    // 3. Pause hold (`running = false`):
+    // 3. S5: Pause hold (`running = false`):
     // - Unchanged paused frame performs zero work (`present == false`).
     const auto idle = s1.beginFrame({regs, {}, false, false});
     require(idle.accepted && !idle.present && idle.commands.empty(), "Paused feedback frame did GPU work");
-    // - Paused edit/re-render runs accum reading HELD readTex, emits NO feedback capture, and does NOT swap!
+    // - Paused redraw at the same time must reproduce Frame 2's picture (reading the SAME
+    //   texture Frame 2 read: fbCands[0], producing 1.75), NOT Frame 3's next feedback iteration!
+    const auto pausedSame = s1.beginFrame({regs, {}, false, true});
+    require(pausedSame.accepted && pausedSame.present, "Paused expose redraw was not presented");
+    for (const auto& cmd : pausedSame.commands) {
+        require(cmd.pass != 0, "Feedback pass must NOT capture/advance while paused");
+        if (cmd.pass == 2) {
+            require(cmd.inputs[1] == fbCands[0],
+                "S5: paused redraw advanced to newly captured texture instead of reproducing last presented picture");
+            texValues[cmd.output] = texValues[cmd.inputs[0]] + 0.5 * texValues[cmd.inputs[1]];
+        }
+    }
+    require(std::abs(texValues[pausedSame.source] - expectedAccum[2]) < 1e-12,
+        "S5: paused redraw changed the displayed picture");
+    s1.completeFrame(true);
+    // - Paused uniform edit re-runs accum reading the SAME held read texture without capturing or swapping.
     regs[0].lanes[0] = 2.0;
-    unsigned pausedReadTex = NO_RENDER_TEXTURE;
     for (unsigned repeat = 0; repeat < 2; ++repeat) {
         const auto paused = s1.beginFrame({regs, {}, false, true});
         require(paused.accepted && paused.present, "Paused edit frame was not presented");
         for (const auto& cmd : paused.commands) {
             require(cmd.pass != 0, "Feedback pass must NOT capture/advance while paused");
             if (cmd.pass == 2) {
-                if (repeat == 0) { pausedReadTex = cmd.inputs[1]; }
-                else { require(cmd.inputs[1] == pausedReadTex, "Paused feedback swapped front texture"); }
+                require(cmd.inputs[1] == fbCands[0], "Paused edit swapped feedback texture");
             }
         }
         s1.completeFrame(true);
     }
-    // Restore uniform to 1.0 before swap test.
     regs[0].lanes[0] = 1.0;
 
-    // 4. Plan swap state follow (section 11.3):
+    // 4. A3/S4: completeFrame(false) (e.g. pre-submit failure) must preserve committed front
+    // after BOTH odd (3 -> front=1) and even (4 -> front=0) committed frames!
+    {
+        const auto failedOdd = s1.beginFrame({regs, {}, true, false});
+        require(failedOdd.accepted && failedOdd.commands.size() >= 2, "Pre-fail frame after odd commit rejected");
+        require(failedOdd.commands.back().pass == 0 && failedOdd.commands.back().output == fbCands[0],
+            "Pre-fail frame after odd commit targeted wrong write texture");
+        s1.completeFrame(false);
+        // Retry must STILL read fbCands[1] and write fbCands[0] (NOT roll back to front=0)!
+        const auto retryOdd = s1.beginFrame({regs, {}, true, false});
+        require(retryOdd.accepted && retryOdd.commands.size() >= 2, "Retry after odd commit failed");
+        require(retryOdd.commands[retryOdd.commands.size() - 2].inputs[1] == fbCands[1] &&
+                retryOdd.commands.back().output == fbCands[0],
+            "A3/S4: completeFrame(false) after odd committed frame rolled back front index");
+        s1.completeFrame(true); // Now 4 committed frames (even -> front=0).
+
+        const auto failedEven = s1.beginFrame({regs, {}, true, false});
+        require(failedEven.accepted && failedEven.commands.size() >= 2, "Pre-fail frame after even commit rejected");
+        s1.completeFrame(false);
+        const auto retryEven = s1.beginFrame({regs, {}, true, false});
+        require(retryEven.accepted && retryEven.commands.size() >= 2, "Retry after even commit failed");
+        require(retryEven.commands[retryEven.commands.size() - 2].inputs[1] == fbCands[0] &&
+                retryEven.commands.back().output == fbCands[1],
+            "A3/S4: completeFrame(false) after even committed frame corrupted front index");
+        s1.completeFrame(true); // Now 5 committed frames (odd -> front=1).
+    }
+
+    // 5. Plan swap state follow (section 11.3):
     // Prepare rev 2 with identical FrameDelay key -> links exact same RenderFeedbackState and frontIndex!
-    // After 3 playing frames (front flipped 3 times -> frontIndex == 1, so next read is fbId1!).
+    // After 5 playing frames (front flipped 5 times -> frontIndex == 1, so next read is fbId1!).
     auto prep2 = RenderSchedule::prepare(renderFeedbackPlan(2, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
     require(prep2.schedule != nullptr, "Swap rev 2 prepare failed");
     auto& s2 = *prep2.schedule;
@@ -444,29 +559,62 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
     const auto fb2Cands = s2.outputCandidates(0);
     require(s2.textureIds()[fb2Cands[0]] == fbId0 && s2.textureIds()[fb2Cands[1]] == fbId1,
         "Swapped feedback pair changed persistent resource IDs");
-    // First frame of rev 2 must read fbId1 (continuing front=1 from rev 1!) and write fbId0!
+    // A10: assert command count before indexing.
     const auto fAfterSwap = s2.beginFrame({regs, {}, true, false});
-    require(fAfterSwap.accepted && fAfterSwap.present, "Post-swap feedback frame failed");
-    const auto& accumCmd = fAfterSwap.commands[fAfterSwap.commands.size() - 2];
-    const auto& capCmd = fAfterSwap.commands.back();
+    require(fAfterSwap.accepted && fAfterSwap.present && fAfterSwap.commands.size() == 2,
+        "Post-swap feedback frame failed or had wrong command count");
+    const auto& accumCmd = fAfterSwap.commands[0];
+    const auto& capCmd = fAfterSwap.commands[1];
     require(accumCmd.pass == 2 && capCmd.pass == 0, "Post-swap command ordering wrong");
     require(s2.textureIds()[accumCmd.inputs[1]] == fbId1, "Post-swap FrameDelay did not continue from prior front texture");
     require(s2.textureIds()[capCmd.output] == fbId0, "Post-swap FrameDelay did not write back texture");
     s2.completeFrame(true);
 
-    // 5. Structural key change (rgba16float -> rgba8unorm) breaks feedback follow and reclaims both old IDs.
+    // 6. S6: A (rgba16float) -> B (rgba8unorm) -> C (rgba16float) while A is pending retirement
+    // MUST NOT resurrect A's stale feedback state!
     auto prep3 = RenderSchedule::prepare(renderFeedbackPlan(3, 4, 4, "rgba8unorm"), reg, {exactBudget, 0, &store});
     require(prep3.schedule != nullptr && prep3.schedule->linkedFeedbackPairs() == 0,
         "Format change must create fresh feedback pair");
+    // Keep prep2 (A) alive (pending retirement!) and switch back to rgba16float in prep4 (C).
+    auto prep4 = RenderSchedule::prepare(renderFeedbackPlan(4, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
+    require(prep4.schedule != nullptr && prep4.schedule->linkedFeedbackPairs() == 0,
+        "S6: A->B->A while A is pending retirement resurrected stale feedback history");
+    const auto fb4Cands = prep4.schedule->outputCandidates(0);
+    require(prep4.schedule->textureIds()[fb4Cands[0]] != fbId0 && prep4.schedule->textureIds()[fb4Cands[1]] != fbId1,
+        "S6: fresh feedback pair after A->B->A reused stale resource IDs");
+    // Also test A (with fb) -> B (without fb) -> C (with fb) while A is pending retirement.
+    auto noFbPlan = baseRenderPlan(4, 4);
+    noFbPlan["revision"] = 5;
+    noFbPlan["render"]["passes"] = {
+        {{"node", "solid"}, {"module", "solid"}, {"inputs", Plan::object()},
+         {"uniforms", {0}}, {"retention", "retained"}, {"output", textureContract("rgba16float")}}
+    };
+    noFbPlan["render"]["present"] = {{"source", "solid"}, {"colorSpace", "linear"}};
+    auto prep5 = RenderSchedule::prepare(noFbPlan, reg, {exactBudget, 0, &store});
+    require(prep5.schedule != nullptr, "Plan without FrameDelay failed");
+    auto prep6 = RenderSchedule::prepare(renderFeedbackPlan(6, 4, 4, "rgba16float"), reg, {exactBudget, 0, &store});
+    require(prep6.schedule != nullptr && prep6.schedule->linkedFeedbackPairs() == 0,
+        "S6: A(fb)->B(no fb)->C(fb) while A is pending retirement resurrected stale feedback history");
+
     prep2.schedule.reset();
-    std::vector<std::uint64_t> reclaimed;
-    // Both fb (2 IDs) and solid (1 ID) changed format -> 2 store entries (3 resource IDs) reclaimed.
-    require(store.collect(&reclaimed) == 2 && reclaimed.size() == 3,
-        "Reclaiming replaced feedback pair + retained pass should free 3 resource IDs");
     prep3.schedule.reset();
-    reclaimed.clear();
-    require(store.collect(&reclaimed) == 2 && reclaimed.size() == 3 && store.size() == 0,
-        "Final store collect should reclaim all remaining resource IDs");
+    prep4.schedule.reset();
+    prep5.schedule.reset();
+    prep6.schedule.reset();
+    std::vector<std::uint64_t> reclaimed;
+    require(store.collect(&reclaimed) > 0 && store.size() == 0,
+        "Final store collect should reclaim all feedback and retained entries");
+    // Downstream retained pass reading FrameDelay must be rejected because FrameDelay is volatile (§9.4).
+    {
+        auto retainedPlan = renderFeedbackPlan(7, 4, 4, "rgba16float");
+        retainedPlan["render"]["passes"][2]["retention"] = "retained";
+        const auto loadedRet = loadPlan(retainedPlan.dump(), reg);
+        require(loadedRet.plan != nullptr, "Loader unexpectedly rejected plan with retained downstream pass");
+        RenderStateStore retStore;
+        const auto prepRet = RenderSchedule::prepare(*loadedRet.plan, reg, {exactBudget, 0, &retStore});
+        require(prepRet.schedule == nullptr && prepRet.error.has_value() && prepRet.error->reason == "retention",
+            "RenderSchedule must reject a retained pass downstream of volatile FrameDelay");
+    }
 }
 
 void largeFeedbackGraph() {
@@ -493,12 +641,34 @@ void largeFeedbackGraph() {
 }
 }
 
+void liveSessionAcceptsMixedFeedbackPlan() {
+    // S12: LiveSession registers feedback modules so mixed plans containing FrameDelay load cleanly.
+    LiveConfig cfg;
+    cfg.backend = nt::audio::PlaybackDevice::Backend::Null;
+    cfg.sampleRate = 48000;
+    std::string openError;
+    auto session = LiveSession::open(cfg, &openError);
+    require(session != nullptr, "LiveSession::open(Null) failed: " + openError);
+    auto plan = Plan::parse(readFile(std::filesystem::path(NT_FIXTURES) / "feedback-audio.json"));
+    plan["render"]["passes"] = {
+        {{"node", "fb"}, {"module", FRAME_DELAY_MODULE}, {"inputs", {{"source", "fb"}}},
+         {"uniforms", Plan::array()}, {"retention", "volatile"}, {"output", textureContract("rgba16float")}}
+    };
+    plan["render"]["present"] = {{"source", "fb"}, {"colorSpace", "linear"}};
+    session->update(plan.dump());
+    const bool ready = session->waitForRevision(1, std::chrono::milliseconds(5000));
+    const auto err = session->lastRejection();
+    require(ready && !err.has_value(),
+        "S12: LiveSession rejected mixed plan with FrameDelay: " + (err ? (err->reason + ": " + err->detail) : "timeout"));
+}
+
 int main() {
     try {
         loaderCycleValidation();
         blockDelayReferenceBytesAndSwapFollow();
         frameDelayScheduleBudgetPauseAndSwapFollow();
         largeFeedbackGraph();
+        liveSessionAcceptsMixedFeedbackPlan();
         std::cout << "Feedback (FrameDelay and BlockDelay) tests passed\n";
         return 0;
     } catch (const std::exception& error) {
