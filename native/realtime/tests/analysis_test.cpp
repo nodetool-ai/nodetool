@@ -3,6 +3,7 @@
 #include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/offline.h"
 #include "nodetool/realtime/plan.h"
+#include "nodetool/realtime/render.h"
 #include "nodetool/realtime/signal_history.h"
 #include "audio/SanitizerBuild.h"
 #ifndef NT_SANITIZED
@@ -313,6 +314,76 @@ void testPlanLoaderAndControlExecutorSignalRead() {
             "Stale (>100ms) signal.read tick must report staleReads=1");
     require(std::abs(exec.executor->registers()[0].lanes[0] - 0.35) < 1e-12,
             "Stale signal.read must hold previous entry");
+
+    // RenderSchedule::prepare must accept valid signal.read + analysis and fail
+    // closed on undeclared signalId, invalid values, audio domain, bad tap, and
+    // renderConstant targeting a signal.read register.
+    Registry renderReg;
+    renderReg.modules["test.solid@1"] = ModuleDefinition{{}, 1, false, "premultiplied", true};
+    auto renderPlan = plan;
+    renderPlan["render"]["passes"] = {{
+        {"node", "solid"},
+        {"module", "test.solid@1"},
+        {"inputs", Plan::object()},
+        {"uniforms", {0}},
+        {"retention", "volatile"},
+        {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "srgb"}, {"alpha", "premultiplied"}}}
+    }};
+    renderPlan["render"]["present"] = {{"source", "solid"}, {"colorSpace", "srgb"}};
+    {
+        auto okSched = RenderSchedule::prepare(renderPlan, renderReg);
+        require(okSched.schedule && !okSched.error, "RenderSchedule::prepare rejected valid analysis plan");
+    }
+    {
+        auto badId = renderPlan;
+        badId["control"]["ops"][0]["values"] = {99};
+        auto res = RenderSchedule::prepare(badId, renderReg);
+        require(!res.schedule && res.error && res.error->reason == "missing_signal",
+                "RenderSchedule::prepare must reject undeclared signalId");
+    }
+    {
+        auto badWidth = renderPlan;
+        badWidth["control"]["ops"][0]["values"] = {0, -2};
+        auto res = RenderSchedule::prepare(badWidth, renderReg);
+        require(!res.schedule && res.error && res.error->reason == "control_values",
+                "RenderSchedule::prepare must reject negative/invalid signal.read width");
+    }
+    {
+        auto emptyVals = renderPlan;
+        emptyVals["control"]["ops"][0]["values"] = Plan::array();
+        auto res = RenderSchedule::prepare(emptyVals, renderReg);
+        require(!res.schedule && res.error && res.error->reason == "control_values",
+                "RenderSchedule::prepare must reject empty signal.read values");
+    }
+    {
+        auto badDomain = renderPlan;
+        badDomain["control"]["ops"][0]["domain"] = "audio";
+        auto res = RenderSchedule::prepare(badDomain, renderReg);
+        require(!res.schedule && res.error && res.error->reason == "signal_domain",
+                "RenderSchedule::prepare must reject audio-domain signal.read");
+    }
+    {
+        auto badTap = renderPlan;
+        badTap["analysis"][0]["tap"] = 0; // device sink, not tap
+        auto res = RenderSchedule::prepare(badTap, renderReg);
+        require(!res.schedule && res.error && res.error->reason == "analysis_tap",
+                "RenderSchedule::prepare must reject non-tap analysis sink");
+    }
+    {
+        auto badConstParam = renderPlan;
+        badConstParam["params"].push_back({
+            {"slot", 2},
+            {"node", "lvl"},
+            {"field", "level"},
+            {"smooth", "none"},
+            {"sync", "immediate"},
+            {"value", 0.5},
+            {"renderConstant", 0}
+        });
+        auto res = RenderSchedule::prepare(badConstParam, renderReg);
+        require(!res.schedule && res.error && res.error->reason == "register",
+                "RenderSchedule::prepare must reject renderConstant targeting a signal.read register");
+    }
 }
 
 void testLiveSessionTapZeroAllocAndAnalysisThread() {

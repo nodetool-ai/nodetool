@@ -242,35 +242,7 @@ struct ControlExecutor::Storage {
                     continue;
                 }
                 auto& state = block.state;
-                if (instruction.op == Op::signalRead) {
                 ++evaluated;
-                const auto stateIdx = static_cast<std::size_t>(instruction.signalStateIndex);
-                auto& readState = signalStates[stateIdx];
-                if (signals) {
-                    if (const auto* history = signals->get(instruction.signalId)) {
-                        const double rawFrame = tick.seconds * sampleRate;
-                        const std::uint64_t audibleFrame =
-                            (std::isfinite(rawFrame) && rawFrame > 0.0)
-                                ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
-                                : 0;
-                        const auto res = history->readAt(
-                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, !advance);
-                        if (!advance) {
-                            if (res.late) { ++lateReads; }
-                            if (res.stale) { ++staleReads; }
-                        }
-                        for (unsigned lane = 0; lane < instruction.width; ++lane) {
-                            output.lanes[lane] = res.lanes[lane];
-                        }
-                        continue;
-                    }
-                }
-                for (unsigned lane = 0; lane < instruction.width; ++lane) {
-                    output.lanes[lane] = readState.hasValue ? readState.lanes[lane] : 0.0;
-                }
-                continue;
-            }
-            ++evaluated;
                 const auto input = [&](unsigned port, unsigned lane) {
                     const auto& value = registers[instruction.inputs[port]];
                     return value.lanes[value.width == 1 ? 0 : lane];
