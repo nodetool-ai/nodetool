@@ -35,6 +35,11 @@ public:
     LivePicturePanel(const LivePicturePanel &) = delete;
     LivePicturePanel &operator=(const LivePicturePanel &) = delete;
 
+    // Optional custom native surface provider (defaults to platform Metal/HWND/X11
+    // extraction, returning LiveSurfaceKind::None under offscreen QPA).
+    using SurfaceProvider = std::function<LiveSurfaceTarget(QWindow *)>;
+    void setSurfaceProvider(SurfaceProvider provider);
+
     // Extracts (and on macOS attaches) the native platform surface handle for
     // the picture QWindow. Returns LiveSurfaceKind::None under offscreen QPA.
     LiveSurfaceTarget ensureNativeSurface();
@@ -88,6 +93,7 @@ private:
     double backingScale_ = 1.0;
     double maxRefreshHz_ = 60.0;
     bool surfaceAttached_ = false;
+    SurfaceProvider surfaceProvider_;
     std::function<void()> detachCallback_;
 };
 

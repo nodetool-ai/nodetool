@@ -53,6 +53,24 @@ QString labelForNode(const schema::GraphNode &node) {
     return node.id;
 }
 
+// Normalize node property map matching kernel/normalize.cpp:
+// prefer "properties" if present, else "data", then merge "dynamic_properties".
+QJsonObject nodePropertiesObject(const schema::GraphNode &node) {
+    QJsonObject props; // json-boundary: live graph node property map
+    if (const QJsonValue existing = node.extras.value(QStringLiteral("properties")); existing.isObject()) {
+        props = existing.toObject();
+    } else if (node.data.has_value() && node.data->isObject()) {
+        props = node.data->toObject();
+    }
+    if (const auto &dyn = node.dynamic_properties(); dyn.has_value() && dyn->isObject()) {
+        const QJsonObject dynObj = dyn->toObject();
+        for (auto it = dynObj.constBegin(); it != dynObj.constEnd(); ++it) {
+            props.insert(it.key(), it.value());
+        }
+    }
+    return props;
+}
+
 #if NT_NODE_EDITOR_HAS_LIVE_SESSION_API
 gr::LiveSurfaceDescriptor toGrSurface(const LiveSurfaceTarget &surface) {
     gr::LiveSurfaceDescriptor out;
@@ -272,20 +290,46 @@ QSize LiveSessionController::sessionPictureSize(const schema::Graph &graph, QSiz
         if (isBypassedNode(node) || node.type != QLatin1String("nodetool.live.VideoOut")) {
             continue;
         }
-        if (node.data.has_value()) {
-            const auto data = node.data->toObject();
-            const int w = data.value(QStringLiteral("width")).toInt(0);
-            const int h = data.value(QStringLiteral("height")).toInt(0);
-            if (w > 0 && h > 0) {
-                return QSize(w, h);
-            }
+        const QJsonObject props = nodePropertiesObject(node); // json-boundary: VideoOut dimensions
+        const int w = props.value(QStringLiteral("width")).toInt(0);
+        const int h = props.value(QStringLiteral("height")).toInt(0);
+        if (w > 0 && h > 0) {
+            return QSize(w, h);
         }
     }
     return defaultSize;
 }
 
 std::string LiveSessionController::serializeGraphJson(const schema::Graph &graph) {
-    return QJsonDocument(graph.toJson()).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: live graph snapshot
+    // Normalize editor GraphNode::toJson() ("data" + "dynamic_properties") to
+    // compiler-expected "properties" (matching kernel/normalize.cpp:85-97) and
+    // filter bypassed nodes + their incident edges consistently with hasLiveOutput().
+    QJsonObject root = graph.toJson(); // json-boundary: live graph snapshot
+    QSet<QString> activeNodeIds;
+    QJsonArray normalizedNodes; // json-boundary: live graph snapshot
+    for (const auto &nodeBox : graph.nodes) {
+        const auto &node = nodeBox.get();
+        if (isBypassedNode(node)) {
+            continue;
+        }
+        activeNodeIds.insert(node.id);
+        QJsonObject obj = node.toJson(); // json-boundary: live graph snapshot
+        obj.insert(QStringLiteral("properties"), nodePropertiesObject(node));
+        obj.remove(QStringLiteral("data"));
+        normalizedNodes.append(obj);
+    }
+
+    QJsonArray filteredEdges; // json-boundary: live graph snapshot
+    for (const auto &edgeBox : graph.edges) {
+        const auto &edge = edgeBox.get();
+        if (activeNodeIds.contains(edge.source) && activeNodeIds.contains(edge.target)) {
+            filteredEdges.append(edge.toJson());
+        }
+    }
+
+    root.insert(QStringLiteral("nodes"), normalizedNodes);
+    root.insert(QStringLiteral("edges"), filteredEdges);
+    return QJsonDocument(root).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: live graph snapshot
 }
 
 void LiveSessionController::setSessionFactory(LiveSessionFactory factory) {
@@ -337,7 +381,7 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
         opts.audioDeviceName = audioDeviceEnv.toStdString();
     }
 
-    if (panel_ && !preferences_.forceTextureTarget && !panel_->isOffscreenPlatform()) {
+    if (panel_ && !preferences_.forceTextureTarget) {
         opts.surface = panel_->ensureNativeSurface();
     }
 
@@ -447,7 +491,7 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
                 canUseFastParamPath = false;
                 break;
             }
-            const QJsonObject nextData = node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic node property map
+            const QJsonObject nextData = nodePropertiesObject(node); // json-boundary: dynamic node property map
             if (nextData == it->data) {
                 continue;
             }
@@ -600,9 +644,9 @@ void LiveSessionController::syncNow() {
     const auto s = session_->stats();
     applyStats(s);
 
-    // On offscreen QPA, show the latest texture target frame inside the
-    // offscreen fallback canvas so headless captures display live output.
-    if (panel_ && panel_->isOffscreenPlatform() && s.framesRendered > 0) {
+    // On offscreen QPA without an attached presentation surface, show the latest
+    // texture target frame inside the offscreen fallback canvas.
+    if (panel_ && panel_->isOffscreenPlatform() && !surfaceAttached_ && s.framesRendered > 0) {
         std::vector<std::uint8_t> rgba;
         std::uint32_t w = 0;
         std::uint32_t h = 0;
@@ -631,7 +675,7 @@ void LiveSessionController::snapshotGraph(const schema::Graph &graph) {
         entry.type = node.type;
         entry.label = labelForNode(node);
         entry.bypassed = isBypassedNode(node);
-        entry.data = node.data.has_value() ? node.data->toObject() : QJsonObject{}; // json-boundary: dynamic node property map
+        entry.data = nodePropertiesObject(node); // json-boundary: dynamic node property map
         trackedNodes_.insert(node.id, std::move(entry));
     }
     trackedEdges_.clear();
@@ -676,14 +720,17 @@ void LiveSessionController::handleSessionMessage(const QByteArray &messageJson) 
     }
     const QJsonObject obj = doc.object();
     const QString type = obj.value(QStringLiteral("type")).toString();
-    if (type == QLatin1String("node_update") && obj.value(QStringLiteral("status")).toString() == QLatin1String("failed")) {
-        const QString err = obj.value(QStringLiteral("error")).toString();
-        if (!err.isEmpty()) {
-            lastError_ = err;
-            if (state_) {
-                state_->setSessionState(true, playing_, playing_ ? tr("Playing") : tr("Paused"), lastError_);
+    if (type == QLatin1String("node_update")) {
+        const QString status = obj.value(QStringLiteral("status")).toString();
+        if (status == QLatin1String("error") || status == QLatin1String("failed")) {
+            const QString err = obj.value(QStringLiteral("error")).toString();
+            if (!err.isEmpty()) {
+                lastError_ = err;
+                if (state_) {
+                    state_->setSessionState(true, playing_, playing_ ? tr("Playing") : tr("Paused"), lastError_);
+                }
+                emit errorOccurred(err);
             }
-            emit errorOccurred(err);
         }
     } else if (type == QLatin1String("live_compile_report") || type == QLatin1String("live_stats")) {
         syncNow();

@@ -147,6 +147,10 @@ LivePicturePanel::~LivePicturePanel() {
     }
 }
 
+void LivePicturePanel::setSurfaceProvider(SurfaceProvider provider) {
+    surfaceProvider_ = std::move(provider);
+}
+
 void LivePicturePanel::setDetachCallback(std::function<void()> onDetach) {
     detachCallback_ = std::move(onDetach);
 }
@@ -165,7 +169,22 @@ void LivePicturePanel::detachSurfaceNow() {
 
 LiveSurfaceTarget LivePicturePanel::ensureNativeSurface() {
     LiveSurfaceTarget target;
-    if (offscreenPlatform_ || !surfaceWindow_) {
+    if (!surfaceWindow_) {
+        return target;
+    }
+
+    if (surfaceProvider_) {
+        target = surfaceProvider_(surfaceWindow_.data());
+        if (target.valid()) {
+            backingScale_ = target.backingScale > 0.0 ? target.backingScale : 1.0;
+            maxRefreshHz_ = target.maxRefreshHz > 0.0 ? target.maxRefreshHz : 60.0;
+            surfaceAttached_ = true;
+            pictureStack_->setCurrentWidget(container_);
+        }
+        return target;
+    }
+
+    if (offscreenPlatform_) {
         return target;
     }
 

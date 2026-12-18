@@ -23,16 +23,21 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPlatformSurfaceEvent>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QSignalSpy>
 #include <QWindow>
 #include <QtTest>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace nodetool;
@@ -162,7 +167,7 @@ public:
                 report.liveNodeIds.push_back(id.toStdString());
             }
             if (id == QLatin1String("ctrl")) {
-                const double val = node.value(QStringLiteral("data")).toObject().value(QStringLiteral("value")).toDouble(0.5);
+                const double val = node.value(QStringLiteral("properties")).toObject().value(QStringLiteral("value")).toDouble(0.5);
                 std::lock_guard lock(tracker_->mutex);
                 tracker_->sharedScalar = val;
                 tracker_->audioGain = val;
@@ -242,6 +247,17 @@ public:
         tracker_->detachCalls.fetch_add(1);
         tracker_->record("detachSurface");
         stats_.surfaceAttached = false;
+    }
+
+    void deliverMessageFromWorker(std::string messageJson) {
+        if (!options_.onMessage) {
+            return;
+        }
+        auto cb = options_.onMessage;
+        std::thread worker([cb = std::move(cb), payload = std::move(messageJson)]() {
+            cb(payload);
+        });
+        worker.join();
     }
 
     void completeDelayedBatchImage() {
@@ -381,6 +397,9 @@ class LiveSessionUiTest : public QObject {
 private slots:
     void openCloseLifecycleAndLeakGuard() {
         auto tracker = std::make_shared<FakeSessionTracker>();
+        bool detachedBeforeWindowDestroy = false;
+        bool windowDestroyed = false;
+        int surfaceSentinel = 1;
         {
             EditorWindow window(nullptr, {.cloudAccount = false});
             window.resize(1280, 860);
@@ -414,27 +433,278 @@ private slots:
                 QCOMPARE(tracker->liveInstances.load(), 0);
             }
 
-            // Leave a live session open when EditorWindow is destroyed: destructor must
-            // cleanly close and destroy the session before destroying child widgets.
-            window.action(QStringLiteral("Run"));
-            QVERIFY(window.liveSessionActive());
-            QCOMPARE(tracker->liveInstances.load(), 1);
-            // Simulate attached surface to verify detach ordering on window destruction.
-            bool detachedBeforeWindowDestroy = false;
+            // Leave a live session with an attached surface open when EditorWindow is
+            // destroyed: destructor must detach the surface BEFORE destroying QWindow
+            // and BEFORE destroying the LiveSession handle.
             auto *panel = window.livePicturePanel();
             QVERIFY(panel);
-            bool windowDestroyed = false;
+            panel->setSurfaceProvider([&surfaceSentinel](QWindow *) {
+                LiveSurfaceTarget target;
+                target.kind = LiveSurfaceKind::MetalLayer;
+                target.handleA = &surfaceSentinel;
+                target.width = 640;
+                target.height = 360;
+                target.backingScale = 2.0;
+                target.isFirstSurface = true;
+                return target;
+            });
             connect(panel->pictureWindow(), &QObject::destroyed, this, [&] {
                 windowDestroyed = true;
             });
             connect(panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
                 detachedBeforeWindowDestroy = !windowDestroyed;
             });
-            Q_UNUSED(detachedBeforeWindowDestroy);
+            {
+                std::lock_guard lock(tracker->mutex);
+                tracker->eventLog.clear();
+            }
+            window.action(QStringLiteral("Run"));
+            QVERIFY(window.liveSessionActive());
+            QCOMPARE(tracker->liveInstances.load(), 1);
+            {
+                std::lock_guard lock(tracker->mutex);
+                QVERIFY(tracker->lastOpenOptions.surface.valid());
+            }
         }
+        QVERIFY2(windowDestroyed, "Expected QWindow to be destroyed with EditorWindow");
+        QVERIFY2(detachedBeforeWindowDestroy,
+                 "detachSurface() must run strictly before QWindow destruction");
         QCOMPARE(tracker->liveInstances.load(), 0);
         QCOMPARE(tracker->totalOpened.load(), 6);
         QCOMPARE(tracker->totalDestroyed.load(), 6);
+        QVERIFY(tracker->detachCalls.load() >= 1);
+        {
+            std::lock_guard lock(tracker->mutex);
+            const auto detachIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "detachSurface");
+            const auto destroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "destroy");
+            QVERIFY2(detachIt != tracker->eventLog.end(), "Missing detachSurface in teardown log");
+            QVERIFY2(destroyIt != tracker->eventLog.end(), "Missing destroy in teardown log");
+            QVERIFY2(detachIt < destroyIt, "detachSurface must precede session destroy");
+        }
+    }
+
+    void surfaceDetachOrderingBeforeWindowDestruction() {
+        const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+        if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
+            QFAIL("Mixed fixture missing graph");
+            return;
+        }
+        const auto &graph = mixedDoc.graph->value->get();
+
+        // Part 1: QEvent::PlatformSurface (SurfaceAboutToBeDestroyed) detaches the
+        // attached surface immediately before QWindow destruction and is idempotent.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+
+            LivePicturePanel panel(&qmlEngine, &state);
+            int surfaceSentinel = 1;
+            panel.setSurfaceProvider([&surfaceSentinel](QWindow *) {
+                LiveSurfaceTarget target;
+                target.kind = LiveSurfaceKind::MetalLayer;
+                target.handleA = &surfaceSentinel;
+                target.width = 640;
+                target.height = 360;
+                target.backingScale = 2.0;
+                target.isFirstSurface = true;
+                return target;
+            });
+
+            bool windowDestroyed = false;
+            bool detachedBeforeWindowDestroy = false;
+            connect(panel.pictureWindow(), &QObject::destroyed, this, [&] {
+                windowDestroyed = true;
+            });
+            connect(&panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
+                detachedBeforeWindowDestroy = !windowDestroyed;
+            });
+
+            QString err;
+            QVERIFY(controller.open(graph, QStringLiteral("wf-surface-event"), &panel, nullptr, &err));
+            QCOMPARE(tracker->detachCalls.load(), 0);
+
+            QPlatformSurfaceEvent aboutToDestroyEvt(QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed);
+            QCoreApplication::sendEvent(panel.pictureWindow(), &aboutToDestroyEvt);
+
+            QVERIFY(detachedBeforeWindowDestroy);
+            QVERIFY(!windowDestroyed);
+            QCOMPARE(tracker->detachCalls.load(), 1);
+            // Subsequent detachSurfaceNow() must be idempotent.
+            panel.detachSurfaceNow();
+            QCOMPARE(tracker->detachCalls.load(), 1);
+
+            controller.close();
+            QCOMPARE(tracker->liveInstances.load(), 0);
+            {
+                std::lock_guard lock(tracker->mutex);
+                const auto detachIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "detachSurface");
+                const auto destroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "destroy");
+                QVERIFY(detachIt != tracker->eventLog.end());
+                QVERIFY(destroyIt != tracker->eventLog.end());
+                QVERIFY(detachIt < destroyIt);
+            }
+        }
+
+        // Part 2: Direct ~LivePicturePanel() teardown while controller/session is still
+        // alive must invoke detachSurface() strictly before QWindow destruction and before
+        // session destruction.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+
+            bool windowDestroyed = false;
+            bool detachedBeforeWindowDestroy = false;
+            int surfaceSentinel = 2;
+            {
+                LivePicturePanel panel(&qmlEngine, &state);
+                panel.setSurfaceProvider([&surfaceSentinel](QWindow *) {
+                    LiveSurfaceTarget target;
+                    target.kind = LiveSurfaceKind::MetalLayer;
+                    target.handleA = &surfaceSentinel;
+                    target.width = 640;
+                    target.height = 360;
+                    target.backingScale = 1.0;
+                    target.isFirstSurface = true;
+                    return target;
+                });
+                connect(panel.pictureWindow(), &QObject::destroyed, this, [&] {
+                    windowDestroyed = true;
+                });
+                connect(&panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
+                    detachedBeforeWindowDestroy = !windowDestroyed;
+                });
+
+                QString err;
+                QVERIFY(controller.open(graph, QStringLiteral("wf-panel-dtor"), &panel, nullptr, &err));
+                QCOMPARE(tracker->detachCalls.load(), 0);
+            }
+            // Panel and its QWindow are now destroyed; detachSurface must have run first.
+            QVERIFY(windowDestroyed);
+            QVERIFY(detachedBeforeWindowDestroy);
+            QCOMPARE(tracker->detachCalls.load(), 1);
+            QCOMPARE(tracker->liveInstances.load(), 1);
+
+            controller.close();
+            QCOMPARE(tracker->liveInstances.load(), 0);
+            {
+                std::lock_guard lock(tracker->mutex);
+                const auto detachIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "detachSurface");
+                const auto destroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "destroy");
+                QVERIFY(detachIt != tracker->eventLog.end());
+                QVERIFY(destroyIt != tracker->eventLog.end());
+                QVERIFY(detachIt < destroyIt);
+            }
+        }
+    }
+
+    void serializeGraphJsonNormalizesPropertiesAndFiltersBypassed() {
+        const auto doc = schema::WorkflowResponse::fromJson(QJsonDocument::fromJson(R"({
+            "id": "wf-norm",
+            "name": "Normalize Test",
+            "graph": {
+                "nodes": [
+                    {
+                        "id": "ctrl",
+                        "type": "nodetool.constant.Float",
+                        "data": {"value": 0.42},
+                        "dynamic_properties": {"extra": 7}
+                    },
+                    {
+                        "id": "bypassed_node",
+                        "type": "nodetool.shader.Exposure",
+                        "data": {"exposure": 1.5},
+                        "ui_properties": {"bypassed": true}
+                    },
+                    {
+                        "id": "vout",
+                        "type": "nodetool.live.VideoOut",
+                        "data": {"width": 1280, "height": 720}
+                    }
+                ],
+                "edges": [
+                    {"id": "e_keep", "source": "ctrl", "sourceHandle": "output", "target": "vout", "targetHandle": "image"},
+                    {"id": "e_drop", "source": "ctrl", "sourceHandle": "output", "target": "bypassed_node", "targetHandle": "exposure"}
+                ]
+            }
+        })").object());
+        if (!doc.graph.has_value() || !doc.graph->value.has_value()) {
+            QFAIL("Normalize fixture missing graph");
+            return;
+        }
+        const auto &graph = doc.graph->value->get();
+
+        const std::string jsonStr = LiveSessionController::serializeGraphJson(graph);
+        const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(jsonStr)).object();
+        const QJsonArray nodes = root.value(QStringLiteral("nodes")).toArray();
+        const QJsonArray edges = root.value(QStringLiteral("edges")).toArray();
+
+        // Bypassed node and its incident edge must be filtered out.
+        QCOMPARE(nodes.size(), 2);
+        QCOMPARE(edges.size(), 1);
+        QCOMPARE(edges.first().toObject().value(QStringLiteral("id")).toString(), QStringLiteral("e_keep"));
+
+        bool sawCtrl = false;
+        for (const auto &v : nodes) {
+            const QJsonObject n = v.toObject();
+            QVERIFY2(!n.contains(QStringLiteral("data")), "Serialized live node must emit 'properties', not 'data'");
+            QVERIFY2(n.contains(QStringLiteral("properties")), "Serialized live node missing 'properties'");
+            if (n.value(QStringLiteral("id")).toString() == QLatin1String("ctrl")) {
+                sawCtrl = true;
+                const QJsonObject props = n.value(QStringLiteral("properties")).toObject();
+                QCOMPARE(props.value(QStringLiteral("value")).toDouble(), 0.42);
+                QCOMPARE(props.value(QStringLiteral("extra")).toInt(), 7);
+            }
+        }
+        QVERIFY(sawCtrl);
+    }
+
+    void wp19NodeUpdateErrorStatusSurfacesError() {
+        auto tracker = std::make_shared<FakeSessionTracker>();
+        FakeLiveSession *rawFake = nullptr;
+
+        LiveSessionState state;
+        LiveSessionController controller(&state);
+        controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
+                                                         const LiveSessionOpenOptions &opts,
+                                                         std::string *) -> std::unique_ptr<LiveSessionHandle> {
+            auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+            rawFake = created.get();
+            return created;
+        });
+
+        const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+        if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
+            QFAIL("Mixed fixture missing graph");
+            return;
+        }
+        QString err;
+        QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-err"), nullptr, nullptr, &err));
+        QVERIFY(rawFake != nullptr);
+
+        QSignalSpy errorSpy(&controller, &LiveSessionController::errorOccurred);
+        // WP19 LiveSession::Impl::emitNodeError emits status="error".
+        rawFake->deliverMessageFromWorker(
+            R"({"type":"node_update","node_id":"img","status":"error","error":"Delayed image decode failed"})");
+        QTRY_COMPARE(errorSpy.count(), 1);
+        QCOMPARE(errorSpy.first().first().toString(), QStringLiteral("Delayed image decode failed"));
+        QCOMPARE(state.errorText(), QStringLiteral("Delayed image decode failed"));
+
+        controller.close();
+        QCOMPARE(tracker->liveInstances.load(), 0);
     }
 
     void mixedFixtureSharedScalarAndDelayedBatch() {

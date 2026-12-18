@@ -3275,7 +3275,8 @@ QDockWidget *EditorWindow::ensureOutputDock() {
 node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
     if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureLiveController() : nullptr; }
     if (!liveController_) {
-        liveController_ = std::make_unique<node_editor::LiveSessionController>(&liveSessionState_, this);
+        // Unique ownership via std::unique_ptr (never mix unique_ptr with Qt parent ownership).
+        liveController_ = std::make_unique<node_editor::LiveSessionController>(&liveSessionState_, nullptr);
         connect(liveController_.get(), &node_editor::LiveSessionController::liveNodesChanged, this,
                 [this](const QSet<QString> &liveIds) {
                     model_.setLiveNodes(liveIds);
