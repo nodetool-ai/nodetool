@@ -14,13 +14,16 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QPainter>
 #include <QPlatformSurfaceEvent>
 #include <QQmlEngine>
 #include <QQuickWidget>
 #include <QScreen>
+#include <QShowEvent>
 #include <QStackedWidget>
 #include <QWindow>
+#include <QtGui/qtguiglobal.h>
 #include <algorithm>
 #include <cmath>
 
@@ -135,8 +138,9 @@ LivePicturePanel::LivePicturePanel(QQmlEngine *engine, LiveSessionState *state, 
 }
 
 LivePicturePanel::~LivePicturePanel() {
-    // Design section 7: detach the wgpu surface BEFORE Qt destroys container_
-    // and its native QWindow/NSView/CAMetalLayer.
+    // Design section 7: block any SurfaceCreated reattach and detach the wgpu
+    // surface BEFORE Qt destroys container_ and its native QWindow/NSView/CAMetalLayer.
+    destroying_ = true;
     try {
         detachSurfaceNow();
         if (surfaceWindow_) {
@@ -230,6 +234,7 @@ LiveSurfaceTarget LivePicturePanel::ensureNativeSurface() {
 #elif defined(Q_OS_LINUX)
     backingScale_ = surfaceWindow_->devicePixelRatio() > 0.0 ? surfaceWindow_->devicePixelRatio() : 1.0;
     const QSize phys = currentPhysicalSize();
+#if QT_CONFIG(xcb)
     if (auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr) {
         if (x11->display()) {
             target.kind = LiveSurfaceKind::XlibWindow;
@@ -244,6 +249,25 @@ LiveSurfaceTarget LivePicturePanel::ensureNativeSurface() {
             return target;
         }
     }
+#endif
+#if QT_CONFIG(wayland)
+    if (auto *wlApp = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr) {
+        if (auto *wlWin = surfaceWindow_->nativeInterface<QNativeInterface::QWaylandWindow>()) {
+            if (wlApp->display() && wlWin->surface()) {
+                target.kind = LiveSurfaceKind::WaylandSurface;
+                target.handleA = wlApp->display();
+                target.handleB = wlWin->surface();
+                target.width = static_cast<std::uint32_t>(phys.width());
+                target.height = static_cast<std::uint32_t>(phys.height());
+                target.backingScale = backingScale_;
+                target.isFirstSurface = true;
+                surfaceAttached_ = true;
+                pictureStack_->setCurrentWidget(container_);
+                return target;
+            }
+        }
+    }
+#endif
     return target;
 #else
     return target;
@@ -324,6 +348,10 @@ bool LivePicturePanel::eventFilter(QObject *watched, QEvent *event) {
             const auto *surfaceEvent = static_cast<const QPlatformSurfaceEvent *>(event);
             if (surfaceEvent->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
                 detachSurfaceNow();
+            } else if (surfaceEvent->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated) {
+                if (!destroying_ && !surfaceAttached_) {
+                    emit surfaceRecreated();
+                }
             }
             break;
         }
@@ -341,6 +369,16 @@ void LivePicturePanel::closeEvent(QCloseEvent *event) {
     detachSurfaceNow();
     emit panelClosed();
     QWidget::closeEvent(event);
+}
+
+void LivePicturePanel::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    emit panelVisibilityChanged(true);
+}
+
+void LivePicturePanel::hideEvent(QHideEvent *event) {
+    QWidget::hideEvent(event);
+    emit panelVisibilityChanged(false);
 }
 
 }  // namespace nodetool::node_editor

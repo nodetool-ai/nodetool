@@ -16,9 +16,11 @@
 #include "run/LiveSessionBackend.h"
 
 #include <QHash>
+#include <QImage>
 #include <QJsonObject> // json-boundary: live node property diffs and ProcessingMessage payloads
 #include <QJsonValue>  // json-boundary: dynamic scalar property values for setParam
 #include <QObject>
+#include <QPair>
 #include <QPointer>
 #include <QSet>
 #include <QSize>
@@ -52,6 +54,8 @@ public:
 
     // Q1 / Q2: live device outputs that open a live session when Run is triggered.
     static bool isLiveOutputNodeType(const QString &type);
+    static bool hasVideoOutput(const schema::Graph &graph);
+    static bool hasAudioOutput(const schema::Graph &graph);
     static bool hasLiveOutput(const schema::Graph &graph);
 
     // Q4: session picture size (from VideoOut node properties if set, else default).
@@ -74,13 +78,19 @@ public:
     // topology or batch/structural edits to update().
     void onGraphEdited(const schema::Graph &graph);
 
-    // Routes an uncommitted live slider/number scrub directly to setParam().
+    // Routes an uncommitted live slider/number scrub directly to setParam()
+    // when (nodeId, field) is a confirmed writable parameter binding.
     void onParamDraft(const QString &nodeId, const QString &field, const QJsonValue &value); // json-boundary: dynamic scalar draft
+
+    // Restores the committed document value for a cancelled live slider/number draft.
+    void onParamDraftCancelled(const QString &nodeId, const QString &field);
 
     void play();
     void pause();
     void reset();
     void detachSurface();
+    void reattachSurface();
+    void setPollingSuspended(bool suspended);
     void close();
 
     // Forces an immediate state/report/stats refresh from the active session.
@@ -88,6 +98,7 @@ public:
 
     bool isActive() const noexcept { return session_ != nullptr; }
     bool isPlaying() const noexcept { return playing_; }
+    bool isPollingActive() const { return pollTimer_.isActive(); }
     LiveSessionHandle *handle() const noexcept { return session_.get(); }
     QSet<QString> liveNodeIds() const { return liveNodeIds_; }
     LiveSessionStatsSnapshot stats() const;
@@ -118,10 +129,13 @@ private:
         // Touched on the UI thread only; nulled in close() / destructor.
         LiveSessionController *owner = nullptr;
     };
+    struct ReadbackWorker;
 
     void snapshotGraph(const schema::Graph &graph);
     bool topologyChanged(const schema::Graph &graph) const;
     void handleSessionMessage(const QByteArray &messageJson);
+    void deliverOffscreenFrame(const QImage &frame);
+    void requestOffscreenReadbackIfNeeded(std::uint64_t framesRendered);
     void applyCompileReport(const LiveCompileReportSnapshot &report);
     void applyStats(const LiveSessionStatsSnapshot &stats);
     QString nodeDisplayLabel(const QString &nodeId) const;
@@ -136,18 +150,27 @@ private:
     // read a QPointer or raw controller pointer (native-rules #11, #12).
     std::shared_ptr<MessageBridge> bridge_ = std::make_shared<MessageBridge>();
 
-    // Member declaration order enforces RT-F50: session_ is destroyed BEFORE runner_.
+    // Member declaration order enforces teardown safety (RT-F50):
+    // readbackWorker_ stops & joins FIRST, session_ destroys SECOND, runner_ LAST.
     std::shared_ptr<gr::GraphRunner> runner_;
-    std::unique_ptr<LiveSessionHandle> session_;
+    std::shared_ptr<LiveSessionHandle> session_;
+    std::unique_ptr<ReadbackWorker> readbackWorker_;
 
     QTimer pollTimer_;
     QSize sessionSize_{1920, 1080};
     int sampleRate_ = 44100;
     bool playing_ = false;
     bool surfaceAttached_ = false;
+    bool needsVideoSurface_ = false;
+    bool pollingSuspended_ = false;
     QString lastError_;
     std::uint64_t lastReportRevision_ = 0;
+    bool lastReportOk_ = true;
+    std::size_t lastReportDiagCount_ = 0;
+    std::uint64_t lastRequestedReadbackFrame_ = 0;
     QSet<QString> liveNodeIds_;
+    QSet<QPair<QString, QString>> activeWritableParams_;
+    QHash<QPair<QString, QString>, QJsonValue> activeDrafts_; // json-boundary: uncommitted live preview values
     QHash<QString, TrackedNode> trackedNodes_;
     QList<TrackedEdge> trackedEdges_;
 };

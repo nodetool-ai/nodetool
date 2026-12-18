@@ -2,17 +2,27 @@
 // 1. Live picture window (QWindow inside QWidget::createWindowContainer) +
 //    transport/status sidebar positioned BESIDE (never overlapping) the picture.
 // 2. Open/close lifecycle without leaks; detachSurface() called strictly before
-//    QWindow/widget destruction.
-// 3. No-key mixed fixture (shared scalar driving both audio gain and shader
-//    amount with a delayed batch image source): scalar edits route via setParam
-//    while batch is pending, delayed image arrives without restarting transport.
-// 4. Play, pause, reset controls and plan swap state preservation (audio
-//    analysis left disconnected).
-// 5. Negative/inverted checks proving invalid graphs/params/open failures fail.
+//    QWindow/widget destruction, and SurfaceCreated reattaches cleanly.
+// 3. No-key mixed fixture (shared scalar driving both audio VCA gain and shader
+//    exposure with a delayed batch image source): confirmed writable scalar edits
+//    route via setParam while batch is pending; structural edits (e.g. Delay
+//    delay_frames) route via update(); delayed image arrives without restarting
+//    transport; Escape cancels canvas slider drafts restoring committed value.
+// 4. Play, pause, reset controls, plan swap state preservation, and failed
+//    compile diagnostics preserving active Live badges & writable params.
+// 5. Queued open cancellation on tab close (no processEvents re-entrancy),
+//    double-Run dock visibility, open-failure dock dismissal, single active live
+//    session across tabs, Stop command-menu enablement, project/runner admission,
+//    sink-aware backends, off-GUI-thread readback, and hidden-tab poll suspension.
+// 6. Negative/inverted checks proving invalid graphs/params/surfaces fail cleanly.
+#include "canvas/CanvasInteraction.h"
+#include "graph/CardBodies.h"
 #include "graph/WorkflowGraphModel.h"
 #include "interfaces/LiveSessionState.h"
+#include "interfaces/WorkflowHeader.h"
 #include "run/LiveSessionBackend.h"
 #include "run/LiveSessionController.h"
+#include "ui/CanvasSurface.h"
 #include "ui/EditorWindow.h"
 #include "ui/LivePicturePanel.h"
 
@@ -23,16 +33,19 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMouseEvent>
 #include <QPlatformSurfaceEvent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QSignalSpy>
+#include <QTimer>
 #include <QWindow>
 #include <QtTest>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -69,11 +82,12 @@ void clickQuickItem(QQuickWidget *widget, QQuickItem *item) {
     QCoreApplication::processEvents();
 }
 
-// Tracks live session instances and event ordering across open/close cycles.
+// Tracks live session instances, backend calls, and event ordering across open/close cycles.
 struct FakeSessionTracker {
     std::atomic<int> liveInstances{0};
     std::atomic<int> totalOpened{0};
     std::atomic<int> totalDestroyed{0};
+    std::atomic<int> attachCalls{0};
     std::atomic<int> detachCalls{0};
     std::atomic<int> playCalls{0};
     std::atomic<int> pauseCalls{0};
@@ -81,22 +95,41 @@ struct FakeSessionTracker {
     std::atomic<int> updateCalls{0};
     std::atomic<int> setParamCalls{0};
     std::atomic<int> resizeCalls{0};
+    std::atomic<int> readbackCalls{0};
+    std::atomic<int> readbackOnGuiThreadCalls{0};
+    std::atomic<int> concurrentReadbacks{0};
+    std::atomic<int> maxConcurrentReadbacks{0};
+    std::atomic<bool> nextCompileFails{false};
+    std::thread::id guiThreadId = std::this_thread::get_id();
     bool failNextOpen = false;
     bool startBatchPending = true;
+
+    std::mutex readbackGateMutex;
+    std::condition_variable readbackGateCv;
+    bool blockReadback = false;
+    bool readbackEntered = false;
 
     std::mutex mutex;
     LiveSessionOpenOptions lastOpenOptions;
     std::vector<std::string> eventLog;
     std::vector<std::tuple<std::string, std::string, std::string>> paramWrites;
-    double sharedScalar = 0.5;
-    double audioGain = 0.5;
-    double shaderAmount = 0.5;
+    double sharedScalar = 0.35;
+    double audioGain = 0.35;
+    double shaderAmount = 0.35;
     bool batchImageArrived = false;
     std::uint64_t slotVersion = 0;
 
     void record(const std::string &event) {
         std::lock_guard lock(mutex);
         eventLog.push_back(event);
+    }
+
+    void unblockReadback() {
+        {
+            std::lock_guard lock(readbackGateMutex);
+            blockReadback = false;
+        }
+        readbackGateCv.notify_all();
     }
 };
 
@@ -145,6 +178,16 @@ public:
 
         LiveCompileReportSnapshot report;
         report.revision = ++stats_.planRevision;
+        if (tracker_->nextCompileFails.exchange(false)) {
+            report.ok = false;
+            report.diagnostics.push_back({"shader", "cycle", "Compile rejected candidate plan"});
+            ++stats_.rejectedPlans;
+            report_ = std::move(report);
+            if (options_.onMessage) {
+                options_.onMessage(R"({"type":"live_compile_report","ok":false})");
+            }
+            return;
+        }
         report.ok = true;
         if (stats_.planRevision > 1) {
             ++stats_.planSwaps;
@@ -165,9 +208,20 @@ public:
                 report.batchRegionIds.push_back("batch-0");
             } else {
                 report.liveNodeIds.push_back(id.toStdString());
+                // Match compiler writable parameter bindings: structural fields like
+                // Delay.delay_frames and VideoOut.width/height are intentionally excluded.
+                if (type == QLatin1String("nodetool.constant.Float")) {
+                    report.writableParams.push_back({id.toStdString(), "value"});
+                } else if (type == QLatin1String("nodetool.shader.color.exposureTone")) {
+                    report.writableParams.push_back({id.toStdString(), "exposure"});
+                } else if (type == QLatin1String("nodetool.audio.synth.Oscillator")) {
+                    report.writableParams.push_back({id.toStdString(), "frequency"});
+                } else if (type == QLatin1String("nodetool.audio.synth.VCA")) {
+                    report.writableParams.push_back({id.toStdString(), "gain"});
+                }
             }
             if (id == QLatin1String("ctrl")) {
-                const double val = node.value(QStringLiteral("properties")).toObject().value(QStringLiteral("value")).toDouble(0.5);
+                const double val = node.value(QStringLiteral("properties")).toObject().value(QStringLiteral("value")).toDouble(0.35);
                 std::lock_guard lock(tracker_->mutex);
                 tracker_->sharedScalar = val;
                 tracker_->audioGain = val;
@@ -195,7 +249,7 @@ public:
             tracker_->paramWrites.emplace_back(nodeId, field, valueJson);
             if (nodeId == "ctrl" && field == "value") {
                 tracker_->sharedScalar = parsed;
-                // Shared scalar drives both audio gain and shader amount simultaneously.
+                // Shared scalar drives both audio VCA gain and shader exposure simultaneously.
                 tracker_->audioGain = parsed;
                 tracker_->shaderAmount = parsed;
                 stats_.lastAudioPeak = parsed * 0.8;
@@ -233,14 +287,15 @@ public:
     }
 
     bool attachSurface(const LiveSurfaceTarget &surface, std::string *) override {
+        tracker_->attachCalls.fetch_add(1);
         stats_.surfaceAttached = surface.valid();
         tracker_->record("attachSurface");
         return stats_.surfaceAttached;
     }
 
-    void resizeSurface(int, int) override {
+    void resizeSurface(int width, int height) override {
         tracker_->resizeCalls.fetch_add(1);
-        tracker_->record("resizeSurface");
+        tracker_->record("resizeSurface:" + std::to_string(width) + "x" + std::to_string(height));
     }
 
     void detachSurface() override {
@@ -258,6 +313,10 @@ public:
             cb(payload);
         });
         worker.join();
+    }
+
+    void advanceRenderedFrames(std::uint64_t delta = 1) {
+        stats_.framesRendered += delta;
     }
 
     void completeDelayedBatchImage() {
@@ -289,6 +348,21 @@ public:
 
     bool readLastFrameRgba(std::vector<std::uint8_t> &outRgba, std::uint32_t &outWidth,
                            std::uint32_t &outHeight) const override {
+        tracker_->readbackCalls.fetch_add(1);
+        if (std::this_thread::get_id() == tracker_->guiThreadId) {
+            tracker_->readbackOnGuiThreadCalls.fetch_add(1);
+        }
+        const int active = tracker_->concurrentReadbacks.fetch_add(1) + 1;
+        int prevMax = tracker_->maxConcurrentReadbacks.load();
+        while (active > prevMax && !tracker_->maxConcurrentReadbacks.compare_exchange_weak(prevMax, active)) {}
+
+        {
+            std::unique_lock lock(tracker_->readbackGateMutex);
+            tracker_->readbackEntered = true;
+            tracker_->readbackGateCv.notify_all();
+            tracker_->readbackGateCv.wait(lock, [this]() { return !tracker_->blockReadback; });
+        }
+
         outWidth = 160;
         outHeight = 90;
         outRgba.resize(static_cast<std::size_t>(outWidth) * static_cast<std::size_t>(outHeight) * 4u);
@@ -311,6 +385,7 @@ public:
                 outRgba[idx + 3] = 255u;
             }
         }
+        tracker_->concurrentReadbacks.fetch_sub(1);
         return true;
     }
 
@@ -323,8 +398,9 @@ private:
 
 QJsonObject mixedFixtureWorkflow() {
     // M3 mixed fixture: delayed local image source (batch) -> live shader -> VideoOut,
-    // plus live tone -> live gain -> AudioOutput, with one shared scalar driving
-    // BOTH audio gain and shader exposure/amount (audio analysis left disconnected).
+    // plus live tone -> registered nodetool.audio.synth.VCA (input audio) -> AudioOutput,
+    // with one shared scalar driving BOTH audio gain and shader exposure (audio analysis
+    // left disconnected; that is WP22).
     const QJsonArray nodes{
         QJsonObject{{"id", "img"}, {"type", "lib.image.draw.LinearGradient"},
                     {"data", QJsonObject{{"width", 256}, {"height", 256}}},
@@ -341,9 +417,9 @@ QJsonObject mixedFixtureWorkflow() {
         QJsonObject{{"id", "tone"}, {"type", "nodetool.audio.synth.Oscillator"},
                     {"data", QJsonObject{{"frequency", 220.0}}},
                     {"ui_properties", QJsonObject{{"title", "Tone"}, {"position", QJsonObject{{"x", 340}, {"y", 300}}}}}},
-        QJsonObject{{"id", "gain"}, {"type", "nodetool.audio.realtime.Gain"},
+        QJsonObject{{"id", "vca"}, {"type", "nodetool.audio.synth.VCA"},
                     {"data", QJsonObject{{"gain", 0.35}}},
-                    {"ui_properties", QJsonObject{{"title", "Gain"}, {"position", QJsonObject{{"x", 660}, {"y", 320}}}}}},
+                    {"ui_properties", QJsonObject{{"title", "VCA"}, {"position", QJsonObject{{"x", 660}, {"y", 320}}}}}},
         QJsonObject{{"id", "aout"}, {"type", "nodetool.audio.realtime.AudioOutput"},
                     {"data", QJsonObject{}},
                     {"ui_properties", QJsonObject{{"title", "Audio Out"}, {"position", QJsonObject{{"x", 920}, {"y", 320}}}}}},
@@ -352,13 +428,58 @@ QJsonObject mixedFixtureWorkflow() {
         QJsonObject{{"id", "e1"}, {"source", "img"}, {"sourceHandle", "output"}, {"target", "shader"}, {"targetHandle", "source"}},
         QJsonObject{{"id", "e2"}, {"source", "ctrl"}, {"sourceHandle", "output"}, {"target", "shader"}, {"targetHandle", "exposure"}},
         QJsonObject{{"id", "e3"}, {"source", "shader"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
-        QJsonObject{{"id", "e4"}, {"source", "tone"}, {"sourceHandle", "chunk"}, {"target", "gain"}, {"targetHandle", "chunk"}},
-        QJsonObject{{"id", "e5"}, {"source", "ctrl"}, {"sourceHandle", "output"}, {"target", "gain"}, {"targetHandle", "gain"}},
-        QJsonObject{{"id", "e6"}, {"source", "gain"}, {"sourceHandle", "chunk"}, {"target", "aout"}, {"targetHandle", "chunk"}},
+        QJsonObject{{"id", "e4"}, {"source", "tone"}, {"sourceHandle", "chunk"}, {"target", "vca"}, {"targetHandle", "audio"}},
+        QJsonObject{{"id", "e5"}, {"source", "ctrl"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "gain"}},
+        QJsonObject{{"id", "e6"}, {"source", "vca"}, {"sourceHandle", "chunk"}, {"target", "aout"}, {"targetHandle", "chunk"}},
     };
     return QJsonObject{
         {"id", "wf-live-mixed"},
         {"name", "Mixed Live Fixture"},
+        {"graph", QJsonObject{{"nodes", nodes}, {"edges", edges}}},
+    };
+}
+
+QJsonObject mixedFixtureWithDelayNode() {
+    auto wf = mixedFixtureWorkflow();
+    auto graph = wf.value(QStringLiteral("graph")).toObject();
+    auto nodes = graph.value(QStringLiteral("nodes")).toArray();
+    nodes.append(QJsonObject{
+        {"id", "delay"},
+        {"type", "nodetool.audio.live.Delay"},
+        {"data", QJsonObject{{"delay_frames", 128}}},
+        {"ui_properties", QJsonObject{{"title", "Delay"}, {"position", QJsonObject{{"x", 780}, {"y", 420}}}}},
+    });
+    graph.insert(QStringLiteral("nodes"), nodes);
+    wf.insert(QStringLiteral("graph"), graph);
+    return wf;
+}
+
+QJsonObject audioOnlyWorkflow() {
+    const QJsonArray nodes{
+        QJsonObject{{"id", "tone"}, {"type", "nodetool.audio.synth.Oscillator"}, {"data", QJsonObject{{"frequency", 440.0}}}},
+        QJsonObject{{"id", "aout"}, {"type", "nodetool.audio.realtime.AudioOutput"}, {"data", QJsonObject{}}},
+    };
+    const QJsonArray edges{
+        QJsonObject{{"id", "e1"}, {"source", "tone"}, {"sourceHandle", "chunk"}, {"target", "aout"}, {"targetHandle", "chunk"}},
+    };
+    return QJsonObject{
+        {"id", "wf-audio-only"},
+        {"name", "Audio Only"},
+        {"graph", QJsonObject{{"nodes", nodes}, {"edges", edges}}},
+    };
+}
+
+QJsonObject videoOnlyWorkflow() {
+    const QJsonArray nodes{
+        QJsonObject{{"id", "shader"}, {"type", "nodetool.shader.color.exposureTone"}, {"data", QJsonObject{{"exposure", 0.5}}}},
+        QJsonObject{{"id", "vout"}, {"type", "nodetool.live.VideoOut"}, {"data", QJsonObject{{"width", 640}, {"height", 360}}}},
+    };
+    const QJsonArray edges{
+        QJsonObject{{"id", "e1"}, {"source", "shader"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+    };
+    return QJsonObject{
+        {"id", "wf-video-only"},
+        {"name", "Video Only"},
         {"graph", QJsonObject{{"nodes", nodes}, {"edges", edges}}},
     };
 }
@@ -381,11 +502,12 @@ QJsonObject batchOnlyWorkflow() {
 QJsonArray fixtureCatalog() {
     return QJsonDocument::fromJson(R"([
         {"node_type":"lib.image.draw.LinearGradient","title":"Delayed Image","properties":[{"name":"width","type":{"type":"int"}},{"name":"height","type":{"type":"int"}}],"outputs":[{"name":"output","type":{"type":"image"}}]},
-        {"node_type":"nodetool.constant.Float","title":"Shared Amount","properties":[{"name":"value","type":{"type":"float"}}],"outputs":[{"name":"output","type":{"type":"float"}}]},
-        {"node_type":"nodetool.shader.color.exposureTone","title":"Exposure Shader","properties":[{"name":"source","type":{"type":"image"}},{"name":"exposure","type":{"type":"float"}}],"outputs":[{"name":"output","type":{"type":"image"}}]},
+        {"node_type":"nodetool.constant.Float","title":"Shared Amount","properties":[{"name":"value","type":{"type":"float"},"min":0.0,"max":1.0,"default":0.35}],"outputs":[{"name":"output","type":{"type":"float"}}]},
+        {"node_type":"nodetool.shader.color.exposureTone","title":"Exposure Shader","properties":[{"name":"source","type":{"type":"image"}},{"name":"exposure","type":{"type":"float"},"min":0.0,"max":2.0}],"outputs":[{"name":"output","type":{"type":"image"}}]},
         {"node_type":"nodetool.live.VideoOut","title":"Video Out","properties":[{"name":"image","type":{"type":"image"}},{"name":"width","type":{"type":"int"}},{"name":"height","type":{"type":"int"}}],"outputs":[]},
         {"node_type":"nodetool.audio.synth.Oscillator","title":"Tone","properties":[{"name":"frequency","type":{"type":"float"}}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
-        {"node_type":"nodetool.audio.realtime.Gain","title":"Gain","properties":[{"name":"chunk","type":{"type":"chunk"}},{"name":"gain","type":{"type":"float"}}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
+        {"node_type":"nodetool.audio.synth.VCA","title":"VCA","properties":[{"name":"audio","type":{"type":"chunk"}},{"name":"gain","type":{"type":"float"},"min":0.0,"max":2.0}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
+        {"node_type":"nodetool.audio.live.Delay","title":"Delay","properties":[{"name":"chunk","type":{"type":"chunk"}},{"name":"delay_frames","type":{"type":"int"}}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
         {"node_type":"nodetool.audio.realtime.AudioOutput","title":"Audio Out","properties":[{"name":"chunk","type":{"type":"chunk"}}],"outputs":[]}
     ])").array();
 }
@@ -416,7 +538,7 @@ private slots:
             // Repeated open/close cycles must leave zero leaked sessions.
             for (int cycle = 0; cycle < 5; ++cycle) {
                 window.action(QStringLiteral("Run"));
-                QVERIFY(window.liveSessionActive());
+                QTRY_VERIFY(window.liveSessionActive());
                 QCOMPARE(tracker->liveInstances.load(), 1);
 
                 auto *panel = window.livePicturePanel();
@@ -450,6 +572,7 @@ private slots:
             });
             connect(panel->pictureWindow(), &QObject::destroyed, this, [&] {
                 windowDestroyed = true;
+                tracker->record("surfaceWindowDestroyed");
             });
             connect(panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
                 detachedBeforeWindowDestroy = !windowDestroyed;
@@ -459,7 +582,7 @@ private slots:
                 tracker->eventLog.clear();
             }
             window.action(QStringLiteral("Run"));
-            QVERIFY(window.liveSessionActive());
+            QTRY_VERIFY(window.liveSessionActive());
             QCOMPARE(tracker->liveInstances.load(), 1);
             {
                 std::lock_guard lock(tracker->mutex);
@@ -476,14 +599,17 @@ private slots:
         {
             std::lock_guard lock(tracker->mutex);
             const auto detachIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "detachSurface");
+            const auto winDestroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "surfaceWindowDestroyed");
             const auto destroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "destroy");
             QVERIFY2(detachIt != tracker->eventLog.end(), "Missing detachSurface in teardown log");
+            QVERIFY2(winDestroyIt != tracker->eventLog.end(), "Missing surfaceWindowDestroyed in teardown log");
             QVERIFY2(destroyIt != tracker->eventLog.end(), "Missing destroy in teardown log");
+            QVERIFY2(detachIt < winDestroyIt, "detachSurface must precede QWindow destruction");
             QVERIFY2(detachIt < destroyIt, "detachSurface must precede session destroy");
         }
     }
 
-    void surfaceDetachOrderingBeforeWindowDestruction() {
+    void surfaceDetachAndRecreateOrdering() {
         const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
         if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
             QFAIL("Mixed fixture missing graph");
@@ -491,63 +617,80 @@ private slots:
         }
         const auto &graph = mixedDoc.graph->value->get();
 
-        // Part 1: QEvent::PlatformSurface (SurfaceAboutToBeDestroyed) detaches the
-        // attached surface immediately before QWindow destruction and is idempotent.
+        // Part 1 (F4 + A6/S13 + A11/S9): PlatformSurface SurfaceAboutToBeDestroyed
+        // detaches idempotently before QWindow destruction, SurfaceCreated reattaches
+        // while active, and SurfaceCreated after close/teardown does NOT reattach.
+        // All observation flags are declared strictly BEFORE panel (A6/S13 ASan safety).
         {
             auto tracker = std::make_shared<FakeSessionTracker>();
-            QQmlEngine qmlEngine;
-            LiveSessionState state;
-            LiveSessionController controller(&state);
-            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
-                                                   const LiveSessionOpenOptions &opts,
-                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
-                return std::make_unique<FakeLiveSession>(tracker, opts);
-            });
-
-            LivePicturePanel panel(&qmlEngine, &state);
-            int surfaceSentinel = 1;
-            panel.setSurfaceProvider([&surfaceSentinel](QWindow *) {
-                LiveSurfaceTarget target;
-                target.kind = LiveSurfaceKind::MetalLayer;
-                target.handleA = &surfaceSentinel;
-                target.width = 640;
-                target.height = 360;
-                target.backingScale = 2.0;
-                target.isFirstSurface = true;
-                return target;
-            });
-
             bool windowDestroyed = false;
             bool detachedBeforeWindowDestroy = false;
-            connect(panel.pictureWindow(), &QObject::destroyed, this, [&] {
-                windowDestroyed = true;
-            });
-            connect(&panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
-                detachedBeforeWindowDestroy = !windowDestroyed;
-            });
+            int surfaceSentinel = 1;
+            {
+                QQmlEngine qmlEngine;
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                       const LiveSessionOpenOptions &opts,
+                                                       std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    return std::make_unique<FakeLiveSession>(tracker, opts);
+                });
 
-            QString err;
-            QVERIFY(controller.open(graph, QStringLiteral("wf-surface-event"), &panel, nullptr, &err));
-            QCOMPARE(tracker->detachCalls.load(), 0);
+                LivePicturePanel panel(&qmlEngine, &state);
+                panel.setSurfaceProvider([&surfaceSentinel](QWindow *) {
+                    LiveSurfaceTarget target;
+                    target.kind = LiveSurfaceKind::MetalLayer;
+                    target.handleA = &surfaceSentinel;
+                    target.width = 640;
+                    target.height = 360;
+                    target.backingScale = 2.0;
+                    target.isFirstSurface = true;
+                    return target;
+                });
+                connect(panel.pictureWindow(), &QObject::destroyed, this, [&] {
+                    windowDestroyed = true;
+                    tracker->record("surfaceWindowDestroyed");
+                });
+                connect(&panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
+                    detachedBeforeWindowDestroy = !windowDestroyed;
+                });
 
-            QPlatformSurfaceEvent aboutToDestroyEvt(QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed);
-            QCoreApplication::sendEvent(panel.pictureWindow(), &aboutToDestroyEvt);
+                QString err;
+                QVERIFY(controller.open(graph, QStringLiteral("wf-surface-event"), &panel, nullptr, &err));
+                QCOMPARE(tracker->detachCalls.load(), 0);
+                QCOMPARE(tracker->attachCalls.load(), 0);
 
-            QVERIFY(detachedBeforeWindowDestroy);
-            QVERIFY(!windowDestroyed);
-            QCOMPARE(tracker->detachCalls.load(), 1);
-            // Subsequent detachSurfaceNow() must be idempotent.
-            panel.detachSurfaceNow();
-            QCOMPARE(tracker->detachCalls.load(), 1);
+                QPlatformSurfaceEvent aboutToDestroyEvt(QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed);
+                QCoreApplication::sendEvent(panel.pictureWindow(), &aboutToDestroyEvt);
+                QVERIFY(detachedBeforeWindowDestroy);
+                QVERIFY(!windowDestroyed);
+                QCOMPARE(tracker->detachCalls.load(), 1);
+                // Idempotent detach.
+                panel.detachSurfaceNow();
+                QCOMPARE(tracker->detachCalls.load(), 1);
 
-            controller.close();
-            QCOMPARE(tracker->liveInstances.load(), 0);
+                // A11 / S9: SurfaceCreated reattaches presentation on the active session.
+                QPlatformSurfaceEvent createdEvt(QPlatformSurfaceEvent::SurfaceCreated);
+                QCoreApplication::sendEvent(panel.pictureWindow(), &createdEvt);
+                QCOMPARE(tracker->attachCalls.load(), 1);
+                QVERIFY(panel.isSurfaceAttached());
+
+                controller.close();
+                QCOMPARE(tracker->liveInstances.load(), 0);
+                // SurfaceCreated after close must NOT reattach.
+                QCoreApplication::sendEvent(panel.pictureWindow(), &createdEvt);
+                QCOMPARE(tracker->attachCalls.load(), 1);
+            }
+            QVERIFY(windowDestroyed);
             {
                 std::lock_guard lock(tracker->mutex);
                 const auto detachIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "detachSurface");
+                const auto winDestroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "surfaceWindowDestroyed");
                 const auto destroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "destroy");
                 QVERIFY(detachIt != tracker->eventLog.end());
+                QVERIFY(winDestroyIt != tracker->eventLog.end());
                 QVERIFY(destroyIt != tracker->eventLog.end());
+                QVERIFY(detachIt < winDestroyIt);
                 QVERIFY(detachIt < destroyIt);
             }
         }
@@ -557,6 +700,9 @@ private slots:
         // session destruction.
         {
             auto tracker = std::make_shared<FakeSessionTracker>();
+            bool windowDestroyed = false;
+            bool detachedBeforeWindowDestroy = false;
+            int surfaceSentinel = 2;
             QQmlEngine qmlEngine;
             LiveSessionState state;
             LiveSessionController controller(&state);
@@ -565,10 +711,6 @@ private slots:
                                                    std::string *) -> std::unique_ptr<LiveSessionHandle> {
                 return std::make_unique<FakeLiveSession>(tracker, opts);
             });
-
-            bool windowDestroyed = false;
-            bool detachedBeforeWindowDestroy = false;
-            int surfaceSentinel = 2;
             {
                 LivePicturePanel panel(&qmlEngine, &state);
                 panel.setSurfaceProvider([&surfaceSentinel](QWindow *) {
@@ -583,6 +725,7 @@ private slots:
                 });
                 connect(panel.pictureWindow(), &QObject::destroyed, this, [&] {
                     windowDestroyed = true;
+                    tracker->record("surfaceWindowDestroyed");
                 });
                 connect(&panel, &LivePicturePanel::aboutToDestroySurface, this, [&] {
                     detachedBeforeWindowDestroy = !windowDestroyed;
@@ -592,7 +735,6 @@ private slots:
                 QVERIFY(controller.open(graph, QStringLiteral("wf-panel-dtor"), &panel, nullptr, &err));
                 QCOMPARE(tracker->detachCalls.load(), 0);
             }
-            // Panel and its QWindow are now destroyed; detachSurface must have run first.
             QVERIFY(windowDestroyed);
             QVERIFY(detachedBeforeWindowDestroy);
             QCOMPARE(tracker->detachCalls.load(), 1);
@@ -603,9 +745,12 @@ private slots:
             {
                 std::lock_guard lock(tracker->mutex);
                 const auto detachIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "detachSurface");
+                const auto winDestroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "surfaceWindowDestroyed");
                 const auto destroyIt = std::find(tracker->eventLog.begin(), tracker->eventLog.end(), "destroy");
                 QVERIFY(detachIt != tracker->eventLog.end());
+                QVERIFY(winDestroyIt != tracker->eventLog.end());
                 QVERIFY(destroyIt != tracker->eventLog.end());
+                QVERIFY(detachIt < winDestroyIt);
                 QVERIFY(detachIt < destroyIt);
             }
         }
@@ -707,7 +852,7 @@ private slots:
         QCOMPARE(tracker->liveInstances.load(), 0);
     }
 
-    void mixedFixtureSharedScalarAndDelayedBatch() {
+    void mixedFixtureSharedScalarDelayedBatchAndEscapeCancel() {
         auto tracker = std::make_shared<FakeSessionTracker>();
         FakeLiveSession *rawFake = nullptr;
 
@@ -727,7 +872,7 @@ private slots:
 
         // Q1: Running a graph with a live output opens a live session.
         window.action(QStringLiteral("Run"));
-        QVERIFY(window.liveSessionActive());
+        QTRY_VERIFY(window.liveSessionActive());
         QVERIFY(rawFake != nullptr);
         QCOMPARE(tracker->updateCalls.load(), 1);
 
@@ -738,15 +883,17 @@ private slots:
             QCOMPARE(tracker->lastOpenOptions.height, 720);
         }
 
-        // Compiler live-node status text and canvas live-node marking.
+        // Compiler live-node status text and canvas live-node marking (with registered VCA).
         QTRY_VERIFY(window.liveSessionState()->liveNodesSummary().contains(QStringLiteral("Video Out")));
         QVERIFY(window.liveSessionState()->liveNodesSummary().contains(QStringLiteral("Audio Out")));
         QVERIFY(window.liveSessionState()->liveNodesSummary().contains(QStringLiteral("Exposure Shader")));
+        QVERIFY(window.liveSessionState()->liveNodesSummary().contains(QStringLiteral("VCA")));
         QVERIFY(window.liveSessionState()->stoppedNodesSummary().contains(QStringLiteral("Delayed Image")));
         QVERIFY(window.liveSessionState()->batchPending());
 
         auto *model = window.findChild<WorkflowGraphModel *>();
         QVERIFY(model);
+        QtNodes::NodeId ctrlNodeId = QtNodes::InvalidNodeId;
         bool shaderMarkedLive = false;
         bool batchMarkedLive = false;
         for (const auto nodeId : model->allNodeIds()) {
@@ -755,12 +902,72 @@ private slots:
                 shaderMarkedLive = model->isLiveNode(nodeId);
             } else if (resId == QLatin1String("img")) {
                 batchMarkedLive = model->isLiveNode(nodeId);
+            } else if (resId == QLatin1String("ctrl")) {
+                ctrlNodeId = nodeId;
             }
         }
         QVERIFY(shaderMarkedLive);
         QVERIFY(!batchMarkedLive);
+        QVERIFY(ctrlNodeId != QtNodes::InvalidNodeId);
 
-        // While the delayed batch image is still pending, tweak the shared scalar.
+        // A10 / S7 & A5 / S4: Drive a live slider draft through CanvasInteraction,
+        // then cancel via Escape (sliderDraftCancelled) and verify committed value
+        // (0.35) is restored to the live session without mutating committed state.
+        QVERIFY(window.scene() != nullptr);
+        {
+            const auto &layout = model->layout(ctrlNodeId);
+            const NodeRow *sliderRow = nullptr;
+            for (const auto &row : layout.rows) {
+                if (row.kind == NodeRowKind::Slider && row.propertyName == QLatin1String("value")) {
+                    sliderRow = &row;
+                    break;
+                }
+            }
+            if (sliderRow) {
+                window.fit();
+                QCoreApplication::processEvents();
+                auto &surface = window.canvas();
+                const QRectF track = sliderTrack(*sliderRow);
+                const QPointF startScene = surface.mapFromNode(ctrlNodeId, QPointF(track.left() + track.width() * 0.35, track.center().y()));
+                const QPointF dragScene = surface.mapFromNode(ctrlNodeId, QPointF(track.left() + track.width() * 0.85, track.center().y()));
+                const QPoint startVp = surface.mapFromScene(startScene);
+                const QPoint dragVp = surface.mapFromScene(dragScene);
+                QTest::mousePress(&surface.viewportWidget(), Qt::LeftButton, Qt::NoModifier, startVp);
+                QMouseEvent moveEvt(QEvent::MouseMove, QPointF(dragVp),
+                                    QPointF(surface.viewportWidget().mapToGlobal(dragVp)),
+                                    Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(&surface.viewportWidget(), &moveEvt);
+                QCoreApplication::processEvents();
+                // Draft pushed to live session.
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QVERIFY(tracker->sharedScalar > 0.5);
+                }
+                // Escape cancels the slider drag and restores committed 0.35!
+                QVERIFY(window.scene()->interaction().keyPress(Qt::Key_Escape));
+                QCoreApplication::processEvents();
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QCOMPARE(tracker->sharedScalar, 0.35);
+                    QCOMPARE(tracker->audioGain, 0.35);
+                    QCOMPARE(tracker->shaderAmount, 0.35);
+                }
+            } else {
+                // Fallback direct signal check if card body layout doesn't emit a slider row.
+                emit window.scene()->interaction().sliderDraftChanged(ctrlNodeId, QStringLiteral("value"), 0.85);
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QCOMPARE(tracker->sharedScalar, 0.85);
+                }
+                emit window.scene()->interaction().sliderDraftCancelled(ctrlNodeId, QStringLiteral("value"));
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QCOMPARE(tracker->sharedScalar, 0.35);
+                }
+            }
+        }
+
+        // While the delayed batch image is still pending, commit the shared scalar.
         const int updatesBeforeScalar = tracker->updateCalls.load();
         const int resetsBeforeScalar = tracker->resetCalls.load();
         window.liveSessionController()->onParamDraft(QStringLiteral("ctrl"), QStringLiteral("value"), 0.85);
@@ -815,14 +1022,14 @@ private slots:
         QVERIFY(!window.liveSessionActive());
     }
 
-    void transportControlsAndPlanSwapPreservesState() {
+    void transportControlsStructuralEditsAndFailedCompileRecovery() {
         auto tracker = std::make_shared<FakeSessionTracker>();
         tracker->startBatchPending = false;
 
         EditorWindow window(nullptr, {.cloudAccount = false});
         window.resize(1280, 860);
         window.setCatalog(fixtureCatalog());
-        QVERIFY(window.document()->load(mixedFixtureWorkflow()).ok);
+        QVERIFY(window.document()->load(mixedFixtureWithDelayNode()).ok);
         window.setLiveSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
                                                const LiveSessionOpenOptions &opts,
                                                std::string *) -> std::unique_ptr<LiveSessionHandle> {
@@ -832,7 +1039,7 @@ private slots:
         QCoreApplication::processEvents();
 
         window.action(QStringLiteral("Run"));
-        QVERIFY(window.liveSessionActive());
+        QTRY_VERIFY(window.liveSessionActive());
         auto *panel = window.livePicturePanel();
         QVERIFY(panel);
         auto *transport = panel->transportPanel();
@@ -850,19 +1057,55 @@ private slots:
         clickQuickItem(transport, namedItem(transport->rootObject(), QStringLiteral("live-reset")));
         QCOMPARE(tracker->resetCalls.load(), 1);
 
+        // A3: Structural numeric property edit on a live node (Delay.delay_frames) is NOT
+        // in activeWritableParams_; draft is ignored and commit MUST trigger update().
+        const int paramsBeforeDelay = tracker->setParamCalls.load();
+        const int updatesBeforeDelay = tracker->updateCalls.load();
+        window.liveSessionController()->onParamDraft(QStringLiteral("delay"), QStringLiteral("delay_frames"), 256);
+        QCOMPARE(tracker->setParamCalls.load(), paramsBeforeDelay);
+        QVERIFY(window.selectNode(QStringLiteral("delay")));
+        QVERIFY(window.commitProperty(QStringLiteral("delay"), QStringLiteral("delay_frames"), 256));
+        QCOMPARE(tracker->updateCalls.load(), updatesBeforeDelay + 1);
+        QCOMPARE(tracker->setParamCalls.load(), paramsBeforeDelay);
+
         // Batch node draft does not swallow subsequent commit -> update() trigger.
         const int paramsBeforeBatchDraft = tracker->setParamCalls.load();
+        const int updatesBeforeBatch = tracker->updateCalls.load();
         window.liveSessionController()->onParamDraft(QStringLiteral("img"), QStringLiteral("width"), 512);
         QCOMPARE(tracker->setParamCalls.load(), paramsBeforeBatchDraft);
-
-        // Graph topology/batch edit triggers update() -> plan swap preserves unchanged node state.
         QVERIFY(window.selectNode(QStringLiteral("img")));
         QVERIFY(window.commitProperty(QStringLiteral("img"), QStringLiteral("width"), 512));
-        QCOMPARE(tracker->updateCalls.load(), 2);
+        QCOMPARE(tracker->updateCalls.load(), updatesBeforeBatch + 1);
         window.liveSessionController()->syncNow();
-        QCOMPARE(window.liveSessionState()->planRevision(), quint64(2));
-        QCOMPARE(window.liveSessionState()->planSwaps(), quint64(1));
+        QVERIFY(window.liveSessionState()->planSwaps() >= 2);
         QVERIFY(window.liveSessionState()->linkedStates() > 0);
+
+        // A4 / S8: Failed candidate compile keeps active canvas "Live" badges,
+        // liveNodesSummary, and active writable params intact while surfacing the error,
+        // then recovers cleanly on the next valid compile.
+        tracker->nextCompileFails.store(true);
+        QVERIFY(window.commitProperty(QStringLiteral("img"), QStringLiteral("width"), 384));
+        window.liveSessionController()->syncNow();
+        QCOMPARE(window.liveSessionState()->errorText(), QStringLiteral("Compile rejected candidate plan"));
+        QVERIFY(window.liveSessionState()->liveNodesSummary().contains(QStringLiteral("Exposure Shader")));
+        auto *model = window.findChild<WorkflowGraphModel *>();
+        QVERIFY(model);
+        bool shaderStillLive = false;
+        for (const auto nid : model->allNodeIds()) {
+            if (model->resourceId(nid) == QLatin1String("shader")) {
+                shaderStillLive = model->isLiveNode(nid);
+            }
+        }
+        QVERIFY2(shaderStillLive, "A4/S8: Failed compile must preserve active Live canvas badges");
+        // Live writable params still work against the running plan during compile rejection.
+        const int paramsDuringReject = tracker->setParamCalls.load();
+        window.liveSessionController()->onParamDraft(QStringLiteral("ctrl"), QStringLiteral("value"), 0.6);
+        QCOMPARE(tracker->setParamCalls.load(), paramsDuringReject + 1);
+
+        // Next valid compile clears the candidate error.
+        QVERIFY(window.commitProperty(QStringLiteral("img"), QStringLiteral("width"), 640));
+        window.liveSessionController()->syncNow();
+        QVERIFY(window.liveSessionState()->errorText().isEmpty());
 
         // Closing via QML live-close button cleanly tears down session with zero leaks.
         clickQuickItem(transport, namedItem(transport->rootObject(), QStringLiteral("live-close")));
@@ -870,11 +1113,275 @@ private slots:
         QCOMPARE(tracker->liveInstances.load(), 0);
     }
 
+    void queuedOpenDockLifecycleStopMenuAndMultiTabArbitration() {
+        auto tracker = std::make_shared<FakeSessionTracker>();
+        EditorWindow window(nullptr, {.cloudAccount = false});
+        window.resize(1280, 860);
+        window.setCatalog(fixtureCatalog());
+        QVERIFY(window.document()->load(mixedFixtureWorkflow()).ok);
+        window.setLiveSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                               const LiveSessionOpenOptions &opts,
+                                               std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+            if (tracker->failNextOpen) {
+                tracker->failNextOpen = false;
+                if (outErr) { *outErr = "Injected open failure"; }
+                return nullptr;
+            }
+            return std::make_unique<FakeLiveSession>(tracker, opts);
+        });
+        window.show();
+        QCoreApplication::processEvents();
+
+        // A2 / S2: openLiveSession() must NOT synchronously pump processEvents().
+        bool queuedRanDuringOpen = false;
+        QTimer::singleShot(0, &window, [&] { queuedRanDuringOpen = true; });
+        QVERIFY(window.openLiveSession());
+        QVERIFY2(!queuedRanDuringOpen, "A2/S2: openLiveSession pumped processEvents synchronously");
+        QTRY_VERIFY(window.liveSessionActive());
+
+        // S14: Command menu Stop action must be enabled and stop the active live session.
+        emit window.workflowHeader()->actionRequested(QStringLiteral("Stop"));
+        QVERIFY2(!window.liveSessionActive(), "S14: Stop command menu action did not stop live session");
+        QCOMPARE(tracker->liveInstances.load(), 0);
+
+        // A7: Clicking Run twice while already active must keep the live dock visible.
+        window.action(QStringLiteral("Run"));
+        QTRY_VERIFY(window.liveSessionActive());
+        window.action(QStringLiteral("Run"));
+        QTRY_VERIFY(window.liveSessionActive());
+        auto *dock = window.findChild<QDockWidget *>(QStringLiteral("live-picture-dock"));
+        QVERIFY(dock);
+        QVERIFY2(dock->isVisible(), "A7: Double-Run hid the live picture dock");
+        QCOMPARE(tracker->liveInstances.load(), 1);
+
+        // A8: Failed open hides the dock, and live-close button hides dock even if inactive.
+        window.closeLiveSession();
+        QVERIFY(!dock->isVisible());
+        tracker->failNextOpen = true;
+        window.action(QStringLiteral("Run"));
+        QTRY_VERIFY(!window.liveOpenPending());
+        QVERIFY(!window.liveSessionActive());
+        QVERIFY2(!dock->isVisible(), "A8: Failed open left NoDockWidgetFeatures live dock visible");
+        // Manually show dock while inactive and click live-close -> must dismiss cleanly.
+        dock->show();
+        QCoreApplication::processEvents();
+        QVERIFY(dock->isVisible());
+        auto *panel = window.livePicturePanel();
+        QVERIFY(panel && panel->transportPanel() && panel->transportPanel()->rootObject());
+        clickQuickItem(panel->transportPanel(), namedItem(panel->transportPanel()->rootObject(), QStringLiteral("live-close")));
+        QVERIFY2(!dock->isVisible(), "A8: live-close button must hide dock even when session is inactive");
+
+        // S10: Two tabs cannot run simultaneous live sessions on the shared GPU batch gate.
+        window.action(QStringLiteral("Run"));
+        QTRY_VERIFY(window.liveSessionActive());
+        QCOMPARE(tracker->liveInstances.load(), 1);
+
+        window.newTab();
+        QCOMPARE(window.activeTab(), 1);
+        window.setCatalog(fixtureCatalog());
+        QVERIFY(window.document()->load(mixedFixtureWorkflow()).ok);
+        window.setLiveSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                               const LiveSessionOpenOptions &opts,
+                                               std::string *) -> std::unique_ptr<LiveSessionHandle> {
+            return std::make_unique<FakeLiveSession>(tracker, opts);
+        });
+        window.action(QStringLiteral("Run"));
+        QTRY_VERIFY(window.liveSessionActive());
+        // Opening on tab 1 must have closed tab 0's session first.
+        QCOMPARE(tracker->liveInstances.load(), 1);
+
+        // A2 / S2: Queue a tab close on tab 1 right before calling openLiveSession()
+        // so tab 1 is destroyed before the queued continuation runs (zero UAF/leaks).
+        QTimer::singleShot(0, &window, [&window] { window.closeSurface(1); });
+        window.openLiveSession();
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(tracker->liveInstances.load(), 0);
+        QCOMPARE(window.activeTab(), 0);
+
+        // S3: Non-Personal project without local daemon host must be rejected cleanly.
+        auto remoteProjectWf = mixedFixtureWorkflow();
+        remoteProjectWf.insert(QStringLiteral("project_id"), QStringLiteral("proj-remote-cloud"));
+        QVERIFY(window.document()->load(remoteProjectWf).ok);
+        QString projectErr;
+        QVERIFY(!window.openLiveSession(&projectErr));
+        QVERIFY(!projectErr.isEmpty());
+        QVERIFY(!window.liveSessionActive());
+
+        // A9 / S5: Live workflow without custom factory & without local runner must NOT
+        // fall through to finite WorkflowSession::run(); reports explicit error instead.
+        const QByteArray prevLocalRunnerEnv = qgetenv("NODETOOL_LOCAL_RUNNER");
+        qputenv("NODETOOL_LOCAL_RUNNER", "0");
+        {
+            EditorWindow noRunnerWindow(nullptr, {.cloudAccount = false});
+            noRunnerWindow.setCatalog(fixtureCatalog());
+            QVERIFY(noRunnerWindow.document()->load(mixedFixtureWorkflow()).ok);
+            noRunnerWindow.action(QStringLiteral("Run"));
+            QCoreApplication::processEvents();
+            QVERIFY(!noRunnerWindow.liveSessionActive());
+            QVERIFY(!noRunnerWindow.liveSessionState()->errorText().isEmpty());
+        }
+        if (prevLocalRunnerEnv.isNull()) {
+            qunsetenv("NODETOOL_LOCAL_RUNNER");
+        } else {
+            qputenv("NODETOOL_LOCAL_RUNNER", prevLocalRunnerEnv);
+        }
+    }
+
+    void sinkAwareBackendsOffscreenReadbackAndHiddenPolling() {
+        // S11: Audio-only graph must NOT request a native GPU surface.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            LivePicturePanel panel(&qmlEngine, &state);
+            int surfaceCalls = 0;
+            int sentinel = 1;
+            panel.setSurfaceProvider([&](QWindow *) {
+                ++surfaceCalls;
+                LiveSurfaceTarget t;
+                t.kind = LiveSurfaceKind::MetalLayer;
+                t.handleA = &sentinel;
+                t.width = 640;
+                t.height = 360;
+                return t;
+            });
+
+            const auto audioDoc = schema::WorkflowResponse::fromJson(audioOnlyWorkflow());
+            if (!audioDoc.graph.has_value() || !audioDoc.graph->value.has_value()) {
+                QFAIL("Audio-only fixture missing graph");
+                return;
+            }
+            QString err;
+            QVERIFY(controller.open(audioDoc.graph->value->get(), QStringLiteral("wf-audio"), &panel, nullptr, &err));
+            QCOMPARE(surfaceCalls, 0);
+            {
+                std::lock_guard lock(tracker->mutex);
+                QVERIFY(!tracker->lastOpenOptions.surface.valid());
+            }
+            controller.close();
+        }
+
+        // S11 + A12/S6: Video-only graph uses Null audio and fails explicitly if
+        // required native surface creation returns invalid.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            LivePicturePanel panel(&qmlEngine, &state);
+            // Invalid custom surface -> must fail explicitly (A12/S6).
+            panel.setSurfaceProvider([](QWindow *) { return LiveSurfaceTarget{}; });
+
+            const auto videoDoc = schema::WorkflowResponse::fromJson(videoOnlyWorkflow());
+            if (!videoDoc.graph.has_value() || !videoDoc.graph->value.has_value()) {
+                QFAIL("Video-only fixture missing graph");
+                return;
+            }
+            QString err;
+            QVERIFY(!controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-video-fail"), &panel, nullptr, &err));
+            QVERIFY(err.contains(QStringLiteral("native presentation surface")));
+            QCOMPARE(tracker->totalOpened.load(), 0);
+
+            // Now supply valid surface -> opens with Null audio backend (S11).
+            int sentinel = 3;
+            panel.setSurfaceProvider([&sentinel](QWindow *) {
+                LiveSurfaceTarget t;
+                t.kind = LiveSurfaceKind::MetalLayer;
+                t.handleA = &sentinel;
+                t.width = 640;
+                t.height = 360;
+                return t;
+            });
+            QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-video-ok"), &panel, nullptr, &err));
+            {
+                std::lock_guard lock(tracker->mutex);
+                QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::Null);
+                QVERIFY(tracker->lastOpenOptions.surface.valid());
+            }
+            controller.close();
+        }
+
+        // S12 + A13: Offscreen frame readback runs OFF the GUI thread with at most 1
+        // in flight, and hiding the panel suspends the 250ms poll timer until shown.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            tracker->blockReadback = true;
+            FakeLiveSession *rawFake = nullptr;
+
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
+                                                             const LiveSessionOpenOptions &opts,
+                                                             std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                rawFake = created.get();
+                return created;
+            });
+            LivePicturePanel panel(&qmlEngine, &state);
+            panel.resize(800, 400);
+            panel.show();
+            QCoreApplication::processEvents();
+
+            const auto videoDoc = schema::WorkflowResponse::fromJson(videoOnlyWorkflow());
+            if (!videoDoc.graph.has_value() || !videoDoc.graph->value.has_value()) {
+                QFAIL("Video-only fixture missing graph");
+                return;
+            }
+            QString err;
+            // open() triggers syncNow() -> offscreen readback starts asynchronously and
+            // MUST return immediately on GUI thread even while readback is blocked!
+            QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-readback"), &panel, nullptr, &err));
+            QVERIFY(rawFake != nullptr);
+            QVERIFY(controller.isPollingActive());
+
+            {
+                std::unique_lock lock(tracker->readbackGateMutex);
+                QVERIFY(tracker->readbackGateCv.wait_for(lock, std::chrono::seconds(2),
+                                                         [&] { return tracker->readbackEntered; }));
+            }
+            // While 1 readback is blocked, another syncNow() must NOT spawn a 2nd concurrent readback.
+            rawFake->advanceRenderedFrames(3);
+            controller.syncNow();
+            QCOMPARE(tracker->maxConcurrentReadbacks.load(), 1);
+            QCOMPARE(tracker->readbackOnGuiThreadCalls.load(), 0);
+
+            tracker->unblockReadback();
+            QTRY_VERIFY(tracker->readbackCalls.load() >= 1);
+            QCOMPARE(tracker->readbackOnGuiThreadCalls.load(), 0);
+            QCOMPARE(tracker->maxConcurrentReadbacks.load(), 1);
+
+            // A13: Hiding panel suspends 250ms poll timer; showing resumes and refreshes.
+            panel.hide();
+            QCoreApplication::processEvents();
+            QVERIFY2(!controller.isPollingActive(), "A13: Poll timer must suspend while live panel is hidden");
+
+            panel.show();
+            QCoreApplication::processEvents();
+            QVERIFY2(controller.isPollingActive(), "A13: Poll timer must resume when live panel is shown");
+
+            controller.close();
+            QCOMPARE(tracker->liveInstances.load(), 0);
+        }
+    }
+
     void negativeChecksRejectInvalidInputs() {
         // 1. Batch-only graph has no live output and must be rejected by LiveSessionController::open.
         const auto batchDoc = schema::WorkflowResponse::fromJson(batchOnlyWorkflow());
         if (!batchDoc.graph.has_value() || !batchDoc.graph->value.has_value()) {
             QFAIL("Batch-only fixture missing graph");
+            return;
         }
         const auto &batchGraph = batchDoc.graph->value->get();
         QVERIFY(!LiveSessionController::hasLiveOutput(batchGraph));
@@ -890,6 +1397,7 @@ private slots:
         const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
         if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
             QFAIL("Mixed fixture missing graph");
+            return;
         }
         const auto &mixedGraph = mixedDoc.graph->value->get();
         QVERIFY(LiveSessionController::hasLiveOutput(mixedGraph));

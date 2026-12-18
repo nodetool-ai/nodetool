@@ -162,6 +162,7 @@ public:
     node_editor::LiveSessionController *liveSessionController();
     node_editor::LivePicturePanel *livePicturePanel();
     bool liveSessionActive() const;
+    bool liveOpenPending() const;
     bool openLiveSession(QString *error = nullptr);
     void closeLiveSession();
     void setLiveSessionFactory(node_editor::LiveSessionFactory factory);
@@ -521,6 +522,9 @@ private:
   void sendLiveEdits();
   // Sends one value that is not in the document yet, such as a slider draft.
   void sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value); // json-boundary: dynamic property value
+  // Restores the committed value when a live slider draft is cancelled (Escape / focus loss).
+  void cancelLiveDraft(const QString &node, const QString &name);
+  void finishOpenLiveSession(std::uint64_t requestId);
   void setScrubbing(bool scrubbing);
   void showDynamicPortDialog(const QString &id, bool output, const QString &name, const QRectF &sceneAnchor);
   void clearDynamicPortDialogs();
@@ -1049,6 +1053,8 @@ private:
   QPointer<node_editor::LivePicturePanel> livePanel_;
   std::unique_ptr<node_editor::LiveSessionController> liveController_;
   bool liveCustomFactory_ = false;
+  bool liveOpenPending_ = false;
+  std::uint64_t liveOpenRequestId_ = 0;
   WorkflowGraphModel model_;
   std::unique_ptr<QuickCanvas> canvas_;
   QVector<node_editor::schema::NodeMetadata> metadata_;

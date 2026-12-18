@@ -30,6 +30,12 @@ void LiveSessionState::setCompileReport(const QStringList &liveNodeLabels, const
     }
 }
 
+void LiveSessionState::setCandidateError(const QString &errorText) {
+    if (assign(errorText_, errorText)) {
+        emit stateChanged();
+    }
+}
+
 void LiveSessionState::setStats(const QString &resolutionText, const QString &streamTimeText,
                                 quint64 framesRendered, quint64 planRevision, quint64 planSwaps,
                                 quint64 underruns, quint64 linkedStates, int batchInFlight,

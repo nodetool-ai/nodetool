@@ -35,10 +35,11 @@ public:
     LivePicturePanel(const LivePicturePanel &) = delete;
     LivePicturePanel &operator=(const LivePicturePanel &) = delete;
 
-    // Optional custom native surface provider (defaults to platform Metal/HWND/X11
+    // Optional custom native surface provider (defaults to platform Metal/HWND/X11/Wayland
     // extraction, returning LiveSurfaceKind::None under offscreen QPA).
     using SurfaceProvider = std::function<LiveSurfaceTarget(QWindow *)>;
     void setSurfaceProvider(SurfaceProvider provider);
+    bool hasCustomSurfaceProvider() const noexcept { return static_cast<bool>(surfaceProvider_); }
 
     // Extracts (and on macOS attaches) the native platform surface handle for
     // the picture QWindow. Returns LiveSurfaceKind::None under offscreen QPA.
@@ -46,6 +47,7 @@ public:
 
     // True when running under Qt's offscreen platform plugin (no native GPU surface).
     bool isOffscreenPlatform() const noexcept { return offscreenPlatform_; }
+    bool isSurfaceAttached() const noexcept { return surfaceAttached_; }
 
     // Invokes the detach callback synchronously if a surface is currently
     // attached. Safe to call multiple times (idempotent).
@@ -70,11 +72,15 @@ public:
 signals:
     void surfaceResized(int physicalWidth, int physicalHeight);
     void aboutToDestroySurface();
+    void surfaceRecreated();
+    void panelVisibilityChanged(bool visible);
     void panelClosed();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     class OffscreenCanvas;
@@ -93,6 +99,7 @@ private:
     double backingScale_ = 1.0;
     double maxRefreshHz_ = 60.0;
     bool surfaceAttached_ = false;
+    bool destroying_ = false;
     SurfaceProvider surfaceProvider_;
     std::function<void()> detachCallback_;
 };

@@ -273,6 +273,7 @@ void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
   // A local daemon host has no remote server to fall back to, and all stored
   // assets live on this machine (in the asset store or project folders).
   options.allowAnyProject = true;
+  m_allowAnyProject = true;
   m_localEvents = {};
   m_local = nodetool::runs::local::make(std::move(options));
   m_localEvents = m_local->watch(m_receiver, [self = QPointer<RunController>(this)](const nodetool::runs::RunEvent &event) {

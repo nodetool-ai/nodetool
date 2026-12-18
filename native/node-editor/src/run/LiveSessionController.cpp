@@ -19,8 +19,12 @@
 #include <QMetaObject>
 #include <QUuid>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 namespace nodetool::node_editor {
@@ -243,10 +247,120 @@ std::unique_ptr<LiveSessionHandle> openGraphRunnerLiveSession(
 #endif
 }
 
+struct LiveSessionController::ReadbackWorker final {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool stop = false;
+    bool requested = false;
+    std::shared_ptr<LiveSessionHandle> session;
+    std::weak_ptr<MessageBridge> bridge;
+    std::atomic<bool> inFlight{false};
+    std::thread thread;
+
+    ReadbackWorker() = default;
+    ReadbackWorker(const ReadbackWorker &) = delete;
+    ReadbackWorker &operator=(const ReadbackWorker &) = delete;
+    ReadbackWorker(ReadbackWorker &&) = delete;
+    ReadbackWorker &operator=(ReadbackWorker &&) = delete;
+
+    ~ReadbackWorker() {
+        try {
+            stopAndJoin();
+        } catch (...) {
+            std::fputs("LiveSessionController::ReadbackWorker::~ReadbackWorker caught exception\n", stderr);
+        }
+    }
+
+    bool trigger(std::shared_ptr<LiveSessionHandle> sess, std::weak_ptr<MessageBridge> br) {
+        if (!sess || inFlight.exchange(true, std::memory_order_acq_rel)) {
+            return false;
+        }
+        if (!thread.joinable()) {
+            stop = false;
+            thread = std::thread([this]() { run(); });
+        }
+        {
+            std::lock_guard lock(mutex);
+            session = std::move(sess);
+            bridge = std::move(br);
+            requested = true;
+        }
+        cv.notify_one();
+        return true;
+    }
+
+    void stopAndJoin() {
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+            requested = false;
+            session.reset();
+            bridge.reset();
+        }
+        cv.notify_one();
+        if (thread.joinable()) {
+            thread.join();
+        }
+        inFlight.store(false, std::memory_order_release);
+    }
+
+private:
+    void run() {
+        for (;;) {
+            std::shared_ptr<LiveSessionHandle> localSession;
+            std::weak_ptr<MessageBridge> localBridge;
+            {
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [this]() { return stop || requested; });
+                if (stop) {
+                    return;
+                }
+                requested = false;
+                localSession = std::move(session);
+                localBridge = std::move(bridge);
+            }
+            if (localSession) {
+                try {
+                    std::vector<std::uint8_t> rgba;
+                    std::uint32_t w = 0;
+                    std::uint32_t h = 0;
+                    if (localSession->readLastFrameRgba(rgba, w, h) && w > 0 && h > 0
+                        && w <= 16384u && h <= 16384u
+                        && rgba.size() >= static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u) {
+                        const auto stride = static_cast<qsizetype>(w) * 4;
+                        const QImage view(rgba.data(), static_cast<int>(w), static_cast<int>(h),
+                                          stride, QImage::Format_RGBA8888);
+                        QImage copy = view.copy();
+                        if (auto *app = QCoreApplication::instance()) {
+                            QMetaObject::invokeMethod(
+                                app,
+                                [localBridge, copy = std::move(copy)]() noexcept {
+                                    try {
+                                        if (const auto locked = localBridge.lock(); locked && locked->owner) {
+                                            locked->owner->deliverOffscreenFrame(copy);
+                                        }
+                                    } catch (...) {
+                                        std::fputs("LiveSessionController offscreen frame delivery caught exception\n", stderr);
+                                    }
+                                },
+                                Qt::QueuedConnection);
+                        }
+                    }
+                } catch (...) {
+                    std::fputs("LiveSessionController offscreen readback caught exception\n", stderr);
+                }
+            }
+            localSession.reset();
+            inFlight.store(false, std::memory_order_release);
+        }
+    }
+};
+
 LiveSessionController::LiveSessionController(LiveSessionState *state, QObject *parent)
     : QObject(parent),
       state_(state),
-      factory_(openGraphRunnerLiveSession) {
+      factory_(openGraphRunnerLiveSession),
+      readbackWorker_(std::make_unique<ReadbackWorker>()) {
     // 4 Hz UI telemetry refresh (design section 14.1).
     pollTimer_.setInterval(250);
     connect(&pollTimer_, &QTimer::timeout, this, &LiveSessionController::syncNow);
@@ -272,14 +386,28 @@ bool LiveSessionController::isLiveOutputNodeType(const QString &type) {
            || type == QLatin1String("nodetool.audio.realtime.AudioOutput");
 }
 
-bool LiveSessionController::hasLiveOutput(const schema::Graph &graph) {
+bool LiveSessionController::hasVideoOutput(const schema::Graph &graph) {
     for (const auto &nodeBox : graph.nodes) {
         const auto &node = nodeBox.get();
-        if (!isBypassedNode(node) && isLiveOutputNodeType(node.type)) {
+        if (!isBypassedNode(node) && node.type == QLatin1String("nodetool.live.VideoOut")) {
             return true;
         }
     }
     return false;
+}
+
+bool LiveSessionController::hasAudioOutput(const schema::Graph &graph) {
+    for (const auto &nodeBox : graph.nodes) {
+        const auto &node = nodeBox.get();
+        if (!isBypassedNode(node) && node.type == QLatin1String("nodetool.audio.realtime.AudioOutput")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool LiveSessionController::hasLiveOutput(const schema::Graph &graph) {
+    return hasVideoOutput(graph) || hasAudioOutput(graph);
 }
 
 QSize LiveSessionController::sessionPictureSize(const schema::Graph &graph, QSize defaultSize) {
@@ -369,20 +497,45 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     opts.startPlaying = preferences_.startPlaying;
     opts.adaptiveQuality = preferences_.adaptiveQuality;
 
+    const bool hasVideo = hasVideoOutput(graph);
+    const bool hasAudio = hasAudioOutput(graph);
+    needsVideoSurface_ = hasVideo;
+
     const bool offscreen = QGuiApplication::platformName() == QLatin1String("offscreen");
     const bool nullAudioEnv = qEnvironmentVariable("NODETOOL_LIVE_NULL_AUDIO") == QLatin1String("1");
     if (preferences_.audioMode.has_value()) {
         opts.audio = *preferences_.audioMode;
+    } else if (!hasAudio || offscreen || nullAudioEnv) {
+        // S11: Video-only graphs and headless runs use the null audio backend.
+        opts.audio = LiveAudioMode::Null;
     } else {
-        opts.audio = (offscreen || nullAudioEnv) ? LiveAudioMode::Null : LiveAudioMode::System;
+        opts.audio = LiveAudioMode::System;
     }
     if (const QString audioDeviceEnv = qEnvironmentVariable("NODETOOL_LIVE_AUDIO_DEVICE").trimmed();
         !audioDeviceEnv.isEmpty()) {
         opts.audioDeviceName = audioDeviceEnv.toStdString();
     }
 
-    if (panel_ && !preferences_.forceTextureTarget) {
+    // S11: Only request a native GPU surface when the graph has a VideoOut sink.
+    if (hasVideo && panel_ && !preferences_.forceTextureTarget) {
         opts.surface = panel_->ensureNativeSurface();
+        // A12 / S6: When a native surface is required (non-offscreen platform or
+        // custom surface provider) and cannot be created, fail explicitly rather
+        // than silently presenting a blank unreadable texture target.
+        const bool requiresNativeSurface = !panel_->isOffscreenPlatform() || panel_->hasCustomSurfaceProvider();
+        if (requiresNativeSurface && !opts.surface.valid()) {
+            const QString msg = tr("Could not create a native presentation surface for the live picture window.");
+            lastError_ = msg;
+            if (error) {
+                *error = msg;
+            }
+            if (state_) {
+                state_->setSessionState(false, false, tr("Error"), msg);
+            }
+            emit errorOccurred(msg);
+            panel_.clear();
+            return false;
+        }
     }
 
     // Native-rules #11, #12: worker threads never touch QObject/QPointer or raw `this`.
@@ -432,11 +585,17 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
         return false;
     }
 
-    session_ = std::move(handle);
+    session_ = std::shared_ptr<LiveSessionHandle>(std::move(handle));
     surfaceAttached_ = opts.surface.valid();
     playing_ = opts.startPlaying;
     lastError_.clear();
     lastReportRevision_ = 0;
+    lastReportOk_ = true;
+    lastReportDiagCount_ = 0;
+    lastRequestedReadbackFrame_ = 0;
+    activeWritableParams_.clear();
+    activeDrafts_.clear();
+    pollingSuspended_ = panel_ && !panel_->isVisible();
 
     if (panel_) {
         const QPointer<LiveSessionController> self(this);
@@ -450,6 +609,16 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
                 self->session_->resizeSurface(w, h);
             }
         });
+        connect(panel_, &LivePicturePanel::surfaceRecreated, this, [self]() {
+            if (self) {
+                self->reattachSurface();
+            }
+        });
+        connect(panel_, &LivePicturePanel::panelVisibilityChanged, this, [self](bool visible) {
+            if (self) {
+                self->setPollingSuspended(!visible);
+            }
+        });
     }
 
     snapshotGraph(graph);
@@ -458,7 +627,9 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     if (state_) {
         state_->setSessionState(true, playing_, playing_ ? tr("Playing") : tr("Paused"));
     }
-    pollTimer_.start();
+    if (!pollingSuspended_) {
+        pollTimer_.start();
+    }
     syncNow();
     emit activeChanged(true);
     return true;
@@ -473,12 +644,28 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
         return;
     }
 
+    const bool nextNeedsVideo = hasVideoOutput(graph);
+    if (nextNeedsVideo != needsVideoSurface_) {
+        needsVideoSurface_ = nextNeedsVideo;
+        if (!needsVideoSurface_) {
+            if (panel_) {
+                panel_->detachSurfaceNow();
+            }
+            detachSurface();
+        } else {
+            reattachSurface();
+        }
+    }
+
     const bool topoChanged = topologyChanged(graph);
-    if (!topoChanged && !liveNodeIds_.isEmpty()) {
-        // Check if every diff is a scalar property edit on an active live node.
+    if (!topoChanged && !activeWritableParams_.isEmpty()) {
+        // A3: Only confirmed writable parameter bindings take the setParam() fast
+        // path; structural or unknown numeric edits (e.g. Delay.delay_frames or
+        // VideoOut.width) flow through update() so the compiler recompiles.
         struct ScalarEdit {
             QString nodeId;
             QString field;
+            QJsonValue value;
             std::string valueJson;
         };
         QList<ScalarEdit> scalarEdits;
@@ -495,8 +682,6 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
             if (nextData == it->data) {
                 continue;
             }
-            // Non-live / batch node edits must trigger update() so dirty batch
-            // regions re-run through the compiler's inputHash check.
             if (!liveNodeIds_.contains(node.id)) {
                 canUseFastParamPath = false;
                 break;
@@ -514,12 +699,16 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
                 if (oldVal == newVal) {
                     continue;
                 }
+                if (!activeWritableParams_.contains({node.id, key})) {
+                    canUseFastParamPath = false;
+                    break;
+                }
                 const auto encoded = serializeScalarParam(newVal);
                 if (!encoded.has_value()) {
                     canUseFastParamPath = false;
                     break;
                 }
-                scalarEdits.push_back({node.id, key, *encoded});
+                scalarEdits.push_back({node.id, key, newVal, *encoded});
             }
             if (!canUseFastParamPath) {
                 break;
@@ -529,12 +718,21 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
         if (canUseFastParamPath) {
             snapshotGraph(graph);
             for (const auto &edit : scalarEdits) {
-                session_->setParam(edit.nodeId.toStdString(), edit.field.toStdString(), edit.valueJson);
+                const QPair<QString, QString> paramKey{edit.nodeId, edit.field};
+                const auto draftIt = activeDrafts_.find(paramKey);
+                const bool alreadyPushed = (draftIt != activeDrafts_.end() && draftIt.value() == edit.value);
+                if (draftIt != activeDrafts_.end()) {
+                    activeDrafts_.erase(draftIt);
+                }
+                if (!alreadyPushed) {
+                    session_->setParam(edit.nodeId.toStdString(), edit.field.toStdString(), edit.valueJson);
+                }
             }
             return;
         }
     }
 
+    activeDrafts_.clear();
     snapshotGraph(graph);
     session_->update(serializeGraphJson(graph));
 }
@@ -543,17 +741,37 @@ void LiveSessionController::onParamDraft(const QString &nodeId, const QString &f
     if (!session_ || nodeId.isEmpty() || field.isEmpty()) {
         return;
     }
-    // Batch/stopped node edits must flow through onGraphEdited -> update() so
-    // dirty batch regions re-run; only live nodes take the fast setParam path.
-    if (!liveNodeIds_.isEmpty() && !liveNodeIds_.contains(nodeId)) {
+    // A3: Only confirmed writable parameter bindings take the setParam() draft path.
+    if (!activeWritableParams_.contains({nodeId, field})) {
         return;
     }
     const auto encoded = serializeScalarParam(value);
     if (!encoded.has_value()) {
         return;
     }
-    if (auto it = trackedNodes_.find(nodeId); it != trackedNodes_.end()) {
-        it->data.insert(field, value);
+    // A10 / S7: Keep draft previews separate from committed trackedNodes_ values
+    // so Escape / gesture cancellation can restore the committed value cleanly.
+    activeDrafts_.insert({nodeId, field}, value);
+    session_->setParam(nodeId.toStdString(), field.toStdString(), *encoded);
+}
+
+void LiveSessionController::onParamDraftCancelled(const QString &nodeId, const QString &field) {
+    if (!session_ || nodeId.isEmpty() || field.isEmpty()) {
+        return;
+    }
+    const QPair<QString, QString> key{nodeId, field};
+    activeDrafts_.remove(key);
+    if (!activeWritableParams_.contains(key)) {
+        return;
+    }
+    const auto it = trackedNodes_.constFind(nodeId);
+    if (it == trackedNodes_.constEnd()) {
+        return;
+    }
+    const QJsonValue committed = it->data.value(field);
+    const auto encoded = serializeScalarParam(committed);
+    if (!encoded.has_value()) {
+        return;
     }
     session_->setParam(nodeId.toStdString(), field.toStdString(), *encoded);
 }
@@ -597,10 +815,51 @@ void LiveSessionController::detachSurface() {
     surfaceAttached_ = false;
 }
 
+void LiveSessionController::reattachSurface() {
+    if (!session_ || !panel_ || surfaceAttached_ || !needsVideoSurface_ || preferences_.forceTextureTarget) {
+        return;
+    }
+    const LiveSurfaceTarget target = panel_->ensureNativeSurface();
+    if (!target.valid()) {
+        return;
+    }
+    std::string attachErr;
+    if (session_->attachSurface(target, &attachErr)) {
+        surfaceAttached_ = true;
+        syncNow();
+        return;
+    }
+    panel_->detachSurfaceNow();
+    if (!attachErr.empty()) {
+        lastError_ = QString::fromStdString(attachErr);
+        if (state_) {
+            state_->setCandidateError(lastError_);
+        }
+        emit errorOccurred(lastError_);
+    }
+}
+
+void LiveSessionController::setPollingSuspended(bool suspended) {
+    if (pollingSuspended_ == suspended) {
+        return;
+    }
+    pollingSuspended_ = suspended;
+    if (suspended) {
+        pollTimer_.stop();
+    } else if (session_) {
+        pollTimer_.start();
+        syncNow();
+    }
+}
+
 void LiveSessionController::close() {
     pollTimer_.stop();
     if (bridge_) {
         bridge_->owner = nullptr;
+    }
+    // Join any offscreen readback worker BEFORE tearing down session_ / runner_.
+    if (readbackWorker_) {
+        readbackWorker_->stopAndJoin();
     }
     // Always detach the surface BEFORE destroying the session or window (design section 7).
     if (panel_) {
@@ -615,10 +874,17 @@ void LiveSessionController::close() {
     runner_.reset();
     panel_.clear();
     playing_ = false;
+    needsVideoSurface_ = false;
+    pollingSuspended_ = false;
     lastError_.clear();
     lastReportRevision_ = 0;
+    lastReportOk_ = true;
+    lastReportDiagCount_ = 0;
+    lastRequestedReadbackFrame_ = 0;
     trackedNodes_.clear();
     trackedEdges_.clear();
+    activeWritableParams_.clear();
+    activeDrafts_.clear();
 
     if (!liveNodeIds_.isEmpty()) {
         liveNodeIds_.clear();
@@ -637,26 +903,37 @@ void LiveSessionController::syncNow() {
         return;
     }
     const auto report = session_->lastCompileReport();
-    if (report.revision != lastReportRevision_ || (report.revision == 0 && (!report.liveNodeIds.empty() || !report.diagnostics.empty()))) {
+    if (report.revision != lastReportRevision_
+        || report.ok != lastReportOk_
+        || report.diagnostics.size() != lastReportDiagCount_
+        || (report.revision == 0 && (!report.liveNodeIds.empty() || !report.diagnostics.empty()))) {
         lastReportRevision_ = report.revision;
+        lastReportOk_ = report.ok;
+        lastReportDiagCount_ = report.diagnostics.size();
         applyCompileReport(report);
     }
     const auto s = session_->stats();
     applyStats(s);
+    requestOffscreenReadbackIfNeeded(s.framesRendered);
+}
 
-    // On offscreen QPA without an attached presentation surface, show the latest
-    // texture target frame inside the offscreen fallback canvas.
-    if (panel_ && panel_->isOffscreenPlatform() && !surfaceAttached_ && s.framesRendered > 0) {
-        std::vector<std::uint8_t> rgba;
-        std::uint32_t w = 0;
-        std::uint32_t h = 0;
-        if (session_->readLastFrameRgba(rgba, w, h) && w > 0 && h > 0
-            && rgba.size() >= static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u) {
-            QImage frame(rgba.data(), static_cast<int>(w), static_cast<int>(h),
-                         static_cast<int>(w * 4u), QImage::Format_RGBA8888);
-            panel_->setOffscreenFrame(frame.copy());
-        }
+void LiveSessionController::requestOffscreenReadbackIfNeeded(std::uint64_t framesRendered) {
+    // S12 / A13: Perform offscreen readback off the GUI thread (at most 1 in
+    // flight) and suspend when the panel/tab is hidden.
+    if (!session_ || !panel_ || !readbackWorker_ || pollingSuspended_ || surfaceAttached_ || !needsVideoSurface_
+        || !panel_->isOffscreenPlatform() || framesRendered == 0 || framesRendered == lastRequestedReadbackFrame_) {
+        return;
     }
+    if (readbackWorker_->trigger(session_, bridge_)) {
+        lastRequestedReadbackFrame_ = framesRendered;
+    }
+}
+
+void LiveSessionController::deliverOffscreenFrame(const QImage &frame) {
+    if (!session_ || !panel_ || surfaceAttached_ || pollingSuspended_) {
+        return;
+    }
+    panel_->setOffscreenFrame(frame);
 }
 
 LiveSessionStatsSnapshot LiveSessionController::stats() const {
@@ -739,6 +1016,26 @@ void LiveSessionController::handleSessionMessage(const QByteArray &messageJson) 
 }
 
 void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &report) {
+    // A4 / S8: A failed candidate compile leaves the previous plan running.
+    // Surface candidate diagnostics without wiping active live-node badges or
+    // active writable parameter bindings.
+    if (!report.ok) {
+        QString errMsg;
+        if (!report.diagnostics.empty()) {
+            const auto &d = report.diagnostics.front();
+            errMsg = QString::fromStdString(d.detail.empty() ? d.reason : d.detail);
+        }
+        if (errMsg.isEmpty()) {
+            errMsg = tr("Live graph compilation failed; previous plan remains active.");
+        }
+        lastError_ = errMsg;
+        if (state_) {
+            state_->setCandidateError(lastError_);
+        }
+        emit errorOccurred(lastError_);
+        return;
+    }
+
     QSet<QString> nextLive;
     QStringList liveLabels;
     for (const auto &idStd : report.liveNodeIds) {
@@ -757,13 +1054,17 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
                                              : QStringLiteral("%1: %2").arg(label, detail));
     }
 
-    if (!report.ok && !report.diagnostics.empty()) {
-        const auto &d = report.diagnostics.front();
-        lastError_ = QString::fromStdString(d.detail.empty() ? d.reason : d.detail);
-        emit errorOccurred(lastError_);
-    } else if (report.ok) {
-        lastError_.clear();
+    QSet<QPair<QString, QString>> nextWritable;
+    for (const auto &binding : report.writableParams) {
+        const QString nid = QString::fromStdString(binding.nodeId);
+        const QString fld = QString::fromStdString(binding.field);
+        if (!nid.isEmpty() && !fld.isEmpty()) {
+            nextWritable.insert({nid, fld});
+        }
     }
+    activeWritableParams_ = std::move(nextWritable);
+
+    lastError_.clear();
 
     const QString liveSummary = liveLabels.isEmpty()
                                     ? tr("No live nodes")
@@ -772,7 +1073,7 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
 
     if (state_) {
         state_->setCompileReport(liveLabels, stoppedLines, liveSummary, stoppedSummary);
-        state_->setSessionState(true, playing_, playing_ ? tr("Playing") : tr("Paused"), lastError_);
+        state_->setSessionState(true, playing_, playing_ ? tr("Playing") : tr("Paused"), {});
     }
 
     if (nextLive != liveNodeIds_) {

@@ -73,6 +73,11 @@ struct LiveStoppedNodeInfo {
     std::string detail;
 };
 
+struct LiveParamBindingSnapshot {
+    std::string nodeId;
+    std::string field;
+};
+
 struct LiveCompileReportSnapshot {
     std::uint64_t revision = 0;
     bool ok = false;
@@ -80,6 +85,7 @@ struct LiveCompileReportSnapshot {
     std::vector<LiveStoppedNodeInfo> stoppedNodes;
     std::vector<LiveStoppedNodeInfo> diagnostics;
     std::vector<std::string> batchRegionIds;
+    std::vector<LiveParamBindingSnapshot> writableParams;
 };
 
 struct LiveSessionStatsSnapshot {

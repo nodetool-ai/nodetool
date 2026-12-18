@@ -134,6 +134,39 @@ size_t WorkflowSession::finishLocalRunJobs(std::chrono::steady_clock::time_point
   return RunController::finishLocalRunJobs(deadline);
 }
 bool WorkflowSession::localRunnerReady() const { return m_runs.localReady(); }
+std::shared_ptr<gr::GraphRunner> WorkflowSession::localGraphRunner() const { return m_runs.runner(); }
+bool WorkflowSession::allowsProjectLocally(const schema::WorkflowResponse &snapshot, QString *reason) const {
+  const QString project = runProjectTyped(snapshot);
+  if (m_runs.allowsProjectLocally(project)) {
+    return true;
+  }
+  if (reason) {
+    *reason = tr("Live sessions require Personal or a local project folder.");
+  }
+  return false;
+}
+bool WorkflowSession::admitsLiveLocally(const schema::WorkflowResponse &snapshot, QString *reason) const {
+  if (!m_runs.localReady() || !m_runs.runner()) {
+    if (reason) {
+      *reason = tr("Local live runner is unavailable.");
+    }
+    return false;
+  }
+  if (!allowsProjectLocally(snapshot, reason)) {
+    return false;
+  }
+  const QString project = runProjectTyped(snapshot);
+  const auto workflowJson = QJsonDocument(snapshot.toJson()).toJson(QJsonDocument::Compact); // json-boundary: live admission check
+  if (!m_runs.admitsLocally(workflowJson, project)) {
+    if (reason) {
+      *reason = !m_runs.runnerSupports(workflowJson)
+                    ? tr("Local live runner does not support all nodes in this graph.")
+                    : tr("This live workflow uses assets that are not available locally.");
+    }
+    return false;
+  }
+  return true;
+}
 QString WorkflowSession::runProjectTyped(const schema::WorkflowResponse &snapshot) const {
   const auto id = snapshot.project_id().value_or(QString{});
   return id.isEmpty() ? m_openProject : id;

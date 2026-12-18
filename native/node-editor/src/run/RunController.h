@@ -66,6 +66,12 @@ public:
   static QString guestBundlePath();
   // Shared in-process GraphRunner for the guest bundle, or null. UI thread only.
   static std::shared_ptr<gr::GraphRunner> localRunner();
+  // This tab's configured GraphRunner (including daemon asset resolver & workspace
+  // context when setLocalHost has bound a daemon host). UI thread only.
+  std::shared_ptr<gr::GraphRunner> runner() const { return m_runner; }
+  bool allowsProjectLocally(const QString &project) const {
+    return m_allowAnyProject || isPersonalProject(project);
+  }
   // runs::local::finishHostJobs: gives native host jobs of local runs until
   // `deadline`. Returns how many lane threads still run a job. While any
   // does, the caller ends the process with std::quick_exit.
@@ -143,6 +149,7 @@ private:
   nodetool::runs::LinkState m_link = nodetool::runs::LinkState::Down;
   int m_attempt = 0;
   bool m_everReady = false;
+  bool m_allowAnyProject = false;
   QHash<QString, TrackedRun> m_runs;
   QSet<QString> m_inProcess;
   quint64 m_order = 0;

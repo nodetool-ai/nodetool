@@ -250,6 +250,8 @@ signals:
   void inlineExpandRequested(QtNodes::NodeId id, const QString &name);
   // A card slider drag moved to a value it has not committed yet.
   void sliderDraftChanged(QtNodes::NodeId id, const QString &name, double value);
+  // A card slider drag was cancelled (Escape / focus loss) before commit.
+  void sliderDraftCancelled(QtNodes::NodeId id, const QString &name);
   void looseWireDropped(QtNodes::NodeId node, QtNodes::PortType port, QtNodes::PortIndex index,
                         const QPointF &position);
   // A right-click on a handle opens its connection menu (web NodeOutput.tsx:66-84, PropertyField.tsx:165-180).

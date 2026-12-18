@@ -61,6 +61,7 @@ public:
     void setSessionState(bool active, bool playing, const QString &statusText, const QString &errorText = {});
     void setCompileReport(const QStringList &liveNodeLabels, const QStringList &stoppedNodeLabels,
                           const QString &liveSummary, const QString &stoppedSummary);
+    void setCandidateError(const QString &errorText);
     void setStats(const QString &resolutionText, const QString &streamTimeText,
                   quint64 framesRendered, quint64 planRevision, quint64 planSwaps,
                   quint64 underruns, quint64 linkedStates, int batchInFlight,
