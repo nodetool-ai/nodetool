@@ -239,8 +239,29 @@ so internal or uncaptured errors latch through `uncapturedErrorCallbackInfo`
 and fail `healthy()`). No error scope is ever pushed concurrently on a shared
 live device. Both `LiveSession`'s prepare thread and `OfflineGpu::prepare`
 validate custom shaders before publishing or activating a candidate plan, and
-`loadPlan` verifies canonical wrapped WGSL, entry points, line offsets,
-register widths, node ownership, and the SHA-256 module digest at load time.
+`loadPlan` verifies canonical wrapped WGSL, entry points, line offsets, the
+mandatory standard uniform prefix (`time`, `dt`, `resolution`, `beats`,
+`frame`), `ControlExecutor` arity and register widths, node ownership, and the
+SHA-256 module digest at load time.
+
+### Live-session validation vs. WP19 live-presenter handoff boundary (RT-F44)
+
+`LiveSession::open` registers the format-1 GPU shader catalog (plus built-in
+alpha conversion modules) so mixed plans combining `CustomShader` passes with
+catalog passes (such as `color.invert@1`) validate and activate cleanly on the
+prepare thread. Under `NT_REALTIME_OFFLINE_GPU=ON`, `LiveSession`'s prepare
+thread validates render-domain controls and compiles custom WGSL modules on its
+private `CustomShaderCompiler` device before mutating state stores or
+publishing a candidate plan revision; under `NT_REALTIME_OFFLINE_GPU=OFF`,
+live custom shaders reject cleanly with `reason: "unsupported"`.
+
+Live shared-device GPU execution and presentation of custom shader passes live
+at the WP19 live-presenter integration boundary: once WP19 connects the live
+render loop/presenter to `LiveSession` and upstream WebGPU exposes non-stubbed
+asynchronous compilation (`wgpuShaderModuleGetCompilationInfo` and
+`wgpuDeviceCreateRenderPipelineAsync`), shared-device compilation replaces the
+private prepare-thread compiler without changing the plan IR, line-mapping
+contract, or `DeviceLostSignal` recovery interface.
 
 When WGSL parsing, type checking, or pipeline creation fails,
 `mapCustomShaderError` parses Naga's wrapped line and column numbers, subtracts

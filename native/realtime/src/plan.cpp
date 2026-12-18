@@ -1,4 +1,5 @@
 #include "nodetool/realtime/plan.h"
+#include "nodetool/realtime/control.h"
 #include "nodetool/realtime/custom_shader.h"
 #include "plan_schema.h"
 #include <algorithm>
@@ -230,47 +231,17 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         reject(customErr->node, customErr->reason, customErr->detail);
     }
 
-    // Infer render-domain register widths in topological order only when custom
-    // shaders are present, so uniform width mismatches fail at load time (A11/S3).
-    std::unordered_map<unsigned, unsigned> renderRegisterWidths;
+    // Validate render-domain control arity, constant widths, scalar-only ops,
+    // and vector broadcasting via ControlExecutor when custom shaders are
+    // present, using its prepared register widths as the single source of truth (AC2/SC1).
+    std::unique_ptr<ControlExecutor> validatedRenderControl;
     if (!customDefs.empty()) {
-        std::vector<std::size_t> indeg(ops.size(), 0);
-        for (const auto& targets : controlEdges) {
-            for (const auto target : targets) { ++indeg[target]; }
+        auto prepared = ControlExecutor::prepare(plan, ControlDomain::render);
+        if (!prepared.executor) {
+            const auto err = prepared.error.value_or(Diagnostic{"$control", "control_width", "Invalid render control graph"});
+            reject(err.node, err.reason, err.detail);
         }
-        std::queue<std::size_t> q;
-        for (std::size_t i = 0; i < indeg.size(); ++i) {
-            if (indeg[i] == 0) { q.push(i); }
-        }
-        while (!q.empty()) {
-            const auto idx = q.front();
-            q.pop();
-            const auto& op = *ops[idx];
-            if (op["domain"] == "render") {
-                const auto opName = op["op"].get<std::string>();
-                unsigned width = 1;
-                if (opName == "constant") {
-                    width = static_cast<unsigned>(op["values"].size());
-                } else if (opName == "vec2") {
-                    width = 2;
-                } else if (opName == "vec3") {
-                    width = 3;
-                } else if (opName == "vec4") {
-                    width = 4;
-                } else {
-                    for (const auto& input : op["in"]) {
-                        const auto found = renderRegisterWidths.find(input.get<unsigned>());
-                        if (found != renderRegisterWidths.end()) {
-                            width = std::max(width, found->second);
-                        }
-                    }
-                }
-                renderRegisterWidths[op["out"].get<unsigned>()] = width;
-            }
-            for (const auto target : controlEdges[idx]) {
-                if (--indeg[target] == 0) { q.push(target); }
-            }
-        }
+        validatedRenderControl = std::move(prepared.executor);
     }
     std::vector<std::vector<std::size_t>> renderEdges(passes.size());
     for (std::size_t i = 0; i < passes.size(); ++i) {
@@ -297,8 +268,8 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
             const auto reg = pass["uniforms"][u].get<unsigned>();
             if (!registers.contains("render:" + std::to_string(reg))) { reject(name, "register", "Uniform has no render-domain producer"); }
             if (customDef != nullptr) {
-                const auto widthIt = renderRegisterWidths.find(reg);
-                const unsigned actualWidth = widthIt != renderRegisterWidths.end() ? widthIt->second : 0u;
+                const auto regs = validatedRenderControl->registers();
+                const unsigned actualWidth = reg < regs.size() ? regs[reg].width : 0u;
                 const auto& field = customDef->uniforms[u];
                 if (actualWidth != field.width) {
                     reject(name, "uniform_width",

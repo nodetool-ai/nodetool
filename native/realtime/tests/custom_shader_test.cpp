@@ -7,7 +7,9 @@
 #include "nodetool/realtime/plan.h"
 #include "nodetool/realtime/render.h"
 
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -275,6 +277,179 @@ void testPlanLoaderValidation() {
         const auto res = loadPlan(bad.dump(), registry);
         require(!res.plan && res.error && res.error->node == "other_pass" && res.error->reason == "custom_shader",
                 "A12: pass node differing from custom shader definition node must reject");
+    }
+
+    // Negative control 13 (A5/S2 partial): missing mandatory standard uniform prefix (time/dt/resolution/beats/frame) must reject.
+    {
+        const std::vector<CustomShaderInputBinding> inputs = {{"image0", "linear", "premultiplied", true}};
+        const std::vector<CustomShaderUniformSpec> shortUniforms = {
+            {"time", "f32", 0, 1, false},
+            {"dt", "f32", 4, 1, false},
+            {"resolution", "vec2f", 8, 2, false},
+            {"frame", "f32", 16, 1, false} // missing beats!
+        };
+        const auto canonicalShort = buildCanonicalCustomShader("fx_shader", goodSrc, inputs, shortUniforms, 24);
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["module"] = canonicalShort.module;
+        bad["render"]["customShaders"][0]["wgsl"] = canonicalShort.wgsl;
+        bad["render"]["customShaders"][0]["sourceLineOffset"] = canonicalShort.sourceLineOffset;
+        bad["render"]["customShaders"][0]["sourceLineCount"] = canonicalShort.sourceLineCount;
+        bad["render"]["customShaders"][0]["uniforms"] = {
+            {{"name", "time"}, {"type", "f32"}, {"offset", 0}},
+            {{"name", "dt"}, {"type", "f32"}, {"offset", 4}},
+            {{"name", "resolution"}, {"type", "vec2f"}, {"offset", 8}},
+            {{"name", "frame"}, {"type", "f32"}, {"offset", 16}}
+        };
+        bad["render"]["customShaders"][0]["uniformSize"] = 24;
+        bad["render"]["passes"][0]["module"] = canonicalShort.module;
+        bad["render"]["passes"][0]["uniforms"] = {0, 1, 2, 4};
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "A5/S2: custom shader omitting mandatory standard uniform prefix must reject");
+    }
+
+    // AC2/SC1: ControlExecutor arity, width, stateful scalar-only, constant-width, and scalar-broadcast rules at loadPlan.
+    {
+        const std::vector<CustomShaderInputBinding> inputs = {{"image0", "linear", "premultiplied", true}};
+        const std::vector<CustomShaderUniformSpec> vec3Uniforms = {
+            {"time", "f32", 0, 1, false},
+            {"dt", "f32", 4, 1, false},
+            {"resolution", "vec2f", 8, 2, false},
+            {"beats", "f32", 16, 1, false},
+            {"frame", "f32", 20, 1, false},
+            {"tint", "vec3f", 32, 3, false}
+        };
+        const auto canonicalVec3 = buildCanonicalCustomShader("fx_shader", goodSrc, inputs, vec3Uniforms, 48);
+        auto makeVec3Plan = [&]() {
+            Plan p = valid;
+            p["render"]["customShaders"][0]["module"] = canonicalVec3.module;
+            p["render"]["customShaders"][0]["wgsl"] = canonicalVec3.wgsl;
+            p["render"]["customShaders"][0]["sourceLineOffset"] = canonicalVec3.sourceLineOffset;
+            p["render"]["customShaders"][0]["sourceLineCount"] = canonicalVec3.sourceLineCount;
+            p["render"]["customShaders"][0]["uniforms"] = {
+                {{"name", "time"}, {"type", "f32"}, {"offset", 0}},
+                {{"name", "dt"}, {"type", "f32"}, {"offset", 4}},
+                {{"name", "resolution"}, {"type", "vec2f"}, {"offset", 8}},
+                {{"name", "beats"}, {"type", "f32"}, {"offset", 16}},
+                {{"name", "frame"}, {"type", "f32"}, {"offset", 20}},
+                {{"name", "tint"}, {"type", "vec3f"}, {"offset", 32}}
+            };
+            p["render"]["customShaders"][0]["uniformSize"] = 48;
+            p["render"]["passes"][0]["module"] = canonicalVec3.module;
+            return p;
+        };
+
+        // 1. Negative: add(vec2, vec3) feeding vec3f uniform must reject with control_width.
+        Plan badAdd = makeVec3Plan();
+        badAdd["control"]["registers"] = 8;
+        badAdd["control"]["ops"].push_back({{"node", "v3"}, {"op", "constant"}, {"domain", "render"}, {"out", 6}, {"in", Plan::array()}, {"values", {1.0, 2.0, 3.0}}});
+        badAdd["control"]["ops"].push_back({{"node", "bad_add"}, {"op", "add"}, {"domain", "render"}, {"out", 7}, {"in", {2, 6}}, {"values", Plan::array()}});
+        badAdd["render"]["passes"][0]["uniforms"] = {0, 1, 2, 3, 4, 7};
+        const auto addRes = loadPlan(badAdd.dump(), registry);
+        require(!addRes.plan && addRes.error && addRes.error->node == "bad_add" && addRes.error->reason == "control_width",
+                "AC2/SC1: add(vec2, vec3) must reject at loadPlan");
+
+        // 2. Negative: vector-fed vec2(vec2, scalar) must reject with control_width.
+        Plan badPack = valid;
+        badPack["control"]["registers"] = 7;
+        badPack["control"]["ops"].push_back({{"node", "bad_vec2"}, {"op", "vec2"}, {"domain", "render"}, {"out", 6}, {"in", {2, 0}}, {"values", Plan::array()}});
+        badPack["render"]["passes"][0]["uniforms"] = {0, 1, 6, 3, 4, 5};
+        const auto packRes = loadPlan(badPack.dump(), registry);
+        require(!packRes.plan && packRes.error && packRes.error->node == "bad_vec2" && packRes.error->reason == "control_width",
+                "AC2/SC1: vector-fed vec2 must reject at loadPlan");
+
+        // 3. Negative: scalar-only stateful op (counter) fed a vec2 must reject with control_width.
+        Plan badStateful = valid;
+        badStateful["control"]["registers"] = 7;
+        badStateful["control"]["stateful"].push_back({
+            {"node", "bad_cnt"}, {"op", "counter"}, {"stateVersion", 1},
+            {"domain", "render"}, {"out", 6}, {"in", {2, 0}}, {"values", Plan::array()}
+        });
+        badStateful["render"]["passes"][0]["uniforms"] = {0, 1, 2, 3, 4, 6};
+        const auto stRes = loadPlan(badStateful.dump(), registry);
+        require(!stRes.plan && stRes.error && stRes.error->node == "bad_cnt" && stRes.error->reason == "control_width",
+                "AC2/SC1: scalar-only stateful op fed vec2 must reject at loadPlan");
+
+        // 4. Negative: constant with 0 values or >4 values must reject at loadPlan.
+        Plan badConst = valid;
+        badConst["control"]["ops"][5]["values"] = Plan::array();
+        const auto constRes = loadPlan(badConst.dump(), registry);
+        require(!constRes.plan && constRes.error && constRes.error->node == "p0" && constRes.error->reason == "control_values",
+                "AC2/SC1: empty constant values must reject at loadPlan");
+
+        Plan badConstWide = valid;
+        badConstWide["control"]["ops"][5]["values"] = {1.0, 2.0, 3.0, 4.0, 5.0};
+        const auto wideRes = loadPlan(badConstWide.dump(), registry);
+        require(!wideRes.plan && wideRes.error && wideRes.error->node == "p0",
+                "AC2/SC1: 5-lane constant values must reject at loadPlan");
+
+        // 5. Positive: scalar-broadcast add(scalar, vec3) feeding vec3f uniform must pass.
+        Plan goodBroadcast = makeVec3Plan();
+        goodBroadcast["control"]["registers"] = 8;
+        goodBroadcast["control"]["ops"].push_back({{"node", "v3"}, {"op", "constant"}, {"domain", "render"}, {"out", 6}, {"in", Plan::array()}, {"values", {1.0, 2.0, 3.0}}});
+        goodBroadcast["control"]["ops"].push_back({{"node", "bcast_add"}, {"op", "add"}, {"domain", "render"}, {"out", 7}, {"in", {5, 6}}, {"values", Plan::array()}});
+        goodBroadcast["render"]["passes"][0]["uniforms"] = {0, 1, 2, 3, 4, 7};
+        const auto bcastRes = loadPlan(goodBroadcast.dump(), registry);
+        require(bcastRes.plan != nullptr && !bcastRes.error,
+                "AC2/SC1: scalar-broadcast add(scalar, vec3) feeding vec3f uniform should pass");
+    }
+
+    // AC3/SC4: integral JSON floats (e.g. 32.0, 8e0) must be accepted; fractional/negative/overflow must reject.
+    {
+        std::string floatJson = valid.dump();
+        auto replaceOnce = [](std::string& s, const std::string& from, const std::string& to) {
+            const auto pos = s.find(from);
+            if (pos == std::string::npos) { throw std::runtime_error("replaceOnce pattern missing: " + from); }
+            s.replace(pos, from.size(), to);
+        };
+        replaceOnce(floatJson, "\"uniformSize\":32", "\"uniformSize\":32.0");
+        replaceOnce(floatJson, "\"offset\":8", "\"offset\":8e0");
+        replaceOnce(floatJson, "\"sourceLineCount\":3", "\"sourceLineCount\":3.0");
+        const auto okFloat = loadPlan(floatJson, registry);
+        require(okFloat.plan != nullptr && !okFloat.error,
+                "AC3/SC4: schema-valid integral JSON floats (32.0, 8e0, 3.0) must be accepted: " +
+                    (okFloat.error ? okFloat.error->detail : ""));
+
+        // Negative: fractional float.
+        Plan badFrac = valid;
+        badFrac["render"]["customShaders"][0]["uniformSize"] = 32.5;
+        std::unordered_map<std::string, ModuleDefinition> mods;
+        require(extractCustomShaders(badFrac, registry, mods).has_value(),
+                "AC3/SC4: fractional uniformSize must reject");
+
+        // Negative: negative float.
+        Plan badNeg = valid;
+        badNeg["render"]["customShaders"][0]["uniforms"][0]["offset"] = -4.0;
+        mods.clear();
+        require(extractCustomShaders(badNeg, registry, mods).has_value(),
+                "AC3/SC4: negative float offset must reject");
+
+        // Negative: uint32 overflow float.
+        Plan badOverflow = valid;
+        badOverflow["render"]["customShaders"][0]["sourceLineOffset"] = 4294967296.0;
+        mods.clear();
+        require(extractCustomShaders(badOverflow, registry, mods).has_value(),
+                "AC3/SC4: uint32-overflow float sourceLineOffset must reject");
+    }
+
+    // SC2: checked-in TS-generated oracle fixture (non-ASCII node ID + comments) validates verbatim in C++.
+    {
+        const std::string oraclePath = std::string(NT_FIXTURES) + "/custom-shader-ts-oracle.json";
+        std::ifstream in(oraclePath);
+        require(in.good(), "SC2: missing TS oracle fixture: " + oraclePath);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        const std::string oracleJson = ss.str();
+        const auto oracleRes = loadPlan(oracleJson, registry);
+        require(oracleRes.plan != nullptr && !oracleRes.error,
+                "SC2: TS oracle fixture rejected by C++ loadPlan: " +
+                    (oracleRes.error ? (oracleRes.error->node + "/" + oracleRes.error->reason + ": " + oracleRes.error->detail) : ""));
+        Plan tampered = Plan::parse(oracleJson);
+        tampered["render"]["customShaders"][0]["module"] = "custom:shader_%C3%A9_%CF%80%2F1@0000000000000000";
+        tampered["render"]["passes"][0]["module"] = "custom:shader_%C3%A9_%CF%80%2F1@0000000000000000";
+        const auto badOracle = loadPlan(tampered.dump(), registry);
+        require(!badOracle.plan && badOracle.error && badOracle.error->reason == "custom_shader",
+                "SC2: mutated TS oracle digest must reject");
     }
 }
 

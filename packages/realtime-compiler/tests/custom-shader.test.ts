@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import type { GraphData } from "@nodetool-ai/protocol";
@@ -386,5 +388,82 @@ describe("WP21 custom shader compilation & WGSL wrapper", () => {
     edges.push({ source: "fx_1024", sourceHandle: "output", target: "out", targetHandle: "image" });
     const countRes = compileRealtimeGraph(makeInput({ nodes, edges }));
     expect(countRes.status).toBe("error");
+  });
+
+  it("matches the checked-in cross-language TS->C++ oracle fixture byte-for-byte (SC2)", () => {
+    const wgsl = [
+      "// Non-ASCII comment: café π",
+      "/* nested /* block */ comment */",
+      "fn fragment(uv: vec2f) -> vec4f {",
+      "  let a = clamp(uniforms.color.a, 0.0, 1.0);",
+      "  return vec4f(uniforms.color.rgb * a, a);",
+      "}"
+    ].join("\n");
+
+    const descriptors = new Map<string, LiveDescriptor>([
+      [
+        "custom",
+        {
+          kind: "custom-shader",
+          sourceProperty: "code",
+          defaultSource: wgsl,
+          output: "output",
+          textureInputs: {
+            image0: { colorSpace: "linear", alpha: "premultiplied", optional: true }
+          },
+          uniforms: [
+            { property: "param0", default: 0.25 },
+            { property: "color", default: [0.2, 0.4, 0.6, 0.5] }
+          ],
+          texture: {
+            format: "rgba8unorm",
+            colorSpace: "linear",
+            alpha: "premultiplied",
+            size: { kind: "session" }
+          },
+          retention: "volatile"
+        }
+      ],
+      ["out", { kind: "render-output", input: "image", colorSpace: "srgb" }]
+    ]);
+
+    const result = compileRealtimeGraph({
+      graph: {
+        nodes: [
+          {
+            id: "shader_é_π/1",
+            type: "custom",
+            properties: {
+              code: wgsl,
+              param0: 0.25,
+              color: [0.2, 0.4, 0.6, 0.5]
+            }
+          },
+          { id: "out", type: "out", properties: {} }
+        ],
+        edges: [
+          {
+            id: "e1",
+            source: "shader_é_π/1",
+            sourceHandle: "output",
+            target: "out",
+            targetHandle: "image"
+          }
+        ]
+      },
+      outputs: ["out"],
+      revision: 1,
+      session: { sampleRate: 48000, quantum: 128, channels: "stereo", width: 64, height: 64, seed: 7 },
+      descriptors
+    });
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") { return; }
+    const fixturePath = path.resolve(
+      import.meta.dirname,
+      "../../../native/realtime/tests/fixtures/custom-shader-ts-oracle.json"
+    );
+    const oraclePlan = JSON.parse(readFileSync(fixturePath, "utf8")) as unknown;
+    expect(result.plan).toEqual(oraclePlan);
   });
 });

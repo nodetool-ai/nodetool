@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <unordered_set>
@@ -379,11 +380,31 @@ bool readStringField(const Plan& obj, const char* key, std::string& out) {
 }
 
 bool readUintField(const Plan& obj, const char* key, std::uint32_t& out) {
-    if (!obj.is_object() || !obj.contains(key) || !obj[key].is_number_integer()) { return false; }
-    const auto v = obj[key].get<std::int64_t>();
-    if (v < 0 || v > static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())) { return false; }
-    out = static_cast<std::uint32_t>(v);
-    return true;
+    if (!obj.is_object() || !obj.contains(key)) { return false; }
+    const auto& field = obj[key];
+    if (field.is_number_unsigned()) {
+        const auto v = field.get<std::uint64_t>();
+        if (v > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) { return false; }
+        out = static_cast<std::uint32_t>(v);
+        return true;
+    }
+    if (field.is_number_integer()) {
+        const auto v = field.get<std::int64_t>();
+        if (v < 0 || v > static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())) { return false; }
+        out = static_cast<std::uint32_t>(v);
+        return true;
+    }
+    if (field.is_number_float()) {
+        const double v = field.get<double>();
+        if (!std::isfinite(v) || v < 0.0 ||
+            v > static_cast<double>(std::numeric_limits<std::uint32_t>::max()) ||
+            std::floor(v) != v) {
+            return false;
+        }
+        out = static_cast<std::uint32_t>(v);
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -699,6 +720,26 @@ std::optional<Diagnostic> extractCustomShaders(
         const unsigned expectedUniformSize = def.uniforms.empty() ? 0u : ((expectedOffset + maxAlign - 1u) / maxAlign) * maxAlign;
         if (uniformSize32 != expectedUniformSize) {
             return Diagnostic{node, "custom_shader", "Custom shader uniformSize does not match WGSL struct layout"};
+        }
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kStandardUniformPrefix = {{
+            {"time", "f32"},
+            {"dt", "f32"},
+            {"resolution", "vec2f"},
+            {"beats", "f32"},
+            {"frame", "f32"}
+        }};
+        if (def.uniforms.size() < kStandardUniformPrefix.size()) {
+            return Diagnostic{node, "custom_shader",
+                              "Custom shader uniforms must start with standard prefix (time, dt, resolution, beats, frame)"};
+        }
+        for (std::size_t i = 0; i < kStandardUniformPrefix.size(); ++i) {
+            if (def.uniforms[i].name != kStandardUniformPrefix[i].first ||
+                def.uniforms[i].type != kStandardUniformPrefix[i].second) {
+                return Diagnostic{node, "custom_shader",
+                                  "Custom shader standard uniform prefix mismatch at index " + std::to_string(i) +
+                                      ": expected " + std::string(kStandardUniformPrefix[i].first) + ":" +
+                                      std::string(kStandardUniformPrefix[i].second)};
+            }
         }
 
         // RT-F44 / A5 / S2 / A12: verify wrapped WGSL, entry points, line map,

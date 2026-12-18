@@ -471,6 +471,57 @@ void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpt
         session->update(mixedRev3Good.plan.dump());
         require(session->waitForRevision(3, std::chrono::milliseconds(5000)),
                 "A3/S1: LiveSession did not activate fixed custom-shader rev 3");
+
+        // AC1: LiveSession::update() must accept a mixed CustomShader -> color.invert@1 -> present plan.
+        auto chainedRev4 = CustomFixture::create("my_shader", rev3Src, false, 0.0, 0.0, {1, 1, 1, 1}, 4, 4, 4, true);
+        chainedRev4.plan["render"]["passes"].push_back({
+            {"node", "inv_pass"},
+            {"module", "color.invert@1"},
+            {"inputs", {{"source", "my_shader"}}},
+            {"uniforms", {5}},
+            {"retention", "volatile"},
+            {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "input"}, {"input", "source"}, {"scale", 1.0}}},
+                        {"colorSpace", "linear"}, {"alpha", "premultiplied"}}}
+        });
+        chainedRev4.plan["render"]["present"] = {{"source", "inv_pass"}, {"colorSpace", "linear"}};
+        session->update(chainedRev4.plan.dump());
+        require(session->waitForRevision(4, std::chrono::milliseconds(5000)),
+                "AC1: LiveSession rejected mixed CustomShader -> color.invert@1 plan: " +
+                    (session->lastRejection() ? session->lastRejection()->reason + "/" + session->lastRejection()->detail : "timeout"));
+
+        // AC2/SC1 + AC4/SC3: invalid render control on a non-custom-shader pass must be rejected in LiveSession
+        // and lastRejection() must be visible immediately once rejectedPlans increments.
+        Plan badRenderCtrl = {
+            {"schemaVersion", 1},
+            {"revision", 5},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+            {"params", Plan::array()},
+            {"slots", Plan::array()},
+            {"control", {
+                {"registers", 3},
+                {"ops", {
+                    {{"node", "v2"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0, 2.0}}},
+                    {{"node", "v3"}, {"op", "constant"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", {1.0, 2.0, 3.0}}},
+                    {{"node", "bad_add"}, {"op", "add"}, {"domain", "render"}, {"out", 2}, {"in", {0, 1}}, {"values", Plan::array()}}
+                }},
+                {"stateful", Plan::array()}
+            }},
+            {"render", {{"passes", Plan::array()}}},
+            {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+        };
+        const auto prevRejCount = session->stats().rejectedPlans;
+        session->update(badRenderCtrl.dump());
+        const auto ctrlRejDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (session->stats().rejectedPlans == prevRejCount && std::chrono::steady_clock::now() < ctrlRejDeadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        require(session->stats().rejectedPlans == prevRejCount + 1,
+                "AC2/SC1: LiveSession failed to reject invalid render control add(vec2, vec3)");
+        const auto ctrlRej = session->lastRejection();
+        require(ctrlRej.has_value() && ctrlRej->node == "bad_add" && ctrlRej->reason == "control_width",
+                "AC2/SC1 + AC4/SC3: unexpected or missing rejection for invalid render control");
+        require(session->stats().planRevision == 4,
+                "AC2/SC1: LiveSession did not preserve active rev 4 after invalid render control rejection");
     }
 }
 
