@@ -125,6 +125,7 @@ void RenderFeedbackState::invalidate() noexcept {
     m_lastRead = 0;
 }
 void RenderFeedbackState::markCleared() noexcept {
+    if (!m_needsReset) { return; }
     m_initialized = false;
     m_needsReset = false;
     m_front = 0;
@@ -166,43 +167,70 @@ std::shared_ptr<RenderFeedbackState> RenderStateStore::acquireFeedback(const Ren
         created = false;
         return found->second.state;
     }
+    const auto a = m_nextResourceId;
+    const auto b = m_nextResourceId + 1;
+    auto state = std::make_shared<RenderFeedbackState>(a, b);
     if (found != m_feedback.end()) {
-        // Retire the replaced active entry so a later A->B->A swap while A is
-        // still pending retirement cannot resurrect A's stale feedback history (§11.3).
+        // Pre-reserve before mutating so a throwing reserve leaves store unchanged.
+        m_retiredFeedback.reserve(m_retiredFeedback.size() + 1);
         m_retiredFeedback.push_back(std::move(found->second.state));
-        m_feedback.erase(found);
+        found->second = ActiveFeedback{encoded, state};
+    } else {
+        m_feedback.emplace(key.node, ActiveFeedback{encoded, state});
     }
+    m_nextResourceId += 2;
     created = true;
-    const auto a = m_nextResourceId++;
-    const auto b = m_nextResourceId++;
-    auto state = std::make_shared<RenderFeedbackState>(a, b);
-    m_feedback.emplace(key.node, ActiveFeedback{encoded, state});
     return state;
 }
 
-void RenderStateStore::beginFeedbackStaging() {
-    discard();
+void RenderStateStore::stageFeedbackPlan(
+    std::span<const RenderPassKey> keys,
+    std::vector<std::shared_ptr<RenderFeedbackState>>& outStates,
+    std::size_t& linkedCount) {
+    // Build the entire candidate staging map locally first for strong exception safety.
+    std::unordered_map<std::string, ActiveFeedback> nextStaged;
+    nextStaged.reserve(keys.size());
+    std::vector<std::shared_ptr<RenderFeedbackState>> resolved;
+    resolved.reserve(keys.size());
+    std::size_t linked = 0;
+    std::uint64_t nextId = m_nextResourceId;
+    for (const auto& key : keys) {
+        const auto encoded = encodeKey(key);
+        const auto found = m_feedback.find(key.node);
+        if (found != m_feedback.end() && found->second.encodedKey == encoded) {
+            resolved.push_back(found->second.state);
+            nextStaged.insert_or_assign(key.node, ActiveFeedback{encoded, found->second.state});
+            ++linked;
+        } else {
+            auto state = std::make_shared<RenderFeedbackState>(nextId, nextId + 1);
+            nextId += 2;
+            resolved.push_back(state);
+            nextStaged.insert_or_assign(key.node, ActiveFeedback{encoded, std::move(state)});
+        }
+    }
+    if (m_hasStagedFeedback) {
+        m_retiredFeedback.reserve(m_retiredFeedback.size() + m_stagedFeedback.size());
+    }
+    // No-throw commit point: replace any prior uncommitted staging atomically.
+    if (m_hasStagedFeedback) {
+        for (auto& [node, staged] : m_stagedFeedback) {
+            const auto active = m_feedback.find(node);
+            if (active == m_feedback.end() || active->second.state != staged.state) {
+                m_retiredFeedback.push_back(std::move(staged.state));
+            }
+        }
+    }
+    m_stagedFeedback = std::move(nextStaged);
     m_hasStagedFeedback = true;
-}
-
-std::shared_ptr<RenderFeedbackState> RenderStateStore::stageFeedback(const RenderPassKey& key, bool& created) {
-    const auto encoded = encodeKey(key);
-    auto found = m_feedback.find(key.node);
-    if (found != m_feedback.end() && found->second.encodedKey == encoded) {
-        created = false;
-        m_stagedFeedback.insert_or_assign(key.node, ActiveFeedback{encoded, found->second.state});
-        return found->second.state;
-    }
-    created = true;
-    const auto a = m_nextResourceId++;
-    const auto b = m_nextResourceId++;
-    auto state = std::make_shared<RenderFeedbackState>(a, b);
-    m_stagedFeedback.insert_or_assign(key.node, ActiveFeedback{encoded, state});
-    return state;
+    m_nextResourceId = nextId;
+    outStates = std::move(resolved);
+    linkedCount = linked;
 }
 
 void RenderStateStore::commit() {
     if (!m_hasStagedFeedback) { return; }
+    // Pre-reserve retirement capacity before moving pointers out of m_feedback.
+    m_retiredFeedback.reserve(m_retiredFeedback.size() + m_feedback.size());
     for (auto& [node, active] : m_feedback) {
         const auto next = m_stagedFeedback.find(node);
         if (next == m_stagedFeedback.end() || next->second.state != active.state) {
@@ -216,6 +244,8 @@ void RenderStateStore::commit() {
 
 void RenderStateStore::discard() {
     if (!m_hasStagedFeedback) { return; }
+    // Pre-reserve retirement capacity before moving pointers out of m_stagedFeedback.
+    m_retiredFeedback.reserve(m_retiredFeedback.size() + m_stagedFeedback.size());
     for (auto& [node, staged] : m_stagedFeedback) {
         const auto active = m_feedback.find(node);
         if (active == m_feedback.end() || active->second.state != staged.state) {
@@ -227,7 +257,22 @@ void RenderStateStore::discard() {
 }
 
 std::size_t RenderStateStore::collect(std::vector<std::uint64_t>* reclaimedResourceIds) {
-    discard();
+    // Do NOT discard pending uncommitted staging here: a candidate schedule
+    // awaiting activation must remain committable across intervening collect() calls.
+    if (reclaimedResourceIds) {
+        std::size_t pendingIds = 0;
+        for (const auto& [_, entry] : m_retained) {
+            if (entry.use_count() == 1) { ++pendingIds; }
+        }
+        for (const auto& [_, active] : m_feedback) {
+            if (active.state.use_count() == 1) { pendingIds += 2; }
+        }
+        for (const auto& entry : m_retiredFeedback) {
+            if (entry.use_count() == 1) { pendingIds += 2; }
+        }
+        reclaimedResourceIds->reserve(reclaimedResourceIds->size() + pendingIds);
+    }
+    // No-throw compaction & reclamation below (all capacity pre-reserved).
     std::size_t removed = 0;
     for (auto it = m_retained.begin(); it != m_retained.end();) {
         if (it->second.use_count() == 1) {
@@ -530,7 +575,8 @@ void RenderSchedule::completeFrame(bool success) noexcept {
 void RenderSchedule::acknowledgeFeedbackReset() noexcept {
     auto& data = *storage_;
     for (unsigned i = 0; i < data.passes.size(); ++i) {
-        if (data.passes[i].reachable && data.specs[i].feedback && data.passes[i].feedbackState) {
+        if (data.passes[i].reachable && data.specs[i].feedback && data.passes[i].feedbackState &&
+            data.passes[i].feedbackState->needsReset()) {
             data.passes[i].feedbackState->markCleared();
         }
     }
@@ -745,25 +791,6 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
             if (data->cells[i].group != none) { data->groups[data->cells[i].group].candidates.push_back(i); }
         }
         data->textureIds.assign(data->textures.size(), 0);
-        // Stage feedback pairs against committed state only after all validation
-        // and budget checks succeed; active entries are retired only on commit() (§11.3).
-        if (options.states) {
-            options.states->beginFeedbackStaging();
-        }
-        for (unsigned i = 0; i < data->passes.size(); ++i) {
-            auto& pass = data->passes[i];
-            if (!pass.reachable || !data->specs[i].feedback) { continue; }
-            if (options.states) {
-                bool created = true;
-                pass.feedbackState = options.states->stageFeedback(passKeys[i], created);
-                if (!created) { ++data->linkedFeedback; }
-                const auto ids = pass.feedbackState->resourceIds();
-                data->textureIds[pass.feedbackTextures[0]] = ids[0];
-                data->textureIds[pass.feedbackTextures[1]] = ids[1];
-            } else {
-                pass.feedbackState = std::make_shared<RenderFeedbackState>(0, 0);
-            }
-        }
         if (options.states) {
             std::vector<bool> wasLinked(data->passes.size(), false);
             for (unsigned i = 0; i < data->passes.size(); ++i) {
@@ -796,7 +823,37 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
                 }
             }
         }
-        return {std::make_unique<RenderSchedule>(std::move(data)), std::nullopt};
+        // Stage feedback pairs atomically as the final step before returning so
+        // any earlier failure or exception cannot leave partial staging committable (§11.3).
+        std::vector<unsigned> feedbackPassIndices;
+        std::vector<RenderPassKey> feedbackPassKeys;
+        for (unsigned i = 0; i < data->passes.size(); ++i) {
+            if (!data->passes[i].reachable || !data->specs[i].feedback) { continue; }
+            feedbackPassIndices.push_back(i);
+            feedbackPassKeys.push_back(passKeys[i]);
+        }
+        // Pre-allocate the RenderSchedule wrapper before staging feedback so no
+        // throwing operation can run after stageFeedbackPlan() installs staging (§11.3).
+        auto* storage = data.get();
+        auto schedule = std::make_unique<RenderSchedule>(std::move(data));
+        if (options.states) {
+            std::vector<std::shared_ptr<RenderFeedbackState>> stagedStates;
+            std::size_t linked = 0;
+            options.states->stageFeedbackPlan(feedbackPassKeys, stagedStates, linked);
+            storage->linkedFeedback = linked;
+            for (std::size_t k = 0; k < feedbackPassIndices.size(); ++k) {
+                auto& pass = storage->passes[feedbackPassIndices[k]];
+                pass.feedbackState = std::move(stagedStates[k]);
+                const auto ids = pass.feedbackState->resourceIds();
+                storage->textureIds[pass.feedbackTextures[0]] = ids[0];
+                storage->textureIds[pass.feedbackTextures[1]] = ids[1];
+            }
+        } else {
+            for (unsigned passIdx : feedbackPassIndices) {
+                storage->passes[passIdx].feedbackState = std::make_shared<RenderFeedbackState>(0, 0);
+            }
+        }
+        return {std::move(schedule), std::nullopt};
     } catch (const Plan::exception& error) { return failure("structure", error.what()); }
     catch (const std::length_error& error) { return failure("budget", error.what()); }
     catch (const std::exception& error) { return failure("render_plan", error.what()); }

@@ -514,11 +514,14 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
         require(captureCmd.pass == 0, "Feedback capture command must run after its producer");
         for (const auto& cmd : f.commands) {
             if (cmd.pass == 1) { // solid
+                require(cmd.uniforms.size() >= 1, "Solid pass missing uniform");
                 texValues[cmd.output] = cmd.uniforms[0].lanes[0];
             } else if (cmd.pass == 2) { // accum = solid + 0.5 * fb
+                require(cmd.inputs.size() >= 2, "Accum pass missing inputs");
                 require(cmd.inputs[1] != captureCmd.output, "Feedback read/write hazard on same texture");
                 texValues[cmd.output] = texValues[cmd.inputs[0]] + 0.5 * texValues[cmd.inputs[1]];
             } else if (cmd.pass == 0) { // fb capture
+                require(cmd.inputs.size() >= 1, "Feedback capture pass missing input");
                 texValues[cmd.output] = texValues[cmd.inputs[0]];
             }
         }
@@ -545,6 +548,7 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
     for (const auto& cmd : pausedSame.commands) {
         require(cmd.pass != 0, "Feedback pass must NOT capture/advance while paused");
         if (cmd.pass == 2) {
+            require(cmd.inputs.size() >= 2, "Paused redraw accum pass missing inputs");
             require(cmd.inputs[1] == fbCands[0],
                 "S5: paused redraw advanced to newly captured texture instead of reproducing last presented picture");
             texValues[cmd.output] = texValues[cmd.inputs[0]] + 0.5 * texValues[cmd.inputs[1]];
@@ -561,6 +565,7 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
         for (const auto& cmd : paused.commands) {
             require(cmd.pass != 0, "Feedback pass must NOT capture/advance while paused");
             if (cmd.pass == 2) {
+                require(cmd.inputs.size() >= 2, "Paused edit accum pass missing inputs");
                 require(cmd.inputs[1] == fbCands[0], "Paused edit swapped feedback texture");
             }
         }
@@ -641,6 +646,57 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
                 resumed.commands[resumed.commands.size() - 2].inputs[1] == postCands[0],
             "AC2/SC2: schedule did not resume cleanly from cleared texture 0 after acknowledgeFeedbackReset");
         sPost.completeFrame(RenderFrameOutcome::succeeded);
+        // SC2_3: Calling acknowledgeFeedbackReset() on a healthy pair at front=1 must be a no-op!
+        sPost.acknowledgeFeedbackReset(); // now front=1 (after 1 committed frame above)
+        const auto healthyAfterNoopAck = sPost.beginFrame({regs, {}, true, false});
+        require(healthyAfterNoopAck.accepted && healthyAfterNoopAck.commands.size() >= 2 &&
+                healthyAfterNoopAck.commands[healthyAfterNoopAck.commands.size() - 2].pass == 2 &&
+                healthyAfterNoopAck.commands[healthyAfterNoopAck.commands.size() - 2].inputs.size() >= 2 &&
+                healthyAfterNoopAck.commands[healthyAfterNoopAck.commands.size() - 2].inputs[1] == postCands[1],
+            "SC2_3: acknowledgeFeedbackReset() reset a healthy pair's front index from 1 to 0");
+        sPost.completeFrame(RenderFrameOutcome::succeeded);
+
+        // SC2_3: 2-pair schedule where only pair 1 needs reset while pair 2 is healthy at front=1.
+        RenderStateStore twoPairStore;
+        bool createdPair = false;
+        const RenderPassKey keyA{"fbA", FRAME_DELAY_MODULE, {4, 4, RenderFormat::rgba16float},
+            RenderColorSpace::linear, RenderAlphaMode::premultiplied};
+        const RenderPassKey keyB{"fbB", FRAME_DELAY_MODULE, {4, 4, RenderFormat::rgba16float},
+            RenderColorSpace::linear, RenderAlphaMode::premultiplied};
+        auto stA = twoPairStore.acquireFeedback(keyA, createdPair);
+        auto stB = twoPairStore.acquireFeedback(keyB, createdPair);
+        stA->advance(); // front=1
+        stB->advance(); // front=1
+        stA->invalidate(); // only pair A needs reset; pair B stays healthy at front=1
+        auto twoPairPlan = baseRenderPlan(4, 4);
+        twoPairPlan["revision"] = 11;
+        twoPairPlan["render"]["passes"] = {
+            {{"node", "fbA"}, {"module", FRAME_DELAY_MODULE}, {"inputs", {{"source", "mix"}}},
+             {"uniforms", Plan::array()}, {"retention", "volatile"}, {"output", textureContract("rgba16float")}},
+            {{"node", "fbB"}, {"module", FRAME_DELAY_MODULE}, {"inputs", {{"source", "mix"}}},
+             {"uniforms", Plan::array()}, {"retention", "volatile"}, {"output", textureContract("rgba16float")}},
+            {{"node", "mix"}, {"module", "mix"}, {"inputs", {{"a", "fbA"}, {"b", "fbB"}}},
+             {"uniforms", {0}}, {"retention", "volatile"}, {"output", textureContract("rgba16float")}}
+        };
+        twoPairPlan["render"]["present"] = {{"source", "mix"}, {"colorSpace", "linear"}};
+        auto prepTwo = RenderSchedule::prepare(twoPairPlan, reg, {std::size_t{64} * 1024, 0, &twoPairStore});
+        require(prepTwo.schedule != nullptr && prepTwo.schedule->linkedFeedbackPairs() == 2,
+            "SC2_3: 2-pair feedback schedule prepare failed");
+        twoPairStore.commit();
+        auto& sTwo = *prepTwo.schedule;
+        require(!sTwo.beginFrame({regs, {}, true, false}).accepted,
+            "SC2_3: 2-pair schedule accepted frame while pair A needed reset");
+        sTwo.acknowledgeFeedbackReset();
+        require(!stA->needsReset() && stA->frontIndex() == 0 && !stB->needsReset() && stB->frontIndex() == 1,
+            "SC2_3: acknowledgeFeedbackReset() did not preserve healthy pair B front index while clearing pair A");
+        const auto twoCandsA = sTwo.outputCandidates(0);
+        const auto twoCandsB = sTwo.outputCandidates(1);
+        const auto twoFrame = sTwo.beginFrame({regs, {}, true, false});
+        require(twoFrame.accepted && twoFrame.commands.size() == 3 &&
+                twoFrame.commands[0].pass == 2 && twoFrame.commands[0].inputs.size() >= 2 &&
+                twoFrame.commands[0].inputs[0] == twoCandsA[0] && twoFrame.commands[0].inputs[1] == twoCandsB[1],
+            "SC2_3: 2-pair schedule read wrong textures after selective reset acknowledgement");
+        sTwo.completeFrame(RenderFrameOutcome::succeeded);
     }
 
     // 5. Plan swap state follow (section 11.3):
@@ -734,6 +790,25 @@ void frameDelayScheduleBudgetPauseAndSwapFollow() {
     require(prep6.schedule != nullptr && prep6.schedule->linkedFeedbackPairs() == 0,
         "S6: A(fb)->B(no fb, activated)->C(fb) while A is pending retirement resurrected stale feedback history");
     store.commit();
+
+    // 6c. SC2_1: collect() while an incompatible candidate B is staged MUST NOT discard B's staging!
+    //     commit A -> prepare incompatible B -> collect() -> commit B -> prepare C matching A must NOT relink A.
+    {
+        RenderStateStore collectStageStore;
+        auto stageA = RenderSchedule::prepare(renderFeedbackPlan(20, 4, 4, "rgba16float"), reg, {exactBudget, 0, &collectStageStore});
+        require(stageA.schedule != nullptr, "SC2_1: stageA prepare failed");
+        collectStageStore.commit();
+        auto stageB = RenderSchedule::prepare(renderFeedbackPlan(21, 4, 4, "rgba8unorm"), reg, {exactBudget, 0, &collectStageStore});
+        require(stageB.schedule != nullptr && stageB.schedule->linkedFeedbackPairs() == 0, "SC2_1: stageB prepare failed");
+        // Intervening collect() while stageB awaits activation!
+        collectStageStore.collect();
+        collectStageStore.commit();
+        // Keep stageA alive (pending retirement!) and prepare C matching A's contract: must NOT relink A!
+        auto stageC = RenderSchedule::prepare(renderFeedbackPlan(22, 4, 4, "rgba16float"), reg, {exactBudget, 0, &collectStageStore});
+        require(stageC.schedule != nullptr && stageC.schedule->linkedFeedbackPairs() == 0,
+            "SC2_1: collect() discarded pending candidate staging before commit(), resurrecting A");
+        collectStageStore.commit();
+    }
 
     prep2.schedule.reset();
     prep3.schedule.reset();

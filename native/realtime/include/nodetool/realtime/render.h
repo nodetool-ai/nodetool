@@ -86,6 +86,7 @@ public:
     // Marks the pair uninitialized and dirty (post-submit failure or GPU device loss).
     void invalidate() noexcept;
     // Clears the dirty-reset latch after the backend zeroes or recreates both textures.
+    // No-op when needsReset() is false so healthy pairs preserve their front index.
     void markCleared() noexcept;
 
 private:
@@ -99,11 +100,12 @@ private:
 // The session's render state store (section 11.3, last paragraph). Prepare
 // thread only. Links retained outputs and feedback pairs by RenderPassKey
 // (node, module, output contract, size). Schedule preparation stages candidate
-// feedback pairs without mutating committed active entries until `commit()` is
-// called on activation; `discard()` drops an uncommitted candidate while
-// keeping active history intact. `collect` discards uncommitted staged entries,
-// removes entries no schedule names, and optionally reports freed resource IDs
-// so a GPU backend can release their textures on the prepare thread.
+// feedback pairs atomically without mutating committed active entries until
+// `commit()` is called on activation; `discard()` drops an uncommitted
+// candidate while keeping active history intact. `collect` preserves pending
+// uncommitted staging and removes unreferenced committed/retired entries,
+// optionally reporting freed resource IDs so a GPU backend can release their
+// textures on the prepare thread.
 class RenderStateStore {
 public:
     bool hasRetained(const RenderPassKey& key) const;
@@ -111,20 +113,22 @@ public:
         const RenderPassKey& key, std::size_t inputCount, std::size_t uniformCount, bool& created);
     // Immediate active feedback acquisition for direct store callers.
     std::shared_ptr<RenderFeedbackState> acquireFeedback(const RenderPassKey& key, bool& created);
-    // Begins staging feedback pairs for a candidate schedule without mutating
-    // committed active entries. Discards any prior uncommitted staging first.
-    void beginFeedbackStaging();
-    // Links against committed active feedback when key matches, or allocates a
-    // fresh staged pair without replacing the committed entry until commit().
-    std::shared_ptr<RenderFeedbackState> stageFeedback(const RenderPassKey& key, bool& created);
+    // Atomically stages all feedback pairs for a candidate schedule against
+    // committed active state (strong exception guarantee: on throw, committed,
+    // staged, and retired state are unchanged). Discards any prior uncommitted
+    // staging only at the noexcept commit point.
+    void stageFeedbackPlan(
+        std::span<const RenderPassKey> keys,
+        std::vector<std::shared_ptr<RenderFeedbackState>>& outStates,
+        std::size_t& linkedCount);
     // Activates the staged feedback set, retiring replaced/omitted active pairs
     // so later plans cannot resurrect stale history while old schedules retire (§11.3).
     void commit();
     // Drops uncommitted staged feedback pairs (queuing newly allocated ones for
     // resource reclamation) while leaving committed active feedback intact.
     void discard();
-    // Discards uncommitted staged feedback and removes entries referenced only
-    // by the store. Returns dropped entry count.
+    // Removes committed and retired entries referenced only by the store while
+    // preserving pending uncommitted staging. Returns dropped entry count.
     std::size_t collect(std::vector<std::uint64_t>* reclaimedResourceIds = nullptr);
     std::size_t retainedCount() const noexcept { return m_retained.size(); }
     std::size_t feedbackCount() const noexcept { return m_feedback.size() + m_retiredFeedback.size(); }

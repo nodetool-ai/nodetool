@@ -65,11 +65,13 @@ stop the host. The backend must not report success after dropping a command or
 failing to present. Returned spans must not be retained into the next frame.
 
 When preparing candidate schedules against a `RenderStateStore`, feedback pair
-linkages are staged without mutating committed active entries until the host
-activates the schedule and calls `RenderStateStore::commit()`. Discarding an
-uncommitted candidate via `RenderStateStore::discard()` (or preparing a
-superseding candidate) preserves the active schedule's feedback history while
-queuing unused candidate resource IDs for reclamation in `collect()`.
+linkages are staged atomically without mutating committed active entries until
+the host activates the schedule and calls `RenderStateStore::commit()`.
+Discarding an uncommitted candidate via `RenderStateStore::discard()` (or
+preparing a superseding candidate) preserves the active schedule's feedback
+history while queuing unused candidate resource IDs for reclamation in
+`collect()`. Intervening `collect()` calls preserve pending uncommitted staging
+so a candidate awaiting activation remains committable.
 
 ## Texture budget and retention
 
