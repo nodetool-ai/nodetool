@@ -330,6 +330,7 @@ export { StandardComputeProvider } from "./standardcompute-provider.js";
 export { UberLLMProvider } from "./uberllm-provider.js";
 export { MorseProvider } from "./morse-provider.js";
 export { AtlaraProvider } from "./atlara-provider.js";
+export { BF16Provider } from "./bf16-provider.js";
 export { TogetherProvider } from "./together-provider.js";
 export { AlibabaProvider } from "./alibaba-provider.js";
 export { BytePlusProvider } from "./byteplus-provider.js";

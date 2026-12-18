@@ -54,6 +54,7 @@ One key reaches models from many companies.
 | [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
+| [bf16.ai](#bf16ai) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -249,6 +250,10 @@ Morse is a private, OpenAI-compatible API whose catalog includes uncensored open
 ### Atlara
 
 Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs open models on your own computer, and the same API at `https://api.atlara.ai/v1` serves them in the cloud. One key covers open models (DeepSeek, GLM, Qwen) plus Claude, GPT, and Gemini, paid from prepaid credits. Text only here. Cloud only, keyed by `ATLARA_API_KEY`. Get a key at [Atlara](https://cloud.atlara.ai). See the [Atlara docs](https://cloud.atlara.ai/docs) and the [model list](https://atlara.ai/models).
+
+### bf16.ai
+
+bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
 
 ### Evolink
 

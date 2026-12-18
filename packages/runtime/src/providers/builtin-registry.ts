@@ -356,6 +356,11 @@ registerBuiltinProvider(
   { ATLARA_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.BF16,
+  () => import("./bf16-provider.js").then((m) => m.BF16Provider),
+  { BF16_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

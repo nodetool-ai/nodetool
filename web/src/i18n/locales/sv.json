@@ -9551,6 +9551,10 @@
           "button": "Hämta Atlara API-nyckel",
           "tooltip": "Gå till Atlara-plattformen för att få din API-nyckel"
         },
+        "BF16_API_KEY": {
+          "button": "Hämta bf16.ai API-nyckel",
+          "tooltip": "Gå till bf16.ai-plattformen för att få din API-nyckel"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Hämta API-ruttnyckel",
           "tooltip": "Gå till sidan för API Route API-nycklar"
