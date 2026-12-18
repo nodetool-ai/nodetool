@@ -3,6 +3,10 @@
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/continuity.h"
 #include "nodetool/realtime/control.h"
+#include "nodetool/realtime/custom_shader.h"
+#ifdef NT_LIVE_GPU
+#include "nodetool/realtime/custom_shader_gpu.h"
+#endif
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/params.h"
 
@@ -152,7 +156,11 @@ public:
 // nodes whose state key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
                                           const LiveConfig& config, AudioStateStore& states,
-                                          ControlStateStore& controlStates, Diagnostic& error) {
+                                          ControlStateStore& controlStates,
+#ifdef NT_LIVE_GPU
+                                          std::unique_ptr<CustomShaderCompiler>& customShaderCompiler,
+#endif
+                                          Diagnostic& error) {
     try {
         auto loaded = loadPlan(json, registry);
         if (!loaded.plan) {
@@ -160,6 +168,36 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             return {};
         }
         const auto& plan = *loaded.plan;
+        // RT-F44 / section 9.6: compile and validate custom WGSL fragment shaders
+        // on the prepare thread before activating any mixed/live revision so a
+        // broken shader reports its mapped line error on the node and keeps the
+        // previous active plan running.
+        if (plan["render"].contains("customShaders") && !plan["render"]["customShaders"].empty()) {
+#ifdef NT_LIVE_GPU
+            if (!customShaderCompiler || !customShaderCompiler->healthy()) {
+                customShaderCompiler.reset();
+                std::string openErr;
+                customShaderCompiler = CustomShaderCompiler::open({true, true}, &openErr);
+                if (!customShaderCompiler) {
+                    error = {"$gpu", "custom_shader", openErr.empty() ? "Cannot initialize custom shader compiler" : openErr};
+                    return {};
+                }
+            }
+            const auto compiled = customShaderCompiler->validatePlan(plan, registry);
+            if (!compiled.ok) {
+                if (compiled.error.has_value()) {
+                    error = {compiled.error->node, "custom_shader", compiled.error->message};
+                } else {
+                    error = {"$gpu", "custom_shader", "Custom shader compilation failed"};
+                }
+                return {};
+            }
+#else
+            const std::string node = plan["render"]["customShaders"][0].value("node", std::string("$render"));
+            error = {node, "unsupported", "Live custom shaders require NT_REALTIME_OFFLINE_GPU=ON"};
+            return {};
+#endif
+        }
         const auto& session = plan["session"];
         if (session["sampleRate"].get<unsigned>() != config.sampleRate || session["quantum"].get<unsigned>() != kQuantum) {
             error = {"$session", "session", "The plan's sample rate or quantum does not match the live session"};
@@ -427,6 +465,11 @@ struct LiveSession::Impl {
     // Prepare thread only: the value each slot had in the plans published so
     // far, revision 1 once a plan named the slot.
     std::vector<ParamValue> planValues;
+#ifdef NT_LIVE_GPU
+    // Prepare thread only: private-device custom WGSL compiler (RT-F44).
+    // Created lazily on first custom shader plan and destroyed at prepareLoop exit.
+    std::unique_ptr<CustomShaderCompiler> customShaderCompiler;
+#endif
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -680,13 +723,20 @@ struct LiveSession::Impl {
         audio.reclaim();
         states.collect();
         controlStates.collect();
+#ifdef NT_LIVE_GPU
+        customShaderCompiler.reset();
+#endif
         stateBlocks.store(states.size(), std::memory_order_relaxed);
         controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
     }
     void publish(const std::string& json) {
         Diagnostic error;
-        auto plan = buildAudioPlan(json, registry, config, states, controlStates, error);
+        auto plan = buildAudioPlan(json, registry, config, states, controlStates,
+#ifdef NT_LIVE_GPU
+                                   customShaderCompiler,
+#endif
+                                   error);
         if (!plan) {
             // Section 11.3: a rejected plan leaves the store as the running plan uses it.
             states.discard();

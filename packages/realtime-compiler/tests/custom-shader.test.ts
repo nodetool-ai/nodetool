@@ -283,4 +283,108 @@ describe("WP21 custom shader compilation & WGSL wrapper", () => {
     expect(mapWrappedWgslLocation(24, 9, 20, 4)).toEqual({ line: 4, column: 9, region: "user" });
     expect(mapWrappedWgslLocation(27, 3, 20, 4)).toEqual({ line: 4, column: 3, region: "epilogue" });
   });
+
+  it("propagates effective volatility downstream when a volatile custom shader feeds a retained filter (A4)", () => {
+    const descriptors = makeDescriptors();
+    descriptors.set("invert", {
+      kind: "shader",
+      module: "color.invert@1",
+      output: "output",
+      textureInputs: { source: { colorSpace: "encoded-sdr", alpha: "premultiplied" } },
+      uniforms: [{ property: "amount", default: 1 }],
+      texture: {
+        format: "rgba8unorm",
+        colorSpace: "encoded-sdr",
+        alpha: "premultiplied",
+        size: { kind: "input", input: "source", scale: 1 }
+      },
+      retention: "retained"
+    });
+    const result = compileRealtimeGraph({
+      graph: {
+        nodes: [
+          { id: "fx", type: "custom" },
+          { id: "inv", type: "invert" },
+          { id: "out", type: "out" }
+        ],
+        edges: [
+          { source: "fx", sourceHandle: "output", target: "inv", targetHandle: "source" },
+          { source: "inv", sourceHandle: "output", target: "out", targetHandle: "image" }
+        ]
+      },
+      descriptors,
+      outputs: ["out"],
+      session: SESSION,
+      revision: 1
+    });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") { return; }
+    expect(validatePlan(result.plan), JSON.stringify(validatePlan.errors)).toBe(true);
+    expect(result.plan.render.passes.map((p) => [p.node, p.retention])).toEqual([
+      ["fx", "volatile"],
+      ["inv", "volatile"]
+    ]);
+  });
+
+  it("rejects stage attributes split by block comments (A9)", () => {
+    const cases = [
+      "@vertex/**/fn v() -> @builtin(position) vec4f { return vec4f(0.0); }\nfn fragment(uv: vec2f) -> vec4f { return vec4f(1.0); }",
+      "@compute/*comment*/@workgroup_size(1) fn c() {}\nfn fragment(uv: vec2f) -> vec4f { return vec4f(1.0); }",
+      "@fragment/**/fn f() -> @location(0) vec4f { return vec4f(1.0); }"
+    ];
+    for (const code of cases) {
+      const result = compileRealtimeGraph(
+        makeInput({
+          nodes: [
+            { id: "fx", type: "custom", properties: { code } },
+            { id: "out", type: "out" }
+          ],
+          edges: [{ source: "fx", sourceHandle: "output", target: "out", targetHandle: "image" }]
+        })
+      );
+      expect(result.status).toBe("error");
+    }
+  });
+
+  it("enforces UTF-8 byte limits, sourceLineCount <= 100000, and customShaders <= 1024 (A8/S5)", () => {
+    // Multi-byte UTF-8: 100,000 3-byte chars = 100,000 UTF-16 code units (< 262,144) but 300,000 UTF-8 bytes (> 262,144).
+    const utf8Heavy = `// ${"\u2603".repeat(100000)}\nfn fragment(uv: vec2f) -> vec4f { return vec4f(1.0); }`;
+    const utf8Res = compileRealtimeGraph(
+      makeInput({
+        nodes: [
+          { id: "fx", type: "custom", properties: { code: utf8Heavy } },
+          { id: "out", type: "out" }
+        ],
+        edges: [{ source: "fx", sourceHandle: "output", target: "out", targetHandle: "image" }]
+      })
+    );
+    expect(utf8Res.status).toBe("error");
+
+    // 100,001 lines (> schema max 100,000) while remaining < 262,144 bytes.
+    const tooManyLines = `${"\n".repeat(100000)}fn fragment(uv: vec2f) -> vec4f { return vec4f(1.0); }`;
+    const lineRes = compileRealtimeGraph(
+      makeInput({
+        nodes: [
+          { id: "fx", type: "custom", properties: { code: tooManyLines } },
+          { id: "out", type: "out" }
+        ],
+        edges: [{ source: "fx", sourceHandle: "output", target: "out", targetHandle: "image" }]
+      })
+    );
+    expect(lineRes.status).toBe("error");
+
+    // 1,025 chained custom shaders (> schema maxItems 1024).
+    const nodes = [];
+    const edges = [];
+    for (let i = 0; i < 1025; i++) {
+      nodes.push({ id: `fx_${i}`, type: "custom", properties: { code: "fn fragment(uv: vec2f) -> vec4f { return vec4f(1.0); }" } });
+      if (i > 0) {
+        edges.push({ source: `fx_${i - 1}`, sourceHandle: "output", target: `fx_${i}`, targetHandle: "image0" });
+      }
+    }
+    nodes.push({ id: "out", type: "out" });
+    edges.push({ source: "fx_1024", sourceHandle: "output", target: "out", targetHandle: "image" });
+    const countRes = compileRealtimeGraph(makeInput({ nodes, edges }));
+    expect(countRes.status).toBe("error");
+  });
 });

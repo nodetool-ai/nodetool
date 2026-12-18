@@ -1,14 +1,17 @@
 // Real-GPU tests for WP21 custom WGSL fragment shaders (RT-F44, RT-R7):
 // 1. Pinned wgpu-native v29.0.1.1 capability reporting (RT-F44).
 // 2. Custom WGSL fragment shader frame goldens with time, resolution, params,
-//    and bound texture inputs (+ pixel-mutation & shader-mutation negative controls).
+//    bound textures, and premultiplied default shader alpha (S8) (+ pixel &
+//    shader mutation negative controls).
 // 3. Prepare-thread custom shader error compilation: syntax error on user line 3,
-//    type error on user line 4, and missing fragment() epilogue error report mapped
-//    line numbers on the exact graph node while the active previous plan keeps
-//    running uninterrupted.
-// 4. Device-lost recovery (RT-R7): both OfflineGpu recovery after real
-//    wgpuDeviceDestroy and live RenderLoop + WgpuHeadlessBackend + LiveSession
-//    audio continuity + full device recreation recovery.
+//    type error on user line 4, missing fragment() epilogue error (strict region
+//    check), malformed unvalidated Plan safety (A6/S4), uncaptured GPU error
+//    detection (A10), and real LiveSession::update() mixed audio+shader plan
+//    publication rejecting rev 2 while keeping active rev 1 running (A3/S1).
+// 4. Device-lost recovery (RT-R7): direct DeviceLostSignal::attach callback
+//    contract check, OfflineGpu + CustomShaderCompiler recovery, and live
+//    RenderLoop + WgpuHeadlessBackend + LiveSession audio continuity + safe
+//    teardown (A7/S7) and full device recreation recovery.
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/custom_shader.h"
 #include "nodetool/realtime/custom_shader_gpu.h"
@@ -43,56 +46,6 @@ void require(bool condition, const std::string& message) {
 
 constexpr const char* kEmptyCatalog = R"({"format":1,"modules":{}})";
 
-std::string wrapSnippet(const std::string& userSource,
-                        std::uint32_t& sourceLineOffset,
-                        std::uint32_t& sourceLineCount) {
-    const std::string preamble =
-        "struct CustomVertexOutput {\n"
-        "  @builtin(position) position: vec4f,\n"
-        "  @location(0) uv: vec2f,\n"
-        "};\n"
-        "\n"
-        "@vertex\n"
-        "fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> CustomVertexOutput {\n"
-        "  var positions = array<vec2f, 3>(\n"
-        "    vec2f(-1.0, -1.0),\n"
-        "    vec2f( 3.0, -1.0),\n"
-        "    vec2f(-1.0,  3.0),\n"
-        "  );\n"
-        "  let pos = positions[vertexIndex];\n"
-        "  var out: CustomVertexOutput;\n"
-        "  out.position = vec4f(pos, 0.0, 1.0);\n"
-        "  out.uv = vec2f((pos.x + 1.0) * 0.5, (1.0 - pos.y) * 0.5);\n"
-        "  return out;\n"
-        "}\n"
-        "\n"
-        "struct CustomUniforms {\n"
-        "  time: f32,\n"
-        "  dt: f32,\n"
-        "  resolution: vec2f,\n"
-        "  beats: f32,\n"
-        "  frame: f32,\n"
-        "  param0: f32,\n"
-        "  param1: f32,\n"
-        "  param2: f32,\n"
-        "  param3: f32,\n"
-        "  color: vec4f,\n"
-        "};\n"
-        "\n"
-        "@group(0) @binding(0) var<uniform> uniforms: CustomUniforms;\n"
-        "@group(0) @binding(1) var linearSampler: sampler;\n"
-        "@group(0) @binding(2) var image0: texture_2d<f32>;\n"
-        "\n";
-    sourceLineOffset = countWgslLines(preamble) - 1;
-    sourceLineCount = countWgslLines(userSource);
-    const std::string epilogue =
-        "\n\n@fragment\n"
-        "fn fs_main(in: CustomVertexOutput) -> @location(0) vec4f {\n"
-        "  return fragment(in.uv);\n"
-        "}";
-    return preamble + userSource + epilogue;
-}
-
 struct CustomFixture {
     Plan plan;
     Registry registry;
@@ -100,19 +53,35 @@ struct CustomFixture {
     std::vector<std::uint64_t> slotVersions;
 
     static CustomFixture create(const std::string& nodeId,
-                                const std::string& moduleName,
                                 const std::string& userSource,
                                 bool bindImage0,
                                 double timeVal,
                                 double param0Val,
                                 std::array<double, 4> colorVal = {1.0, 1.0, 1.0, 1.0},
                                 unsigned width = 4,
-                                unsigned height = 4) {
+                                unsigned height = 4,
+                                std::uint64_t revision = 1,
+                                bool withAudio = false) {
         CustomFixture f;
         registerControlOperations(f.registry);
-        std::uint32_t offset = 0;
-        std::uint32_t count = 0;
-        const std::string wgsl = wrapSnippet(userSource, offset, count);
+        registerAudioKernels(f.registry);
+
+        const std::vector<CustomShaderInputBinding> inputSpecs = {
+            {"image0", "linear", "premultiplied", true}
+        };
+        const std::vector<CustomShaderUniformSpec> uniformSpecs = {
+            {"time", "f32", 0, 1, false},
+            {"dt", "f32", 4, 1, false},
+            {"resolution", "vec2f", 8, 2, false},
+            {"beats", "f32", 16, 1, false},
+            {"frame", "f32", 20, 1, false},
+            {"param0", "f32", 24, 1, false},
+            {"param1", "f32", 28, 1, false},
+            {"param2", "f32", 32, 1, false},
+            {"param3", "f32", 36, 1, false},
+            {"color", "vec4f", 48, 4, false}
+        };
+        const auto canonical = buildCanonicalCustomShader(nodeId, userSource, inputSpecs, uniformSpecs, 64);
 
         auto addReg = [&](const std::string& name, std::vector<double> vals) {
             const unsigned idx = static_cast<unsigned>(f.registers.size());
@@ -149,23 +118,37 @@ struct CustomFixture {
             f.slotVersions.push_back(0);
         }
 
+        Plan params = Plan::array();
+        Plan audio = {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}};
+        if (withAudio) {
+            params = {
+                {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440.0}},
+                {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.25}}
+            };
+            audio = {
+                {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+                {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+                {"sinks", {{{"node", "audio_out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "1234abcd"}}}}
+            };
+        }
+
         f.plan = {
             {"schemaVersion", 1},
-            {"revision", 1},
+            {"revision", revision},
             {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", width}, {"height", height}, {"seed", 7}}},
-            {"params", Plan::array()},
+            {"params", params},
             {"slots", slots},
             {"control", {{"registers", f.registers.size()}, {"ops", ops}, {"stateful", Plan::array()}}},
             {"render", {
                 {"customShaders", {{
-                    {"module", moduleName},
+                    {"module", canonical.module},
                     {"node", nodeId},
                     {"source", userSource},
-                    {"wgsl", wgsl},
-                    {"vertexEntryPoint", "vs_main"},
-                    {"entryPoint", "fs_main"},
-                    {"sourceLineOffset", offset},
-                    {"sourceLineCount", count},
+                    {"wgsl", canonical.wgsl},
+                    {"vertexEntryPoint", canonical.vertexEntryPoint},
+                    {"entryPoint", canonical.entryPoint},
+                    {"sourceLineOffset", canonical.sourceLineOffset},
+                    {"sourceLineCount", canonical.sourceLineCount},
                     {"inputs", {{{"name", "image0"}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}, {"optional", true}}}},
                     {"uniforms", {
                         {{"name", "time"}, {"type", "f32"}, {"offset", 0}},
@@ -183,7 +166,7 @@ struct CustomFixture {
                 }}},
                 {"passes", {{
                     {"node", nodeId},
-                    {"module", moduleName},
+                    {"module", canonical.module},
                     {"inputs", inputs},
                     {"uniforms", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}},
                     {"retention", "volatile"},
@@ -191,15 +174,13 @@ struct CustomFixture {
                 }}},
                 {"present", {{"source", nodeId}, {"colorSpace", "linear"}}}
             }},
-            {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+            {"audio", audio}
         };
         return f;
     }
 };
 
 OfflineGpuOptions selectAdapterOptions() {
-    // Prefer software adapter (Lavapipe/WARP) when present; fall back to default
-    // hardware adapter on platforms without a fallback adapter (macOS Metal).
     std::string err;
     auto probe = CustomShaderCompiler::open({true, false}, &err);
     OfflineGpuOptions opts;
@@ -243,7 +224,7 @@ void testCapabilities() {
 }
 
 void testCustomShaderFrameGoldensAndNegativeControls(const OfflineGpuOptions& gpuOpts) {
-    // Custom WGSL fragment shader reading time, resolution, param0, color, and bound image0.
+    // 1. Custom WGSL fragment shader reading time, resolution, param0, color, and bound image0.
     const std::string shaderSrc =
         "fn fragment(uv: vec2f) -> vec4f {\n"
         "  let tex = textureSample(image0, linearSampler, uv);\n"
@@ -253,12 +234,11 @@ void testCustomShaderFrameGoldensAndNegativeControls(const OfflineGpuOptions& gp
         "  return vec4f(r, g, b, 1.0) * uniforms.color;\n"
         "}";
     auto fixture = CustomFixture::create(
-        "custom_fx", "custom:custom_fx@0001000100010001", shaderSrc, true, 0.5, 0.5, {1.0, 1.0, 1.0, 1.0}, 4, 4);
+        "custom_fx", shaderSrc, true, 0.5, 0.5, {1.0, 1.0, 1.0, 1.0}, 4, 4);
 
     auto prepared = OfflineGpu::prepare(fixture.plan, fixture.registry, kEmptyCatalog, gpuOpts);
     require(prepared.gpu != nullptr, "Custom shader prepare failed: " + (prepared.error ? prepared.error->detail : ""));
 
-    // Upload a solid green slot image (R=0, G=128/255 ~= 0.502, B=0, A=255).
     std::vector<std::byte> slotPixels(std::size_t{4} * 4 * 4);
     for (std::size_t i = 0; i < 16; ++i) {
         slotPixels[i * 4 + 0] = std::byte{0};
@@ -269,13 +249,11 @@ void testCustomShaderFrameGoldensAndNegativeControls(const OfflineGpuOptions& gp
     require(prepared.gpu->uploadSlot(0, slotPixels), "Slot upload failed");
     ++fixture.slotVersions[0];
 
-    // Frame 0: time=0.5 -> R=128, param0*tex.g = 0.5*0.502 ~= 64, res.x/16 = 4/16 = 0.25 -> B=64, A=255.
     require(prepared.gpu->render({fixture.registers, fixture.slotVersions, true, false}, true).readbackQueued, "Frame 0 rejected");
     const auto frame0 = readFrame(*prepared.gpu, 0);
     const std::array<unsigned, 4> expected0{128, 64, 64, 255};
     assertSolidGolden(frame0, expected0);
 
-    // Frame 1: update time=0.25, param0=1.0 -> R=64, G=128, B=64, A=255.
     fixture.registers[0].lanes[0] = 0.25;
     fixture.registers[5].lanes[0] = 1.0;
     require(prepared.gpu->render({fixture.registers, fixture.slotVersions, true, false}, true).readbackQueued, "Frame 1 rejected");
@@ -302,7 +280,7 @@ void testCustomShaderFrameGoldensAndNegativeControls(const OfflineGpuOptions& gp
             "  return vec4f(r, g, b, 1.0) * uniforms.color;\n"
             "}";
         auto mutatedFixture = CustomFixture::create(
-            "custom_fx", "custom:custom_fx@0002000200020002", mutatedSrc, true, 0.5, 0.5, {1.0, 1.0, 1.0, 1.0}, 4, 4);
+            "custom_fx", mutatedSrc, true, 0.5, 0.5, {1.0, 1.0, 1.0, 1.0}, 4, 4);
         auto mutatedPrep = OfflineGpu::prepare(mutatedFixture.plan, mutatedFixture.registry, kEmptyCatalog, gpuOpts);
         require(mutatedPrep.gpu != nullptr, "Mutated shader prepare failed");
         require(mutatedPrep.gpu->uploadSlot(0, slotPixels), "Mutated slot upload failed");
@@ -314,15 +292,47 @@ void testCustomShaderFrameGoldensAndNegativeControls(const OfflineGpuOptions& gp
         try { assertSolidGolden(mutatedPixels, expected0); } catch (const std::runtime_error&) { rejected = true; }
         require(rejected, "Negative control failed: mutated WGSL output matched original golden");
     }
+
+    // S8: default custom shader premultiplied alpha check (zero alpha -> [0,0,0,0], fractional alpha -> rgb <= a).
+    {
+        const std::string defaultSrc =
+            "fn fragment(uv: vec2f) -> vec4f {\n"
+            "  let pulse = 0.5 + 0.5 * sin(uniforms.time);\n"
+            "  let alpha = clamp(uniforms.color.a, 0.0, 1.0);\n"
+            "  let rgb = vec3f(uv.x, uv.y, pulse) * uniforms.color.rgb * alpha;\n"
+            "  return vec4f(rgb, alpha);\n"
+            "}";
+        auto zeroAlpha = CustomFixture::create("default_fx", defaultSrc, false, 0.0, 0.0, {1.0, 1.0, 1.0, 0.0}, 4, 4);
+        auto prepZero = OfflineGpu::prepare(zeroAlpha.plan, zeroAlpha.registry, kEmptyCatalog, gpuOpts);
+        require(prepZero.gpu != nullptr, "Default shader prepare failed");
+        require(prepZero.gpu->render({zeroAlpha.registers, zeroAlpha.slotVersions, true, false}, true).readbackQueued,
+                "Default shader zero-alpha frame failed");
+        assertSolidGolden(readFrame(*prepZero.gpu, 0), {0, 0, 0, 0});
+
+        // Fractional alpha (0.5): every pixel must obey premultiplied invariant rgb <= alpha.
+        zeroAlpha.registers[9].lanes = {1.0, 1.0, 1.0, 0.5};
+        require(prepZero.gpu->render({zeroAlpha.registers, zeroAlpha.slotVersions, true, false}, true).readbackQueued,
+                "Default shader half-alpha frame failed");
+        const auto halfPixels = readFrame(*prepZero.gpu, 1);
+        for (std::size_t i = 0; i < halfPixels.size(); i += 4) {
+            const int r = std::to_integer<int>(halfPixels[i + 0]);
+            const int g = std::to_integer<int>(halfPixels[i + 1]);
+            const int b = std::to_integer<int>(halfPixels[i + 2]);
+            const int a = std::to_integer<int>(halfPixels[i + 3]);
+            require(std::abs(a - 128) <= 1, "Expected half alpha (~128), got " + std::to_string(a));
+            require(r <= a + 1 && g <= a + 1 && b <= a + 1,
+                    "S8: premultiplied invariant violated (rgb > alpha)");
+        }
+    }
 }
 
 void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpts) {
-    // Active plan rev 1: solid red.
+    // 1. OfflineGpu + CustomShaderCompiler line-mapping checks + malformed/uncaptured checks.
     const std::string rev1Src =
         "fn fragment(uv: vec2f) -> vec4f {\n"
         "  return vec4f(1.0, 0.0, 0.0, 1.0);\n"
         "}";
-    auto rev1 = CustomFixture::create("my_shader", "custom:my_shader@rev1000000000001", rev1Src, false, 0.0, 0.0);
+    auto rev1 = CustomFixture::create("my_shader", rev1Src, false, 0.0, 0.0);
     auto activePrep = OfflineGpu::prepare(rev1.plan, rev1.registry, kEmptyCatalog, gpuOpts);
     require(activePrep.gpu != nullptr, "Rev 1 prepare failed");
     std::unique_ptr<OfflineGpu> activePlan = std::move(activePrep.gpu);
@@ -330,19 +340,26 @@ void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpt
     require(activePlan->render({rev1.registers, rev1.slotVersions, true, false}, true).readbackQueued, "Rev 1 frame 0 failed");
     assertSolidGolden(readFrame(*activePlan, 0), {255, 0, 0, 255});
 
-    // Open dedicated prepare-thread CustomShaderCompiler (RT-F44 private device).
     std::string compilerErr;
     auto compiler = CustomShaderCompiler::open({gpuOpts.softwareAdapter, true}, &compilerErr);
     require(compiler != nullptr, "CustomShaderCompiler::open failed: " + compilerErr);
 
-    // Candidate plan rev 2a: syntax error on user line 3 (missing ';' / bad token).
+    // A6/S4: validatePlan on malformed unvalidated Plan must return structured diagnostic, never throw.
+    {
+        const Plan malformed = {{"render", {{"customShaders", {{{"node", "bad_node"}}}}, {"passes", Plan::array()}}}};
+        const auto check = compiler->validatePlan(malformed, rev1.registry);
+        if (check.ok || !check.error.has_value()) { throw std::runtime_error("A6/S4: malformed plan accepted"); }
+        require(!check.error->message.empty(), "A6/S4: malformed plan returned empty error");
+    }
+
+    // Candidate plan rev 2a: syntax error on user line 3.
     const std::string syntaxErrSrc =
         "fn fragment(uv: vec2f) -> vec4f {\n"
         "  let a = 1.0;\n"
         "  let b = @@@;\n"
         "  return vec4f(a, 0.0, 0.0, 1.0);\n"
         "}";
-    auto rev2a = CustomFixture::create("my_shader", "custom:my_shader@rev2a00000000001", syntaxErrSrc, false, 0.0, 0.0);
+    auto rev2a = CustomFixture::create("my_shader", syntaxErrSrc, false, 0.0, 0.0);
     {
         const auto check = compiler->validatePlan(rev2a.plan, rev2a.registry);
         if (check.ok || !check.error.has_value()) { throw std::runtime_error("Syntax-error shader unexpectedly compiled"); }
@@ -352,7 +369,6 @@ void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpt
         require(err.sourceLine == 3,
                 "Expected syntax error on user line 3, got line " + std::to_string(err.sourceLine) + " (" + err.message + ")");
 
-        // OfflineGpu::prepare must reject identically with mapped line 3 on node `my_shader`.
         auto candidate = OfflineGpu::prepare(rev2a.plan, rev2a.registry, kEmptyCatalog, gpuOpts);
         if (candidate.gpu != nullptr || !candidate.error.has_value()) { throw std::runtime_error("OfflineGpu accepted invalid syntax shader"); }
         const auto& candErr = *candidate.error;
@@ -362,7 +378,7 @@ void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpt
                 "OfflineGpu diagnostic missing mapped line 3: " + candErr.detail);
     }
 
-    // Active plan rev 1 MUST keep running uninterrupted after rev 2a failed!
+    // Active plan rev 1 keeps running uninterrupted.
     require(activePlan->healthy(), "Active plan lost health after rejected candidate");
     require(activePlan->render({rev1.registers, rev1.slotVersions, true, false}, true).readbackQueued,
             "Active plan rev 1 failed after rejected syntax-error candidate");
@@ -376,7 +392,7 @@ void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpt
         "  let bad: f32 = vec2f(a, b);\n"
         "  return vec4f(bad, 0.0, 0.0, 1.0);\n"
         "}";
-    auto rev2b = CustomFixture::create("my_shader", "custom:my_shader@rev2b00000000001", typeErrSrc, false, 0.0, 0.0);
+    auto rev2b = CustomFixture::create("my_shader", typeErrSrc, false, 0.0, 0.0);
     {
         const auto check = compiler->validatePlan(rev2b.plan, rev2b.registry);
         if (check.ok || !check.error.has_value()) { throw std::runtime_error("Type-error shader unexpectedly compiled"); }
@@ -387,38 +403,75 @@ void testErrorKeepsPreviousPlanAndMapsLineNumber(const OfflineGpuOptions& gpuOpt
                 "Expected type error on user line 4, got line " + std::to_string(err.sourceLine) + " (" + err.message + ")");
     }
 
-    // Candidate plan rev 2c: missing `fn fragment` lands in wrapper epilogue.
+    // Candidate plan rev 2c (A13/S6 strict region check): missing `fn fragment` lands in wrapper epilogue.
     const std::string missingEntrySrc =
         "fn helper(uv: vec2f) -> vec4f {\n"
         "  return vec4f(0.0, 0.0, 1.0, 1.0);\n"
         "}";
-    auto rev2c = CustomFixture::create("my_shader", "custom:my_shader@rev2c00000000001", missingEntrySrc, false, 0.0, 0.0);
+    auto rev2c = CustomFixture::create("my_shader", missingEntrySrc, false, 0.0, 0.0);
     {
         const auto check = compiler->validatePlan(rev2c.plan, rev2c.registry);
         if (check.ok || !check.error.has_value()) { throw std::runtime_error("Missing-fragment shader unexpectedly compiled"); }
         const auto& err = *check.error;
         require(err.node == "my_shader", "Missing-fragment error reported on wrong node");
-        require(err.message.find("wrapper epilogue") != std::string::npos || err.mapped,
-                "Missing-fragment diagnostic should map cleanly: " + err.message);
+        require(err.mapped && !err.inUserSource,
+                "A13/S6: missing-fragment error must map outside user source into epilogue: " + err.message);
+        require(err.message.find("wrapper epilogue") != std::string::npos,
+                "A13/S6: missing-fragment diagnostic must identify wrapper epilogue: " + err.message);
     }
 
-    // Active plan rev 1 STILL runs cleanly.
-    require(activePlan->render({rev1.registers, rev1.slotVersions, true, false}, true).readbackQueued,
-            "Active plan rev 1 failed after rejected candidates");
-    assertSolidGolden(readFrame(*activePlan, 2), {255, 0, 0, 255});
+    // A10: real uncaptured WebGPU error must flip healthy() to false and fail validation.
+    {
+        std::string err;
+        auto uncapCompiler = CustomShaderCompiler::open({gpuOpts.softwareAdapter, true}, &err);
+        require(uncapCompiler != nullptr && uncapCompiler->healthy(), "Uncaptured-error compiler open failed");
+        uncapCompiler->triggerUncapturedErrorForTest();
+        require(!uncapCompiler->healthy(), "A10: real uncaptured WebGPU error did not mark compiler unhealthy");
+        require(!uncapCompiler->uncapturedErrorReason().empty(), "A10: uncapturedErrorReason should be populated");
+        const auto afterUncap = uncapCompiler->validatePlan(rev1.plan, rev1.registry);
+        require(!afterUncap.ok, "A10: unhealthy compiler unexpectedly reported validatePlan ok");
+    }
 
-    // Candidate plan rev 3: valid green shader swaps in and replaces active plan.
-    const std::string rev3Src =
-        "fn fragment(uv: vec2f) -> vec4f {\n"
-        "  return vec4f(0.0, 1.0, 0.0, 1.0);\n"
-        "}";
-    auto rev3 = CustomFixture::create("my_shader", "custom:my_shader@rev3000000000001", rev3Src, false, 0.0, 0.0);
-    require(compiler->validatePlan(rev3.plan, rev3.registry).ok, "Rev 3 validation failed");
-    auto rev3Prep = OfflineGpu::prepare(rev3.plan, rev3.registry, kEmptyCatalog, gpuOpts);
-    require(rev3Prep.gpu != nullptr, "Rev 3 prepare failed");
-    activePlan = std::move(rev3Prep.gpu);
-    require(activePlan->render({rev3.registers, rev3.slotVersions, true, false}, true).readbackQueued, "Rev 3 frame 0 failed");
-    assertSolidGolden(readFrame(*activePlan, 0), {0, 255, 0, 255});
+    // 2. A3/S1 + A13/S6: REAL LiveSession::update() mixed audio+custom-shader publication!
+    // Rev 1 activates -> Rev 2 (broken WGSL on user line 3) is rejected by the prepare thread
+    // with mapped line 3 on node `my_shader` while LiveSession keeps Rev 1 running -> Rev 3 activates.
+    {
+        LiveConfig liveCfg;
+        liveCfg.backend = nt::audio::PlaybackDevice::Backend::Null;
+        liveCfg.sampleRate = 48000;
+        std::string liveErr;
+        auto session = LiveSession::open(liveCfg, &liveErr);
+        require(session != nullptr, "LiveSession::open failed: " + liveErr);
+
+        auto mixedRev1 = CustomFixture::create("my_shader", rev1Src, false, 0.0, 0.0, {1, 1, 1, 1}, 4, 4, 1, true);
+        session->update(mixedRev1.plan.dump());
+        require(session->waitForRevision(1, std::chrono::milliseconds(5000)),
+                "A3/S1: LiveSession did not activate valid mixed custom-shader rev 1");
+
+        auto mixedRev2Bad = CustomFixture::create("my_shader", syntaxErrSrc, false, 0.0, 0.0, {1, 1, 1, 1}, 4, 4, 2, true);
+        session->update(mixedRev2Bad.plan.dump());
+        const auto rejDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (session->stats().rejectedPlans == 0 && std::chrono::steady_clock::now() < rejDeadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        require(session->stats().rejectedPlans == 1, "A3/S1: LiveSession did not reject broken custom shader rev 2");
+        require(session->stats().planRevision == 1, "A3/S1: LiveSession failed to keep active rev 1 running");
+        const auto rej = session->lastRejection();
+        if (!rej.has_value()) { throw std::runtime_error("A3/S1: LiveSession missing lastRejection diagnostic"); }
+        require(rej->node == "my_shader" && rej->reason == "custom_shader",
+                "A3/S1: unexpected LiveSession rejection: " + rej->node + "/" + rej->reason);
+        require(rej->detail.find("line 3") != std::string::npos,
+                "A3/S1: LiveSession rejection missing mapped line 3: " + rej->detail);
+
+        const std::string rev3Src =
+            "fn fragment(uv: vec2f) -> vec4f {\n"
+            "  return vec4f(0.0, 1.0, 0.0, 1.0);\n"
+            "}";
+        auto mixedRev3Good = CustomFixture::create("my_shader", rev3Src, false, 0.0, 0.0, {1, 1, 1, 1}, 4, 4, 3, true);
+        session->update(mixedRev3Good.plan.dump());
+        require(session->waitForRevision(3, std::chrono::milliseconds(5000)),
+                "A3/S1: LiveSession did not activate fixed custom-shader rev 3");
+    }
 }
 
 template <typename T, void (*ReleaseFn)(T)>
@@ -444,6 +497,8 @@ private:
     T m_v = nullptr;
 };
 
+// A7/S7: non-copyable, non-movable owner so `lost` is ALWAYS destroyed last
+// (after pipeline, queue, device, adapter, and instance).
 struct LiveDeviceBundle {
     std::shared_ptr<DeviceLostSignal> lost = std::make_shared<DeviceLostSignal>();
     WgpuHandle<WGPUInstance, wgpuInstanceRelease> instance;
@@ -452,16 +507,29 @@ struct LiveDeviceBundle {
     WgpuHandle<WGPUQueue, wgpuQueueRelease> queue;
     WgpuHandle<WGPURenderPipeline, wgpuRenderPipelineRelease> pipeline;
 
+    LiveDeviceBundle() = default;
+    ~LiveDeviceBundle() {
+        pipeline.reset();
+        queue.reset();
+        device.reset();
+        adapter.reset();
+        instance.reset();
+    }
+    LiveDeviceBundle(const LiveDeviceBundle&) = delete;
+    LiveDeviceBundle& operator=(const LiveDeviceBundle&) = delete;
+    LiveDeviceBundle(LiveDeviceBundle&&) = delete;
+    LiveDeviceBundle& operator=(LiveDeviceBundle&&) = delete;
+
     WgpuSharedDeviceContext context() const {
         return {instance.get(), adapter.get(), device.get(), queue.get(), DeviceLostSignal::reasonSource(lost)};
     }
 };
 
-LiveDeviceBundle openLiveDeviceWithCustomShader(bool preferSoftware) {
-    LiveDeviceBundle b;
+std::unique_ptr<LiveDeviceBundle> openLiveDeviceWithCustomShader(bool preferSoftware) {
+    auto b = std::make_unique<LiveDeviceBundle>();
     WGPUInstanceDescriptor id = WGPU_INSTANCE_DESCRIPTOR_INIT;
-    b.instance.reset(wgpuCreateInstance(&id));
-    require(bool(b.instance), "wgpuCreateInstance failed");
+    b->instance.reset(wgpuCreateInstance(&id));
+    require(bool(b->instance), "wgpuCreateInstance failed");
 
     auto tryAdapter = [&](bool fallback) -> WGPUAdapter {
         struct Wait { bool done = false; WGPUAdapter a = nullptr; } w;
@@ -478,21 +546,21 @@ LiveDeviceBundle openLiveDeviceWithCustomShader(bool preferSoftware) {
             &w,
             nullptr,
         };
-        wgpuInstanceRequestAdapter(b.instance.get(), &ao, cb);
-        while (!w.done) { wgpuInstanceProcessEvents(b.instance.get()); }
+        wgpuInstanceRequestAdapter(b->instance.get(), &ao, cb);
+        while (!w.done) { wgpuInstanceProcessEvents(b->instance.get()); }
         return w.a;
     };
 
     WGPUAdapter rawAdapter = preferSoftware ? tryAdapter(true) : nullptr;
     if (!rawAdapter) { rawAdapter = tryAdapter(false); }
     require(rawAdapter != nullptr, "No WebGPU adapter available for live device-lost test");
-    b.adapter.reset(rawAdapter);
+    b->adapter.reset(rawAdapter);
 
     struct DevWait { bool done = false; WGPUDevice d = nullptr; } dw;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): upstream webgpu.h macro
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.label = {"wp21-device-lost-test", WGPU_STRLEN};
-    DeviceLostSignal::attach(&dd, *b.lost);
+    DeviceLostSignal::attach(&dd, *b->lost);
     WGPURequestDeviceCallbackInfo dcb{
         nullptr,
         WGPUCallbackMode_AllowProcessEvents,
@@ -504,14 +572,13 @@ LiveDeviceBundle openLiveDeviceWithCustomShader(bool preferSoftware) {
         &dw,
         nullptr,
     };
-    wgpuAdapterRequestDevice(b.adapter.get(), &dd, dcb);
-    while (!dw.done) { wgpuInstanceProcessEvents(b.instance.get()); }
+    wgpuAdapterRequestDevice(b->adapter.get(), &dd, dcb);
+    while (!dw.done) { wgpuInstanceProcessEvents(b->instance.get()); }
     require(dw.d != nullptr, "wgpuAdapterRequestDevice failed");
-    b.device.reset(dw.d);
-    b.queue.reset(wgpuDeviceGetQueue(b.device.get()));
-    require(bool(b.queue), "wgpuDeviceGetQueue failed");
+    b->device.reset(dw.d);
+    b->queue.reset(wgpuDeviceGetQueue(b->device.get()));
+    require(bool(b->queue), "wgpuDeviceGetQueue failed");
 
-    // Compile a minimal custom WGSL fragment shader pipeline on this device.
     constexpr const char* kLiveWgsl = R"(
 @vertex
 fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4f {
@@ -530,11 +597,11 @@ fn fs_main() -> @location(0) vec4f {
     wgsl.code = {kLiveWgsl, WGPU_STRLEN};
     WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     smd.nextInChain = &wgsl.chain;
-    WgpuHandle<WGPUShaderModule, wgpuShaderModuleRelease> mod(wgpuDeviceCreateShaderModule(b.device.get(), &smd));
+    WgpuHandle<WGPUShaderModule, wgpuShaderModuleRelease> mod(wgpuDeviceCreateShaderModule(b->device.get(), &smd));
     require(bool(mod), "Failed to compile live custom WGSL shader");
 
     WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    WgpuHandle<WGPUPipelineLayout, wgpuPipelineLayoutRelease> pl(wgpuDeviceCreatePipelineLayout(b.device.get(), &pld));
+    WgpuHandle<WGPUPipelineLayout, wgpuPipelineLayoutRelease> pl(wgpuDeviceCreatePipelineLayout(b->device.get(), &pld));
     WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT;
     color.format = WGPUTextureFormat_RGBA8Unorm;
     WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
@@ -547,31 +614,54 @@ fn fs_main() -> @location(0) vec4f {
     rpd.vertex.module = mod.get();
     rpd.vertex.entryPoint = {"vs_main", WGPU_STRLEN};
     rpd.fragment = &fs;
-    b.pipeline.reset(wgpuDeviceCreateRenderPipeline(b.device.get(), &rpd));
-    require(bool(b.pipeline), "Failed to create live custom shader pipeline");
+    b->pipeline.reset(wgpuDeviceCreateRenderPipeline(b->device.get(), &rpd));
+    require(bool(b->pipeline), "Failed to create live custom shader pipeline");
     return b;
 }
 
 void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
-    // Part A: OfflineGpu + CustomShaderCompiler device-lost detection and full recovery.
+    // Part 0 (A13/S6): verify DeviceLostSignal::attach callback registration directly.
+    {
+        DeviceLostSignal signal;
+        // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): upstream webgpu.h macro
+        WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
+        DeviceLostSignal::attach(&dd, signal);
+        require(dd.deviceLostCallbackInfo.callback != nullptr, "DeviceLostSignal::attach did not register lost callback");
+        require(dd.uncapturedErrorCallbackInfo.callback != nullptr, "DeviceLostSignal::attach did not register uncaptured callback");
+
+        // CallbackCancelled at teardown must NOT mark device lost.
+        dd.deviceLostCallbackInfo.callback(nullptr, WGPUDeviceLostReason_CallbackCancelled, {"teardown", 8},
+                                           dd.deviceLostCallbackInfo.userdata1, nullptr);
+        require(!signal.lost(), "CallbackCancelled must not mark DeviceLostSignal lost");
+
+        // Real driver TDR / Unknown reason MUST mark lost with reason.
+        dd.deviceLostCallbackInfo.callback(nullptr, WGPUDeviceLostReason_Unknown, {"driver TDR", 10},
+                                           dd.deviceLostCallbackInfo.userdata1, nullptr);
+        require(signal.lost() && signal.reason().find("driver TDR") != std::string::npos,
+                "Attached lost callback did not latch driver TDR reason");
+
+        dd.uncapturedErrorCallbackInfo.callback(nullptr, WGPUErrorType_Validation, {"val", 3},
+                                                dd.uncapturedErrorCallbackInfo.userdata1, nullptr);
+        require(signal.uncapturedErrors() == 1, "Attached uncaptured callback did not count error");
+    }
+
+    // Part A: OfflineGpu device-lost detection and full recovery.
     {
         const std::string src =
             "fn fragment(uv: vec2f) -> vec4f {\n"
             "  return vec4f(0.25, 0.75, 0.5, 1.0);\n"
             "}";
-        auto fixture = CustomFixture::create("recovery_fx", "custom:recovery_fx@aaaa1111bbbb2222", src, false, 0.0, 0.0);
+        auto fixture = CustomFixture::create("recovery_fx", src, false, 0.0, 0.0);
         auto prep1 = OfflineGpu::prepare(fixture.plan, fixture.registry, kEmptyCatalog, gpuOpts);
         require(prep1.gpu != nullptr && prep1.gpu->healthy(), "Initial OfflineGpu prepare failed");
         require(prep1.gpu->render({fixture.registers, fixture.slotVersions, true, false}, true).readbackQueued, "Initial frame failed");
         assertSolidGolden(readFrame(*prep1.gpu, 0), {64, 191, 128, 255});
 
-        // Trigger real wgpuDeviceDestroy -> device-lost callback fires.
         prep1.gpu->simulateDeviceLostForTest();
         require(!prep1.gpu->healthy(), "OfflineGpu did not mark unhealthy after device loss");
         require(!prep1.gpu->render({fixture.registers, fixture.slotVersions, true, false}, true).accepted,
                 "Lost OfflineGpu unexpectedly accepted a render call");
 
-        // Recover by destroying dead OfflineGpu and preparing a fresh device.
         prep1.gpu.reset();
         auto prep2 = OfflineGpu::prepare(fixture.plan, fixture.registry, kEmptyCatalog, gpuOpts);
         require(prep2.gpu != nullptr && prep2.gpu->healthy(), "Recovered OfflineGpu prepare failed");
@@ -593,8 +683,8 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
     }
 
     // Part C: Live RenderLoop + WgpuHeadlessBackend drawing custom WGSL alongside
-    // LiveSession audio -> real wgpuDeviceDestroy stops picture cleanly with
-    // reason, audio continues with 0 underruns, and fresh RenderLoop recovers.
+    // LiveSession audio -> DeviceLostSignal stops picture cleanly with reason,
+    // audio continues with 0 underruns, safe teardown (A7/S7), and fresh recovery.
     {
         LiveConfig audioCfg;
         audioCfg.backend = nt::audio::PlaybackDevice::Backend::Null;
@@ -651,7 +741,7 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
 
         auto bundle1 = openLiveDeviceWithCustomShader(gpuOpts.softwareAdapter);
         std::string err;
-        auto backend1 = WgpuHeadlessBackend::open(bundle1.context(), 64, 64, 1.0 / 120.0, makeDraw(bundle1.pipeline.get()), &err);
+        auto backend1 = WgpuHeadlessBackend::open(bundle1->context(), 64, 64, 1.0 / 120.0, makeDraw(bundle1->pipeline.get()), &err);
         require(backend1 != nullptr, "WgpuHeadlessBackend::open failed: " + err);
 
         std::atomic<int> lostCallbackCount{0};
@@ -674,13 +764,8 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
         };
         require(waitFrames(*loop1, 3), "Initial live custom shader loop did not render frames");
 
-        // Trigger device loss through DeviceLostSignal (RT-R7 defense against
-        // stalled custom shader). Note: wgpu-native v29.0.1.1 does not invoke
-        // deviceLostCallbackInfo on wgpuDeviceDestroy and aborts if a concurrent
-        // wgpuQueueSubmit hits a destroyed device, so the owner's lost signal
-        // marks the loss first, stopping the render loop before teardown.
         const auto quantaBeforeLoss = audioSession->stats().quanta;
-        bundle1.lost->mark("GPU device lost: simulated custom shader GPU stall (RT-R7)");
+        bundle1->lost->mark("GPU device lost: simulated custom shader GPU stall (RT-R7)");
 
         const auto lossDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while ((!loop1->stats().deviceLost || lostCallbackCount.load(std::memory_order_acquire) == 0) &&
@@ -692,7 +777,6 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
         require(loop1->deviceLostReason().find("RT-R7") != std::string::npos,
                 "deviceLostReason mismatch: " + loop1->deviceLostReason());
 
-        // Verify audio continues running without underruns during and after GPU loss!
         const auto audioDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         while (audioSession->stats().quanta <= quantaBeforeLoss + 5 && std::chrono::steady_clock::now() < audioDeadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -701,14 +785,15 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
         require(audioStats.quanta > quantaBeforeLoss + 5, "Audio session stopped during GPU device loss");
         require(audioStats.underruns == 0, "Audio session suffered underruns during GPU device loss");
 
-        // Tear down dead render loop first, then destroy dead GPU device and recover on a fresh device.
+        // A7/S7: stop render loop first, destroy GPU device, then reset unique_ptr
+        // so `bundle1->lost` outlives device & instance teardown.
         loop1->detachSurface();
         loop1.reset();
-        wgpuDeviceDestroy(bundle1.device.get());
-        bundle1 = LiveDeviceBundle{};
+        wgpuDeviceDestroy(bundle1->device.get());
+        bundle1.reset();
 
         auto bundle2 = openLiveDeviceWithCustomShader(gpuOpts.softwareAdapter);
-        auto backend2 = WgpuHeadlessBackend::open(bundle2.context(), 64, 64, 1.0 / 120.0, makeDraw(bundle2.pipeline.get()), &err);
+        auto backend2 = WgpuHeadlessBackend::open(bundle2->context(), 64, 64, 1.0 / 120.0, makeDraw(bundle2->pipeline.get()), &err);
         require(backend2 != nullptr, "Recovered WgpuHeadlessBackend::open failed: " + err);
         cfg.onDeviceLost = nullptr;
         auto loop2 = RenderLoop::open(std::move(backend2), cfg, &err);
@@ -718,6 +803,7 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
 
         loop2->detachSurface();
         loop2.reset();
+        bundle2.reset();
     }
 }
 
@@ -730,7 +816,7 @@ int main() {
         testCustomShaderFrameGoldensAndNegativeControls(gpuOpts);
         testErrorKeepsPreviousPlanAndMapsLineNumber(gpuOpts);
         testDeviceLostRecovery(gpuOpts);
-        std::cout << "realtime-custom-shader-gpu: all golden, mapped-error, keep-previous-plan, and R7 device-lost recovery tests passed ("
+        std::cout << "realtime-custom-shader-gpu: all golden, mapped-error, LiveSession rejection, uncaptured-error, premul-alpha, and R7 device-lost recovery tests passed ("
                   << (gpuOpts.softwareAdapter ? "software-adapter" : "default-adapter") << ")\n";
         return 0;
     } catch (const std::exception& error) {

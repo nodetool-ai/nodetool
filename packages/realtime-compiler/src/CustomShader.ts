@@ -27,6 +27,7 @@ export const CUSTOM_SHADER_FRAGMENT_ENTRY = "fs_main";
 
 const MAX_SOURCE_BYTES = 262144;
 const MAX_WRAPPED_BYTES = 524288;
+const MAX_SOURCE_LINES = 100000;
 const MAX_TEXTURE_INPUTS = 16;
 const MAX_UNIFORM_FIELDS = 64;
 const MAX_UNIFORM_BYTES = 65536;
@@ -111,9 +112,33 @@ function normalizeNewlines(source: string): string {
   return source.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
 /**
  * Strip `//` line comments and nested WGSL `/* ... *\/` block comments while
- * keeping newlines intact, so stage-attribute checks do not trigger on comments.
+ * replacing each comment with whitespace and keeping newlines intact, so
+ * adjacent tokens like `@vertex\/**\/fn` do not concatenate and bypass checks.
  */
 function stripWgslComments(source: string): string {
   let out = "";
@@ -128,6 +153,7 @@ function stripWgslComments(source: string): string {
         i += 2;
       } else if (ch === "*" && next === "/") {
         blockDepth -= 1;
+        if (blockDepth === 0) { out += " "; }
         i += 2;
       } else {
         if (ch === "\n") { out += "\n"; }
@@ -136,6 +162,7 @@ function stripWgslComments(source: string): string {
       continue;
     }
     if (ch === "/" && next === "/") {
+      out += " ";
       i += 2;
       while (i < source.length && source[i] !== "\n") { i += 1; }
       continue;
@@ -212,8 +239,8 @@ export function wrapCustomFragmentWgsl(
   if (source.trim().length === 0) {
     fail(nodeId, "custom_shader", "Custom shader WGSL source must not be empty");
   }
-  if (source.length > MAX_SOURCE_BYTES) {
-    fail(nodeId, "custom_shader", `Custom shader source exceeds ${MAX_SOURCE_BYTES} bytes`);
+  if (utf8ByteLength(source) > MAX_SOURCE_BYTES) {
+    fail(nodeId, "custom_shader", `Custom shader source exceeds ${MAX_SOURCE_BYTES} UTF-8 bytes`);
   }
   if (textureInputNames.length > MAX_TEXTURE_INPUTS) {
     fail(nodeId, "custom_shader", `Custom shader supports at most ${MAX_TEXTURE_INPUTS} texture inputs`);
@@ -298,6 +325,9 @@ export function wrapCustomFragmentWgsl(
   const sourceLineOffset = preambleLines.length;
   const sourceLines = source.split("\n");
   const sourceLineCount = sourceLines.length;
+  if (sourceLineOffset > MAX_SOURCE_LINES || sourceLineCount > MAX_SOURCE_LINES) {
+    fail(nodeId, "custom_shader", `Custom shader source exceeds ${MAX_SOURCE_LINES} lines`);
+  }
   const epilogueLines: string[] = [
     "",
     "@fragment",
@@ -307,8 +337,8 @@ export function wrapCustomFragmentWgsl(
   ];
 
   const wgsl = [...preambleLines, ...sourceLines, ...epilogueLines].join("\n");
-  if (wgsl.length > MAX_WRAPPED_BYTES) {
-    fail(nodeId, "custom_shader", `Wrapped custom shader exceeds ${MAX_WRAPPED_BYTES} bytes`);
+  if (utf8ByteLength(wgsl) > MAX_WRAPPED_BYTES) {
+    fail(nodeId, "custom_shader", `Wrapped custom shader exceeds ${MAX_WRAPPED_BYTES} UTF-8 bytes`);
   }
 
   return {
@@ -388,8 +418,8 @@ export function buildCustomShaderSpec(
     wrapped.wgsl,
     wrapped.sourceLineOffset,
     wrapped.sourceLineCount,
-    inputs,
-    wrapped.uniforms,
+    inputs.map((inp) => [inp.name, inp.colorSpace, inp.alpha, Boolean(inp.optional)]),
+    wrapped.uniforms.map((u) => [u.name, u.type, u.offset]),
     wrapped.uniformSize
   ]).slice(0, 16);
   const module = `custom:${encodeURIComponent(node.id)}@${digest}`;

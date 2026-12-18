@@ -43,6 +43,7 @@ EXPORTED_FUNCTIONS = [
 
 CORE_SOURCES = [
     "src/plan.cpp",
+    "src/custom_shader.cpp",
     "src/control.cpp",
     "src/math.cpp",
     "src/audio.cpp",

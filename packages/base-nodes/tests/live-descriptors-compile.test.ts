@@ -452,4 +452,28 @@ describe("WP17 live descriptors compile in fixture graphs", () => {
     expect(result.plan.render.customShaders![0].sourceLineCount).toBe(4);
     expect(result.plan.render.passes[0].node).toBe("custom");
   });
+
+  it("compiles CustomShaderNode feeding a retained catalog filter by propagating volatility downstream (A4)", () => {
+    const result = compile({
+      graph: {
+        nodes: [
+          node("custom", CustomShaderNode.nodeType),
+          node("inv", "nodetool.shader.color.invert"),
+          node("out", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "custom", "output", "inv", "source"),
+          edge("e2", "inv", "output", "out", "image")
+        ]
+      },
+      outputs: ["out"]
+    });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") { return; }
+    expect(result.plan.render.passes.map((p) => [p.node, p.retention])).toEqual([
+      ["custom", "volatile"],
+      ["inv", "volatile"]
+    ]);
+    expect(result.plan.render.customShaders![0].source).toContain("* alpha");
+  });
 });

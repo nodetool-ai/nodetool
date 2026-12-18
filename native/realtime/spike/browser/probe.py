@@ -54,7 +54,7 @@ def main():
     scheduler = run(command + flags + ["-sALLOW_MEMORY_GROWTH=1", "-sEXIT_RUNTIME=1",
                     "-I" + str(source.parent / "timeline/src"),
                     *[str(source / "src" / name) for name in
-                      ("plan.cpp", "control.cpp", "math.cpp", "render.cpp")],
+                      ("plan.cpp", "custom_shader.cpp", "control.cpp", "math.cpp", "render.cpp")],
                     str(source / "tests/render_test.cpp"), "-o", str(output / "scheduler.js")],
                     "scheduler-build")
     execution = None

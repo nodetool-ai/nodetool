@@ -162,7 +162,9 @@ void OfflineGpu::simulateDeviceLostForTest() noexcept {
     auto& data = *storage_;
     if (data.device) {
         wgpuDeviceDestroy(data.device.get());
+#ifndef __EMSCRIPTEN__
         wgpuDevicePoll(data.device.get(), false, nullptr);
+#endif
     }
     if (data.instance) {
         wgpuInstanceProcessEvents(data.instance.get());

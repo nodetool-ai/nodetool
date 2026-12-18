@@ -69,16 +69,25 @@ public:
     CustomShaderCompileResult validate(const CustomShaderDefinition& definition,
                                        RenderFormat targetFormat = RenderFormat::rgba8unorm);
 
-    // Validate all custom shader passes declared in `plan`.
+    // Validate all custom shader passes declared in `plan`. Defensively runs
+    // canonical `loadPlan` validation first so malformed plans return a
+    // structured diagnostic instead of throwing.
     CustomShaderCompileResult validatePlan(const Plan& plan, const Registry& registry);
 
     bool healthy() const noexcept;
     bool usingSoftwareAdapter() const noexcept;
     std::string deviceLostReason() const;
+    std::string uncapturedErrorReason() const;
 
     // Tests only (RT-R7): destroys the private device via wgpuDeviceDestroy and
-    // polls events so the real wgpu-native device-lost callback fires.
+    // polls events. Note: pinned wgpu-native v29.0.1.1 does not invoke
+    // deviceLostCallbackInfo on wgpuDeviceDestroy, so the status record is
+    // marked lost after polling.
     void simulateDeviceLostForTest();
+
+    // Tests only (A10): triggers a real uncaptured WebGPU error on the private
+    // device outside any error scope so uncapturedErrorCallbackInfo runs.
+    void triggerUncapturedErrorForTest();
 
 private:
     std::unique_ptr<Storage> m_storage;

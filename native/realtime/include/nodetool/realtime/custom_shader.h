@@ -1,6 +1,7 @@
 #pragma once
-// Custom WGSL fragment shader validation and error line-mapping (realtime
-// design section 9.6, RT-F44, RT-R7). Core header: no WebGPU dependency.
+// Custom WGSL fragment shader validation, canonical wrapper verification, and
+// error line-mapping (realtime design section 9.6, RT-F44, RT-R7).
+// Core header: no WebGPU dependency.
 #include "plan.h"
 
 #include <cstdint>
@@ -13,6 +14,8 @@
 namespace nt::realtime {
 
 inline constexpr std::string_view CUSTOM_SHADER_MODULE_PREFIX = "custom:";
+inline constexpr std::string_view CUSTOM_SHADER_VERTEX_ENTRY = "vs_main";
+inline constexpr std::string_view CUSTOM_SHADER_FRAGMENT_ENTRY = "fs_main";
 
 // Prepare-thread value: validated metadata for one custom WGSL fragment shader
 // entry from `plan["render"]["customShaders"]`.
@@ -45,6 +48,16 @@ struct CustomShaderDefinition {
     unsigned uniformSize = 0;
 };
 
+// Pure value: canonical wrapped WGSL and content-addressed module identity.
+struct CanonicalCustomShader {
+    std::string module;
+    std::string wgsl;
+    std::string vertexEntryPoint;
+    std::string entryPoint;
+    std::uint32_t sourceLineOffset = 0;
+    std::uint32_t sourceLineCount = 0;
+};
+
 // Pure value: mapped 1-based user-source location derived from wrapped WGSL.
 struct CustomShaderLocation {
     std::uint32_t line = 0;
@@ -70,6 +83,16 @@ struct CustomShaderDiagnostic {
 // 1 + number of '\n' characters).
 std::uint32_t countWgslLines(std::string_view text) noexcept;
 
+// Generate the canonical wrapped WGSL, line offsets, entry points, and
+// content-addressed `custom:<encodedNode>@<16-hex>` module ID matching
+// `packages/realtime-compiler/src/CustomShader.ts` byte-for-byte.
+CanonicalCustomShader buildCanonicalCustomShader(
+    std::string_view node,
+    std::string_view normalizedSource,
+    const std::vector<CustomShaderInputBinding>& inputs,
+    const std::vector<CustomShaderUniformSpec>& uniforms,
+    unsigned uniformSize);
+
 // Map a 1-based line (and optional 1-based column) in wrapped WGSL back to the
 // user's fragment snippet using the compiler-recorded `sourceLineOffset` and
 // `sourceLineCount`.
@@ -85,11 +108,12 @@ CustomShaderDiagnostic mapCustomShaderError(std::string_view node,
                                             std::uint32_t sourceLineOffset,
                                             std::uint32_t sourceLineCount);
 
-// Prepare-thread only: validate every entry of `plan["render"]["customShaders"]`
-// against structural, alignment, and line-map invariants, populating
+// Prepare-thread only: defensively validate every entry of
+// `plan["render"]["customShaders"]` against structural, alignment, canonical
+// WGSL wrapper, line-map, and content-digest invariants, populating
 // `customModules` (for `loadPlan` semantic checking) and optionally `definitions`
-// (for GPU preparation). Returns nullopt on success, or the failing node's
-// Diagnostic on rejection.
+// (for GPU preparation). Never throws on malformed JSON; returns nullopt on
+// success or the failing node's Diagnostic on rejection.
 std::optional<Diagnostic> extractCustomShaders(
     const Plan& plan,
     const Registry& builtinRegistry,

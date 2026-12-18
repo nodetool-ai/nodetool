@@ -18,41 +18,19 @@ void require(bool condition, const std::string& message) {
     if (!condition) { throw std::runtime_error(message); }
 }
 
-std::string makeWrapped(const std::string& userSource, std::uint32_t& lineOffset, std::uint32_t& lineCount) {
-    const std::string preamble =
-        "struct CustomVertexOutput {\n"
-        "  @builtin(position) position: vec4f,\n"
-        "  @location(0) uv: vec2f,\n"
-        "};\n"
-        "@vertex fn vs_main(@builtin(vertex_index) idx: u32) -> CustomVertexOutput {\n"
-        "  var p = array<vec2f, 3>(vec2f(-1.0,-1.0), vec2f(3.0,-1.0), vec2f(-1.0,3.0));\n"
-        "  let pos = p[idx];\n"
-        "  return CustomVertexOutput(vec4f(pos, 0.0, 1.0), vec2f((pos.x+1.0)*0.5, (1.0-pos.y)*0.5));\n"
-        "}\n"
-        "struct CustomUniforms {\n"
-        "  time: f32,\n"
-        "  dt: f32,\n"
-        "  resolution: vec2f,\n"
-        "  beats: f32,\n"
-        "  frame: f32,\n"
-        "  param0: f32,\n"
-        "};\n"
-        "@group(0) @binding(0) var<uniform> uniforms: CustomUniforms;\n"
-        "@group(0) @binding(1) var linearSampler: sampler;\n"
-        "@group(0) @binding(2) var image0: texture_2d<f32>;\n";
-    lineOffset = countWgslLines(preamble) - 1; // trailing '\n' starts user line 1
-    lineCount = countWgslLines(userSource);
-    const std::string epilogue =
-        "\n@fragment fn fs_main(in: CustomVertexOutput) -> @location(0) vec4f {\n"
-        "  return fragment(in.uv);\n"
-        "}";
-    return preamble + userSource + epilogue;
-}
-
-Plan makeValidPlan(const std::string& moduleName, const std::string& userSource, const std::string& retention = "volatile") {
-    std::uint32_t offset = 0;
-    std::uint32_t count = 0;
-    const std::string wgsl = makeWrapped(userSource, offset, count);
+Plan makeValidPlan(const std::string& userSource, const std::string& retention = "volatile", const std::string& nodeId = "fx_shader") {
+    const std::vector<CustomShaderInputBinding> inputs = {
+        {"image0", "linear", "premultiplied", true}
+    };
+    const std::vector<CustomShaderUniformSpec> uniforms = {
+        {"time", "f32", 0, 1, false},
+        {"dt", "f32", 4, 1, false},
+        {"resolution", "vec2f", 8, 2, false},
+        {"beats", "f32", 16, 1, false},
+        {"frame", "f32", 20, 1, false},
+        {"param0", "f32", 24, 1, false}
+    };
+    const auto canonical = buildCanonicalCustomShader(nodeId, userSource, inputs, uniforms, 32);
     return {
         {"schemaVersion", 1},
         {"revision", 1},
@@ -73,14 +51,14 @@ Plan makeValidPlan(const std::string& moduleName, const std::string& userSource,
         }},
         {"render", {
             {"customShaders", {{
-                {"module", moduleName},
-                {"node", "fx_shader"},
+                {"module", canonical.module},
+                {"node", nodeId},
                 {"source", userSource},
-                {"wgsl", wgsl},
-                {"vertexEntryPoint", "vs_main"},
-                {"entryPoint", "fs_main"},
-                {"sourceLineOffset", offset},
-                {"sourceLineCount", count},
+                {"wgsl", canonical.wgsl},
+                {"vertexEntryPoint", canonical.vertexEntryPoint},
+                {"entryPoint", canonical.entryPoint},
+                {"sourceLineOffset", canonical.sourceLineOffset},
+                {"sourceLineCount", canonical.sourceLineCount},
                 {"inputs", {{{"name", "image0"}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}, {"optional", true}}}},
                 {"uniforms", {
                     {{"name", "time"}, {"type", "f32"}, {"offset", 0}},
@@ -93,14 +71,14 @@ Plan makeValidPlan(const std::string& moduleName, const std::string& userSource,
                 {"uniformSize", 32}
             }}},
             {"passes", {{
-                {"node", "fx_shader"},
-                {"module", moduleName},
+                {"node", nodeId},
+                {"module", canonical.module},
                 {"inputs", Plan::object()},
                 {"uniforms", {0, 1, 2, 3, 4, 5}},
                 {"retention", retention},
                 {"output", {{"format", "rgba8unorm"}, {"size", {{"kind", "session"}}}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}}}
             }}},
-            {"present", {{"source", "fx_shader"}, {"colorSpace", "linear"}}}
+            {"present", {{"source", nodeId}, {"colorSpace", "linear"}}}
         }},
         {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
     };
@@ -164,10 +142,27 @@ void testPlanLoaderValidation() {
     registerControlOperations(registry);
 
     const std::string goodSrc = "fn fragment(uv: vec2f) -> vec4f {\n  return vec4f(uv, uniforms.param0, 1.0);\n}";
-    const Plan valid = makeValidPlan("custom:fx_shader@1111222233334444", goodSrc);
+    const Plan valid = makeValidPlan(goodSrc);
     const auto loaded = loadPlan(valid.dump(), registry);
     require(loaded.plan != nullptr && !loaded.error.has_value(),
             "Valid custom shader plan rejected: " + (loaded.error ? loaded.error->detail : ""));
+
+    // Negative control 13 (A6/S4): extractCustomShaders rejects malformed JSON without throwing.
+    {
+        std::unordered_map<std::string, ModuleDefinition> mods;
+        const Plan malformed = {{"render", {{"customShaders", {{{"node", "broken"}}}}}}};
+        const auto err = extractCustomShaders(malformed, registry, mods);
+        require(err.has_value() && err->node == "broken" && err->reason == "structure",
+                "A6/S4: malformed customShaders entry must return structured diagnostic");
+    }
+
+    // Negative control 14 (A9): comment-split stage attributes rejected natively as well.
+    {
+        const Plan commentBypass = makeValidPlan("@vertex/**/fn v() -> @builtin(position) vec4f { return vec4f(0.0); }\nfn fragment(uv: vec2f) -> vec4f { return vec4f(1.0); }");
+        const auto res = loadPlan(commentBypass.dump(), registry);
+        require(!res.plan && res.error && res.error->reason == "custom_shader",
+                "A9: comment-split @vertex attribute must reject in native loader");
+    }
 
     // Negative control 1: non-custom: prefix rejected.
     {
@@ -232,6 +227,55 @@ void testPlanLoaderValidation() {
         require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "uniform",
                 "Wrong uniform count on custom shader pass should reject");
     }
+
+    // Negative control 8 (A5/S2): tampered WGSL that diverges from canonical source wrapper must reject.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["wgsl"] =
+            bad["render"]["customShaders"][0]["wgsl"].get<std::string>() + "\n// tampered";
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "A5/S2: tampered WGSL diverging from canonical wrapper must reject");
+    }
+
+    // Negative control 9 (A5/S2): non-canonical entry point must reject.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["entryPoint"] = "evil_entry";
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "A5/S2: non-canonical entryPoint must reject");
+    }
+
+    // Negative control 10 (A11/S3): scalar control register bound to vec2f custom uniform must reject at load time.
+    {
+        Plan bad = valid;
+        // Register 0 is time.seconds (width 1), uniform 2 is resolution (vec2f, width 2).
+        bad["render"]["passes"][0]["uniforms"] = {0, 1, 0, 3, 4, 5};
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "uniform_width",
+                "A11/S3: scalar register bound to vec2f custom uniform must reject at loadPlan");
+    }
+
+    // Negative control 11 (A12): forged module digest must reject at load time.
+    {
+        Plan bad = valid;
+        bad["render"]["customShaders"][0]["module"] = "custom:fx_shader@deadbeefdeadbeef";
+        bad["render"]["passes"][0]["module"] = "custom:fx_shader@deadbeefdeadbeef";
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "fx_shader" && res.error->reason == "custom_shader",
+                "A12: forged module digest must reject at loadPlan");
+    }
+
+    // Negative control 12 (A12): pass node differing from custom shader definition node must reject.
+    {
+        Plan bad = valid;
+        bad["render"]["passes"][0]["node"] = "other_pass";
+        bad["render"]["present"]["source"] = "other_pass";
+        const auto res = loadPlan(bad.dump(), registry);
+        require(!res.plan && res.error && res.error->node == "other_pass" && res.error->reason == "custom_shader",
+                "A12: pass node differing from custom shader definition node must reject");
+    }
 }
 
 void testScheduleAndStateInvalidationOnEdit() {
@@ -242,9 +286,9 @@ void testScheduleAndStateInvalidationOnEdit() {
     const std::string srcV1 = "fn fragment(uv: vec2f) -> vec4f {\n  return vec4f(1.0, 0.0, 0.0, 1.0);\n}";
     const std::string srcV2 = "fn fragment(uv: vec2f) -> vec4f {\n  return vec4f(0.0, 1.0, 0.0, 1.0);\n}";
 
-    const Plan planV1 = makeValidPlan("custom:fx_shader@aaaaaaaaaaaaaaaa", srcV1, "retained");
-    const Plan planV1Same = makeValidPlan("custom:fx_shader@aaaaaaaaaaaaaaaa", srcV1, "retained");
-    const Plan planV2Edited = makeValidPlan("custom:fx_shader@bbbbbbbbbbbbbbbb", srcV2, "retained");
+    const Plan planV1 = makeValidPlan(srcV1, "retained");
+    const Plan planV1Same = makeValidPlan(srcV1, "retained");
+    const Plan planV2Edited = makeValidPlan(srcV2, "retained");
 
     auto s1 = RenderSchedule::prepare(planV1, registry, {512ull * 1024 * 1024, 0, &store});
     require(s1.schedule != nullptr && !s1.error, "Schedule v1 prepare failed");

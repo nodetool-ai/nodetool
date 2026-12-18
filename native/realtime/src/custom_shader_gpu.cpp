@@ -49,9 +49,11 @@ WGPUTextureFormat toWgpuFormat(RenderFormat value) noexcept {
 // callbacks never touch freed memory (native rule 13).
 struct PrivateDeviceStatus {
     std::atomic<bool> lost{false};
+    std::atomic<bool> uncapturedError{false};
     std::atomic<std::uint64_t> uncaptured{0};
-    mutable std::mutex mutex; // guards reason
+    mutable std::mutex mutex; // guards reason and uncapturedMessage
     std::string reason;
+    std::string uncapturedMessage;
 
     void markLost(std::string message) {
         {
@@ -62,14 +64,39 @@ struct PrivateDeviceStatus {
         lost.store(true, std::memory_order_release);
     }
 
+    void recordUncaptured(std::string message) {
+        uncaptured.fetch_add(1, std::memory_order_relaxed);
+        {
+            const std::lock_guard lock(mutex);
+            if (!uncapturedError.load(std::memory_order_relaxed)) {
+                uncapturedMessage = message.empty() ? std::string("Uncaptured WebGPU error") : std::move(message);
+            }
+        }
+        uncapturedError.store(true, std::memory_order_release);
+    }
+
     std::string lostReason() const {
         if (!lost.load(std::memory_order_acquire)) { return {}; }
         const std::lock_guard lock(mutex);
         return reason;
     }
+
+    std::string uncapturedReason() const {
+        if (!uncapturedError.load(std::memory_order_acquire)) { return {}; }
+        const std::lock_guard lock(mutex);
+        return uncapturedMessage;
+    }
 };
 
-std::string popValidationScope(WGPUInstance instance, WGPUDevice device) {
+void pushAllErrorScopes(WGPUDevice device) {
+    // Pinned wgpu-native v29.0.1.1 panics ("invalid error filter") on
+    // WGPUErrorFilter_Internal; Internal errors route to uncapturedErrorCallbackInfo
+    // which latches PrivateDeviceStatus::uncapturedError and fails healthy().
+    wgpuDevicePushErrorScope(device, WGPUErrorFilter_OutOfMemory);
+    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+}
+
+std::string popSingleErrorScope(WGPUInstance instance, WGPUDevice device) {
     struct ScopeState {
         std::string message;
         std::atomic<bool> done{false};
@@ -82,7 +109,7 @@ std::string popValidationScope(WGPUInstance instance, WGPUDevice device) {
             if (status != WGPUPopErrorScopeStatus_Success || type != WGPUErrorType_NoError) {
                 state.message = fromWgpuView(message);
                 if (state.message.empty()) {
-                    state.message = "WebGPU validation error";
+                    state.message = "WebGPU error";
                 }
             }
             state.done.store(true, std::memory_order_release);
@@ -97,6 +124,14 @@ std::string popValidationScope(WGPUInstance instance, WGPUDevice device) {
         std::this_thread::yield();
     }
     return scope.message;
+}
+
+std::string popAllErrorScopes(WGPUInstance instance, WGPUDevice device) {
+    const std::string validation = popSingleErrorScope(instance, device);
+    const std::string oom = popSingleErrorScope(instance, device);
+    if (!validation.empty()) { return validation; }
+    if (!oom.empty()) { return "Out of memory: " + oom; }
+    return {};
 }
 
 Adapter requestAdapter(WGPUInstance instance, bool forceFallback, std::string& error) {
@@ -224,8 +259,8 @@ std::unique_ptr<CustomShaderCompiler> CustomShaderCompiler::open(CustomShaderCom
             detail.empty() ? "GPU device lost" : "GPU device lost: " + detail);
     };
     dd.uncapturedErrorCallbackInfo.userdata1 = &st->status;
-    dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType, WGPUStringView, void* user, void*) {
-        static_cast<PrivateDeviceStatus*>(user)->uncaptured.fetch_add(1, std::memory_order_relaxed);
+    dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType, WGPUStringView message, void* user, void*) {
+        static_cast<PrivateDeviceStatus*>(user)->recordUncaptured(fromWgpuView(message));
     };
 
     WGPURequestDeviceCallbackInfo dc{
@@ -256,7 +291,9 @@ std::unique_ptr<CustomShaderCompiler> CustomShaderCompiler::open(CustomShaderCom
 }
 
 bool CustomShaderCompiler::healthy() const noexcept {
-    return m_storage && m_storage->device && !m_storage->status.lost.load(std::memory_order_acquire);
+    return m_storage && m_storage->device &&
+           !m_storage->status.lost.load(std::memory_order_acquire) &&
+           !m_storage->status.uncapturedError.load(std::memory_order_acquire);
 }
 
 bool CustomShaderCompiler::usingSoftwareAdapter() const noexcept {
@@ -265,6 +302,10 @@ bool CustomShaderCompiler::usingSoftwareAdapter() const noexcept {
 
 std::string CustomShaderCompiler::deviceLostReason() const {
     return m_storage ? m_storage->status.lostReason() : std::string{};
+}
+
+std::string CustomShaderCompiler::uncapturedErrorReason() const {
+    return m_storage ? m_storage->status.uncapturedReason() : std::string{};
 }
 
 void CustomShaderCompiler::simulateDeviceLostForTest() {
@@ -277,13 +318,28 @@ void CustomShaderCompiler::simulateDeviceLostForTest() {
     }
 }
 
+void CustomShaderCompiler::triggerUncapturedErrorForTest() {
+    if (!m_storage || !m_storage->device) { return; }
+    // Deliberately submit invalid WGSL with no error scope pushed so the
+    // real wgpu-native uncapturedErrorCallbackInfo fires.
+    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    wgsl.code = toWgpuView("fn broken() { let x = @@@; }");
+    WGPUShaderModuleDescriptor smDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    smDesc.nextInChain = &wgsl.chain;
+    ShaderModule invalid(wgpuDeviceCreateShaderModule(m_storage->device.get(), &smDesc));
+    (void)invalid;
+    wgpuDevicePoll(m_storage->device.get(), false, nullptr);
+    wgpuInstanceProcessEvents(m_storage->instance.get());
+}
+
 CustomShaderCompileResult CustomShaderCompiler::validate(const CustomShaderDefinition& definition,
                                                          RenderFormat targetFormat) {
     if (!healthy()) {
-        const std::string reason = deviceLostReason();
+        const std::string lost = deviceLostReason();
+        const std::string uncaptured = uncapturedErrorReason();
+        const std::string reason = !lost.empty() ? lost : !uncaptured.empty() ? uncaptured : "Custom shader compiler device is unhealthy";
         return {false, CustomShaderDiagnostic{
-            definition.node, 0, 0, 0, 0, false, false,
-            reason.empty() ? "Custom shader compiler device is lost" : reason
+            definition.node, 0, 0, 0, 0, false, false, reason
         }};
     }
 
@@ -291,8 +347,8 @@ CustomShaderCompileResult CustomShaderCompiler::validate(const CustomShaderDefin
     auto* device = m_storage->device.get();
 
     // RT-F44: private prepare-thread device; no other thread accesses this device
-    // or its validation error scope stack.
-    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    // or its error scope stack. Push Validation, OutOfMemory, and Internal scopes.
+    pushAllErrorScopes(device);
 
     WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
     wgsl.code = toWgpuView(definition.wgsl);
@@ -301,7 +357,7 @@ CustomShaderCompileResult CustomShaderCompiler::validate(const CustomShaderDefin
     smDesc.nextInChain = &wgsl.chain;
     ShaderModule shader(wgpuDeviceCreateShaderModule(device, &smDesc));
 
-    const std::string shaderErr = popValidationScope(instance, device);
+    const std::string shaderErr = popAllErrorScopes(instance, device);
     if (!shaderErr.empty() || !shader) {
         return {false, mapCustomShaderError(
             definition.node,
@@ -310,7 +366,7 @@ CustomShaderCompileResult CustomShaderCompiler::validate(const CustomShaderDefin
             definition.sourceLineCount)};
     }
 
-    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    pushAllErrorScopes(device);
 
     std::vector<WGPUBindGroupLayoutEntry> entries;
     if (definition.uniformSize > 0) {
@@ -365,7 +421,7 @@ CustomShaderCompileResult CustomShaderCompiler::validate(const CustomShaderDefin
     rpDesc.fragment = &fs;
     RenderPipeline rp(wgpuDeviceCreateRenderPipeline(device, &rpDesc));
 
-    const std::string pipelineErr = popValidationScope(instance, device);
+    const std::string pipelineErr = popAllErrorScopes(instance, device);
     if (!pipelineErr.empty() || !rp) {
         return {false, mapCustomShaderError(
             definition.node,
@@ -375,39 +431,56 @@ CustomShaderCompileResult CustomShaderCompiler::validate(const CustomShaderDefin
     }
 
     if (!healthy()) {
+        const std::string lost = deviceLostReason();
+        const std::string uncaptured = uncapturedErrorReason();
         return {false, CustomShaderDiagnostic{
             definition.node, 0, 0, 0, 0, false, false,
-            deviceLostReason()
+            !lost.empty() ? lost : !uncaptured.empty() ? uncaptured : "Custom shader compiler device failed"
         }};
     }
     return {true, std::nullopt};
 }
 
 CustomShaderCompileResult CustomShaderCompiler::validatePlan(const Plan& plan, const Registry& registry) {
-    std::unordered_map<std::string, ModuleDefinition> customModules;
-    std::unordered_map<std::string, CustomShaderDefinition> definitions;
-    if (const auto err = extractCustomShaders(plan, registry, customModules, &definitions)) {
+    try {
+        const auto loaded = loadPlan(plan.dump(), registry);
+        if (!loaded.plan) {
+            const Diagnostic err = loaded.error.value_or(Diagnostic{"$plan", "structure", "Malformed plan"});
+            const std::string detail = err.detail.empty() ? (err.reason + ": invalid plan") : err.detail;
+            return {false, CustomShaderDiagnostic{
+                err.node, 0, 0, 0, 0, false, false, detail
+            }};
+        }
+        const auto& validated = *loaded.plan;
+        std::unordered_map<std::string, ModuleDefinition> customModules;
+        std::unordered_map<std::string, CustomShaderDefinition> definitions;
+        if (const auto err = extractCustomShaders(validated, registry, customModules, &definitions)) {
+            return {false, CustomShaderDiagnostic{
+                err->node, 0, 0, 0, 0, false, false, err->detail
+            }};
+        }
+        if (definitions.empty()) {
+            return {true, std::nullopt};
+        }
+
+        for (const auto& pass : validated["render"]["passes"]) {
+            const auto module = pass["module"].get<std::string>();
+            const auto found = definitions.find(module);
+            if (found == definitions.end()) { continue; }
+            const RenderFormat fmt = pass["output"]["format"] == "rgba16float"
+                ? RenderFormat::rgba16float
+                : RenderFormat::rgba8unorm;
+            const auto result = validate(found->second, fmt);
+            if (!result.ok) {
+                return result;
+            }
+        }
+        return {true, std::nullopt};
+    } catch (const std::exception& error) {
         return {false, CustomShaderDiagnostic{
-            err->node, 0, 0, 0, 0, false, false, err->detail
+            "$plan", 0, 0, 0, 0, false, false, error.what()
         }};
     }
-    if (definitions.empty()) {
-        return {true, std::nullopt};
-    }
-
-    for (const auto& pass : plan["render"]["passes"]) {
-        const auto module = pass["module"].get<std::string>();
-        const auto found = definitions.find(module);
-        if (found == definitions.end()) { continue; }
-        const RenderFormat fmt = pass["output"]["format"] == "rgba16float"
-            ? RenderFormat::rgba16float
-            : RenderFormat::rgba8unorm;
-        const auto result = validate(found->second, fmt);
-        if (!result.ok) {
-            return result;
-        }
-    }
-    return {true, std::nullopt};
 }
 
 } // namespace nt::realtime

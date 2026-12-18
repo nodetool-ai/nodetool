@@ -29,7 +29,9 @@ const EMPTY_IMAGE_REF: ImageRef = {
 
 export const DEFAULT_CUSTOM_SHADER_WGSL = `fn fragment(uv: vec2f) -> vec4f {
   let pulse = 0.5 + 0.5 * sin(uniforms.time);
-  return vec4f(uv.x, uv.y, pulse, 1.0) * uniforms.color;
+  let alpha = clamp(uniforms.color.a, 0.0, 1.0);
+  let rgb = vec3f(uv.x, uv.y, pulse) * uniforms.color.rgb * alpha;
+  return vec4f(rgb, alpha);
 }`;
 
 const OPTIONAL_TEXTURE_INPUT = {

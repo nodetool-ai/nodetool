@@ -233,9 +233,14 @@ Because pinned `wgpu-native` `v29.0.1.1` stubs
 with `unimplemented!()`, `CustomShaderCompiler` (`custom_shader_gpu.h`) never
 calls those entry points. Instead, it owns a dedicated private prepare-thread
 `WGPUInstance`/`WGPUDevice` and validates each custom shader module and render
-pipeline inside a validation error scope on that private device. No error scope
-is ever pushed concurrently on a shared live device. `OfflineGpu::prepare`
-applies the same validation scope on its single-threaded private device.
+pipeline inside `OutOfMemory` and `Validation` error scopes on that private
+device (pinned `wgpu-native` `v29.0.1.1` panics on `WGPUErrorFilter_Internal`,
+so internal or uncaptured errors latch through `uncapturedErrorCallbackInfo`
+and fail `healthy()`). No error scope is ever pushed concurrently on a shared
+live device. Both `LiveSession`'s prepare thread and `OfflineGpu::prepare`
+validate custom shaders before publishing or activating a candidate plan, and
+`loadPlan` verifies canonical wrapped WGSL, entry points, line offsets,
+register widths, node ownership, and the SHA-256 module digest at load time.
 
 When WGSL parsing, type checking, or pipeline creation fails,
 `mapCustomShaderError` parses Naga's wrapped line and column numbers, subtracts
