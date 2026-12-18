@@ -49,6 +49,15 @@ function sessionGraph(): CompileInput {
     texture,
     retention: "retained"
   });
+  descriptors.set("exposure", {
+    kind: "shader",
+    module: "color.exposure@1",
+    output: "image",
+    textureInputs: { source: { alpha: "premultiplied", colorSpace: "srgb" } },
+    uniforms: [{ property: "amount", default: 0.5 }],
+    texture,
+    retention: "retained"
+  });
   return {
     ...base,
     descriptors,
@@ -61,6 +70,7 @@ function sessionGraph(): CompileInput {
         { id: "damp", type: "damp", properties: { target: 0.75, tau: 0.2 } },
         { id: "level", type: "level-constant", properties: { value: 0.5 } },
         { id: "invert", type: "invert", properties: { amount: 0.5 } },
+        { id: "exposure", type: "exposure", properties: { amount: 0.5 } },
         { id: "out", type: "out" },
         { id: "tone", type: "tone", properties: { frequency: 440, amplitude: 0.25 } },
         { id: "delay", type: "delay", properties: { frames: 128, feedback: 0.2, wet: 0.5 } },
@@ -73,7 +83,9 @@ function sessionGraph(): CompileInput {
         { source: "prompt", sourceHandle: "text", target: "img-gen", targetHandle: "prompt" },
         { source: "img-gen", sourceHandle: "image", target: "invert", targetHandle: "source" },
         { source: "level", sourceHandle: "value", target: "invert", targetHandle: "amount" },
-        { source: "invert", sourceHandle: "image", target: "out", targetHandle: "image" },
+        { source: "invert", sourceHandle: "image", target: "exposure", targetHandle: "source" },
+        { source: "damp", sourceHandle: "value", target: "exposure", targetHandle: "amount" },
+        { source: "exposure", sourceHandle: "image", target: "out", targetHandle: "image" },
         { source: "tone", sourceHandle: "audio", target: "delay", targetHandle: "source" },
         { source: "clip-gen", sourceHandle: "audio", target: "player", targetHandle: "clip" },
         { source: "delay", sourceHandle: "audio", target: "mix", targetHandle: "left" },
@@ -102,6 +114,7 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
     const rev1 = success(base);
     const slots1 = slotMap(rev1);
     const keys1 = stateKeyMap(rev1);
+    expect(keys1["control:damp"]).toMatch(/^[0-9a-f]{64}$/);
     expect(rev1.plan.params.find((param) => param.node === "level")?.sync).toBe("synced");
 
     // Rev 2: non-structural parameter tweaks across both domains
@@ -112,6 +125,7 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
       graph: {
         ...base.graph,
         nodes: base.graph.nodes.map((node) => {
+          if (node.id === "damp") { return { ...node, properties: { target: 0.4, tau: 0.35 } }; }
           if (node.id === "level") { return { ...node, properties: { value: 0.25 } }; }
           if (node.id === "tone") { return { ...node, properties: { frequency: 880, amplitude: 0.4 } }; }
           if (node.id === "delay") { return { ...node, properties: { frames: 128, feedback: 0.6, wet: 0.8 } }; }
@@ -133,8 +147,8 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
         { id: "aaa-pre", type: "gain", properties: { gain: 0.9 } }
       ],
       edges: [
-        ...base.graph.edges.filter((edge) => !(edge.source === "invert" && edge.target === "out") && !(edge.source === "tone" && edge.target === "delay")),
-        { source: "invert", sourceHandle: "image", target: "tint", targetHandle: "source" },
+        ...base.graph.edges.filter((edge) => !(edge.source === "exposure" && edge.target === "out") && !(edge.source === "tone" && edge.target === "delay")),
+        { source: "exposure", sourceHandle: "image", target: "tint", targetHandle: "source" },
         { source: "tint", sourceHandle: "image", target: "out", targetHandle: "image" },
         { source: "tone", sourceHandle: "audio", target: "aaa-pre", targetHandle: "source" },
         { source: "aaa-pre", sourceHandle: "audio", target: "delay", targetHandle: "source" }
@@ -162,7 +176,7 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
       edges: [
         ...rev3Graph.edges.filter((edge) => edge.source !== "delay" && edge.target !== "delay" && edge.source !== "tint" && edge.target !== "tint"),
         { source: "aaa-pre", sourceHandle: "audio", target: "mix", targetHandle: "left" },
-        { source: "invert", sourceHandle: "image", target: "out", targetHandle: "image" }
+        { source: "exposure", sourceHandle: "image", target: "out", targetHandle: "image" }
       ]
     };
     const rev4 = success({ ...base, revision: 4, allocation: rev3.allocation, graph: rev4Graph });
@@ -215,6 +229,67 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
     // Back to both domains (synced)
     const rev4 = success({ ...base, revision: 4, allocation: rev3.allocation });
     expect(rev4.plan.params.find((param) => param.node === "level")).toMatchObject({ slot: levelSlot, sync: "synced" });
+  });
+
+  it("A8/S9: preserves stateful control state key and parameter slots when damp migrates between render and audio domains", () => {
+    const base = sessionGraph();
+    // Rev 1: damp feeds render (`exposure.amount`) only.
+    const renderDomain = success(base);
+    const renderKey = stateKeyMap(renderDomain)["control:damp"];
+    expect(renderKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(renderDomain.plan.control.stateful.find((op) => op.node === "damp")?.domain).toBe("render");
+    const targetSlot = slotMap(renderDomain)["damp.target"];
+    const tauSlot = slotMap(renderDomain)["damp.tau"];
+    expect(renderDomain.plan.params.find((param) => param.node === "damp" && param.field === "target")).toMatchObject({
+      slot: targetSlot,
+      sync: "immediate"
+    });
+
+    // Rev 2: migrate damp from render (`exposure.amount`) to audio (`player.gain`).
+    const audioDomain = success({
+      ...base,
+      revision: 2,
+      allocation: renderDomain.allocation,
+      graph: {
+        ...base.graph,
+        edges: [
+          ...base.graph.edges.filter((edge) => !(edge.source === "damp" && edge.target === "exposure")),
+          { source: "damp", sourceHandle: "value", target: "player", targetHandle: "gain" }
+        ]
+      }
+    });
+    expect(stateKeyMap(audioDomain)["control:damp"]).toBe(renderKey);
+    expect(audioDomain.plan.control.stateful.find((op) => op.node === "damp")?.domain).toBe("audio");
+    expect(audioDomain.plan.params.find((param) => param.node === "damp" && param.field === "target")).toMatchObject({
+      slot: targetSlot,
+      sync: "audio"
+    });
+    expect(audioDomain.plan.params.find((param) => param.node === "damp" && param.field === "tau")).toMatchObject({
+      slot: tauSlot,
+      sync: "audio"
+    });
+
+    // Rev 3: migrate damp back to render only.
+    const backToRender = success({ ...base, revision: 3, allocation: audioDomain.allocation });
+    expect(stateKeyMap(backToRender)["control:damp"]).toBe(renderKey);
+    expect(backToRender.plan.control.stateful.find((op) => op.node === "damp")?.domain).toBe("render");
+    expect(slotMap(backToRender)["damp.target"]).toBe(targetSlot);
+    expect(slotMap(backToRender)["damp.tau"]).toBe(tauSlot);
+
+    // Connecting damp to both render and audio simultaneously rejects with stateful_domain (WP22).
+    const bothDomains = compileRealtimeGraph({
+      ...base,
+      revision: 4,
+      allocation: backToRender.allocation,
+      graph: {
+        ...base.graph,
+        edges: [
+          ...base.graph.edges,
+          { source: "damp", sourceHandle: "value", target: "player", targetHandle: "gain" }
+        ]
+      }
+    });
+    expect(bothDomains).toMatchObject({ status: "error", diagnostics: [{ node: "damp", reason: "stateful_domain" }] });
   });
 
   it("changes only the affected node's state key on structural edits and preserves live plan identity on batch-only edits", () => {

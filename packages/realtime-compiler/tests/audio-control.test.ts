@@ -135,4 +135,106 @@ describe("audio control bindings", () => {
     expect(result.plan.control.ops.filter((op) => op.op === "add")).toHaveLength(12000);
     expect(result.plan.audio.buffers).toHaveLength(2);
   }, 15000);
+  it("S8: supports DSP parameter expression trees with folding, runtime ops and connected scalar controls", () => {
+    const base = audioControlFixture("damp");
+    const descriptors = new Map(base.descriptors);
+    // Constant-folded expression: multiply(prop("level", 0.5), 0.5) => 0.25 without extra control ops
+    descriptors.set("gain-folded", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain",
+        smoothing: { kind: "ramp" },
+        expression: {
+          kind: "operation", op: "multiply", inputs: [
+            { kind: "property", property: "level", default: 0.5 },
+            { kind: "literal", value: 0.5 }
+          ]
+        }
+      }]
+    });
+    const folded = success({
+      ...base,
+      descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) =>
+          n.id === "gain" ? { ...n, type: "gain-folded", properties: { level: 0.8 } } : n
+        ),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    });
+    expect(folded.plan.params.find((p) => p.node === "gain")).toMatchObject({ field: "gain", value: 0.4, smooth: "ramp" });
+    expect(folded.plan.params.find((p) => p.node === "gain")?.audioControl).toBeUndefined();
+    expect(folded.plan.control.ops).toHaveLength(0);
+
+    // Runtime + connected expression: pow(10, divide(prop("gainDb", -6), 20)) driven by damp
+    descriptors.set("gain-db", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain",
+        smoothing: { kind: "ramp" },
+        expression: {
+          kind: "operation", op: "pow", inputs: [
+            { kind: "literal", value: 10 },
+            {
+              kind: "operation", op: "divide", inputs: [
+                { kind: "property", property: "gainDb", default: -6 },
+                { kind: "literal", value: 20 }
+              ]
+            }
+          ]
+        }
+      }]
+    });
+    const connected = success({
+      ...base,
+      descriptors,
+      graph: {
+        nodes: base.graph.nodes.map((n) => n.id === "gain" ? { ...n, type: "gain-db" } : n),
+        edges: base.graph.edges.map((e) => e.target === "gain" && e.targetHandle === "gain" ? { ...e, targetHandle: "gainDb" } : e)
+      }
+    });
+    const gainParam = connected.plan.params.find((p) => p.node === "gain");
+    expect(gainParam).toMatchObject({ field: "gain", smooth: "ramp", sync: "audio" });
+    expect(gainParam?.audioControl).toBeTypeOf("number");
+    const powOp = connected.plan.control.ops.find((op) => op.out === gainParam?.audioControl);
+    expect(powOp).toMatchObject({ op: "pow", domain: "audio" });
+    expect(connected.plan.control.stateful.some((op) => op.node === "control" && op.domain === "audio")).toBe(true);
+
+    // Rejects non-scalar DSP expressions and port overlaps with audio inputs.
+    descriptors.set("gain-vec", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain",
+        expression: { kind: "operation", op: "vec2", inputs: [{ kind: "literal", value: 1 }, { kind: "literal", value: 2 }] }
+      }]
+    });
+    rejected({
+      ...base,
+      descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) =>
+          n.id === "gain" ? { ...n, type: "gain-vec" } : n
+        ),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    }, "control_width", "gain");
+
+    descriptors.set("gain-overlap", {
+      kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+      params: [{
+        field: "gain",
+        expression: { kind: "property", property: "source", default: 1 }
+      }]
+    });
+    rejected({
+      ...base,
+      descriptors,
+      graph: {
+        nodes: base.graph.nodes.filter((n) => n.id !== "control").map((n) =>
+          n.id === "gain" ? { ...n, type: "gain-overlap" } : n
+        ),
+        edges: base.graph.edges.filter((e) => e.source !== "control")
+      }
+    }, "descriptor", "gain");
+  });
 });

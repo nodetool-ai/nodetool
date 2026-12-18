@@ -98,6 +98,16 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     }
     expressionOrders.set(root, ordered); return ordered;
   }
+  function expressionProperties(root: ControlExpression, node: string): Set<string> {
+    const properties = new Set<string>();
+    for (const expression of expressionOrder(root, node)) {
+      if (expression.kind === "property") {
+        if (!expression.property) { fail(node, "descriptor", "Expression property names must be nonempty"); }
+        properties.add(expression.property);
+      }
+    }
+    return properties;
+  }
   function shaderInputs(descriptor: Extract<LiveDescriptor, { kind: "shader" }>, node: string): string[] {
     const fields = new Set<string>(); const properties = new Set<string>();
     for (const uniform of descriptor.uniforms) {
@@ -105,9 +115,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       if (!field || fields.has(field)) { fail(node, "descriptor", "Uniform fields must be nonempty and unique"); }
       fields.add(field);
       if ("expression" in uniform) {
-        for (const expression of expressionOrder(uniform.expression, node)) {
-          if (expression.kind === "property") { properties.add(expression.property); }
-        }
+        for (const property of expressionProperties(uniform.expression, node)) { properties.add(property); }
       } else { properties.add(uniform.property); }
     }
     return [...Object.keys(descriptor.textureInputs), ...properties];
@@ -126,11 +134,14 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     instructionHash(ops[ops.length - 1]);
     return result;
   }
-  function expressionBinding(node: NodeDescriptor, field: ExpressionBinding): { index: number; width: number } {
-    type Value = { kind: "literal"; values: number[]; width: number } | { kind: "register"; index: number; width: number };
-    const lowered = new Map<ControlExpression, Value>();
+  type EvaluatedExpression = { kind: "literal"; values: number[]; width: number } | { kind: "register"; index: number; width: number };
+  function evaluateExpression(node: NodeDescriptor, field: ExpressionBinding): {
+    result: EvaluatedExpression;
+    materialize: () => { index: number; width: number };
+  } {
+    const lowered = new Map<ControlExpression, EvaluatedExpression>();
     const order = expressionOrder(field.expression, node.id);
-    function materialize(expression: ControlExpression, value: Value, index: number): { index: number; width: number } {
+    function materialize(expression: ControlExpression, value: EvaluatedExpression, index: number): { index: number; width: number } {
       if (value.kind === "register") { return value; }
       const result = { kind: "register" as const, index: registerCount++, width: value.width };
       const name = expression === field.expression ? synthetic("uniform", node.id, field.field) : synthetic("expression", node.id, JSON.stringify([field.field, index]));
@@ -167,7 +178,10 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     }
     const result = lowered.get(field.expression);
     if (!result) { return fail(node.id, "expression", "Missing uniform expression"); }
-    return materialize(field.expression, result, order.length - 1);
+    return { result, materialize: () => materialize(field.expression, result, order.length - 1) };
+  }
+  function expressionBinding(node: NodeDescriptor, field: ExpressionBinding): { index: number; width: number } {
+    return evaluateExpression(node, field).materialize();
   }
   function lower(node: NodeDescriptor, descriptor: ControlDescriptor): void {
     const id = node.id;
@@ -230,7 +244,8 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     if (count !== region.size) { fail([...degree.keys()].find((id) => (degree.get(id) ?? 0) > 0) ?? "$control", "cycle", "Control graph contains a cycle"); }
   }
   return {
-    inputPorts, lower, lowerRegion, bind: binding,
+    inputPorts, lower, lowerRegion, bind: binding, expressionProperties,
+    dspExpression(node: NodeDescriptor, field: ExpressionBinding): EvaluatedExpression { return evaluateExpression(node, field).result; },
     uniform(node: NodeDescriptor, field: ValueBinding | ExpressionBinding) { return "expression" in field ? expressionBinding(node, field) : binding(node, field); },
     hash(index: number): string {
       const result = registerHashes.get(index); if (!result) { return fail("$control", "register", "Missing logical control producer"); } return result;

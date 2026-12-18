@@ -42,9 +42,16 @@ export interface RenderOutputDescriptor { readonly kind: "render-output"; readon
 export type DspKernel = "oscillator" | "noise" | "gain" | "mix" | "level-meter" | "delay" | "sample-player" |
   "biquad.lowpass" | "biquad.highpass" | "biquad.bandpass" | "biquad.notch" | "biquad.allpass" |
   "biquad.peaking" | "biquad.lowshelf" | "biquad.highshelf";
-export interface AudioParameterBinding extends ValueBinding {
-  readonly smoothing?: { readonly kind: "none" | "ramp" } | { readonly kind: "onePole"; readonly timeConstant: number };
+export type AudioSmoothing =
+  | { readonly kind: "none" | "ramp" }
+  | { readonly kind: "onePole"; readonly timeConstant: number };
+export interface AudioValueBinding extends ValueBinding {
+  readonly smoothing?: AudioSmoothing;
 }
+export interface AudioExpressionBinding extends ExpressionBinding {
+  readonly smoothing?: AudioSmoothing;
+}
+export type AudioParameterBinding = AudioValueBinding | AudioExpressionBinding;
 export interface DspDescriptor {
   readonly kind: "dsp";
   readonly kernel: DspKernel;
@@ -148,7 +155,22 @@ export interface RealtimePlan {
   };
 }
 export type RenderPlan = RealtimePlan;
-export interface BatchBoundary { readonly node: string; readonly output: string; readonly slot: string; readonly reason: "no_live_descriptor"; }
+export interface BatchBoundary {
+  readonly node: string;
+  readonly output: string;
+  readonly slot: string;
+  readonly reason: "no_live_descriptor";
+  /** Present when `allowPendingBoundaries` synthesized a provisional boundary before batch completion. */
+  readonly pending?: true;
+}
+/** Non-empty silent planar float32 placeholder satisfying `AudioExecutor::prepare` for a pending buffer slot. */
+export interface PendingPcmPlaceholder {
+  readonly id: string;
+  readonly sampleRate: Session["sampleRate"];
+  readonly channels: Session["channels"];
+  readonly frames: 1;
+  readonly samples: Float32Array;
+}
 export type LiveDomain = "render" | "audio" | "both";
 export type WalkStopReason = "no_live_descriptor";
 export interface LiveNodeReport {

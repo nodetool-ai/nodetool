@@ -167,6 +167,26 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
     if (batch.has(key)) { fail(entry.node, "duplicate_slot", entry.output); }
     batch.set(key, entry.texture);
   }
+  const pendingFormats = new Map<string, Set<TextureContract["format"]>>();
+  if (input.allowPendingBoundaries) {
+    for (const id of ordered) {
+      const node = nodes.get(id);
+      const descriptor = node ? descriptors.get(node.type) : undefined;
+      if (!node || descriptor?.kind !== "shader") { continue; }
+      for (const [port, contract] of Object.entries(descriptor.textureInputs)) {
+        if (!contract.format) { continue; }
+        const edge = incoming.get(id)?.get(port);
+        if (!edge) { continue; }
+        const source = nodes.get(edge.source);
+        if (!source || descriptors.has(source.type)) { continue; }
+        const key = identity(edge.source, edge.sourceHandle);
+        if (batch.has(key)) { continue; }
+        const formats = pendingFormats.get(key) ?? new Set<TextureContract["format"]>();
+        formats.add(contract.format);
+        pendingFormats.set(key, formats);
+      }
+    }
+  }
   function synthetic(kind: string, node: string, field: string): string {
     const id = `@${kind}:${encodeURIComponent(node)}:${encodeURIComponent(field)}`;
     if (nodes.has(id)) { fail(node, "identity_collision", id); }
@@ -178,15 +198,26 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
     const source = nodes.get(edge.source);
     if (!source || descriptors.has(source.type)) { return fail(edge.target, "kind", `No texture output ${key}`); }
     let contract = batch.get(key);
+    let isPending = false;
     if (!contract) {
       if (!input.allowPendingBoundaries) { return fail(edge.source, "boundary_contract", `Supply the batch texture contract for ${edge.sourceHandle}`); }
-      contract = DEFAULT_PENDING_BATCH_TEXTURE;
+      isPending = true;
+      const requiredFormats = pendingFormats.get(key);
+      if (requiredFormats?.size === 1) {
+        const [derivedFormat] = requiredFormats;
+        contract = { ...DEFAULT_PENDING_BATCH_TEXTURE, format: derivedFormat };
+      } else {
+        contract = DEFAULT_PENDING_BATCH_TEXTURE;
+      }
     }
     if (contract.size.kind === "input") { fail(edge.source, "boundary_contract", "Batch textures require session or fixed dimensions"); }
     const result = { id: synthetic("slot", edge.source, edge.sourceHandle), contract: copyTexture(contract, edge.source), retained: true };
     textures.set(key, result);
     slots.push({ id: result.id, kind: "texture", source: key, output: result.contract });
-    boundaries.push({ node: edge.source, output: edge.sourceHandle, slot: result.id, reason: "no_live_descriptor" });
+    const boundary: BatchBoundary = isPending
+      ? { node: edge.source, output: edge.sourceHandle, slot: result.id, reason: "no_live_descriptor", pending: true }
+      : { node: edge.source, output: edge.sourceHandle, slot: result.id, reason: "no_live_descriptor" };
+    boundaries.push(boundary);
     return result;
   }
   // RT-D3: lower the catalog's alpha conversions explicitly into IR. A source has one alpha mode,

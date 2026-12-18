@@ -46,8 +46,13 @@ widths and expressions beyond the compiler's size limit reject.
 Audio descriptors specify an ABI 1 kernel, ordered input ports and parameters,
 one output, a state version and an optional channel restriction. The compiler
 validates the supported [built-in contracts](../../native/realtime/audio.md#built-in-kernels).
-Each port uses the session layout. Parameter values are finite float32 scalars
-with `none`, `ramp` or `onePole` smoothing and audio sync. Delay size is a
+Each port uses the session layout. Each DSP parameter accepts either a direct
+property binding (`{ property, default, smoothing? }`) or a scalar expression
+binding (`{ field, expression, smoothing? }`, design section 6.1). Constant
+expressions fold at compile time into finite float32 scalars with `none`, `ramp`
+or `onePole` smoothing and audio sync; expressions with runtime operations
+(`pow`, `tanh`, time/dimension sources) or connected scalar control properties
+lower into the audio control domain and bind `audioControl`. Delay size is a
 compile-time property. The delay kernel does not authorize graph feedback.
 Pass ordering and buffer liveness are computed iteratively. Inputs remain live
 through their last consumer, and outputs never overwrite inputs in the same node.
@@ -131,20 +136,33 @@ slots, state keys and sink hashes when only the render region changes.
 A successful result also returns rewritten `batchRegions` and a `report`:
 
 - `batchRegions` partitions the batch subgraph upstream of every boundary slot into
-  connected regions, appending one `SLOT_WRITE_NODE_TYPE` (`nodetool.realtime.SlotWrite`)
-  node per boundary output with its slot metadata and incoming `value` edge (design
-  section 5.5). Each region carries deterministic `inputHash` and per-slot `slotHashes`
-  over semantic node/edge inputs (excluding `ui_properties` and observed output contracts)
-  so hosts re-run only dirty batch regions on edit.
+  connected regions in linear time, appending one `SLOT_WRITE_NODE_TYPE`
+  (`nodetool.realtime.SlotWrite`) node per boundary output with its slot metadata and
+  collision-checked incoming `value` edge (design section 5.5). Each region carries
+  deterministic `inputHash` and per-slot `slotHashes` over semantic node/edge inputs
+  (matching the finite kernel's normalized edge kind, preserving deep and `__proto__`
+  JSON properties, including session `sampleRate`/`channels` for PCM writers, and
+  excluding `ui_properties` and observed output contracts) so hosts re-run only dirty
+  batch regions on edit.
 - Set `allowPendingBoundaries: true` on `CompileInput` when compiling before slow batch
-  nodes complete: missing `batchTextures` entries default to `DEFAULT_PENDING_BATCH_TEXTURE`
-  and missing `batchPcm` entries emit schema-valid `buffer` slots with deterministic pending
-  state keys. Default mode stays strict and rejects missing contracts.
+  nodes complete: pending boundaries are marked with `pending: true` on `BatchBoundary`.
+  Missing `batchTextures` derive a compatible provisional format from live consumers
+  (such as `rgba16float`, falling back to `DEFAULT_PENDING_BATCH_TEXTURE` / `rgba8unorm`)
+  and revalidate once published `batchTextures` arrive. Missing `batchPcm` entries emit
+  schema-valid `buffer` slots with deterministic pending state keys; because
+  `AudioExecutor::prepare` (`native/realtime/src/audio.cpp:231,290`) requires non-empty
+  planar PCM for every referenced `bufferSlot`, hosts (WP19 `LiveSession`) must seed
+  pending buffer slots with `createPendingPcmPlaceholder(slotId, session)` (1 silent
+  frame at `session.sampleRate` and `session.channels`) until `SlotWrite` publishes
+  prepared PCM. Default mode stays strict and rejects missing contracts.
 - `report` lists every graph node's role: `liveNodes` (with `domain` and descriptor `kind`),
   `stoppedNodes` (every node that stopped the live-region walk, its `reason`, `detail`,
   `outputs`, and `slots`), `batchNodes`, and `inactiveNodes` (nodes reaching no live output).
 
 Remaining deferred work belongs to later milestones: stateful controls shared across
-domains and audio-to-render analysis taps (WP22), delayed feedback (`FrameDelay`/`BlockDelay`,
-WP23), live-to-batch taps (WP27), and runner/editor integration (WP19/WP20).
+domains (gated on WP22 `SignalHistory` / `signal.read` per design section 5.4 RT-F47/D7h
+and `native/realtime/control.md`; `native/realtime/M1_STATUS.md:532` tracks ledger
+reassignment), audio-to-render analysis taps (WP22), delayed feedback
+(`FrameDelay`/`BlockDelay`, WP23), live-to-batch taps (WP27), and runner/editor
+integration including live pending-slot seeding (WP19/WP20).
 See the [deferral ledger](../../native/realtime/M1_STATUS.md#deferred-acceptance-work).

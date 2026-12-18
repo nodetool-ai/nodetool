@@ -7,7 +7,9 @@ import type {
   CompileReport,
   LiveDomain,
   LiveNodeReport,
+  PendingPcmPlaceholder,
   RealtimePlan,
+  Session,
   SlotWriteProperties,
   StoppedNodeReport,
   TextureContract
@@ -24,13 +26,49 @@ export const DEFAULT_PENDING_BATCH_TEXTURE: TextureContract = {
   size: { kind: "session" }
 };
 
+/** Non-empty silent frame count required by `AudioExecutor::prepare` (`native/realtime/src/audio.cpp:231,290`). */
+export const DEFAULT_PENDING_PCM_FRAMES = 1 as const;
+
+/**
+ * Builds a non-empty silent planar float32 placeholder buffer for a pending PCM boundary slot.
+ * Matches `AudioExecutor::prepare` (`native/realtime/src/audio.cpp:231,290`), which requires
+ * non-empty planar PCM at `session.sampleRate` and `session.channels`.
+ */
+export function createPendingPcmPlaceholder(
+  slotId: string,
+  session: Pick<Session, "sampleRate" | "channels">
+): PendingPcmPlaceholder {
+  const channelCount = session.channels === "stereo" ? 2 : 1;
+  return {
+    id: slotId,
+    sampleRate: session.sampleRate,
+    channels: session.channels,
+    frames: DEFAULT_PENDING_PCM_FRAMES,
+    samples: new Float32Array(channelCount * DEFAULT_PENDING_PCM_FRAMES)
+  };
+}
+
+const MAX_JSON_DEPTH = 1024;
+const MAX_JSON_VALUES = 500000;
+const NODE_HASH_OMIT_KEYS: ReadonlySet<string> = new Set(["ui_properties"]);
+
+/**
+ * Normalizes an edge's effective kind identically to the C++ finite kernel
+ * (`native/graph-runner/src/kernel/normalize.cpp:186-190`): `edge_type` when defined
+ * and non-null, otherwise legacy `type`, defaulting to `"data"`.
+ */
+function effectiveEdgeKind(edge: Edge): "control" | "data" {
+  const rawType = edge.edge_type ?? (Object.hasOwn(edge, "type") ? edge.type : undefined);
+  return rawType === "control" ? "control" : "data";
+}
+
 function compareEdges(a: Edge, b: Edge): number {
   return (
     compareNames(a.source, b.source) ||
     compareNames(a.sourceHandle, b.sourceHandle) ||
     compareNames(a.target, b.target) ||
     compareNames(a.targetHandle, b.targetHandle) ||
-    compareNames(a.edge_type ?? "", b.edge_type ?? "")
+    compareNames(effectiveEdgeKind(a), effectiveEdgeKind(b))
   );
 }
 
@@ -39,93 +77,270 @@ type CanonicalJson =
   | number
   | boolean
   | null
-  | readonly CanonicalJson[]
-  | { readonly [key: string]: CanonicalJson };
+  | CanonicalJson[]
+  | { [key: string]: CanonicalJson };
 
-type CanonicalBatchEdge = readonly [string, string, string, string, string | null];
+type CanonicalBatchEdge = readonly [string, string, string, string, "control" | "data"];
 
-function canonicalize(value: unknown, depth = 0): CanonicalJson {
-  if (depth > 64 || value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value === "string" || typeof value === "boolean") {
-    return value;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value !== "object") {
-    return null;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => canonicalize(item, depth + 1));
-  }
-  const sorted: Record<string, CanonicalJson> = {};
-  for (const [key, entry] of Object.entries(value).sort(([a], [b]) => compareNames(a, b))) {
-    if (entry !== undefined) {
-      sorted[key] = canonicalize(entry, depth + 1);
-    }
-  }
-  return sorted;
+function defineOwnProperty(
+  target: NodeDescriptor | Edge | Record<string, CanonicalJson>,
+  key: string,
+  value: CanonicalJson
+): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true
+  });
 }
 
-type NodePropertyMap = NonNullable<NodeDescriptor["properties"]>;
+function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
+  type CloneTask =
+    | { readonly kind: "leave"; readonly container: unknown }
+    | {
+      readonly kind: "assign";
+      readonly value: unknown;
+      readonly depth: number;
+      readonly write: (cloned: CanonicalJson) => void;
+    };
 
-function cloneJsonRecord(value: NodePropertyMap, depth = 0): Record<string, CanonicalJson> {
-  const copy: Record<string, CanonicalJson> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (entry !== undefined) {
-      copy[key] = canonicalize(entry, depth + 1);
+  let output: CanonicalJson = null;
+  const active = new Set<unknown>();
+  const stack: CloneTask[] = [{
+    kind: "assign",
+    value: root,
+    depth: 0,
+    write: (cloned) => { output = cloned; }
+  }];
+  let visited = 0;
+
+  while (stack.length > 0) {
+    const task = stack.pop();
+    if (!task) {
+      continue;
+    }
+    if (task.kind === "leave") {
+      active.delete(task.container);
+      continue;
+    }
+    const { value, depth, write } = task;
+    if (++visited > MAX_JSON_VALUES) {
+      fail(nodeId, "limit", "Batch node metadata exceeds compiler size limits");
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      fail(nodeId, "limit", `Batch node metadata exceeds maximum nesting depth (${MAX_JSON_DEPTH})`);
+    }
+    if (value === null || value === undefined) {
+      write(null);
+      continue;
+    }
+    if (typeof value === "string" || typeof value === "boolean") {
+      write(value);
+      continue;
+    }
+    if (typeof value === "number") {
+      write(Number.isFinite(value) ? value : null);
+      continue;
+    }
+    if (typeof value !== "object") {
+      write(null);
+      continue;
+    }
+    if (active.has(value)) {
+      fail(nodeId, "batch_property", "Batch node metadata contains a circular reference");
+    }
+    active.add(value);
+    stack.push({ kind: "leave", container: value });
+    if (Array.isArray(value)) {
+      const copy: CanonicalJson[] = new Array<CanonicalJson>(value.length);
+      write(copy);
+      for (let index = value.length - 1; index >= 0; index--) {
+        const slot = index;
+        stack.push({
+          kind: "assign",
+          value: value[slot],
+          depth: depth + 1,
+          write: (cloned) => { copy[slot] = cloned; }
+        });
+      }
+      continue;
+    }
+    const copy: Record<string, CanonicalJson> = {};
+    write(copy);
+    const entries = Object.entries(value);
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const [key, entry] = entries[index];
+      if (entry === undefined) {
+        continue;
+      }
+      stack.push({
+        kind: "assign",
+        value: entry,
+        depth: depth + 1,
+        write: (cloned) => { defineOwnProperty(copy, key, cloned); }
+      });
     }
   }
-  return copy;
+  return output;
+}
+
+function canonicalJsonString(
+  root: unknown,
+  nodeId: string,
+  omitTopLevelKeys?: ReadonlySet<string>
+): string {
+  type SerializeFrame =
+    | { readonly kind: "value"; readonly value: unknown; readonly depth: number; readonly topLevel: boolean }
+    | { readonly kind: "token"; readonly token: string }
+    | { readonly kind: "leave"; readonly container: unknown };
+
+  const parts: string[] = [];
+  const active = new Set<unknown>();
+  const stack: SerializeFrame[] = [{ kind: "value", value: root, depth: 0, topLevel: true }];
+  let visited = 0;
+
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    if (!frame) {
+      continue;
+    }
+    if (frame.kind === "token") {
+      parts.push(frame.token);
+      continue;
+    }
+    if (frame.kind === "leave") {
+      active.delete(frame.container);
+      continue;
+    }
+    const { value, depth, topLevel } = frame;
+    if (++visited > MAX_JSON_VALUES) {
+      fail(nodeId, "limit", "Batch node metadata exceeds compiler size limits");
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      fail(nodeId, "limit", `Batch node metadata exceeds maximum nesting depth (${MAX_JSON_DEPTH})`);
+    }
+    if (value === null || value === undefined) {
+      parts.push("null");
+      continue;
+    }
+    if (typeof value === "string" || typeof value === "boolean") {
+      parts.push(JSON.stringify(value));
+      continue;
+    }
+    if (typeof value === "number") {
+      parts.push(Number.isFinite(value) ? JSON.stringify(value) : "null");
+      continue;
+    }
+    if (typeof value !== "object") {
+      parts.push("null");
+      continue;
+    }
+    if (active.has(value)) {
+      fail(nodeId, "batch_property", "Batch node metadata contains a circular reference");
+    }
+    active.add(value);
+    stack.push({ kind: "leave", container: value });
+    if (Array.isArray(value)) {
+      parts.push("[");
+      stack.push({ kind: "token", token: "]" });
+      for (let index = value.length - 1; index >= 0; index--) {
+        stack.push({ kind: "value", value: value[index], depth: depth + 1, topLevel: false });
+        if (index > 0) {
+          stack.push({ kind: "token", token: "," });
+        }
+      }
+      continue;
+    }
+    const entries = Object.entries(value)
+      .filter(([key, entry]) => (!topLevel || !omitTopLevelKeys?.has(key)) && entry !== undefined)
+      .sort(([a], [b]) => compareNames(a, b));
+    parts.push("{");
+    stack.push({ kind: "token", token: "}" });
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const [key, entry] = entries[index];
+      stack.push({ kind: "value", value: entry, depth: depth + 1, topLevel: false });
+      stack.push({ kind: "token", token: `${JSON.stringify(key)}:` });
+      if (index > 0) {
+        stack.push({ kind: "token", token: "," });
+      }
+    }
+  }
+  return parts.join("");
 }
 
 function cloneNode(node: NodeDescriptor): NodeDescriptor {
-  const copy: NodeDescriptor = { ...node };
-  if (node.properties) {
-    copy.properties = cloneJsonRecord(node.properties);
-  }
-  if (node.dynamic_properties) {
-    copy.dynamic_properties = cloneJsonRecord(node.dynamic_properties);
-  }
-  if (node.outputs) {
-    copy.outputs = { ...node.outputs };
+  const copy: NodeDescriptor = { id: node.id, type: node.type };
+  for (const [key, entry] of Object.entries(node)) {
+    if (entry === undefined) {
+      continue;
+    }
+    defineOwnProperty(copy, key, cloneJsonValue(entry, node.id));
   }
   return copy;
 }
 
 function cloneEdge(edge: Edge): Edge {
-  return { ...edge };
+  const copy: Edge = {
+    source: edge.source,
+    sourceHandle: edge.sourceHandle,
+    target: edge.target,
+    targetHandle: edge.targetHandle
+  };
+  for (const [key, entry] of Object.entries(edge)) {
+    if (entry === undefined) {
+      continue;
+    }
+    defineOwnProperty(copy, key, cloneJsonValue(entry, edge.target));
+  }
+  return copy;
 }
 
 // Excludes UI-only layout metadata (`ui_properties`) so moving a node on the canvas never
 // marks a batch region dirty.
-function canonicalBatchNode(node: NodeDescriptor): CanonicalJson {
-  const fields: Record<string, CanonicalJson> = {};
-  for (const [key, entry] of Object.entries(node).sort(([a], [b]) => compareNames(a, b))) {
-    if (key === "ui_properties" || entry === undefined) {
-      continue;
-    }
-    fields[key] = canonicalize(entry);
-  }
-  return fields;
+function canonicalBatchNode(node: NodeDescriptor): string {
+  return canonicalJsonString(node, node.id, NODE_HASH_OMIT_KEYS);
 }
 
 function canonicalBatchEdge(edge: Edge): CanonicalBatchEdge {
-  return [edge.source, edge.sourceHandle, edge.target, edge.targetHandle, edge.edge_type ?? null];
+  return [edge.source, edge.sourceHandle, edge.target, edge.targetHandle, effectiveEdgeKind(edge)];
 }
 
-function slotWriteId(node: string, output: string, graphNodes: ReadonlyMap<string, NodeDescriptor>): string {
+function requireNode(nodes: ReadonlyMap<string, NodeDescriptor>, id: string): NodeDescriptor {
+  const node = nodes.get(id);
+  if (!node) {
+    fail(id, "missing_node", id);
+  }
+  return node;
+}
+
+function edgeFallbackKey(source: string, sourceHandle: string, target: string, targetHandle: string): string {
+  return `${source}:${sourceHandle}->${target}:${targetHandle}`;
+}
+
+function slotWriteId(node: string, output: string, reservedNodeIds: Set<string>): string {
   const id = `@slot-write:${encodeURIComponent(node)}:${encodeURIComponent(output)}`;
-  if (graphNodes.has(id)) {
+  if (reservedNodeIds.has(id)) {
     fail(node, "identity_collision", id);
   }
+  reservedNodeIds.add(id);
   return id;
 }
 
-function slotWriteEdgeId(node: string, output: string): string {
-  return `@slot-write-edge:${encodeURIComponent(node)}:${encodeURIComponent(output)}`;
+function slotWriteEdgeId(
+  node: string,
+  output: string,
+  writeNodeId: string,
+  reservedEdgeKeys: Set<string>
+): string {
+  const id = `@slot-write-edge:${encodeURIComponent(node)}:${encodeURIComponent(output)}`;
+  const fallback = edgeFallbackKey(node, output, writeNodeId, "value");
+  if (reservedEdgeKeys.has(id) || reservedEdgeKeys.has(fallback)) {
+    fail(node, "identity_collision", id);
+  }
+  reservedEdgeKeys.add(id);
+  reservedEdgeKeys.add(fallback);
+  return id;
 }
 
 function buildSlotWriteProperties(
@@ -159,10 +374,141 @@ function buildSlotWriteProperties(
   };
 }
 
+/**
+ * Computes deterministic, order-independent upstream hashes for all reachable batch nodes in O(V + E)
+ * using iterative Tarjan strongly connected components so shared batch ancestors are hashed once
+ * and cyclic batch subgraphs never recurse or loop.
+ */
+function computeUpstreamNodeHashes(
+  sortedBatchNodes: readonly string[],
+  nodes: ReadonlyMap<string, NodeDescriptor>,
+  incomingAll: ReadonlyMap<string, readonly Edge[]>
+): Map<string, string> {
+  const indexMap = new Map<string, number>();
+  const lowlinkMap = new Map<string, number>();
+  const onStack = new Set<string>();
+  const tarjanStack: string[] = [];
+  const sccs: string[][] = [];
+  let nextIndex = 0;
+
+  interface DfsFrame {
+    readonly node: string;
+    readonly neighbors: readonly Edge[];
+    cursor: number;
+  }
+
+  for (const start of sortedBatchNodes) {
+    if (indexMap.has(start)) {
+      continue;
+    }
+    const callStack: DfsFrame[] = [];
+    const enter = (node: string): void => {
+      indexMap.set(node, nextIndex);
+      lowlinkMap.set(node, nextIndex);
+      nextIndex++;
+      tarjanStack.push(node);
+      onStack.add(node);
+      callStack.push({ node, neighbors: incomingAll.get(node) ?? [], cursor: 0 });
+    };
+    enter(start);
+    while (callStack.length > 0) {
+      const frame = callStack[callStack.length - 1];
+      if (frame.cursor < frame.neighbors.length) {
+        const neighbor = frame.neighbors[frame.cursor++].source;
+        const neighborIndex = indexMap.get(neighbor);
+        if (neighborIndex === undefined) {
+          enter(neighbor);
+        } else if (onStack.has(neighbor)) {
+          const currentLow = lowlinkMap.get(frame.node) ?? 0;
+          if (neighborIndex < currentLow) {
+            lowlinkMap.set(frame.node, neighborIndex);
+          }
+        }
+        continue;
+      }
+      callStack.pop();
+      const nodeLow = lowlinkMap.get(frame.node) ?? 0;
+      const nodeIndex = indexMap.get(frame.node) ?? 0;
+      if (callStack.length > 0) {
+        const parentFrame = callStack[callStack.length - 1];
+        const parentLow = lowlinkMap.get(parentFrame.node) ?? 0;
+        if (nodeLow < parentLow) {
+          lowlinkMap.set(parentFrame.node, nodeLow);
+        }
+      }
+      if (nodeLow === nodeIndex) {
+        const scc: string[] = [];
+        while (tarjanStack.length > 0) {
+          const member = tarjanStack.pop();
+          if (member === undefined) {
+            break;
+          }
+          onStack.delete(member);
+          scc.push(member);
+          if (member === frame.node) {
+            break;
+          }
+        }
+        sccs.push(scc);
+      }
+    }
+  }
+
+  const upstreamHashes = new Map<string, string>();
+  const requireUpstreamHash = (id: string): string => {
+    const value = upstreamHashes.get(id);
+    if (value === undefined) {
+      fail(id, "batch_hash", `Missing upstream batch hash for ${id}`);
+    }
+    return value;
+  };
+
+  for (const scc of sccs) {
+    if (scc.length === 1) {
+      const id = scc[0];
+      const edges = incomingAll.get(id) ?? [];
+      const hasSelfLoop = edges.some((edge) => edge.source === id);
+      if (!hasSelfLoop) {
+        const canonical = canonicalBatchNode(requireNode(nodes, id));
+        const deps = edges.map((edge) => [canonicalBatchEdge(edge), requireUpstreamHash(edge.source)]);
+        upstreamHashes.set(id, hash(["batch-node-v1", canonical, deps]));
+        continue;
+      }
+    }
+    const sortedMembers = [...scc].sort(compareNames);
+    const memberSet = new Set(sortedMembers);
+    const canonicalMembers = sortedMembers.map((id) => canonicalBatchNode(requireNode(nodes, id)));
+    const internalEdges: Edge[] = [];
+    const externalEdges: Edge[] = [];
+    for (const id of sortedMembers) {
+      for (const edge of incomingAll.get(id) ?? []) {
+        if (memberSet.has(edge.source)) {
+          internalEdges.push(edge);
+        } else {
+          externalEdges.push(edge);
+        }
+      }
+    }
+    internalEdges.sort(compareEdges);
+    externalEdges.sort(compareEdges);
+    const sccHash = hash([
+      "batch-scc-v1",
+      canonicalMembers,
+      internalEdges.map(canonicalBatchEdge),
+      externalEdges.map((edge) => [canonicalBatchEdge(edge), requireUpstreamHash(edge.source)])
+    ]);
+    for (const id of sortedMembers) {
+      upstreamHashes.set(id, hash(["batch-scc-member-v1", id, sccHash]));
+    }
+  }
+
+  return upstreamHashes;
+}
+
 interface BoundaryRegionInfo {
   readonly boundary: BatchBoundary;
-  readonly visited: Set<string>;
   readonly writeNodeId: string;
+  readonly writeEdgeId: string;
   readonly writeProperties: SlotWriteProperties;
   readonly slotHash: string;
 }
@@ -229,83 +575,57 @@ export function buildBatchRegionsAndReport(params: {
   }
 
   const incomingAll = new Map<string, Edge[]>();
+  const reservedEdgeKeys = new Set<string>();
   for (const edge of input.graph.edges) {
     const list = incomingAll.get(edge.target) ?? [];
     list.push(edge);
     incomingAll.set(edge.target, list);
+    if (typeof edge.id === "string") {
+      reservedEdgeKeys.add(edge.id);
+    }
+    reservedEdgeKeys.add(edgeFallbackKey(edge.source, edge.sourceHandle, edge.target, edge.targetHandle));
   }
   for (const list of incomingAll.values()) {
     list.sort(compareEdges);
   }
 
-  const slotById = new Map(plan.slots.map((slot) => [slot.id, slot]));
-  const infos: BoundaryRegionInfo[] = [];
-
+  // Single O(V + E) multi-source upstream walk across all boundaries.
+  const allBatchNodeIds = new Set<string>();
+  const walkStack: string[] = [];
   for (const boundary of sortedBoundaries) {
-    const slot = slotById.get(boundary.slot);
-    if (!slot) {
-      fail(boundary.node, "slot", `Missing plan slot for boundary ${boundary.slot}`);
+    walkStack.push(boundary.node);
+  }
+  while (walkStack.length > 0) {
+    const current = walkStack.pop();
+    if (current === undefined || allBatchNodeIds.has(current)) {
+      continue;
     }
-    const writeNodeId = slotWriteId(boundary.node, boundary.output, nodes);
-    const writeProperties = buildSlotWriteProperties(boundary, slot, input.session.sampleRate);
-
-    // Iterative upstream walk from the stopped boundary node through the original graph.
-    const visited = new Set<string>();
-    const stack: string[] = [boundary.node];
-    while (stack.length > 0) {
-      const current = stack.pop();
-      if (current === undefined || visited.has(current)) {
-        continue;
-      }
-      const node = nodes.get(current);
-      if (!node) {
-        fail(current, "missing_node", current);
-      }
-      if (liveNodeIds.has(current)) {
-        const descriptor = input.descriptors.get(node.type);
-        // Constant control nodes (e.g. ConstantFloat) execute natively in the finite kernel too,
-        // so they may feed both a live node and a batch node. Non-constant live nodes feeding a
-        // batch node are live-to-batch taps (WP27).
-        if (descriptor?.kind !== "control" || descriptor.op !== "constant") {
-          fail(current, "unsupported", "Live-to-batch taps are deferred (WP27)");
-        }
-      }
-      visited.add(current);
-      for (const edge of incomingAll.get(current) ?? []) {
-        if (!visited.has(edge.source)) {
-          stack.push(edge.source);
-        }
+    const node = requireNode(nodes, current);
+    if (liveNodeIds.has(current)) {
+      const descriptor = input.descriptors.get(node.type);
+      // Constant control nodes (e.g. ConstantFloat) execute natively in the finite kernel too,
+      // so they may feed both a live node and a batch node. Non-constant live nodes feeding a
+      // batch node are live-to-batch taps (WP27).
+      if (descriptor?.kind !== "control" || descriptor.op !== "constant") {
+        fail(current, "unsupported", "Live-to-batch taps are deferred (WP27)");
       }
     }
-
-    const sortedNodeIds = [...visited].sort(compareNames);
-    const slotEdges: Edge[] = [];
-    for (const id of sortedNodeIds) {
-      for (const edge of incomingAll.get(id) ?? []) {
-        slotEdges.push(edge);
+    allBatchNodeIds.add(current);
+    for (const edge of incomingAll.get(current) ?? []) {
+      if (!allBatchNodeIds.has(edge.source)) {
+        walkStack.push(edge.source);
       }
     }
-    slotEdges.sort(compareEdges);
-
-    // Hash only batch inputs (upstream nodes, edges, and boundary binding identity) — never
-    // observed output metadata (like batchTextures dimensions/format) — so updating a plan
-    // with the contract discovered from a finished batch run does not falsely re-dirty it.
-    const slotHash = hash([
-      "batch-slot-v1",
-      boundary.slot,
-      slot.kind,
-      boundary.node,
-      boundary.output,
-      sortedNodeIds.map((id) => canonicalBatchNode(nodes.get(id)!)),
-      slotEdges.map(canonicalBatchEdge)
-    ]);
-
-    infos.push({ boundary, visited, writeNodeId, writeProperties, slotHash });
   }
 
-  // Merge boundaries whose upstream subgraphs share any node into one connected BatchRegion
-  // so shared batch ancestors (e.g. a prompt or seed generator) run once per job.
-  const parent = infos.map((_, index) => index);
+  const batchNodes = [...allBatchNodeIds].sort(compareNames);
+  const upstreamHashes = computeUpstreamNodeHashes(batchNodes, nodes, incomingAll);
+
+  // Partition reachable batch nodes into undirected connected components in O(V + E).
+  // Because `allBatchNodeIds` is upstream-closed, two boundaries share an ancestor iff
+  // they belong to the same connected component of the reachable batch graph.
+  const nodeIndexById = new Map<string, number>(batchNodes.map((id, index) => [id, index]));
+  const parent = batchNodes.map((_, index) => index);
   function find(index: number): number {
     let root = index;
     while (parent[root] !== root) {
@@ -327,42 +647,82 @@ export function buildBatchRegionsAndReport(params: {
     }
   }
 
-  const nodeOwner = new Map<string, number>();
-  for (let index = 0; index < infos.length; index++) {
-    for (const nodeId of infos[index].visited) {
-      const existing = nodeOwner.get(nodeId);
-      if (existing === undefined) {
-        nodeOwner.set(nodeId, index);
-      } else {
-        union(existing, index);
+  for (let index = 0; index < batchNodes.length; index++) {
+    for (const edge of incomingAll.get(batchNodes[index]) ?? []) {
+      const sourceIndex = nodeIndexById.get(edge.source);
+      if (sourceIndex !== undefined) {
+        union(index, sourceIndex);
       }
     }
   }
 
-  const components = new Map<number, BoundaryRegionInfo[]>();
-  for (let index = 0; index < infos.length; index++) {
+  const componentNodes = new Map<number, string[]>();
+  for (let index = 0; index < batchNodes.length; index++) {
     const root = find(index);
-    const list = components.get(root) ?? [];
-    list.push(infos[index]);
-    components.set(root, list);
+    const list = componentNodes.get(root) ?? [];
+    list.push(batchNodes[index]);
+    componentNodes.set(root, list);
   }
 
-  const allBatchNodeIds = new Set<string>();
-  const batchRegions: BatchRegion[] = [];
+  const slotById = new Map(plan.slots.map((slot) => [slot.id, slot]));
+  const reservedNodeIds = new Set<string>(nodes.keys());
+  const componentBoundaries = new Map<number, BoundaryRegionInfo[]>();
 
-  for (const component of components.values()) {
+  for (const boundary of sortedBoundaries) {
+    const slot = slotById.get(boundary.slot);
+    if (!slot) {
+      fail(boundary.node, "slot", `Missing plan slot for boundary ${boundary.slot}`);
+    }
+    const writeNodeId = slotWriteId(boundary.node, boundary.output, reservedNodeIds);
+    const writeEdgeId = slotWriteEdgeId(boundary.node, boundary.output, writeNodeId, reservedEdgeKeys);
+    const writeProperties = buildSlotWriteProperties(boundary, slot, input.session.sampleRate);
+    const upstreamHash = upstreamHashes.get(boundary.node);
+    if (upstreamHash === undefined) {
+      fail(boundary.node, "batch_hash", `Missing upstream batch hash for ${boundary.node}`);
+    }
+
+    // Hash only batch inputs (upstream nodes, edges, boundary binding identity, and for PCM
+    // slots the session sampleRate/channels embedded in SlotWrite) — never observed output
+    // metadata (like batchTextures dimensions/format or prepared PCM frames/contentHash) —
+    // so updating a plan with contracts discovered from a finished batch run does not falsely
+    // re-dirty it.
+    const slotHash = slot.kind === "buffer"
+      ? hash([
+        "batch-slot-v2",
+        boundary.slot,
+        slot.kind,
+        boundary.node,
+        boundary.output,
+        slot.channels,
+        input.session.sampleRate,
+        upstreamHash
+      ])
+      : hash([
+        "batch-slot-v2",
+        boundary.slot,
+        slot.kind,
+        boundary.node,
+        boundary.output,
+        upstreamHash
+      ]);
+
+    const boundaryNodeIndex = nodeIndexById.get(boundary.node);
+    if (boundaryNodeIndex === undefined) {
+      fail(boundary.node, "missing_node", boundary.node);
+    }
+    const root = find(boundaryNodeIndex);
+    const list = componentBoundaries.get(root) ?? [];
+    list.push({ boundary, writeNodeId, writeEdgeId, writeProperties, slotHash });
+    componentBoundaries.set(root, list);
+  }
+
+  const batchRegions: BatchRegion[] = [];
+  for (const [root, component] of componentBoundaries.entries()) {
     component.sort((a, b) => compareNames(a.boundary.slot, b.boundary.slot));
     const slots = component.map((item) => item.boundary.slot);
     const regionId = `@batch-region:${hash(["batch-region-v1", slots]).slice(0, 16)}`;
-    const regionNodeSet = new Set<string>();
-    for (const item of component) {
-      for (const nodeId of item.visited) {
-        regionNodeSet.add(nodeId);
-        allBatchNodeIds.add(nodeId);
-      }
-    }
-    const regionNodeIds = [...regionNodeSet].sort(compareNames);
-    const regionNodes: NodeDescriptor[] = regionNodeIds.map((id) => cloneNode(nodes.get(id)!));
+    const regionNodeIds = componentNodes.get(root) ?? [];
+    const regionNodes: NodeDescriptor[] = regionNodeIds.map((id) => cloneNode(requireNode(nodes, id)));
     const regionEdges: Edge[] = [];
     for (const id of regionNodeIds) {
       for (const edge of incomingAll.get(id) ?? []) {
@@ -379,7 +739,7 @@ export function buildBatchRegionsAndReport(params: {
         properties: { ...item.writeProperties }
       });
       regionEdges.push({
-        id: slotWriteEdgeId(item.boundary.node, item.boundary.output),
+        id: item.writeEdgeId,
         source: item.boundary.node,
         sourceHandle: item.boundary.output,
         target: item.writeNodeId,
@@ -404,7 +764,6 @@ export function buildBatchRegionsAndReport(params: {
 
   batchRegions.sort((a, b) => compareNames(a.slots[0], b.slots[0]));
 
-  const batchNodes = [...allBatchNodeIds].sort(compareNames);
   const inactiveNodes = [...nodes.keys()]
     .filter((id) => !liveNodeIds.has(id) && !allBatchNodeIds.has(id))
     .sort(compareNames);

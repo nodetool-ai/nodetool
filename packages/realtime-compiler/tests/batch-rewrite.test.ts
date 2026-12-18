@@ -2,7 +2,9 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import {
   compileRealtimeGraph,
+  createPendingPcmPlaceholder,
   DEFAULT_PENDING_BATCH_TEXTURE,
+  DEFAULT_PENDING_PCM_FRAMES,
   PLAN_SCHEMA,
   SLOT_WRITE_NODE_TYPE
 } from "../src/index.js";
@@ -482,4 +484,419 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     expect(result.batchRegions[0].graph.nodes).toHaveLength(5001);
     expect(result.report.batchNodes).toHaveLength(5000);
   }, 15000);
+
+  it("A1/S1: preserves values nested deeper than 64 levels in both cloned batch graphs and dirty hashes, and rejects cycles", () => {
+    function nest(depth: number, leaf: string): unknown {
+      let value: unknown = leaf;
+      for (let index = 0; index < depth; index++) {
+        value = [value];
+      }
+      return value;
+    }
+    function unwrap(value: unknown, depth: number): unknown {
+      let current = value;
+      for (let index = 0; index < depth; index++) {
+        if (!Array.isArray(current)) {
+          return current;
+        }
+        current = current[0];
+      }
+      return current;
+    }
+
+    const base = renderBatchFixture();
+    const deepA = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { payload: nest(70, "leaf-a") } } : node
+        )
+      }
+    });
+    const deepB = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { payload: nest(70, "leaf-b") } } : node
+        )
+      }
+    });
+
+    const clonedPrompt = deepA.batchRegions[0].graph.nodes.find((node) => node.id === "prompt");
+    expect(unwrap(clonedPrompt?.properties?.payload, 70)).toBe("leaf-a");
+    expect(deepB.batchRegions[0].inputHash).not.toBe(deepA.batchRegions[0].inputHash);
+
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { loop: cyclic } } : node
+        )
+      }
+    }, "batch_property", "prompt");
+
+    // Excessive nesting beyond MAX_JSON_DEPTH (1024) rejects with a structured diagnostic rather than silently truncating.
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { payload: nest(1025, "too-deep") } } : node
+        )
+      }
+    }, "limit", "prompt");
+  });
+
+  it("A7/S1: preserves own __proto__ JSON keys in both cloned batch graphs and dirty hashes", () => {
+    const base = renderBatchFixture();
+    const protoFast = JSON.parse('{"__proto__":{"mode":"fast"}}') as Record<string, unknown>;
+    const protoSlow = JSON.parse('{"__proto__":{"mode":"slow"}}') as Record<string, unknown>;
+
+    const fast = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: protoFast } : node
+        )
+      }
+    });
+    const slow = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: protoSlow } : node
+        )
+      }
+    });
+    const empty = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: {} } : node
+        )
+      }
+    });
+
+    const clonedProps = fast.batchRegions[0].graph.nodes.find((node) => node.id === "prompt")?.properties;
+    expect(clonedProps && Object.hasOwn(clonedProps, "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(clonedProps, "__proto__")?.value).toEqual({ mode: "fast" });
+    expect(fast.batchRegions[0].inputHash).not.toBe(empty.batchRegions[0].inputHash);
+    expect(fast.batchRegions[0].inputHash).not.toBe(slow.batchRegions[0].inputHash);
+  });
+
+  it("A2/S2: rewrites 400 chained batch boundaries with shared ancestors in linear time", () => {
+    const base = fixture();
+    const descriptors = new Map<string, LiveDescriptor>(base.descriptors);
+    descriptors.set("blend", {
+      kind: "shader",
+      module: "test.blend@1",
+      output: "image",
+      textureInputs: {
+        a: { alpha: "premultiplied", colorSpace: "srgb" },
+        b: { alpha: "premultiplied", colorSpace: "srgb" }
+      },
+      uniforms: [],
+      texture,
+      retention: "retained"
+    });
+
+    const count = 400;
+    const nodes = [];
+    const edges = [];
+    const batchTextures = [];
+    for (let index = 0; index < count; index++) {
+      const batchId = `b${String(index).padStart(3, "0")}`;
+      nodes.push({ id: batchId, type: "batch.Step", properties: { index } });
+      batchTextures.push({ node: batchId, output: "image", texture });
+      if (index > 0) {
+        edges.push({
+          source: `b${String(index - 1).padStart(3, "0")}`,
+          sourceHandle: "image",
+          target: batchId,
+          targetHandle: "in"
+        });
+      }
+      if (index > 0) {
+        const shaderId = `s${String(index).padStart(3, "0")}`;
+        nodes.push({ id: shaderId, type: "blend" });
+        edges.push(
+          {
+            source: index === 1 ? "b000" : `s${String(index - 1).padStart(3, "0")}`,
+            sourceHandle: "image",
+            target: shaderId,
+            targetHandle: "a"
+          },
+          { source: batchId, sourceHandle: "image", target: shaderId, targetHandle: "b" }
+        );
+      }
+    }
+    nodes.push({ id: "out", type: "out" });
+    edges.push({ source: `s${String(count - 1).padStart(3, "0")}`, sourceHandle: "image", target: "out", targetHandle: "image" });
+
+    const start = performance.now();
+    const result = success({ ...base, descriptors, graph: { nodes, edges }, batchTextures });
+    const elapsedMs = performance.now() - start;
+
+    expect(result.batchRegions).toHaveLength(1);
+    expect(result.batchRegions[0].slots).toHaveLength(count);
+    expect(Object.keys(result.batchRegions[0].slotHashes)).toHaveLength(count);
+    expect(elapsedMs).toBeLessThan(1000);
+  }, 15000);
+
+  it("A4: includes PCM session sampleRate and channels in batch slot and region dirty hashes", () => {
+    const base: CompileInput = { ...pcmFixture(), batchPcm: [], allowPendingBoundaries: true };
+    const at48Stereo = success(base);
+    const at44Stereo = success({ ...base, session: { ...base.session, sampleRate: 44100 } });
+    const at48Mono = success({ ...base, session: { ...base.session, channels: "mono" } });
+
+    const slot = `@slot:${PCM_SOURCE_ID}:audio`;
+    expect(at44Stereo.batchRegions[0].slotHashes[slot]).not.toBe(at48Stereo.batchRegions[0].slotHashes[slot]);
+    expect(at44Stereo.batchRegions[0].inputHash).not.toBe(at48Stereo.batchRegions[0].inputHash);
+    expect(at48Mono.batchRegions[0].slotHashes[slot]).not.toBe(at48Stereo.batchRegions[0].slotHashes[slot]);
+    expect(at48Mono.batchRegions[0].inputHash).not.toBe(at48Stereo.batchRegions[0].inputHash);
+  });
+
+  it("A5/S3: rejects synthetic @slot-write-edge ID collisions against existing edge IDs and fallback keys", () => {
+    const base = renderBatchFixture();
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1" ? { ...edge, id: "@slot-write-edge:gen:image" } : edge
+        )
+      }
+    }, "identity_collision", "gen");
+
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1" ? { ...edge, id: "gen:image->@slot-write:gen:image:value" } : edge
+        )
+      }
+    }, "identity_collision", "gen");
+  });
+
+  it("A6: deep-clones nested node and edge metadata so mutations never leak into input.graph", () => {
+    const base = renderBatchFixture();
+    const input: CompileInput = {
+      ...base,
+      graph: {
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "gen"
+            ? {
+              ...node,
+              dynamic_inputs: { extra: { type: { type: "str", type_args: ["a"] }, default: { nested: 1 } } },
+              dynamic_outputs: { extraOut: { type: "image", type_args: ["b"] } },
+              output_correlation: { image: { kind: "single", source: "prompt", extra: { tag: "x" } } },
+              ui_properties: { position: { x: 10, y: 20 } },
+              propertyMeta: { steps: { description: "count", min: 1, max: 50 } }
+            }
+            : node
+        ),
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1"
+            ? { ...edge, ui_properties: { color: "blue" }, meta: { nested: [1, 2, 3] } }
+            : edge
+        )
+      }
+    };
+    const before = JSON.stringify(input.graph);
+    const result = success(input);
+
+    const clonedGen = result.batchRegions[0].graph.nodes.find((node) => node.id === "gen");
+    const clonedEdge = result.batchRegions[0].graph.edges.find((edge) => edge.id === "e1");
+    (clonedGen?.dynamic_inputs?.extra.type as Record<string, unknown>).type = "mutated";
+    (clonedGen?.dynamic_outputs?.extraOut as Record<string, unknown>).type = "mutated";
+    if (clonedGen?.output_correlation?.image) {
+      (clonedGen.output_correlation.image.extra as Record<string, unknown>).tag = "mutated";
+    }
+    if (clonedGen?.ui_properties) {
+      (clonedGen.ui_properties.position as Record<string, unknown>).x = 999;
+    }
+    if (clonedGen?.propertyMeta?.steps) {
+      clonedGen.propertyMeta.steps.description = "mutated";
+    }
+    if (clonedEdge?.ui_properties) {
+      clonedEdge.ui_properties.color = "red";
+    }
+    ((clonedEdge as Record<string, unknown>).meta as { nested: number[] }).nested.push(4);
+
+    expect(JSON.stringify(input.graph)).toBe(before);
+  });
+
+  it("S4: normalizes effective batch edge kind identically to the C++ finite kernel (edge_type, legacy type fallback, implicit data)", () => {
+    const base = renderBatchFixture();
+    const implicitData = success(base);
+    const explicitData = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1" ? { ...edge, edge_type: "data" as const } : edge
+        )
+      }
+    });
+    const legacyControl = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1" ? { ...edge, type: "control" } : edge
+        )
+      }
+    });
+    const explicitControl = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1" ? { ...edge, edge_type: "control" as const } : edge
+        )
+      }
+    });
+    const explicitDataOverLegacyControl = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        edges: base.graph.edges.map((edge) =>
+          edge.id === "e1" ? { ...edge, edge_type: "data" as const, type: "control" } : edge
+        )
+      }
+    });
+
+    expect(explicitData.batchRegions[0].inputHash).toBe(implicitData.batchRegions[0].inputHash);
+    expect(legacyControl.batchRegions[0].inputHash).toBe(explicitControl.batchRegions[0].inputHash);
+    expect(legacyControl.batchRegions[0].inputHash).not.toBe(implicitData.batchRegions[0].inputHash);
+    expect(explicitDataOverLegacyControl.batchRegions[0].inputHash).toBe(implicitData.batchRegions[0].inputHash);
+  });
+
+  it("S5: derives compatible provisional texture format for rgba16float consumers in pending mode and revalidates on publication", () => {
+    const base = renderBatchFixture();
+    const descriptors = new Map<string, LiveDescriptor>(base.descriptors);
+    descriptors.set("hdr-invert", {
+      kind: "shader",
+      module: "color.invert@1",
+      output: "image",
+      textureInputs: { source: { alpha: "premultiplied", colorSpace: "linear", format: "rgba16float" } },
+      uniforms: [{ property: "amount", default: 0.5 }],
+      texture: { format: "rgba16float", colorSpace: "linear", alpha: "premultiplied", size: { kind: "session" } },
+      retention: "retained"
+    });
+    const hdrInput: CompileInput = {
+      ...base,
+      descriptors,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) => node.id === "invert" ? { ...node, type: "hdr-invert" } : node)
+      },
+      batchTextures: [],
+      allowPendingBoundaries: true
+    };
+
+    const pending = success(hdrInput);
+    expect(pending.plan.slots[0]).toMatchObject({
+      id: "@slot:gen:image",
+      kind: "texture",
+      output: { format: "rgba16float" }
+    });
+    expect(pending.boundaries[0]).toMatchObject({ slot: "@slot:gen:image", pending: true });
+
+    // Revalidates once batchTextures publishes a mismatched format even with allowPendingBoundaries: true.
+    rejected({
+      ...hdrInput,
+      batchTextures: [{ node: "gen", output: "image", texture }]
+    }, "format", "invert");
+
+    // Multi-consumer order independence: unconstrained consumer + rgba16float consumer both receive rgba16float.
+    descriptors.set("composite", {
+      kind: "shader",
+      module: "test.composite@1",
+      output: "image",
+      textureInputs: {
+        a: { alpha: "premultiplied", colorSpace: "linear" },
+        b: { alpha: "premultiplied", colorSpace: "linear" }
+      },
+      uniforms: [],
+      texture: { format: "rgba16float", colorSpace: "linear", alpha: "premultiplied", size: { kind: "session" } },
+      retention: "retained"
+    });
+    const sharedPendingInput: CompileInput = {
+      ...base,
+      descriptors,
+      graph: {
+        nodes: [
+          { id: "gen", type: "nodetool.image.TextToImage" },
+          { id: "aaa-any", type: "invert" },
+          { id: "zzz-hdr", type: "hdr-invert" },
+          { id: "comp", type: "composite" },
+          { id: "out", type: "out" }
+        ],
+        edges: [
+          { source: "gen", sourceHandle: "image", target: "aaa-any", targetHandle: "source" },
+          { source: "gen", sourceHandle: "image", target: "zzz-hdr", targetHandle: "source" },
+          { source: "aaa-any", sourceHandle: "image", target: "comp", targetHandle: "a" },
+          { source: "zzz-hdr", sourceHandle: "image", target: "comp", targetHandle: "b" },
+          { source: "comp", sourceHandle: "image", target: "out", targetHandle: "image" }
+        ]
+      },
+      batchTextures: [],
+      allowPendingBoundaries: true
+    };
+    const sharedPending = success(sharedPendingInput);
+    expect(sharedPending.plan.slots[0]).toMatchObject({ output: { format: "rgba16float" } });
+
+    // Conflicting required consumer formats (`rgba8unorm` vs `rgba16float`) still reject.
+    descriptors.set("sdr-only", {
+      kind: "shader",
+      module: "color.invert@1",
+      output: "image",
+      textureInputs: { source: { alpha: "premultiplied", colorSpace: "srgb", format: "rgba8unorm" } },
+      uniforms: [{ property: "amount", default: 0.5 }],
+      texture,
+      retention: "retained"
+    });
+    rejected({
+      ...sharedPendingInput,
+      graph: {
+        ...sharedPendingInput.graph,
+        nodes: sharedPendingInput.graph.nodes.map((node) =>
+          node.id === "aaa-any" ? { ...node, type: "sdr-only" } : node
+        )
+      }
+    }, "format", "zzz-hdr");
+  });
+
+  it("S6: marks pending PCM boundaries explicitly on BatchBoundary and builds a non-empty silent placeholder", () => {
+    const pendingAudio = success({ ...pcmFixture(), batchPcm: [], allowPendingBoundaries: true });
+    expect(pendingAudio.boundaries).toEqual([{
+      node: PCM_SOURCE_ID,
+      output: "audio",
+      slot: `@slot:${PCM_SOURCE_ID}:audio`,
+      reason: "no_live_descriptor",
+      pending: true
+    }]);
+
+    const stereoPlaceholder = createPendingPcmPlaceholder(pendingAudio.boundaries[0].slot, pendingAudio.plan.session);
+    expect(stereoPlaceholder.id).toBe(`@slot:${PCM_SOURCE_ID}:audio`);
+    expect(stereoPlaceholder.sampleRate).toBe(48000);
+    expect(stereoPlaceholder.channels).toBe("stereo");
+    expect(stereoPlaceholder.frames).toBe(DEFAULT_PENDING_PCM_FRAMES);
+    expect(Array.from(stereoPlaceholder.samples)).toEqual([0, 0]);
+
+    const monoPlaceholder = createPendingPcmPlaceholder("@slot:clip:audio", { sampleRate: 44100, channels: "mono" });
+    expect(monoPlaceholder.sampleRate).toBe(44100);
+    expect(monoPlaceholder.channels).toBe("mono");
+    expect(Array.from(monoPlaceholder.samples)).toEqual([0]);
+  });
 });

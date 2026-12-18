@@ -67,7 +67,10 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
     if (nodes.has(id)) { fail(edge.source, "identity_collision", id); }
     const result = { id, contract: resolved };
     prepared.set(key, result); slots.push({ id, kind: "buffer", source: key, channels: resolved.channels });
-    boundaries.push({ node: edge.source, output: edge.sourceHandle, slot: id, reason: "no_live_descriptor" });
+    const boundary: BatchBoundary = resolved.pending
+      ? { node: edge.source, output: edge.sourceHandle, slot: id, reason: "no_live_descriptor", pending: true }
+      : { node: edge.source, output: edge.sourceHandle, slot: id, reason: "no_live_descriptor" };
+    boundaries.push(boundary);
     return result;
   }
   while (pending.length) {
@@ -82,14 +85,42 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
     integer(descriptor.stateVersion, 1, 4294967295, id);
     if (descriptor.stateVersion !== 1) { fail(id, "state_version", "Unsupported built-in DSP state version"); }
     if (descriptor.channels && descriptor.channels !== session.channels) { fail(id, "channels", "Kernel layout differs from session"); }
-    const fields = [...descriptor.inputs, ...descriptor.params.map((param) => param.property), ...(descriptor.delayFrames ? [descriptor.delayFrames.property] : []),
-      ...(descriptor.bufferInput !== undefined ? [descriptor.bufferInput] : [])];
-    if (fields.some((field) => !field) || new Set(fields).size !== fields.length) { fail(id, "descriptor", "DSP input/property names must be nonempty and unique"); }
+    const structuralPorts = [
+      ...descriptor.inputs,
+      ...(descriptor.delayFrames ? [descriptor.delayFrames.property] : []),
+      ...(descriptor.bufferInput !== undefined ? [descriptor.bufferInput] : [])
+    ];
+    if (structuralPorts.some((field) => !field) || new Set(structuralPorts).size !== structuralPorts.length) {
+      fail(id, "descriptor", "DSP input/property names must be nonempty and unique");
+    }
+    const structuralSet = new Set(structuralPorts);
+    const paramFields = new Set<string>();
+    const controlPorts = new Set<string>();
+    for (const param of descriptor.params) {
+      const field = "expression" in param ? param.field : param.property;
+      if (!field || paramFields.has(field)) {
+        fail(id, "descriptor", "DSP input/property names must be nonempty and unique");
+      }
+      paramFields.add(field);
+      if ("expression" in param) {
+        for (const property of controls.expressionProperties(param.expression, id)) {
+          if (structuralSet.has(property)) {
+            fail(id, "descriptor", "DSP input/property names must be nonempty and unique");
+          }
+          controlPorts.add(property);
+        }
+      } else {
+        if (structuralSet.has(param.property)) {
+          fail(id, "descriptor", "DSP input/property names must be nonempty and unique");
+        }
+        controlPorts.add(param.property);
+      }
+    }
     if ((descriptor.kernel === "delay") !== (descriptor.delayFrames !== undefined)) { fail(id, "delay", "Only delay requires delayFrames"); }
     if ((descriptor.kernel === "sample-player") !== (descriptor.bufferInput !== undefined)) { fail(id, "buffer_slot", "Only sample-player requires a PCM input"); }
     const inputs = incoming.get(id);
     for (const [port, edge] of inputs ?? []) {
-      if (descriptor.params.some((binding) => binding.property === port)) { controlSeeds.push(edge.source); }
+      if (controlPorts.has(port)) { controlSeeds.push(edge.source); }
       else if (port !== descriptor.bufferInput && !descriptor.inputs.includes(port)) { fail(id, "unsupported", "Unknown DSP port or connected structural property"); }
     }
     for (const port of descriptor.inputs) {
@@ -146,7 +177,9 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
   // RT-D3: reserve identities in lexical order, independent of execution ordering.
   for (const id of [...live.keys()].sort(compareNames)) {
     const descriptor = live.get(id); if (!descriptor) { fail(id, "descriptor", id); }
-    for (const field of descriptor.params.map((param) => param.property).sort(compareNames)) { allocator.slot(id, field); }
+    for (const field of descriptor.params.map((param) => "expression" in param ? param.field : param.property).sort(compareNames)) {
+      allocator.slot(id, field);
+    }
   }
   const buffers: Array<RealtimePlan["audio"]["buffers"][number]> = [];
   const audio: AudioNode[] = []; const params: PlanParameter[] = []; const stateKeys: StateKey[] = [];
@@ -159,15 +192,27 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
       return { node: producer(edge), output: 0 };
     });
     const bindings = descriptor.params.map((binding): PlanParameter => {
-      const literal = values(node, binding);
-      if (literal.length !== 1 || Math.abs(literal[0]) > 3.4028234663852886e38) { fail(id, "parameter", "Audio parameters require finite float32 scalars"); }
       const smooth = binding.smoothing?.kind ?? "none";
       if (!["none", "ramp", "onePole"].includes(smooth)) { fail(id, "parameter", "Unsupported smoothing mode"); }
-      let parameter: PlanParameter = { slot: allocator.slot(id, binding.property), node: id, field: binding.property, value: literal[0], smooth, sync: "audio" };
-      if (incoming.get(id)?.has(binding.property)) {
-        const control = controls.bind(node, binding);
-        if (control.width !== 1) { fail(id, "control_width", "Audio parameters require scalar control values"); }
-        parameter = { ...parameter, audioControl: control.index };
+      let parameter: PlanParameter;
+      if ("expression" in binding) {
+        const evaluated = controls.dspExpression(node, binding);
+        if (evaluated.width !== 1) { fail(id, "control_width", "Audio parameters require scalar control values"); }
+        if (evaluated.kind === "literal") {
+          if (Math.abs(evaluated.values[0]) > 3.4028234663852886e38) { fail(id, "parameter", "Audio parameters require finite float32 scalars"); }
+          parameter = { slot: allocator.slot(id, binding.field), node: id, field: binding.field, value: evaluated.values[0], smooth, sync: "audio" };
+        } else {
+          parameter = { slot: allocator.slot(id, binding.field), node: id, field: binding.field, value: 0, smooth, sync: "audio", audioControl: evaluated.index };
+        }
+      } else {
+        const literal = values(node, binding);
+        if (literal.length !== 1 || Math.abs(literal[0]) > 3.4028234663852886e38) { fail(id, "parameter", "Audio parameters require finite float32 scalars"); }
+        parameter = { slot: allocator.slot(id, binding.property), node: id, field: binding.property, value: literal[0], smooth, sync: "audio" };
+        if (incoming.get(id)?.has(binding.property)) {
+          const control = controls.bind(node, binding);
+          if (control.width !== 1) { fail(id, "control_width", "Audio parameters require scalar control values"); }
+          parameter = { ...parameter, audioControl: control.index };
+        }
       }
       if (binding.smoothing?.kind !== "onePole") { return parameter; }
       const timeConstant = binding.smoothing.timeConstant;

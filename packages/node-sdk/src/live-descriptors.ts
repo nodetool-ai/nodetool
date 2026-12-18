@@ -139,9 +139,17 @@ export type LiveAudioSmoothing =
   | { readonly kind: "none" | "ramp" }
   | { readonly kind: "onePole"; readonly timeConstant: number };
 
-export interface LiveAudioParameterBinding extends LiveValueBinding {
+export interface LiveAudioValueBinding extends LiveValueBinding {
   readonly smoothing?: LiveAudioSmoothing;
 }
+
+export interface LiveAudioExpressionBinding extends LiveExpressionBinding {
+  readonly smoothing?: LiveAudioSmoothing;
+}
+
+export type LiveAudioParameterBinding =
+  | LiveAudioValueBinding
+  | LiveAudioExpressionBinding;
 
 export interface LiveDspDescriptor {
   readonly kind: "dsp";
