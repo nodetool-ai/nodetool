@@ -811,6 +811,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://cloud.atlara.ai/docs"
   },
   {
+    key: "KUNAVO_API_KEY",
+    providerId: PROVIDER_IDS.KUNAVO,
+    name: "Kunavo",
+    description: "Use Claude and GPT chat models through Kunavo’s OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://kunavo.com/docs/chat"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

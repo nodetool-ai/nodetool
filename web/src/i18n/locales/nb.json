@@ -9551,6 +9551,10 @@
           "button": "Få Atlara API-nøkkel",
           "tooltip": "Gå til Atlara-plattformen for å få API-nøkkelen din"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Hent API-nøkkel fra Kunavo",
+          "tooltip": "Gå til Kunavo-plattformen for å få API-nøkkelen din"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Få API-rutenøkkel",
           "tooltip": "Gå til API Route API-nøkler-siden"

@@ -9555,6 +9555,10 @@
           "button": "Get Atlara API key",
           "tooltip": "Go to Atlara API keys page"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Get Kunavo API key",
+          "tooltip": "Open the Kunavo API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"
