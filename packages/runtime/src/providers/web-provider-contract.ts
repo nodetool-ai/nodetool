@@ -103,7 +103,15 @@ export function stripUrlQuery(url: string | undefined): string | undefined {
     const parsed = new URL(url);
     return `${parsed.origin}${parsed.pathname}`;
   } catch {
-    return url.replace(/[?#].*$/, "");
+    const queryIdx = url.indexOf("?");
+    const hashIdx = url.indexOf("#");
+    const cutIdx =
+      queryIdx === -1
+        ? hashIdx
+        : hashIdx === -1
+          ? queryIdx
+          : Math.min(queryIdx, hashIdx);
+    return cutIdx === -1 ? url : url.slice(0, cutIdx);
   }
 }
 
@@ -150,7 +158,13 @@ export function redactDiagnosticSecrets(raw: string): string {
  * scrubbed before any error crosses the Chrome extension boundary.
  */
 export function buildPageDiagnosticSanitizerJs(maxLen = 600): string {
-  return `const __safeUrl = (u) => (typeof u === "string" ? u.replace(/[?#].*$/, "") : u);
+  return `const __safeUrl = (u) => {
+      if (typeof u !== "string") return u;
+      const q = u.indexOf("?");
+      const h = u.indexOf("#");
+      const cut = q === -1 ? h : h === -1 ? q : Math.min(q, h);
+      return cut === -1 ? u : u.slice(0, cut);
+    };
     const __safeBody = (t) => String(t || "").slice(0, ${maxLen})
       .replace(new RegExp(${JSON.stringify(SECRET_JSON_KEY_RE.source)}, ${JSON.stringify(SECRET_JSON_KEY_RE.flags)}), '$1"[REDACTED]"')
       .replace(new RegExp(${JSON.stringify(SECRET_JSON_TRUNCATED_KEY_RE.source)}, ${JSON.stringify(SECRET_JSON_TRUNCATED_KEY_RE.flags)}), '$1"[REDACTED]"')
