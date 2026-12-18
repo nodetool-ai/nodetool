@@ -393,6 +393,78 @@ describe("WP17 live descriptors compile in fixture graphs", () => {
     }
   });
 
+  it("compiles WP22 live analysis nodes (Level, Spectrum, Onset) and rejects raw audio into shader inputs", () => {
+    const batchTexture = {
+      node: "src",
+      output: "image",
+      texture: {
+        format: "rgba8unorm" as const,
+        colorSpace: "encoded-sdr" as const,
+        alpha: "premultiplied" as const,
+        size: { kind: "session" as const }
+      }
+    };
+
+    const analysisCases = [
+      { nodeType: "nodetool.audio.live.Level", output: "level", kind: "level" },
+      { nodeType: "nodetool.audio.live.Spectrum", output: "energy", kind: "spectrum" },
+      { nodeType: "nodetool.audio.live.Onset", output: "onset", kind: "onset" }
+    ] as const;
+
+    for (const testCase of analysisCases) {
+      const result = compile({
+        graph: {
+          nodes: [
+            node("src", "test.BatchImage"),
+            node("osc", "nodetool.audio.synth.Oscillator"),
+            node("lp", "nodetool.audio.live.BandPass"),
+            node("aout", "nodetool.audio.realtime.AudioOutput"),
+            node("ana", testCase.nodeType),
+            node("fx", "nodetool.shader.color.invert"),
+            node("vout", VideoOutNode.nodeType)
+          ],
+          edges: [
+            edge("e1", "osc", "chunk", "lp", "chunk"),
+            edge("e2", "lp", "chunk", "aout", "chunk"),
+            edge("e3", "lp", "chunk", "ana", "chunk"),
+            edge("e4", "src", "image", "fx", "source"),
+            edge("e5", "ana", testCase.output, "fx", "amount"),
+            edge("e6", "fx", "output", "vout", "image")
+          ]
+        },
+        outputs: ["vout", "aout"],
+        batchTextures: [batchTexture]
+      });
+      expect(result.status, `${testCase.nodeType} failed: ${JSON.stringify(result)}`).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.plan.analysis).toHaveLength(1);
+        expect(result.plan.analysis?.[0]?.kind).toBe(testCase.kind);
+        expect(result.plan.control.ops.some((op) => op.op === "signal.read")).toBe(true);
+        expect(result.plan.render.passes.find((p) => p.node === "fx")?.retention).toBe("volatile");
+      }
+    }
+
+    // Negative control: raw audio wired directly to shader uniform must fail.
+    const rawRejected = compile({
+      graph: {
+        nodes: [
+          node("src", "test.BatchImage"),
+          node("osc", "nodetool.audio.synth.Oscillator"),
+          node("fx", "nodetool.shader.color.invert"),
+          node("vout", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "src", "image", "fx", "source"),
+          edge("e2", "osc", "chunk", "fx", "amount"),
+          edge("e3", "fx", "output", "vout", "image")
+        ]
+      },
+      outputs: ["vout"],
+      batchTextures: [batchTexture]
+    });
+    expect(rawRejected.status).toBe("error");
+  });
+
   it("rejects an invalid port wiring in a live fixture graph (negative control)", () => {
     const result = compile({
       graph: {

@@ -5,6 +5,7 @@
 // table is WP13, and state follow on swap is WP18.
 #include "params.h"
 #include "plan.h"
+#include "signal_history.h"
 #include "audio/PlaybackDevice.h"
 #include <chrono>
 #include <cstdint>
@@ -84,6 +85,12 @@ struct LiveStats {
     // ops of the last published audio plan that linked an earlier block.
     std::uint64_t controlStateBlocks = 0;
     std::uint64_t linkedControlStates = 0;
+    // Audio tap rings and analysis thread (WP22, design 10.4, D7h).
+    std::uint64_t tapQuantaWritten = 0;
+    std::uint64_t tapQuantaDropped = 0;
+    std::uint64_t analysisEntriesWritten = 0;
+    std::uint64_t analysisLateReads = 0;
+    std::uint64_t analysisStaleReads = 0;
 };
 
 // Test-only observation of the audio render thread. Every function runs on
@@ -140,9 +147,10 @@ public:
     // Queues an event for the audio render thread (section 10.3). False when
     // the queue is full and the event was dropped.
     bool sendEvent(const AudioEvent& event);
-    // The tables a render thread reads (WP14). Valid while the session lives.
+    // The tables a render thread reads (WP14, WP22). Valid while the session lives.
     const ParamTable& params() const;
     const AudioAppliedTable& audioApplied() const;
+    std::shared_ptr<const SignalHistoryBank> signalHistory() const;
     // Tests only: what the device reports on a reroute, with the output
     // latency of the device it rerouted to when one is given.
     void simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds = std::nullopt);

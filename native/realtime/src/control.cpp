@@ -56,7 +56,7 @@ private:
 enum class Op {
     constant, seconds, beats, dt, frame, width, height,
     add, subtract, multiply, divide, minimum, maximum, less, equal, remap,
-    vec2, vec3, vec4, sine, noise, pow, tanh,
+    vec2, vec3, vec4, sine, noise, pow, tanh, signalRead,
     damp, envelope, oscillator, hold, integrate, counter
 };
 struct Definition { std::string_view name; Op op; unsigned inputs; bool stateful; };
@@ -72,7 +72,8 @@ constexpr Definition definitions[] = {
     {"vec2", Op::vec2, 2, false}, {"vec3", Op::vec3, 3, false},
     {"vec4", Op::vec4, 4, false}, {"sine", Op::sine, 0, false},
     {"noise", Op::noise, 0, false}, {"pow", Op::pow, 2, false},
-    {"tanh", Op::tanh, 1, false}, {"damp", Op::damp, 2, true},
+    {"tanh", Op::tanh, 1, false}, {"signal.read", Op::signalRead, 0, false},
+    {"damp", Op::damp, 2, true},
     {"envelope", Op::envelope, 3, true}, {"oscillator", Op::oscillator, 1, true},
     {"sample_hold", Op::hold, 1, true}, {"integrator", Op::integrate, 1, true},
     {"counter", Op::counter, 2, true}
@@ -85,6 +86,8 @@ struct Instruction {
     unsigned output = 0;
     unsigned width = 1;
     std::uint32_t seed = 0;
+    std::uint32_t signalId = 0;
+    int signalStateIndex = -1;
     int stateIndex = -1;
     bool stateful = false;
     bool stepRequired = false;
@@ -210,6 +213,7 @@ struct ControlExecutor::Storage {
     std::vector<Instruction> instructions;
     std::vector<ControlValue> registers;
     std::vector<StatefulBinding> bindings;
+    std::vector<SignalReadState> signalStates;
     ControlDomain domain = ControlDomain::render;
     double sampleRate = 44100;
     double quantum = 128;
@@ -220,7 +224,9 @@ struct ControlExecutor::Storage {
     bool hasState = false;
     bool pendingHandovers = false;
 
-    std::uint64_t evaluate(const TickContext& tick, bool advance, std::uint64_t stepNumber) noexcept {
+    std::uint64_t evaluate(const TickContext& tick, bool advance, std::uint64_t stepNumber,
+                           const SignalHistoryBank* signals,
+                           std::uint64_t& lateReads, std::uint64_t& staleReads) noexcept {
         std::uint64_t evaluated = 0;
         for (const auto& instruction : instructions) {
             auto& output = registers[instruction.output];
@@ -236,7 +242,35 @@ struct ControlExecutor::Storage {
                     continue;
                 }
                 auto& state = block.state;
+                if (instruction.op == Op::signalRead) {
                 ++evaluated;
+                const auto stateIdx = static_cast<std::size_t>(instruction.signalStateIndex);
+                auto& readState = signalStates[stateIdx];
+                if (signals) {
+                    if (const auto* history = signals->get(instruction.signalId)) {
+                        const double rawFrame = tick.seconds * sampleRate;
+                        const std::uint64_t audibleFrame =
+                            (std::isfinite(rawFrame) && rawFrame > 0.0)
+                                ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
+                                : 0;
+                        const auto res = history->readAt(
+                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, !advance);
+                        if (!advance) {
+                            if (res.late) { ++lateReads; }
+                            if (res.stale) { ++staleReads; }
+                        }
+                        for (unsigned lane = 0; lane < instruction.width; ++lane) {
+                            output.lanes[lane] = res.lanes[lane];
+                        }
+                        continue;
+                    }
+                }
+                for (unsigned lane = 0; lane < instruction.width; ++lane) {
+                    output.lanes[lane] = readState.hasValue ? readState.lanes[lane] : 0.0;
+                }
+                continue;
+            }
+            ++evaluated;
                 const auto input = [&](unsigned port, unsigned lane) {
                     const auto& value = registers[instruction.inputs[port]];
                     return value.lanes[value.width == 1 ? 0 : lane];
@@ -283,6 +317,34 @@ struct ControlExecutor::Storage {
                 state.lastOutput = output;
                 state.hasOutput = true;
                 if (stepNumber != 0) { block.completed = stepNumber; }
+                continue;
+            }
+            if (instruction.op == Op::signalRead) {
+                ++evaluated;
+                const auto stateIdx = static_cast<std::size_t>(instruction.signalStateIndex);
+                auto& readState = signalStates[stateIdx];
+                if (signals) {
+                    if (const auto* history = signals->get(instruction.signalId)) {
+                        const double rawFrame = tick.seconds * sampleRate;
+                        const std::uint64_t audibleFrame =
+                            (std::isfinite(rawFrame) && rawFrame > 0.0)
+                                ? static_cast<std::uint64_t>(std::floor(rawFrame + 1e-6))
+                                : 0;
+                        const auto res = history->readAt(
+                            audibleFrame, static_cast<std::uint32_t>(sampleRate), readState, !advance);
+                        if (!advance) {
+                            if (res.late) { ++lateReads; }
+                            if (res.stale) { ++staleReads; }
+                        }
+                        for (unsigned lane = 0; lane < instruction.width; ++lane) {
+                            output.lanes[lane] = res.lanes[lane];
+                        }
+                        continue;
+                    }
+                }
+                for (unsigned lane = 0; lane < instruction.width; ++lane) {
+                    output.lanes[lane] = readState.hasValue ? readState.lanes[lane] : 0.0;
+                }
                 continue;
             }
             ++evaluated;
@@ -367,10 +429,15 @@ void ControlExecutor::reset() noexcept {
     }
     data.pendingHandovers = false;
     for (auto& value : data.registers) { value.lanes.fill(0); }
+    for (auto& readState : data.signalStates) { readState = SignalReadState{}; }
     data.completed = 0; data.lastSeconds = 0;
 }
 
 ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
+    return tick(context, nullptr);
+}
+
+ControlTickResult ControlExecutor::tick(const TickContext& context, const SignalHistoryBank* signals) noexcept {
     auto& data = *storage_;
     const double steps = context.seconds * data.sampleRate / data.quantum;
     if (!std::isfinite(steps) || steps < 0 || steps >= 0x1p53 || context.seconds < data.lastSeconds ||
@@ -379,10 +446,12 @@ ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
     // A single ULP tolerates round-off at an exact quantum boundary.
     const double rounded = std::bit_cast<double>(std::bit_cast<std::uint64_t>(steps == 0 ? 0.0 : steps) + 1);
     const auto target = static_cast<std::uint64_t>(rounded);
+    std::uint64_t lateReads = 0;
+    std::uint64_t staleReads = 0;
     if (!data.hasState) {
-        const auto operations = data.evaluate(context, false, 0);
+        const auto operations = data.evaluate(context, false, 0, signals, lateReads, staleReads);
         data.completed = target; data.lastSeconds = context.seconds;
-        return {true, 0, 0, operations};
+        return {true, 0, 0, operations, lateReads, staleReads};
     }
     const auto missing = target - data.completed;
     const auto limit = static_cast<std::uint64_t>(0.25 * data.sampleRate / data.quantum);
@@ -431,7 +500,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
                 step.seconds = static_cast<double>(s) * data.quantum / data.sampleRate;
                 step.beats = context.beats - (context.seconds - step.seconds) * context.beatsPerSecond;
                 step.frame = s;
-                operations += data.evaluate(step, true, s);
+                operations += data.evaluate(step, true, s, signals, lateReads, staleReads);
                 stepped = true;
             }
         }
@@ -445,13 +514,13 @@ ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
         step.seconds = static_cast<double>(data.completed) * data.quantum / data.sampleRate;
         step.beats = context.beats - (context.seconds - step.seconds) * context.beatsPerSecond;
         step.frame = data.completed;
-        operations += data.evaluate(step, true, data.completed);
+        operations += data.evaluate(step, true, data.completed, signals, lateReads, staleReads);
         stepped = true;
     }
     if (stepped) { data.publishSnapshots(); }
-    operations += data.evaluate(context, false, 0);
+    operations += data.evaluate(context, false, 0, signals, lateReads, staleReads);
     data.lastSeconds = context.seconds;
-    return {true, count, missing - count, operations};
+    return {true, count, missing - count, operations, lateReads, staleReads};
 }
 
 ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDomain domain, ControlPrepareOptions options) {
@@ -493,17 +562,36 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                 }
                 const auto& values = operation.at("values");
                 const auto size = values.size();
-                if ((found->op == Op::constant && (size < 1 || size > 4)) ||
-                    (found->op == Op::sine && size != 2) || (found->op == Op::noise && size != 1) ||
-                    (found->op != Op::constant && found->op != Op::sine && found->op != Op::noise && size != 0)) {
-                    return failure("control_values", name);
+                if (found->op == Op::signalRead) {
+                    if (domain != ControlDomain::render) { return failure("signal_domain", "signal.read is only valid in the render domain"); }
+                    if (size != 1 && size != 2) { return failure("control_values", name); }
+                    const double rawId = values[0].get<double>();
+                    if (!std::isfinite(rawId) || rawId < 0 || rawId > 99999 || std::floor(rawId) != rawId) {
+                        return failure("control_values", "Invalid signal id");
+                    }
+                    unsigned signalWidth = 1;
+                    if (size == 2) {
+                        const double rawWidth = values[1].get<double>();
+                        if (!std::isfinite(rawWidth) || rawWidth < 1 || rawWidth > 4 || std::floor(rawWidth) != rawWidth) {
+                            return failure("control_values", "Invalid signal width");
+                        }
+                        signalWidth = static_cast<unsigned>(rawWidth);
+                    }
+                    instruction.signalId = static_cast<std::uint32_t>(rawId);
+                    instruction.literal.width = signalWidth;
+                } else {
+                    if ((found->op == Op::constant && (size < 1 || size > 4)) ||
+                        (found->op == Op::sine && size != 2) || (found->op == Op::noise && size != 1) ||
+                        (found->op != Op::constant && found->op != Op::sine && found->op != Op::noise && size != 0)) {
+                        return failure("control_values", name);
+                    }
+                    for (std::size_t i = 0; i < size; ++i) {
+                        instruction.literal.lanes[i] = values[i].get<double>();
+                        if (!std::isfinite(instruction.literal.lanes[i])) { return failure("control_values", "Non-finite literal"); }
+                    }
+                    if (found->op == Op::noise && instruction.literal.lanes[0] < 0) { return failure("control_values", "Noise rate must be nonnegative"); }
+                    instruction.literal.width = static_cast<unsigned>(size);
                 }
-                for (std::size_t i = 0; i < size; ++i) {
-                    instruction.literal.lanes[i] = values[i].get<double>();
-                    if (!std::isfinite(instruction.literal.lanes[i])) { return failure("control_values", "Non-finite literal"); }
-                }
-                if (found->op == Op::noise && instruction.literal.lanes[0] < 0) { return failure("control_values", "Noise rate must be nonnegative"); }
-                instruction.literal.width = static_cast<unsigned>(size);
                 instruction.seed = nodeSeed(plan.at("session").at("seed").get<std::uint32_t>(), current);
                 producers[instruction.output] = unsorted.size();
                 operations.push_back(&operation); unsorted.push_back(instruction);
@@ -553,7 +641,11 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                 width = std::max(width, inputWidth);
             }
             if (packed) { width = static_cast<unsigned>(operations[i]->at("in").size()); }
-            if (instruction.op == Op::constant) { width = instruction.literal.width; }
+            if (instruction.op == Op::constant || instruction.op == Op::signalRead) { width = instruction.literal.width; }
+            if (instruction.op == Op::signalRead) {
+                instruction.signalStateIndex = static_cast<int>(data->signalStates.size());
+                data->signalStates.push_back(SignalReadState{{}, 0, width, false});
+            }
             instruction.width = width;
             data->registers[instruction.output].width = width;
             data->instructions.push_back(instruction);

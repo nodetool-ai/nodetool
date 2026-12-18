@@ -12,6 +12,7 @@ struct OfflineOptions {
     std::filesystem::path output;
     std::filesystem::path catalog{};
     std::vector<OfflineSlotFile> slots{};
+    bool softwareAdapter = true;
 };
 struct OfflineResult {
     std::optional<Diagnostic> error;

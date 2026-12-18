@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "session": {
+    "sampleRate": 48000,
+    "quantum": 128,
+    "channels": "stereo",
+    "width": 4,
+    "height": 4,
+    "seed": 42
+  },
+  "params": [
+    { "slot": 0, "node": "tone", "field": "frequency", "smooth": "none", "sync": "audio", "value": 500 },
+    { "slot": 1, "node": "tone", "field": "amplitude", "smooth": "none", "sync": "audio", "value": 0, "audioControl": 2 },
+    { "slot": 2, "node": "lowpass", "field": "frequency", "smooth": "none", "sync": "audio", "value": 1500 },
+    { "slot": 3, "node": "lowpass", "field": "q", "smooth": "none", "sync": "audio", "value": 0.7071 },
+    { "slot": 4, "node": "lowpass", "field": "gain_db", "smooth": "none", "sync": "audio", "value": 0 }
+  ],
+  "slots": [],
+  "control": {
+    "registers": 4,
+    "ops": [
+      { "node": "t", "op": "time.seconds", "domain": "audio", "out": 0, "in": [], "values": [] },
+      { "node": "gate_time", "op": "constant", "domain": "audio", "out": 1, "in": [], "values": [0.1] },
+      { "node": "tone_on", "op": "less", "domain": "audio", "out": 2, "in": [1, 0], "values": [] },
+      { "node": "base_color", "op": "constant", "domain": "render", "out": 0, "in": [], "values": [0.25, 0.0, 0.0, 1.0] },
+      { "node": "glow_tint", "op": "constant", "domain": "render", "out": 1, "in": [], "values": [1.0, 1.0, 1.0] },
+      { "node": "level", "op": "signal.read", "domain": "render", "out": 2, "in": [], "values": [0] },
+      { "node": "glow_scale", "op": "constant", "domain": "render", "out": 3, "in": [], "values": [2.0] }
+    ],
+    "stateful": []
+  },
+  "render": {
+    "passes": [
+      {
+        "node": "solid",
+        "module": "sources.solid@1",
+        "inputs": {},
+        "uniforms": [0],
+        "retention": "retained",
+        "output": {
+          "format": "rgba8unorm",
+          "size": { "kind": "session" },
+          "colorSpace": "encoded-sdr",
+          "alpha": "premultiplied"
+        }
+      },
+      {
+        "node": "glow",
+        "module": "mixer.add@1",
+        "inputs": { "source": "solid", "over": "solid" },
+        "uniforms": [2, 1],
+        "retention": "volatile",
+        "output": {
+          "format": "rgba8unorm",
+          "size": { "kind": "session" },
+          "colorSpace": "encoded-sdr",
+          "alpha": "premultiplied"
+        }
+      }
+    ],
+    "present": { "source": "glow", "colorSpace": "srgb" }
+  },
+  "audio": {
+    "buffers": [
+      { "id": 0, "channels": "stereo" },
+      { "id": 1, "channels": "stereo" }
+    ],
+    "nodes": [
+      { "node": "tone", "kernel": "oscillator", "stateVersion": 1, "in": [], "out": [0], "params": [0, 1] },
+      { "node": "lowpass", "kernel": "biquad.lowpass", "stateVersion": 1, "in": [{ "node": "tone", "output": 0 }], "out": [1], "params": [2, 3, 4] }
+    ],
+    "sinks": [
+      { "node": "audio-out", "buffer": 1, "kind": "device", "subgraphHash": "1234abcd" },
+      { "node": "level", "buffer": 1, "kind": "tap", "subgraphHash": "1234abcd" }
+    ]
+  },
+  "analysis": [
+    {
+      "id": 0,
+      "node": "level",
+      "tap": 1,
+      "kind": "level",
+      "windowSize": 128,
+      "hopSize": 128,
+      "mode": "rms"
+    }
+  ]
+}

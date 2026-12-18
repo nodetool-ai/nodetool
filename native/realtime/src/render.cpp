@@ -372,6 +372,27 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
     try {
         auto projection = plan;
         projection["audio"] = {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}};
+        // Audio taps and analysis live outside the render schedule projection.
+        // Replace render-domain signal.read ops with same-width constants so
+        // uniform register validation succeeds without audio tap sinks.
+        if (projection.contains("analysis")) {
+            projection.erase("analysis");
+            if (projection.contains("control") && projection["control"].contains("ops") &&
+                projection["control"]["ops"].is_array()) {
+                for (auto& op : projection["control"]["ops"]) {
+                    if (op.is_object() && op.value("op", std::string()) == "signal.read") {
+                        unsigned width = 1;
+                        if (op.contains("values") && op["values"].is_array() && op["values"].size() == 2 &&
+                            op["values"][1].is_number()) {
+                            width = std::clamp(op["values"][1].get<unsigned>(), 1u, 4u);
+                        }
+                        op["op"] = "constant";
+                        op["values"] = Plan::array();
+                        for (unsigned lane = 0; lane < width; ++lane) { op["values"].push_back(0.0); }
+                    }
+                }
+            }
+        }
         Registry renderRegistry = registry; registerControlOperations(renderRegistry);
         const auto loaded = loadPlan(projection.dump(), renderRegistry);
         if (!loaded.plan) { return {nullptr, loaded.error}; }

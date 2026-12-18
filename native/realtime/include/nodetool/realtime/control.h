@@ -1,5 +1,6 @@
 #pragma once
 #include "plan.h"
+#include "signal_history.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,8 @@ struct ControlTickResult {
     std::uint64_t steps = 0;
     std::uint64_t skipped = 0;
     std::uint64_t operations = 0;
+    std::uint64_t lateReads = 0;
+    std::uint64_t staleReads = 0;
 };
 
 // The state of one stateful control operation (section 11.3, RT-F47). Owned
@@ -102,6 +105,7 @@ public:
     ControlExecutor(const ControlExecutor&) = delete;
     ControlExecutor& operator=(const ControlExecutor&) = delete;
     ControlTickResult tick(const TickContext& context) noexcept;
+    ControlTickResult tick(const TickContext& context, const SignalHistoryBank* signals) noexcept;
     std::span<const ControlValue> registers() const noexcept;
     // Owner thread, before the first tick of a plan that takes over a running
     // stream: positions the executor's quantum clock at `streamFrame` (11.3).

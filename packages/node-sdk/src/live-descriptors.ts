@@ -161,12 +161,29 @@ export interface LiveAudioOutputDescriptor {
   readonly sink: "device" | "tap" | "record";
 }
 
+export type LiveAnalysisKind = "level" | "spectrum" | "onset";
+
+export interface LiveAnalysisDescriptor {
+  readonly kind: "analysis";
+  readonly analysis: LiveAnalysisKind;
+  readonly input: string;
+  readonly output: string;
+  readonly windowSize: LiveValueBinding;
+  readonly hopSize?: LiveValueBinding;
+  readonly mode?: { readonly property: string; readonly default: "rms" | "peak" };
+  readonly bandLowHz?: LiveValueBinding;
+  readonly bandHighHz?: LiveValueBinding;
+  readonly threshold?: LiveValueBinding;
+  readonly smoothing?: LiveValueBinding;
+}
+
 export type LiveDescriptor =
   | LiveControlDescriptor
   | LiveShaderDescriptor
   | LiveRenderOutputDescriptor
   | LiveDspDescriptor
-  | LiveAudioOutputDescriptor;
+  | LiveAudioOutputDescriptor
+  | LiveAnalysisDescriptor;
 
 export type LiveExprInput = LiveControlExpression | LiveControlValue;
 

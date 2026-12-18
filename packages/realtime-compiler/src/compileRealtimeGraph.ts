@@ -1,4 +1,5 @@
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
+import { buildAnalysisPlanEntries, collectReachableAnalysis, type ResolvedAnalysis } from "./AnalysisCompiler.js";
 import { buildBatchRegionsAndReport, DEFAULT_PENDING_BATCH_TEXTURE } from "./BatchRewrite.js";
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
@@ -28,7 +29,12 @@ export function compileRealtimeGraph(input: CompileInput): CompileResult {
       const type = types.get(id); return type !== undefined && input.descriptors.get(type)?.kind === "audio-output";
     });
     if (audio.length === input.outputs.length) { return compileAudioGraph(input); }
-    return audio.length === 0 ? compile(input) : compileMixed(input, audio);
+    const audioSet = new Set(audio);
+    const renderOutputs = input.outputs.filter((id) => !audioSet.has(id));
+    if (renderOutputs.length !== 1) { fail(renderOutputs[1] ?? "$graph", "outputs", "A plan has at most one render output"); }
+    const reachableAnalysis = collectReachableAnalysis(input, renderOutputs);
+    if (audio.length === 0 && reachableAnalysis.length === 0) { return compile(input); }
+    return compileMixed(input, audio, renderOutputs, reachableAnalysis);
   }
   catch (error) {
     if (error instanceof CompileFailure) { return { status: "error", diagnostics: [error.diagnostic] }; }
@@ -38,13 +44,17 @@ export function compileRealtimeGraph(input: CompileInput): CompileResult {
 // RT-F47: each domain lowers its own control region, so an analytic operation that both
 // domains read is placed in both. A stateful operation may run in one domain only. When both
 // domains read it, the audio thread must publish it through the signal history (WP22).
-function compileMixed(input: CompileInput, audioOutputs: readonly string[]): CompileSuccess {
-  const audioSet = new Set(audioOutputs);
-  const renderOutputs = input.outputs.filter((id) => !audioSet.has(id));
-  if (renderOutputs.length !== 1) { fail(renderOutputs[1], "outputs", "A plan has at most one render output"); }
+function compileMixed(
+  input: CompileInput,
+  audioOutputs: readonly string[],
+  renderOutputs: readonly string[],
+  reachableAnalysis: readonly ResolvedAnalysis[]
+): CompileSuccess {
   // Both regions draw from one session ledger. Audio allocates first, so render edits never move audio slots.
-  const audio = compileAudioRegion({ ...input, outputs: audioOutputs });
-  const render = compileRenderRegion({ ...input, outputs: renderOutputs, allocation: audio.allocation });
+  const extraTaps = reachableAnalysis.map((entry) => ({ node: entry.node, edge: entry.audioEdge }));
+  const audio = compileAudioRegion({ ...input, outputs: audioOutputs }, extraTaps);
+  const analysisByNode = new Map(reachableAnalysis.map((entry) => [entry.node.id, entry]));
+  const render = compileRenderRegion({ ...input, outputs: renderOutputs, allocation: audio.allocation }, analysisByNode);
   const audioStateful = new Set(audio.plan.control.stateful.map((op) => op.node));
   const shared = render.plan.control.stateful.find((op) => audioStateful.has(op.node));
   if (shared) { fail(shared.node, "stateful_domain", "A stateful control read by audio and render requires the signal history (WP22)"); }
@@ -65,7 +75,17 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
     const key = identity(param.node, param.field); const shared = params.get(key);
     params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
   }
-  const plan: RenderPlan = { ...audio.plan, params: [...params.values()].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
+  const analysisEntries = reachableAnalysis.length > 0
+    ? buildAnalysisPlanEntries(reachableAnalysis, audio.tapSinkIndices)
+    : undefined;
+  const basePlan: RenderPlan = {
+    ...audio.plan,
+    params: [...params.values()].sort((a, b) => a.slot - b.slot),
+    slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)),
+    control,
+    render: render.plan.render
+  };
+  const plan: RenderPlan = analysisEntries ? { ...basePlan, analysis: analysisEntries } : basePlan;
   const boundaries = [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot));
   const { batchRegions, report } = buildBatchRegionsAndReport({
     input,
@@ -108,7 +128,10 @@ function compile(input: CompileInput): CompileSuccess {
     stateKeys: region.stateKeys
   };
 }
-function compileRenderRegion(input: CompileInput): RenderRegionResult {
+function compileRenderRegion(
+  input: CompileInput,
+  analysisByNode: ReadonlyMap<string, ResolvedAnalysis> = new Map()
+): RenderRegionResult {
   const { descriptors, session } = input;
   const { nodes, incoming } = prepareGraph(input);
   const allocation = parameterAllocator(input.allocation);
@@ -128,8 +151,15 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
     if (!node) { fail(id, "missing_node", id); }
     const descriptor = descriptors.get(node.type);
     if (!descriptor) { continue; }
-    if (descriptor.kind === "dsp" || descriptor.kind === "audio-output") { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
+    if (descriptor.kind === "dsp" || descriptor.kind === "audio-output") {
+      fail(id, "unsupported", "Raw audio connections to shader or render inputs are invalid; connect through an analysis node (Level, Spectrum, Onset)");
+    }
     live.add(id);
+    if (descriptor.kind === "analysis") {
+      // Analysis nodes bridge audio taps into render control values; their
+      // upstream audio edges belong to the audio region, not the render walk.
+      continue;
+    }
     const allowed = descriptor.kind === "render-output" ? [descriptor.input] : controls.inputPorts(descriptor, id);
     const names = new Set(allowed);
     if (names.size !== allowed.length) { fail(id, "descriptor", "Descriptor input names overlap"); }
@@ -142,6 +172,8 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
   const indegree = new Map<string, number>(); const consumers = new Map<string, string[]>();
   for (const id of [...live].sort()) { indegree.set(id, 0); consumers.set(id, []); }
   for (const id of indegree.keys()) {
+    const node = nodes.get(id);
+    if (node && descriptors.get(node.type)?.kind === "analysis") { continue; }
     for (const edge of incoming.get(id)?.values() ?? []) {
       if (live.has(edge.source)) {
         indegree.set(id, (indegree.get(id) ?? 0) + 1); consumers.get(edge.source)?.push(id);
@@ -159,8 +191,8 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
   if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? sink.id, "cycle", "Live graph contains a cycle; delay lowering is deferred"); }
   const passes: RenderPass[] = []; const slots: Array<RenderPlan["slots"][number]> = [];
   const boundaries: BatchBoundary[] = []; const warnings: Diagnostic[] = [];
-  const textures = new Map<string, { id: string; contract: TextureContract; retained: boolean }>();
-  const alphaConversions = new Map<string, { id: string; contract: TextureContract; retained: boolean }>();
+  const textures = new Map<string, { id: string; contract: TextureContract; retained: boolean; signalDriven?: boolean }>();
+  const alphaConversions = new Map<string, { id: string; contract: TextureContract; retained: boolean; signalDriven?: boolean }>();
   const batch = new Map<string, TextureContract>();
   for (const entry of input.batchTextures ?? []) {
     const key = identity(entry.node, entry.output);
@@ -172,7 +204,7 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
     if (nodes.has(id)) { fail(node, "identity_collision", id); }
     return id;
   }
-  function texture(edge: Edge): { id: string; contract: TextureContract; retained: boolean } {
+  function texture(edge: Edge): { id: string; contract: TextureContract; retained: boolean; signalDriven?: boolean } {
     const key = identity(edge.source, edge.sourceHandle); const existing = textures.get(key);
     if (existing) { return existing; }
     const source = nodes.get(edge.source);
@@ -191,14 +223,18 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
   }
   // RT-D3: lower the catalog's alpha conversions explicitly into IR. A source has one alpha mode,
   // so its consumers share one conversion.
-  function convertAlpha(edge: Edge, source: { id: string; contract: TextureContract; retained: boolean }, alpha: TextureContract["alpha"]) {
+  function convertAlpha(
+    edge: Edge,
+    source: { id: string; contract: TextureContract; retained: boolean; signalDriven?: boolean },
+    alpha: TextureContract["alpha"]
+  ) {
     const existing = alphaConversions.get(source.id);
     if (existing) { return existing; }
     const id = synthetic(alpha === "premultiplied" ? "alpha" : "alpha-straight", edge.source, edge.sourceHandle);
     const contract: TextureContract = { ...source.contract, alpha, size: { kind: "input", input: "source", scale: 1 } };
     const module = alpha === "premultiplied" ? "alpha.straightToPremul@1" : "alpha.premulToStraight@1";
     passes.push({ node: id, module, inputs: { source: source.id }, uniforms: [], retention: source.retained ? "retained" : "volatile", output: contract });
-    const result = { id, contract, retained: source.retained };
+    const result = { id, contract, retained: source.retained, signalDriven: source.signalDriven };
     alphaConversions.set(source.id, result); return result;
   }
   for (const id of ordered) {
@@ -209,11 +245,16 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
       if (id !== sink.id) { fail(id, "outputs", "A render sink cannot feed another node"); }
       continue;
     }
-    if (descriptor.kind === "control") {
+    if (descriptor.kind === "analysis") {
+      const resolved = analysisByNode.get(id);
+      if (!resolved) { fail(id, "analysis", "Analysis node was not resolved for signal history"); }
+      controls.lowerSignalRead(id, descriptor.output, resolved.signalId, 1);
+    } else if (descriptor.kind === "control") {
       controls.lower(node, descriptor);
     } else if (descriptor.kind === "shader") {
       if (!descriptor.module || descriptor.texture.alpha !== "premultiplied" || !["retained", "volatile"].includes(descriptor.retention)) { fail(id, "descriptor", "Invalid shader descriptor"); }
       const output = copyTexture(descriptor.texture, id); const inputs = new Map<string, string>();
+      let inputSignalDriven = false;
       for (const [port, contract] of Object.entries(descriptor.textureInputs).sort(([a], [b]) => compareNames(a, b))) {
         const edge = incoming.get(id)?.get(port);
         if (!edge) { if (contract.optional) { continue; } return fail(id, "missing_input", port); }
@@ -221,16 +262,20 @@ function compileRenderRegion(input: CompileInput): RenderRegionResult {
         if (contract.format && source.contract.format !== contract.format) { fail(id, "format", port); }
         // The conversion pass keeps the source format. The catalog has both storage formats.
         if (source.contract.alpha !== contract.alpha) { source = convertAlpha(edge, source, contract.alpha); }
-        if (descriptor.retention === "retained" && !source.retained) { fail(id, "retention", "Retained input depends on a volatile output"); }
+        if (source.signalDriven) { inputSignalDriven = true; }
+        else if (descriptor.retention === "retained" && !source.retained) { fail(id, "retention", "Retained input depends on a volatile output"); }
         if (source.contract.colorSpace !== contract.colorSpace) { warnings.push({ node: id, reason: "color_space", detail: port }); }
         inputs.set(port, source.id);
       }
       if (output.size.kind === "input" && !inputs.has(output.size.input)) { fail(id, "size", output.size.input); }
       const uniforms = descriptor.uniforms.map((field) =>
         controls.uniform(node, field).index);
-      passes.push({ node: id, module: descriptor.module, inputs: Object.fromEntries(inputs), uniforms, retention: descriptor.retention, output });
-      textures.set(identity(id, descriptor.output), { id, contract: output, retained: descriptor.retention === "retained" });
-    } else { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
+      // Section 9.4: a pass reading a signal history (and each pass downstream) is volatile.
+      const signalDriven = inputSignalDriven || uniforms.some((reg) => controls.isSignalVolatile(reg));
+      const retention = signalDriven ? "volatile" : descriptor.retention;
+      passes.push({ node: id, module: descriptor.module, inputs: Object.fromEntries(inputs), uniforms, retention, output });
+      textures.set(identity(id, descriptor.output), { id, contract: output, retained: retention === "retained", signalDriven });
+    } else { fail(id, "unsupported", "Raw audio connections to shader or render inputs are invalid; connect through an analysis node (Level, Spectrum, Onset)"); }
   }
   const presented = texture(sinkEdge);
   const plan: RenderPlan = { schemaVersion: PLAN_SCHEMA.properties.schemaVersion.const, revision: input.revision,

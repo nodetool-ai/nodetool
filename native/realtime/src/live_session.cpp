@@ -1,5 +1,6 @@
 #include "nodetool/realtime/live_session.h"
 
+#include "nodetool/realtime/analysis.h"
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/continuity.h"
 #include "nodetool/realtime/control.h"
@@ -55,6 +56,12 @@ public:
         std::uint64_t nonFinite = 0;
         std::uint64_t lateEvents = 0;
         std::uint64_t rejectedEvents = 0;
+        std::uint64_t tapQuantaWritten = 0;
+        std::uint64_t tapQuantaDropped = 0;
+    };
+    struct TapSink {
+        unsigned sinkIndex = 0;
+        std::shared_ptr<TapRing> ring;
     };
 
     std::uint64_t revision = 0;
@@ -67,6 +74,7 @@ public:
     std::vector<float> snapshot;
     std::vector<Binding> bindings;
     std::vector<unsigned> deviceSinks;
+    std::vector<TapSink> tapSinks;
     // Per device sink: the continuity hashes of its node id and subgraphHash.
     std::vector<std::uint64_t> sinkNodes;
     std::vector<std::uint64_t> sinkSubgraphs;
@@ -143,6 +151,16 @@ public:
             }
         }
         continuity.endQuantum();
+        // Section 10.4: write each tap sink to its own lock-free SPSC ring
+        // (zero alloc, zero lock; full ring drops quantum for that consumer only).
+        for (const auto& tap : tapSinks) {
+            const auto pcm = audio->sink(tap.sinkIndex);
+            if (tap.ring->tryPush(streamFrame, pcm, kQuantum, channels)) {
+                ++result.tapQuantaWritten;
+            } else {
+                ++result.tapQuantaDropped;
+            }
+        }
         return result;
     }
 };
@@ -152,7 +170,9 @@ public:
 // nodes whose state key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
                                           const LiveConfig& config, AudioStateStore& states,
-                                          ControlStateStore& controlStates, Diagnostic& error) {
+                                          ControlStateStore& controlStates,
+                                          std::unique_ptr<AnalysisBundle>& analysisOut,
+                                          Diagnostic& error) {
     try {
         auto loaded = loadPlan(json, registry);
         if (!loaded.plan) {
@@ -235,6 +255,24 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             result->deviceSinks.push_back(i);
             result->sinkNodes.push_back(continuityHash(sinks[i]["node"].get<std::string>()));
             result->sinkSubgraphs.push_back(continuityHash(sinks[i]["subgraphHash"].get<std::string>()));
+        }
+        if (plan.contains("analysis") && !plan["analysis"].empty()) {
+            auto preparedAnalysis = AnalysisProcessor::prepare(plan);
+            if (!preparedAnalysis.processor) {
+                error = preparedAnalysis.error.value_or(Diagnostic{"$analysis", "analysis", "Failed to prepare analysis"});
+                return {};
+            }
+            auto bundle = std::make_unique<AnalysisBundle>();
+            bundle->processor = std::move(preparedAnalysis.processor);
+            bundle->signals = std::move(preparedAnalysis.signals);
+            for (const auto tapIndex : preparedAnalysis.tapSinkIndices) {
+                auto ring = std::make_shared<TapRing>();
+                result->tapSinks.push_back({tapIndex, ring});
+                bundle->taps.push_back({tapIndex, std::move(ring)});
+            }
+            analysisOut = std::move(bundle);
+        } else {
+            analysisOut.reset();
         }
         result->sinkScratch.resize(kQuantum * 2);
         return result;
@@ -345,6 +383,8 @@ struct AudioStats {
     std::uint64_t lateEvents = 0;
     std::uint64_t rejectedEvents = 0;
     std::uint64_t sinkRamps = 0;
+    std::uint64_t tapQuantaWritten = 0;
+    std::uint64_t tapQuantaDropped = 0;
     std::uint64_t renderedQuanta = 0;
     std::uint64_t renderNsTotal = 0;
     std::uint64_t renderMaxNs = 0;
@@ -453,6 +493,7 @@ struct LiveSession::Impl {
     std::atomic<std::uint64_t> retiredObjects{0};
 
     std::unique_ptr<audio::PlaybackDevice> device; // GUI thread
+    std::unique_ptr<AnalysisThread> analysisThread; // GUI/prepare thread
     std::jthread audioThread;                      // GUI thread
     std::jthread prepareThread;                    // GUI thread
 
@@ -619,6 +660,8 @@ struct LiveSession::Impl {
                 stats.nonFiniteSamples += result.nonFinite;
                 stats.lateEvents += result.lateEvents;
                 stats.rejectedEvents += result.rejectedEvents;
+                stats.tapQuantaWritten += result.tapQuantaWritten;
+                stats.tapQuantaDropped += result.tapQuantaDropped;
                 stats.planRevision = plan->revision;
                 recordRenderTime(stats, std::chrono::steady_clock::now() - started, quantumBudget);
             } else {
@@ -686,7 +729,8 @@ struct LiveSession::Impl {
     }
     void publish(const std::string& json) {
         Diagnostic error;
-        auto plan = buildAudioPlan(json, registry, config, states, controlStates, error);
+        std::unique_ptr<AnalysisBundle> bundle;
+        auto plan = buildAudioPlan(json, registry, config, states, controlStates, bundle, error);
         if (!plan) {
             // Section 11.3: a rejected plan leaves the store as the running plan uses it.
             states.discard();
@@ -708,6 +752,10 @@ struct LiveSession::Impl {
             previous = {1, value.lanes, value.width};
         }
         states.commit();
+        if (analysisThread) {
+            if (bundle) { analysisThread->setBundle(std::move(bundle)); }
+            else { analysisThread->clearBundle(); }
+        }
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
         linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
         if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
@@ -770,6 +818,7 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
         if (error) { *error = "requested audio output device not found: " + config.deviceName; }
         return {};
     }
+    impl->analysisThread = std::make_unique<AnalysisThread>();
     const std::weak_ptr<Impl> weak = impl;
     impl->prepareThread = std::jthread([weak] {
         if (const auto self = weak.lock()) { self->prepareLoop(); }
@@ -797,12 +846,14 @@ LiveSession::~LiveSession() {
     m_impl->device->close();
     m_impl->audioThread.request_stop();
     if (m_impl->audioThread.joinable()) { m_impl->audioThread.join(); }
+    // Stop prepare before destroying analysisThread so no concurrent setBundle occurs.
     {
         const std::lock_guard lock(m_impl->mutex);
         m_impl->stopPrepare = true;
     }
     m_impl->cv.notify_one();
     if (m_impl->prepareThread.joinable()) { m_impl->prepareThread.join(); }
+    m_impl->analysisThread.reset();
 }
 
 void LiveSession::update(std::string planJson) {
@@ -886,6 +937,16 @@ LiveStats LiveSession::stats() const {
     }
     result.minRingFillFrames = callback.minRingFillFrames;
     result.devicePeriodFrames = callback.devicePeriodFrames;
+    result.tapQuantaWritten = audio.tapQuantaWritten;
+    result.tapQuantaDropped = audio.tapQuantaDropped;
+    if (m_impl->analysisThread) {
+        result.analysisEntriesWritten = m_impl->analysisThread->stats().entriesWritten;
+        if (const auto bank = m_impl->analysisThread->activeSignals()) {
+            const auto sigStats = bank->stats();
+            result.analysisLateReads = sigStats.lateReads;
+            result.analysisStaleReads = sigStats.staleReads;
+        }
+    }
     return result;
 }
 
@@ -912,6 +973,10 @@ bool LiveSession::sendEvent(const AudioEvent& event) { return m_impl->events.sen
 const ParamTable& LiveSession::params() const { return m_impl->params; }
 
 const AudioAppliedTable& LiveSession::audioApplied() const { return m_impl->applied; }
+
+std::shared_ptr<const SignalHistoryBank> LiveSession::signalHistory() const {
+    return m_impl->analysisThread ? m_impl->analysisThread->activeSignals() : nullptr;
+}
 
 void LiveSession::simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds) {
     if (outputLatencySeconds) { m_impl->simulatedLatencySeconds.store(*outputLatencySeconds, std::memory_order_release); }

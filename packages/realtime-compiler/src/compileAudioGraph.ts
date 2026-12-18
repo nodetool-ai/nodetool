@@ -1,4 +1,5 @@
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
+import type { ExtraAudioTapSink } from "./AnalysisCompiler.js";
 import { buildBatchRegionsAndReport } from "./BatchRewrite.js";
 import { compareNames, fail, hash, identity, integer, parameterAllocator, prepareGraph, stateKey, values } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
@@ -24,20 +25,25 @@ export interface AudioRegionResult {
   readonly stateKeys: readonly StateKey[];
   readonly nodes: ReadonlyMap<string, NodeDescriptor>;
   readonly liveNodes: ReadonlySet<string>;
+  readonly tapSinkIndices: ReadonlyMap<string, number>;
 }
 /** Audio DSP/control lowering with prepared or pending PCM boundaries. Feedback rejects. */
-export function compileAudioRegion(input: CompileInput): AudioRegionResult {
-  const { nodes, incoming } = prepareGraph(input, true); const { descriptors, session } = input;
+export function compileAudioRegion(input: CompileInput, extraTapSinks: readonly ExtraAudioTapSink[] = []): AudioRegionResult {
+  const { nodes, incoming } = prepareGraph(input, true, extraTapSinks.length > 0); const { descriptors, session } = input;
   const allocator = parameterAllocator(input.allocation);
   const controls = createControlCompiler("audio", input, nodes, incoming);
-  const sinks = [...input.outputs].sort(compareNames).map((id) => {
+  const explicitSinks = [...input.outputs].sort(compareNames).map((id) => {
     const node = nodes.get(id); const descriptor = node && descriptors.get(node.type);
     if (!node || descriptor?.kind !== "audio-output") { return fail(id, "outputs", "Expected audio-output descriptors"); }
     if (!["device", "tap", "record"].includes(descriptor.sink)) { fail(id, "descriptor", "Unsupported audio sink kind"); }
     const inputs = incoming.get(id); const edge = inputs?.get(descriptor.input);
     if (!edge || inputs?.size !== 1) { fail(id, "port", "Audio output requires its declared input only"); }
-    return { node, descriptor, edge };
+    return { node, sink: descriptor.sink, edge, isAnalysisTap: false };
   });
+  const tapSinks = [...extraTapSinks]
+    .sort((a, b) => compareNames(a.node.id, b.node.id))
+    .map((tap) => ({ node: tap.node, sink: "tap" as const, edge: tap.edge, isAnalysisTap: true }));
+  const sinks = [...explicitSinks, ...tapSinks];
   const live = new Map<string, DspDescriptor>(); const pending = sinks.map((sink) => sink.edge.source); const controlSeeds: string[] = [];
   const pcm = new Map<string, BatchPcm>(); const prepared = new Map<string, { id: string; contract: PreparedPcmContract }>();
   const slots: Array<RealtimePlan["slots"][number]> = []; const boundaries: BatchBoundary[] = [];
@@ -203,10 +209,12 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
       const released = physical.get(source); if (released !== undefined) { free.push(released); }
     }
   }
+  const tapSinkIndices = new Map<string, number>();
   const outputs = sinks.map((sink, index) => {
     const source = outputNodes[index]; const buffer = physical.get(source); const subgraphHash = pathHashes.get(source);
     if (buffer === undefined || !subgraphHash) { fail(sink.node.id, "missing_input", "Audio output has no producer"); }
-    return { node: sink.node.id, kind: sink.descriptor.sink, buffer, subgraphHash };
+    if (sink.isAnalysisTap) { tapSinkIndices.set(sink.node.id, index); }
+    return { node: sink.node.id, kind: sink.sink, buffer, subgraphHash };
   });
   const plan: RealtimePlan = { schemaVersion: 1, revision: input.revision,
     session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed },
@@ -223,7 +231,8 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
     allocation: allocator.snapshot(),
     stateKeys: [...stateKeys, ...controls.stateKeys()],
     nodes,
-    liveNodes
+    liveNodes,
+    tapSinkIndices
   };
 }
 
