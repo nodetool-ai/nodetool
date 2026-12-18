@@ -43,7 +43,7 @@ npm run dev
 
 يتطلب ذلك إصدار Node.js المحدد في `.nvmrc`. وتحتاج عقد Python إلى البيئة الموضحة في القسم التالي.
 
-<a id="python-nodes-without-the-desktop-app"></a>
+<span id="python-nodes-without-the-desktop-app"></span>
 ## عقد Python دون تطبيق سطح المكتب
 
 عند استخدام CLI المثبّت عبر npm أو التشغيل من المصدر، تنشئ بيئة Python بنفسك. يشغّل الخادم الأمر `python -m nodetool.worker --stdio`، لذلك يجب تثبيت `nodetool-core` والحزم المطلوبة على مفسّر Python الذي يختاره الخادم.
@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/nodetool-ai/nodetool/main/install.s
 
 للتحقق من البيئة، نفّذ `python -c "import nodetool.worker"` داخلها. إذا لم يُعثر على مفسّر مناسب، يعرض سجل الخادم رسالة `Python not found — Python nodes will not be available`. وعند فشل تشغيل العامل، يذكر الخطأ مسار المفسّر الذي حاول استخدامه.
 
-<a id="gpu-requirements"></a>
+<span id="gpu-requirements"></span>
 ## متطلبات البطاقة الرسومية (GPU)
 
 تعمل عقد Python على PyTorch 2.14. يعتمد إصدار PyTorch والبطاقات وبرامج التشغيل المدعومة على طريقة تثبيت عقد Python. تستند الصفوف الموسومة بـ *استنتاج* إلى دعم المنصات المنشور في PyTorch، ولم تُختبر على كل بطاقة.
