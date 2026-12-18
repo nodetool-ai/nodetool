@@ -195,10 +195,41 @@ describe("audio control bindings", () => {
     });
     const gainParam = connected.plan.params.find((p) => p.node === "gain");
     expect(gainParam).toMatchObject({ field: "gain", smooth: "ramp", sync: "audio" });
+    expect(gainParam?.value).toBeCloseTo(Math.pow(10, -6 / 20), 12);
     expect(gainParam?.audioControl).toBeTypeOf("number");
     const powOp = connected.plan.control.ops.find((op) => op.out === gainParam?.audioControl);
     expect(powOp).toMatchObject({ op: "pow", domain: "audio" });
     expect(connected.plan.control.stateful.some((op) => op.node === "control" && op.domain === "audio")).toBe(true);
+
+    // AC1: direct vs expression equivalence for ramp and onePole initial smoothing endpoints
+    for (const smoothing of [{ kind: "ramp" as const }, { kind: "onePole" as const, timeConstant: 0.05 }]) {
+      descriptors.set("gain-direct-eq", {
+        kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+        params: [{ property: "gain", default: 0.35, smoothing }]
+      });
+      descriptors.set("gain-expr-eq", {
+        kind: "dsp", kernel: "gain", stateVersion: 1, inputs: ["source"], output: "audio",
+        params: [{
+          field: "gain", smoothing,
+          expression: { kind: "property", property: "gain", default: 0.35 }
+        }]
+      });
+      const directRes = success({
+        ...base, descriptors,
+        graph: {
+          ...base.graph,
+          nodes: base.graph.nodes.map((n) => n.id === "gain" ? { ...n, type: "gain-direct-eq", properties: { gain: 0.65 } } : n)
+        }
+      });
+      const exprRes = success({
+        ...base, descriptors,
+        graph: {
+          ...base.graph,
+          nodes: base.graph.nodes.map((n) => n.id === "gain" ? { ...n, type: "gain-expr-eq", properties: { gain: 0.65 } } : n)
+        }
+      });
+      expect(exprRes.plan.params.find((p) => p.node === "gain")).toEqual(directRes.plan.params.find((p) => p.node === "gain"));
+    }
 
     // Rejects non-scalar DSP expressions and port overlaps with audio inputs.
     descriptors.set("gain-vec", {

@@ -59,12 +59,17 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
     ops: [...render.plan.control.ops, ...audio.plan.control.ops],
     stateful: [...render.plan.control.stateful, ...audio.plan.control.stateful]
   };
+  const controlLimits = PLAN_SCHEMA.properties.control.properties;
+  if (control.ops.length > controlLimits.ops.maxItems) { fail("$control", "limit", "Too many control operations"); }
+  if (control.stateful.length > controlLimits.stateful.maxItems) { fail("$control", "limit", "Too many stateful control operations"); }
   // Section 11.1: a property read by both domains is one synced param that writes a register in each.
   const params = new Map<string, PlanParameter>(audio.plan.params.map((param) => [identity(param.node, param.field), param]));
   for (const param of render.plan.params) {
     const key = identity(param.node, param.field); const shared = params.get(key);
     params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
   }
+  if (params.size > PLAN_SCHEMA.properties.params.maxItems) { fail("$params", "limit", "Too many plan parameters"); }
+  if (slots.size > PLAN_SCHEMA.properties.slots.maxItems) { fail("$slots", "limit", "Too many boundary slots"); }
   const plan: RenderPlan = { ...audio.plan, params: [...params.values()].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
   const boundaries = [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot));
   const { batchRegions, report } = buildBatchRegionsAndReport({

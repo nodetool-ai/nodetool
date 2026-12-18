@@ -119,4 +119,31 @@ describe("mixed audio/render plans", () => {
       batchTextures: [{ node: "media", output: "value", texture }],
       batchPcm: [{ node: "media", output: "value", sampleRate: 48000, channels: "stereo", frames: 128, contentHash: "0".repeat(64) }] }, "identity_collision", "media");
   });
+  it("SC2: rejects mixed graphs whose combined audio + render control.ops exceed the schema cap", () => {
+    const input = mixedFixture();
+    const descriptors = new Map(input.descriptors);
+    descriptors.set("tanh-control", {
+      kind: "control", op: "tanh", output: "value",
+      inputs: [{ property: "x", default: 0.5 }]
+    });
+    const chainLength = 52000;
+    const nodes = [...input.graph.nodes];
+    const edges = input.graph.edges.filter((edge) => edge.source !== "level");
+    for (let index = 0; index < chainLength; index++) {
+      const id = `c${index}`;
+      nodes.push({ id, type: "tanh-control" });
+      edges.push({
+        source: index === 0 ? "level" : `c${index - 1}`,
+        sourceHandle: "value",
+        target: id,
+        targetHandle: "x"
+      });
+    }
+    const tail = `c${chainLength - 1}`;
+    edges.push(
+      { source: tail, sourceHandle: "value", target: "invert", targetHandle: "amount" },
+      { source: tail, sourceHandle: "value", target: "gain", targetHandle: "gain" }
+    );
+    rejected({ ...input, descriptors, graph: { nodes, edges } }, "limit", "$control");
+  }, 30000);
 });

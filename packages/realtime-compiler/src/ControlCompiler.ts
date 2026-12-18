@@ -243,15 +243,64 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     }
     if (count !== region.size) { fail([...degree.keys()].find((id) => (degree.get(id) ?? 0) > 0) ?? "$control", "cycle", "Control graph contains a cycle"); }
   }
+  function initialExpressionScalar(node: NodeDescriptor, field: ExpressionBinding): number | undefined {
+    const evaluated = new Map<ControlExpression, number[]>();
+    const order = expressionOrder(field.expression, node.id);
+    for (const expression of order) {
+      if (expression.kind === "literal") {
+        evaluated.set(expression, literalValues(expression.value, node.id, field.field));
+        continue;
+      }
+      if (expression.kind === "property") {
+        evaluated.set(expression, values(node, expression));
+        continue;
+      }
+      const args: number[][] = [];
+      for (const argument of expression.inputs) {
+        const value = evaluated.get(argument);
+        if (!value) { return undefined; }
+        args.push(value);
+      }
+      const width = operationWidth(expression.op, args.map((arg) => ({ width: arg.length })), node.id);
+      const folded = fold(expression.op, args, width);
+      if (folded) {
+        evaluated.set(expression, folded);
+        continue;
+      }
+      const lanes: number[] = [];
+      for (let lane = 0; lane < width; lane++) {
+        const inputAt = (port: number) => args[port][args[port].length === 1 ? 0 : lane];
+        let laneValue: number;
+        switch (expression.op) {
+          case "time.seconds": case "time.beats": case "time.frame": laneValue = 0; break;
+          case "time.dt": laneValue = session.quantum / session.sampleRate; break;
+          case "output.width": laneValue = session.width; break;
+          case "output.height": laneValue = session.height; break;
+          case "pow": laneValue = Math.pow(inputAt(0), inputAt(1)); break;
+          case "tanh": laneValue = Math.tanh(inputAt(0)); break;
+          default: return undefined;
+        }
+        if (!Number.isFinite(laneValue)) { return undefined; }
+        lanes.push(laneValue);
+      }
+      evaluated.set(expression, lanes);
+    }
+    const result = evaluated.get(field.expression);
+    if (!result || result.length !== 1 || !Number.isFinite(result[0])) { return undefined; }
+    return result[0];
+  }
   return {
-    inputPorts, lower, lowerRegion, bind: binding, expressionProperties,
+    inputPorts, lower, lowerRegion, bind: binding, expressionProperties, initialExpressionScalar,
     dspExpression(node: NodeDescriptor, field: ExpressionBinding): EvaluatedExpression { return evaluateExpression(node, field).result; },
     uniform(node: NodeDescriptor, field: ValueBinding | ExpressionBinding) { return "expression" in field ? expressionBinding(node, field) : binding(node, field); },
     hash(index: number): string {
       const result = registerHashes.get(index); if (!result) { return fail("$control", "register", "Missing logical control producer"); } return result;
     },
     program() {
-      if (registerCount > PLAN_SCHEMA.properties.control.properties.registers.maximum) { fail("$control", "limit", "Too many control registers"); }
+      const limits = PLAN_SCHEMA.properties.control.properties;
+      if (registerCount > limits.registers.maximum) { fail("$control", "limit", "Too many control registers"); }
+      if (ops.length > limits.ops.maxItems) { fail("$control", "limit", "Too many control operations"); }
+      if (stateful.length > limits.stateful.maxItems) { fail("$control", "limit", "Too many stateful control operations"); }
       return { registers: registerCount, ops, stateful };
     },
     /** One param per property-sourced constant register, in lowering order. */

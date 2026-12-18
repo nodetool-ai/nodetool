@@ -50,6 +50,8 @@ export interface AudioValueBinding extends ValueBinding {
 }
 export interface AudioExpressionBinding extends ExpressionBinding {
   readonly smoothing?: AudioSmoothing;
+  /** Optional explicit initial float32 smoothing endpoint override for runtime-only expressions. */
+  readonly initial?: number;
 }
 export type AudioParameterBinding = AudioValueBinding | AudioExpressionBinding;
 export interface DspDescriptor {

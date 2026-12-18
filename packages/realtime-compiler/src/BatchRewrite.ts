@@ -95,6 +95,10 @@ function defineOwnProperty(
   });
 }
 
+function isJsonSerializable(value: unknown): value is { toJSON(): CanonicalJson } {
+  return typeof value === "object" && value !== null && "toJSON" in value && typeof value.toJSON === "function";
+}
+
 function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
   type CloneTask =
     | { readonly kind: "leave"; readonly container: unknown }
@@ -113,7 +117,13 @@ function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
     depth: 0,
     write: (cloned) => { output = cloned; }
   }];
-  let visited = 0;
+  let reserved = 1;
+  const reserveBudget = (count: number): void => {
+    if (count > MAX_JSON_VALUES - reserved) {
+      fail(nodeId, "limit", "Batch node metadata exceeds compiler size limits");
+    }
+    reserved += count;
+  };
 
   while (stack.length > 0) {
     const task = stack.pop();
@@ -125,9 +135,6 @@ function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
       continue;
     }
     const { value, depth, write } = task;
-    if (++visited > MAX_JSON_VALUES) {
-      fail(nodeId, "limit", "Batch node metadata exceeds compiler size limits");
-    }
     if (depth > MAX_JSON_DEPTH) {
       fail(nodeId, "limit", `Batch node metadata exceeds maximum nesting depth (${MAX_JSON_DEPTH})`);
     }
@@ -143,6 +150,9 @@ function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
       write(Number.isFinite(value) ? value : null);
       continue;
     }
+    if (typeof value === "bigint") {
+      fail(nodeId, "batch_property", "Batch node metadata must be JSON-serializable plain values");
+    }
     if (typeof value !== "object") {
       write(null);
       continue;
@@ -153,6 +163,7 @@ function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
     active.add(value);
     stack.push({ kind: "leave", container: value });
     if (Array.isArray(value)) {
+      reserveBudget(value.length);
       const copy: CanonicalJson[] = new Array<CanonicalJson>(value.length);
       write(copy);
       for (let index = value.length - 1; index >= 0; index--) {
@@ -166,6 +177,21 @@ function cloneJsonValue(root: unknown, nodeId: string): CanonicalJson {
       }
       continue;
     }
+    if (isJsonSerializable(value)) {
+      reserveBudget(1);
+      stack.push({
+        kind: "assign",
+        value: value.toJSON(),
+        depth: depth + 1,
+        write
+      });
+      continue;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      fail(nodeId, "batch_property", "Batch node metadata must be JSON-serializable plain values");
+    }
+    reserveBudget(Object.keys(value).length);
     const copy: Record<string, CanonicalJson> = {};
     write(copy);
     const entries = Object.entries(value);
@@ -198,7 +224,13 @@ function canonicalJsonString(
   const parts: string[] = [];
   const active = new Set<unknown>();
   const stack: SerializeFrame[] = [{ kind: "value", value: root, depth: 0, topLevel: true }];
-  let visited = 0;
+  let reserved = 1;
+  const reserveBudget = (count: number): void => {
+    if (count > MAX_JSON_VALUES - reserved) {
+      fail(nodeId, "limit", "Batch node metadata exceeds compiler size limits");
+    }
+    reserved += count;
+  };
 
   while (stack.length > 0) {
     const frame = stack.pop();
@@ -214,9 +246,6 @@ function canonicalJsonString(
       continue;
     }
     const { value, depth, topLevel } = frame;
-    if (++visited > MAX_JSON_VALUES) {
-      fail(nodeId, "limit", "Batch node metadata exceeds compiler size limits");
-    }
     if (depth > MAX_JSON_DEPTH) {
       fail(nodeId, "limit", `Batch node metadata exceeds maximum nesting depth (${MAX_JSON_DEPTH})`);
     }
@@ -232,6 +261,9 @@ function canonicalJsonString(
       parts.push(Number.isFinite(value) ? JSON.stringify(value) : "null");
       continue;
     }
+    if (typeof value === "bigint") {
+      fail(nodeId, "batch_property", "Batch node metadata must be JSON-serializable plain values");
+    }
     if (typeof value !== "object") {
       parts.push("null");
       continue;
@@ -242,6 +274,7 @@ function canonicalJsonString(
     active.add(value);
     stack.push({ kind: "leave", container: value });
     if (Array.isArray(value)) {
+      reserveBudget(value.length);
       parts.push("[");
       stack.push({ kind: "token", token: "]" });
       for (let index = value.length - 1; index >= 0; index--) {
@@ -252,6 +285,16 @@ function canonicalJsonString(
       }
       continue;
     }
+    if (isJsonSerializable(value)) {
+      reserveBudget(1);
+      stack.push({ kind: "value", value: value.toJSON(), depth: depth + 1, topLevel: false });
+      continue;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      fail(nodeId, "batch_property", "Batch node metadata must be JSON-serializable plain values");
+    }
+    reserveBudget(Object.keys(value).length);
     const entries = Object.entries(value)
       .filter(([key, entry]) => (!topLevel || !omitTopLevelKeys?.has(key)) && entry !== undefined)
       .sort(([a], [b]) => compareNames(a, b));
@@ -314,8 +357,14 @@ function requireNode(nodes: ReadonlyMap<string, NodeDescriptor>, id: string): No
   return node;
 }
 
-function edgeFallbackKey(source: string, sourceHandle: string, target: string, targetHandle: string): string {
-  return `${source}:${sourceHandle}->${target}:${targetHandle}`;
+/**
+ * Computes the single effective edge key matching `native/graph-runner/src/kernel/graph.h:61-64`
+ * (`edge.id ?? syntheticEdgeId(...)`).
+ */
+function effectiveEdgeKey(edge: Edge): string {
+  return typeof edge.id === "string"
+    ? edge.id
+    : `${edge.source}:${edge.sourceHandle}->${edge.target}:${edge.targetHandle}`;
 }
 
 function slotWriteId(node: string, output: string, reservedNodeIds: Set<string>): string {
@@ -330,16 +379,13 @@ function slotWriteId(node: string, output: string, reservedNodeIds: Set<string>)
 function slotWriteEdgeId(
   node: string,
   output: string,
-  writeNodeId: string,
   reservedEdgeKeys: Set<string>
 ): string {
   const id = `@slot-write-edge:${encodeURIComponent(node)}:${encodeURIComponent(output)}`;
-  const fallback = edgeFallbackKey(node, output, writeNodeId, "value");
-  if (reservedEdgeKeys.has(id) || reservedEdgeKeys.has(fallback)) {
+  if (reservedEdgeKeys.has(id)) {
     fail(node, "identity_collision", id);
   }
   reservedEdgeKeys.add(id);
-  reservedEdgeKeys.add(fallback);
   return id;
 }
 
@@ -580,10 +626,7 @@ export function buildBatchRegionsAndReport(params: {
     const list = incomingAll.get(edge.target) ?? [];
     list.push(edge);
     incomingAll.set(edge.target, list);
-    if (typeof edge.id === "string") {
-      reservedEdgeKeys.add(edge.id);
-    }
-    reservedEdgeKeys.add(edgeFallbackKey(edge.source, edge.sourceHandle, edge.target, edge.targetHandle));
+    reservedEdgeKeys.add(effectiveEdgeKey(edge));
   }
   for (const list of incomingAll.values()) {
     list.sort(compareEdges);
@@ -626,6 +669,7 @@ export function buildBatchRegionsAndReport(params: {
   // they belong to the same connected component of the reachable batch graph.
   const nodeIndexById = new Map<string, number>(batchNodes.map((id, index) => [id, index]));
   const parent = batchNodes.map((_, index) => index);
+  const rank = new Int32Array(batchNodes.length);
   function find(index: number): number {
     let root = index;
     while (parent[root] !== root) {
@@ -642,8 +686,16 @@ export function buildBatchRegionsAndReport(params: {
   function union(a: number, b: number): void {
     const rootA = find(a);
     const rootB = find(b);
-    if (rootA !== rootB) {
+    if (rootA === rootB) {
+      return;
+    }
+    if (rank[rootA] < rank[rootB]) {
+      parent[rootA] = rootB;
+    } else if (rank[rootA] > rank[rootB]) {
       parent[rootB] = rootA;
+    } else {
+      parent[rootB] = rootA;
+      rank[rootA]++;
     }
   }
 
@@ -674,7 +726,7 @@ export function buildBatchRegionsAndReport(params: {
       fail(boundary.node, "slot", `Missing plan slot for boundary ${boundary.slot}`);
     }
     const writeNodeId = slotWriteId(boundary.node, boundary.output, reservedNodeIds);
-    const writeEdgeId = slotWriteEdgeId(boundary.node, boundary.output, writeNodeId, reservedEdgeKeys);
+    const writeEdgeId = slotWriteEdgeId(boundary.node, boundary.output, reservedEdgeKeys);
     const writeProperties = buildSlotWriteProperties(boundary, slot, input.session.sampleRate);
     const upstreamHash = upstreamHashes.get(boundary.node);
     if (upstreamHash === undefined) {
@@ -724,8 +776,14 @@ export function buildBatchRegionsAndReport(params: {
     const regionNodeIds = componentNodes.get(root) ?? [];
     const regionNodes: NodeDescriptor[] = regionNodeIds.map((id) => cloneNode(requireNode(nodes, id)));
     const regionEdges: Edge[] = [];
+    const regionEdgeKeys = new Set<string>();
     for (const id of regionNodeIds) {
       for (const edge of incomingAll.get(id) ?? []) {
+        const key = effectiveEdgeKey(edge);
+        if (regionEdgeKeys.has(key)) {
+          fail(edge.target, "identity_collision", key);
+        }
+        regionEdgeKeys.add(key);
         regionEdges.push(cloneEdge(edge));
       }
     }

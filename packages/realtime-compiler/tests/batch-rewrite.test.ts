@@ -592,7 +592,7 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     expect(fast.batchRegions[0].inputHash).not.toBe(slow.batchRegions[0].inputHash);
   });
 
-  it("A2/S2: rewrites 400 chained batch boundaries with shared ancestors in linear time", () => {
+  it("A2/S2/AC3: rewrites 400 chained batch boundaries without quadratic ancestor rescans", () => {
     const base = fixture();
     const descriptors = new Map<string, LiveDescriptor>(base.descriptors);
     descriptors.set("blend", {
@@ -609,12 +609,21 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     });
 
     const count = 400;
+    let rootReads = 0;
+    const rootProps: Record<string, unknown> = {};
+    Object.defineProperty(rootProps, "index", {
+      enumerable: true,
+      get() {
+        rootReads++;
+        return 0;
+      }
+    });
     const nodes = [];
     const edges = [];
     const batchTextures = [];
     for (let index = 0; index < count; index++) {
       const batchId = `b${String(index).padStart(3, "0")}`;
-      nodes.push({ id: batchId, type: "batch.Step", properties: { index } });
+      nodes.push({ id: batchId, type: "batch.Step", properties: index === 0 ? rootProps : { index } });
       batchTextures.push({ node: batchId, output: "image", texture });
       if (index > 0) {
         edges.push({
@@ -641,14 +650,14 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     nodes.push({ id: "out", type: "out" });
     edges.push({ source: `s${String(count - 1).padStart(3, "0")}`, sourceHandle: "image", target: "out", targetHandle: "image" });
 
-    const start = performance.now();
     const result = success({ ...base, descriptors, graph: { nodes, edges }, batchTextures });
-    const elapsedMs = performance.now() - start;
 
     expect(result.batchRegions).toHaveLength(1);
     expect(result.batchRegions[0].slots).toHaveLength(count);
     expect(Object.keys(result.batchRegions[0].slotHashes)).toHaveLength(count);
-    expect(elapsedMs).toBeLessThan(1000);
+    // Deterministic O(1) visit check: shared root ancestor `b000` is read once for canonical
+    // hashing and once for cloning (2 reads total), never N=400 times.
+    expect(rootReads).toBeLessThanOrEqual(2);
   }, 15000);
 
   it("A4: includes PCM session sampleRate and channels in batch slot and region dirty hashes", () => {
@@ -664,8 +673,9 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
     expect(at48Mono.batchRegions[0].inputHash).not.toBe(at48Stereo.batchRegions[0].inputHash);
   });
 
-  it("A5/S3: rejects synthetic @slot-write-edge ID collisions against existing edge IDs and fallback keys", () => {
+  it("A5/S3/SC1: enforces single effective edge keys matching graph.h (explicit id collision, fallback collision, distinct effective keys)", () => {
     const base = renderBatchFixture();
+    // 1. Genuine collision: existing edge explicit ID matches synthetic @slot-write-edge ID.
     rejected({
       ...base,
       graph: {
@@ -676,7 +686,9 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
       }
     }, "identity_collision", "gen");
 
-    rejected({
+    // 2. Distinct effective keys (SC1): existing edge explicit ID equals the unused fallback string
+    // of the synthetic edge, which carries its own explicit `@slot-write-edge:...` ID — must succeed!
+    const distinctEffective = success({
       ...base,
       graph: {
         ...base.graph,
@@ -684,7 +696,104 @@ describe("batch region rewrite (section 5.5) and compiler report (section 6.2)",
           edge.id === "e1" ? { ...edge, id: "gen:image->@slot-write:gen:image:value" } : edge
         )
       }
-    }, "identity_collision", "gen");
+    });
+    expect(distinctEffective.batchRegions[0].graph.edges.map((edge) => edge.id)).toEqual([
+      "gen:image->@slot-write:gen:image:value",
+      "@slot-write-edge:gen:image"
+    ]);
+
+    // 3. Genuine fallback collision: an edge without explicit `id` uses `source:handle->target:handle`
+    // as its effective key, which collides with another batch edge carrying that exact explicit ID.
+    rejected({
+      ...base,
+      graph: {
+        nodes: [...base.graph.nodes, { id: "seed", type: "nodetool.constant.Integer", properties: { value: 1 } }],
+        edges: [
+          { source: "seed", sourceHandle: "output", target: "prompt", targetHandle: "seed" },
+          { id: "seed:output->prompt:seed", source: "prompt", sourceHandle: "output", target: "gen", targetHandle: "prompt" },
+          { id: "e2", source: "gen", sourceHandle: "image", target: "invert", targetHandle: "source" },
+          { id: "e3", source: "invert", sourceHandle: "image", target: "out", targetHandle: "image" }
+        ]
+      }
+    }, "identity_collision", "prompt");
+  });
+
+  it("SC3: preserves Date and toJSON() wire representations and rejects unsupported non-plain objects instead of substituting {}", () => {
+    const base = renderBatchFixture();
+    const d1 = new Date("2026-01-01T00:00:00.000Z");
+    const d2 = new Date("2026-06-15T12:30:00.000Z");
+    const custom1 = { toJSON() { return { tag: "v1" }; } };
+    const custom2 = { toJSON() { return { tag: "v2" }; } };
+
+    const res1 = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { createdAt: d1, custom: custom1 } } : node
+        )
+      }
+    });
+    const res2 = success({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { createdAt: d2, custom: custom2 } } : node
+        )
+      }
+    });
+
+    const clonedPrompt = res1.batchRegions[0].graph.nodes.find((node) => node.id === "prompt");
+    expect(clonedPrompt?.properties).toEqual({
+      createdAt: "2026-01-01T00:00:00.000Z",
+      custom: { tag: "v1" }
+    });
+    expect(res2.batchRegions[0].inputHash).not.toBe(res1.batchRegions[0].inputHash);
+
+    // Unsupported non-plain objects without toJSON (e.g. Map, RegExp) reject cleanly instead of becoming `{}`.
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { bad: new Map([["a", 1]]) } } : node
+        )
+      }
+    }, "batch_property", "prompt");
+
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { pattern: /abc/ } } : node
+        )
+      }
+    }, "batch_property", "prompt");
+  });
+
+  it("SC4: reserves JSON value budget before allocating or reading elements of an oversized shallow array", () => {
+    const base = renderBatchFixture();
+    const oversized = new Array<number>(500001);
+    let accessedTail = false;
+    Object.defineProperty(oversized, 500000, {
+      enumerable: true,
+      get() {
+        accessedTail = true;
+        return 0;
+      }
+    });
+    rejected({
+      ...base,
+      graph: {
+        ...base.graph,
+        nodes: base.graph.nodes.map((node) =>
+          node.id === "prompt" ? { ...node, properties: { payload: oversized } } : node
+        )
+      }
+    }, "limit", "prompt");
+    expect(accessedTail).toBe(false);
   });
 
   it("A6: deep-clones nested node and edge metadata so mutations never leak into input.graph", () => {

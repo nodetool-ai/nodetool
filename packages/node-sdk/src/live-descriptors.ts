@@ -145,6 +145,7 @@ export interface LiveAudioValueBinding extends LiveValueBinding {
 
 export interface LiveAudioExpressionBinding extends LiveExpressionBinding {
   readonly smoothing?: LiveAudioSmoothing;
+  readonly initial?: number;
 }
 
 export type LiveAudioParameterBinding =

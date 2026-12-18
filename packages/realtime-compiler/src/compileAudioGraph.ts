@@ -202,7 +202,23 @@ export function compileAudioRegion(input: CompileInput): AudioRegionResult {
           if (Math.abs(evaluated.values[0]) > 3.4028234663852886e38) { fail(id, "parameter", "Audio parameters require finite float32 scalars"); }
           parameter = { slot: allocator.slot(id, binding.field), node: id, field: binding.field, value: evaluated.values[0], smooth, sync: "audio" };
         } else {
-          parameter = { slot: allocator.slot(id, binding.field), node: id, field: binding.field, value: 0, smooth, sync: "audio", audioControl: evaluated.index };
+          let initialValue: number;
+          if (binding.initial !== undefined) {
+            if (!Number.isFinite(binding.initial) || Math.abs(binding.initial) > 3.4028234663852886e38) {
+              fail(id, "parameter", "Audio parameters require finite float32 scalars");
+            }
+            initialValue = binding.initial;
+          } else {
+            const evaluatedInitial = controls.initialExpressionScalar(node, binding);
+            if (evaluatedInitial !== undefined && Math.abs(evaluatedInitial) <= 3.4028234663852886e38) {
+              initialValue = evaluatedInitial;
+            } else if (smooth === "none") {
+              initialValue = 0;
+            } else {
+              fail(id, "parameter", "DSP expression requires a finite float32 initial smoothing value");
+            }
+          }
+          parameter = { slot: allocator.slot(id, binding.field), node: id, field: binding.field, value: initialValue, smooth, sync: "audio", audioControl: evaluated.index };
         }
       } else {
         const literal = values(node, binding);

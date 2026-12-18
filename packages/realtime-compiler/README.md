@@ -48,11 +48,13 @@ one output, a state version and an optional channel restriction. The compiler
 validates the supported [built-in contracts](../../native/realtime/audio.md#built-in-kernels).
 Each port uses the session layout. Each DSP parameter accepts either a direct
 property binding (`{ property, default, smoothing? }`) or a scalar expression
-binding (`{ field, expression, smoothing? }`, design section 6.1). Constant
-expressions fold at compile time into finite float32 scalars with `none`, `ramp`
-or `onePole` smoothing and audio sync; expressions with runtime operations
-(`pow`, `tanh`, time/dimension sources) or connected scalar control properties
-lower into the audio control domain and bind `audioControl`. Delay size is a
+binding (`{ field, expression, smoothing?, initial? }`, design section 6.1).
+Constant expressions fold at compile time into finite float32 scalars with
+`none`, `ramp` or `onePole` smoothing and audio sync; expressions with runtime
+operations (`pow`, `tanh`, time/dimension sources) or connected scalar control
+properties lower into the audio control domain, evaluate their initial smoothing
+endpoint from stored property/default inputs at stream start (or explicit
+`initial` override), and bind `audioControl`. Delay size is a
 compile-time property. The delay kernel does not authorize graph feedback.
 Pass ordering and buffer liveness are computed iteratively. Inputs remain live
 through their last consumer, and outputs never overwrite inputs in the same node.
@@ -136,14 +138,15 @@ slots, state keys and sink hashes when only the render region changes.
 A successful result also returns rewritten `batchRegions` and a `report`:
 
 - `batchRegions` partitions the batch subgraph upstream of every boundary slot into
-  connected regions in linear time, appending one `SLOT_WRITE_NODE_TYPE`
+  connected regions in `O((V + E) log(V + E))` time (without quadratic per-boundary
+  ancestor rescans), appending one `SLOT_WRITE_NODE_TYPE`
   (`nodetool.realtime.SlotWrite`) node per boundary output with its slot metadata and
   collision-checked incoming `value` edge (design section 5.5). Each region carries
   deterministic `inputHash` and per-slot `slotHashes` over semantic node/edge inputs
-  (matching the finite kernel's normalized edge kind, preserving deep and `__proto__`
-  JSON properties, including session `sampleRate`/`channels` for PCM writers, and
-  excluding `ui_properties` and observed output contracts) so hosts re-run only dirty
-  batch regions on edit.
+  (matching the finite kernel's normalized edge kind, preserving deep, `__proto__`,
+  and `toJSON()` wire values while rejecting unsupported non-plain objects, including
+  session `sampleRate`/`channels` for PCM writers, and excluding `ui_properties` and
+  observed output contracts) so hosts re-run only dirty batch regions on edit.
 - Set `allowPendingBoundaries: true` on `CompileInput` when compiling before slow batch
   nodes complete: pending boundaries are marked with `pending: true` on `BatchBoundary`.
   Missing `batchTextures` derive a compatible provisional format from live consumers
@@ -154,7 +157,14 @@ A successful result also returns rewritten `batchRegions` and a `report`:
   planar PCM for every referenced `bufferSlot`, hosts (WP19 `LiveSession`) must seed
   pending buffer slots with `createPendingPcmPlaceholder(slotId, session)` (1 silent
   frame at `session.sampleRate` and `session.channels`) until `SlotWrite` publishes
-  prepared PCM. Default mode stays strict and rejects missing contracts.
+  prepared PCM. Running even one audio quantum on that 1-frame silent placeholder
+  advances the `sample-player` cursor to frame `1` (`native/realtime/src/dsp.cpp:146,158`),
+  and native `AudioStateStore::acquire` (`native/realtime/src/audio.cpp:302-304`) keys
+  player state on `bufferSlot` without content generation; therefore, on pending->ready
+  publication under the same `slotId`, WP19 must invalidate/reset `sample-player` state
+  (by keying state on media generation/content hash or re-initializing/sending
+  `NT_DSP_RESET`) so the newly published PCM starts at frame `0`. Default mode stays
+  strict and rejects missing contracts.
 - `report` lists every graph node's role: `liveNodes` (with `domain` and descriptor `kind`),
   `stoppedNodes` (every node that stopped the live-region walk, its `reason`, `detail`,
   `outputs`, and `slots`), `batchNodes`, and `inactiveNodes` (nodes reaching no live output).
