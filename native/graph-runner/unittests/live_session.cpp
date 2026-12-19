@@ -55,6 +55,22 @@ Json testLiveDescriptors() {
         {"inputs",
          Json::array({{{"property", "target"}, {"default", 0.5}},
                       {{"property", "tau"}, {"default", 0.1}}})}}},
+      {"live.Envelope",
+       {{"kind", "control"},
+        {"op", "envelope"},
+        {"stateVersion", 1},
+        {"output", "output"},
+        {"inputs",
+         Json::array({{{"property", "gate"}, {"default", 0.0}},
+                      {{"property", "attack"}, {"default", 0.005}},
+                      {{"property", "release"}, {"default", 0.02}}})}}},
+      {"live.Multiply",
+       {{"kind", "control"},
+        {"op", "multiply"},
+        {"output", "output"},
+        {"inputs",
+         Json::array({{{"property", "a"}, {"default", 1.0}},
+                      {{"property", "b"}, {"default", 1.0}}})}}},
       {"live.Oscillator",
        {{"kind", "dsp"},
         {"kernel", "oscillator"},
@@ -1535,6 +1551,190 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
   std::cout << "  PASS\n";
 }
 
+// Verifies MiniKeyboard and StepSequencer end-to-end through gr::LiveSession:
+// - all writable params reported in live_compile_report (4 for MiniKeyboard, 53 for StepSequencer)
+// - instant setParam() triggering (pitch+gate) and live BPM/step updates without recompile
+// - non-zero finite audio produced on Null audio backend
+void testMiniKeyboardAndStepSequencerLiveSession(gr::GraphRunner& runner, const std::string& catalogPath) {
+  std::cout << "[test] MiniKeyboard & StepSequencer live session + setParam fast path...\n";
+
+  // 1. MiniKeyboard -> Oscillator + Envelope -> Gain -> AudioOut
+  {
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "MiniKeyboard openLive failed: " + err);
+
+    const Json kbdGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "kbd"},
+              {"type", "nodetool.audio.live.MiniKeyboard"},
+              {"data", {{"frequency", 261.6256}, {"gate", 0.0}, {"velocity", 0.85}, {"note", 60.0}, {"octave", 4}, {"latch", false}}}},
+             {{"id", "osc"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 220.0}, {"amplitude", 0.8}}}},
+             {{"id", "env"}, {"type", "live.Envelope"}, {"properties", {{"gate", 0.0}, {"attack", 0.005}, {"release", 0.02}}}},
+             {{"id", "mul"}, {"type", "live.Multiply"}, {"properties", {{"a", 1.0}, {"b", 1.0}}}},
+             {{"id", "vca"}, {"type", "live.Gain"}, {"properties", {{"gain", 0.0}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "kbd"}, {"sourceHandle", "frequency"}, {"target", "osc"}, {"targetHandle", "frequency"}},
+             {{"id", "e2"}, {"source", "kbd"}, {"sourceHandle", "gate"}, {"target", "env"}, {"targetHandle", "gate"}},
+             {{"id", "e3"}, {"source", "env"}, {"sourceHandle", "output"}, {"target", "mul"}, {"targetHandle", "a"}},
+             {{"id", "e4"}, {"source", "kbd"}, {"sourceHandle", "velocity"}, {"target", "mul"}, {"targetHandle", "b"}},
+             {{"id", "e5"}, {"source", "osc"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "audio"}},
+             {{"id", "e6"}, {"source", "mul"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "gain"}},
+             {{"id", "e7"}, {"source", "vca"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+         })},
+    };
+    session->update(kbdGraph.dump());
+
+    const auto deadline = Clock::now() + 10s;
+    gr::LiveCompileReport rep;
+    while (Clock::now() < deadline) {
+      rep = session->lastCompileReport();
+      if (rep.ok && rep.revision >= 1) break;
+      std::this_thread::sleep_for(5ms);
+    }
+    require(rep.ok, "MiniKeyboard graph failed to compile");
+
+    auto hasWritable = [&](const std::string& nodeId, const std::string& field) {
+      for (const auto& w : rep.writableParams) {
+        if (w.nodeId == nodeId && w.field == field) return true;
+      }
+      return false;
+    };
+    require(hasWritable("kbd", "frequency"), "MiniKeyboard missing writable frequency");
+    require(hasWritable("kbd", "gate"), "MiniKeyboard missing writable gate");
+    require(hasWritable("kbd", "velocity"), "MiniKeyboard missing writable velocity");
+    require(hasWritable("kbd", "note"), "MiniKeyboard missing writable note");
+    require(!hasWritable("kbd", "octave"), "MiniKeyboard UI-only octave should not be writable param");
+    require(!hasWritable("kbd", "latch"), "MiniKeyboard UI-only latch should not be writable param");
+
+    // Trigger A4 via fast setParam() path (no recompile!).
+    session->setParam("kbd", "note", "69");
+    session->setParam("kbd", "frequency", "440");
+    session->setParam("kbd", "velocity", "0.9");
+    session->setParam("kbd", "gate", "1");
+
+    bool sawSound = false;
+    const auto audioDl = Clock::now() + 5s;
+    while (Clock::now() < audioDl) {
+      const auto st = session->stats();
+      if (st.lastAudioPeak > 0.05f && std::isfinite(st.lastAudioPeak)) {
+        sawSound = true;
+        break;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    require(sawSound, "MiniKeyboard gate=1 did not produce audible signal");
+    require(session->lastCompileReport().revision == rep.revision, "MiniKeyboard setParam triggered unexpected recompile");
+
+    // Release gate via setParam() and confirm signal decays to silence.
+    session->setParam("kbd", "gate", "0");
+    bool sawSilence = false;
+    const auto releaseDl = Clock::now() + 5s;
+    while (Clock::now() < releaseDl) {
+      const auto st = session->stats();
+      if (st.lastAudioPeak < 0.005f) {
+        sawSilence = true;
+        break;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    require(sawSilence, "MiniKeyboard gate=0 did not release back to silence");
+    session.reset();
+  }
+
+  // 2. StepSequencer -> Oscillator + Envelope -> Gain -> AudioOut + mixed render shader reading `step`
+  {
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.shaderCatalogJson = catalogPath;
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "StepSequencer openLive failed: " + err);
+
+    const Json seqGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "seq"},
+              {"type", "nodetool.audio.live.StepSequencer"},
+              {"data", {{"bpm", 140.0}, {"steps", 8}, {"subdivision", 4.0}, {"gate_length", 0.65}, {"root_note", 48}}}},
+             {{"id", "osc"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 220.0}, {"amplitude", 0.8}}}},
+             {{"id", "env"}, {"type", "live.Envelope"}, {"properties", {{"gate", 0.0}, {"attack", 0.005}, {"release", 0.02}}}},
+             {{"id", "mul"}, {"type", "live.Multiply"}, {"properties", {{"a", 1.0}, {"b", 1.0}}}},
+             {{"id", "vca"}, {"type", "live.Gain"}, {"properties", {{"gain", 0.0}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+             {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.5}, {"g", 0.5}, {"b", 0.5}, {"a", 1.0}}}},
+             {{"id", "fx"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.0}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "seq"}, {"sourceHandle", "frequency"}, {"target", "osc"}, {"targetHandle", "frequency"}},
+             {{"id", "e2"}, {"source", "seq"}, {"sourceHandle", "gate"}, {"target", "env"}, {"targetHandle", "gate"}},
+             {{"id", "e3"}, {"source", "env"}, {"sourceHandle", "output"}, {"target", "mul"}, {"targetHandle", "a"}},
+             {{"id", "e4"}, {"source", "seq"}, {"sourceHandle", "velocity"}, {"target", "mul"}, {"targetHandle", "b"}},
+             {{"id", "e5"}, {"source", "osc"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "audio"}},
+             {{"id", "e6"}, {"source", "mul"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "gain"}},
+             {{"id", "e7"}, {"source", "vca"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+             {{"id", "e8"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "fx"}, {"targetHandle", "source"}},
+             {{"id", "e9"}, {"source", "seq"}, {"sourceHandle", "step"}, {"target", "fx"}, {"targetHandle", "amount"}},
+             {{"id", "e10"}, {"source", "fx"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+         })},
+    };
+    session->update(seqGraph.dump());
+
+    const auto deadline = Clock::now() + 10s;
+    gr::LiveCompileReport rep;
+    while (Clock::now() < deadline) {
+      rep = session->lastCompileReport();
+      if (rep.ok && rep.revision >= 1) break;
+      std::this_thread::sleep_for(5ms);
+    }
+    require(rep.ok, "StepSequencer mixed graph failed to compile");
+
+    size_t seqWritableCount = 0;
+    for (const auto& w : rep.writableParams) {
+      if (w.nodeId == "seq") ++seqWritableCount;
+    }
+    require(seqWritableCount == 53,
+            "StepSequencer expected 53 writable params, got " + std::to_string(seqWritableCount));
+
+    // Live setParam() updates on BPM, steps, and per-step gate/offset/velocity without recompile.
+    session->setParam("seq", "bpm", "180");
+    session->setParam("seq", "steps", "16");
+    session->setParam("seq", "step_1_gate", "0");
+    session->setParam("seq", "step_2_offset", "12");
+    session->setParam("seq", "step_2_velocity", "0.95");
+
+    bool sawSound = false;
+    const auto audioDl = Clock::now() + 5s;
+    while (Clock::now() < audioDl) {
+      const auto st = session->stats();
+      if (st.lastAudioPeak > 0.05f && std::isfinite(st.lastAudioPeak)) {
+        sawSound = true;
+        break;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    require(sawSound, "StepSequencer did not produce audible signal");
+    require(session->lastCompileReport().revision == rep.revision, "StepSequencer setParam triggered unexpected recompile");
+    session.reset();
+  }
+
+  std::cout << "  PASS\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1581,6 +1781,7 @@ int main(int argc, char** argv) {
     testTeardownWhileBatchInFlight(runner, catalogPath);
     testLocalUriDefaultDenyAndEditorDataNormalization(runner, catalogPath);
     testAstraSolGraphRunnerRegressions(runner, catalogPath);
+    testMiniKeyboardAndStepSequencerLiveSession(runner, catalogPath);
 
     std::cout << "ALL gr_live_session_tests PASSED\n";
     return 0;

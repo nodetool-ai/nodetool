@@ -393,11 +393,11 @@ function compileRenderRegion(
     if (descriptor.kind === "analysis") {
       const resolved = analysisByNode.get(id);
       if (!resolved) { fail(id, "analysis", "Analysis node was not resolved for signal history"); }
-      controls.lowerSignalRead(id, descriptor.output, resolved.signalId, 1);
+      controls.lowerSignalRead(id, [descriptor.output], resolved.signalId, 1);
     } else if (sharedControlByNode.has(id)) {
       const sharedControl = sharedControlByNode.get(id);
       if (!sharedControl) { fail(id, "analysis", "Missing shared control signal binding"); }
-      controls.lowerSignalRead(id, sharedControl.outputPort, sharedControl.signalId, sharedControl.width);
+      controls.lowerSignalRead(id, sharedControl.outputPorts, sharedControl.signalId, sharedControl.width);
     } else if (descriptor.kind === "control") {
       controls.lower(node, descriptor);
     } else if (descriptor.kind === "shader" || descriptor.kind === "custom-shader") {

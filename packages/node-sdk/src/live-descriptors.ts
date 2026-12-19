@@ -66,7 +66,8 @@ export type LiveStatefulOperation =
   | "oscillator"
   | "sample_hold"
   | "integrator"
-  | "counter";
+  | "counter"
+  | "seq.step";
 
 export type LiveControlExpression =
   | { readonly kind: "literal"; readonly value: LiveControlValue }
@@ -86,21 +87,39 @@ export interface LiveExpressionBinding {
   readonly expression: LiveControlExpression;
 }
 
-export type LiveControlDescriptor = {
-  readonly kind: "control";
+export interface LiveConstantOutput {
   readonly output: string;
-} & (
-  | { readonly op: "constant"; readonly value: LiveValueBinding }
+  readonly value: LiveValueBinding;
+}
+
+export type LiveControlDescriptor =
+  | ({
+      readonly kind: "control";
+      readonly output: string;
+    } & (
+      | { readonly op: "constant"; readonly value: LiveValueBinding }
+      | {
+          readonly op: LiveAnalyticOperation;
+          readonly inputs: readonly LiveValueBinding[];
+        }
+      | {
+          readonly op: LiveStatefulOperation;
+          readonly inputs: readonly LiveValueBinding[];
+          readonly stateVersion: number;
+        }
+    ))
   | {
-      readonly op: LiveAnalyticOperation;
-      readonly inputs: readonly LiveValueBinding[];
+      readonly kind: "control";
+      readonly op: "constant";
+      readonly outputs: readonly LiveConstantOutput[];
     }
   | {
+      readonly kind: "control";
       readonly op: LiveStatefulOperation;
       readonly inputs: readonly LiveValueBinding[];
       readonly stateVersion: number;
-    }
-);
+      readonly outputs: readonly string[];
+    };
 
 export interface LiveShaderDescriptor {
   readonly kind: "shader";

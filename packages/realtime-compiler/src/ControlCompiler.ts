@@ -7,9 +7,10 @@ const ARITIES: ReadonlyMap<string, number> = new Map([
   ["time.seconds", 0], ["time.beats", 0], ["time.dt", 0], ["time.frame", 0], ["output.width", 0], ["output.height", 0],
   ["add", 2], ["subtract", 2], ["multiply", 2], ["divide", 2], ["min", 2], ["max", 2], ["less", 2], ["equal", 2],
   ["remap", 5], ["vec2", 2], ["vec3", 3], ["vec4", 4], ["pow", 2], ["tanh", 1],
-  ["damp", 2], ["envelope", 3], ["oscillator", 1], ["sample_hold", 1], ["integrator", 1], ["counter", 2]
+  ["damp", 2], ["envelope", 3], ["oscillator", 1], ["sample_hold", 1], ["integrator", 1], ["counter", 2],
+  ["seq.step", 53]
 ]);
-const STATEFUL = new Set(["damp", "envelope", "oscillator", "sample_hold", "integrator", "counter"]);
+const STATEFUL = new Set(["damp", "envelope", "oscillator", "sample_hold", "integrator", "counter", "seq.step"]);
 function operationWidth(op: string, args: readonly { width: number }[], node: string): number {
   if (ARITIES.get(op) !== args.length) { fail(node, "control_arity", op); }
   const width = Math.max(1, ...args.map((arg) => arg.width));
@@ -17,6 +18,10 @@ function operationWidth(op: string, args: readonly { width: number }[], node: st
   if (op === "vec2" || op === "vec3" || op === "vec4") {
     if (width !== 1) { fail(node, "control_width", "Vector packing requires scalars"); }
     return args.length;
+  }
+  if (op === "seq.step") {
+    if (width !== 1) { fail(node, "control_width", "Operation requires scalars"); }
+    return 4;
   }
   if (["oscillator", "sample_hold", "counter"].includes(op) && width !== 1) { fail(node, "control_width", "Operation requires scalars"); }
   return width;
@@ -134,6 +139,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
   const registerHashes = new Map<number, string>();
   const signalVolatile = new Set<number>();
   const loweredNodes = new Set<string>();
+  const statefulOutputs = new Map<string, { register: number; width: number; outputs: readonly string[] }>();
   // Property-sourced constant registers. Each becomes a plan param that the session can edit live.
   const constants: { node: string; field: string; index: number; values: number[] }[] = [];
   function synthetic(kind: string, node: string, field: string): string {
@@ -259,8 +265,74 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
   function expressionBinding(node: NodeDescriptor, field: ExpressionBinding): { index: number; width: number } {
     return evaluateExpression(node, field).materialize();
   }
+  function validateControlOutputs(descriptor: ControlDescriptor, node: string): readonly string[] {
+    if ("output" in descriptor) {
+      if (!descriptor.output) { fail(node, "descriptor", "Control output must be nonempty"); }
+      return [descriptor.output];
+    }
+    if (descriptor.op === "constant") {
+      if (descriptor.outputs.length === 0) { fail(node, "descriptor", "Control outputs must be nonempty"); }
+      const outNames: string[] = [];
+      const propNames = new Set<string>();
+      for (const entry of descriptor.outputs) {
+        if (!entry.output || !entry.value.property) { fail(node, "descriptor", "Control output and property names must be nonempty"); }
+        if (propNames.has(entry.value.property)) { fail(node, "descriptor", "Control output property names must be unique"); }
+        propNames.add(entry.value.property);
+        outNames.push(entry.output);
+      }
+      if (new Set(outNames).size !== outNames.length) { fail(node, "descriptor", "Control output names must be unique"); }
+      return outNames;
+    }
+    if (descriptor.outputs.length === 0 || descriptor.outputs.length > 4) {
+      fail(node, "descriptor", "Multi-output control op must declare 1 to 4 outputs");
+    }
+    if (descriptor.outputs.some((out) => !out) || new Set(descriptor.outputs).size !== descriptor.outputs.length) {
+      fail(node, "descriptor", "Control output names must be nonempty and unique");
+    }
+    return descriptor.outputs;
+  }
+  function emitLaneExtractions(nodeId: string, vecReg: number, outputPorts: readonly string[]): void {
+    const isVolatile = signalVolatile.has(vecReg);
+    for (let lane = 0; lane < outputPorts.length; lane++) {
+      const port = outputPorts[lane];
+      const laneReg = registerCount++;
+      const laneOp: ControlInstruction = {
+        node: synthetic("output", nodeId, port),
+        op: "lane",
+        domain,
+        out: laneReg,
+        in: [vecReg],
+        values: [lane]
+      };
+      ops.push(laneOp);
+      instructionHash(laneOp);
+      if (isVolatile) { signalVolatile.add(laneReg); }
+      registers.set(identity(nodeId, port), { index: laneReg, width: 1 });
+    }
+  }
   function lower(node: NodeDescriptor, descriptor: ControlDescriptor): void {
     const id = node.id;
+    validateControlOutputs(descriptor, id);
+    if ("outputs" in descriptor && descriptor.op === "constant") {
+      for (const entry of descriptor.outputs) {
+        const literal = values(node, entry.value);
+        const output = registerCount++;
+        constants.push({ node: id, field: entry.value.property, index: output, values: literal });
+        const instruction: ControlInstruction = {
+          node: synthetic("output", id, entry.output),
+          op: "constant",
+          domain,
+          out: output,
+          in: [],
+          values: literal
+        };
+        ops.push(instruction);
+        instructionHash(instruction);
+        registers.set(identity(id, entry.output), { index: output, width: literal.length });
+      }
+      loweredNodes.add(id);
+      return;
+    }
     if (STATEFUL.has(descriptor.op) !== ("stateVersion" in descriptor)) { fail(id, "state_version", "State version must match the operation class"); }
     let args: { index: number; width: number }[] = []; let literal: number[] = []; let width: number;
     if (descriptor.op === "constant") { literal = values(node, descriptor.value); width = literal.length; }
@@ -269,6 +341,9 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       args = descriptor.inputs.map((field) => binding(node, field));
       width = operationWidth(descriptor.op, args, id);
     }
+    if ("outputs" in descriptor && descriptor.outputs.length !== width) {
+      fail(id, "control_width", `Multi-output control op ${descriptor.op} produces width ${width} but declared ${descriptor.outputs.length} outputs`);
+    }
     const output = registerCount++;
     if (descriptor.op === "constant") { constants.push({ node: id, field: descriptor.value.property, index: output, values: literal }); }
     const instruction: ControlInstruction = { node: id, op: descriptor.op, domain, out: output, in: args.map((arg) => arg.index), values: literal };
@@ -276,12 +351,21 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       integer(descriptor.stateVersion, 1, 4294967295, id);
       if (descriptor.stateVersion !== 1) { fail(id, "state_version", "Unsupported built-in control state version"); }
       const operation = { ...instruction, stateVersion: descriptor.stateVersion }; stateful.push(operation); instructionHash(operation);
+      statefulOutputs.set(id, {
+        register: output,
+        width,
+        outputs: "outputs" in descriptor ? descriptor.outputs : [descriptor.output]
+      });
     } else { ops.push(instruction); instructionHash(instruction); }
     if (instruction.in.some((reg) => signalVolatile.has(reg))) { signalVolatile.add(output); }
-    registers.set(identity(id, descriptor.output), { index: output, width });
+    if ("outputs" in descriptor) {
+      emitLaneExtractions(id, output, descriptor.outputs);
+    } else {
+      registers.set(identity(id, descriptor.output), { index: output, width });
+    }
     loweredNodes.add(id);
   }
-  function lowerSignalRead(nodeId: string, outputPort: string, signalId: number, width = 1): void {
+  function lowerSignalRead(nodeId: string, outputPorts: readonly string[], signalId: number, width = 1): void {
     const out = registerCount++;
     const instruction: ControlInstruction = {
       node: nodeId,
@@ -294,11 +378,15 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     ops.push(instruction);
     instructionHash(instruction);
     signalVolatile.add(out);
-    registers.set(identity(nodeId, outputPort), { index: out, width });
+    if (outputPorts.length === 1) {
+      registers.set(identity(nodeId, outputPorts[0]), { index: out, width });
+    } else {
+      emitLaneExtractions(nodeId, out, outputPorts);
+    }
     loweredNodes.add(nodeId);
   }
   function inputPorts(descriptor: ControlDescriptor | ShaderDescriptor | CustomShaderDescriptor, node: string): string[] {
-    if (descriptor.kind === "control" && !descriptor.output) { fail(node, "descriptor", "Control output must be nonempty"); }
+    if (descriptor.kind === "control") { validateControlOutputs(descriptor, node); }
     const ports = (descriptor.kind === "shader" || descriptor.kind === "custom-shader") ? shaderInputs(descriptor, node) : descriptor.op === "constant" ? [] : descriptor.inputs.map((field) => field.property);
     if (ports.some((port) => !port) || new Set(ports).size !== ports.length) { fail(node, "descriptor", "Descriptor input names overlap or are empty"); }
     return ports;
@@ -403,6 +491,9 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     isSignalVolatile(index: number): boolean { return signalVolatile.has(index); },
     outputOf(nodeId: string, outputPort: string): { index: number; width: number } | undefined {
       return registers.get(identity(nodeId, outputPort));
+    },
+    statefulOutputOf(nodeId: string): { register: number; width: number; outputs: readonly string[] } | undefined {
+      return statefulOutputs.get(nodeId);
     },
     uniform(node: NodeDescriptor, field: ValueBinding | ExpressionBinding) { return "expression" in field ? expressionBinding(node, field) : binding(node, field); },
     hash(index: number): string {

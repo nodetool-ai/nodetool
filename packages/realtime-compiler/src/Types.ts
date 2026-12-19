@@ -23,12 +23,16 @@ export type ControlExpression =
 export interface ExpressionBinding { readonly field: string; readonly expression: ControlExpression; }
 export type AnalyticOperation = "time.seconds" | "time.beats" | "time.dt" | "time.frame" | "output.width" | "output.height" |
   "add" | "subtract" | "multiply" | "divide" | "min" | "max" | "less" | "equal" | "remap" | "vec2" | "vec3" | "vec4" | "pow" | "tanh";
-export type StatefulOperation = "damp" | "envelope" | "oscillator" | "sample_hold" | "integrator" | "counter";
-export type ControlDescriptor = { readonly kind: "control"; readonly output: string } & (
-  { readonly op: "constant"; readonly value: ValueBinding } |
-  { readonly op: AnalyticOperation; readonly inputs: readonly ValueBinding[] } |
-  { readonly op: StatefulOperation; readonly inputs: readonly ValueBinding[]; readonly stateVersion: number }
-);
+export type StatefulOperation = "damp" | "envelope" | "oscillator" | "sample_hold" | "integrator" | "counter" | "seq.step";
+export interface ConstantOutput { readonly output: string; readonly value: ValueBinding; }
+export type ControlDescriptor =
+  | ({ readonly kind: "control"; readonly output: string } & (
+      | { readonly op: "constant"; readonly value: ValueBinding }
+      | { readonly op: AnalyticOperation; readonly inputs: readonly ValueBinding[] }
+      | { readonly op: StatefulOperation; readonly inputs: readonly ValueBinding[]; readonly stateVersion: number }
+    ))
+  | { readonly kind: "control"; readonly op: "constant"; readonly outputs: readonly ConstantOutput[] }
+  | { readonly kind: "control"; readonly op: StatefulOperation; readonly inputs: readonly ValueBinding[]; readonly stateVersion: number; readonly outputs: readonly string[] };
 export interface ShaderDescriptor {
   readonly kind: "shader";
   readonly module: string;

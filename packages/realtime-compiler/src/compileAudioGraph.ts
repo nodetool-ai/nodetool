@@ -21,7 +21,7 @@ interface PreparedPcmContract {
 }
 export interface AudioStatefulOutput {
   readonly node: string;
-  readonly outputPort: string;
+  readonly outputPorts: readonly string[];
   readonly register: number;
   readonly width: number;
 }
@@ -329,18 +329,14 @@ export function compileAudioRegion(input: CompileInput, extraTapSinks: readonly 
   ]);
   const statefulOutputs = new Map<string, AudioStatefulOutput>();
   for (const op of plan.control.stateful) {
-    const node = nodes.get(op.node);
-    const desc = node && descriptors.get(node.type);
-    if (desc?.kind === "control") {
-      const reg = controls.outputOf(op.node, desc.output);
-      if (reg) {
-        statefulOutputs.set(op.node, {
-          node: op.node,
-          outputPort: desc.output,
-          register: reg.index,
-          width: reg.width
-        });
-      }
+    const info = controls.statefulOutputOf(op.node);
+    if (info) {
+      statefulOutputs.set(op.node, {
+        node: op.node,
+        outputPorts: info.outputs,
+        register: info.register,
+        width: info.width
+      });
     }
   }
   return {

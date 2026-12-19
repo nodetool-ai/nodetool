@@ -66,9 +66,11 @@ private:
 enum class Op {
     constant, seconds, beats, dt, frame, width, height,
     add, subtract, multiply, divide, minimum, maximum, less, equal, remap,
-    vec2, vec3, vec4, sine, noise, pow, tanh, signalRead,
-    damp, envelope, oscillator, hold, integrate, counter
+    vec2, vec3, vec4, lane, sine, noise, pow, tanh, signalRead,
+    damp, envelope, oscillator, hold, integrate, counter, seqStep
 };
+constexpr unsigned kSeqStepMaxSteps = 16;
+constexpr unsigned kSeqStepInputs = 5 + kSeqStepMaxSteps * 3;
 struct Definition { std::string_view name; Op op; unsigned inputs; bool stateful; };
 constexpr Definition definitions[] = {
     {"constant", Op::constant, 0, false}, {"time.seconds", Op::seconds, 0, false},
@@ -80,18 +82,19 @@ constexpr Definition definitions[] = {
     {"max", Op::maximum, 2, false}, {"less", Op::less, 2, false},
     {"equal", Op::equal, 2, false}, {"remap", Op::remap, 5, false},
     {"vec2", Op::vec2, 2, false}, {"vec3", Op::vec3, 3, false},
-    {"vec4", Op::vec4, 4, false}, {"sine", Op::sine, 0, false},
-    {"noise", Op::noise, 0, false}, {"pow", Op::pow, 2, false},
-    {"tanh", Op::tanh, 1, false}, {"signal.read", Op::signalRead, 0, false},
-    {"damp", Op::damp, 2, true},
+    {"vec4", Op::vec4, 4, false}, {"lane", Op::lane, 1, false},
+    {"sine", Op::sine, 0, false}, {"noise", Op::noise, 0, false},
+    {"pow", Op::pow, 2, false}, {"tanh", Op::tanh, 1, false},
+    {"signal.read", Op::signalRead, 0, false}, {"damp", Op::damp, 2, true},
     {"envelope", Op::envelope, 3, true}, {"oscillator", Op::oscillator, 1, true},
     {"sample_hold", Op::hold, 1, true}, {"integrator", Op::integrate, 1, true},
-    {"counter", Op::counter, 2, true}
+    {"counter", Op::counter, 2, true}, {"seq.step", Op::seqStep, kSeqStepInputs, true}
 };
 // Values built on the prepare thread, read on the executor's owning thread.
 struct Instruction {
     Op op{};
-    std::array<unsigned, 5> inputs{};
+    std::uint32_t inputOffset = 0;
+    std::uint32_t inputCount = 0;
     ControlValue literal;
     unsigned output = 0;
     unsigned width = 1;
@@ -221,6 +224,7 @@ struct ControlExecutor::Storage {
     };
 
     std::vector<Instruction> instructions;
+    std::vector<unsigned> inputTable;
     std::vector<int> constantInstrByReg;
     std::vector<ControlValue> registers;
     std::vector<StatefulBinding> bindings;
@@ -260,9 +264,59 @@ struct ControlExecutor::Storage {
                 auto& state = block.state;
                 ++evaluated;
                 const auto input = [&](unsigned port, unsigned lane) {
-                    const auto& value = registers[instruction.inputs[port]];
+                    const auto& value = registers[inputTable[instruction.inputOffset + port]];
                     return value.lanes[value.width == 1 ? 0 : lane];
                 };
+                if (instruction.op == Op::seqStep) {
+                    const auto readScalar = [&](unsigned port, double fallback) noexcept {
+                        const double v = input(port, 0);
+                        return std::isfinite(v) ? v : fallback;
+                    };
+                    const double bpm = std::clamp(readScalar(0, 120.0), 20.0, 300.0);
+                    const double rawSteps = readScalar(1, 8.0);
+                    const auto steps = static_cast<unsigned>(std::clamp(std::floor(rawSteps + 0.5), 1.0, 16.0));
+                    const double subdivision = std::clamp(readScalar(2, 4.0), 0.25, 16.0);
+                    const double gateLength = std::clamp(readScalar(3, 0.65), 0.05, 0.98);
+                    const double rootNote = std::clamp(readScalar(4, 48.0), 0.0, 127.0);
+
+                    const auto stepIdx = static_cast<unsigned>(state.index % steps);
+                    const unsigned basePort = 5u + stepIdx * 3u;
+                    const double stepGate = readScalar(basePort + 0u, 0.0);
+                    const double stepOffset = std::clamp(readScalar(basePort + 1u, 0.0), -48.0, 48.0);
+                    const double stepVelocity = std::clamp(readScalar(basePort + 2u, 0.8), 0.0, 1.0);
+
+                    const double stepInc = (bpm / 60.0) * subdivision * tick.dt;
+                    const bool activeStep = stepGate > 0.5;
+                    const bool gateHigh = activeStep && (state.phase < gateLength || state.phase < stepInc);
+                    if (gateHigh) {
+                        const double midiNote = std::clamp(rootNote + stepOffset, 0.0, 127.0);
+                        state.value[0] = 440.0 * math::power(2.0, (midiNote - 69.0) / 12.0);
+                        state.value[1] = stepVelocity;
+                        state.high = true;
+                    }
+
+                    output.lanes[0] = state.high
+                        ? state.value[0]
+                        : 440.0 * math::power(2.0, (rootNote - 69.0) / 12.0);
+                    output.lanes[1] = gateHigh ? 1.0 : 0.0;
+                    output.lanes[2] = state.high ? state.value[1] : 0.0;
+                    output.lanes[3] = static_cast<double>(stepIdx);
+
+                    const double nextPhase = state.phase + stepInc;
+                    if (std::isfinite(nextPhase) && nextPhase >= 0.0 && nextPhase < 0x1p52) {
+                        if (nextPhase >= 1.0) {
+                            const auto adv = static_cast<std::uint64_t>(floorBounded(nextPhase));
+                            state.index += adv;
+                            state.phase = nextPhase - static_cast<double>(adv);
+                        } else {
+                            state.phase = nextPhase;
+                        }
+                    }
+                    state.lastOutput = output;
+                    state.hasOutput = true;
+                    if (stepNumber != 0) { block.completed = stepNumber; }
+                    continue;
+                }
                 if (instruction.op == Op::oscillator || instruction.op == Op::hold) {
                     const double increment = input(0, 0) * tick.dt;
                     const double next = state.phase + increment;
@@ -345,7 +399,7 @@ struct ControlExecutor::Storage {
             }
             ++evaluated;
             const auto input = [&](unsigned port, unsigned lane) {
-                const auto& value = registers[instruction.inputs[port]];
+                const auto& value = registers[inputTable[instruction.inputOffset + port]];
                 return value.lanes[value.width == 1 ? 0 : lane];
             };
             for (unsigned lane = 0; lane < instruction.width; ++lane) {
@@ -377,6 +431,12 @@ struct ControlExecutor::Storage {
                     break;
                 }
                 case Op::vec2: case Op::vec3: case Op::vec4: value = input(lane, 0); break;
+                case Op::lane: {
+                    const auto laneIdx = static_cast<unsigned>(instruction.literal.lanes[0]);
+                    const auto& src = registers[inputTable[instruction.inputOffset]];
+                    value = laneIdx < src.width ? src.lanes[laneIdx] : 0.0;
+                    break;
+                }
                 case Op::sine:
                     value = math::sine(6.2831853071795864769 * phase(tick.seconds * instruction.literal.lanes[0] + instruction.literal.lanes[1])); break;
                 case Op::noise: {
@@ -635,9 +695,12 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                 data->hasState = data->hasState || instruction.stateful;
                 instruction.output = operation.at("out").get<unsigned>();
                 if (instruction.output >= count || producers[instruction.output]) { return failure("register", "Invalid or multiply-written register"); }
+                instruction.inputOffset = static_cast<std::uint32_t>(data->inputTable.size());
+                instruction.inputCount = found->inputs;
                 for (unsigned i = 0; i < found->inputs; ++i) {
-                    instruction.inputs[i] = operation.at("in")[i].get<unsigned>();
-                    if (instruction.inputs[i] >= count) { return failure("register", "Input out of bounds"); }
+                    const auto inReg = operation.at("in")[i].get<unsigned>();
+                    if (inReg >= count) { return failure("register", "Input out of bounds"); }
+                    data->inputTable.push_back(inReg);
                 }
                 const auto& values = operation.at("values");
                 const auto size = values.size();
@@ -663,6 +726,14 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                     }
                     instruction.signalId = sigId;
                     instruction.literal.width = signalWidth;
+                } else if (found->op == Op::lane) {
+                    if (size != 1) { return failure("control_values", name); }
+                    std::uint32_t laneIndex = 0;
+                    if (!detail::readBoundedUint(values[0], 0, 3, laneIndex)) {
+                        return failure("control_values", "Lane index must be an integer in [0, 3]");
+                    }
+                    instruction.literal.lanes[0] = static_cast<double>(laneIndex);
+                    instruction.literal.width = 1;
                 } else {
                     if ((found->op == Op::constant && (size < 1 || size > 4)) ||
                         (found->op == Op::sine && size != 2) || (found->op == Op::noise && size != 1) ||
@@ -718,13 +789,23 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
             unsigned width = 1;
             for (const auto& input : operations[i]->at("in")) {
                 const auto inputWidth = data->registers[input.get<unsigned>()].width;
-                if ((packed || instruction.op == Op::counter || instruction.op == Op::oscillator || instruction.op == Op::hold) && inputWidth != 1) {
+                if ((packed || instruction.op == Op::counter || instruction.op == Op::oscillator ||
+                     instruction.op == Op::hold || instruction.op == Op::seqStep) && inputWidth != 1) {
                     return failure("control_width", "This operation requires scalar inputs");
                 }
                 if (inputWidth != 1 && width != 1 && inputWidth != width) { return failure("control_width", "Incompatible vector widths"); }
                 width = std::max(width, inputWidth);
             }
             if (packed) { width = static_cast<unsigned>(operations[i]->at("in").size()); }
+            if (instruction.op == Op::seqStep) { width = 4; }
+            if (instruction.op == Op::lane) {
+                const auto laneIdx = static_cast<unsigned>(instruction.literal.lanes[0]);
+                const auto srcWidth = data->registers[data->inputTable[instruction.inputOffset]].width;
+                if (laneIdx >= srcWidth) {
+                    return failure("control_width", "Lane index exceeds input register width");
+                }
+                width = 1;
+            }
             if (instruction.op == Op::constant || instruction.op == Op::signalRead) { width = instruction.literal.width; }
             if (instruction.op == Op::signalRead) {
                 instruction.signalStateIndex = static_cast<int>(data->stepSignalStates.size());

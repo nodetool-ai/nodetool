@@ -2,6 +2,7 @@
 import { BaseNode } from "@nodetool-ai/node-sdk";
 import catalogJson from "nodetool:gpu-catalog";
 export * from "@nodetool-ai/core-nodes/nodes/constant";
+export * from "@nodetool-ai/audio-nodes/nodes/live-instruments";
 
 function bytesToBase64(bytes) {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
