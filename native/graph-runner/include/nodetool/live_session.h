@@ -155,8 +155,12 @@ struct LiveOptions {
   // (merged with descriptors discovered from registered guest node classes).
   std::string extraDescriptorsJson;
   // Optional ProcessingMessage handler (same JSON wire format as GraphRunner::submit):
-  // receives job_update (status: "running"), node_update (per-node errors),
-  // live_compile_report, and live_stats at <= 4 Hz. May run on background threads.
+  // receives job_update (status: "running", terminal "completed"), node_update
+  // (per-node errors), live_compile_report, and live_stats at <= 4 Hz.
+  // Threading contract: invoked serially on a dedicated delivery thread joined
+  // by ~LiveSession() (no callbacks fire after ~LiveSession() returns). Hosts
+  // MUST NOT block synchronously inside onMessage waiting on the thread that
+  // destroys LiveSession (e.g., Qt hosts marshal via Qt::QueuedConnection).
   std::function<void(const std::string& message)> onMessage;
 };
 

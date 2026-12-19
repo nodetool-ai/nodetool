@@ -577,8 +577,11 @@ struct LiveSession::Impl {
             callback.flushedFrames += static_cast<std::uint64_t>(end - ring->readFloor());
             ring->release(end);
             auto pendingBoundary = flushThroughFrame.load(std::memory_order_acquire);
-            if (pendingBoundary >= 0 && pendingBoundary <= end) {
-                (void)flushThroughFrame.compare_exchange_strong(pendingBoundary, -1, std::memory_order_acq_rel);
+            while (pendingBoundary >= 0 && pendingBoundary <= end) {
+                if (flushThroughFrame.compare_exchange_weak(pendingBoundary, -1, std::memory_order_acq_rel,
+                                                            std::memory_order_acquire)) {
+                    break;
+                }
             }
             primed = false;
             ++callback.clockGeneration;

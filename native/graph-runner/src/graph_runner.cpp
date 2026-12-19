@@ -367,6 +367,11 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   uint64_t nextLiveSessionSeq() override { return nextLiveSessionId.fetch_add(1, std::memory_order_relaxed); }
   void registerLiveSession() override { activeLiveSessions.fetch_add(1, std::memory_order_acq_rel); }
   void unregisterLiveSession() override { activeLiveSessions.fetch_sub(1, std::memory_order_acq_rel); }
+  void retireFinishedThread(std::jthread thread) override {
+    if (!thread.joinable()) return;
+    std::lock_guard lock(retiredThreadsMutex);
+    retiredThreads.push_back(std::move(thread));
+  }
 
   const std::string bundlePath;
   const HostOptions options;
@@ -397,6 +402,8 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   std::atomic<bool> priorityWorkPending{false};
   std::atomic<size_t> activeLiveSessions{0};
   std::atomic<uint64_t> nextLiveSessionId{1};
+  std::mutex retiredThreadsMutex;
+  std::vector<std::jthread> retiredThreads;
   bool stopping = false;
   bool loadFinished = false;
   bool isReady = false;
@@ -1232,6 +1239,14 @@ GraphRunner::~GraphRunner() {
   }
   impl_->changed.notify_all();
   impl_->worker.join();
+  std::vector<std::jthread> retired;
+  {
+    std::lock_guard lock(impl_->retiredThreadsMutex);
+    retired.swap(impl_->retiredThreads);
+  }
+  for (auto& t : retired) {
+    if (t.joinable()) t.join();
+  }
 }
 
 bool GraphRunner::ready() const {

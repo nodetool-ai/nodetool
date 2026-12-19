@@ -989,6 +989,29 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     require(rmsHigh > rmsLow * 3.0f && rmsHigh > 0.25f,
             "SC8: rejected rev 2 broke active rev 1 setParam routing (low=" + std::to_string(rmsLow) +
                 " high=" + std::to_string(rmsHigh) + ")");
+
+    // AC3_3/SC3_4: Repeated rejected edits introducing fresh parameter node IDs
+    // must roll back working paramAllocation so rejected-only slots are reclaimed
+    // and never exhaust the 4096-slot ParamTable!
+    for (int i = 0; i < 12; ++i) {
+      sawRenderBudgetErr.store(false, std::memory_order_release);
+      Json rej = rev2TooBig;
+      const std::string freshId = "tone_rej_" + std::to_string(i);
+      rej["nodes"][4]["id"] = freshId;
+      rej["edges"][3]["source"] = freshId;
+      session->update(rej.dump());
+      const auto dl = Clock::now() + 3s;
+      while (!sawRenderBudgetErr.load(std::memory_order_acquire) && Clock::now() < dl) {
+        std::this_thread::sleep_for(5ms);
+      }
+      require(sawRenderBudgetErr.load(std::memory_order_acquire),
+              "AC3_3/SC3_4: expected budget rejection on fresh-param iter " + std::to_string(i));
+    }
+    // After 12 rejected fresh-node edits, rev 1 is still active and a valid rev 15
+    // edit succeeds cleanly without slot exhaustion.
+    require(session->stats().planRevision == 1, "AC3_3/SC3_4: rejected edits must keep rev 1 active");
+    session->update(rev1Mixed.dump());
+    require(session->waitForRevision(15, 5000), "AC3_3/SC3_4: valid recovery edit after rejections failed");
   }
 
   // 8e. S3 & A23/S21: FFmpeg demuxer allowlist + secondary io_open denial & empty/corrupt audio rejection.
@@ -1307,32 +1330,56 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     require(landed, "AC5/SC4: HostTarget batch GPU texture stalled instead of completing through poller + SubmitGate");
   }
 
-  // 8j. SC1 & AC2_2/AC2_3/SC2_2: Dedicated serialized MessageDispatcher guarantees:
-  //     (1) Reentrant teardown directly inside a SUCCESSFUL `live_compile_report`
-  //         callback (produced on prepareThread) never deadlocks joining prepareThread;
+  // 8j. SC1 & AC2_2/AC2_3/SC2_2 & AC3_1/AC3_2/SC3_2/SC3_3:
+  //     (0) Repeated failed openLive() calls must NOT leak MessageDispatcher threads
+  //         or retain user `onMessage` captures (AC3_2/SC3_2);
+  //     (1) Direct reentrant teardown inside a SUCCESSFUL `live_compile_report`
+  //         callback never deadlocks, still delivers terminal `completed` right after
+  //         the callback returns, and retires the thread without detach (SC3_3);
   //     (2) External GUI-thread teardown sequences terminal `completed` and guarantees
   //         ZERO user callbacks fire after `session.reset()` returns.
   {
-    // Part 1: Direct reentrant teardown from a SUCCESSFUL `live_compile_report` callback.
-    std::unique_ptr<gr::LiveSession> session;
-    std::atomic<bool> sawOkReport{false};
-    std::atomic<bool> reentrantClosed{false};
+    // Part 0 (AC3_2/SC3_2): Failed openLive() releases callback captures immediately.
+    auto sentinel = std::make_shared<int>(42);
+    for (int i = 0; i < 4; ++i) {
+      gr::LiveOptions badOpts;
+      badOpts.sampleRate = 48000;
+      badOpts.shaderCatalogJson = "/nonexistent/wp19_missing_catalog.json";
+      badOpts.onMessage = [sentinel](const std::string&) { (void)*sentinel; };
+      std::string failErr;
+      auto failed = runner.openLive(badOpts, &failErr);
+      require(failed == nullptr && !failErr.empty(), "AC3_2/SC3_2: expected openLive failure on missing catalog");
+    }
+    require(sentinel.use_count() == 1,
+            "AC3_2/SC3_2: failed openLive() leaked onMessage callback capture / MessageDispatcher thread");
+
+    // Part 1 (SC3_3): Direct reentrant teardown from a SUCCESSFUL `live_compile_report`
+    // callback still delivers terminal `completed` right after the callback returns!
+    struct ReentrantState {
+      std::unique_ptr<gr::LiveSession> session;
+      std::atomic<bool> sawOkReport{false};
+      std::atomic<bool> reentrantClosed{false};
+      std::atomic<bool> sawTerminal{false};
+    };
+    auto rState = std::make_shared<ReentrantState>();
     gr::LiveOptions opts;
     opts.target = gr::PresentTarget::texture();
     opts.sampleRate = 48000;
     opts.audio = gr::AudioBackend::Null;
     opts.extraDescriptorsJson = testLiveDescriptors().dump();
-    opts.onMessage = [&](const std::string& text) {
+    opts.onMessage = [rState](const std::string& text) {
       Json m = Json::parse(text);
       if (m.value("type", std::string()) == "live_compile_report" && m.value("ok", false) &&
-          !sawOkReport.exchange(true, std::memory_order_acq_rel)) {
-        session.reset();
-        reentrantClosed.store(true, std::memory_order_release);
+          !rState->sawOkReport.exchange(true, std::memory_order_acq_rel)) {
+        rState->session.reset();
+        rState->reentrantClosed.store(true, std::memory_order_release);
+      } else if (m.value("type", std::string()) == "job_update" && m.value("status", std::string()) == "completed") {
+        rState->sawTerminal.store(true, std::memory_order_release);
       }
     };
     std::string err;
-    session = runner.openLive(opts, &err);
-    require(session != nullptr, "SC1/AC2_2 part 1 openLive failed: " + err);
+    rState->session = runner.openLive(opts, &err);
+    require(rState->session != nullptr, "SC1/AC2_2 part 1 openLive failed: " + err);
     const Json okAudioGraph = {
         {"nodes",
          Json::array({
@@ -1344,13 +1391,17 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
              {{"id", "e1"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
          })},
     };
-    session->update(okAudioGraph.dump());
+    rState->session->update(okAudioGraph.dump());
     const auto dl1 = Clock::now() + 5s;
-    while (!reentrantClosed.load(std::memory_order_acquire) && Clock::now() < dl1) {
+    while (!(rState->reentrantClosed.load(std::memory_order_acquire) &&
+             rState->sawTerminal.load(std::memory_order_acquire)) &&
+           Clock::now() < dl1) {
       std::this_thread::sleep_for(5ms);
     }
-    require(reentrantClosed.load(std::memory_order_acquire),
+    require(rState->reentrantClosed.load(std::memory_order_acquire),
             "AC2_2/SC2_2: reentrant teardown from successful live_compile_report deadlocked or did not fire");
+    require(rState->sawTerminal.load(std::memory_order_acquire),
+            "SC3_3: reentrant teardown did not deliver terminal completed job_update");
 
     // Part 2: GUI-thread teardown sequences terminal `completed` and guarantees
     //         ZERO callbacks arrive after `session.reset()` returns.

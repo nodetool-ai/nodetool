@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace gr::detail {
@@ -50,6 +51,9 @@ public:
   virtual uint64_t nextLiveSessionSeq() = 0;
   virtual void registerLiveSession() = 0;
   virtual void unregisterLiveSession() = 0;
+  // Joins a finished/exiting reentrant LiveSession delivery thread on runner
+  // teardown so no thread is ever detached (SC3_3, native rule #10).
+  virtual void retireFinishedThread(std::jthread thread) = 0;
 };
 
 std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host,

@@ -214,11 +214,13 @@ struct MessageDispatcher : std::enable_shared_from_this<MessageDispatcher> {
   std::function<void(const std::string&)> onMessage;
   bool accepting = true;
   bool started = false;
+  uint64_t lastEmittedReportRev = 0; // guarded by mutex (AC3_4)
   std::jthread worker;
 
   void start(std::function<void(const std::string&)> cb) {
     if (!cb) return;
     std::lock_guard lock(mutex);
+    if (started || !accepting) return;
     onMessage = std::move(cb);
     started = true;
     auto self = shared_from_this();
@@ -262,47 +264,81 @@ struct MessageDispatcher : std::enable_shared_from_this<MessageDispatcher> {
     cv.notify_one();
   }
 
-  void closeAndDrain(std::optional<std::string> terminalMsg) {
-    bool joinWorker = false;
+  // AC3_4: atomically enforce monotonic compile-report revision order at enqueue time.
+  void emitCompileReport(uint64_t revision, std::string text) {
+    {
+      std::lock_guard lock(mutex);
+      if (!accepting || !started) return;
+      if (revision < lastEmittedReportRev) return;
+      lastEmittedReportRev = revision;
+      queue.push_back(std::move(text));
+    }
+    cv.notify_one();
+  }
+
+  // AC3_1/SC3_1 & SC3_3: close admission, enqueue terminal `completed` message
+  // last, and join worker on non-reentrant close. On direct reentrant close
+  // from inside `onMessage`, clear pending non-terminal messages, append
+  // `terminalMsg` so it runs right after the current callback returns, and
+  // transfer the thread handle to `host->retireFinishedThread()` (zero detach).
+  void closeAndDrain(std::optional<std::string> terminalMsg, detail::LiveRunnerHost* host = nullptr) {
+    std::jthread toJoin;
+    std::jthread toRetire;
     {
       std::lock_guard lock(mutex);
       if (!accepting) return;
       accepting = false;
       const bool isSelf = worker.joinable() && (std::this_thread::get_id() == worker.get_id());
       if (isSelf) {
-        // Reentrant teardown from inside user `onMessage`: drop queued messages
-        // and handler immediately so the detached thread exits without invoking
-        // any further callbacks after ~LiveSession() returns.
         queue.clear();
-        onMessage = nullptr;
+        if (started && terminalMsg) {
+          queue.push_back(std::move(*terminalMsg));
+        }
+        toRetire = std::move(worker);
       } else {
         if (started && terminalMsg) {
           queue.push_back(std::move(*terminalMsg));
         }
-        joinWorker = worker.joinable();
+        toJoin = std::move(worker);
       }
     }
     cv.notify_all();
-    if (joinWorker) {
-      worker.join();
-    } else if (worker.joinable()) {
-      worker.detach();
+    if (toJoin.joinable()) {
+      toJoin.join();
+    } else if (toRetire.joinable()) {
+      if (host) {
+        host->retireFinishedThread(std::move(toRetire));
+      } else {
+        toRetire.detach();
+      }
     }
   }
 };
 
 struct PendingMessages {
+  struct Entry {
+    std::optional<uint64_t> compileReportRev;
+    std::string text;
+  };
   std::shared_ptr<MessageDispatcher> dispatcher;
-  std::vector<std::string> items;
+  std::vector<Entry> items;
 
   void push(const Json& msg) {
-    items.push_back(msg.dump(-1, ' ', false, Json::error_handler_t::replace));
+    items.push_back({std::nullopt, msg.dump(-1, ' ', false, Json::error_handler_t::replace)});
+  }
+
+  void pushCompileReport(uint64_t revision, const Json& msg) {
+    items.push_back({revision, msg.dump(-1, ' ', false, Json::error_handler_t::replace)});
   }
 
   void flush() {
     if (!dispatcher) return;
-    for (auto& text : items) {
-      dispatcher->emit(std::move(text));
+    for (auto& entry : items) {
+      if (entry.compileReportRev) {
+        dispatcher->emitCompileReport(*entry.compileReportRev, std::move(entry.text));
+      } else {
+        dispatcher->emit(std::move(entry.text));
+      }
     }
     items.clear();
   }
@@ -454,16 +490,9 @@ std::optional<ConfinedFileMatch> resolveConfinedAssetFile(const std::string& ass
 std::string findMatchingRootDir(const std::vector<host::Root>& roots, const std::string& realPath) {
   std::string best;
   for (const auto& r : roots) {
-    if (r.dir.empty()) continue;
-    // SC2_7: handle filesystem root `/` (or Windows drive root `C:/`) that already
-    // ends with a path separator.
-    const bool endsWithSep = (r.dir.back() == '/' || r.dir.back() == '\\');
-    const bool matches =
-        endsWithSep ? (realPath.rfind(r.dir, 0) == 0)
-                    : (realPath.rfind(r.dir, 0) == 0 &&
-                       (realPath.size() == r.dir.size() || realPath[r.dir.size()] == '/' ||
-                        realPath[r.dir.size()] == '\\'));
-    if (matches && r.dir.size() > best.size()) {
+    // SC3_5: delegate canonical root containment to host::isWithin (handles `/`
+    // and POSIX directory names containing literal backslashes cleanly).
+    if (!r.dir.empty() && host::isWithin(r.dir, realPath) && r.dir.size() > best.size()) {
       best = r.dir;
     }
   }
@@ -670,8 +699,14 @@ struct LiveSession::Impl {
   // so an older successful compile finishing late never overwrites a newer failure report.
   uint64_t latestReportRevision = 0;
   uint64_t nextParamWriteSeq = 1;
+  // AC3_3/SC3_4: separate working allocation (advanced monotonically across
+  // pipelined in-flight candidates to prevent slot collisions) from committed
+  // allocation so rejected-only slots are reclaimed when inFlightCompiles hits 0.
   Json paramAllocation = Json::object();
   bool hasAllocation = false;
+  Json committedParamAllocation = Json::object();
+  bool hasCommittedAllocation = false;
+  size_t inFlightCompiles = 0;
   std::unordered_map<std::string, uint32_t> paramSlotMap;
   std::unordered_map<std::string, PendingHostParam> pendingHostParams;
   std::unordered_map<uint32_t, uint64_t> lastAppliedSlotSeq;
@@ -710,9 +745,9 @@ struct LiveSession::Impl {
         sessionSeqId(h.nextLiveSessionSeq()),
         sessionId(options.sessionId.empty() ? ("live-" + std::to_string(sessionSeqId)) : options.sessionId),
         workflowId(options.workflowId) {
-    if (options.onMessage) {
-      dispatcher->start(options.onMessage);
-    }
+    // AC3_2/SC3_2: do NOT start dispatcher->worker here; openLiveSession()
+    // starts it ONLY after all fallible initialization succeeds so failed opens
+    // never leak a waiting thread or user callback captures.
   }
 
   Json makeNodeErrorJson(const std::string& nodeId, const std::string& detail) const {
@@ -1411,7 +1446,7 @@ struct LiveSession::Impl {
         }
       }
       stateCv.notify_all();
-      if (emitReport) pendingOut.push(makeCompileReportJson(report));
+      if (emitReport) pendingOut.pushCompileReport(report.revision, makeCompileReportJson(report));
       return;
     }
 
@@ -1475,13 +1510,17 @@ struct LiveSession::Impl {
     if (result.contains("allocation") && result["allocation"].is_object()) {
       cand->hasAllocation = true;
       cand->allocation = result["allocation"];
-      // SC2_1: advance the monotonic slot-ID ledger immediately on the single
-      // worker thread so pipelined edits queued before prepare finishes never
-      // allocate the same next slot ID to two distinct parameter identities.
-      // Active paramSlotMap / batch routing remain untouched until prepare commits.
+      // SC2_1 & AC3_3/SC3_4: advance the working slot-ID ledger on the worker
+      // thread while tracking `inFlightCompiles` so pipelined candidates never
+      // collide AND rejected-only slots roll back to `committedParamAllocation`
+      // once no candidates remain in flight.
       std::lock_guard lock(stateMutex);
       paramAllocation = cand->allocation;
       hasAllocation = true;
+      if (audioSession) ++inFlightCompiles;
+    } else if (audioSession) {
+      std::lock_guard lock(stateMutex);
+      ++inFlightCompiles;
     }
     for (const auto& p : plan.at("params")) {
       const auto slot = p.at("slot").get<uint32_t>();
@@ -1545,10 +1584,15 @@ struct LiveSession::Impl {
             failedReport.diagnostics.push_back({nodeId, reason, detail});
             bool emitReport = false;
             {
-              // SC8 & AC2_4/SC2_5: surface candidate error in lastReport only if
-              // revision >= latestReportRevision, WITHOUT clobbering active
-              // paramSlotMap or batch region hashes.
+              // SC8, AC2_4/SC2_5 & AC3_3/SC3_4: surface candidate error only if
+              // revision >= latestReportRevision, leave active routing intact,
+              // and roll back working paramAllocation once no compiles remain in flight.
               std::lock_guard lock(guard->stateMutex);
+              if (guard->inFlightCompiles > 0) --guard->inFlightCompiles;
+              if (guard->inFlightCompiles == 0) {
+                guard->paramAllocation = guard->committedParamAllocation;
+                guard->hasAllocation = guard->hasCommittedAllocation;
+              }
               if (failedReport.revision >= guard->latestReportRevision) {
                 guard->latestReportRevision = failedReport.revision;
                 guard->lastReport = failedReport;
@@ -1556,7 +1600,7 @@ struct LiveSession::Impl {
               }
             }
             guard->stateCv.notify_all();
-            if (emitReport) pending.push(guard->makeCompileReportJson(failedReport));
+            if (emitReport) pending.pushCompileReport(failedReport.revision, guard->makeCompileReportJson(failedReport));
           };
 
           // Step A: Stage & validate audio plan without mutating ParamTable or publishing.
@@ -1612,6 +1656,11 @@ struct LiveSession::Impl {
           bool emitAcceptedReport = false;
           guard->audioSession->commitPreparedPlanOnPrepareThread([&]() {
             std::lock_guard lock(guard->stateMutex);
+            if (guard->inFlightCompiles > 0) --guard->inFlightCompiles;
+            if (cand->hasAllocation) {
+              guard->committedParamAllocation = cand->allocation;
+              guard->hasCommittedAllocation = true;
+            }
             guard->paramSlotMap = cand->paramSlotMap;
             for (const auto& [key, slot] : guard->paramSlotMap) {
               auto pend = guard->pendingHostParams.find(key);
@@ -1675,7 +1724,7 @@ struct LiveSession::Impl {
 #endif
           guard->latestPublishedRevision.store(cand->revision, std::memory_order_release);
           guard->stateCv.notify_all();
-          if (emitAcceptedReport) pending.push(guard->makeCompileReportJson(cand->report));
+          if (emitAcceptedReport) pending.pushCompileReport(cand->revision, guard->makeCompileReportJson(cand->report));
 
           // Cancel superseded batch jobs and submit newly dirtied batch subgraphs
           // only after the plan has committed (SC8).
@@ -1869,7 +1918,7 @@ struct LiveSession::Impl {
         {"job_id", sessionId},
         {"workflow_id", workflowId},
     };
-    dispatcher->closeAndDrain(terminalMsg.dump(-1, ' ', false, Json::error_handler_t::replace));
+    dispatcher->closeAndDrain(terminalMsg.dump(-1, ' ', false, Json::error_handler_t::replace), &host);
     if (registered) {
       registered = false;
       host.unregisterLiveSession();
@@ -2398,6 +2447,12 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
 
   host.registerLiveSession();
   impl->registered = true;
+
+  // AC3_2/SC3_2: start MessageDispatcher ONLY after all fallible initialization
+  // succeeds so failed openLive() never leaks a waiting thread or user captures.
+  if (impl->options.onMessage) {
+    impl->dispatcher->start(impl->options.onMessage);
+  }
 
   // Section 14.1: emit initial job_update running message before live_stats can fire.
   const Json runningMsg{
