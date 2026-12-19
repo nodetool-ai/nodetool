@@ -1,6 +1,7 @@
 #pragma once
 #include <nodetool/core/lane.h>
 #include <nodetool/runs/reconnect_policy.h>
+#include "model/generated/NodeEditorSchema.h"
 #include <nodetool/runs/runs.h>
 #include <QHash>
 #include <QJsonObject> // json-boundary: run messages arrive as JSON from both run backends
@@ -8,6 +9,7 @@
 #include <QSet>
 #include <QString>
 #include <QVariant>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <deque>
@@ -66,6 +68,28 @@ public:
   static QString guestBundlePath();
   // Shared in-process GraphRunner for the guest bundle, or null. UI thread only.
   static std::shared_ptr<gr::GraphRunner> localRunner();
+  // This tab's configured GraphRunner (including daemon asset resolver & workspace
+  // context when setLocalHost has bound a daemon host). UI thread only.
+  std::shared_ptr<gr::GraphRunner> runner() const { return m_runner; }
+  bool allowsProjectLocally(const QString &project) const {
+    return m_allowAnyProject || isPersonalProject(project);
+  }
+  bool allowsAnyProjectLocally() const { return m_allowAnyProject; }
+  // Local asset directory path used for non-daemon local asset checks (pure path lookup).
+  static QString localAssetDirectory();
+  // Pure in-memory scan of effective merged node properties (matching serializeGraphJson)
+  // collecting unique asset IDs referenced by active (non-bypassed) nodes.
+  static QSet<QString> collectGraphLiveAssetIds(const schema::Graph &graph);
+  // Single-pass filesystem verification safe to call on a background worker thread.
+  // Returns false early when `cancel` is signalled.
+  static bool verifyLiveAssetsExistInDir(const QSet<QString> &ids,
+                                         const QString &assetDir,
+                                         const std::shared_ptr<std::atomic<bool>> &cancel = nullptr);
+  // Convenience wrapper for tests combining collectGraphLiveAssetIds + verifyLiveAssetsExistInDir.
+  static bool liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir);
+  // Live-session admission: checks runner readiness, project locality, and local
+  // asset presence without rejecting live-domain nodes via finite GraphRunner::canRun().
+  bool admitsLiveLocally(const schema::Graph &graph, const QString &project, QString *reason = nullptr) const;
   // runs::local::finishHostJobs: gives native host jobs of local runs until
   // `deadline`. Returns how many lane threads still run a job. While any
   // does, the caller ends the process with std::quick_exit.
@@ -143,6 +167,7 @@ private:
   nodetool::runs::LinkState m_link = nodetool::runs::LinkState::Down;
   int m_attempt = 0;
   bool m_everReady = false;
+  bool m_allowAnyProject = false;
   QHash<QString, TrackedRun> m_runs;
   QSet<QString> m_inProcess;
   quint64 m_order = 0;

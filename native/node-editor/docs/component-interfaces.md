@@ -265,12 +265,12 @@ That is a separate decision, not part of this refactor.
 ```
 
 <!-- BEGIN GENERATED: scripts/component-interfaces.mjs -->
-Scanned 82 files in `qml/`. 0 read a root context property, 0 of them read the editor window. `EditorWindow.h` exposes 11 properties and 12 invokable methods or slots (23 members) and 14 signals.
+Scanned 79 files in `qml/`. 0 read a root context property, 0 of them read the editor window. `EditorWindow.h` exposes 11 properties and 17 invokable methods or slots (28 members) and 16 signals.
 
 | File | Editor members | Other context properties |
 |---|---:|---|
 
-Files where a local `id` hides a context property, so their reads are local: CodePropertyEditor.qml (`editor`), InlinePropertyEditor.qml (`editor`).
+Files where a local `id` hides a context property, so their reads are local: InlinePropertyEditor.qml (`editor`).
 
 ### Members by file
 
@@ -281,5 +281,5 @@ Files where a local `id` hides a context property, so their reads are local: Cod
 
 - **Leaves the window** (0 members, read by 0 files: )
 
-Members no QML file reads (C++ callers only, or dead): `action`, `askAgent`, `askRunAgent`, `cancelCatalogPlacement`, `catalogAtPointer`, `closeAllTabs`, `closeOtherTabs`, `emptyCanvas`, `focusCanvas`, `graphSummary`, `hasUnsavedChanges`, `layoutOverlays`, `openChild`, `outputMedia`, `runActive`, `saveState`, `serverSaveState`, `serverSyncAvailable`, `serverSyncNeedsAttention`, `setProperty`, `setup`, `showToolTip`, `toggleChat`.
+Members no QML file reads (C++ callers only, or dead): `action`, `cancelCatalogPlacement`, `catalogAtPointer`, `closeAllTabs`, `closeOtherTabs`, `emptyCanvas`, `finishQueueMove`, `focusCanvas`, `graphSummary`, `hasUnsavedChanges`, `layoutOverlays`, `moveQueue`, `nudgeQueue`, `openChild`, `outputMedia`, `positionPriceChip`, `reportError`, `resetQueuePosition`, `runActive`, `saveState`, `schedulePanelChanged`, `serverSaveState`, `serverSyncAvailable`, `serverSyncNeedsAttention`, `setProperty`, `setup`, `showToolTip`, `stopAgentEditing`.
 <!-- END GENERATED -->

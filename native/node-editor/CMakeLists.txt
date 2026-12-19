@@ -83,6 +83,7 @@ add_library(node_editor_interfaces STATIC
  src/interfaces/EditorCommands.cpp src/interfaces/EditorCommands.h
  src/interfaces/Selection.cpp src/interfaces/Selection.h
  src/interfaces/RunState.cpp src/interfaces/RunState.h
+ src/interfaces/LiveSessionState.cpp src/interfaces/LiveSessionState.h
  src/interfaces/Viewport.cpp src/interfaces/Viewport.h
  src/interfaces/FirstWorkflowGuide.cpp src/interfaces/FirstWorkflowGuide.h
  src/interfaces/Assign.h
@@ -159,6 +160,12 @@ if(BUILD_TESTING)
     nodetool_use_ui_primitives(node_editor_examples_panel_tests)
     add_test(NAME node_editor_examples_panel COMMAND node_editor_examples_panel_tests)
     set_tests_properties(node_editor_examples_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    # LiveTransportPanel.qml with a fixture LiveSessionState: no EditorWindow or runner.
+    qt_add_executable(node_editor_live_transport_component_tests tests/ui/LiveTransportPanelComponentTest.cpp)
+    target_link_libraries(node_editor_live_transport_component_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin Qt6::Quick Qt6::Test)
+    nodetool_use_ui_primitives(node_editor_live_transport_component_tests)
+    add_test(NAME node_editor_live_transport_component COMMAND node_editor_live_transport_component_tests)
+    set_tests_properties(node_editor_live_transport_component PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # WorkflowBrowser.qml with a fixture browser, panel layout and status: no
     # EditorWindow, graph runner, QtNodes or server.
     qt_add_executable(node_editor_workflow_browser_component_tests tests/ui/WorkflowBrowserComponentTest.cpp)
@@ -339,6 +346,9 @@ add_library(node_editor_core STATIC
  src/run/BugReport.cpp src/run/BugReport.h
  src/run/OutputCollectionModel.cpp src/run/OutputCollectionModel.h
  src/run/NodeRuntimeModel.cpp src/run/NodeRuntimeModel.h
+ src/run/LiveSessionBackend.h
+ src/run/LiveSessionController.cpp src/run/LiveSessionController.h
+ src/ui/LivePicturePanel.cpp src/ui/LivePicturePanel.h
  src/media/MediaResolver.cpp src/media/MediaResolver.h
  src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
  src/mcp/EditorMcpJson.h src/mcp/EditorMcpProxy.cpp src/mcp/EditorMcpProxy.h
@@ -359,6 +369,12 @@ target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(NODE_EDITOR_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
 target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner PkgConfig::NODE_EDITOR_FFMPEG)
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(node_editor_core PRIVATE src/ui/LiveSurfaceMac.h src/ui/LiveSurfaceMac.mm)
+    set_source_files_properties(src/ui/LiveSurfaceMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(node_editor_core PRIVATE "-framework AppKit" "-framework QuartzCore")
+endif()
 target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_mcp_code nodetool_mcp_local)
 target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
@@ -1065,6 +1081,12 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    qt_add_executable(node_editor_live_session_tests tests/ui/LiveSessionUiTest.cpp)
+    target_link_libraries(node_editor_live_session_tests PRIVATE node_editor_core Qt6::Test)
+    target_compile_definitions(node_editor_live_session_tests PRIVATE GUEST_BUNDLE="${NODETOOL_GUEST_BUNDLE}")
+    nodetool_use_ui_primitives(node_editor_live_session_tests)
+    add_test(NAME node_editor_live_session COMMAND node_editor_live_session_tests)
+    set_tests_properties(node_editor_live_session PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     qt_add_executable(node_editor_selection_presentation_tests tests/ui/SelectionPresentationTest.cpp)
     target_link_libraries(node_editor_selection_presentation_tests PRIVATE node_editor_core Qt6::Test)
     nodetool_use_ui_primitives(node_editor_selection_presentation_tests)

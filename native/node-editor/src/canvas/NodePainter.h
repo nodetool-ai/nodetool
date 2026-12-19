@@ -35,6 +35,7 @@ struct CardPaintState {
   bool focused = false;
   bool readOnly = false;
   bool bypassed = false;
+  bool live = false;
   bool grouped = false;
   bool runningShown = false;
   bool runtimeConnected = false;

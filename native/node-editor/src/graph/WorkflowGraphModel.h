@@ -90,6 +90,9 @@ public:
   bool runningShown(QtNodes::NodeId id) const { return runningShown_.contains(resourceId(id)); }
   static constexpr int runningDelayMs = 300;
   void setCanvasMediaNodes(const QSet<QString> &nodes);
+  // Nodes currently running inside the active realtime LiveSession (WP20).
+  void setLiveNodes(const QSet<QString> &nodes);
+  bool isLiveNode(QtNodes::NodeId id) const { return liveNodes_.contains(resourceId(id)); }
   // The secrets the account has set. Until `known`, no card warns about a
   // missing key, as useApiKeyValidation waits for the credential check.
   // The node keyboard navigation has reached (web NodeFocusStore): drawn with
@@ -254,6 +257,7 @@ private:
   QImage paintMask(const QString &resource, const QJsonObject &data) const; // json-boundary: dynamic node data map
   void writePaintMask(QtNodes::NodeId id, const QString &mask, const QImage &image);
   QSet<QString> canvasMediaNodes_;
+  QSet<QString> liveNodes_;
   QSet<QString> configuredSecrets_;
   bool secretsKnown_ = false;
   QSet<QString> secretKeys_;

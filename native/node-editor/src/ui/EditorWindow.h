@@ -21,6 +21,7 @@
 #include "interfaces/EditorCommands.h"
 #include "interfaces/Selection.h"
 #include "interfaces/RunState.h"
+#include "interfaces/LiveSessionState.h"
 #include "interfaces/Viewport.h"
 #include "interfaces/FirstWorkflowGuide.h"
 #include "interfaces/WorkflowHeader.h"
@@ -42,6 +43,8 @@
 #include <nodetool/qt/receiver.h>
 #include "run/BugReport.h"
 #include "run/RunOutputModel.h"
+#include "run/LiveSessionBackend.h"
+#include "run/LiveSessionController.h"
 #include "RunTraceController.h"
 #include "run/NodeRuntimeModel.h"
 #include "media/MediaResolver.h"
@@ -61,6 +64,7 @@
 #include "run/PreviewSourceAssets.h"
 #include <QMainWindow>
 #include <QPointer>
+#include <atomic>
 class QTimer;
 class QDialog;
 class QMenu;
@@ -72,7 +76,7 @@ class QStackedWidget;
 namespace nodetool {
 class CanvasOverlay;
 struct EntryMenuRequest;
-namespace node_editor { class LineageLayer; }
+namespace node_editor { class LineageLayer; class LivePicturePanel; }
 class InlinePropertyPresenter;
 class InlineTitlePresenter;
 class CanvasMediaPresenter;
@@ -155,6 +159,15 @@ public:
     node_editor::Viewport *viewport() { return activeEditor() == this ? &viewport_ : activeEditor()->viewport(); }
     node_editor::FirstWorkflowGuide *firstWorkflowGuide() { return activeEditor() == this ? &firstWorkflowGuide_ : activeEditor()->firstWorkflowGuide(); }
     node_editor::RunState *runState() { return activeEditor() == this ? &runState_ : activeEditor()->runState(); }
+    node_editor::LiveSessionState *liveSessionState() { return activeEditor() == this ? &liveSessionState_ : activeEditor()->liveSessionState(); }
+    node_editor::LiveSessionController *liveSessionController();
+    node_editor::LivePicturePanel *livePicturePanel();
+    bool liveSessionActive() const;
+    bool liveOpenPending() const;
+    bool openLiveSession(QString *error = nullptr);
+    void closeLiveSession();
+    void setLiveSessionFactory(node_editor::LiveSessionFactory factory);
+    void setLiveSessionPreferences(const node_editor::LiveSessionPreferences &preferences);
     node_editor::NodeInspector *nodeInspector() { return activeEditor() == this ? &nodeInspector_ : activeEditor()->nodeInspector(); }
     void syncPackSetup();
   void setupAction(const QString &name);
@@ -459,6 +472,8 @@ signals:
   void catalogChanged();
   // Tests observe that one selection change syncs the inspector once.
   void inspectorSynced();
+  // Tests observe off-GUI-thread live asset preflight scheduling and retry count.
+  void liveAssetPreflightScheduled(int retryCount);
 
 protected:
   bool eventFilter(QObject *, QEvent *) override;
@@ -510,6 +525,11 @@ private:
   void sendLiveEdits();
   // Sends one value that is not in the document yet, such as a slider draft.
   void sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value); // json-boundary: dynamic property value
+  // Restores the committed value when a live slider draft is cancelled (Escape / focus loss).
+  void cancelLiveDraft(const QString &node, const QString &name);
+  void scheduleLiveAssetPreflight(std::uint64_t requestId, const QSet<QString> &assetIds, int retryCount);
+  void finishOpenLiveSession(std::uint64_t requestId, bool preflightAssetsOk, const QSet<QString> &checkedAssetIds,
+                             int retryCount);
   void setScrubbing(bool scrubbing);
   void showDynamicPortDialog(const QString &id, bool output, const QString &name, const QRectF &sceneAnchor);
   void clearDynamicPortDialogs();
@@ -653,6 +673,8 @@ private:
   QDockWidget *ensureExamplesDock();
   QDockWidget *ensureInspectorDock();
   QDockWidget *ensureOutputDock();
+  QDockWidget *ensureLiveDock();
+  node_editor::LiveSessionController *ensureLiveController();
   void syncNodeInspector();
   void syncDocumentTabs();
   void syncNotifications();
@@ -846,6 +868,9 @@ private:
     node_editor::EditorCommands editorCommands_;
     node_editor::Selection selection_;
     node_editor::RunState runState_;
+    // What this tab's LiveTransportPanel reads and does. Owned by value, UI thread,
+    // destroyed with the tab after livePanel_ and liveController_.
+    node_editor::LiveSessionState liveSessionState_;
     // What this tab's zoom readout, mini-map buttons and their popups read
     // about the view. Owned by value, UI thread, destroyed with the tab.
     node_editor::Viewport viewport_;
@@ -1029,6 +1054,19 @@ private:
   node_editor::ChildSourceLoader childSources_;
     node_editor::DocumentPickerController documentPicker_;
   QDockWidget *outputDock_ = nullptr;
+  struct LiveOpenBridge {
+      // Touched on the UI thread only; nulled in closeLiveSession() and ~EditorWindow().
+      EditorWindow *owner = nullptr;
+      // Atomic cancel flag read on the preflight worker thread and set on UI thread.
+      std::atomic<bool> cancelled{false};
+  };
+  QDockWidget *liveDock_ = nullptr;
+  QPointer<node_editor::LivePicturePanel> livePanel_;
+  std::unique_ptr<node_editor::LiveSessionController> liveController_;
+  std::shared_ptr<LiveOpenBridge> liveOpenBridge_ = std::make_shared<LiveOpenBridge>();
+  bool liveCustomFactory_ = false;
+  bool liveOpenPending_ = false;
+  std::uint64_t liveOpenRequestId_ = 0;
   WorkflowGraphModel model_;
   std::unique_ptr<QuickCanvas> canvas_;
   QVector<node_editor::schema::NodeMetadata> metadata_;

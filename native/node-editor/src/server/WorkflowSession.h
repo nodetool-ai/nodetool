@@ -65,6 +65,13 @@ public:
   static size_t finishLocalRunJobs(std::chrono::steady_clock::time_point deadline);
   // Supported graphs run in this process, with or without a server.
   bool localRunnerReady() const;
+  // This tab's configured GraphRunner (with daemon asset/workspace hooks when local).
+  std::shared_ptr<gr::GraphRunner> localGraphRunner() const;
+  // Project/workspace admission check for local live sessions (in-memory only).
+  bool allowsProjectLocally(const schema::WorkflowResponse &snapshot, QString *reason = nullptr) const;
+  bool allowsAnyProjectLocally() const { return m_runs.allowsAnyProjectLocally(); }
+  // Full local live-session admission check (runner readiness, project, and local assets).
+  bool admitsLiveLocally(const schema::WorkflowResponse &snapshot, QString *reason = nullptr) const;
   // Whether the in-process runner supports this node's type and the open
   // workflow may run in process. The runner writes into Personal's folder, so
   // a workflow of another project runs on the server. It reads assets only

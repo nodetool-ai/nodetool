@@ -868,7 +868,7 @@ bool EditorWindow::menuActionEnabled(const QString &name) const {
  if (name.startsWith("Focus ") && name != "Focus node") { return document_.nodeCount() > 0; }
  if (!quickAddNodeType(name).isEmpty()) { return !readOnly() && knownNodeType(quickAddNodeType(name)); }
  if ((name == "Run" || name == "Stop") && inlineChild_ && childParent_) { return workflowHost()->menuActionEnabled(name); }
- if (name == "Stop") { return runActive() && (session_.connected() || session_.runsInProcess(run_)); }
+ if (name == "Stop") { return liveSessionActive() || liveOpenPending() || (runActive() && (session_.connected() || session_.runsInProcess(run_))); }
  if (name == "Undo") { return !readOnly() && document_.undoStack()->canUndo(); }
  if (name == "Redo") { return !readOnly() && document_.undoStack()->canRedo(); }
  if (name == "Copy") { return count > 0; }

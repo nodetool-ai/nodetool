@@ -198,6 +198,18 @@ bool CanvasInteraction::viewportKeyPress(int key, Qt::KeyboardModifiers keyModif
     }
   }
   if (key == Qt::Key_Escape) {
+    if (sliderNode_ != InvalidNodeId) {
+      finishSlider(false);
+      return true;
+    }
+    if (cropNode_ != InvalidNodeId) {
+      finishCrop(false);
+      return true;
+    }
+    if (paintNode_ != InvalidNodeId) {
+      finishPaint(false);
+      return true;
+    }
     if (host.runActive()) { host.action("Stop"); }
     invalidateViewportGesture();
     resetDraftConnection();
@@ -1189,14 +1201,18 @@ void CanvasInteraction::finishSlider(bool commit) {
   const auto id = sliderNode_;
   const auto name = sliderProperty_;
   const auto value = sliderValue_;
+  const auto origin = sliderOrigin_;
   sliderNode_ = InvalidNodeId;
   sliderProperty_.clear();
   knobDrag_ = false;
   host_.repaintNode(id);
+  if (!commit && model_.nodeExists(id) && value != origin && !isCardControl(name)) {
+    emit sliderDraftCancelled(id, name);
+  }
   // One drag commits one value, so a single undo step reverts it.
-  if (commit && model_.nodeExists(id) && value != sliderOrigin_ && isCardControl(name)) {
+  if (commit && model_.nodeExists(id) && value != origin && isCardControl(name)) {
     model_.setCardControl(id, name, value);
-  } else if (commit && model_.nodeExists(id) && value != sliderOrigin_ && model_.commit) {
+  } else if (commit && model_.nodeExists(id) && value != origin && model_.commit) {
     model_.commit(model_.propertyCommand(id, name, value));
   }
 }

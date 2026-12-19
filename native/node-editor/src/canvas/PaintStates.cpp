@@ -33,6 +33,7 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
       .focused = !model.focusedNode().isEmpty() && model.focusedNode() == model.resourceId(id),
       .readOnly = model.readOnly(),
       .bypassed = model.bypassed(id),
+      .live = kind == CardKind::Node && model.isLiveNode(id),
       .grouped = model.depth(id) > 0,
       .runningShown = running,
       .runtimeConnected = model.runtimeConnected(),
