@@ -65,6 +65,7 @@ import {
   isAspectRatio,
   isFullResourceId,
   isShortResourceId,
+  linkBeatsToShots,
   productionRequirement
 } from "@nodetool-ai/protocol";
 import type { ScriptAssemblyInput } from "@nodetool-ai/timeline";
@@ -2373,6 +2374,24 @@ function applyBoardOp(
       if (!shot) throw new Error(`No shot matches "${target}".`);
       const updated = applyShotFields(shot, args, doc.shots);
       doc.shots = doc.shots.map((s) => (s.id === shot.id ? updated : s));
+      if (doc.beats && doc.beats.length > 0) {
+        doc.beats = doc.beats.map((beat) => {
+          if (beat.shot_id !== shot.id) return beat;
+          return {
+            ...beat,
+            ...(args["action"] !== undefined ? { line: updated.action } : {}),
+            ...(args["slug"] !== undefined && updated.slug?.trim()
+              ? { label: updated.slug.trim() }
+              : {}),
+            ...(args["duration_seconds"] !== undefined
+              ? { duration_seconds: updated.duration_seconds }
+              : {}),
+            ...(args["entity_ids"] !== undefined
+              ? { entity_ids: updated.entity_ids }
+              : {})
+          };
+        });
+      }
       return { id: updated.id, action: updated.action };
     }
 
@@ -2399,6 +2418,11 @@ function applyBoardOp(
               : s
           )
       );
+      if (doc.beats && doc.beats.length > 0) {
+        doc.beats = doc.beats.map((beat) =>
+          beat.shot_id === shot.id ? { ...beat, shot_id: null } : beat
+        );
+      }
       return uncovered.length > 0
         ? { removed: shot.id, uncovered }
         : { removed: shot.id };
@@ -2419,6 +2443,26 @@ function applyBoardOp(
       const [moved] = ordered.splice(from, 1);
       ordered.splice(to, 0, moved);
       doc.shots = renumberShots(ordered);
+      if (doc.beats && doc.beats.length > 0) {
+        const shotPos = new Map(doc.shots.map((s, idx) => [s.id, idx]));
+        const linkedSlots: number[] = [];
+        const linkedBeats: StoryboardBeat[] = [];
+        doc.beats.forEach((beat, pos) => {
+          if (beat.shot_id && shotPos.has(beat.shot_id)) {
+            linkedSlots.push(pos);
+            linkedBeats.push(beat);
+          }
+        });
+        linkedBeats.sort(
+          (a, b) =>
+            (shotPos.get(a.shot_id!) ?? 0) - (shotPos.get(b.shot_id!) ?? 0)
+        );
+        const reordered = [...doc.beats];
+        linkedSlots.forEach((pos, idx) => {
+          reordered[pos] = linkedBeats[idx];
+        });
+        doc.beats = reordered;
+      }
       return { id: shot.id, index: to };
     }
 
@@ -2577,6 +2621,26 @@ function applyBoardOp(
       });
       current[idx] = updated;
       doc.beats = current;
+      if (updated.shot_id) {
+        doc.shots = doc.shots.map((s) => {
+          if (s.id !== updated.shot_id) return s;
+          return {
+            ...s,
+            ...(args["line"] !== undefined ? { action: updated.line } : {}),
+            ...(args["label"] !== undefined && updated.label.trim()
+              ? { slug: updated.label.trim() }
+              : {}),
+            ...(args["duration_seconds"] !== undefined ||
+            args["durationSeconds"] !== undefined
+              ? { duration_seconds: updated.duration_seconds }
+              : {}),
+            ...(args["entity_ids"] !== undefined ||
+            args["entityIds"] !== undefined
+              ? { entity_ids: updated.entity_ids }
+              : {})
+          };
+        });
+      }
       return { id: updated.id, index: idx, label: updated.label };
     }
 
@@ -2591,6 +2655,21 @@ function applyBoardOp(
       }
       const [removed] = current.splice(idx, 1);
       doc.beats = current;
+      if (removed.shot_id) {
+        const linked = doc.shots.find((s) => s.id === removed.shot_id);
+        const hasMedia = Boolean(
+          linked &&
+            (linked.keyframe ||
+              linked.clip ||
+              (linked.keyframe_versions?.length ?? 0) > 0 ||
+              (linked.clip_versions?.length ?? 0) > 0)
+        );
+        if (linked && !hasMedia) {
+          doc.shots = renumberShots(
+            doc.shots.filter((s) => s.id !== linked.id)
+          );
+        }
+      }
       return { removed: removed.id, remaining: current.length };
     }
 
@@ -3747,6 +3826,9 @@ const directStoryboard: CapabilityExport = {
         next.screenplay.aspect_ratio = next.aspectRatio;
       }
       if (screenplay.genre) next.genre = screenplay.genre;
+      if (next.beats && next.beats.length > 0) {
+        next.beats = linkBeatsToShots(next.beats, next.shots);
+      }
 
       const saved = await Storyboard.updateFieldsIfUnchanged(
         current.row.id,

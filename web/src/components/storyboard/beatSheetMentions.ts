@@ -107,7 +107,7 @@ export function beatsFromShots(shots: readonly Shot[]): StoryboardBeat[] {
 }
 
 /** Ids of the entities a line names, in reading order and without repeats. */
-function mentionedEntityIds(
+export function mentionedEntityIds(
   line: string,
   entities: readonly Entity[]
 ): string[] {

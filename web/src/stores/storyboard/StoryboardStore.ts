@@ -671,6 +671,116 @@ const sameShots = (a: readonly Shot[], b: readonly Shot[]): boolean =>
  * `0..n-1`, and drop every scene no shot is in. Returns null when neither
  * shots nor scenes moved, so a no-op records no undo entry.
  */
+/**
+ * Reconcile beat links and order after a structural shot change: drop dangling
+ * `shot_id`s when a shot is deleted, and keep linked beats in the same order as
+ * their shots while leaving unlinked beats in place.
+ */
+const syncBeatsAfterStructural = (
+  beats: readonly StoryboardBeat[] | undefined,
+  nextShots: readonly Shot[]
+): StoryboardBeat[] | undefined => {
+  if (!beats || beats.length === 0) {
+    return beats ? [...beats] : undefined;
+  }
+  const shotIndexById = new Map(
+    nextShots.map((shot, idx) => [shot.id, idx])
+  );
+  let changed = false;
+  const cleaned = beats.map((beat) => {
+    if (beat.shot_id && !shotIndexById.has(beat.shot_id)) {
+      changed = true;
+      return { ...beat, shot_id: null };
+    }
+    return beat;
+  });
+  const linkedPositions: number[] = [];
+  const linkedBeats: StoryboardBeat[] = [];
+  cleaned.forEach((beat, pos) => {
+    if (beat.shot_id && shotIndexById.has(beat.shot_id)) {
+      linkedPositions.push(pos);
+      linkedBeats.push(beat);
+    }
+  });
+  const sortedLinked = [...linkedBeats].sort(
+    (a, b) =>
+      (shotIndexById.get(a.shot_id!) ?? 0) -
+      (shotIndexById.get(b.shot_id!) ?? 0)
+  );
+  const reordered = [...cleaned];
+  linkedPositions.forEach((pos, idx) => {
+    if (reordered[pos] !== sortedLinked[idx]) {
+      changed = true;
+      reordered[pos] = sortedLinked[idx];
+    }
+  });
+  return changed ? reordered : (beats as StoryboardBeat[]);
+};
+
+/**
+ * Propagate editable shot fields back onto any beat linked to `shotId`.
+ */
+const syncBeatsAfterShotPatch = (
+  beats: readonly StoryboardBeat[] | undefined,
+  shotId: string,
+  patch: Partial<Shot>
+): StoryboardBeat[] | undefined => {
+  if (!beats || beats.length === 0) {
+    return beats ? [...beats] : undefined;
+  }
+  if (
+    patch.action === undefined &&
+    patch.slug === undefined &&
+    patch.duration_seconds === undefined &&
+    patch.entity_ids === undefined
+  ) {
+    return beats as StoryboardBeat[];
+  }
+  let changed = false;
+  const next = beats.map((beat) => {
+    if (beat.shot_id !== shotId) {
+      return beat;
+    }
+    const updated: StoryboardBeat = { ...beat };
+    if (patch.action !== undefined && patch.action !== beat.line) {
+      updated.line = patch.action;
+      changed = true;
+    }
+    if (
+      patch.slug !== undefined &&
+      patch.slug.trim().length > 0 &&
+      patch.slug.trim() !== beat.label
+    ) {
+      updated.label = patch.slug.trim();
+      changed = true;
+    }
+    if (
+      patch.duration_seconds !== undefined &&
+      patch.duration_seconds !== beat.duration_seconds
+    ) {
+      updated.duration_seconds = patch.duration_seconds;
+      changed = true;
+    }
+    if (
+      patch.entity_ids !== undefined &&
+      !isEqual(beat.entity_ids ?? [], patch.entity_ids)
+    ) {
+      updated.entity_ids = [...patch.entity_ids];
+      changed = true;
+    }
+    return updated;
+  });
+  return changed ? next : (beats as StoryboardBeat[]);
+};
+
+const hasShotRenderedMedia = (shot: Shot): boolean =>
+  Boolean(
+    shot.keyframe ||
+      shot.clip ||
+      (shot.keyframe_versions && shot.keyframe_versions.length > 0) ||
+      (shot.clip_versions && shot.clip_versions.length > 0)
+  );
+
 const structural = (
   board: StoryboardBoard,
   shots: readonly Shot[],
@@ -695,7 +805,15 @@ const structural = (
   if (sameShots(next, board.shots) && sameScenes) {
     return null;
   }
-  return withScenes({ ...board, shots: next }, kept);
+  const syncedBeats = syncBeatsAfterStructural(board.beats, next);
+  return withScenes(
+    {
+      ...board,
+      shots: next,
+      ...(syncedBeats !== undefined ? { beats: syncedBeats } : {})
+    },
+    kept
+  );
 };
 
 /**
@@ -768,9 +886,11 @@ const patchShot = (
     }
     return next;
   };
+  const syncedBeats = syncBeatsAfterShotPatch(board.beats, shotId, patch);
   return {
     ...board,
-    shots: board.shots.map((s) => (s.id === shotId ? patched(s) : s))
+    shots: board.shots.map((s) => (s.id === shotId ? patched(s) : s)),
+    ...(syncedBeats !== undefined ? { beats: syncedBeats } : {})
   };
 };
 
@@ -1207,26 +1327,91 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
 
   updateBeat: (boardId, beatId, patch) =>
     set((state) =>
-      withBoard(state, boardId, (b) => {
-        const current = b.beats ?? [];
-        const idx = current.findIndex((entry) => entry.id === beatId);
-        if (idx === -1) return null;
-        const updated: StoryboardBeat = { ...current[idx], ...patch };
-        if (isEqual(current[idx], updated)) return null;
-        const next = [...current];
-        next[idx] = updated;
-        return { ...b, beats: next };
-      })
+      withBoard(
+        state,
+        boardId,
+        (b) => {
+          const current = b.beats ?? [];
+          const idx = current.findIndex((entry) => entry.id === beatId);
+          if (idx === -1) return null;
+          const updated: StoryboardBeat = { ...current[idx], ...patch };
+          if (isEqual(current[idx], updated)) return null;
+          const nextBeats = [...current];
+          nextBeats[idx] = updated;
+
+          let nextShots = b.shots;
+          const linkedShotId = updated.shot_id ?? null;
+          if (linkedShotId) {
+            const shotIdx = b.shots.findIndex((s) => s.id === linkedShotId);
+            if (shotIdx !== -1) {
+              const target = b.shots[shotIdx];
+              const shotPatch: Partial<Shot> = {};
+              if (patch.line !== undefined && patch.line !== target.action) {
+                shotPatch.action = patch.line;
+              }
+              if (
+                patch.label !== undefined &&
+                patch.label.trim().length > 0 &&
+                patch.label.trim() !== (target.slug ?? "")
+              ) {
+                shotPatch.slug = patch.label.trim();
+              }
+              if (
+                patch.duration_seconds !== undefined &&
+                patch.duration_seconds !== target.duration_seconds
+              ) {
+                shotPatch.duration_seconds = patch.duration_seconds;
+              }
+              if (
+                patch.entity_ids !== undefined &&
+                !isEqual(target.entity_ids ?? [], patch.entity_ids)
+              ) {
+                shotPatch.entity_ids = [...patch.entity_ids];
+              }
+              if (Object.keys(shotPatch).length > 0) {
+                nextShots = b.shots.map((s) =>
+                  s.id === linkedShotId
+                    ? sanitizeShotModelRefs({ ...s, ...shotPatch })
+                    : s
+                );
+              }
+            }
+          }
+
+          return { ...b, beats: nextBeats, shots: nextShots };
+        },
+        {
+          coalesceKey: `beat:${beatId}:${Object.keys(patch).sort().join(",")}`
+        }
+      )
     ),
 
   removeBeat: (boardId, beatId) =>
     set((state) =>
       withBoard(state, boardId, (b) => {
         const current = b.beats ?? [];
-        if (!current.some((entry) => entry.id === beatId)) return null;
+        const removed = current.find((entry) => entry.id === beatId);
+        if (!removed) return null;
+        const nextBeats = current.filter((entry) => entry.id !== beatId);
+        const linkedShot = removed.shot_id
+          ? b.shots.find((s) => s.id === removed.shot_id)
+          : undefined;
+        if (linkedShot && !hasShotRenderedMedia(linkedShot)) {
+          const nextBoard = structural(
+            { ...b, beats: nextBeats },
+            b.shots.filter((s) => s.id !== linkedShot.id)
+          );
+          if (nextBoard) {
+            return {
+              ...nextBoard,
+              activeShotId:
+                b.activeShotId === linkedShot.id ? null : b.activeShotId
+            };
+          }
+        }
         return {
           ...b,
-          beats: current.filter((entry) => entry.id !== beatId)
+          beats: nextBeats
         };
       })
     ),
@@ -1239,10 +1424,42 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         if (from === -1) return null;
         const clamped = Math.max(0, Math.min(current.length - 1, toIndex));
         if (from === clamped) return null;
-        const next = [...current];
-        const [item] = next.splice(from, 1);
-        next.splice(clamped, 0, item);
-        return { ...b, beats: next };
+        const nextBeats = [...current];
+        const [item] = nextBeats.splice(from, 1);
+        nextBeats.splice(clamped, 0, item);
+
+        const desiredShotOrder = nextBeats
+          .map((beat) => beat.shot_id)
+          .filter((id): id is string => Boolean(id));
+        if (desiredShotOrder.length > 1) {
+          const shotById = new Map(b.shots.map((s) => [s.id, s]));
+          const desiredSet = new Set(desiredShotOrder);
+          const linkedSlots: number[] = [];
+          b.shots.forEach((shot, i) => {
+            if (desiredSet.has(shot.id)) {
+              linkedSlots.push(i);
+            }
+          });
+          const orderedLinkedShots = desiredShotOrder
+            .map((id) => shotById.get(id))
+            .filter((s): s is Shot => Boolean(s));
+          if (orderedLinkedShots.length === linkedSlots.length) {
+            const proposedShots = [...b.shots];
+            linkedSlots.forEach((slot, i) => {
+              proposedShots[slot] = orderedLinkedShots[i];
+            });
+            if (scenesAreContiguous(proposedShots)) {
+              const moved = structural(
+                { ...b, beats: nextBeats },
+                proposedShots
+              );
+              if (moved) {
+                return moved;
+              }
+            }
+          }
+        }
+        return { ...b, beats: nextBeats };
       })
     ),
 
@@ -1256,7 +1473,7 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           return null;
         }
         // A shot's explicit list widens the cast again on load, so an entity
-        // taken off the board also leaves every shot that names it.
+        // taken off the board also leaves every shot and beat that names it.
         const kept = new Set(entityIds);
         const removed = new Set(b.entityIds.filter((id) => !kept.has(id)));
         const shots =
@@ -1272,7 +1489,25 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
                     }
                   : shot
               );
-        return { ...b, entityIds, shots };
+        const beats =
+          removed.size === 0 || !b.beats
+            ? b.beats
+            : b.beats.map((beat) =>
+                beat.entity_ids?.some((id) => removed.has(id))
+                  ? {
+                      ...beat,
+                      entity_ids: beat.entity_ids.filter(
+                        (id) => !removed.has(id)
+                      )
+                    }
+                  : beat
+              );
+        return {
+          ...b,
+          entityIds,
+          shots,
+          ...(beats !== undefined ? { beats } : {})
+        };
       })
     ),
 

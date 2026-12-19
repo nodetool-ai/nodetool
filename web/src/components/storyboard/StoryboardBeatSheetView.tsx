@@ -58,6 +58,8 @@ import {
 export interface StoryboardBeatSheetViewProps {
   boardId: string;
   readOnly?: boolean;
+  /** Hide the inline "Add N shots to board" action (e.g. inside the setup flow where the step button creates the storyboard). */
+  hideApplyToBoard?: boolean;
   /** Optional callback invoked after applying beats to shots (e.g. switch to Board view). */
   onOpenBoard?: () => void;
 }
@@ -96,6 +98,7 @@ const quietButtonSx = {
 const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
   boardId,
   readOnly = false,
+  hideApplyToBoard = false,
   onOpenBoard
 }) => {
   const { t } = useTranslation();
@@ -416,7 +419,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 ) : (
                   <Caption color="secondary">{summary}</Caption>
                 )}
-                {!readOnly && unlinkedBeatCount > 0 && (
+                {!readOnly && !hideApplyToBoard && unlinkedBeatCount > 0 && (
                   <EditorButton
                     variant="outlined"
                     size="small"

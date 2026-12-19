@@ -61,6 +61,7 @@ import {
 import { ENTITY_KIND_ICON } from "../../entities/entityKind";
 import {
   buildEntitySuggestionsPrompt,
+  buildEntitySuggestionsPromptFromBeats,
   ENTITY_SUGGESTIONS_SCHEMA,
   ENTITY_SUGGESTIONS_SYSTEM_PROMPT,
   parseEntitySuggestions,
@@ -272,11 +273,27 @@ export const EntitiesStep = ({
     }
   }, [findEnded, suggesting]);
 
-  // The screenplay `Find entities` sends, for the call and its estimate.
-  const suggestionsPrompt = useMemo(() => {
-    const screenplay = boardScreenplaySnapshot(board);
-    return screenplay ? buildEntitySuggestionsPrompt(screenplay) : "";
-  }, [board]);
+  const storyPromptFor = (
+    target:
+      | ReturnType<typeof useStoryboardStore.getState>["boards"][string]
+      | undefined
+  ): string => {
+    const screenplay = boardScreenplaySnapshot(target);
+    if (screenplay) {
+      return buildEntitySuggestionsPrompt(screenplay);
+    }
+    if (target?.beats && target.beats.length > 0) {
+      return buildEntitySuggestionsPromptFromBeats({
+        title: target.title,
+        brief: target.brief,
+        beats: target.beats
+      });
+    }
+    return "";
+  };
+
+  // The screenplay or beat sheet `Find entities` sends, for the call and its estimate.
+  const suggestionsPrompt = useMemo(() => storyPromptFor(board), [board]);
 
   // What one `Create <name>` costs: one reference image at 1K from the model
   // that will draw it, which may be the text-to-image variant of the still
@@ -315,18 +332,15 @@ export const EntitiesStep = ({
       return;
     }
     const current = useStoryboardStore.getState().getBoard(boardId);
-    // The reviewed board, not `board.screenplay`: review edits land on the
-    // board's own shots and title, and the envelope keeps the first draft (F11).
-    const screenplay = boardScreenplaySnapshot(current);
+    const asked = storyPromptFor(current);
     const model = current?.directorModel;
-    if (!screenplay || !model?.id) {
+    if (!asked || !model?.id) {
       setAssistFailure("find");
       setAssistError(
         t("pass3_10.storyboard.entities.missingScreenplayOrModel")
       );
       return;
     }
-    const asked = buildEntitySuggestionsPrompt(screenplay);
     const controller = startEntityFind(boardId);
     setAssistError(null);
     let found: EntitySuggestion[] | null = null;
@@ -353,10 +367,10 @@ export const EntitiesStep = ({
       found = parseEntitySuggestions(answer.data);
       // A rewrite while the call ran: these names are for a screenplay that
       // is gone, and must not replace what the new one is shown with.
-      const now = boardScreenplaySnapshot(
+      const nowPrompt = storyPromptFor(
         useStoryboardStore.getState().getBoard(boardId)
       );
-      if (!now || buildEntitySuggestionsPrompt(now) !== asked) {
+      if (!nowPrompt || nowPrompt !== asked) {
         found = null;
         failure = t("pass3_10.storyboard.entities.findStale");
       }
