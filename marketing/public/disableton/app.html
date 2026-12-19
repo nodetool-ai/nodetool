@@ -510,6 +510,45 @@
       filter: brightness(1.1);
     }
 
+    .roll-open-btn { height: 15px; font-size: 10px; padding: 0 5px; }
+
+    .win-modal.roll-window { width: 1120px; max-width: 97vw; }
+    .roll-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--win-shadow);
+    }
+    .roll-toolbar .win-btn { height: 22px; }
+    .roll-info {
+      flex: 1;
+      min-width: 180px;
+      padding: 2px 6px;
+      font-size: 10.5px;
+      background: #ffffe1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .roll-scroll {
+      margin: 6px;
+      overflow: auto;
+      max-height: 62vh;
+      background: #1d2128;
+    }
+    #roll-canvas { display: block; cursor: crosshair; touch-action: none; }
+    .roll-footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 8px 8px 8px;
+      font-size: 10.5px;
+      color: #333;
+    }
+    .roll-footer .win-btn { margin-left: auto; }
+
     .sub-header > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .sub-header { gap: 8px; }
     .hint-short { display: none; }
@@ -1178,7 +1217,7 @@
         <button type="button" class="menu-item" onclick="openInfoModal('File', 'Auto-save failed successfully. Your masterpiece exists only in volatile RAM.')"><u>F</u>ile</button>
         <button type="button" class="menu-item" onclick="openInfoModal('Edit', 'Undo is not available. You must live with your musical decisions.')"><u>E</u>dit</button>
         <button type="button" class="menu-item" onclick="openInfoModal('View', 'Display locked to 16-bit Windows 98 CRT mode for analog warmth.')"><u>V</u>iew</button>
-        <button type="button" class="menu-item" onclick="openInfoModal('Track', 'All 8 tracks are permanently armed for maximum clipping.')"><u>T</u>rack</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('Track', 'All 8 tracks are permanently armed for maximum clipping. To edit the melody, open 🎼 Piano Roll in the piano panel.')"><u>T</u>rack</button>
         <button type="button" class="menu-item" onclick="openInfoModal('Master', 'Use the giant red MAKE IT WORSE button in the bottom right.')"><u>M</u>aster</button>
         <button type="button" class="menu-item" onclick="openInfoModal('Plugins', 'Loaded: Shitway & Sons Model D-, SPERM 2 Pro, Mastering Assistant PRO (Cracked).')"><u>P</u>lugins</button>
         <button type="button" class="menu-item" onclick="openInfoModal('Regret', 'Mozart has been notified of your location.', '🎻')"><u>R</u>egret</button>
@@ -1299,7 +1338,7 @@
       <div class="dock-panel win-raised">
         <div class="sub-header">
           <span>🎹 Shitway &amp; Sons Model D-</span>
-          <span>C4 – B5 (Keys A–K)</span>
+          <button type="button" class="win-btn roll-open-btn" id="btn-roll" title="Edit the melody note by note">🎼 Piano Roll</button>
         </div>
         <div class="piano-body">
           <div class="piano-wood-header">
@@ -1416,6 +1455,36 @@
         <button class="win-btn" onclick="resolveSecurity('once')">Allow Once</button>
         <button class="win-btn" onclick="resolveSecurity('all')">Allow All</button>
         <button class="win-btn" onclick="resolveSecurity('deny')">Deny</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       PIANO ROLL LITE (TRIAL)
+       ============================================================ -->
+  <div class="modal-backdrop" id="roll-modal">
+    <div class="win-modal win-raised roll-window" role="dialog" aria-label="Piano Roll Lite">
+      <div class="title-bar">
+        <div class="title-bar-left"><span>🎼</span><span>Piano Roll Lite 98 (Trial) - 01 Shitway &amp; Sons</span></div>
+        <div class="title-bar-controls">
+          <button class="win-btn title-btn" onclick="closePianoRoll()" aria-label="Close piano roll">×</button>
+        </div>
+      </div>
+      <div class="roll-toolbar">
+        <button type="button" class="win-btn" id="roll-play">▶ Play</button>
+        <button type="button" class="win-btn" id="roll-ai" title="Generative AI. Generates notes.">🤖 AI Compose</button>
+        <button type="button" class="win-btn" id="roll-quantize" title="Industry-standard quantize">Quantize</button>
+        <button type="button" class="win-btn" id="roll-clear">Clear</button>
+        <button type="button" class="win-btn" id="roll-reset" title="Put Mozart back">Restore Mozart</button>
+        <span class="roll-info win-sunken-thin" id="roll-info">Click: add or remove a note. Drag: paint. One note per step (polyphony is a Pro feature).</span>
+      </div>
+      <div class="roll-scroll win-sunken">
+        <canvas id="roll-canvas" aria-label="Piano roll grid, 8 bars by 16 steps"></canvas>
+      </div>
+      <div class="roll-footer">
+        <span id="roll-count">0 notes</span>
+        <span>Trial: 30 days left (since 1998)</span>
+        <button type="button" class="win-btn" onclick="closePianoRoll()" style="min-width:82px; padding:4px 10px;">OK</button>
       </div>
     </div>
   </div>
@@ -2075,6 +2144,7 @@
       const btn = document.getElementById('btn-play');
       btn.textContent = '❚❚';
       btn.classList.add('playing');
+      document.getElementById('roll-play').textContent = '❚❚ Pause';
       setStatus('Playing: Rondo alla Torture (Hardstyle Remix) FINAL_Final2.als');
     }
 
@@ -2084,6 +2154,7 @@
       const btn = document.getElementById('btn-play');
       btn.textContent = '▶';
       btn.classList.remove('playing');
+      document.getElementById('roll-play').textContent = '▶ Play';
       setStatus('Paused.');
     }
 
@@ -2221,6 +2292,7 @@
          Press ▶ Play or Spacebar. Play the piano with your mouse or keys A to K.
          Allow Snare.exe when Windows asks. Drag clips to move them, drag their right edge to resize,
          double-click an empty bar to add one, and press Delete, right-click or long-press to remove one.
+         Open 🎼 Piano Roll (or double-click a piano clip) to rewrite Mozart note by note.
          Then press MAKE IT WORSE until it is.<br/><br/>
          Made by the people behind <a href="/" target="_top">NodeTool</a>, the open-source AI studio
          that does not crash on bar 3.<br/><br/>
@@ -2357,6 +2429,192 @@
     /* ============================================================
        UI BUILDERS
        ============================================================ */
+    /* ============================================================
+       PIANO ROLL LITE: one note per 16th step, C4 to C6, drawn on a
+       canvas. Edits TURKISH_MARCH, which the piano and the recorder
+       play and Export WAV renders.
+       ============================================================ */
+    const MOZART = TURKISH_MARCH.map(bar => ({ ...bar }));
+    const ROLL_LOW = 60;
+    const ROLL_HIGH = 86;
+    const ROLL_ROWS = ROLL_HIGH - ROLL_LOW + 1;
+    const ROLL_KEYS_W = 34;
+    const ROLL_ROW_H = 13;
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const A_MINOR = [57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86];
+    let rollOpen = false;
+    let rollCellW = 8;
+
+    function rollNoteAt(step) {
+      return TURKISH_MARCH[Math.floor(step / 16)][step % 16];
+    }
+
+    function setRollNote(step, midi) {
+      const bar = TURKISH_MARCH[Math.floor(step / 16)];
+      if (midi == null) delete bar[step % 16];
+      else bar[step % 16] = midi;
+    }
+
+    function drawPianoRoll() {
+      const canvas = document.getElementById('roll-canvas');
+      const scroll = canvas.parentElement;
+      rollCellW = Math.max(8, (scroll.clientWidth - ROLL_KEYS_W) / 128);
+      const w = Math.ceil(ROLL_KEYS_W + rollCellW * 128);
+      const h = ROLL_ROW_H * ROLL_ROWS;
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
+      const g = canvas.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Rows: black-key rows darker, a line under every C.
+      for (let r = 0; r < ROLL_ROWS; r++) {
+        const midi = ROLL_HIGH - r;
+        const black = NOTE_NAMES[midi % 12].length > 1;
+        g.fillStyle = black ? '#191c22' : '#232832';
+        g.fillRect(ROLL_KEYS_W, r * ROLL_ROW_H, rollCellW * 128, ROLL_ROW_H);
+        g.fillStyle = black ? '#222' : '#f4f4f4';
+        g.fillRect(0, r * ROLL_ROW_H, ROLL_KEYS_W, ROLL_ROW_H);
+        g.fillStyle = '#808080';
+        g.fillRect(0, r * ROLL_ROW_H + ROLL_ROW_H - 1, ROLL_KEYS_W, 1);
+        if (midi % 12 === 0) {
+          g.fillStyle = '#000';
+          g.font = 'bold 9px Tahoma, Arial, sans-serif';
+          g.fillText(`C${Math.floor(midi / 12) - 1}`, 3, r * ROLL_ROW_H + 10);
+          g.fillStyle = '#3a4250';
+          g.fillRect(ROLL_KEYS_W, r * ROLL_ROW_H + ROLL_ROW_H - 1, rollCellW * 128, 1);
+        }
+      }
+      // Columns: bars bright, beats dimmer, steps faint.
+      for (let st = 0; st <= 128; st++) {
+        g.fillStyle = st % 16 === 0 ? 'rgba(255,255,255,0.35)' : st % 4 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)';
+        g.fillRect(ROLL_KEYS_W + st * rollCellW, 0, 1, h);
+      }
+      // Notes, dimmed in bars where every piano clip is off.
+      let count = 0;
+      for (let st = 0; st < 128; st++) {
+        const midi = rollNoteAt(st);
+        if (midi == null) continue;
+        count++;
+        const audible = isTrackAudible(0, Math.floor(st / 16));
+        const y = (ROLL_HIGH - Math.min(ROLL_HIGH, Math.max(ROLL_LOW, midi))) * ROLL_ROW_H;
+        const x = ROLL_KEYS_W + st * rollCellW;
+        g.fillStyle = audible ? TRACKS[0].color : '#3d5f70';
+        g.fillRect(x + 1, y + 1, rollCellW - 1, ROLL_ROW_H - 2);
+        g.fillStyle = 'rgba(255,255,255,0.7)';
+        g.fillRect(x + 1, y + 1, rollCellW - 1, 1);
+      }
+      // Playhead
+      const px = ROLL_KEYS_W + (currentStep / 128) * rollCellW * 128;
+      g.fillStyle = '#ff2222';
+      g.fillRect(px, 0, 2, h);
+      document.getElementById('roll-count').textContent = `${count} notes`;
+    }
+
+    function rollCellFromEvent(e) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left - ROLL_KEYS_W;
+      const y = e.clientY - rect.top;
+      if (x < 0) return { step: -1, midi: ROLL_HIGH - Math.floor(y / ROLL_ROW_H) };
+      return {
+        step: Math.min(127, Math.floor(x / rollCellW)),
+        midi: ROLL_HIGH - Math.max(0, Math.min(ROLL_ROWS - 1, Math.floor(y / ROLL_ROW_H)))
+      };
+    }
+
+    function previewNote(midi) {
+      const c = ensureAudio();
+      playPianoNote(midi, c.currentTime, 0.25);
+    }
+
+    function setupPianoRoll() {
+      const canvas = document.getElementById('roll-canvas');
+      let paint = null; // 'add' or 'erase' while dragging
+      let lastStep = -1;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const { step, midi } = rollCellFromEvent(e);
+        if (step < 0) {
+          previewNote(midi);
+          return;
+        }
+        paint = rollNoteAt(step) === midi ? 'erase' : 'add';
+        lastStep = step;
+        setRollNote(step, paint === 'add' ? midi : null);
+        if (paint === 'add') previewNote(midi);
+        canvas.setPointerCapture(e.pointerId);
+        drawPianoRoll();
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!paint) return;
+        const { step, midi } = rollCellFromEvent(e);
+        if (step < 0 || step === lastStep) return;
+        lastStep = step;
+        if (paint === 'add') {
+          setRollNote(step, midi);
+          previewNote(midi);
+        } else if (rollNoteAt(step) != null) {
+          setRollNote(step, null);
+        }
+        drawPianoRoll();
+      });
+      const stop = () => { paint = null; };
+      canvas.addEventListener('pointerup', stop);
+      canvas.addEventListener('pointercancel', stop);
+
+      const info = (msg) => { document.getElementById('roll-info').textContent = msg; };
+      document.getElementById('roll-play').onclick = togglePlay;
+      document.getElementById('roll-ai').onclick = () => {
+        for (let st = 0; st < 128; st++) {
+          setRollNote(st, Math.random() < 0.55 ? A_MINOR[Math.floor(Math.random() * A_MINOR.length)] : null);
+        }
+        info('AI Compose: 128 notes picked at random from A minor. Please credit the AI.');
+        drawPianoRoll();
+      };
+      document.getElementById('roll-quantize').onclick = () => {
+        // Moves every note to the nearest 8th, losing a few on the way.
+        let lost = 0;
+        for (let st = 0; st < 128; st++) {
+          const midi = rollNoteAt(st);
+          if (midi == null || st % 2 === 0) continue;
+          setRollNote(st, null);
+          if (rollNoteAt(st - 1) == null) setRollNote(st - 1, midi);
+          else lost++;
+        }
+        info(`Quantized to 1/8. ${lost} notes did not survive.`);
+        drawPianoRoll();
+      };
+      document.getElementById('roll-clear').onclick = () => {
+        for (let st = 0; st < 128; st++) setRollNote(st, null);
+        info('Cleared. John Cage would be proud.');
+        drawPianoRoll();
+      };
+      document.getElementById('roll-reset').onclick = () => {
+        MOZART.forEach((bar, i) => { TURKISH_MARCH[i] = { ...bar }; });
+        info('Mozart restored. He did not ask to be.');
+        drawPianoRoll();
+      };
+      window.addEventListener('resize', () => { if (rollOpen) drawPianoRoll(); });
+    }
+
+    function openPianoRoll() {
+      rollOpen = true;
+      document.getElementById('roll-modal').classList.add('open');
+      drawPianoRoll();
+      setStatus('Piano Roll Lite opened. Thank you for evaluating this software.');
+    }
+
+    function closePianoRoll() {
+      if (!rollOpen) return;
+      rollOpen = false;
+      document.getElementById('roll-modal').classList.remove('open');
+    }
+
     /* ============================================================
        CLIP EDITING: click toggles, drag moves, right edge resizes,
        double-click an empty bar adds, Delete or right-click removes.
@@ -2501,6 +2759,12 @@
           if (selectedClip && selectedClip.clip === c) clip.classList.add('selected');
 
           makeClipEditable(clip, t, c, lane);
+          if (idx === 0) {
+            clip.addEventListener('dblclick', () => {
+              // The two clicks already toggled the clip twice, back to where it was.
+              openPianoRoll();
+            });
+          }
           lane.appendChild(clip);
         });
 
@@ -2655,6 +2919,7 @@
     function animate() {
       if (isPlaying) {
         updatePlayheadUI((currentStep / 128) * 100);
+        if (rollOpen) drawPianoRoll();
       }
 
       // Per-track LED VU meters
@@ -2747,6 +3012,9 @@
 
       document.getElementById('bsod-overlay').onclick = dismissBSOD;
 
+      setupPianoRoll();
+      document.getElementById('btn-roll').onclick = openPianoRoll;
+
       document.getElementById('btn-start').onclick = (e) => {
         e.stopPropagation();
         toggleStartMenu();
@@ -2763,12 +3031,14 @@
         }
         if (e.code === 'Escape') {
           closeStartMenu();
-          closeInfoModal();
+          if (document.getElementById('info-modal').classList.contains('open')) closeInfoModal();
+          else closePianoRoll();
           if (securityModalOpen) resolveSecurity('deny');
           return;
         }
         // Inside a dialog or the Start menu, keys work the buttons, not the piano.
-        if (e.target.closest && e.target.closest('.modal-backdrop.open, #start-menu')) return;
+        // The piano roll keeps Space and the piano keys working.
+        if (e.target.closest && e.target.closest('.modal-backdrop.open:not(#roll-modal), #start-menu')) return;
         if ((e.code === 'Delete' || e.code === 'Backspace') && selectedClip) {
           e.preventDefault();
           deleteClip(selectedClip.track, selectedClip.clip);
@@ -2784,7 +3054,7 @@
       });
 
       window.addEventListener('keyup', (e) => {
-        if (e.code === 'Space' && !(e.target.closest && e.target.closest('.modal-backdrop.open, #start-menu'))) e.preventDefault();
+        if (e.code === 'Space' && !(e.target.closest && e.target.closest('.modal-backdrop.open:not(#roll-modal), #start-menu'))) e.preventDefault();
       });
 
       // Keyboard play works without clicking into the frame first.
