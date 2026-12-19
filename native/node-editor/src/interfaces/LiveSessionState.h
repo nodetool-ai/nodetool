@@ -24,6 +24,7 @@ class LiveSessionState : public QObject {
     Q_PROPERTY(QString stoppedNodesSummary READ stoppedNodesSummary NOTIFY reportChanged)
     Q_PROPERTY(QString resolutionText READ resolutionText NOTIFY statsChanged)
     Q_PROPERTY(QString streamTimeText READ streamTimeText NOTIFY statsChanged)
+    Q_PROPERTY(double streamSeconds READ streamSeconds NOTIFY statsChanged)
     Q_PROPERTY(quint64 framesRendered READ framesRendered NOTIFY statsChanged)
     Q_PROPERTY(quint64 planRevision READ planRevision NOTIFY statsChanged)
     Q_PROPERTY(quint64 planSwaps READ planSwaps NOTIFY statsChanged)
@@ -48,6 +49,7 @@ public:
     QString stoppedNodesSummary() const { return stoppedNodesSummary_; }
     QString resolutionText() const { return resolutionText_; }
     QString streamTimeText() const { return streamTimeText_; }
+    double streamSeconds() const { return streamSeconds_; }
     quint64 framesRendered() const { return framesRendered_; }
     quint64 planRevision() const { return planRevision_; }
     quint64 planSwaps() const { return planSwaps_; }
@@ -65,7 +67,7 @@ public:
     void setStats(const QString &resolutionText, const QString &streamTimeText,
                   quint64 framesRendered, quint64 planRevision, quint64 planSwaps,
                   quint64 underruns, quint64 linkedStates, int batchInFlight,
-                  bool surfaceAttached, bool deviceLost);
+                  bool surfaceAttached, bool deviceLost, double streamSeconds = 0.0);
     void resetState();
 
     Q_INVOKABLE void play() { emit playRequested(); }
@@ -93,6 +95,7 @@ private:
     QString stoppedNodesSummary_;
     QString resolutionText_;
     QString streamTimeText_ = QStringLiteral("0:00.0");
+    double streamSeconds_ = 0.0;
     quint64 framesRendered_ = 0;
     quint64 planRevision_ = 0;
     quint64 planSwaps_ = 0;

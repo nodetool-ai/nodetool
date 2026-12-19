@@ -791,9 +791,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     sendLiveDraft(model_.resourceId(id), name, value);
     scheduleInstantRerun(model_.resourceId(id), {{"name", name}, {"value", value}}, true, true);
   });
-  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::sliderDraftCancelled, this, [this](QtNodes::NodeId id, const QString &name) {
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::sliderDraftCancelled, this, [this](QtNodes::NodeId id, const QString &name, double fallbackValue) {
     if (readOnly() || !model_.nodeExists(id) || isCardControl(name)) { return; }
-    cancelLiveDraft(model_.resourceId(id), name);
+    cancelLiveDraft(model_.resourceId(id), name, fallbackValue);
+  });
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::liveParamsDraft, this, [this](QtNodes::NodeId id, const QVector<QPair<QString, QJsonValue>> &updates) { // json-boundary: dynamic live param batch
+    if (readOnly() || !model_.nodeExists(id) || updates.isEmpty()) { return; }
+    sendLiveDraftBatch(model_.resourceId(id), updates);
   });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::reconnectRequested, this, [this](const QString &id, const QJsonObject &connection) { // json-boundary: document reconnect command
     apply({{"op", "reconnectEdge"}, {"id", id}, {"connection", connection}});
@@ -3340,6 +3344,12 @@ node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
         // A8: Clicking live-close always closes and hides the dock, even if open() failed.
         connect(&liveSessionState_, &node_editor::LiveSessionState::stopRequested, this,
                 &EditorWindow::closeLiveSession);
+        auto syncLiveClock = [this] {
+            model_.setLivePlaybackClock(liveSessionState_.active() && liveSessionState_.playing(),
+                                        liveSessionState_.streamSeconds());
+        };
+        connect(&liveSessionState_, &node_editor::LiveSessionState::statsChanged, this, syncLiveClock);
+        connect(&liveSessionState_, &node_editor::LiveSessionState::stateChanged, this, syncLiveClock);
     }
     return liveController_.get();
 }
@@ -4092,16 +4102,31 @@ void EditorWindow::sendLiveDraft(const QString &node, const QString &name, const
     known->insert(name, value);
     session_.updateNodeProperties(liveRun_, node, {{name, value}});
 }
-void EditorWindow::cancelLiveDraft(const QString &node, const QString &name) {
+void EditorWindow::sendLiveDraftBatch(const QString &node, const QVector<QPair<QString, QJsonValue>> &updates) { // json-boundary: dynamic property batch
+    if (updates.isEmpty()) { return; }
     if (liveController_ && liveController_->isActive()) {
-        liveController_->onParamDraftCancelled(node, name);
+        liveController_->onParamDraftBatch(node, updates);
+        return;
+    }
+    const auto known = liveProperties_.find(node);
+    if (liveRun_.isEmpty() || known == liveProperties_.end()) { return; }
+    QJsonObject changed; // json-boundary: dynamic property batch
+    for (const auto &[name, value] : updates) {
+        known->insert(name, value);
+        changed.insert(name, value);
+    }
+    session_.updateNodeProperties(liveRun_, node, changed);
+}
+void EditorWindow::cancelLiveDraft(const QString &node, const QString &name, const QJsonValue &fallbackValue) { // json-boundary: dynamic fallback value
+    if (liveController_ && liveController_->isActive()) {
+        liveController_->onParamDraftCancelled(node, name, fallbackValue);
         return;
     }
     const auto known = liveProperties_.find(node);
     if (liveRun_.isEmpty() || known == liveProperties_.end()) { return; }
     const auto docNode = document_.typedNode(node);
-    if (!docNode || !docNode->data.has_value()) { return; }
-    const QJsonValue committed = docNode->data->toObject().value(name); // json-boundary: dynamic property value
+    QJsonValue committed = (docNode && docNode->data.has_value()) ? docNode->data->toObject().value(name) : QJsonValue{}; // json-boundary: dynamic property value
+    if (committed.isUndefined() || committed.isNull()) { committed = fallbackValue; }
     known->insert(name, committed);
     session_.updateNodeProperties(liveRun_, node, {{name, committed}});
 }
@@ -5198,7 +5223,12 @@ bool EditorWindow::eventFilter(QObject *object, QEvent *event) {
     const auto &viewport = canvas_->viewportWidget();
     const auto pointer = viewport.mapFromGlobal(QCursor::pos());
     const auto scenePointer = viewport.rect().contains(pointer) ? std::optional{canvas_->mapToScene(pointer)} : std::nullopt;
-    if (interaction.viewportKeyPress(key.key(), key.modifiers(), scenePointer, *this)) { return true; }
+    if (interaction.viewportKeyPress(key.key(), key.modifiers(), scenePointer, *this, key.isAutoRepeat())) { return true; }
+  }
+  if (type == QEvent::KeyRelease) {
+    if (canvas_->quickWidget().quickWindow()->activeFocusItem() != &canvas_->graphCanvas()) { return false; }
+    const auto &key = *static_cast<QKeyEvent *>(event);
+    if (interaction.viewportKeyRelease(key.key(), key.modifiers(), *this, key.isAutoRepeat())) { return true; }
   }
   return QMainWindow::eventFilter(object, event);
 }

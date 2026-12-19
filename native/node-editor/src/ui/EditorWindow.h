@@ -525,8 +525,10 @@ private:
   void sendLiveEdits();
   // Sends one value that is not in the document yet, such as a slider draft.
   void sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value); // json-boundary: dynamic property value
+  // Sends an ordered batch of live scalar updates without triggering graph recompiles.
+  void sendLiveDraftBatch(const QString &node, const QVector<QPair<QString, QJsonValue>> &updates); // json-boundary: dynamic property batch
   // Restores the committed value when a live slider draft is cancelled (Escape / focus loss).
-  void cancelLiveDraft(const QString &node, const QString &name);
+  void cancelLiveDraft(const QString &node, const QString &name, const QJsonValue &fallbackValue = {}); // json-boundary: dynamic fallback value
   void scheduleLiveAssetPreflight(std::uint64_t requestId, const QSet<QString> &assetIds, int retryCount);
   void finishOpenLiveSession(std::uint64_t requestId, bool preflightAssetsOk, const QSet<QString> &checkedAssetIds,
                              int retryCount);
