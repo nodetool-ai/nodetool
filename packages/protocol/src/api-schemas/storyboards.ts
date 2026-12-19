@@ -6,7 +6,7 @@ import { rule } from "../schema-rules/registry.js";
 import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 import { cameraFromSentence, screenplayReferences, shotGraphicsElements } from "../schema-rules/storyboards.js";
 import { cameraPresetIdsSchema } from "../creative.js";
-import type { Screenplay, Shot } from "../creative.js";
+import type { Screenplay, Shot, StoryboardBeat } from "../creative.js";
 import { SCENE_CLIP_MAX_SHOTS, SCENE_CLIP_MIN_SHOTS } from "../one-take.js";
 import {
   creativeContext,
@@ -478,9 +478,78 @@ const modelSelection = z
 
 // ── Document ────────────────────────────────────────────────────────────────
 
+export const storyboardBeat = z
+  .object({
+    id: z.string().min(1),
+    label: z.string(),
+    line: z.string(),
+    duration_seconds: z.number().positive().optional(),
+    entity_ids: z.array(z.string()).optional(),
+    shot_id: z.string().nullable().optional()
+  })
+  .passthrough();
+export type StoryboardBeatSchema = z.infer<typeof storyboardBeat>;
+
+const BEAT_KEY_ALIASES: Readonly<Record<string, string>> = {
+  durationSeconds: "duration_seconds",
+  entityIds: "entity_ids",
+  shotId: "shot_id"
+};
+
+/**
+ * Normalize one agent- or UI-supplied beat into the wire shape: camelCase keys
+ * become snake_case and missing `id` / `label` values are filled in.
+ */
+export function normalizeStoryboardBeat(
+  input: unknown,
+  index: number,
+  options: StoryboardNormalizeOptions = {}
+): StoryboardBeat {
+  const newId = options.generateId ?? fallbackId;
+  if (!isRecord(input)) {
+    throw new Error(`Beat at position ${index} must be an object.`);
+  }
+  const beat = applyAliases(input, BEAT_KEY_ALIASES);
+  const line = isString(beat.line) ? beat.line.trim() : "";
+  if (!line) {
+    throw new Error(
+      `Beat at position ${index} needs a non-empty \`line\` describing what happens.`
+    );
+  }
+  const label =
+    isString(beat.label) && beat.label.trim() !== ""
+      ? beat.label.trim()
+      : `Beat ${index + 1}`;
+  const out: StoryboardBeat = {
+    id: isNonEmptyString(beat.id) ? beat.id.trim() : newId(),
+    label,
+    line
+  };
+  if (
+    isNumber(beat.duration_seconds) &&
+    Number.isFinite(beat.duration_seconds) &&
+    beat.duration_seconds > 0
+  ) {
+    out.duration_seconds = beat.duration_seconds;
+  }
+  if (Array.isArray(beat.entity_ids)) {
+    const ids = beat.entity_ids
+      .filter((v): v is string => isNonEmptyString(v))
+      .map((v) => v.trim());
+    if (ids.length > 0) {
+      out.entity_ids = ids;
+    }
+  }
+  if (beat.shot_id === null || isNonEmptyString(beat.shot_id)) {
+    out.shot_id = beat.shot_id === null ? null : beat.shot_id.trim();
+  }
+  return out;
+}
+
 /** Where a board sits in the guided setup. A board built before it reads "done". */
 export const storyboardSetupStage = z.enum([
   "idea",
+  "beats",
   "genre",
   "review",
   "entities",
@@ -594,6 +663,11 @@ export const storyboardDocument = z.object({
   setupDirectedFrom: z.string().nullable().optional(),
   /** Optional shared product, audience, and reference context. */
   creative_context: creativeContext.optional(),
+  /**
+   * Ordered beat sheet planning the board's pacing and entity continuity before
+   * or alongside shot generation. Optional and additive.
+   */
+  beats: z.array(storyboardBeat).optional(),
   /**
    * The board's one-take direction, when it renders as one continuous clip.
    * Optional and additive: a board without it renders shot by shot.

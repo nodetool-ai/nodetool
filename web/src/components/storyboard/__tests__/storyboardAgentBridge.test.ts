@@ -12,6 +12,7 @@ const makeMockHandler = (): StoryboardAgentHandler => ({
   setSetup: jest.fn(),
   direct: jest.fn(),
   setEntityIds: jest.fn(),
+  setBeats: jest.fn(),
   addShot: jest.fn(),
   updateShot: jest.fn(),
   moveShot: jest.fn(),

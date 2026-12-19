@@ -44,6 +44,7 @@ import { GenreFooterControls, GenreStep } from "./GenreStep";
 import { EntitiesStep, type EntityCreation } from "./EntitiesStep";
 import { IdeaStep } from "./IdeaStep";
 import { ReviewStep } from "./ReviewStep";
+import StoryboardBeatSheetView from "../../storyboard/StoryboardBeatSheetView";
 import {
   DEFAULT_SETUP_SHOT_COUNT,
   boardScreenplaySnapshot,
@@ -66,6 +67,7 @@ import { noteFirstResult } from "../../../lib/firstResult";
 /** Stages that currently render a guided step. Legacy stages (e.g. `look`) open the board. */
 const ACTIVE_SETUP_STAGES: ReadonlySet<string> = new Set([
   "idea",
+  "beats",
   "genre",
   "review",
   "entities"
@@ -498,6 +500,55 @@ export const useStoryboardSetupFlow = ({
             onImportingChange: setImportingFile
           })
       },
+      ...(stage === "beats"
+        ? [
+            {
+              stage: "beats" as const,
+              label: t("flowShell.storyboard.story"),
+              primaryLabel: hasScreenplay
+                ? t("flowShell.common.continue")
+                : t("flowShell.storyboard.writeShots"),
+              canAdvance: hasScreenplay || hasDirectorModel,
+              blockedReason: hasScreenplay ? undefined : directorModelReason,
+              pending: hasScreenplay ? undefined : directing,
+              pendingLabel: t("flowShell.storyboard.writingShots", {
+                shots: shotsLabel(directedShotCount, t)
+              }),
+              onCancel: !hasScreenplay && directing ? cancelDirecting : undefined,
+              onAdvance: hasScreenplay
+                ? () => {
+                    setSetup(boardId, { stage: "review" });
+                    return false;
+                  }
+                : async (context: { signal?: AbortSignal } | undefined) => {
+                    setRewriteRan(false);
+                    const boardBeats =
+                      useStoryboardStore.getState().getBoard(boardId)?.beats ??
+                      [];
+                    const targetCount = clampShotCount(
+                      boardBeats.length > 0 ? boardBeats.length : shotCount
+                    );
+                    const directed = await runDirector(
+                      targetCount,
+                      context?.signal
+                    );
+                    if (!directed) {
+                      throw new Error(
+                        directErrorRef.current ??
+                          t("flowShell.storyboard.directorNoScreenplay")
+                      );
+                    }
+                    setSetup(boardId, { stage: "review" });
+                    return false;
+                  },
+              render: (context: { readOnly?: boolean } | undefined) =>
+                createElement(StoryboardBeatSheetView, {
+                  boardId,
+                  readOnly: context?.readOnly
+                })
+            }
+          ]
+        : []),
       {
         // Genre and review are both step 2, so they collapse to one stepper
         // entry (PRD § 6.2).
@@ -679,6 +730,7 @@ export const useStoryboardSetupFlow = ({
       runDirector,
       setShotCount,
       shotCount,
+      stage,
       startEntityCreation,
       t,
       upToDate,

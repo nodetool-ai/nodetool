@@ -28,6 +28,7 @@ import type {
   Screenplay,
   Shot,
   ShotStatus,
+  StoryboardBeat,
   VideoRef
 } from "@nodetool-ai/protocol";
 import {
@@ -122,6 +123,8 @@ export interface StoryboardBoard {
   setupShotCount?: number;
   /** The inputs the current screenplay was directed from (PRD § 7.2). */
   setupDirectedFrom?: string | null;
+  /** Ordered beat sheet planning pacing and entity continuity. */
+  beats?: StoryboardBeat[];
   /**
    * The parts of the one-take prompt, when the board renders as one
    * continuous clip. `compileOneTake` builds the prompt from them.
@@ -237,6 +240,20 @@ interface StoryboardStoreState {
   removeSceneClip: (boardId: string, sceneClipId: string) => void;
   /** Replace the board's scene clips, as a server merge does. */
   setSceneClips: (boardId: string, sceneClips: SceneClipDirection[]) => void;
+  /** Replace the board's beat sheet. */
+  setBeats: (boardId: string, beats: StoryboardBeat[]) => void;
+  /** Append or insert one beat onto the board's beat sheet. */
+  addBeat: (boardId: string, beat: StoryboardBeat, index?: number) => void;
+  /** Patch one beat on the board's beat sheet. */
+  updateBeat: (
+    boardId: string,
+    beatId: string,
+    patch: Partial<Omit<StoryboardBeat, "id">>
+  ) => void;
+  /** Remove one beat from the board's beat sheet. */
+  removeBeat: (boardId: string, beatId: string) => void;
+  /** Move one beat to a new 0-based position in the beat sheet. */
+  moveBeat: (boardId: string, beatId: string, toIndex: number) => void;
   /** Replace the board's entity selection. */
   setEntityIds: (boardId: string, entityIds: string[]) => void;
   /**
@@ -1167,6 +1184,67 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         isEqual(b.sceneClips ?? [], sceneClips) ? null : { ...b, sceneClips }
       );
     }),
+
+  setBeats: (boardId, beats) =>
+    set((state) =>
+      withBoard(state, boardId, (b) =>
+        isEqual(b.beats ?? [], beats) ? null : { ...b, beats: [...beats] }
+      )
+    ),
+
+  addBeat: (boardId, beat, index) =>
+    set((state) =>
+      withBoard(state, boardId, (b) => {
+        const next = [...(b.beats ?? [])];
+        const at =
+          typeof index === "number" && Number.isInteger(index)
+            ? Math.max(0, Math.min(next.length, index))
+            : next.length;
+        next.splice(at, 0, beat);
+        return { ...b, beats: next };
+      })
+    ),
+
+  updateBeat: (boardId, beatId, patch) =>
+    set((state) =>
+      withBoard(state, boardId, (b) => {
+        const current = b.beats ?? [];
+        const idx = current.findIndex((entry) => entry.id === beatId);
+        if (idx === -1) return null;
+        const updated: StoryboardBeat = { ...current[idx], ...patch };
+        if (isEqual(current[idx], updated)) return null;
+        const next = [...current];
+        next[idx] = updated;
+        return { ...b, beats: next };
+      })
+    ),
+
+  removeBeat: (boardId, beatId) =>
+    set((state) =>
+      withBoard(state, boardId, (b) => {
+        const current = b.beats ?? [];
+        if (!current.some((entry) => entry.id === beatId)) return null;
+        return {
+          ...b,
+          beats: current.filter((entry) => entry.id !== beatId)
+        };
+      })
+    ),
+
+  moveBeat: (boardId, beatId, toIndex) =>
+    set((state) =>
+      withBoard(state, boardId, (b) => {
+        const current = b.beats ?? [];
+        const from = current.findIndex((entry) => entry.id === beatId);
+        if (from === -1) return null;
+        const clamped = Math.max(0, Math.min(current.length - 1, toIndex));
+        if (from === clamped) return null;
+        const next = [...current];
+        const [item] = next.splice(from, 1);
+        next.splice(clamped, 0, item);
+        return { ...b, beats: next };
+      })
+    ),
 
   setEntityIds: (boardId, entityIds) =>
     set((state) =>

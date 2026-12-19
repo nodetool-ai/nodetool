@@ -574,6 +574,64 @@ export interface StoryboardMotionDesign {
   continuities?: StoryboardContinuityIntent[];
 }
 
+/**
+ * One structural beat on a storyboard's beat sheet.
+ *
+ * A beat sheet plans the story's pacing and visual continuity before shots are
+ * rendered: each row pairs a short structural label (e.g. "Hook", "Setup",
+ * "Break") with a prose line and target duration. Entity names (or `{entityId}`
+ * placeholders) in {@link line} render inline as colored entity chips beside
+ * the board's locked references.
+ */
+export interface StoryboardBeat {
+  id: string;
+  /** Short structural label, shown uppercase (e.g. "Hook", "Setup", "Break"). */
+  label: string;
+  /** One-sentence beat summary; entity names or `{id}` tokens resolve to chips. */
+  line: string;
+  /** Target beat length in seconds, used to compute cumulative timecodes. */
+  duration_seconds?: number;
+  /** Optional explicit library entity ids tied to this beat. */
+  entity_ids?: string[];
+  /** Optional linked shot id when this beat corresponds to a shot on the board. */
+  shot_id?: string | null;
+}
+
+/** Default length assumed when a beat omits `duration_seconds`. */
+export const DEFAULT_BEAT_DURATION_SECONDS = 3;
+
+/** Cumulative start time (in seconds) of beat `index` in a beat sheet. */
+export function beatStartSeconds(
+  beats: readonly Pick<StoryboardBeat, "duration_seconds">[],
+  index: number
+): number {
+  let total = 0;
+  const limit = Math.min(index, beats.length);
+  for (let i = 0; i < limit; i++) {
+    const raw = beats[i]?.duration_seconds;
+    total +=
+      typeof raw === "number" && Number.isFinite(raw) && raw > 0
+        ? raw
+        : DEFAULT_BEAT_DURATION_SECONDS;
+  }
+  return total;
+}
+
+/** Total planned duration (in seconds) across all beats. */
+export function beatSheetTotalSeconds(
+  beats: readonly Pick<StoryboardBeat, "duration_seconds">[]
+): number {
+  return beatStartSeconds(beats, beats.length);
+}
+
+/** Format seconds as a compact beat-sheet timecode (`0:00`, `0:12`, `1:05`). */
+export function formatBeatTimecode(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
 /** One shot in a {@link Screenplay}. */
 export interface Shot {
   /** Empty or absent inherits the board look. */
