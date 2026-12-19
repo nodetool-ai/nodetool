@@ -244,16 +244,56 @@ public:
     flushBatch(false);
     discardUncaptured();
     std::lock_guard gateLock(gateMutex_);
+    batchGateOwner_ = 0;
     batchGate_ = std::move(gate);
   }
 
   void detachBatchGate() override {
     {
       std::lock_guard lock(gateMutex_);
+      batchGateOwner_ = 0;
       batchGate_.reset();
     }
     // An error left by gated work must not fail the next ungated scope.
     discardUncaptured();
+  }
+
+  uint64_t allocateBatchGateOwnerId() override {
+    return nextBatchGateOwner_.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  bool tryAttachBatchGate(uint64_t ownerId, std::shared_ptr<BatchGate> gate) override {
+    std::lock_guard lock(mutex_);
+    {
+      std::lock_guard gateLock(gateMutex_);
+      if (batchGate_ && batchGateOwner_ != ownerId) {
+        return false;
+      }
+    }
+    flushBatch(false);
+    discardUncaptured();
+    std::lock_guard gateLock(gateMutex_);
+    if (batchGate_ && batchGateOwner_ != ownerId) {
+      return false;
+    }
+    batchGateOwner_ = ownerId;
+    batchGate_ = std::move(gate);
+    return true;
+  }
+
+  void detachBatchGateFor(uint64_t ownerId) override {
+    bool detached = false;
+    {
+      std::lock_guard lock(gateMutex_);
+      if (batchGate_ && batchGateOwner_ == ownerId) {
+        batchGateOwner_ = 0;
+        batchGate_.reset();
+        detached = true;
+      }
+    }
+    if (detached) {
+      discardUncaptured();
+    }
   }
 
   void pollEvents() override {
@@ -776,6 +816,38 @@ public:
   size_t liveTextures() const override {
     std::lock_guard lock(mutex_);
     return textures_.size();
+  }
+
+  DetachedTexture detach(uint64_t id) override {
+    std::lock_guard lock(mutex_);
+    auto it = textures_.find(id);
+    if (it == textures_.end()) throw std::runtime_error("GPU texture " + std::to_string(id) + " was released");
+    if (pending_.encoder) flushBatch(false);
+    Stored stored = std::move(it->second);
+    textures_.erase(it);
+    DetachedTexture out;
+    out.width = stored.tex.width;
+    out.height = stored.tex.height;
+    out.format = static_cast<uint32_t>(stored.tex.format);
+    out.straightAlpha = stored.tex.straight;
+    const uint64_t bpp = stored.tex.format == WGPUTextureFormat_RGBA16Float ? 8u : 4u;
+    out.bytes = uint64_t(stored.tex.width) * uint64_t(stored.tex.height) * bpp;
+    if (stored.share) {
+      // Aliasing shared_ptr keeps ShareState alive while exposing the raw WGPUTexture*.
+      auto share = std::move(stored.share);
+      WGPUTexture raw = stored.tex.texture;
+      out.texture = std::shared_ptr<void>(std::move(share), raw);
+    } else {
+      WGPUTexture raw = stored.tex.texture;
+      out.texture = std::shared_ptr<void>(raw, [](void* p) {
+        if (p) {
+          auto* t = static_cast<WGPUTexture>(p);
+          wgpuTextureDestroy(t);
+          wgpuTextureRelease(t);
+        }
+      });
+    }
+    return out;
   }
 
 private:
@@ -1902,6 +1974,8 @@ private:
   // first one's encoding or submission.
   std::mutex gatedMutex_;
   mutable std::mutex gateMutex_;
+  std::atomic<uint64_t> nextBatchGateOwner_{1};
+  uint64_t batchGateOwner_ = 0;
   std::shared_ptr<BatchGate> batchGate_;
   mutable std::mutex errorMutex_;
   std::mutex inFlightMutex_;

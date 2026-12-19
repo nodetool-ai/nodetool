@@ -33,6 +33,7 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
       .focused = !model.focusedNode().isEmpty() && model.focusedNode() == model.resourceId(id),
       .readOnly = model.readOnly(),
       .bypassed = model.bypassed(id),
+      .live = kind == CardKind::Node && model.isLiveNode(id),
       .grouped = model.depth(id) > 0,
       .runningShown = running,
       .runtimeConnected = model.runtimeConnected(),
@@ -52,6 +53,14 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
   if (scene.sliderDraftNode() == id) {
     state.body.draftProperty = scene.sliderDraftProperty();
     state.body.draftValue = scene.sliderDraftValue();
+  }
+  if (scene.miniKeyboardActiveNode() == id) {
+    state.body.activeMidiNote = scene.miniKeyboardActiveNote();
+    state.body.activeGate = scene.miniKeyboardActiveGate();
+  }
+  if (layout.body == CardBody::StepSequencer) {
+    state.body.livePlaying = model.livePlaying() && state.live;
+    state.body.liveStreamSeconds = model.liveStreamSeconds();
   }
   if (scene.cropDraftNode() == id) { state.body.cropDraft = scene.cropDraft(); }
   if (scene.paintDraftNode() == id) { state.body.paintDraft = scene.paintDraft(); }

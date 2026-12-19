@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ALL_SHADERS, moduleKey } from "@nodetool-ai/gpu/pool";
 import { NodeRegistry } from "@nodetool-ai/node-sdk";
 import {
+  CustomShaderNode,
+  LIVE_CUSTOM_SHADER_NODES,
   LIVE_SHADER_CATALOG_NODES,
   PUBLISHED_SHADER_MODULES,
   VideoOutNode,
@@ -87,10 +89,14 @@ describe("generated shader catalog nodes", () => {
     expect(drifted).not.toEqual(catalogFields);
   });
 
-  it("registers generated shader nodes and VideoOut cleanly into a NodeRegistry", () => {
+  it("registers generated shader nodes, CustomShader, and VideoOut cleanly into a NodeRegistry", () => {
     const registry = new NodeRegistry();
     registerLiveImageNodes(registry);
     expect(registry.getClass(VideoOutNode.nodeType)).toBe(VideoOutNode);
+    expect(registry.getClass(CustomShaderNode.nodeType)).toBe(CustomShaderNode);
+    expect(LIVE_CUSTOM_SHADER_NODES).toContain(CustomShaderNode);
+    expect(CustomShaderNode.liveDescriptor.kind).toBe("custom-shader");
+    expect(CustomShaderNode.liveDescriptor.sourceProperty).toBe("code");
     for (const node of LIVE_SHADER_CATALOG_NODES) {
       expect(registry.getClass(node.nodeType)).toBe(node);
     }

@@ -76,6 +76,9 @@ export const boardToDocument = (board: StoryboardBoard): StoryboardWireDocument 
   if (board.creativeContext) {
     document.creative_context = board.creativeContext;
   }
+  if (board.beats && board.beats.length > 0) {
+    document.beats = board.beats as StoryboardWireDocument["beats"];
+  }
   if (board.oneTake) {
     document.one_take = sanitizeOneTakeDirection(board.oneTake);
   }
@@ -114,6 +117,9 @@ export const responseToBoard = (
   } as Omit<StoryboardBoard, "id" | "updatedAt">;
   if (doc.creative_context) {
     board.creativeContext = doc.creative_context;
+  }
+  if (doc.beats) {
+    board.beats = doc.beats;
   }
   if (doc.one_take) {
     board.oneTake = doc.one_take;

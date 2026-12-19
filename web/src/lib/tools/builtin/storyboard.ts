@@ -234,6 +234,47 @@ FrontendToolRegistry.register({
 });
 
 FrontendToolRegistry.register({
+  name: "ui_storyboard_set_beats",
+  description:
+    "Write the ordered beat sheet on the specified open storyboard, replacing any previous beats. Each beat carries a short structural `label` (e.g. 'Hook', 'Setup', 'Break'), a prose `line` (mentioning project entity names inline), and optional `durationSeconds`, `entityIds`, and `shotId`. Pass an empty array to clear the beat sheet.",
+  parameters: z.object({
+    storyboard_id: storyboardIdParam,
+    beats: z
+      .array(
+        z.object({
+          id: z.string().optional(),
+          label: z.string().optional(),
+          line: z.string().min(1),
+          durationSeconds: z.number().positive().optional(),
+          duration_seconds: z.number().positive().optional(),
+          entityIds: z.array(z.string()).optional(),
+          entity_ids: z.array(z.string()).optional(),
+          shotId: z.string().nullable().optional(),
+          shot_id: z.string().nullable().optional()
+        })
+      )
+      .describe("Ordered beat sheet entries.")
+  }),
+  async execute({ storyboard_id, beats }) {
+    const normalized = beats.map((entry, index) =>
+      storyboards.normalizeStoryboardBeat(entry, index, {
+        generateId: () => crypto.randomUUID()
+      })
+    );
+    const snapshot = getStoryboardAgentHandler(storyboard_id).setBeats(
+      normalized
+    );
+    const persisted = await persistBoard(storyboard_id, "The beat sheet");
+    return {
+      ok: true,
+      ...snapshot,
+      ...persisted,
+      url: docUrl("storyboard", storyboard_id)
+    };
+  }
+});
+
+FrontendToolRegistry.register({
   name: "ui_storyboard_set_entities",
   description:
     "Cast library entities (characters, locations, styles, props) on the specified storyboard, replacing the current selection. Their descriptors and reference images season every shot's still and clip prompt — a style or location applies to every shot, a character or prop applies to the shots whose text names it. Pass an empty array to clear the cast. Discover ids with ui_entity_list.",
@@ -601,7 +642,7 @@ FrontendToolRegistry.register({
     stage: storyboards.storyboardSetupStage
       .optional()
       .describe(
-        "Where the guided flow should resume: idea, genre, review, entities, look, or done."
+        "Where the guided flow should resume: idea, beats, genre, review, entities, look, or done."
       ),
     shotCount: z
       .number()

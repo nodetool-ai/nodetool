@@ -850,6 +850,19 @@ void WorkflowGraphModel::setCanvasMediaNodes(const QSet<QString> &nodes) {
   canvasMediaNodes_ = nodes;
   for (const auto &id : affected) { refreshRuntimeNode(id); }
 }
+void WorkflowGraphModel::setLiveNodes(const QSet<QString> &nodes) {
+  if (liveNodes_ == nodes) { return; }
+  const auto affected = liveNodes_ | nodes;
+  liveNodes_ = nodes;
+  for (const auto &id : affected) { refreshRuntimeNode(id); }
+}
+void WorkflowGraphModel::setLivePlaybackClock(bool playing, double streamSeconds) {
+  const double clamped = std::isfinite(streamSeconds) && streamSeconds > 0.0 ? streamSeconds : 0.0;
+  if (livePlaying_ == playing && qFuzzyCompare(liveStreamSeconds_ + 1.0, clamped + 1.0)) { return; }
+  livePlaying_ = playing;
+  liveStreamSeconds_ = clamped;
+  emit liveClockChanged();
+}
 QRectF WorkflowGraphModel::canvasPlaybackRect(NodeId id) const {
   if (!canvasMediaNodes_.contains(resourceId(id)) || collapsed(id)) { return {}; }
   const auto &card = layout(id);

@@ -1,6 +1,7 @@
 #include "CanvasInteraction.h"
 #include "CanvasStyle.h"
 #include "document/ConnectionTypes.h"
+#include "graph/LiveMusicWidgets.h"
 #include "graph/SynthModules.h"
 #include "graph/WorkflowGraphModel.h"
 #include "ui/CanvasSurface.h"
@@ -155,8 +156,13 @@ bool CanvasInteraction::bufferViewportCommand(const QJsonObject &command) { // j
 }
 
 bool CanvasInteraction::viewportKeyPress(int key, Qt::KeyboardModifiers keyModifiers, std::optional<QPointF> pointer,
-                                         CanvasViewportHost &host) {
+                                         CanvasViewportHost &host, bool autoRepeat) {
   if (host.canvasKeysBlocked()) { return false; }
+  if (key == Qt::Key_Escape && (miniKbdPointerDown_ || !qwertyKeys_.isEmpty())) {
+    releaseMiniKeyboardNote(false);
+    return true;
+  }
+  if (handleMiniKeyboardKeyPress(key, keyModifiers, autoRepeat)) { return true; }
   if (keyModifiers == Qt::NoModifier &&
       (key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down)) {
     const auto selected = host.selectedIds();
@@ -198,6 +204,18 @@ bool CanvasInteraction::viewportKeyPress(int key, Qt::KeyboardModifiers keyModif
     }
   }
   if (key == Qt::Key_Escape) {
+    if (sliderNode_ != InvalidNodeId) {
+      finishSlider(false);
+      return true;
+    }
+    if (cropNode_ != InvalidNodeId) {
+      finishCrop(false);
+      return true;
+    }
+    if (paintNode_ != InvalidNodeId) {
+      finishPaint(false);
+      return true;
+    }
     if (host.runActive()) { host.action("Stop"); }
     invalidateViewportGesture();
     resetDraftConnection();
@@ -216,6 +234,11 @@ bool CanvasInteraction::viewportKeyPress(int key, Qt::KeyboardModifiers keyModif
     return true;
   }
   return false;
+}
+
+bool CanvasInteraction::viewportKeyRelease(int key, Qt::KeyboardModifiers, CanvasViewportHost &host, bool autoRepeat) {
+  if (host.canvasKeysBlocked()) { return false; }
+  return handleMiniKeyboardKeyRelease(key, autoRepeat);
 }
 
 void CanvasInteraction::viewportWheel(QPoint pixels, QPoint angle, Qt::ScrollPhase phase,
@@ -248,6 +271,11 @@ bool CanvasInteraction::viewportDrop(CanvasDropKind kind, const QByteArray &byte
 void CanvasInteraction::projectionChanged() {
   gesture_ = Gesture::None;
   gesturePositions_.clear();
+  if (miniKbdNode_ != InvalidNodeId && !miniKbdPointerDown_ && qwertyKeys_.isEmpty()) {
+    miniKbdNode_ = InvalidNodeId;
+    miniKbdActiveNote_.reset();
+    miniKbdActiveGate_.reset();
+  }
   host_.setViewportCursor(std::nullopt, true);
 }
 
@@ -373,6 +401,9 @@ void CanvasInteraction::setAltHeld(bool held) {
 void CanvasInteraction::selectionChanged() {
   if (altHeld_) { repaintGroups(); }
   if (const auto area = host_.rubberBandArea()) { keepEnclosedGroups(*area); }
+  if (!qwertyKeys_.isEmpty() && miniKbdNode_ != InvalidNodeId && selectedMiniKeyboardNode() != miniKbdNode_) {
+    releaseMiniKeyboardNote(true);
+  }
 }
 
 void CanvasInteraction::keepEnclosedGroups(const QRectF &sceneArea) {
@@ -1015,6 +1046,161 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
       cropPointer_ = local;
       return true;
     }
+    if (row.kind == NodeRowKind::MiniKeyboard) {
+      select();
+      namespace lm = live_music;
+      const int octave = std::clamp(row.optionValues.value(lm::kKbdOptOctave, lm::miniKeyboardDefaultOctave).toInt(),
+                                    lm::miniKeyboardOctaveMin, lm::miniKeyboardOctaveMax);
+      const bool latch = row.optionValues.value(lm::kKbdOptLatch, false).toBool();
+      const int storedNote = std::clamp(int(std::lround(row.optionValues.value(lm::kKbdOptNote, 60.0).toDouble())), 0, 127);
+      const double storedGate = row.optionValues.value(lm::kKbdOptGate, 0.0).toDouble();
+      const auto geom = miniKeyboardGeometry(row.rect, octave);
+      const auto hit = miniKeyboardHitAt(geom, local);
+      if (hit.kind == MiniKeyboardHitKind::OctaveDown) {
+        const int nextOct = std::max(lm::miniKeyboardOctaveMin, octave - 1);
+        if (nextOct != octave && model_.commit) {
+          model_.commit(model_.propertyCommand(id, QStringLiteral("octave"), nextOct));
+        }
+        return true;
+      }
+      if (hit.kind == MiniKeyboardHitKind::OctaveUp) {
+        const int nextOct = std::min(lm::miniKeyboardOctaveMax, octave + 1);
+        if (nextOct != octave && model_.commit) {
+          model_.commit(model_.propertyCommand(id, QStringLiteral("octave"), nextOct));
+        }
+        return true;
+      }
+      if (hit.kind == MiniKeyboardHitKind::HoldToggle) {
+        const bool nextLatch = !latch;
+        const double currentGate = (miniKbdNode_ == id && miniKbdActiveGate_.has_value()) ? *miniKbdActiveGate_ : storedGate;
+        if (!nextLatch && currentGate >= 0.5) {
+          if (miniKbdNode_ == id) {
+            miniKbdActiveGate_ = 0.0;
+            miniKbdLatch_ = false;
+            host_.repaintNode(id);
+          }
+          emit liveParamsDraft(id, {{QStringLiteral("gate"), 0.0}});
+          if (model_.commit) {
+            model_.commit({{"op", "batch"},
+                           {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("latch"), false), // json-boundary: batch command payload
+                                                   model_.propertyCommand(id, QStringLiteral("gate"), 0.0)}}});
+          }
+        } else if (model_.commit) {
+          model_.commit(model_.propertyCommand(id, QStringLiteral("latch"), nextLatch));
+        }
+        return true;
+      }
+      if (hit.kind == MiniKeyboardHitKind::Key && hit.midiNote >= 0) {
+        const int midi = hit.midiNote;
+        const int currentNote = (miniKbdNode_ == id && miniKbdActiveNote_.has_value()) ? *miniKbdActiveNote_ : storedNote;
+        const double currentGate = (miniKbdNode_ == id && miniKbdActiveGate_.has_value()) ? *miniKbdActiveGate_ : storedGate;
+        if (latch && currentGate >= 0.5 && currentNote == midi) {
+          miniKbdNode_ = id;
+          miniKbdPointerDown_ = false;
+          miniKbdLatch_ = true;
+          miniKbdActiveNote_ = midi;
+          miniKbdActiveGate_ = 0.0;
+          emit liveParamsDraft(id, {{QStringLiteral("gate"), 0.0}});
+          if (model_.commit) {
+            model_.commit(model_.propertyCommand(id, QStringLiteral("gate"), 0.0));
+          }
+          host_.repaintNode(id);
+          return true;
+        }
+        const double freq = midiNoteToFrequency(midi);
+        miniKbdNode_ = id;
+        miniKbdPointerDown_ = true;
+        miniKbdLatch_ = latch;
+        miniKbdActiveNote_ = midi;
+        miniKbdActiveGate_ = 1.0;
+        emit liveParamsDraft(id, {{QStringLiteral("note"), double(midi)},
+                                  {QStringLiteral("frequency"), freq},
+                                  {QStringLiteral("velocity"), lm::miniKeyboardDefaultVelocity},
+                                  {QStringLiteral("gate"), 1.0}});
+        host_.repaintNode(id);
+        return true;
+      }
+      return true;
+    }
+    if (row.kind == NodeRowKind::StepSequencer) {
+      select();
+      namespace lm = live_music;
+      const double bpm = std::clamp(row.optionValues.value(lm::kSeqOptBpm, lm::stepSequencerDefaultBpm).toDouble(),
+                                    lm::stepSequencerMinBpm, lm::stepSequencerMaxBpm);
+      const int steps = std::clamp(row.optionValues.value(lm::kSeqOptSteps, lm::stepSequencerDefaultSteps).toInt(),
+                                   1, lm::stepSequencerMaxSteps);
+      const double subdiv = std::clamp(row.optionValues.value(lm::kSeqOptSubdivision, lm::stepSequencerDefaultSubdiv).toDouble(),
+                                       0.25, 16.0);
+      const double gateLen = std::clamp(row.optionValues.value(lm::kSeqOptGateLength, lm::stepSequencerDefaultGateLen).toDouble(),
+                                        lm::stepSequencerMinGateLen, lm::stepSequencerMaxGateLen);
+      const int rootNote = std::clamp(row.optionValues.value(lm::kSeqOptRootNote, lm::stepSequencerDefaultRootNote).toInt(),
+                                      lm::stepSequencerMinRootNote, lm::stepSequencerMaxRootNote);
+      const auto geom = stepSequencerGeometry(row.rect, steps);
+      const auto hit = stepSequencerHitAt(geom, local);
+      if (hit.kind == StepSequencerHitKind::GatePad && hit.stepIndex >= 0 && hit.stepIndex < lm::stepSequencerMaxSteps) {
+        const int baseIdx = lm::kSeqOptStepBase + hit.stepIndex * lm::kSeqStepStride;
+        const double currentGate = row.optionValues.value(baseIdx, 1.0).toDouble();
+        const double nextGate = currentGate >= 0.5 ? 0.0 : 1.0;
+        const QString prop = QStringLiteral("step_%1_gate").arg(hit.stepIndex);
+        emit liveParamsDraft(id, {{prop, nextGate}});
+        if (model_.commit) {
+          model_.commit(model_.propertyCommand(id, prop, nextGate));
+        }
+        return true;
+      }
+      if (hit.kind == StepSequencerHitKind::Steps8 || hit.kind == StepSequencerHitKind::Steps16) {
+        const int targetSteps = hit.kind == StepSequencerHitKind::Steps8 ? 8 : 16;
+        if (steps != targetSteps) {
+          emit liveParamsDraft(id, {{QStringLiteral("steps"), double(targetSteps)}});
+          if (model_.commit) {
+            model_.commit(model_.propertyCommand(id, QStringLiteral("steps"), targetSteps));
+          }
+        }
+        return true;
+      }
+      if (hit.kind == StepSequencerHitKind::Subdiv) {
+        const double nextSub = nextStepSequencerSubdivision(subdiv);
+        emit liveParamsDraft(id, {{QStringLiteral("subdivision"), nextSub}});
+        if (model_.commit) {
+          model_.commit(model_.propertyCommand(id, QStringLiteral("subdivision"), nextSub));
+        }
+        return true;
+      }
+      auto startStepDrag = [&](const QString &prop, double origin, double minVal, double maxVal, double scale, bool integer) {
+        sliderNode_ = id;
+        sliderProperty_ = prop;
+        sliderOrigin_ = origin;
+        sliderValue_ = origin;
+        knobDrag_ = false;
+        stepSeqDrag_ = true;
+        knobStartY_ = local.y();
+        stepSeqMin_ = minVal;
+        stepSeqMax_ = maxVal;
+        stepSeqScale_ = scale;
+        stepSeqInteger_ = integer;
+      };
+      if (hit.kind == StepSequencerHitKind::PitchBar && hit.stepIndex >= 0 && hit.stepIndex < lm::stepSequencerMaxSteps) {
+        const int baseIdx = lm::kSeqOptStepBase + hit.stepIndex * lm::kSeqStepStride;
+        const double curOffset = row.optionValues.value(baseIdx + 1, lm::stepSequencerDefaultOffsets[std::size_t(hit.stepIndex)]).toDouble();
+        startStepDrag(QStringLiteral("step_%1_offset").arg(hit.stepIndex), curOffset,
+                      double(lm::stepSequencerMinOffset), double(lm::stepSequencerMaxOffset), 0.25, true);
+        return true;
+      }
+      if (hit.kind == StepSequencerHitKind::Bpm) {
+        startStepDrag(QStringLiteral("bpm"), bpm, lm::stepSequencerMinBpm, lm::stepSequencerMaxBpm, 1.0 / 1.5, true);
+        return true;
+      }
+      if (hit.kind == StepSequencerHitKind::GateLength) {
+        startStepDrag(QStringLiteral("gate_length"), gateLen, lm::stepSequencerMinGateLen, lm::stepSequencerMaxGateLen, 0.005, false);
+        return true;
+      }
+      if (hit.kind == StepSequencerHitKind::RootNote) {
+        startStepDrag(QStringLiteral("root_note"), double(rootNote),
+                      double(lm::stepSequencerMinRootNote), double(lm::stepSequencerMaxRootNote), 0.25, true);
+        return true;
+      }
+      return true;
+    }
     if (row.kind == NodeRowKind::Knob) {
       if (!knobFace(row).contains(local)) { continue; }
       select();
@@ -1043,12 +1229,28 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
 }
 bool CanvasInteraction::resetKnob(const QPointF &scenePosition) {
   // SynthKnob's double-click puts the knob back to its default in one step.
+  // StepSequencer pitch bar double-click resets that step's offset to 0.
   for (const auto &hit : host_.hitsAt(scenePosition)) {
     const auto node = host_.node(hit.node);
     if (!node) { continue; }
     const auto id = node->id;
     const auto local = (scenePosition - node->origin);
     for (const auto &row : model_.layout(id).rows) {
+      if (row.kind == NodeRowKind::StepSequencer && row.rect.contains(local)) {
+        const int steps = std::clamp(row.optionValues.value(live_music::kSeqOptSteps, live_music::stepSequencerDefaultSteps).toInt(),
+                                     1, live_music::stepSequencerMaxSteps);
+        const auto seqHit = stepSequencerHitAt(stepSequencerGeometry(row.rect, steps), local);
+        if (seqHit.kind == StepSequencerHitKind::PitchBar && seqHit.stepIndex >= 0 &&
+            seqHit.stepIndex < live_music::stepSequencerMaxSteps) {
+          const QString prop = QStringLiteral("step_%1_offset").arg(seqHit.stepIndex);
+          emit liveParamsDraft(id, {{prop, 0.0}});
+          if (model_.commit) {
+            model_.commit(model_.propertyCommand(id, prop, 0));
+          }
+          return true;
+        }
+        return false;
+      }
       if (row.kind != NodeRowKind::Knob || row.checked || !knobFace(row).contains(local)) { continue; }
       if (row.number != row.defaultNumber && model_.commit) {
         model_.commit(model_.propertyCommand(id, row.propertyName, row.defaultNumber));
@@ -1063,6 +1265,17 @@ void CanvasInteraction::moveSlider(const QPointF &scenePosition) {
   auto item = host_.node(sliderNode_);
   if (!item) {
     finishSlider(false);
+    return;
+  }
+  if (stepSeqDrag_) {
+    const double dy = knobStartY_ - (scenePosition - item->origin).y();
+    const double factor = knobFine_ ? 0.25 : 1.0;
+    double value = std::clamp(sliderOrigin_ + dy * stepSeqScale_ * factor, stepSeqMin_, stepSeqMax_);
+    value = stepSeqInteger_ ? std::round(value) : std::round(value * 100.0) / 100.0;
+    if (value == sliderValue_) { return; }
+    sliderValue_ = value;
+    host_.repaintNode(item->id);
+    emit sliderDraftChanged(sliderNode_, sliderProperty_, value);
     return;
   }
   for (const auto &row : model_.layout(sliderNode_).rows) {
@@ -1189,16 +1402,233 @@ void CanvasInteraction::finishSlider(bool commit) {
   const auto id = sliderNode_;
   const auto name = sliderProperty_;
   const auto value = sliderValue_;
+  const auto origin = sliderOrigin_;
+  const bool integerCommit = stepSeqDrag_ && stepSeqInteger_;
   sliderNode_ = InvalidNodeId;
   sliderProperty_.clear();
   knobDrag_ = false;
+  stepSeqDrag_ = false;
   host_.repaintNode(id);
-  // One drag commits one value, so a single undo step reverts it.
-  if (commit && model_.nodeExists(id) && value != sliderOrigin_ && isCardControl(name)) {
-    model_.setCardControl(id, name, value);
-  } else if (commit && model_.nodeExists(id) && value != sliderOrigin_ && model_.commit) {
-    model_.commit(model_.propertyCommand(id, name, value));
+  if (!commit && model_.nodeExists(id) && value != origin && !isCardControl(name)) {
+    emit sliderDraftCancelled(id, name, origin);
   }
+  // One drag commits one value, so a single undo step reverts it.
+  if (commit && model_.nodeExists(id) && value != origin && isCardControl(name)) {
+    model_.setCardControl(id, name, value);
+  } else if (commit && model_.nodeExists(id) && value != origin && model_.commit) {
+    model_.commit(model_.propertyCommand(id, name, integerCommit ? QJsonValue(int(std::lround(value))) : QJsonValue(value)));
+  }
+}
+
+NodeId CanvasInteraction::selectedMiniKeyboardNode() const {
+  const auto selected = host_.selectedNodes();
+  if (selected.size() != 1) { return InvalidNodeId; }
+  const auto id = selected.first();
+  if (!model_.nodeExists(id) || model_.layout(id).body != CardBody::MiniKeyboard) { return InvalidNodeId; }
+  return id;
+}
+
+bool CanvasInteraction::handleMiniKeyboardKeyPress(int key, Qt::KeyboardModifiers modifiers, bool autoRepeat) {
+  if ((modifiers & ~Qt::KeypadModifier) != Qt::NoModifier || model_.readOnly()) { return false; }
+  const auto id = selectedMiniKeyboardNode();
+  if (id == InvalidNodeId) { return false; }
+  const int semi = qwertyKeyToSemitone(key);
+  const bool isOctaveShift = (key == Qt::Key_Z || key == Qt::Key_X);
+  if (semi < 0 && !isOctaveShift) { return false; }
+  if (autoRepeat) { return true; }
+
+  namespace lm = live_music;
+  int octave = lm::miniKeyboardDefaultOctave;
+  bool latch = false;
+  for (const auto &row : model_.layout(id).rows) {
+    if (row.kind == NodeRowKind::MiniKeyboard) {
+      octave = std::clamp(row.optionValues.value(lm::kKbdOptOctave, lm::miniKeyboardDefaultOctave).toInt(),
+                          lm::miniKeyboardOctaveMin, lm::miniKeyboardOctaveMax);
+      latch = row.optionValues.value(lm::kKbdOptLatch, false).toBool();
+      break;
+    }
+  }
+  if (key == Qt::Key_Z) {
+    const int nextOct = std::max(lm::miniKeyboardOctaveMin, octave - 1);
+    if (nextOct != octave && model_.commit) {
+      model_.commit(model_.propertyCommand(id, QStringLiteral("octave"), nextOct));
+    }
+    return true;
+  }
+  if (key == Qt::Key_X) {
+    const int nextOct = std::min(lm::miniKeyboardOctaveMax, octave + 1);
+    if (nextOct != octave && model_.commit) {
+      model_.commit(model_.propertyCommand(id, QStringLiteral("octave"), nextOct));
+    }
+    return true;
+  }
+
+  if (miniKbdNode_ != InvalidNodeId && miniKbdNode_ != id && !qwertyKeys_.isEmpty()) {
+    releaseMiniKeyboardNote(false);
+  }
+  const int midi = std::clamp((octave + 1) * 12 + semi, 0, 127);
+  const double freq = midiNoteToFrequency(midi);
+  qwertyKeys_.erase(
+      std::remove_if(qwertyKeys_.begin(), qwertyKeys_.end(), [key](const auto &entry) { return entry.first == key; }),
+      qwertyKeys_.end());
+  qwertyKeys_.append({key, midi});
+
+  miniKbdNode_ = id;
+  miniKbdLatch_ = latch;
+  miniKbdActiveNote_ = midi;
+  miniKbdActiveGate_ = 1.0;
+  emit liveParamsDraft(id, {{QStringLiteral("note"), double(midi)},
+                            {QStringLiteral("frequency"), freq},
+                            {QStringLiteral("velocity"), lm::miniKeyboardDefaultVelocity},
+                            {QStringLiteral("gate"), 1.0}});
+  host_.repaintNode(id);
+  return true;
+}
+
+bool CanvasInteraction::handleMiniKeyboardKeyRelease(int key, bool autoRepeat) {
+  if (autoRepeat) {
+    return !qwertyKeys_.isEmpty() && qwertyKeyToSemitone(key) >= 0;
+  }
+  const auto it = std::find_if(qwertyKeys_.begin(), qwertyKeys_.end(),
+                               [key](const auto &entry) { return entry.first == key; });
+  if (it == qwertyKeys_.end()) { return false; }
+  qwertyKeys_.erase(it);
+
+  const auto id = miniKbdNode_;
+  if (id == InvalidNodeId || !model_.nodeExists(id)) {
+    qwertyKeys_.clear();
+    miniKbdNode_ = InvalidNodeId;
+    miniKbdActiveNote_.reset();
+    miniKbdActiveGate_.reset();
+    return true;
+  }
+
+  if (!qwertyKeys_.isEmpty()) {
+    const int topMidi = qwertyKeys_.last().second;
+    if (!miniKbdActiveNote_.has_value() || *miniKbdActiveNote_ != topMidi) {
+      miniKbdActiveNote_ = topMidi;
+      miniKbdActiveGate_ = 1.0;
+      emit liveParamsDraft(id, {{QStringLiteral("note"), double(topMidi)},
+                                {QStringLiteral("frequency"), midiNoteToFrequency(topMidi)},
+                                {QStringLiteral("gate"), 1.0}});
+      host_.repaintNode(id);
+    }
+    return true;
+  }
+
+  bool latch = miniKbdLatch_;
+  for (const auto &row : model_.layout(id).rows) {
+    if (row.kind == NodeRowKind::MiniKeyboard) {
+      latch = row.optionValues.value(live_music::kKbdOptLatch, false).toBool();
+      break;
+    }
+  }
+  const int lastMidi = miniKbdActiveNote_.value_or(60);
+  const double lastFreq = midiNoteToFrequency(lastMidi);
+  if (!latch && !miniKbdPointerDown_) {
+    emit liveParamsDraft(id, {{QStringLiteral("gate"), 0.0}});
+    miniKbdActiveNote_.reset();
+    miniKbdActiveGate_.reset();
+    miniKbdNode_ = InvalidNodeId;
+    if (model_.commit) {
+      model_.commit({{"op", "batch"},
+                     {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("note"), double(lastMidi)), // json-boundary: batch command payload
+                                             model_.propertyCommand(id, QStringLiteral("frequency"), lastFreq),
+                                             model_.propertyCommand(id, QStringLiteral("velocity"), live_music::miniKeyboardDefaultVelocity),
+                                             model_.propertyCommand(id, QStringLiteral("gate"), 0.0)}}});
+    }
+  } else if (latch && model_.commit) {
+    model_.commit({{"op", "batch"},
+                   {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("note"), double(lastMidi)), // json-boundary: batch command payload
+                                           model_.propertyCommand(id, QStringLiteral("frequency"), lastFreq),
+                                           model_.propertyCommand(id, QStringLiteral("velocity"), live_music::miniKeyboardDefaultVelocity),
+                                           model_.propertyCommand(id, QStringLiteral("gate"), 1.0)}}});
+  }
+  host_.repaintNode(id);
+  return true;
+}
+
+void CanvasInteraction::moveMiniKeyboard(const QPointF &scenePosition) {
+  auto item = host_.node(miniKbdNode_);
+  if (!item) {
+    finishMiniKeyboardPointer(false);
+    return;
+  }
+  for (const auto &row : model_.layout(miniKbdNode_).rows) {
+    if (row.kind != NodeRowKind::MiniKeyboard) { continue; }
+    const int octave = std::clamp(row.optionValues.value(live_music::kKbdOptOctave, live_music::miniKeyboardDefaultOctave).toInt(),
+                                  live_music::miniKeyboardOctaveMin, live_music::miniKeyboardOctaveMax);
+    const int midi = miniKeyboardKeyAt(miniKeyboardGeometry(row.rect, octave), scenePosition - item->origin);
+    if (midi >= 0 && (!miniKbdActiveNote_.has_value() || *miniKbdActiveNote_ != midi)) {
+      miniKbdActiveNote_ = midi;
+      miniKbdActiveGate_ = 1.0;
+      emit liveParamsDraft(miniKbdNode_, {{QStringLiteral("note"), double(midi)},
+                                          {QStringLiteral("frequency"), midiNoteToFrequency(midi)},
+                                          {QStringLiteral("gate"), 1.0}});
+      host_.repaintNode(miniKbdNode_);
+    }
+    return;
+  }
+}
+
+void CanvasInteraction::finishMiniKeyboardPointer(bool commit) {
+  const auto id = miniKbdNode_;
+  const int midi = miniKbdActiveNote_.value_or(60);
+  const double freq = midiNoteToFrequency(midi);
+  const bool latch = miniKbdLatch_;
+  miniKbdPointerDown_ = false;
+  if (id == InvalidNodeId || !model_.nodeExists(id)) {
+    miniKbdNode_ = InvalidNodeId;
+    miniKbdActiveNote_.reset();
+    miniKbdActiveGate_.reset();
+    return;
+  }
+  if (!commit || !latch) {
+    if (qwertyKeys_.isEmpty()) {
+      emit liveParamsDraft(id, {{QStringLiteral("gate"), 0.0}});
+      miniKbdActiveNote_.reset();
+      miniKbdActiveGate_.reset();
+      miniKbdNode_ = InvalidNodeId;
+    }
+    if (commit && model_.commit) {
+      model_.commit({{"op", "batch"},
+                     {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("note"), double(midi)), // json-boundary: batch command payload
+                                             model_.propertyCommand(id, QStringLiteral("frequency"), freq),
+                                             model_.propertyCommand(id, QStringLiteral("velocity"), live_music::miniKeyboardDefaultVelocity),
+                                             model_.propertyCommand(id, QStringLiteral("gate"), 0.0)}}});
+    }
+  } else if (model_.commit) {
+    model_.commit({{"op", "batch"},
+                   {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("note"), double(midi)), // json-boundary: batch command payload
+                                           model_.propertyCommand(id, QStringLiteral("frequency"), freq),
+                                           model_.propertyCommand(id, QStringLiteral("velocity"), live_music::miniKeyboardDefaultVelocity),
+                                           model_.propertyCommand(id, QStringLiteral("gate"), 1.0)}}});
+  }
+  host_.repaintNode(id);
+}
+
+void CanvasInteraction::releaseMiniKeyboardNote(bool commitOnRelease) {
+  const auto id = miniKbdNode_;
+  const bool wasDown = miniKbdPointerDown_ || !qwertyKeys_.isEmpty();
+  const int midi = miniKbdActiveNote_.value_or(60);
+  const double freq = midiNoteToFrequency(midi);
+  miniKbdPointerDown_ = false;
+  qwertyKeys_.clear();
+  if (id == InvalidNodeId) { return; }
+  if (wasDown && model_.nodeExists(id)) {
+    emit liveParamsDraft(id, {{QStringLiteral("gate"), 0.0}});
+    if (commitOnRelease && model_.commit) {
+      model_.commit({{"op", "batch"},
+                     {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("note"), double(midi)), // json-boundary: batch command payload
+                                             model_.propertyCommand(id, QStringLiteral("frequency"), freq),
+                                             model_.propertyCommand(id, QStringLiteral("velocity"), live_music::miniKeyboardDefaultVelocity),
+                                             model_.propertyCommand(id, QStringLiteral("gate"), 0.0)}}});
+    }
+  }
+  miniKbdActiveNote_.reset();
+  miniKbdActiveGate_.reset();
+  miniKbdNode_ = InvalidNodeId;
+  host_.repaintNode(id);
 }
 bool CanvasInteraction::move(const CanvasPointerEvent &event) {
   setAltHeld(event.modifiers.testFlag(Qt::AltModifier));
@@ -1210,6 +1640,10 @@ bool CanvasInteraction::move(const CanvasPointerEvent &event) {
   if (drafting != draftFeedback_) {
     draftFeedback_ = drafting;
     host_.draftFeedbackChanged();
+  }
+  if (miniKbdPointerDown_ && miniKbdNode_ != InvalidNodeId) {
+    moveMiniKeyboard(event.scenePosition);
+    return true;
   }
   if (sliderNode_ != InvalidNodeId) {
     knobFine_ = event.modifiers.testFlag(Qt::ShiftModifier);
@@ -1300,6 +1734,12 @@ bool CanvasInteraction::release(const CanvasPointerEvent &event) {
   if (draftFeedback_) {
     draftFeedback_ = false;
     host_.draftFeedbackChanged();
+  }
+  if (miniKbdPointerDown_ && event.button == Qt::LeftButton) {
+    moveMiniKeyboard(event.scenePosition);
+    finishMiniKeyboardPointer(true);
+    inlinePress_ = false;
+    return true;
   }
   if (sliderNode_ != InvalidNodeId && event.button == Qt::LeftButton) {
     knobFine_ = event.modifiers.testFlag(Qt::ShiftModifier);
@@ -1583,7 +2023,11 @@ void CanvasInteraction::cancelGesture() {
   gestureNode_ = InvalidNodeId;
   gesturePositions_.clear();
 }
-bool CanvasInteraction::keyPress(int key) {
+bool CanvasInteraction::keyPress(int key, bool autoRepeat) {
+  if (key == Qt::Key_Escape && (miniKbdPointerDown_ || !qwertyKeys_.isEmpty())) {
+    releaseMiniKeyboardNote(false);
+    return true;
+  }
   if (key == Qt::Key_Escape && sliderNode_ != InvalidNodeId) {
     finishSlider(false);
     return true;
@@ -1600,10 +2044,12 @@ bool CanvasInteraction::keyPress(int key) {
     cancelGesture();
     return true;
   }
+  if (handleMiniKeyboardKeyPress(key, Qt::NoModifier, autoRepeat)) { return true; }
   if (key == Qt::Key_Alt) { setAltHeld(true); }
   return false;
 }
-void CanvasInteraction::keyRelease(int key) {
+void CanvasInteraction::keyRelease(int key, bool autoRepeat) {
+  if (handleMiniKeyboardKeyRelease(key, autoRepeat)) { return; }
   if (key == Qt::Key_Alt) { setAltHeld(false); }
 }
 void CanvasInteraction::leavePointer() {
@@ -1649,6 +2095,7 @@ void CanvasInteraction::discardPointerGesture() {
   panning_ = false;
   middleEdge_.clear();
   resetDraftConnection();
+  if (miniKbdPointerDown_ || !qwertyKeys_.isEmpty()) { releaseMiniKeyboardNote(false); }
   if (sliderNode_ != InvalidNodeId) { finishSlider(false); }
   if (cropNode_ != InvalidNodeId) { finishCrop(false); }
   if (paintNode_ != InvalidNodeId) { finishPaint(false); }
@@ -1663,6 +2110,7 @@ void CanvasInteraction::discardPointerGesture() {
 
 void CanvasInteraction::focusOut() {
   setAltHeld(false);
+  if (miniKbdPointerDown_ || !qwertyKeys_.isEmpty()) { releaseMiniKeyboardNote(false); }
   if (gesture_ != Gesture::None) { cancelGesture(); }
 }
 

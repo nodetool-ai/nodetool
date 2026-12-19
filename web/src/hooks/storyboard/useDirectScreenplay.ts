@@ -26,10 +26,12 @@ import {
   DIRECTOR_SYSTEM_PROMPT,
   SCREENPLAY_TOOL_DESCRIPTION,
   SCREENPLAY_TOOL_NAME,
+  beatStartSeconds,
   buildDirectorPrompt,
   buildScreenplaySchema,
   clampShotCount,
   fallbackScreenplay,
+  formatBeatTimecode,
   parseScreenplay
 } from "@nodetool-ai/protocol";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
@@ -164,12 +166,24 @@ export const useDirectScreenplay = (): UseDirectScreenplayResult => {
       const castLines = cast.map(
         (e) => `- ${e.name} (${e.kind})${e.descriptor ? `: ${e.descriptor}` : ""}`
       );
-      // The cast reaches the model but not the fallback: placeholder shots are
-      // built from the brief the user wrote, not from a reference block.
-      const directedBrief =
+      const beatLines = (board?.beats ?? []).map((beat, idx, all) => {
+        const tc = formatBeatTimecode(beatStartSeconds(all, idx));
+        const dur = beat.duration_seconds ? ` (${beat.duration_seconds}s)` : "";
+        return `- [${tc}] ${beat.label}${dur}: ${beat.line}`;
+      });
+      // The cast and beat sheet reach the model but not the fallback: placeholder
+      // shots are built from the brief the user wrote.
+      const directedBrief = [
+        brief,
+        beatLines.length > 0
+          ? `Beat sheet — follow this pacing and beat order:\n${beatLines.join("\n")}`
+          : "",
         castLines.length > 0
-          ? `${brief}\n\nCast & ingredients — reference these by exact name in the shots:\n${castLines.join("\n")}`
-          : brief;
+          ? `Cast & ingredients — reference these by exact name in the shots:\n${castLines.join("\n")}`
+          : ""
+      ]
+        .filter((part) => part !== "")
+        .join("\n\n");
       const model = board?.directorModel;
       if (!model?.id) {
         setError("Pick a model before directing.");

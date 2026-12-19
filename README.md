@@ -21,10 +21,10 @@ locally.
 **[Documentation](https://docs.nodetool.ai/)** · **[MCP setup](#mcp)** ·
 **[Contribute](#contributing)**
 
-![NodeTool: one sentence becomes a beat sheet, entities, a storyboard of stills and clips, and a finished cut](marketing/public/hero-flow-readme.gif)
+![NodeTool replaces one storyboard shot so the washer opens on its own, then plays the finished film.](marketing/public/hero-flow-readme.gif)
 
-One sentence becomes a short film. The agent outlines the story, designs the
-characters, draws a storyboard, generates the clips, and edits them together.
+In *Midnight Laundry*, the agent revises shot 03 so the washer door opens on
+its own. The rest of the film stays in place.
 
 Studio is free and open source for macOS, Windows, and Linux. In Studio, sign
 in with your ChatGPT or Claude plan and the agent runs on it. Or add your own

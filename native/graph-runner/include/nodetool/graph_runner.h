@@ -5,6 +5,7 @@
 
 #include "nodetool/context_options.h"
 #include "nodetool/host_lanes.h"
+#include "nodetool/live_session.h"
 #include "nodetool/provider_jobs.h"
 #include "nodetool/sqlite_connections.h"
 #include "nodetool/sqlite_schema_guard.h"
@@ -373,6 +374,12 @@ public:
   // Cancels a queued or running service call started by callAsync(). Returns
   // false for an unknown or already finished call.
   bool cancelCall(uint64_t callId);
+
+  // Opens a realtime LiveSession sharing this runner's worker thread and GPU
+  // device (design section 14.1, RT-F50). This GraphRunner must outlive the
+  // returned LiveSession. Returns nullptr and sets `error` if the session
+  // cannot be opened.
+  std::unique_ptr<LiveSession> openLive(LiveOptions options, std::string* error = nullptr);
 
   // How many times a context was loaded. A run that leaves the context in an
   // unknown state replaces it, which increments this.

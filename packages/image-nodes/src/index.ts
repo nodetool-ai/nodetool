@@ -17,6 +17,8 @@ import { LIB_IMAGE_FILTER_EXTRAS_NODES } from "./nodes/lib-image-filter-extras.j
 import { LIB_IMAGE_COLOR_NODES } from "./nodes/lib-image-color.js";
 import { LIVE_SHADER_CATALOG_NODES } from "./nodes/live-shader-catalog.js";
 import { LIVE_VIDEO_OUTPUT_NODES } from "./nodes/live-output.js";
+import { LIVE_CUSTOM_SHADER_NODES } from "./nodes/live-custom-shader.js";
+import { LIVE_FEEDBACK_IMAGE_NODES } from "./nodes/live-feedback.js";
 
 export * from "./nodes/image.js";
 export * from "./nodes/sketch.js";
@@ -38,6 +40,8 @@ export * from "./nodes/lib-grid.js";
 export * from "./nodes/game.js";
 export * from "./nodes/live-shader-catalog.js";
 export * from "./nodes/live-output.js";
+export * from "./nodes/live-custom-shader.js";
+export * from "./nodes/live-feedback.js";
 
 export const ALL_IMAGE_NODES: readonly NodeClass[] = [
   ...IMAGE_NODES,
@@ -60,7 +64,9 @@ export const ALL_IMAGE_NODES: readonly NodeClass[] = [
 
 export const ALL_LIVE_IMAGE_NODES: readonly NodeClass[] = [
   ...LIVE_SHADER_CATALOG_NODES,
-  ...LIVE_VIDEO_OUTPUT_NODES
+  ...LIVE_VIDEO_OUTPUT_NODES,
+  ...LIVE_CUSTOM_SHADER_NODES,
+  ...LIVE_FEEDBACK_IMAGE_NODES
 ];
 
 export function registerLiveImageNodes(registry: NodeRegistry): void {

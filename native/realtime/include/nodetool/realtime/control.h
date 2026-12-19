@@ -1,5 +1,6 @@
 #pragma once
 #include "plan.h"
+#include "signal_history.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,8 @@ struct ControlTickResult {
     std::uint64_t steps = 0;
     std::uint64_t skipped = 0;
     std::uint64_t operations = 0;
+    std::uint64_t lateReads = 0;
+    std::uint64_t staleReads = 0;
 };
 
 // The state of one stateful control operation (section 11.3, RT-F47). Owned
@@ -102,6 +105,21 @@ public:
     ControlExecutor(const ControlExecutor&) = delete;
     ControlExecutor& operator=(const ControlExecutor&) = delete;
     ControlTickResult tick(const TickContext& context) noexcept;
+    ControlTickResult tick(const TickContext& context,
+                           const SignalHistoryBank* signals,
+                           bool recordSignalStats = true,
+                           bool autoCommitSignals = true) noexcept;
+    // Owner thread: commits pending presentation signal-read cursors after a
+    // live frame submission succeeds (when tick() was called with autoCommitSignals=false).
+    void commitSignalReads() noexcept;
+    // Owner thread (zero alloc, zero lock): updates a constant-producer register
+    // from a live param table value before ticking (section 5.4, 11.1, AC8/SC6).
+    bool setConstant(unsigned reg, const ControlValue& value) noexcept;
+    bool setConstant(unsigned reg, std::span<const double> lanes) noexcept;
+    // Owner thread (zero alloc): repositions the clock backward after a clock
+    // correction or generation jump and anchors signal readers to avoid replaying
+    // historical pulses or leaking stale future registers (AC6/SC5).
+    void reposition(double seconds) noexcept;
     std::span<const ControlValue> registers() const noexcept;
     // Owner thread, before the first tick of a plan that takes over a running
     // stream: positions the executor's quantum clock at `streamFrame` (11.3).

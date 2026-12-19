@@ -43,6 +43,8 @@ export interface RealtimeAudioWasmModule {
   _nt_rt_audio_quantum(engine: number): number;
   _nt_rt_audio_channels(engine: number): number;
   _nt_rt_audio_sink_count(engine: number): number;
+  _nt_rt_audio_playback_sink_index?(engine: number): number;
+  _nt_rt_audio_sink_is_device?(engine: number, sinkIndex: number): number;
   _nt_rt_audio_node_count(engine: number): number;
   _nt_rt_audio_param_count(engine: number): number;
   _nt_rt_audio_param_slot_ids(engine: number): number;
@@ -90,7 +92,8 @@ export class RealtimeAudioWorkletCore {
   private fifo: AudioQuantumFifo | null = null;
   private readonly sharedReader: SharedParamReader | null;
   private readonly pendingMessages: MainToWorkletMessage[] = [];
-  private readonly outputSinkIndex: number;
+  private readonly explicitOutputSinkIndex: number | undefined;
+  private activePlaybackSinkIndex = -1;
   private readonly fifoCapacity: number;
   private readonly onSharedParamBound: (slotId: number, value: number) => void;
   private readonly produceQuantumBound: () => Float32Array | null;
@@ -105,7 +108,7 @@ export class RealtimeAudioWorkletCore {
     private readonly wasmFactory: RealtimeAudioWasmFactory,
     options: RealtimeAudioProcessorOptions,
   ) {
-    this.outputSinkIndex = options.outputSinkIndex ?? 0;
+    this.explicitOutputSinkIndex = options.outputSinkIndex;
     this.fifoCapacity = options.fifoCapacity ?? 4096;
     this.sharedReader =
       options.sharedParamBuffer !== undefined
@@ -247,7 +250,10 @@ export class RealtimeAudioWorkletCore {
     if (ok === 0) {
       return null;
     }
-    const sinkPtr = wasm._nt_rt_audio_sink_ptr(this.engine, this.outputSinkIndex);
+    if (this.activePlaybackSinkIndex < 0) {
+      return null;
+    }
+    const sinkPtr = wasm._nt_rt_audio_sink_ptr(this.engine, this.activePlaybackSinkIndex);
     if (sinkPtr === 0) {
       return null;
     }
@@ -326,6 +332,9 @@ export class RealtimeAudioWorkletCore {
     const nodeCount = wasm._nt_rt_audio_node_count(this.engine);
     const paramCount = wasm._nt_rt_audio_param_count(this.engine);
     const linkedStates = wasm._nt_rt_audio_linked_states(this.engine);
+    // A8/S8: default playback selects the first kind === "device" sink and emits
+    // silence (-1) when only tap/record sinks exist so internal taps never play.
+    this.activePlaybackSinkIndex = this.resolvePlaybackSinkIndex(wasm, planJson);
     const paramSlots: number[] = [];
     const slotIdsPtr = wasm._nt_rt_audio_param_slot_ids(this.engine);
     if (slotIdsPtr !== 0 && paramCount > 0) {
@@ -352,6 +361,30 @@ export class RealtimeAudioWorkletCore {
       linkedStates,
     };
     this.port.postMessage({ type: "plan-loaded", requestId, ok: true, report });
+  }
+
+  private resolvePlaybackSinkIndex(wasm: RealtimeAudioWasmModule, planJson: string): number {
+    if (this.explicitOutputSinkIndex !== undefined) {
+      return this.explicitOutputSinkIndex;
+    }
+    if (typeof wasm._nt_rt_audio_playback_sink_index === "function") {
+      return wasm._nt_rt_audio_playback_sink_index(this.engine);
+    }
+    try {
+      const parsed: unknown = JSON.parse(planJson);
+      if (typeof parsed !== "object" || parsed === null || !("audio" in parsed)) {
+        return -1;
+      }
+      const audio: unknown = parsed.audio;
+      if (typeof audio !== "object" || audio === null || !("sinks" in audio) || !Array.isArray(audio.sinks)) {
+        return -1;
+      }
+      return audio.sinks.findIndex(
+        (sink: unknown) => typeof sink === "object" && sink !== null && "kind" in sink && sink.kind === "device",
+      );
+    } catch {
+      return -1;
+    }
   }
 
   private stageSlot(wasm: RealtimeAudioWasmModule, slot: SerializedBufferSlot): boolean {

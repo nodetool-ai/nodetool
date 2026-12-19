@@ -39,10 +39,14 @@ import {
   FlexColumn,
   FlexRow,
   GAP,
+  ModeSwitch,
   SPACING,
   Text,
   TextInput
 } from "../../ui_primitives";
+import ViewAgendaOutlinedIcon from "@mui/icons-material/ViewAgendaOutlined";
+import NotesOutlinedIcon from "@mui/icons-material/NotesOutlined";
+import StoryboardBeatSheetView from "../../storyboard/StoryboardBeatSheetView";
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import { useImportNotice } from "../../../hooks/storyboard/useImportNotice";
 import { useImportSource } from "../../../hooks/storyboard/useImportSource";
@@ -133,6 +137,10 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   readOnly = false
 }) => {
   const { t } = useTranslation();
+  const [reviewView, setReviewView] = useState<"screenplay" | "beats">(
+    "screenplay"
+  );
+  const showScreenplay = useCallback(() => setReviewView("screenplay"), []);
   const shots = useStoryboardStore(
     (state) => state.boards[boardId]?.shots ?? NO_SHOTS
   );
@@ -833,7 +841,41 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
           {productionNote}
         </Caption>
       ) : null}
-      <PlanReview sections={sections} />
+      <FlexRow>
+        <ModeSwitch<"screenplay" | "beats">
+          ariaLabel={t("storyboardBeatSheet.reviewSwitchAria", {
+            defaultValue: "Story view"
+          })}
+          value={reviewView}
+          onChange={setReviewView}
+          options={[
+            {
+              value: "screenplay",
+              label: t("storyboardBeatSheet.screenplayTab", {
+                defaultValue: "Screenplay"
+              }),
+              icon: <NotesOutlinedIcon />
+            },
+            {
+              value: "beats",
+              label: t("storyboardBeatSheet.mode", {
+                defaultValue: "Beat Sheet"
+              }),
+              icon: <ViewAgendaOutlinedIcon />
+            }
+          ]}
+        />
+      </FlexRow>
+      {reviewView === "beats" ? (
+        // New shots show up in the screenplay, so that is where they land.
+        <StoryboardBeatSheetView
+          boardId={boardId}
+          readOnly={readOnly}
+          onOpenBoard={showScreenplay}
+        />
+      ) : (
+        <PlanReview sections={sections} />
+      )}
     </FlexColumn>
   );
 };

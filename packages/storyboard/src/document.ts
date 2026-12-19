@@ -10,7 +10,12 @@
  * rather than going missing quietly.
  */
 
-import type { CreativeContext, Screenplay, Shot } from "@nodetool-ai/protocol";
+import type {
+  CreativeContext,
+  Screenplay,
+  Shot,
+  StoryboardBeat
+} from "@nodetool-ai/protocol";
 import type { StoryboardSetupStage } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
 /** A stored model choice. Only the fields the renderer reads are named. */
@@ -31,6 +36,8 @@ export interface StoryboardDocument {
   directorModel: StoryboardModelSelection | null;
   imageModel: StoryboardModelSelection | null;
   videoModel: StoryboardModelSelection | null;
+  /** Ordered beat sheet planning pacing and entity continuity. */
+  beats?: StoryboardBeat[];
   /** The board this one was recast from (design §2.1). */
   templateId?: string | null;
   /** The canonical substitution mapping that produced this copy. */

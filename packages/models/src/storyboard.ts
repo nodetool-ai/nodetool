@@ -1,7 +1,12 @@
 import { eq, desc, and, sql } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import { boardEntityIdsWithShots } from "@nodetool-ai/protocol";
-import type { CreativeContext, Screenplay, Shot } from "@nodetool-ai/protocol";
+import type {
+  CreativeContext,
+  Screenplay,
+  Shot,
+  StoryboardBeat
+} from "@nodetool-ai/protocol";
 import type { StoryboardSetupStage } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import {
   DBModel,
@@ -47,6 +52,8 @@ export interface StoryboardDocument {
   directorModel: Record<string, unknown> | null;
   imageModel: Record<string, unknown> | null;
   videoModel: Record<string, unknown> | null;
+  /** Ordered beat sheet planning pacing and entity continuity. */
+  beats?: StoryboardBeat[];
   /** Board this one was recast from. Absent on a board authored directly. */
   templateId?: string | null;
   /** Canonical substitution mapping, so a re-run finds the copy it made. */

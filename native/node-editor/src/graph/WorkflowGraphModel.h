@@ -90,6 +90,13 @@ public:
   bool runningShown(QtNodes::NodeId id) const { return runningShown_.contains(resourceId(id)); }
   static constexpr int runningDelayMs = 300;
   void setCanvasMediaNodes(const QSet<QString> &nodes);
+  // Nodes currently running inside the active realtime LiveSession (WP20).
+  void setLiveNodes(const QSet<QString> &nodes);
+  bool isLiveNode(QtNodes::NodeId id) const { return liveNodes_.contains(resourceId(id)); }
+  // Playback clock from LiveSessionState for live music cards (e.g. StepSequencer playhead).
+  void setLivePlaybackClock(bool playing, double streamSeconds);
+  bool livePlaying() const { return livePlaying_; }
+  double liveStreamSeconds() const { return liveStreamSeconds_; }
   // The secrets the account has set. Until `known`, no card warns about a
   // missing key, as useApiKeyValidation waits for the credential check.
   // The node keyboard navigation has reached (web NodeFocusStore): drawn with
@@ -138,6 +145,8 @@ signals:
   void runtimeNodeChanged(QtNodes::NodeId id);
   // One wire's run state changed: its flow, status or item counter.
   void runtimeEdgeChanged(QtNodes::ConnectionId id);
+  // Live session stream clock or play/pause state changed (for StepSequencer playhead repaint).
+  void liveClockChanged();
 public:
   QString resourceId(QtNodes::NodeId id) const;
   QtNodes::NodeFlags nodeFlags(QtNodes::NodeId) const override {
@@ -254,6 +263,9 @@ private:
   QImage paintMask(const QString &resource, const QJsonObject &data) const; // json-boundary: dynamic node data map
   void writePaintMask(QtNodes::NodeId id, const QString &mask, const QImage &image);
   QSet<QString> canvasMediaNodes_;
+  QSet<QString> liveNodes_;
+  bool livePlaying_ = false;
+  double liveStreamSeconds_ = 0.0;
   QSet<QString> configuredSecrets_;
   bool secretsKnown_ = false;
   QSet<QString> secretKeys_;

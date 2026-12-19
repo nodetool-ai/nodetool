@@ -322,7 +322,9 @@ Fifteen ops, applied in order, at most 60 per call:
 | `move_shot` | `target`, `scene_id?`, `position` (0-based inside the target scene) — how a shot changes scene |
 | `duplicate_shot` | `target` — the copy lands right after it, without script links or coverage |
 | `set_board` | board fields below |
-| `set_setup` | `brief?`, `genre?`, `stage?` (the guided-setup answers `direct_storyboard` reads) |
+| `set_setup` | `brief?`, `genre?`, `stage?` (`idea`\|`beats`\|`genre`\|`review`\|`entities`\|`done`) |
+| `set_beats` | `beats` — `[{label, line, duration_seconds?, entity_ids?, shot_id?, id?}]`, writes the board's beat sheet |
+| `add_beat` / `update_beat` / `remove_beat` | `add_beat {label?, line, duration_seconds?, entity_ids?, index?}`, `update_beat {target, ...}`, `remove_beat {target}` (`target` = beat id or 0-based index) |
 | `update_scene` | `scene_id`, `slugline?`, `lighting?` |
 | `create_scene` | `after_scene_id?`, `slugline?` — opens holding one blank shot |
 | `merge_scene` | `scene_id` — folds it into the scene before it |
@@ -436,6 +438,7 @@ shot id, index as a string, or `"selected"`. **Slugs are not resolved here.**
 | `ui_storyboard_get_state` | `storyboard_id` |
 | `ui_storyboard_set_screenplay` | `storyboard_id`, `screenplay` |
 | `ui_storyboard_set_entities` | `storyboard_id`, `entity_ids` (replaces the cast; `[]` clears it) |
+| `ui_storyboard_set_beats` | `storyboard_id`, `beats` — `[{label, line, durationSeconds?, entityIds?, shotId?, id?}]`, writes the open board's beat sheet |
 | `ui_storyboard_add_shot` | `storyboard_id`, `action`, `slug?`, `camera?`, `motion?`, `graphics?`, `production?`, `durationSeconds?`, `index?`, `afterShotId?` |
 | `ui_storyboard_update_shot` | `storyboard_id`, `target`, `action?`, `slug?`, `camera?`, `motion?`, `graphics?`, `production?`, `dialogue?`, `notes?`, `durationSeconds?`, `durationSource?`, `status?` |
 | `ui_storyboard_remove_shot` / `_duplicate_shot` | `storyboard_id`, `target` |

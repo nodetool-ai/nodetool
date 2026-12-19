@@ -461,19 +461,24 @@ void paintBypassStripes(QPainter *painter, const QRectF &box, const CanvasTheme 
 
 // NodeHeader.tsx: the compact outlined warning MuiChip labelled Disabled. The theme's
 // MuiChip override fills it with the tone at 12 percent and edges it at 50 percent.
-void paintDisabledBadge(QPainter *painter, const QRectF &chip, const CanvasTheme &theme, const QFont &font,
-                        const QString &label) {
+void paintHeaderBadge(QPainter *painter, const QRectF &chip, const QColor &accent, const QFont &font,
+                      const QString &label) {
   painter->save();
   painter->setFont(font);
-  auto fill = theme.warning, border = theme.warning;
+  auto fill = accent, border = accent;
   fill.setAlphaF(0.12);
   border.setAlphaF(0.5);
   painter->setPen(QPen(border, nm::borderWidth));
   painter->setBrush(fill);
   painter->drawRoundedRect(chip.adjusted(0.5, 0.5, -0.5, -0.5), chip.height() / 2, chip.height() / 2);
-  painter->setPen(theme.warning);
+  painter->setPen(accent);
   painter->drawText(chip, Qt::AlignCenter, label);
   painter->restore();
+}
+
+void paintDisabledBadge(QPainter *painter, const QRectF &chip, const CanvasTheme &theme, const QFont &font,
+                        const QString &label) {
+  paintHeaderBadge(painter, chip, theme.warning, font, label);
 }
 
 // The CSS saturate() filter matrix on premultiplied pixels. The filter is linear in
@@ -1042,6 +1047,8 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     }
   }
   const QRectF headerBox(headerInsetX, headerTop, layout.size.width() - 2 * headerInsetX, nm::headerHeight);
+  const bool liveBadge = !disabled && !zoomedOut && state.live;
+  const bool hasHeaderChip = disabled || liveBadge;
   QFont chipFont;
   QString chipLabel;
   QRectF chip;
@@ -1049,12 +1056,16 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     chipFont = canvasFont(theme, nm::fontValue, QFont::Normal);
     chipLabel = QObject::tr("Disabled");
     chip = disabledChipRect(headerBox, QFontMetricsF(chipFont).horizontalAdvance(chipLabel));
+  } else if (liveBadge) {
+    chipFont = canvasFont(theme, nm::fontValue, QFont::Medium);
+    chipLabel = QObject::tr("Live");
+    chip = disabledChipRect(headerBox, QFontMetricsF(chipFont).horizontalAdvance(chipLabel));
   }
   // The chip keeps its 6 px left margin (nodes.states.css .bypass-badge).
   const bool headerButton = !layout.headerAction.isEmpty() && !layout.collapsed && !zoomedOut;
   const QRectF title(inset + nm::titleOffset, headerTop,
                      layout.size.width() - headerInsetX - (inset + nm::titleOffset) -
-                         (disabled ? chip.width() + disabledChipMargin : 0) -
+                         (hasHeaderChip ? chip.width() + disabledChipMargin : 0) -
                          (headerButton ? layout.headerActionRect().width() : 0),
                      nm::headerHeight);
   if (title.intersects(paintClip)) {
@@ -1068,7 +1079,11 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     painter->setOpacity(cardOpacity);
   }
 
-  if (disabled && chip.intersects(paintClip)) { paintDisabledBadge(painter, chip, theme, chipFont, chipLabel); }
+  if (disabled && chip.intersects(paintClip)) {
+    paintDisabledBadge(painter, chip, theme, chipFont, chipLabel);
+  } else if (liveBadge && chip.intersects(paintClip)) {
+    paintHeaderBadge(painter, chip, theme.success, chipFont, chipLabel);
+  }
   if (headerButton && !state.readOnly && layout.headerActionRect().intersects(paintClip)) {
     // ComfyWorkflowLoader's ToolbarIconButton: secondary ink, primary ink on an overlay when hovered.
     const auto button = layout.headerActionRect();

@@ -2,7 +2,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { compileRealtimeGraph, PLAN_SCHEMA } from "../src/index.js";
 import type { CompileInput } from "../src/index.js";
-import { alphaFixture, fixture } from "./fixtures/RenderGraph.js";
+import { alphaFixture, fixture, floatAlphaFixture } from "./fixtures/RenderGraph.js";
 
 const validate = new Ajv2020({ strict: true }).compile(PLAN_SCHEMA);
 function success(input: CompileInput) {
@@ -103,5 +103,19 @@ describe("straight-alpha consumers", () => {
     descriptors.set("invert", { ...invert, textureInputs: { source: { alpha: "straight", colorSpace: "srgb" } } });
     const plan = success({ ...input, descriptors }).plan;
     expect(plan.render.passes.map((pass) => pass.module)).toEqual(["color.invert@1"]);
+  });
+  it("stores a bidirectional rgba16float alpha conversion snapshot using published catalog modules", async () => {
+    const input = floatAlphaFixture(); const result = success(input);
+    await expect(JSON.stringify(result.plan, null, 2) + "\n").toMatchFileSnapshot("fixtures/render-float-alpha-plan.json");
+    expect(result.plan.render.passes.map((pass) => [pass.node, pass.module, pass.output.format, pass.output.alpha])).toEqual([
+      ["@alpha:batch:image", "alpha.straightToPremul@1", "rgba16float", "premultiplied"],
+      ["invert", "color.invert@1", "rgba16float", "premultiplied"],
+      ["@alpha-straight:invert:image", "alpha.premulToStraight@1", "rgba16float", "straight"],
+      ["key", "keyer.chromaKey@1", "rgba8unorm", "premultiplied"]
+    ]);
+    expect(result.plan.slots[0]).toMatchObject({ id: "@slot:batch:image", kind: "texture", output: { format: "rgba16float", alpha: "straight" } });
+    expect(result.warnings).toEqual([]);
+    expect(success({ ...input, revision: 2, allocation: result.allocation }).plan.render).toEqual(result.plan.render);
+    expect(success({ ...input, graph: { nodes: [...input.graph.nodes].reverse(), edges: [...input.graph.edges].reverse() } }).plan).toEqual(result.plan);
   });
 });

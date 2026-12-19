@@ -40,6 +40,9 @@ public:
     std::size_t readbackBytes() const noexcept;
     std::span<const RenderSlotSpec> slots() const noexcept;
     bool healthy() const noexcept;
+    // Tests only (RT-R7): destroys the private device and polls events so the
+    // real wgpu-native device-lost callback fires and marks the backend lost.
+    void simulateDeviceLostForTest() noexcept;
 private:
     std::unique_ptr<Storage> storage_;
 };

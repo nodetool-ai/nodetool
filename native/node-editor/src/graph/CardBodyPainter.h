@@ -23,6 +23,12 @@ struct CardBodyPaintState {
     std::optional<QRectF> cropDraft;
     // The pointer is over the card, which shows media badges and actions.
     bool hovered = false;
+    // Live interactive MiniKeyboard state (active key highlight before document commit).
+    std::optional<int> activeMidiNote;
+    std::optional<double> activeGate;
+    // Live session playback clock for StepSequencer playhead indicator (zero extra timers).
+    bool livePlaying = false;
+    double liveStreamSeconds = 0.0;
     // Non-owning per-scene SVG icon cache, borrowed for this paint call.
     CanvasIconCache *icons = nullptr;
 };

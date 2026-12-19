@@ -134,6 +134,23 @@ size_t WorkflowSession::finishLocalRunJobs(std::chrono::steady_clock::time_point
   return RunController::finishLocalRunJobs(deadline);
 }
 bool WorkflowSession::localRunnerReady() const { return m_runs.localReady(); }
+std::shared_ptr<gr::GraphRunner> WorkflowSession::localGraphRunner() const { return m_runs.runner(); }
+bool WorkflowSession::allowsProjectLocally(const schema::WorkflowResponse &snapshot, QString *reason) const {
+  const QString project = runProjectTyped(snapshot);
+  if (m_runs.allowsProjectLocally(project)) {
+    return true;
+  }
+  if (reason) {
+    *reason = tr("Live sessions require Personal or a local project folder.");
+  }
+  return false;
+}
+bool WorkflowSession::admitsLiveLocally(const schema::WorkflowResponse &snapshot, QString *reason) const {
+  const schema::Graph emptyGraph;
+  const schema::Graph &graph =
+      (snapshot.graph.has_value() && snapshot.graph->value.has_value()) ? snapshot.graph->value->get() : emptyGraph;
+  return m_runs.admitsLiveLocally(graph, runProjectTyped(snapshot), reason);
+}
 QString WorkflowSession::runProjectTyped(const schema::WorkflowResponse &snapshot) const {
   const auto id = snapshot.project_id().value_or(QString{});
   return id.isEmpty() ? m_openProject : id;

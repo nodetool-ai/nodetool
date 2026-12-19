@@ -76,6 +76,7 @@ The prepare step rejects missing or extra parameters.
 | `biquad.lowpass`, `biquad.highpass`, `biquad.bandpass`, `biquad.notch`, `biquad.allpass` | One | Frequency Hz, Q, gain dB. Gain is reserved and unused for these filter types |
 | `biquad.peaking`, `biquad.lowshelf`, `biquad.highshelf` | One | Frequency Hz, Q, gain dB. Shelves use Q-derived alpha |
 | `delay` | One | Feedback and wet fraction. Feedback is limited to `[-0.999, 0.999]`, wet to `[0, 1]`. Required structural `delayFrames` is between 1 and 480,000 |
+| `block-delay` | One | No parameters. Breaks audio feedback cycles with structural `delayFrames` between `quantum` (128) and 480,000. Supports `NT_DSP_RESET` in O(1) time without touching ring memory |
 | `sample-player` | None | Gain. Required `bufferSlot` names prepared PCM. Plays once at session rate, then returns silence |
 | `level-meter` | One | No parameters. Passes PCM through and publishes per-quantum peak/RMS by channel through `meter(nodeIndex)` |
 
@@ -86,8 +87,15 @@ coefficients once per quantum; ramps compute them per sample. Decaying filter
 and delay state below magnitude `1e-30` is cleared explicitly (RT-R13).
 
 `delay` has internal feedback but reads its current input during execution. It
-does not authorize graph cycles. The later `BlockDelay` read/write phases and
-cross-plan state migration belong to WP23 and WP18.
+does not authorize graph cycles. `block-delay` authorizes audio cycles through
+two-phase execution per quantum (WP23, section 5.3): during topological
+traversal `AudioExecutor` invokes `process` with `in == nullptr` and
+`out != nullptr` so cycle consumers read delayed samples first and events
+(`NT_DSP_RESET`) apply in O(1) time, and after all nodes finish the executor
+invokes `process` with `in != nullptr`, `out == nullptr`, and `event_count == 0`
+to capture only post-reset samples from the current quantum and advance the
+ring cursor. Standalone callers passing both `in` and `out` run emit followed by
+capture in one call. Cross-plan state follow uses `AudioStateStore` (WP18).
 
 ## Parameters, events and slots
 

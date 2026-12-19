@@ -58,6 +58,7 @@ import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
 import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
+import ViewAgendaOutlinedIcon from "@mui/icons-material/ViewAgendaOutlined";
 import ViewTimelineOutlinedIcon from "@mui/icons-material/ViewTimelineOutlined";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
@@ -203,6 +204,10 @@ import { countOwnedClips } from "../../lib/assembledSequenceMerge";
 const LazyStoryboardPreview = React.lazy(() => import("./StoryboardPreview"));
 // The text view carries the Markdown editor; it loads when first opened.
 const LazyStoryboardTextView = React.lazy(() => import("./text/StoryboardTextView"));
+// The beat sheet view carries the two-column beat sheet + project references editor.
+const LazyStoryboardBeatSheetView = React.lazy(
+  () => import("./StoryboardBeatSheetView")
+);
 
 interface StoryboardBoardProps {
   boardId: string;
@@ -546,8 +551,9 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
 
   const [shotCount, setShotCount] = useState<number>(6);
   const [confirmRedirect, setConfirmRedirect] = useState(false);
-  const [view, setView] = useState<"board" | "preview" | "text">("board");
+  const [view, setView] = useState<"beats" | "board" | "preview" | "text">("board");
   const previewOpen = view === "preview";
+  const openBoardView = useCallback(() => setView("board"), []);
   const togglePreview = useCallback(() => setView((current) => (current === "preview" ? "board" : "preview")), []);
   // The shot the slideshow opens on: null opens it on the selection (or the
   // first shot); undefined keeps it closed.
@@ -1823,7 +1829,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     />
   );
   const handleModeChange = useCallback(
-    (next: "board" | "preview" | "text") => {
+    (next: "beats" | "board" | "preview" | "text") => {
       setEditing(null);
       setView(next);
     },
@@ -1888,9 +1894,16 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           history: undoRedo,
           mode: (
             <Box onClick={handleModeBarClick}>
-              <ModeSwitch<"board" | "preview" | "text">
+              <ModeSwitch<"beats" | "board" | "preview" | "text">
                 ariaLabel={t("i18n-next103.documentBar.mode")}
                 options={[
+                  {
+                    value: "beats",
+                    label: t("storyboardBeatSheet.mode", {
+                      defaultValue: "Beat Sheet"
+                    }),
+                    icon: <ViewAgendaOutlinedIcon />
+                  },
                   {
                     value: "board",
                     label: t("i18n-next51.storyboard.board"),
@@ -1962,9 +1975,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
             </>
           )
         };
-  // In the bar's Preview and Text modes the preview or the text takes the grid's place.
+  // In the bar's Beat Sheet, Preview and Text modes that surface takes the grid's place.
+  const beatsMode = barMode && view === "beats";
   const textMode = barMode && view === "text";
-  const previewMode = (barMode && previewOpen) || textMode;
+  const previewMode = (barMode && previewOpen) || textMode || beatsMode;
   const boardChips = (
     <>
       <BoardGenreChip boardId={boardId} genre={genre} readOnly={readOnly} />
@@ -2159,7 +2173,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               form: what is stale and what failed. Both render null when they
               have nothing to say, so neither reserves space (PRD § 7.4). */}
           {!readOnly && (
-            <FlexColumn gap={SPACING.sm}>
+            <FlexColumn
+              gap={SPACING.sm}
+              sx={{ "&:empty": { display: "none" } }}
+            >
               <BoardStaleBanner boardId={boardId} disabled={!!directing} />
               <BoardRetryFailed boardId={boardId} disabled={!!directing} />
               {barMode && !compactToolbar && (
@@ -2493,6 +2510,25 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               fallback={<LoadingSpinner size="small" text={t("screens4_20.storyboardBoard.loadingPreview")} />}
             >
               <LazyStoryboardPreview boardId={boardId} />
+            </React.Suspense>
+          )}
+
+          {beatsMode && (
+            <React.Suspense
+              fallback={
+                <LoadingSpinner
+                  size="small"
+                  text={t("storyboardBeatSheet.loading", {
+                    defaultValue: "Loading beat sheet..."
+                  })}
+                />
+              }
+            >
+              <LazyStoryboardBeatSheetView
+                boardId={boardId}
+                readOnly={readOnly}
+                onOpenBoard={openBoardView}
+              />
             </React.Suspense>
           )}
 

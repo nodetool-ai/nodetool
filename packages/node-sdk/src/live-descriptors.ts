@@ -66,7 +66,8 @@ export type LiveStatefulOperation =
   | "oscillator"
   | "sample_hold"
   | "integrator"
-  | "counter";
+  | "counter"
+  | "seq.step";
 
 export type LiveControlExpression =
   | { readonly kind: "literal"; readonly value: LiveControlValue }
@@ -86,25 +87,58 @@ export interface LiveExpressionBinding {
   readonly expression: LiveControlExpression;
 }
 
-export type LiveControlDescriptor = {
-  readonly kind: "control";
+export interface LiveConstantOutput {
   readonly output: string;
-} & (
-  | { readonly op: "constant"; readonly value: LiveValueBinding }
+  readonly value: LiveValueBinding;
+}
+
+export type LiveControlDescriptor =
+  | ({
+      readonly kind: "control";
+      readonly output: string;
+    } & (
+      | { readonly op: "constant"; readonly value: LiveValueBinding }
+      | {
+          readonly op: LiveAnalyticOperation;
+          readonly inputs: readonly LiveValueBinding[];
+        }
+      | {
+          readonly op: LiveStatefulOperation;
+          readonly inputs: readonly LiveValueBinding[];
+          readonly stateVersion: number;
+        }
+    ))
   | {
-      readonly op: LiveAnalyticOperation;
-      readonly inputs: readonly LiveValueBinding[];
+      readonly kind: "control";
+      readonly op: "constant";
+      readonly outputs: readonly LiveConstantOutput[];
     }
   | {
+      readonly kind: "control";
       readonly op: LiveStatefulOperation;
       readonly inputs: readonly LiveValueBinding[];
       readonly stateVersion: number;
-    }
-);
+      readonly outputs: readonly string[];
+    };
 
 export interface LiveShaderDescriptor {
   readonly kind: "shader";
   readonly module: string;
+  readonly output: string;
+  readonly textureInputs: Readonly<Record<string, LiveTextureInput>>;
+  readonly uniforms: readonly (LiveValueBinding | LiveExpressionBinding)[];
+  readonly texture: LiveTextureContract;
+  readonly retention: "retained" | "volatile";
+  /** True for FrameDelay feedback nodes whose texture inputs break render cycles (section 5.3, 9.4). */
+  readonly delayedInputs?: boolean;
+  /** Optional structural node property that selects output texture format ("rgba16float" | "rgba8unorm"). */
+  readonly formatProperty?: string;
+}
+
+export interface LiveCustomShaderDescriptor {
+  readonly kind: "custom-shader";
+  readonly sourceProperty: string;
+  readonly defaultSource?: string;
   readonly output: string;
   readonly textureInputs: Readonly<Record<string, LiveTextureInput>>;
   readonly uniforms: readonly (LiveValueBinding | LiveExpressionBinding)[];
@@ -125,6 +159,7 @@ export type LiveDspKernel =
   | "mix"
   | "level-meter"
   | "delay"
+  | "block-delay"
   | "sample-player"
   | "biquad.lowpass"
   | "biquad.highpass"
@@ -139,9 +174,18 @@ export type LiveAudioSmoothing =
   | { readonly kind: "none" | "ramp" }
   | { readonly kind: "onePole"; readonly timeConstant: number };
 
-export interface LiveAudioParameterBinding extends LiveValueBinding {
+export interface LiveAudioValueBinding extends LiveValueBinding {
   readonly smoothing?: LiveAudioSmoothing;
 }
+
+export interface LiveAudioExpressionBinding extends LiveExpressionBinding {
+  readonly smoothing?: LiveAudioSmoothing;
+  readonly initial?: number;
+}
+
+export type LiveAudioParameterBinding =
+  | LiveAudioValueBinding
+  | LiveAudioExpressionBinding;
 
 export interface LiveDspDescriptor {
   readonly kind: "dsp";
@@ -153,6 +197,8 @@ export interface LiveDspDescriptor {
   readonly channels?: "mono" | "stereo";
   readonly delayFrames?: LiveValueBinding;
   readonly bufferInput?: string;
+  /** True for BlockDelay feedback kernels whose audio inputs break audio cycles (section 5.3). */
+  readonly delayedInputs?: boolean;
 }
 
 export interface LiveAudioOutputDescriptor {
@@ -161,12 +207,30 @@ export interface LiveAudioOutputDescriptor {
   readonly sink: "device" | "tap" | "record";
 }
 
+export type LiveAnalysisKind = "level" | "spectrum" | "onset";
+
+export interface LiveAnalysisDescriptor {
+  readonly kind: "analysis";
+  readonly analysis: LiveAnalysisKind;
+  readonly input: string;
+  readonly output: string;
+  readonly windowSize: LiveValueBinding;
+  readonly hopSize?: LiveValueBinding;
+  readonly mode?: { readonly property: string; readonly default: "rms" | "peak" };
+  readonly bandLowHz?: LiveValueBinding;
+  readonly bandHighHz?: LiveValueBinding;
+  readonly threshold?: LiveValueBinding;
+  readonly smoothing?: LiveValueBinding;
+}
+
 export type LiveDescriptor =
   | LiveControlDescriptor
   | LiveShaderDescriptor
+  | LiveCustomShaderDescriptor
   | LiveRenderOutputDescriptor
   | LiveDspDescriptor
-  | LiveAudioOutputDescriptor;
+  | LiveAudioOutputDescriptor
+  | LiveAnalysisDescriptor;
 
 export type LiveExprInput = LiveControlExpression | LiveControlValue;
 
