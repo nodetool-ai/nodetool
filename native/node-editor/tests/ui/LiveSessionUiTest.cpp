@@ -2129,57 +2129,240 @@ private slots:
             QCOMPARE(tracker->detachCalls.load(), 0);
             QVERIFY2(panel.isSurfaceAttached(),
                      "AC3_4/SC3_4: retired rejected revision 2 must not overwrite activeAcceptedSnapshot_");
-
-            // AC3_5: Submit structural edit rev 3 (vout.width 1280 -> 960) with report held pending,
-            // then tweak writable scalar ctrl.value (0.35 -> 0.80): must go through update(), NOT setParam()!
-            auto structWf = mixedFixtureWorkflow();
-            auto structG = structWf.value(QStringLiteral("graph")).toObject();
-            auto structNodes = structG.value(QStringLiteral("nodes")).toArray();
-            for (int i = 0; i < structNodes.size(); ++i) {
-                auto n = structNodes[i].toObject();
-                if (n.value(QStringLiteral("id")).toString() == QLatin1String("vout")) {
-                    auto data = n.value(QStringLiteral("data")).toObject();
-                    data.insert(QStringLiteral("width"), 960);
-                    n.insert(QStringLiteral("data"), data);
-                    structNodes[i] = n;
-                }
-            }
-            structG.insert(QStringLiteral("nodes"), structNodes);
-            structWf.insert(QStringLiteral("graph"), structG);
-            const auto structDoc = schema::WorkflowResponse::fromJson(structWf);
-            if (!structDoc.graph.has_value() || !structDoc.graph->value.has_value()) {
-                QFAIL("missing structural graph");
-                return;
-            }
-
-            tracker->holdNextCompileReport.store(true);
-            controller.onGraphEdited(structDoc.graph->value->get());
-            QVERIFY(rawFake->hasHeldReport());
-
-            // Now tweak ctrl.value while rev 3 is still pending in pendingSubmissions_.
-            for (int i = 0; i < structNodes.size(); ++i) {
-                auto n = structNodes[i].toObject();
-                if (n.value(QStringLiteral("id")).toString() == QLatin1String("ctrl")) {
-                    auto data = n.value(QStringLiteral("data")).toObject();
-                    data.insert(QStringLiteral("value"), 0.8);
-                    n.insert(QStringLiteral("data"), data);
-                    structNodes[i] = n;
-                }
-            }
-            structG.insert(QStringLiteral("nodes"), structNodes);
-            structWf.insert(QStringLiteral("graph"), structG);
-            const auto structScalarDoc = schema::WorkflowResponse::fromJson(structWf);
-            if (!structScalarDoc.graph.has_value() || !structScalarDoc.graph->value.has_value()) {
-                QFAIL("missing structural scalar graph");
-                return;
-            }
-
-            const int setParamsBefore = tracker->setParamCalls.load();
-            const int updatesBefore = tracker->updateCalls.load();
-            controller.onGraphEdited(structScalarDoc.graph->value->get());
-            QCOMPARE(tracker->setParamCalls.load(), setParamsBefore);
-            QCOMPARE(tracker->updateCalls.load(), updatesBefore + 1);
             controller.close();
+        }
+
+        // AC4_2 / SC4_2 + AC4_1:
+        // (1) Starting from an observed accepted report (lastCompileAccepted_ == true, no rejection),
+        //     a pending structural submission disables the fast scalar path;
+        // (2) When delayed rev 2 succeeds AFTER rev 3 failed (so pendingSubmissions_ is empty and
+        //     lastCompileAccepted_ == true while trackedNodes_ holds rejected rev 3), a scalar tweak
+        //     still routes through update() rather than setParam() because lastAcceptedRevision_ != nextSubmissionRevision_.
+        {
+            auto makeModifiedMixed = [](const QString &nodeId, const QString &field, const QJsonValue &val) {
+                auto wf = mixedFixtureWorkflow();
+                auto g = wf.value(QStringLiteral("graph")).toObject();
+                auto nodes = g.value(QStringLiteral("nodes")).toArray();
+                for (int i = 0; i < nodes.size(); ++i) {
+                    auto n = nodes[i].toObject();
+                    if (n.value(QStringLiteral("id")).toString() == nodeId) {
+                        auto data = n.value(QStringLiteral("data")).toObject();
+                        data.insert(field, val);
+                        n.insert(QStringLiteral("data"), data);
+                        nodes[i] = n;
+                    }
+                }
+                g.insert(QStringLiteral("nodes"), nodes);
+                wf.insert(QStringLiteral("graph"), g);
+                return wf;
+            };
+            const auto structDoc = schema::WorkflowResponse::fromJson(
+                makeModifiedMixed(QStringLiteral("vout"), QStringLiteral("width"), 960));
+            const auto rejectedHeightDoc = schema::WorkflowResponse::fromJson(
+                makeModifiedMixed(QStringLiteral("vout"), QStringLiteral("height"), 540));
+            auto structScalarWf = makeModifiedMixed(QStringLiteral("vout"), QStringLiteral("width"), 960);
+            {
+                auto g = structScalarWf.value(QStringLiteral("graph")).toObject();
+                auto nodes = g.value(QStringLiteral("nodes")).toArray();
+                for (int i = 0; i < nodes.size(); ++i) {
+                    auto n = nodes[i].toObject();
+                    if (n.value(QStringLiteral("id")).toString() == QLatin1String("ctrl")) {
+                        auto data = n.value(QStringLiteral("data")).toObject();
+                        data.insert(QStringLiteral("value"), 0.8);
+                        n.insert(QStringLiteral("data"), data);
+                        nodes[i] = n;
+                    }
+                }
+                g.insert(QStringLiteral("nodes"), nodes);
+                structScalarWf.insert(QStringLiteral("graph"), g);
+            }
+            const auto structScalarDoc = schema::WorkflowResponse::fromJson(structScalarWf);
+            auto rejectedScalarWf = makeModifiedMixed(QStringLiteral("vout"), QStringLiteral("height"), 540);
+            {
+                auto g = rejectedScalarWf.value(QStringLiteral("graph")).toObject();
+                auto nodes = g.value(QStringLiteral("nodes")).toArray();
+                for (int i = 0; i < nodes.size(); ++i) {
+                    auto n = nodes[i].toObject();
+                    if (n.value(QStringLiteral("id")).toString() == QLatin1String("ctrl")) {
+                        auto data = n.value(QStringLiteral("data")).toObject();
+                        data.insert(QStringLiteral("value"), 0.75);
+                        n.insert(QStringLiteral("data"), data);
+                        nodes[i] = n;
+                    }
+                }
+                g.insert(QStringLiteral("nodes"), nodes);
+                rejectedScalarWf.insert(QStringLiteral("graph"), g);
+            }
+            const auto rejectedScalarDoc = schema::WorkflowResponse::fromJson(rejectedScalarWf);
+            const auto cleanScalarDoc = schema::WorkflowResponse::fromJson(
+                makeModifiedMixed(QStringLiteral("ctrl"), QStringLiteral("value"), 0.55));
+            if (!structDoc.graph.has_value() || !structDoc.graph->value.has_value()
+                || !rejectedHeightDoc.graph.has_value() || !rejectedHeightDoc.graph->value.has_value()
+                || !structScalarDoc.graph.has_value() || !structScalarDoc.graph->value.has_value()
+                || !rejectedScalarDoc.graph.has_value() || !rejectedScalarDoc.graph->value.has_value()
+                || !cleanScalarDoc.graph.has_value() || !cleanScalarDoc.graph->value.has_value()) {
+                QFAIL("missing modified fixture graphs");
+                return;
+            }
+
+            // (1) AC4_2 / SC4_2: Fresh accepted session (no rejection) + held structural edit rev 2.
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                FakeLiveSession *rawFake = nullptr;
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
+                                                                 const LiveSessionOpenOptions &opts,
+                                                                 std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                    rawFake = created.get();
+                    return created;
+                });
+                QString err;
+                QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac42"), nullptr, nullptr, &err));
+                QVERIFY(rawFake != nullptr);
+                // Sanity check: before any pending structural edit, scalar tweak takes fast setParam().
+                const int sp0 = tracker->setParamCalls.load();
+                const int up0 = tracker->updateCalls.load();
+                controller.onGraphEdited(cleanScalarDoc.graph->value->get());
+                QCOMPARE(tracker->setParamCalls.load(), sp0 + 1);
+                QCOMPARE(tracker->updateCalls.load(), up0);
+
+                // Now submit structural edit rev 2 with held report (lastCompileAccepted_ is STILL true!).
+                tracker->holdNextCompileReport.store(true);
+                controller.onGraphEdited(structDoc.graph->value->get());
+                QVERIFY(rawFake->hasHeldReport());
+
+                const int sp1 = tracker->setParamCalls.load();
+                const int up1 = tracker->updateCalls.load();
+                controller.onGraphEdited(structScalarDoc.graph->value->get());
+                QCOMPARE(tracker->setParamCalls.load(), sp1);
+                QCOMPARE(tracker->updateCalls.load(), up1 + 1);
+                controller.close();
+            }
+
+            // (2) AC4_1: Delayed valid rev 2 arrives AFTER rev 3 failed compile.
+            // pendingSubmissions_ is now empty AND lastCompileAccepted_ == true,
+            // yet trackedNodes_ holds rejected rev 3 -> scalar edit MUST NOT take fast path!
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                FakeLiveSession *rawFake = nullptr;
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
+                                                                 const LiveSessionOpenOptions &opts,
+                                                                 std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                    rawFake = created.get();
+                    return created;
+                });
+                QString err;
+                QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac41"), nullptr, nullptr, &err));
+                QVERIFY(rawFake != nullptr);
+
+                // Rev 2 (valid, held).
+                tracker->holdNextCompileReport.store(true);
+                controller.onGraphEdited(structDoc.graph->value->get());
+                QVERIFY(rawFake->hasHeldReport());
+                // Rev 3 (fails compile) -> trackedNodes_ now has vout.height = 540.
+                tracker->nextCompileFails.store(true);
+                controller.onGraphEdited(rejectedHeightDoc.graph->value->get());
+                controller.syncNow();
+                // Delayed rev 2 now arrives -> accepted, pendingSubmissions_ empty, lastCompileAccepted_ == true!
+                rawFake->publishHeldReport();
+                controller.syncNow();
+
+                // Scalar tweak on top of rejected rev 3 topology MUST route via update(), not setParam()!
+                const int spBefore = tracker->setParamCalls.load();
+                const int upBefore = tracker->updateCalls.load();
+                controller.onGraphEdited(rejectedScalarDoc.graph->value->get());
+                QCOMPARE(tracker->setParamCalls.load(), spBefore);
+                QCOMPARE(tracker->updateCalls.load(), upBefore + 1);
+                controller.close();
+            }
+        }
+
+        // SC4_1 + AC3_3 residual:
+        // (1) During async syncNow() compile-rejection rollback, the rejected session MUST already
+        //     be destroyed (liveInstances == 0) BEFORE the rollback factory is invoked so WP19's
+        //     exclusive GPU BatchGate is released first;
+        // (2) An initial open() whose compile has never succeeded must NOT seed lastAcceptedBaseline_.
+        {
+            // (1) SC4_1: Verify liveInstances == 0 when rollback factory runs inside syncNow().
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                FakeLiveSession *latestFake = nullptr;
+                int openAttempt = 0;
+                int liveInstancesDuringRollbackOpen = -1;
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                LiveSessionPreferences prefs;
+                prefs.suppressSystemAudioOffscreen = false;
+                controller.setPreferences(prefs);
+                controller.setSessionFactory([tracker, &latestFake, &openAttempt, &liveInstancesDuringRollbackOpen](
+                                                 const std::shared_ptr<gr::GraphRunner> &,
+                                                 const LiveSessionOpenOptions &opts,
+                                                 std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    ++openAttempt;
+                    if (openAttempt == 3) {
+                        liveInstancesDuringRollbackOpen = tracker->liveInstances.load();
+                    }
+                    auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                    latestFake = created.get();
+                    return created;
+                });
+                QString err;
+                QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-sc41"), nullptr, nullptr, &err));
+                tracker->delayInitialCompile.store(true);
+                controller.onGraphEdited(mixedDoc.graph->value->get());
+                QCOMPARE(openAttempt, 2);
+                QVERIFY(latestFake != nullptr);
+
+                LiveCompileReportSnapshot failReport;
+                failReport.revision = 1;
+                failReport.ok = false;
+                failReport.diagnostics.push_back({"shader", "cycle", "Async compile rejected"});
+                latestFake->publishReport(std::move(failReport));
+                controller.syncNow();
+
+                QCOMPARE(openAttempt, 3);
+                QCOMPARE(liveInstancesDuringRollbackOpen, 0);
+                QVERIFY(controller.isActive());
+                QCOMPARE(tracker->liveInstances.load(), 1);
+                controller.close();
+            }
+
+            // (2) AC3_3 residual: Initial open() with delayed compile (never accepted yet)
+            // -> failing audio-mode reopen must deactivate cleanly rather than restoring unaccepted graph.
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                int openAttempt = 0;
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                LiveSessionPreferences prefs;
+                prefs.suppressSystemAudioOffscreen = false;
+                controller.setPreferences(prefs);
+                controller.setSessionFactory([tracker, &openAttempt](const std::shared_ptr<gr::GraphRunner> &,
+                                                                     const LiveSessionOpenOptions &opts,
+                                                                     std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+                    ++openAttempt;
+                    if (openAttempt == 2) {
+                        if (outErr) { *outErr = "Audio device busy"; }
+                        return nullptr;
+                    }
+                    return std::make_unique<FakeLiveSession>(tracker, opts);
+                });
+                tracker->delayInitialCompile.store(true);
+                QString err;
+                QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-ac33-unaccepted"), nullptr, nullptr, &err));
+                QCOMPARE(openAttempt, 1);
+
+                controller.onGraphEdited(mixedDoc.graph->value->get());
+                QCOMPARE(openAttempt, 2);
+                QVERIFY2(!controller.isActive(),
+                         "AC3_3 residual: unaccepted initial open must not seed lastAcceptedBaseline_");
+                QCOMPARE(tracker->liveInstances.load(), 0);
+            }
         }
 
         // SC3_7: verifyLiveAssetsExistInDir obeys atomic cancellation flag immediately.

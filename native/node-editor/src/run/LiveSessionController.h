@@ -195,7 +195,9 @@ private:
     LiveAudioMode activeAudioMode_ = LiveAudioMode::Null;
     QString activeWorkflowId_;
     QString lastError_;
+    std::uint64_t sessionGeneration_ = 0;
     std::uint64_t nextSubmissionRevision_ = 0;
+    std::uint64_t lastAcceptedRevision_ = 0;
     std::uint64_t lastReportRevision_ = 0;
     bool lastReportOk_ = true;
     bool lastCompileAccepted_ = true;

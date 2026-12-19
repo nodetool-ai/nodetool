@@ -666,10 +666,12 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
     }
 
     session_ = std::shared_ptr<LiveSessionHandle>(std::move(handle));
+    ++sessionGeneration_;
     surfaceAttached_ = opts.surface.valid();
     playing_ = opts.startPlaying;
     lastError_.clear();
     nextSubmissionRevision_ = 0;
+    lastAcceptedRevision_ = 0;
     lastReportRevision_ = 0;
     lastReportOk_ = true;
     lastCompileAccepted_ = true;
@@ -708,8 +710,9 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
     snapshotGraph(graph);
     auto initialSnap = makeSubmittedSnapshot(graph);
     if (!pendingAudioRollback_.has_value()) {
+        // AC3_3 / SC3_3: Do not seed lastAcceptedBaseline_ until applyCompileReport()
+        // confirms report.ok == true so an initially rejected graph never becomes a baseline.
         activeAcceptedSnapshot_ = initialSnap;
-        lastAcceptedBaseline_ = AcceptedBaseline{graph, activeAudioMode_};
     }
     pendingSubmissions_.emplace(++nextSubmissionRevision_, std::move(initialSnap));
     session_->update(serializeGraphJson(graph));
@@ -794,9 +797,11 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
     pendingHasVideoOutput_ = hasVideoOutput(graph);
 
     const bool topoChanged = topologyChanged(graph);
-    // AC3_5: Only take the fast scalar path when no structural submission is still
-    // pending and the last compile succeeded, keeping lastAcceptedBaseline_ aligned.
-    if (!topoChanged && lastCompileAccepted_ && pendingSubmissions_.empty() && !activeWritableParams_.isEmpty()) {
+    // AC3_5 / AC4_1: Only take the fast scalar path when the latest submitted
+    // topology is the accepted topology (no pending submissions and no newer
+    // rejected revision sitting in trackedNodes_), keeping lastAcceptedBaseline_ aligned.
+    if (!topoChanged && lastCompileAccepted_ && pendingSubmissions_.empty()
+        && lastAcceptedRevision_ == nextSubmissionRevision_ && !activeWritableParams_.isEmpty()) {
         // A3: Only confirmed writable parameter bindings take the setParam() fast
         // path; structural or unknown numeric edits (e.g. Delay.delay_frames or
         // VideoOut.width) flow through update() so the compiler recompiles.
@@ -1021,6 +1026,7 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
         readbackWorker_->stopAndJoin();
     }
     session_.reset();
+    ++sessionGeneration_;
     runner_.reset();
     panel_.clear();
     playing_ = false;
@@ -1032,6 +1038,7 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
     activeWorkflowId_.clear();
     lastError_.clear();
     nextSubmissionRevision_ = 0;
+    lastAcceptedRevision_ = 0;
     lastReportRevision_ = 0;
     lastReportOk_ = true;
     lastCompileAccepted_ = true;
@@ -1066,8 +1073,11 @@ void LiveSessionController::syncNow() {
     if (!session_) {
         return;
     }
-    const auto currentSession = session_;
-    const auto report = currentSession->lastCompileReport();
+    // SC4_1: Use non-owning sessionGeneration_ rather than copying session_
+    // so rollback closeInternal() destroys the rejected session (releasing WP19's
+    // exclusive GPU BatchGate) BEFORE opening the replacement session.
+    const std::uint64_t savedGen = sessionGeneration_;
+    const auto report = session_->lastCompileReport();
     // AC10: WP19 initializes lastReport as {revision: 0, ok: false, diagnostics: {}}
     // before the first async compile finishes. Treat that as pending, not an error.
     const bool pendingInitialReport = (report.revision == 0 && !report.ok && report.diagnostics.empty());
@@ -1081,8 +1091,8 @@ void LiveSessionController::syncNow() {
         lastReportDiagCount_ = report.diagnostics.size();
         applyCompileReport(report);
     }
-    // AC3_1 / SC3_1: applyCompileReport() may have rolled back or closed session_.
-    if (!session_ || session_ != currentSession) {
+    // AC3_1 / SC3_1 / SC4_1: applyCompileReport() may have rolled back or closed session_.
+    if (!session_ || sessionGeneration_ != savedGen) {
         return;
     }
     const auto s = session_->stats();
@@ -1253,7 +1263,11 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
         }
         activeAcceptedSnapshot_ = it->second;
         lastAcceptedBaseline_ = AcceptedBaseline{activeAcceptedSnapshot_.graph, activeAudioMode_};
+        lastAcceptedRevision_ = report.revision;
         pendingSubmissions_.erase(pendingSubmissions_.begin(), std::next(it));
+    } else {
+        lastAcceptedBaseline_ = AcceptedBaseline{activeAcceptedSnapshot_.graph, activeAudioMode_};
+        lastAcceptedRevision_ = nextSubmissionRevision_;
     }
 
     pendingAudioRollback_.reset();
