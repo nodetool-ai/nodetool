@@ -10,10 +10,9 @@ English · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한�
 
 **Films · agent · node workflows**
 
-**The open-source AI studio you actually control.** Storyboard, generate, and
-cut video on a timeline where every shot can be redone on its own. Pay
-providers their list price on your own API keys, or run text and image models
-locally.
+**The open-source AI studio you actually control.** Hand the agent a brief. It
+writes the script, boards every shot, and cuts a multi-track timeline you can
+edit by hand or revise one take at a time.
 
 **[Download NodeTool Studio](https://github.com/nodetool-ai/nodetool/releases/latest)** ·
 **[Try Cloud (alpha)](https://app.nodetool.ai)** ·
@@ -26,9 +25,10 @@ locally.
 In *Midnight Laundry*, the agent revises shot 03 so the washer door opens on
 its own. The rest of the film stays in place.
 
-Studio is free and open source for macOS, Windows, and Linux. In Studio, sign
-in with your ChatGPT or Claude plan and the agent runs on it. Or add your own
-provider keys and pay list price, with nothing added.
+Studio is free and open source for macOS, Windows, and Linux. Run the agent in
+Studio on the ChatGPT or Claude plan you already pay for, run supported text
+and image models locally, or connect your own provider keys at list price with
+nothing added.
 
 ## Films
 

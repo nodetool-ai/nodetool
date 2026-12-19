@@ -121,8 +121,9 @@ test.describe("marketing smoke", () => {
       "Frequently asked questions",
       "Direct your first film."
     ]);
-    // Three cards: films, the agent, the live timeline. Node workflows have
-    // their own section, and developer surfaces stay on /developers.
+    // Three cards: full project in Studio, agent inside the editors, and
+    // one-shot timeline revision. Node workflows have their own section, and
+    // developer surfaces stay on /developers.
     const pillars = page
       .getByRole("list", { name: "What NodeTool makes" })
       .locator("a");
@@ -133,7 +134,7 @@ test.describe("marketing smoke", () => {
     // The plan sign-in sits by Download. The hero buttons carry no "alpha",
     // and the closing Cloud link is the one label that does (NARRATIVE.md).
     await expect(
-      page.getByText(/the agent can also run on your ChatGPT or Claude plan/i)
+      page.getByText(/Run the agent in Studio on the ChatGPT or Claude plan you already pay for/i)
     ).toBeVisible();
     await expect(
       page
