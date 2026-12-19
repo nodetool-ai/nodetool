@@ -326,6 +326,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Turns a ref's http(s) uri into bytes or a data uri for the FAL client, through fetchExternalMedia."
   ),
   guardedMedia(
+    "packages/integration-nodes/src/nodes/pixeldojo.ts",
+    "PixelDojo generated media",
+    "Downloads image and video results without credentials. Reference inputs use loadMediaRefBytes. Only the fixed API origin receives the key.",
+    "provider-response"
+  ),
+  guardedMedia(
     "packages/replicate-nodes/src/replicate-base.ts",
     "Replicate files upload",
     "Fetches the source a workflow named, then uploads it to Replicate."

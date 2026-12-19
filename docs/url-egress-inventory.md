@@ -31,6 +31,11 @@ documented opt-out (below). Audio loading in
 `packages/runtime/src/media-ref-bytes.ts`, whose HTTP fallback calls
 `fetchExternalMedia` and checks every redirect hop.
 
+**PixelDojo** in `packages/integration-nodes/src/nodes/pixeldojo.ts` reads
+references through `loadMediaRefBytes` and downloads generated images and
+clips through `fetchExternalMedia`. Only requests to the fixed PixelDojo API
+carry the account key. Those requests reject redirects.
+
 **The lean sandbox fetch bridge** in `packages/sandbox-runtime/src/index.ts`
 uses `safeFetch` under the default public HTTPS policy, with per-run request and
 response limits. Guest code cannot enable private network or host filesystem
