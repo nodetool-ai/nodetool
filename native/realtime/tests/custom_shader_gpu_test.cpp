@@ -15,6 +15,8 @@
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/custom_shader.h"
 #include "nodetool/realtime/custom_shader_gpu.h"
+#include "nodetool/realtime/feedback.h"
+#include "nodetool/realtime/live_render.h"
 #include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/offline_gpu.h"
 #include "nodetool/realtime/render_loop.h"
@@ -858,6 +860,221 @@ void testDeviceLostRecovery(const OfflineGpuOptions& gpuOpts) {
     }
 }
 
+void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOpts) {
+    auto bundle = openLiveDeviceWithCustomShader(gpuOpts.softwareAdapter);
+    ParamTable params(16);
+    AudioAppliedTable applied(16);
+    applied.setDeviceRunning(true);
+
+    LiveRenderConfig cfg;
+    cfg.sharedDevice = bundle->context();
+    cfg.catalogJson = kEmptyCatalog;
+    cfg.maxSlots = 8;
+    cfg.textureBudgetBytes = std::size_t{16} * 1024 * 1024;
+
+    std::string err;
+    auto session = LiveRenderSession::create(
+        cfg, params, applied, [](double) -> RenderClockView { return {0, 0, true}; }, &err);
+    require(session != nullptr, "LiveRenderSession::create failed: " + err);
+
+    // Offscreen present target texture (4x4 RGBA8).
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = {4, 4, 1};
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+    WgpuHandle<WGPUTexture, wgpuTextureRelease> targetTex(wgpuDeviceCreateTexture(bundle->device.get(), &td));
+    WgpuHandle<WGPUTextureView, wgpuTextureViewRelease> targetView(wgpuTextureCreateView(targetTex.get(), nullptr));
+    require(bool(targetTex) && bool(targetView), "Failed to create offscreen present target");
+
+    Registry reg;
+    registerControlOperations(reg);
+    registerAudioKernels(reg);
+    registerFeedbackModules(reg);
+    ControlStateStore controlStates;
+
+    const auto makeFeedbackCustomPlan = [&](std::uint64_t revision, const std::string& userSource) {
+        const std::vector<CustomShaderInputBinding> inputs = {
+            {"image0", "linear", "premultiplied", false}
+        };
+        const std::vector<CustomShaderUniformSpec> uniforms = {
+            {"time", "f32", 0, 1, false},
+            {"dt", "f32", 4, 1, false},
+            {"resolution", "vec2f", 8, 2, false},
+            {"beats", "f32", 16, 1, false},
+            {"frame", "f32", 20, 1, false},
+            {"param0", "f32", 24, 1, false}
+        };
+        const auto canonical = buildCanonicalCustomShader("scope", userSource, inputs, uniforms, 32);
+        return Plan{
+            {"schemaVersion", 1},
+            {"revision", revision},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+            {"params", Plan::array()},
+            {"slots", Plan::array()},
+            {"control", {
+                {"registers", 6},
+                {"ops", {
+                    {{"node", "u_time"}, {"op", "time.seconds"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", Plan::array()}},
+                    {{"node", "u_dt"}, {"op", "time.dt"}, {"domain", "render"}, {"out", 1}, {"in", Plan::array()}, {"values", Plan::array()}},
+                    {{"node", "u_res"}, {"op", "constant"}, {"domain", "render"}, {"out", 2}, {"in", Plan::array()}, {"values", {4.0, 4.0}}},
+                    {{"node", "u_beats"}, {"op", "time.beats"}, {"domain", "render"}, {"out", 3}, {"in", Plan::array()}, {"values", Plan::array()}},
+                    {{"node", "u_frame"}, {"op", "time.frame"}, {"domain", "render"}, {"out", 4}, {"in", Plan::array()}, {"values", Plan::array()}},
+                    {{"node", "u_p0"}, {"op", "constant"}, {"domain", "render"}, {"out", 5}, {"in", Plan::array()}, {"values", {0.25}}}
+                }},
+                {"stateful", Plan::array()}
+            }},
+            {"render", {
+                {"customShaders", {{
+                    {"module", canonical.module},
+                    {"node", "scope"},
+                    {"source", userSource},
+                    {"wgsl", canonical.wgsl},
+                    {"vertexEntryPoint", canonical.vertexEntryPoint},
+                    {"entryPoint", canonical.entryPoint},
+                    {"sourceLineOffset", canonical.sourceLineOffset},
+                    {"sourceLineCount", canonical.sourceLineCount},
+                    {"inputs", {{{"name", "image0"}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}, {"optional", false}}}},
+                    {"uniforms", {
+                        {{"name", "time"}, {"type", "f32"}, {"offset", 0}},
+                        {{"name", "dt"}, {"type", "f32"}, {"offset", 4}},
+                        {{"name", "resolution"}, {"type", "vec2f"}, {"offset", 8}},
+                        {{"name", "beats"}, {"type", "f32"}, {"offset", 16}},
+                        {{"name", "frame"}, {"type", "f32"}, {"offset", 20}},
+                        {{"name", "param0"}, {"type", "f32"}, {"offset", 24}}
+                    }},
+                    {"uniformSize", 32}
+                }}},
+                {"passes", {
+                    {
+                        {"node", "fb"},
+                        {"module", std::string(FRAME_DELAY_MODULE)},
+                        {"inputs", {{"source", "scope"}}},
+                        {"uniforms", Plan::array()},
+                        {"retention", "volatile"},
+                        {"output", {{"format", "rgba16float"}, {"size", {{"kind", "session"}}}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}}}
+                    },
+                    {
+                        {"node", "scope"},
+                        {"module", canonical.module},
+                        {"inputs", {{"image0", "fb"}}},
+                        {"uniforms", {0, 1, 2, 3, 4, 5}},
+                        {"retention", "volatile"},
+                        {"output", {{"format", "rgba16float"}, {"size", {{"kind", "session"}}}, {"colorSpace", "linear"}, {"alpha", "premultiplied"}}}
+                    }
+                }},
+                {"present", {{"source", "scope"}, {"colorSpace", "linear"}}}
+            }},
+            {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+        };
+    };
+
+    const std::string accumWgsl =
+        "fn fragment(uv: vec2f) -> vec4f {\n"
+        "  let prev = textureSample(image0, linearSampler, uv).r;\n"
+        "  let r = clamp(prev * 0.5 + uniforms.param0, 0.0, 1.0);\n"
+        "  return vec4f(r, 0.0, 0.0, 1.0);\n"
+        "}";
+
+    Diagnostic diag;
+    require(session->prepareAndPublishPlan(makeFeedbackCustomPlan(1, accumWgsl), reg, controlStates, false, &diag),
+            "LiveRenderSession rev 1 prepare failed: " + diag.detail);
+
+    std::uint64_t frameIdx = 0;
+    const auto renderAndCaptureRed = [&](bool running) -> int {
+        std::vector<std::uint8_t> rgba;
+        std::uint32_t w = 0, h = 0;
+        std::atomic<bool> stopPoll{false};
+        std::thread poller([&] {
+            while (!stopPoll.load(std::memory_order_acquire)) {
+                wgpuDevicePoll(bundle->device.get(), false, nullptr);
+                wgpuInstanceProcessEvents(bundle->instance.get());
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        const bool ok = session->readLastFrameRgba(
+            rgba, w, h, std::chrono::milliseconds(5000), [&] {
+                RenderFrameContext ctx;
+                ctx.streamSeconds = static_cast<double>(frameIdx) / 60.0;
+                ctx.dtSeconds = 1.0 / 60.0;
+                ctx.presentationSeconds = ctx.streamSeconds;
+                ctx.surfaceWidth = 4;
+                ctx.surfaceHeight = 4;
+                ctx.scaledWidth = 4;
+                ctx.scaledHeight = 4;
+                ctx.frameIndex = frameIdx++;
+                ctx.running = running;
+                require(session->renderFrame(bundle->device.get(), bundle->queue.get(), targetView.get(),
+                                             static_cast<std::uint32_t>(WGPUTextureFormat_RGBA8Unorm), ctx),
+                        "LiveRenderSession::renderFrame failed");
+            });
+        stopPoll.store(true, std::memory_order_release);
+        poller.join();
+        require(ok && w == 4 && h == 4 && rgba.size() == 64, "Failed to capture live render frame");
+        return static_cast<int>(rgba[0]);
+    };
+
+    const auto expectRed = [](int actual, int expected, const char* label) {
+        require(std::abs(actual - expected) <= 2,
+                std::string(label) + ": got R=" + std::to_string(actual) + ", expected ~" + std::to_string(expected));
+    };
+
+    // Frames 0, 1, 2 (running=true): geometric series 0.25 -> 0.375 -> 0.4375 (64 -> 96 -> 112).
+    expectRed(renderAndCaptureRed(true), 64, "Live feedback frame 0 (post-clear)");
+    expectRed(renderAndCaptureRed(true), 96, "Live feedback frame 1");
+    expectRed(renderAndCaptureRed(true), 112, "Live feedback frame 2");
+
+    // Pause hold (running=false): must reproduce frame 2 (112) without advancing!
+    expectRed(renderAndCaptureRed(false), 112, "Live feedback paused redraw 1");
+    expectRed(renderAndCaptureRed(false), 112, "Live feedback paused redraw 2");
+
+    // Compatible plan swap (rev 2): links feedback pair via RenderStateStore and preserves history!
+    const std::string accumWgslRev2 =
+        "fn fragment(uv: vec2f) -> vec4f {\n"
+        "  // rev 2 comment triggers fresh custom shader module digest\n"
+        "  let prev = textureSample(image0, linearSampler, uv).r;\n"
+        "  let r = clamp(prev * 0.5 + uniforms.param0, 0.0, 1.0);\n"
+        "  return vec4f(r, 0.0, 0.0, 1.0);\n"
+        "}";
+    require(session->prepareAndPublishPlan(makeFeedbackCustomPlan(2, accumWgslRev2), reg, controlStates, false, &diag),
+            "LiveRenderSession rev 2 swap failed: " + diag.detail);
+    require(session->stats().linkedFeedbackPairs == 1, "Expected rev 2 to link existing feedback pair");
+    // Resuming after swap continues from frame 2's captured 0.4375 -> 0.46875 (120)!
+    expectRed(renderAndCaptureRed(true), 120, "Live feedback frame after compatible plan swap");
+    (void)session->drainRetired();
+
+    // Post-submit feedback reset clears textures and resets sequence back to 64.
+    session->requestFeedbackReset();
+    expectRed(renderAndCaptureRed(true), 64, "Live feedback frame after post-submit reset");
+
+    // Direct preparePlan outside LiveSession with broken WGSL MUST fail closed with mapped line error
+    // via private CustomShaderCompiler, refund staged texture bytes, and preserve active rev 2!
+    const auto bytesBeforeReject = session->sessionTextureBytes();
+    const std::string brokenWgsl =
+        "fn fragment(uv: vec2f) -> vec4f {\n"
+        "  let ok = uv.x;\n"
+        "  let bad = unknown_live_ident + 1.0;\n"
+        "  return vec4f(ok, bad, 0.0, 1.0);\n"
+        "}";
+    Diagnostic badDiag;
+    require(!session->preparePlan(makeFeedbackCustomPlan(3, brokenWgsl), reg, controlStates, false, &badDiag),
+            "Expected broken custom WGSL to fail direct LiveRenderSession::preparePlan");
+    session->discardPreparedPlan();
+    require(badDiag.reason == "custom_shader" && badDiag.node == "scope",
+            "Expected custom_shader diagnostic on node scope, got: " + badDiag.reason + " / " + badDiag.node);
+    require(badDiag.detail.find("line 3") != std::string::npos,
+            "Expected mapped line 3 in direct LiveRenderSession diagnostic, got: " + badDiag.detail);
+    require(session->sessionTextureBytes() == bytesBeforeReject,
+            "Expected discardPreparedPlan to refund all staged texture bytes");
+    // Active rev 2 continues accumulating from 64 -> 96!
+    expectRed(renderAndCaptureRed(true), 96, "Active rev 2 continued after broken rev 3 rejection");
+
+    session->reclaimAll();
+    session.reset();
+    targetView.reset();
+    targetTex.reset();
+    bundle.reset();
+}
+
 } // namespace
 
 int main() {
@@ -867,7 +1084,8 @@ int main() {
         testCustomShaderFrameGoldensAndNegativeControls(gpuOpts);
         testErrorKeepsPreviousPlanAndMapsLineNumber(gpuOpts);
         testDeviceLostRecovery(gpuOpts);
-        std::cout << "realtime-custom-shader-gpu: all golden, mapped-error, LiveSession rejection, uncaptured-error, premul-alpha, and R7 device-lost recovery tests passed ("
+        testLiveRenderSessionCustomShaderAndFeedback(gpuOpts);
+        std::cout << "realtime-custom-shader-gpu: all golden, mapped-error, LiveSession rejection, uncaptured-error, premul-alpha, LiveRenderSession WP21/WP23, and R7 device-lost recovery tests passed ("
                   << (gpuOpts.softwareAdapter ? "software-adapter" : "default-adapter") << ")\n";
         return 0;
     } catch (const std::exception& error) {

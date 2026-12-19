@@ -245,6 +245,9 @@ public:
     // Clears post-submit feedback invalidation latches after the backend clears
     // or recreates feedback pair textures.
     void acknowledgeFeedbackReset() noexcept;
+    // Render thread: true if any reachable feedback pass was invalidated by a
+    // post-submit failure and requires a clear before the next frame runs.
+    bool needsFeedbackReset() const noexcept;
 private:
     std::unique_ptr<Storage> storage_;
 };

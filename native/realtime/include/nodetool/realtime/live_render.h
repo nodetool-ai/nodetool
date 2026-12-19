@@ -70,6 +70,7 @@ struct LiveRenderStats {
     std::uint64_t planSwaps = 0;
     std::uint64_t framesDrawn = 0;
     std::uint64_t linkedRetainedOutputs = 0;
+    std::uint64_t linkedFeedbackPairs = 0;
     std::uint64_t slotUpdatesApplied = 0;
     std::uint64_t sessionTextureBytes = 0;
     std::uint64_t deferredTakes = 0;
@@ -165,6 +166,10 @@ public:
                      const RenderFrameContext& frame) noexcept;
 
     // ---- Any thread ----
+    // Signals a post-submit failure or device-loss recovery so the next
+    // renderFrame() invalidates and clears all feedback pair textures before
+    // resuming via acknowledgeFeedbackReset().
+    void requestFeedbackReset() noexcept;
     LiveRenderStats stats() const noexcept;
     std::uint64_t sessionTextureBytes() const noexcept;
     bool hasVolatilePass() const noexcept;

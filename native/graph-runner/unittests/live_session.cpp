@@ -131,6 +131,60 @@ Json testLiveDescriptors() {
           {"size", {{"kind", "session"}}}}},
         {"retention", "retained"}}},
       {"live.VideoOut", {{"kind", "render-output"}, {"input", "image"}, {"colorSpace", "srgb"}}},
+      {"live.Level",
+       {{"kind", "analysis"},
+        {"analysis", "level"},
+        {"input", "audio"},
+        {"output", "level"},
+        {"windowSize", {{"property", "window_size"}, {"default", 256}}},
+        {"hopSize", {{"property", "hop_size"}, {"default", 128}}},
+        {"mode", {{"property", "mode"}, {"default", "rms"}}},
+        {"smoothing", {{"property", "smoothing"}, {"default", 0.2}}}}},
+      {"live.FrameDelay",
+       {{"kind", "shader"},
+        {"module", "feedback.frameDelay@1"},
+        {"output", "output"},
+        {"delayedInputs", true},
+        {"formatProperty", "format"},
+        {"textureInputs",
+         {{"source", {{"colorSpace", "linear"}, {"alpha", "premultiplied"}}}}},
+        {"uniforms", Json::array()},
+        {"texture",
+         {{"format", "rgba16float"},
+          {"colorSpace", "linear"},
+          {"alpha", "premultiplied"},
+          {"size", {{"kind", "session"}}}}},
+        {"retention", "volatile"}}},
+      {"live.CustomShader",
+       {{"kind", "custom-shader"},
+        {"sourceProperty", "code"},
+        {"output", "output"},
+        {"textureInputs",
+         {{"image0", {{"colorSpace", "linear"}, {"alpha", "premultiplied"}, {"optional", true}}}}},
+        {"uniforms",
+         Json::array({{{"property", "param0"}, {"default", 0.0}},
+                      {{"property", "param1"}, {"default", 0.0}},
+                      {{"property", "param2"}, {"default", 0.0}},
+                      {{"property", "param3"}, {"default", 0.85}}})},
+        {"texture",
+         {{"format", "rgba16float"},
+          {"colorSpace", "linear"},
+          {"alpha", "premultiplied"},
+          {"size", {{"kind", "session"}}}}},
+        {"retention", "volatile"}}},
+      {"live.CustomShaderStraightIn",
+       {{"kind", "custom-shader"},
+        {"sourceProperty", "code"},
+        {"output", "output"},
+        {"textureInputs",
+         {{"image0", {{"colorSpace", "linear"}, {"alpha", "straight"}}}}},
+        {"uniforms", Json::array()},
+        {"texture",
+         {{"format", "rgba16float"},
+          {"colorSpace", "linear"},
+          {"alpha", "premultiplied"},
+          {"size", {{"kind", "session"}}}}},
+        {"retention", "volatile"}}},
   };
 }
 
@@ -1735,6 +1789,197 @@ void testMiniKeyboardAndStepSequencerLiveSession(gr::GraphRunner& runner, const 
   std::cout << "  PASS\n";
 }
 
+void testCustomShaderAndFrameDelayLiveSession(gr::GraphRunner& runner, const std::string& catalogPath) {
+  std::cout << "[test] mixed synth + WP22 Level + WP21 CustomShader + WP23 FrameDelay live session\n";
+
+  gr::LiveOptions opts;
+  opts.target = gr::PresentTarget::texture();
+  opts.sampleRate = 48000;
+  opts.width = 64;
+  opts.height = 64;
+  opts.audio = gr::AudioBackend::Null;
+  opts.shaderCatalogJson = catalogPath;
+  opts.extraDescriptorsJson = testLiveDescriptors().dump();
+
+  std::string err;
+  auto session = runner.openLive(opts, &err);
+  require(session != nullptr, "CustomShader+FrameDelay openLive failed: " + err);
+
+  const std::string validCode =
+      "fn fragment(uv: vec2f) -> vec4f {\n"
+      "  let level = clamp(uniforms.param0 * 2.5, 0.0, 1.0);\n"
+      "  let prev = textureSample(image0, linearSampler, uv).rgb * uniforms.param3;\n"
+      "  let wave = 0.5 + sin(uv.x * 12.56637 + uniforms.time * 8.0) * (0.1 + level * 0.3);\n"
+      "  let beam = exp(-abs(uv.y - wave) * 18.0) * (0.4 + level * 0.6);\n"
+      "  let fresh = vec3f(0.1 + beam * 0.9, 0.05 + level * 0.85, 0.2 + fract(uniforms.frame * 0.03) * 0.7);\n"
+      "  let rgb = clamp(max(prev, fresh), vec3f(0.0), vec3f(1.0));\n"
+      "  return vec4f(rgb, 1.0);\n"
+      "}";
+
+  auto makeSynthScopeGraph = [&](const std::string& code) {
+    return Json{
+        {"nodes",
+         Json::array({
+             {{"id", "osc"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 220.0}, {"amplitude", 0.8}}}},
+             {{"id", "vca"}, {"type", "live.Gain"}, {"properties", {{"gain", 0.75}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+             {{"id", "lvl"},
+              {"type", "live.Level"},
+              {"properties", {{"window_size", 256}, {"hop_size", 128}, {"mode", "rms"}, {"smoothing", 0.15}}}},
+             {{"id", "trails"}, {"type", "live.FrameDelay"}, {"properties", {{"format", "rgba16float"}}}},
+             {{"id", "scope"},
+              {"type", "live.CustomShader"},
+              {"properties", {{"code", code}, {"param0", 0.0}, {"param1", 0.0}, {"param2", 0.0}, {"param3", 0.85}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "osc"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "audio"}},
+             {{"id", "e2"}, {"source", "vca"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+             {{"id", "e3"}, {"source", "vca"}, {"sourceHandle", "output"}, {"target", "lvl"}, {"targetHandle", "audio"}},
+             {{"id", "e4"}, {"source", "lvl"}, {"sourceHandle", "level"}, {"target", "scope"}, {"targetHandle", "param0"}},
+             {{"id", "e5"}, {"source", "scope"}, {"sourceHandle", "output"}, {"target", "trails"}, {"targetHandle", "source"}},
+             {{"id", "e6"}, {"source", "trails"}, {"sourceHandle", "output"}, {"target", "scope"}, {"targetHandle", "image0"}},
+             {{"id", "e7"}, {"source", "scope"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+         })},
+    };
+  };
+
+  session->update(makeSynthScopeGraph(validCode).dump());
+  const auto rev1Dl = Clock::now() + 10s;
+  gr::LiveCompileReport rep1;
+  while (Clock::now() < rev1Dl) {
+    rep1 = session->lastCompileReport();
+    if (rep1.revision >= 1) break;
+    std::this_thread::sleep_for(5ms);
+  }
+  require(rep1.ok && rep1.revision == 1,
+          "Rev 1 CustomShader+FrameDelay compile failed: " +
+              (rep1.diagnostics.empty() ? std::string("no report") : rep1.diagnostics[0].detail));
+  require(session->waitForRevision(1, 5000), "Rev 1 did not activate on audio and render domains");
+
+  // Confirm live audio signal and zero underruns.
+  bool sawAudio = false;
+  const auto audioDl = Clock::now() + 5s;
+  while (Clock::now() < audioDl) {
+    const auto st = session->stats();
+    if (st.lastAudioPeak > 0.05f && std::isfinite(st.lastAudioPeak) && st.framesRendered > 0) {
+      sawAudio = true;
+      break;
+    }
+    std::this_thread::sleep_for(10ms);
+  }
+  const auto st1 = session->stats();
+  require(sawAudio, "Rev 1 audio did not produce nonzero peak");
+  require(st1.rejectedPlans == 0, "Expected 0 rejected plans for rev 1, got " + std::to_string(st1.rejectedPlans));
+  require(st1.underruns == 0, "Expected 0 audio underruns, got " + std::to_string(st1.underruns));
+
+  // Capture two frames separated in time and verify nonzero pixels that change across frames.
+  std::vector<uint8_t> frameA, frameB;
+  uint32_t wA = 0, hA = 0, wB = 0, hB = 0;
+  require(session->readLastFrameRgba(frameA, wA, hA, 5000), "Failed to capture first CustomShader+FrameDelay frame");
+  require(wA == 64 && hA == 64 && frameA.size() == size_t{64} * 64 * 4, "Unexpected frameA dimensions");
+
+  uint64_t rgbSumA = 0;
+  for (size_t i = 0; i < frameA.size(); i += 4) {
+    rgbSumA += frameA[i] + frameA[i + 1] + frameA[i + 2];
+  }
+  require(rgbSumA > 0, "First rendered CustomShader+FrameDelay frame is all black");
+
+  std::this_thread::sleep_for(120ms);
+  require(session->readLastFrameRgba(frameB, wB, hB, 5000), "Failed to capture second CustomShader+FrameDelay frame");
+  require(wB == 64 && hB == 64 && frameB.size() == frameA.size(), "Unexpected frameB dimensions");
+  require(frameA != frameB, "Expected CustomShader+FrameDelay output pixels to change across frames");
+
+  // Push broken custom WGSL (error on user line 3) and verify rejection with mapped line error while rev 1 stays active.
+  const std::string brokenCode =
+      "fn fragment(uv: vec2f) -> vec4f {\n"
+      "  let a = uv.x;\n"
+      "  let broken = undefined_symbol_xyz + 1.0;\n"
+      "  return vec4f(a, broken, 0.0, 1.0);\n"
+      "}";
+  session->update(makeSynthScopeGraph(brokenCode).dump());
+  const auto rev2Dl = Clock::now() + 10s;
+  gr::LiveCompileReport rep2;
+  while (Clock::now() < rev2Dl) {
+    rep2 = session->lastCompileReport();
+    if (rep2.revision >= 2) break;
+    std::this_thread::sleep_for(5ms);
+  }
+  require(!rep2.ok && rep2.revision == 2, "Expected broken WGSL rev 2 to be rejected");
+  require(!rep2.diagnostics.empty(), "Expected diagnostic on broken WGSL rev 2");
+  require(rep2.diagnostics[0].detail.find("line 3") != std::string::npos,
+          "Expected mapped line 3 in custom shader diagnostic, got: " + rep2.diagnostics[0].detail);
+
+  // Confirm rev 1 stays active and keeps rendering both audio and video!
+  std::this_thread::sleep_for(80ms);
+  const auto stAfterReject = session->stats();
+  require(stAfterReject.planRevision == 1,
+          "Expected rev 1 to stay active after broken custom shader rejection, got " +
+              std::to_string(stAfterReject.planRevision));
+  require(stAfterReject.lastAudioPeak > 0.05f, "Expected audio to keep playing rev 1 after rev 2 rejection");
+  std::vector<uint8_t> frameC;
+  uint32_t wC = 0, hC = 0;
+  require(session->readLastFrameRgba(frameC, wC, hC, 5000), "Expected video to keep rendering rev 1 after rejection");
+  uint64_t rgbSumC = 0;
+  for (size_t i = 0; i < frameC.size(); i += 4) {
+    rgbSumC += frameC[i] + frameC[i + 1] + frameC[i + 2];
+  }
+  require(rgbSumC > 0, "Expected nonzero pixels from rev 1 after rev 2 rejection");
+
+  // Rev 3: verify compiler-inserted alpha.premulToStraight@1 with rgba16float pass output.
+  const Json alphaGraph = {
+      {"nodes",
+       Json::array({
+           {{"id", "scope"},
+            {"type", "live.CustomShader"},
+            {"properties",
+             {{"code",
+               "fn fragment(uv: vec2f) -> vec4f {\n"
+               "  return vec4f(0.4, 0.2, 0.1, 0.5);\n"
+               "}"},
+              {"param0", 0.0},
+              {"param1", 0.0},
+              {"param2", 0.0},
+              {"param3", 0.0}}}},
+           {{"id", "straight_fx"},
+            {"type", "live.CustomShaderStraightIn"},
+            {"properties",
+             {{"code",
+               "fn fragment(uv: vec2f) -> vec4f {\n"
+               "  let c = textureSample(image0, linearSampler, uv);\n"
+               "  return vec4f(c.rgb * c.a, c.a);\n"
+               "}"}}}},
+           {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+       })},
+      {"edges",
+       Json::array({
+           {{"id", "e1"}, {"source", "scope"}, {"sourceHandle", "output"}, {"target", "straight_fx"}, {"targetHandle", "image0"}},
+           {{"id", "e2"}, {"source", "straight_fx"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+       })},
+  };
+  session->update(alphaGraph.dump());
+  const auto rev3Dl = Clock::now() + 10s;
+  gr::LiveCompileReport rep3;
+  while (Clock::now() < rev3Dl) {
+    rep3 = session->lastCompileReport();
+    if (rep3.revision >= 3) break;
+    std::this_thread::sleep_for(5ms);
+  }
+  require(rep3.ok && rep3.revision == 3,
+          "Rev 3 alpha rgba16float roundtrip failed: " +
+              (rep3.diagnostics.empty() ? std::string("no report") : rep3.diagnostics[0].detail));
+  require(session->waitForRevision(3, 5000), "Rev 3 did not activate");
+  std::vector<uint8_t> frameD;
+  uint32_t wD = 0, hD = 0;
+  require(session->readLastFrameRgba(frameD, wD, hD, 5000), "Failed to capture alpha roundtrip frame");
+  require(frameD.size() == size_t{64} * 64 * 4 && frameD[0] > 0 && frameD[3] > 100 && frameD[3] < 160,
+          "Unexpected rgba16float alpha roundtrip pixel");
+
+  session.reset();
+  std::cout << "  PASS\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1782,6 +2027,7 @@ int main(int argc, char** argv) {
     testLocalUriDefaultDenyAndEditorDataNormalization(runner, catalogPath);
     testAstraSolGraphRunnerRegressions(runner, catalogPath);
     testMiniKeyboardAndStepSequencerLiveSession(runner, catalogPath);
+    testCustomShaderAndFrameDelayLiveSession(runner, catalogPath);
 
     std::cout << "ALL gr_live_session_tests PASSED\n";
     return 0;

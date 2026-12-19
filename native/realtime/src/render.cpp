@@ -599,6 +599,16 @@ void RenderSchedule::acknowledgeFeedbackReset() noexcept {
         }
     }
 }
+bool RenderSchedule::needsFeedbackReset() const noexcept {
+    const auto& data = *storage_;
+    for (unsigned i = 0; i < data.passes.size(); ++i) {
+        if (data.passes[i].reachable && data.specs[i].feedback && data.passes[i].feedbackState &&
+            data.passes[i].feedbackState->needsReset()) {
+            return true;
+        }
+    }
+    return false;
+}
 
 RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registry& registry, RenderOptions options) {
     std::string current = "$render";

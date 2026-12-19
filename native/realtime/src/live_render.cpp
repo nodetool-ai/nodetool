@@ -1,5 +1,8 @@
 #include "nodetool/realtime/live_render.h"
 
+#include "nodetool/realtime/custom_shader.h"
+#include "nodetool/realtime/custom_shader_gpu.h"
+#include "nodetool/realtime/feedback.h"
 #include "playback/AudioClockFeed.h"
 
 #include <webgpu/webgpu.h>
@@ -52,6 +55,13 @@ void requireCond(bool condition, const char* reason) {
     if (!condition) { throw std::runtime_error(reason); }
 }
 
+// Prepare-thread-only carrier for custom WGSL validation failures with mapped source lines.
+struct CustomShaderFailure : std::runtime_error {
+    Diagnostic diagnostic;
+    CustomShaderFailure(std::string node, std::string detail)
+        : std::runtime_error(detail), diagnostic{std::move(node), "custom_shader", std::move(detail)} {}
+};
+
 WGPUTextureFormat toWgpuFormat(RenderFormat value) {
     return value == RenderFormat::rgba16float ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_RGBA8Unorm;
 }
@@ -95,11 +105,10 @@ Buffer createBuffer(WGPUDevice device, std::size_t size, WGPUBufferUsage usage) 
 // wgpu-native v29.0.1.1 panics (unimplemented) on wgpuDeviceCreate*PipelineAsync
 // and wgpuShaderModuleGetCompilationInfo, and device-wide error scopes cannot be
 // pushed on the shared WGPUDevice while RenderLoop is concurrently submitting
-// frames. When no external RenderLoop is running yet (e.g. during create() or
-// ungated setup), we validate synchronously with Push/PopErrorScope; while live
-// rendering is active, LiveRenderSession gates strictly to vetted format-1
-// catalog modules (rejecting untrusted/custom modules, which require WP21's
-// private validation device) and verifies non-null handles.
+// frames. Vetted format-1 catalog and feedback blit pipelines validate with
+// Push/PopErrorScope only when no external poller is active, while custom WGSL
+// fragment shaders always validate on WP21's isolated private-device
+// CustomShaderCompiler before creating pipelines on the shared live device.
 std::string popValidationErrorScope(WGPUInstance instance, WGPUDevice device) {
     struct ScopeState {
         std::mutex mutex;
@@ -233,6 +242,21 @@ ComputePipeline createComputePipelineChecked(WGPUInstance instance,
         errorOut = "Compute pipeline creation failed";
     }
     return result;
+}
+
+void encodeClearRenderPass(WGPUCommandEncoder encoder,
+                           WGPUTextureView target,
+                           WGPUColor clearColor = {0.0, 0.0, 0.0, 0.0}) noexcept {
+    WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    color.view = target;
+    color.loadOp = WGPULoadOp_Clear;
+    color.storeOp = WGPUStoreOp_Store;
+    color.clearValue = clearColor;
+    WGPURenderPassDescriptor descriptor = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    descriptor.colorAttachmentCount = 1;
+    descriptor.colorAttachments = &color;
+    RenderPass pass(wgpuCommandEncoderBeginRenderPass(encoder, &descriptor));
+    if (pass) { wgpuRenderPassEncoderEnd(pass.get()); }
 }
 
 void encodeRenderPass(WGPUCommandEncoder encoder,
@@ -386,13 +410,23 @@ AccountedTexture createAccountedTexture(WGPUDevice device,
     return AccountedTexture(std::move(tex), std::move(reservation));
 }
 
-// Persistent retained GPU texture shared across consecutive RenderPlanInstances
-// while the old plan awaits retirement (design 11.3). Created and destroyed
-// only on the prepare thread.
+// Persistent retained or feedback GPU texture shared across consecutive
+// RenderPlanInstances while the old plan awaits retirement (design 11.3).
+// Created and destroyed only on the prepare thread; `feedbackCleared` is
+// initialized on the prepare thread when newly created and updated on the
+// render thread after the first gated GPU clear submits.
 struct PersistentTexture {
     RenderTextureSpec spec;
     AccountedTexture texture;
     View view;
+    std::atomic<bool> feedbackCleared{true};
+};
+
+struct FeedbackTextureRef {
+    unsigned textureIndex = 0;
+    // Shared with RenderPlanInstance::sharedTextures and persistentTextures.
+    std::shared_ptr<PersistentTexture> persistent;
+    bool localCleared = false;
 };
 
 struct UniformField {
@@ -417,6 +451,7 @@ struct PreparedPass {
     unsigned size = 0;
     std::array<unsigned, 3> workgroup{1, 1, 1};
     RenderTextureSpec output;
+    bool feedback = false;
 };
 
 struct RenderConstantBinding {
@@ -461,9 +496,13 @@ public:
     std::shared_ptr<SignalHistoryBank> signals;
 
     // Texture table parallel to schedule->textures(): either owned locally or
-    // shared with persistentTextures for retained outputs across plan swaps.
+    // shared with persistentTextures for retained/feedback outputs across plan swaps.
     std::vector<AccountedTexture> ownedTextures;
     std::vector<std::shared_ptr<PersistentTexture>> sharedTextures;
+    // Newly allocated persistent textures staged until commitPreparedPlan() so
+    // discardPreparedPlan() immediately refunds their SessionTextureAccount bytes.
+    std::vector<std::pair<std::uint64_t, std::shared_ptr<PersistentTexture>>> stagedPersistent;
+    std::vector<FeedbackTextureRef> feedbackTextures;
     std::vector<View> ownedViews;
     std::vector<WGPUTextureView> rawViews; // non-owning borrow into ownedViews/sharedTextures
 
@@ -564,8 +603,15 @@ struct LiveRenderSession::Impl {
     std::uint64_t nextSlotVersion = 1;
     // Prepare thread only (A8/S6): staged render plan awaiting atomic commit.
     std::unique_ptr<RenderPlanInstance> stagedPlan;
+    // Prepare thread only (RT-F44): dedicated private-device custom WGSL
+    // compiler so custom shader validation error scopes never touch the shared
+    // live WGPUDevice. Destroyed on the prepare thread in reclaimAll().
+    std::unique_ptr<CustomShaderCompiler> customShaderCompiler;
+    std::unordered_set<std::string> validatedCustomModules;
     // True once RenderLoop's poll thread is actively polling this device.
     std::atomic<bool> externalPoller{false};
+    // Any thread -> render thread: requests post-submit feedback invalidation and clear.
+    std::atomic<bool> feedbackResetRequested{false};
 
     // Shared slot blit & fallback white resources (immutable after create(),
     // initialized once before RenderLoop starts so prepare never calls
@@ -602,6 +648,7 @@ struct LiveRenderSession::Impl {
     std::atomic<bool> hasVolatile{false};
     std::atomic<bool> pendingSync{false};
     std::atomic<std::uint64_t> linkedRetained{0};
+    std::atomic<std::uint64_t> linkedFeedback{0};
 
     // Optional one-shot capture state for headless tests. Shared with async map callback.
     std::shared_ptr<CaptureState> capture = std::make_shared<CaptureState>();
@@ -719,6 +766,28 @@ struct LiveRenderSession::Impl {
         return val;
     }
 
+    void validateCustomShaderPrivate(const CustomShaderDefinition& custom, RenderFormat fmt) {
+        const std::string cacheKey = custom.module + (fmt == RenderFormat::rgba16float ? "|f16" : "|u8");
+        if (validatedCustomModules.contains(cacheKey)) { return; }
+        if (!customShaderCompiler || !customShaderCompiler->healthy()) {
+            customShaderCompiler.reset();
+            std::string openErr;
+            customShaderCompiler = CustomShaderCompiler::open({true, true}, &openErr);
+            if (!customShaderCompiler) {
+                throw CustomShaderFailure(
+                    custom.node,
+                    openErr.empty() ? "Cannot initialize private custom shader compiler" : openErr);
+            }
+        }
+        const auto compiled = customShaderCompiler->validate(custom, fmt);
+        if (!compiled.ok) {
+            const std::string detail =
+                compiled.error ? compiled.error->message : std::string("Custom shader compilation failed");
+            throw CustomShaderFailure(custom.node, detail);
+        }
+        validatedCustomModules.insert(cacheKey);
+    }
+
     std::unique_ptr<RenderPlanInstance> buildPlan(const Plan& plan,
                                                   const Registry& registry,
                                                   ControlStateStore& controlStates,
@@ -786,34 +855,63 @@ struct LiveRenderSession::Impl {
                 if (!pass.retained) { inst->hasVolatilePass = true; break; }
             }
 
+            // Extract and structurally validate any custom WGSL fragment shaders (WP21).
+            std::unordered_map<std::string, ModuleDefinition> customModules;
+            std::unordered_map<std::string, CustomShaderDefinition> customDefs;
+            if (const auto customErr = extractCustomShaders(plan, registry, customModules, &customDefs)) {
+                error = *customErr;
+                return {};
+            }
+
+            // Collect texture indices belonging to reachable feedback pairs (WP23).
+            std::unordered_set<unsigned> feedbackTexIndices;
+            for (unsigned i = 0; i < inst->schedule->passes().size(); ++i) {
+                if (!inst->schedule->passes()[i].feedback) { continue; }
+                for (const unsigned texIdx : inst->schedule->outputCandidates(i)) {
+                    feedbackTexIndices.insert(texIdx);
+                }
+            }
+
             // Allocate or link textures through the unified SessionTextureAccount
             // (A7/S10, §9.5): bytes are reserved BEFORE calling wgpuDeviceCreateTexture.
             const auto texSpecs = inst->schedule->textures();
             const auto texIds = inst->schedule->textureIds();
             inst->rawViews.reserve(texSpecs.size());
-            std::vector<std::pair<std::uint64_t, std::shared_ptr<PersistentTexture>>> newPersistent;
+            std::unordered_map<std::uint64_t, std::shared_ptr<PersistentTexture>> stagedById;
             for (std::size_t i = 0; i < texSpecs.size(); ++i) {
                 const auto& spec = texSpecs[i];
                 requireCond(spec.width <= limits.maxTextureDimension2D && spec.height <= limits.maxTextureDimension2D,
                             "Texture exceeds device limits");
+                const auto texIndex = static_cast<unsigned>(i);
+                const bool isFeedbackTex = feedbackTexIndices.contains(texIndex);
                 const auto resId = i < texIds.size() ? texIds[i] : 0;
                 if (resId != 0) {
-                    auto found = persistentTextures.find(resId);
                     std::shared_ptr<PersistentTexture> pt;
-                    if (found != persistentTextures.end() && found->second && found->second->spec == spec) {
+                    if (const auto found = persistentTextures.find(resId);
+                        found != persistentTextures.end() && found->second && found->second->spec == spec) {
                         pt = found->second;
+                    } else if (const auto staged = stagedById.find(resId);
+                               staged != stagedById.end() && staged->second && staged->second->spec == spec) {
+                        pt = staged->second;
                     } else {
                         pt = std::make_shared<PersistentTexture>();
                         pt->spec = spec;
+                        // Newly created feedback textures must be cleared to {0,0,0,0}
+                        // on the render thread inside SubmitGate before frame 0 reads them.
+                        pt->feedbackCleared.store(!isFeedbackTex, std::memory_order_relaxed);
                         std::string texErr;
                         pt->texture = createAccountedTexture(device, textureAccount, spec, &texErr);
                         requireCond(bool(pt->texture), texErr.empty() ? "Persistent retained texture creation failed" : texErr.c_str());
                         pt->view.reset(wgpuTextureCreateView(pt->texture.get(), nullptr));
                         requireCond(bool(pt->view), "Persistent retained texture view failed");
-                        newPersistent.emplace_back(resId, pt);
+                        stagedById.emplace(resId, pt);
+                        inst->stagedPersistent.emplace_back(resId, pt);
                     }
                     inst->sharedTextures.push_back(pt);
                     inst->rawViews.push_back(pt->view.get());
+                    if (isFeedbackTex) {
+                        inst->feedbackTextures.push_back({texIndex, pt, false});
+                    }
                 } else {
                     std::string texErr;
                     auto tex = createAccountedTexture(device, textureAccount, spec, &texErr);
@@ -823,6 +921,9 @@ struct LiveRenderSession::Impl {
                     inst->rawViews.push_back(vw.get());
                     inst->ownedTextures.push_back(std::move(tex));
                     inst->ownedViews.push_back(std::move(vw));
+                    if (isFeedbackTex) {
+                        inst->feedbackTextures.push_back({texIndex, nullptr, false});
+                    }
                 }
             }
 
@@ -834,46 +935,76 @@ struct LiveRenderSession::Impl {
                 if (inst->schedule->outputCandidates(i).empty()) { continue; }
                 const auto& spec = inst->schedule->passes()[i];
                 current = spec.node;
-                requireCond(spec.module.rfind("custom:", 0) != 0 && catalog.at("modules").contains(spec.module),
-                            "Module is not a vetted format-1 catalog shader (custom shaders require WP21 private validation)");
-                const auto& mod = catalog.at("modules").at(spec.module);
                 auto& pass = inst->passes[i];
                 pass.output = spec.output;
-                requireCond(mod.at("kind") == "fragment" || mod.at("kind") == "compute",
-                            "Recipes must be lowered to shader passes");
-                if (mod.contains("uniform") && mod["uniform"].is_object()) {
-                    pass.size = mod["uniform"].at("size").get<unsigned>();
-                    requireCond(pass.size > 0 && pass.size <= limits.maxUniformBufferBindingSize && pass.size % 4 == 0,
-                                "Invalid uniform block size");
-                    for (const auto& field : mod["uniform"].at("fields")) {
-                        const auto type = field.at("type").get<std::string>();
-                        unsigned width = 0;
-                        unsigned kindCode = 0;
-                        if (type == "f32") {
-                            width = 1;
-                        } else if (type == "vec2f") {
-                            width = 2;
-                        } else if (type == "vec3f") {
-                            width = 3;
-                        } else if (type == "vec4f") {
-                            width = 4;
-                        } else if (type == "i32" || type == "u32") {
-                            width = 1;
-                            kindCode = 1;
-                        } else {
-                            requireCond(false, "Unsupported catalog uniform field type");
-                        }
-                        const unsigned offset = field.at("offset").get<unsigned>();
-                        const std::size_t byteEnd =
-                            static_cast<std::size_t>(offset) + static_cast<std::size_t>(width) * 4u;
-                        requireCond(offset % 4u == 0u && byteEnd <= static_cast<std::size_t>(pass.size),
-                                    "Catalog uniform field offset/size exceeds uniform block bounds");
-                        pass.fields.push_back({offset, width, kindCode});
-                    }
+                if (isFeedbackModule(registry, spec.module)) {
+                    requireCond(spec.uniformCount == 0 && spec.inputs.size() == 1,
+                                "Feedback pass requires one texture input and no uniforms");
+                    pass.size = 0;
+                    pass.feedback = true;
+                    continue;
                 }
-                requireCond(pass.fields.size() == spec.uniformCount, "IR uniforms must match catalog field order");
+                if (const auto customIt = customDefs.find(spec.module); customIt != customDefs.end()) {
+                    const auto& custom = customIt->second;
+                    pass.size = custom.uniformSize;
+                    if (pass.size > 0) {
+                        requireCond(pass.size <= limits.maxUniformBufferBindingSize && pass.size % 4 == 0,
+                                    "Invalid custom uniform block size");
+                    }
+                    for (const auto& field : custom.uniforms) {
+                        pass.fields.push_back({field.offset, field.width, field.integer ? 1u : 0u});
+                    }
+                    requireCond(pass.fields.size() == spec.uniformCount,
+                                "IR uniforms must match custom shader field order");
+                } else {
+                    requireCond(spec.module.rfind("custom:", 0) != 0 && catalog.at("modules").contains(spec.module),
+                                "Module is not a vetted format-1 catalog shader");
+                    const auto& mod = catalog.at("modules").at(spec.module);
+                    requireCond(mod.at("kind") == "fragment" || mod.at("kind") == "compute",
+                                "Recipes must be lowered to shader passes");
+                    if (mod.contains("io") && mod["io"].is_object() && mod["io"].contains("output") &&
+                        mod["io"]["output"].is_object()) {
+                        requireCond((mod["io"]["output"].value("alpha", std::string("premultiplied")) ==
+                                     "premultiplied") == spec.premultiplied,
+                                    "Catalog output alpha differs from IR");
+                    }
+                    if (mod.contains("uniform") && mod["uniform"].is_object()) {
+                        pass.size = mod["uniform"].at("size").get<unsigned>();
+                        requireCond(pass.size > 0 && pass.size <= limits.maxUniformBufferBindingSize &&
+                                        pass.size % 4 == 0,
+                                    "Invalid uniform block size");
+                        for (const auto& field : mod["uniform"].at("fields")) {
+                            const auto type = field.at("type").get<std::string>();
+                            unsigned width = 0;
+                            unsigned kindCode = 0;
+                            if (type == "f32") {
+                                width = 1;
+                            } else if (type == "vec2f") {
+                                width = 2;
+                            } else if (type == "vec3f") {
+                                width = 3;
+                            } else if (type == "vec4f") {
+                                width = 4;
+                            } else if (type == "i32" || type == "u32") {
+                                width = 1;
+                                kindCode = 1;
+                            } else {
+                                requireCond(false, "Unsupported catalog uniform field type");
+                            }
+                            const unsigned offset = field.at("offset").get<unsigned>();
+                            const std::size_t byteEnd =
+                                static_cast<std::size_t>(offset) + static_cast<std::size_t>(width) * 4u;
+                            requireCond(offset % 4u == 0u && byteEnd <= static_cast<std::size_t>(pass.size),
+                                        "Catalog uniform field offset/size exceeds uniform block bounds");
+                            pass.fields.push_back({offset, width, kindCode});
+                        }
+                    }
+                    requireCond(pass.fields.size() == spec.uniformCount, "IR uniforms must match catalog field order");
+                }
                 pass.offset = uniformSize;
                 uniformSize += ((static_cast<std::size_t>(pass.size) + alignment - 1) / alignment) * alignment;
+                requireCond(uniformSize <= std::min<std::uint64_t>(limits.maxBufferSize, 64ull * 1024 * 1024),
+                            "Frame uniform buffer exceeds budget/device limits");
             }
             inst->uniformBytes.resize(uniformSize);
             if (uniformSize > 0) {
@@ -898,16 +1029,261 @@ struct LiveRenderSession::Impl {
             for (unsigned i = 0; i < inst->schedule->passes().size(); ++i) {
                 passIds.emplace(inst->schedule->passes()[i].node, i);
             }
+            const auto sortVariants = [](std::vector<PassVariant>& variants) {
+                std::sort(variants.begin(), variants.end(),
+                          [](const PassVariant& a, const PassVariant& b) { return a.textures < b.textures; });
+            };
             unsigned groupCount = 0;
+            const bool extPoll = externalPoller.load(std::memory_order_acquire);
             for (unsigned i = 0; i < inst->passes.size(); ++i) {
                 if (inst->schedule->outputCandidates(i).empty()) { continue; }
                 const auto& spec = inst->schedule->passes()[i];
                 current = spec.node;
                 auto& pass = inst->passes[i];
+
+                // WP23: feedback.frameDelay@1 double-buffered blit pass.
+                if (pass.feedback) {
+                    const auto& inputName = spec.inputs[0];
+                    const auto sourceName = plan["render"]["passes"][i]["inputs"][inputName].get<std::string>();
+                    const bool premultiplied =
+                        slotIds.contains(sourceName)
+                            ? inst->schedule->slots()[slotIds.at(sourceName)].premultiplied
+                            : inst->schedule->passes()[passIds.at(sourceName)].premultiplied;
+                    requireCond(premultiplied && spec.premultiplied, "Feedback pass requires premultiplied alpha");
+
+                    WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                    entry.binding = 0;
+                    entry.visibility = WGPUShaderStage_Fragment;
+                    entry.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+                    entry.texture.viewDimension = WGPUTextureViewDimension_2D;
+                    WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+                    ld.entryCount = 1;
+                    ld.entries = &entry;
+                    pass.layout.reset(wgpuDeviceCreateBindGroupLayout(device, &ld));
+                    requireCond(bool(pass.layout), "Feedback bind-group layout creation failed");
+
+                    auto compiled = createShader(device, feedbackBlitShader(spec.output.width, spec.output.height));
+                    requireCond(bool(compiled), "Feedback blit shader creation failed");
+                    std::string pipeErr;
+                    pass.render = createRenderPipelineChecked(
+                        instance, device, pass.layout.get(), compiled.get(), "vertex", "fragment",
+                        toWgpuFormat(spec.output.format), extPoll, pipeErr);
+                    if (!pass.render) {
+                        throw std::runtime_error(pipeErr.empty() ? "Feedback blit pipeline creation failed" : pipeErr);
+                    }
+
+                    std::vector<unsigned> inputCandidates;
+                    if (slotIds.contains(sourceName)) {
+                        inputCandidates.push_back(slotIds.at(sourceName));
+                    } else {
+                        const auto possible = inst->schedule->outputCandidates(passIds.at(sourceName));
+                        inputCandidates.assign(possible.begin(), possible.end());
+                    }
+                    const auto outputCandidates = inst->schedule->outputCandidates(i);
+                    std::sort(inputCandidates.begin(), inputCandidates.end());
+                    requireCond(!inputCandidates.empty() && !outputCandidates.empty(),
+                                "Missing feedback texture candidates");
+                    const std::size_t combinations = inputCandidates.size() * outputCandidates.size();
+                    requireCond(combinations <= config.maxBindGroups - groupCount,
+                                "Bind-group cache limit exceeded");
+                    for (const unsigned inTex : inputCandidates) {
+                        for (const unsigned outTex : outputCandidates) {
+                            if (inTex == outTex) { continue; }
+                            PassVariant cached;
+                            cached.textures = {inTex, outTex};
+                            WGPUBindGroupEntry binding = WGPU_BIND_GROUP_ENTRY_INIT;
+                            binding.binding = 0;
+                            binding.textureView = inst->rawViews[inTex];
+                            WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+                            bd.layout = pass.layout.get();
+                            bd.entryCount = 1;
+                            bd.entries = &binding;
+                            cached.group.reset(wgpuDeviceCreateBindGroup(device, &bd));
+                            requireCond(bool(cached.group), "Feedback bind-group creation failed");
+                            pass.variants.push_back(std::move(cached));
+                            ++groupCount;
+                        }
+                    }
+                    sortVariants(pass.variants);
+                    continue;
+                }
+
+                // WP21: custom WGSL fragment shader validated on private CustomShaderCompiler (RT-F44).
+                if (const auto customIt = customDefs.find(spec.module); customIt != customDefs.end()) {
+                    const auto& custom = customIt->second;
+                    std::map<std::string, const CustomShaderInputBinding*> customContracts;
+                    for (const auto& inp : custom.inputs) { customContracts.emplace(inp.name, &inp); }
+                    for (const auto& inp : custom.inputs) {
+                        const bool bound =
+                            std::find(spec.inputs.begin(), spec.inputs.end(), inp.name) != spec.inputs.end();
+                        requireCond(bound || inp.optional, "Missing required custom shader input");
+                    }
+                    for (const auto& name : spec.inputs) {
+                        const auto contract = customContracts.find(name);
+                        requireCond(contract != customContracts.end(), "IR input absent from custom shader");
+                        const auto sourceId = plan["render"]["passes"][i]["inputs"][name].get<std::string>();
+                        const bool premultiplied =
+                            slotIds.contains(sourceId)
+                                ? inst->schedule->slots()[slotIds.at(sourceId)].premultiplied
+                                : inst->schedule->passes()[passIds.at(sourceId)].premultiplied;
+                        requireCond(premultiplied == (contract->second->alpha != "straight"),
+                                    "Custom shader input requires explicit alpha conversion");
+                    }
+
+                    // Validate on isolated private WebGPU device BEFORE touching shared live device.
+                    validateCustomShaderPrivate(custom, spec.output.format);
+
+                    std::vector<WGPUBindGroupLayoutEntry> entries;
+                    if (pass.size > 0) {
+                        WGPUBindGroupLayoutEntry u = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                        u.binding = 0;
+                        u.visibility = WGPUShaderStage_Fragment;
+                        u.buffer.type = WGPUBufferBindingType_Uniform;
+                        u.buffer.minBindingSize = pass.size;
+                        u.buffer.hasDynamicOffset = true;
+                        entries.push_back(u);
+                    }
+                    {
+                        WGPUBindGroupLayoutEntry s = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                        s.binding = 1;
+                        s.visibility = WGPUShaderStage_Fragment;
+                        s.sampler.type = WGPUSamplerBindingType_Filtering;
+                        entries.push_back(s);
+                    }
+                    for (std::size_t k = 0; k < custom.inputs.size(); ++k) {
+                        WGPUBindGroupLayoutEntry t = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                        t.binding = static_cast<std::uint32_t>(k + 2);
+                        t.visibility = WGPUShaderStage_Fragment;
+                        t.texture.sampleType = WGPUTextureSampleType_Float;
+                        t.texture.viewDimension = WGPUTextureViewDimension_2D;
+                        entries.push_back(t);
+                    }
+                    WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+                    ld.entryCount = entries.size();
+                    ld.entries = entries.data();
+                    pass.layout.reset(wgpuDeviceCreateBindGroupLayout(device, &ld));
+                    requireCond(bool(pass.layout), "Custom shader bind-group layout creation failed");
+
+                    auto compiled = createShader(device, custom.wgsl);
+                    requireCond(bool(compiled), "Custom shader module creation failed");
+                    // RT-F44: never push validation error scopes on the shared live device
+                    // for custom shaders; validation already ran on CustomShaderCompiler.
+                    std::string pipeErr;
+                    pass.render = createRenderPipelineChecked(
+                        instance, device, pass.layout.get(), compiled.get(), custom.vertexEntryPoint,
+                        custom.entryPoint, toWgpuFormat(spec.output.format), /*externalPoller=*/true, pipeErr);
+                    if (!pass.render) {
+                        throw CustomShaderFailure(
+                            spec.node, pipeErr.empty() ? "Custom shader pipeline creation failed" : pipeErr);
+                    }
+
+                    WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+                    sd.addressModeU = WGPUAddressMode_ClampToEdge;
+                    sd.addressModeV = WGPUAddressMode_ClampToEdge;
+                    sd.addressModeW = WGPUAddressMode_ClampToEdge;
+                    sd.magFilter = WGPUFilterMode_Linear;
+                    sd.minFilter = WGPUFilterMode_Linear;
+                    sd.mipmapFilter = WGPUMipmapFilterMode_Linear;
+                    sd.maxAnisotropy = 1;
+                    pass.samplers.emplace_back(wgpuDeviceCreateSampler(device, &sd));
+                    requireCond(bool(pass.samplers.back()), "Custom shader sampler creation failed");
+
+                    std::vector<std::vector<unsigned>> candidates;
+                    for (const auto& name : spec.inputs) {
+                        const auto sourceId = plan["render"]["passes"][i]["inputs"][name].get<std::string>();
+                        if (slotIds.contains(sourceId)) {
+                            candidates.push_back({slotIds.at(sourceId)});
+                        } else {
+                            const auto possible = inst->schedule->outputCandidates(passIds.at(sourceId));
+                            candidates.emplace_back(possible.begin(), possible.end());
+                        }
+                    }
+                    const auto possible = inst->schedule->outputCandidates(i);
+                    candidates.emplace_back(possible.begin(), possible.end());
+                    std::size_t combinations = 1;
+                    for (const auto& set : candidates) {
+                        requireCond(!set.empty() && combinations <= config.maxBindGroups / set.size(),
+                                    "Bind-group combinations exceed limit");
+                        combinations *= set.size();
+                    }
+                    requireCond(combinations <= config.maxBindGroups - groupCount,
+                                "Bind-group cache limit exceeded");
+
+                    for (std::size_t variant = 0; variant < combinations; ++variant) {
+                        PassVariant cached;
+                        cached.textures.resize(candidates.size());
+                        auto remainder = variant;
+                        for (std::size_t axis = candidates.size(); axis-- > 0;) {
+                            cached.textures[axis] = candidates[axis][remainder % candidates[axis].size()];
+                            remainder /= candidates[axis].size();
+                        }
+                        if (std::find(cached.textures.begin(), cached.textures.end() - 1, cached.textures.back()) !=
+                            cached.textures.end() - 1) {
+                            continue;
+                        }
+                        std::vector<WGPUBindGroupEntry> bound;
+                        if (pass.size > 0) {
+                            WGPUBindGroupEntry u = WGPU_BIND_GROUP_ENTRY_INIT;
+                            u.binding = 0;
+                            u.buffer = inst->uniforms.get();
+                            u.offset = 0;
+                            u.size = pass.size;
+                            bound.push_back(u);
+                        }
+                        {
+                            WGPUBindGroupEntry s = WGPU_BIND_GROUP_ENTRY_INIT;
+                            s.binding = 1;
+                            s.sampler = pass.samplers[0].get();
+                            bound.push_back(s);
+                        }
+                        for (std::size_t k = 0; k < custom.inputs.size(); ++k) {
+                            WGPUBindGroupEntry t = WGPU_BIND_GROUP_ENTRY_INIT;
+                            t.binding = static_cast<std::uint32_t>(k + 2);
+                            const auto found =
+                                std::find(spec.inputs.begin(), spec.inputs.end(), custom.inputs[k].name);
+                            if (found == spec.inputs.end()) {
+                                requireCond(custom.inputs[k].optional, "Missing declared custom shader texture input");
+                                t.textureView = sharedWhiteView.get();
+                            } else {
+                                t.textureView = inst->rawViews[cached.textures[found - spec.inputs.begin()]];
+                            }
+                            bound.push_back(t);
+                        }
+                        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+                        bd.layout = pass.layout.get();
+                        bd.entryCount = bound.size();
+                        bd.entries = bound.data();
+                        cached.group.reset(wgpuDeviceCreateBindGroup(device, &bd));
+                        requireCond(bool(cached.group), "Custom shader bind-group creation failed");
+                        pass.variants.push_back(std::move(cached));
+                        ++groupCount;
+                    }
+                    sortVariants(pass.variants);
+                    continue;
+                }
+
                 const auto& mod = catalog.at("modules").at(spec.module);
                 const bool floatStorage = mod.at("kind") == "compute" && spec.output.format == RenderFormat::rgba16float;
+                requireCond(!floatStorage || (mod.contains("working") && mod["working"].is_object()),
+                            "Catalog module has no float storage output");
                 const auto& source = floatStorage ? mod.at("working") : mod;
                 const auto& contracts = mod.at("io").at("inputs");
+                for (auto contract = contracts.begin(); contract != contracts.end(); ++contract) {
+                    const bool bound =
+                        std::find(spec.inputs.begin(), spec.inputs.end(), contract.key()) != spec.inputs.end();
+                    requireCond(bound || contract.value().value("optional", false), "Missing required catalog input");
+                }
+                for (const auto& name : spec.inputs) {
+                    requireCond(contracts.contains(name), "IR input absent from catalog");
+                    const auto srcName = plan["render"]["passes"][i]["inputs"][name].get<std::string>();
+                    const bool premultiplied =
+                        slotIds.contains(srcName)
+                            ? inst->schedule->slots()[slotIds.at(srcName)].premultiplied
+                            : inst->schedule->passes()[passIds.at(srcName)].premultiplied;
+                    requireCond(premultiplied == (contracts[name].value("alpha", std::string("premultiplied")) !=
+                                                  "straight"),
+                                "Catalog input requires explicit alpha conversion");
+                }
 
                 std::vector<WGPUBindGroupLayoutEntry> entries;
                 for (const auto& entry : source.at("layout")) {
@@ -946,7 +1322,6 @@ struct LiveRenderSession::Impl {
                 auto compiled = createShader(device, code);
                 requireCond(bool(compiled), "Shader module creation failed");
 
-                const bool extPoll = externalPoller.load(std::memory_order_acquire);
                 std::string pipeErr;
                 if (mod.at("kind") == "fragment") {
                     pass.render = createRenderPipelineChecked(
@@ -1063,6 +1438,7 @@ struct LiveRenderSession::Impl {
                     pass.variants.push_back(std::move(cached));
                     ++groupCount;
                 }
+                sortVariants(pass.variants);
             }
 
             // Build present shader & pipelines for common surface/headless formats.
@@ -1113,7 +1489,6 @@ struct VsOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
             requireCond(bool(inst->presentLayout), "Present layout creation failed");
             auto presentMod = createShader(device, presentCode);
             requireCond(bool(presentMod), "Present shader creation failed");
-            const bool extPoll = externalPoller.load(std::memory_order_acquire);
             for (WGPUTextureFormat fmt : {WGPUTextureFormat_RGBA8Unorm, WGPUTextureFormat_BGRA8Unorm,
                                           WGPUTextureFormat_BGRA8UnormSrgb, WGPUTextureFormat_RGBA8UnormSrgb}) {
                 std::string pipeErr;
@@ -1156,13 +1531,12 @@ struct VsOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
                 }
             }
 
-            // Register newly created persistent textures only after all build
-            // steps succeeded, so a failed prepare leaves persistentTextures untouched.
-            for (auto& [resId, pt] : newPersistent) {
-                persistentTextures[resId] = std::move(pt);
-            }
-
+            // Newly created persistent textures remain staged inside `inst`
+            // until commitPreparedPlan() promotes them into persistentTextures.
             return inst;
+        } catch (const CustomShaderFailure& e) {
+            error = e.diagnostic;
+            return {};
         } catch (const std::exception& e) {
             error = {current, "live_render", e.what()};
             return {};
@@ -1399,11 +1773,17 @@ void LiveRenderSession::commitPreparedPlan() {
     auto built = std::move(m_impl->stagedPlan);
     const auto rev = built->revision;
     m_impl->renderStates.commit();
+    for (auto& [resId, pt] : built->stagedPersistent) {
+        m_impl->persistentTextures[resId] = std::move(pt);
+    }
+    built->stagedPersistent.clear();
     m_impl->hasVolatile.store(built->hasVolatilePass, std::memory_order_release);
     if (built->schedule) {
         m_impl->linkedRetained.store(built->schedule->linkedRetainedOutputs(), std::memory_order_relaxed);
+        m_impl->linkedFeedback.store(built->schedule->linkedFeedbackPairs(), std::memory_order_relaxed);
     } else {
         m_impl->linkedRetained.store(0, std::memory_order_relaxed);
+        m_impl->linkedFeedback.store(0, std::memory_order_relaxed);
     }
     m_impl->activePlanSlotIds.clear();
     m_impl->candidatePlanSlotIds.clear();
@@ -1685,9 +2065,13 @@ std::size_t LiveRenderSession::drainRetired() {
 }
 
 void LiveRenderSession::reclaimAll() {
+    m_impl->stagedPlan.reset();
     m_impl->domain.reclaim();
+    m_impl->renderStates.discard();
     m_impl->renderStates.collect();
     m_impl->persistentTextures.clear();
+    m_impl->customShaderCompiler.reset();
+    m_impl->validatedCustomModules.clear();
 }
 
 bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
@@ -1745,6 +2129,36 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
         impl.pendingSync.store(impl.domain.stagedPlans() > 0 || impl.domain.hasPendingPlan(),
                                std::memory_order_release);
         return true;
+    }
+
+    // 1b. Handle post-submit failure / feedback reset before beginFrame() (WP23).
+    //     Runs on the render thread inside SubmitGate::submitFrame() so no
+    //     ungated GPU clears ever touch the shared queue (RT-F44).
+    if (impl.feedbackResetRequested.exchange(false, std::memory_order_acq_rel)) {
+        plan->schedule->completeFrame(RenderFrameOutcome::failedAfterSubmit);
+    }
+    if (plan->schedule->needsFeedbackReset()) {
+        if (!plan->feedbackTextures.empty()) {
+            WGPUCommandEncoderDescriptor resetEd = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+            Encoder resetEncoder(wgpuDeviceCreateCommandEncoder(impl.device, &resetEd));
+            if (!resetEncoder) { return false; }
+            for (const auto& ft : plan->feedbackTextures) {
+                encodeClearRenderPass(resetEncoder.get(), plan->rawViews[ft.textureIndex]);
+            }
+            WGPUCommandBufferDescriptor resetCd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+            Commands resetCmd(wgpuCommandEncoderFinish(resetEncoder.get(), &resetCd));
+            if (!resetCmd) { return false; }
+            const auto rawResetCmd = resetCmd.get();
+            wgpuQueueSubmit(queue, 1, &rawResetCmd);
+            for (auto& ft : plan->feedbackTextures) {
+                if (ft.persistent) {
+                    ft.persistent->feedbackCleared.store(true, std::memory_order_release);
+                } else {
+                    ft.localCleared = true;
+                }
+            }
+        }
+        plan->schedule->acknowledgeFeedbackReset();
     }
 
     // 2. Apply render-side param table values (immediate & audio-applied synced) to ControlExecutor.
@@ -1811,7 +2225,7 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     if (!framePlan.accepted || !framePlan.present) { return false; }
 
     const auto reject = [&]() noexcept {
-        plan->schedule->completeFrame(false);
+        plan->schedule->completeFrame(RenderFrameOutcome::failedBeforeSubmit);
         return false;
     };
 
@@ -1839,10 +2253,19 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
         }
     }
 
-    // 6. Encode slot blits, dirty shader passes, present pass, and optional test capture.
+    // 6. Encode initial feedback clears, slot blits, dirty shader passes, present pass, and optional test capture.
     WGPUCommandEncoderDescriptor ed = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     Encoder encoder(wgpuDeviceCreateCommandEncoder(impl.device, &ed));
     if (!encoder) { return reject(); }
+
+    bool clearedAnyFeedback = false;
+    for (const auto& ft : plan->feedbackTextures) {
+        const bool isCleared =
+            ft.persistent ? ft.persistent->feedbackCleared.load(std::memory_order_acquire) : ft.localCleared;
+        if (isCleared) { continue; }
+        encodeClearRenderPass(encoder.get(), plan->rawViews[ft.textureIndex]);
+        clearedAnyFeedback = true;
+    }
 
     for (std::size_t b = 0; b < blitCount; ++b) {
         const auto slotIdx = impl.scratchBlits[b].scheduleSlot;
@@ -1945,6 +2368,16 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     }
     const auto rawCmd = commands.get();
     wgpuQueueSubmit(queue, 1, &rawCmd);
+
+    if (clearedAnyFeedback) {
+        for (auto& ft : plan->feedbackTextures) {
+            if (ft.persistent) {
+                ft.persistent->feedbackCleared.store(true, std::memory_order_release);
+            } else {
+                ft.localCleared = true;
+            }
+        }
+    }
 
     // Commit slot versions only AFTER wgpuQueueSubmit succeeds (A17/S17).
     for (std::size_t i = 0; i < slotCount; ++i) {
@@ -2051,11 +2484,12 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
         }
     }
 
-    plan->schedule->completeFrame(true);
+    plan->schedule->completeFrame(RenderFrameOutcome::succeeded);
     plan->control->commitSignalReads();
     impl.renderLocalStats.activeRevision = plan->revision;
     ++impl.renderLocalStats.framesDrawn;
     impl.renderLocalStats.linkedRetainedOutputs = impl.linkedRetained.load(std::memory_order_relaxed);
+    impl.renderLocalStats.linkedFeedbackPairs = impl.linkedFeedback.load(std::memory_order_relaxed);
     impl.renderLocalStats.sessionTextureBytes = impl.textureAccount->used();
     impl.renderLocalStats.hasVolatilePass = plan->hasVolatilePass;
     impl.statsLock.store(impl.renderLocalStats);
@@ -2065,10 +2499,15 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     return true;
 }
 
+void LiveRenderSession::requestFeedbackReset() noexcept {
+    m_impl->feedbackResetRequested.store(true, std::memory_order_release);
+}
+
 LiveRenderStats LiveRenderSession::stats() const noexcept {
     auto s = m_impl->statsLock.load();
     s.sessionTextureBytes = m_impl->textureAccount->used();
     s.linkedRetainedOutputs = m_impl->linkedRetained.load(std::memory_order_relaxed);
+    s.linkedFeedbackPairs = m_impl->linkedFeedback.load(std::memory_order_relaxed);
     return s;
 }
 
