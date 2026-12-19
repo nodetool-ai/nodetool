@@ -10127,6 +10127,10 @@
           "button": "احصل على مفتاح Atlara API",
           "tooltip": "انتقل إلى صفحة مفاتيح Atlara API"
         },
+        "KUNAVO_API_KEY": {
+          "button": "احصل على مفتاح Kunavo API",
+          "tooltip": "انتقل إلى صفحة مفاتيح Kunavo API"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."

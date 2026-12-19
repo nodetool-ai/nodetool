@@ -9694,6 +9694,10 @@
           "button": "Obtener la clave API de Atlara",
           "tooltip": "Vaya a la plataforma Atlara para obtener su clave API"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Obtener la clave API de Kunavo",
+          "tooltip": "Vaya a la plataforma Kunavo para obtener su clave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtener clave de ruta API",
           "tooltip": "Ir a la página de claves API de ruta API"

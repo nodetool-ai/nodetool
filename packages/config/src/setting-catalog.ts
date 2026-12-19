@@ -566,6 +566,11 @@ sec(
   "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai"
 );
 sec(
+  "KUNAVO_API_KEY",
+  "Kunavo",
+  "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

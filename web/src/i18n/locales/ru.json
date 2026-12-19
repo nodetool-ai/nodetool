@@ -9841,6 +9841,10 @@
           "button": "Получить API-ключ Atlara",
           "tooltip": "Перейти на страницу API-ключей Atlara"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Получить API-ключ Kunavo",
+          "tooltip": "Перейти на страницу API-ключей Kunavo"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"
