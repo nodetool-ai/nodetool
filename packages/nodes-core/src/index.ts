@@ -1,13 +1,22 @@
 import { trace } from '@opentelemetry/api';
-import { Graph, WorkflowRunner, type NodeExecutor, type ProcessingContext, type ResolvedNodeType } from '@nodetool-ai/execution-core';
+import { Graph, WorkflowRunner, type NodeExecutor, type ProcessingContext, type ResolvedNodeType, type RunJobRequest, type RunResult } from '@nodetool-ai/execution-core';
 import type { NodeDescriptor, ProcessingMessage } from '@nodetool-ai/protocol';
 import { validateCoreGraph } from './validation.js';
+import { isText, hasModelId } from './values.js';
 import { safeFetch, type TextProvider, type TextUsage, type Workspace } from '@nodetool-ai/runtime-core';
 
+/** A saved graph as received. `validateCoreGraph` is the parse boundary: it reports `INVALID_GRAPH` for any shape `Graph.fromDict` rejects. */
+export type SavedGraph = Parameters<typeof Graph.fromDict>[0];
+/** The values a node receives, keyed by input handle. */
+export type NodeInputs = Parameters<NodeExecutor['process']>[0];
+/** The values a node produces, keyed by output handle. */
+export type NodeOutputs = Awaited<ReturnType<NodeExecutor['process']>>;
+type PropertyTypes = NonNullable<ResolvedNodeType['propertyTypes']>;
+
 export interface CoreRunRequest {
-  readonly graph: unknown;
+  readonly graph: SavedGraph;
   readonly workspace?: Workspace;
-  readonly params?: Record<string, unknown>;
+  readonly params?: RunJobRequest['params'];
   readonly signal: AbortSignal;
   readonly userId: string;
   readonly jobId: string;
@@ -27,15 +36,31 @@ export interface CoreExecutionOptions {
 }
 export interface ValidationIssue { readonly nodeId?: string; readonly nodeType?: string; readonly message: string; readonly code?: string; readonly featureIds?: readonly string[] }
 
+export interface CoreNodeDescription {
+  readonly nodeType: string;
+  readonly properties: PropertyTypes;
+  readonly outputs: PropertyTypes;
+  readonly required: readonly string[];
+  readonly dynamicInputs: boolean;
+}
+export interface CoreExecutionHost {
+  register(definition: CoreNodeDefinition): void;
+  validate(graph: SavedGraph): ValidationIssue[];
+  run(request: CoreRunRequest): Promise<RunResult['outputs']>;
+  /** Describe registered node types so clients can author graphs without the full catalog. */
+  describe(): readonly CoreNodeDescription[];
+  nodeTypes(): readonly string[];
+}
+
 /** Composes audited nodes with the existing actor engine and wire graph format. */
-export function createCoreExecutionHost(options: CoreExecutionOptions = {}) {
+export function createCoreExecutionHost(options: CoreExecutionOptions = {}): CoreExecutionHost {
   const definitions = new Map<string, CoreNodeDefinition>();
   const register = (definition: CoreNodeDefinition): void => {
     if (definitions.has(definition.type.nodeType)) { throw new Error(`Duplicate node type: ${definition.type.nodeType}`); }
     definitions.set(definition.type.nodeType, definition);
   };
-  const simple = (nodeType: string, process: (inputs: Record<string, unknown>, request: CoreRunRequest) => Promise<Record<string, unknown>>, outputs: Record<string,string> = {output:'any'}): void => {
-    const propertyTypes: Record<string,string> = {value:'any',name:'str',description:'str'};
+  const simple = (nodeType: string, process: (inputs: NodeInputs, request: CoreRunRequest) => Promise<NodeOutputs>, outputs: PropertyTypes = {output:'any'}): void => {
+    const propertyTypes: PropertyTypes = {value:'any',name:'str',description:'str'};
     if ((nodeType.endsWith('.String') || nodeType.endsWith('.StringInput')) || nodeType === 'nodetool.text.Template') { propertyTypes.value = 'str'; }
     if (nodeType.endsWith('.Integer') || nodeType.endsWith('.IntegerInput')) { propertyTypes.value = 'int'; }
     if (nodeType.endsWith('.Float') || nodeType.endsWith('.FloatInput')) { propertyTypes.value = 'float'; }
@@ -52,7 +77,7 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}) {
     const outputTypes = Object.keys(outputs).length === 1 && outputs.output === 'any' && nodeType.startsWith('nodetool.constant.') ? {output:propertyTypes.value} : outputs;
     register({required,type: {nodeType, propertyTypes, outputs:outputTypes, supportsDynamicInputs: nodeType === 'nodetool.text.Concat' || nodeType === 'nodetool.text.Template', descriptorDefaults: {input_mode:'buffered', retry_safe:false}}, create: (_node, request) => ({appendStaticInputs:nodeType === 'nodetool.constant.List' || nodeType === 'nodetool.constant.TextList' ? ['value'] : undefined,process: inputs => process(inputs, request)})});
   };
-  const constants: Record<string,unknown> = {Bool:false,Integer:0,Float:0,String:'',List:[],TextList:[],Dict:{},JSON:{}};
+  const constants = {Bool:false,Integer:0,Float:0,String:'',List:[],TextList:[],Dict:{},JSON:{}};
   for (const [name,fallback] of Object.entries(constants)) {
     simple(`nodetool.constant.${name}`, async inputs => ({output: inputs.value ?? fallback}));
   }
@@ -87,17 +112,17 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}) {
   simple('nodetool.http.Request', async (inputs,request) => {
     const method = String(inputs.method ?? 'GET').toUpperCase();
     const init: RequestInit = {method,signal:request.signal};
-    if (typeof inputs.body === 'string') { init.body = inputs.body; }
+    if (isText(inputs.body)) { init.body = inputs.body; }
     const response = await safeFetch(String(inputs.url), init);
     return {output:await response.text(), status:response.status};
   }, {output:'str',status:'int'});
   register({required:['model','prompt'],type:{nodeType:'openai.text.ChatComplete', propertyTypes:{model:'any',prompt:'str',text:'str'}, supportsDynamicInputs:false, outputs:{output:'str'}, descriptorDefaults:{input_mode:'buffered',is_streaming_output:true}}, create:(_node,request) => ({
     process: async () => { throw new Error('Remote text nodes require streaming execution'); },
     async *genProcess(inputs,context) {
-      const provider = typeof options.provider === 'function' ? await options.provider(request.userId) : options.provider;
+      const provider = isProviderFactory(options.provider) ? await options.provider(request.userId) : options.provider;
       if (!provider) { throw new Error('Remote text provider is not configured'); }
       let output = '';
-      const model = typeof inputs.model === 'object' && inputs.model !== null && 'id' in inputs.model ? String(inputs.model.id) : String(inputs.model ?? '');
+      const model = hasModelId(inputs.model) ? String(inputs.model.id) : String(inputs.model ?? '');
       for await (const chunk of provider.stream({model,messages:[{role:'user',content:String(inputs.prompt ?? inputs.text ?? '')}],signal:context?.signal ?? request.signal})) {
         if (!chunk.done) { output += chunk.text; yield {output}; }
         else {
@@ -107,10 +132,10 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}) {
       }
     }
   })});
-  function validate(graph: unknown): ValidationIssue[] {
+  function validate(graph: SavedGraph): ValidationIssue[] {
     return validateCoreGraph(graph,definitions,options.nodeFeatures);
   }
-  async function run(request: CoreRunRequest): Promise<Record<string,unknown>> {
+  async function run(request: CoreRunRequest): Promise<RunResult['outputs']> {
     request.signal.throwIfAborted();
     const issues = validate(request.graph);
     if (issues.length) { throw new Error(issues.map(issue => issue.message).join('\n')); }
@@ -134,8 +159,7 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}) {
       return result.outputs;
     } finally { request.signal.removeEventListener('abort',cancel); }
   }
-  /** Describe registered node types so clients can author graphs without the full catalog. */
-  function describe(): readonly { nodeType: string; properties: Record<string,string>; outputs: Record<string,string>; required: readonly string[]; dynamicInputs: boolean }[] {
+  function describe(): readonly CoreNodeDescription[] {
     return [...definitions.values()].map(definition => ({
       nodeType: definition.type.nodeType,
       properties: {...definition.type.propertyTypes},
@@ -145,4 +169,8 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}) {
     }));
   }
   return {register,validate,run,describe,nodeTypes:(): readonly string[] => [...definitions.keys()]};
+}
+
+function isProviderFactory(provider: CoreExecutionOptions['provider']): provider is Extract<CoreExecutionOptions['provider'], Function> {
+  return typeof provider === 'function';
 }
