@@ -34,6 +34,7 @@ class LiveSessionState : public QObject {
     Q_PROPERTY(int batchInFlight READ batchInFlight NOTIFY statsChanged)
     Q_PROPERTY(bool surfaceAttached READ surfaceAttached NOTIFY statsChanged)
     Q_PROPERTY(bool deviceLost READ deviceLost NOTIFY statsChanged)
+    Q_PROPERTY(bool audioDeviceRunning READ audioDeviceRunning NOTIFY statsChanged)
 public:
     explicit LiveSessionState(QObject *parent = nullptr);
     ~LiveSessionState() override;
@@ -59,6 +60,7 @@ public:
     int batchInFlight() const { return batchInFlight_; }
     bool surfaceAttached() const { return surfaceAttached_; }
     bool deviceLost() const { return deviceLost_; }
+    bool audioDeviceRunning() const { return audioDeviceRunning_; }
 
     void setSessionState(bool active, bool playing, const QString &statusText, const QString &errorText = {});
     void setCompileReport(const QStringList &liveNodeLabels, const QStringList &stoppedNodeLabels,
@@ -67,13 +69,15 @@ public:
     void setStats(const QString &resolutionText, const QString &streamTimeText,
                   quint64 framesRendered, quint64 planRevision, quint64 planSwaps,
                   quint64 underruns, quint64 linkedStates, int batchInFlight,
-                  bool surfaceAttached, bool deviceLost, double streamSeconds = 0.0);
+                  bool surfaceAttached, bool deviceLost, double streamSeconds = 0.0,
+                  bool audioDeviceRunning = false);
     void resetState();
 
     Q_INVOKABLE void play() { emit playRequested(); }
     Q_INVOKABLE void pause() { emit pauseRequested(); }
     Q_INVOKABLE void reset() { emit resetRequested(); }
     Q_INVOKABLE void stop() { emit stopRequested(); }
+    Q_INVOKABLE void openAudioSettings() { emit audioSettingsRequested(); }
 
 signals:
     void stateChanged();
@@ -83,6 +87,7 @@ signals:
     void pauseRequested();
     void resetRequested();
     void stopRequested();
+    void audioSettingsRequested();
 
 private:
     bool active_ = false;
@@ -104,6 +109,7 @@ private:
     int batchInFlight_ = 0;
     bool surfaceAttached_ = false;
     bool deviceLost_ = false;
+    bool audioDeviceRunning_ = false;
 };
 
 }  // namespace nodetool::node_editor

@@ -265,7 +265,7 @@ That is a separate decision, not part of this refactor.
 ```
 
 <!-- BEGIN GENERATED: scripts/component-interfaces.mjs -->
-Scanned 79 files in `qml/`. 0 read a root context property, 0 of them read the editor window. `EditorWindow.h` exposes 11 properties and 17 invokable methods or slots (28 members) and 16 signals.
+Scanned 80 files in `qml/`. 0 read a root context property, 0 of them read the editor window. `EditorWindow.h` exposes 11 properties and 17 invokable methods or slots (28 members) and 16 signals.
 
 | File | Editor members | Other context properties |
 |---|---:|---|

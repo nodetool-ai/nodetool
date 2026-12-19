@@ -9,6 +9,7 @@
 #include "kernel/actor.h"
 #include "kernel/json.h"
 
+#include "audio/PlaybackDevice.h"
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/feedback.h"
 #include "nodetool/realtime/live_render.h"
@@ -2657,4 +2658,20 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
 }
 
 }  // namespace detail
+
+std::vector<LiveAudioDeviceInfo> listLiveAudioOutputDevices(std::string* error) {
+  const auto devices = nt::audio::listPlaybackDevices(error);
+  std::vector<LiveAudioDeviceInfo> result;
+  result.reserve(devices.size());
+  for (const auto& device : devices) {
+    LiveAudioDeviceInfo info;
+    info.name = device.name;
+    info.isDefault = device.isDefault;
+    info.defaultSampleRate = device.defaultSampleRate;
+    info.channels = device.channels;
+    result.push_back(std::move(info));
+  }
+  return result;
+}
+
 }  // namespace gr

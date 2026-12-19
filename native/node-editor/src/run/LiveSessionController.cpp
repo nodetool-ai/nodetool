@@ -257,6 +257,31 @@ private:
 
 }  // namespace
 
+std::vector<LiveAudioDeviceInfo> listGraphRunnerAudioOutputDevices(std::string *error) {
+    if (error) {
+        error->clear();
+    }
+#if NT_NODE_EDITOR_HAS_LIVE_SESSION_API
+    const auto devices = gr::listLiveAudioOutputDevices(error);
+    std::vector<LiveAudioDeviceInfo> result;
+    result.reserve(devices.size());
+    for (const auto &d : devices) {
+        LiveAudioDeviceInfo info;
+        info.name = d.name;
+        info.isDefault = d.isDefault;
+        info.defaultSampleRate = d.defaultSampleRate;
+        info.channels = d.channels;
+        result.push_back(std::move(info));
+    }
+    return result;
+#else
+    if (error) {
+        *error = "Audio device enumeration is not available in this build.";
+    }
+    return {};
+#endif
+}
+
 std::unique_ptr<LiveSessionHandle> openGraphRunnerLiveSession(
     const std::shared_ptr<gr::GraphRunner> &runner,
     const LiveSessionOpenOptions &options,
@@ -546,6 +571,88 @@ void LiveSessionController::setPreferences(const LiveSessionPreferences &prefere
     preferences_ = preferences;
 }
 
+bool LiveSessionController::applyAudioPreferences(const LiveSessionPreferences &preferences, QString *error) {
+    const LiveSessionPreferences previousPrefs = preferences_;
+    const LiveAudioMode previousMode = activeAudioMode_;
+    preferences_ = preferences;
+    if (!session_) {
+        return true;
+    }
+
+    const schema::Graph currentGraph = lastAcceptedBaseline_.has_value()
+                                           ? lastAcceptedBaseline_->graph
+                                           : lastSubmittedGraph_;
+    const bool hasAudio = hasAudioOutput(currentGraph);
+    const LiveAudioMode desiredAudio = resolveAudioMode(hasAudio);
+    const int desiredSampleRate = preferences_.sampleRate.value_or(44100);
+    std::string desiredDeviceName;
+    if (const QString audioDeviceEnv = qEnvironmentVariable("NODETOOL_LIVE_AUDIO_DEVICE").trimmed();
+        !audioDeviceEnv.isEmpty()) {
+        desiredDeviceName = audioDeviceEnv.toStdString();
+    } else {
+        desiredDeviceName = preferences_.audioDeviceName;
+    }
+
+    if (!hasAudio && desiredSampleRate == sampleRate_) {
+        return true;
+    }
+    const bool audioChanged = desiredAudio != activeAudioMode_
+                              || desiredSampleRate != sampleRate_
+                              || (desiredAudio == LiveAudioMode::System && desiredDeviceName != activeAudioDeviceName_);
+    if (!audioChanged) {
+        return true;
+    }
+
+    const bool wasPlaying = playing_;
+    auto *savedPanel = panel_.data();
+    auto savedRunner = runner_;
+    const QString savedWorkflowId = activeWorkflowId_;
+    const std::optional<AcceptedBaseline> savedBaseline = lastAcceptedBaseline_;
+
+    std::optional<PendingAudioRollback> rollback;
+    if (savedBaseline.has_value()) {
+        rollback = PendingAudioRollback{savedBaseline->audioMode, savedBaseline->graph, wasPlaying};
+    }
+    QString reopenErr;
+    if (openInternal(currentGraph, savedWorkflowId, savedPanel, savedRunner, desiredAudio,
+                     wasPlaying, /*suppressDeactivate=*/true, std::move(rollback), &reopenErr)) {
+        return true;
+    }
+
+    // Reopen failed (for example, selected audio device is unavailable): restore prior
+    // preferences and live session so playback continues without dropping the session.
+    preferences_ = previousPrefs;
+    if (error) {
+        *error = reopenErr;
+    }
+    if (!announcedActive_) {
+        return false;
+    }
+    const schema::Graph &rollbackGraph = savedBaseline.has_value() ? savedBaseline->graph : currentGraph;
+    const LiveAudioMode rollbackMode = savedBaseline.has_value() ? savedBaseline->audioMode : previousMode;
+    if (openInternal(rollbackGraph, savedWorkflowId, savedPanel, savedRunner,
+                     rollbackMode, wasPlaying, /*suppressDeactivate=*/true,
+                     std::nullopt, nullptr)) {
+        lastError_ = reopenErr;
+        if (state_) {
+            state_->setCandidateError(lastError_);
+        }
+        if (!lastError_.isEmpty()) {
+            emit errorOccurred(lastError_);
+        }
+        return false;
+    }
+    closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/true);
+    lastError_ = reopenErr;
+    if (state_) {
+        state_->setSessionState(false, false, tr("Error"), lastError_);
+    }
+    if (!lastError_.isEmpty()) {
+        emit errorOccurred(lastError_);
+    }
+    return false;
+}
+
 LiveAudioMode LiveSessionController::resolveAudioMode(bool hasAudio) const {
     if (preferences_.audioMode.has_value()) {
         return *preferences_.audioMode;
@@ -618,13 +725,17 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
     const bool hasAudio = hasAudioOutput(graph);
     needsVideoSurface_ = hasVideo;
     activeHasVideoOutput_ = hasVideo;
+    activeHasAudioOutput_ = hasAudio;
     pendingHasVideoOutput_ = hasVideo;
     opts.audio = forcedAudioMode.value_or(resolveAudioMode(hasAudio));
     activeAudioMode_ = opts.audio;
     if (const QString audioDeviceEnv = qEnvironmentVariable("NODETOOL_LIVE_AUDIO_DEVICE").trimmed();
         !audioDeviceEnv.isEmpty()) {
         opts.audioDeviceName = audioDeviceEnv.toStdString();
+    } else if (!preferences_.audioDeviceName.empty()) {
+        opts.audioDeviceName = preferences_.audioDeviceName;
     }
+    activeAudioDeviceName_ = opts.audioDeviceName;
 
     // S11: Only request a native GPU surface when the graph has a VideoOut sink.
     if (hasVideo && panel_ && !preferences_.forceTextureTarget) {
@@ -740,6 +851,7 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
     }
 
     snapshotGraph(graph);
+    lastSubmittedGraph_ = graph;
     auto initialSnap = makeSubmittedSnapshot(graph);
     if (!pendingAudioRollback_.has_value()) {
         // AC3_3 / SC3_3: Do not seed lastAcceptedBaseline_ until applyCompileReport()
@@ -895,6 +1007,7 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
 
         if (canUseFastParamPath) {
             snapshotGraph(graph);
+            lastSubmittedGraph_ = graph;
             if (!scalarEdits.empty() && lastAcceptedBaseline_.has_value()) {
                 lastAcceptedBaseline_->graph = graph;
                 activeAcceptedSnapshot_.graph = graph;
@@ -929,6 +1042,7 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
 
     activeDrafts_.clear();
     snapshotGraph(graph);
+    lastSubmittedGraph_ = graph;
     while (pendingSubmissions_.size() >= 64) {
         pendingSubmissions_.erase(pendingSubmissions_.begin());
     }
@@ -1097,9 +1211,13 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
     playing_ = false;
     needsVideoSurface_ = false;
     activeHasVideoOutput_ = false;
+    activeHasAudioOutput_ = false;
+    audioDeviceRunning_ = false;
     pendingHasVideoOutput_ = false;
     pollingSuspended_ = false;
     activeAudioMode_ = LiveAudioMode::Null;
+    activeAudioDeviceName_.clear();
+    lastSubmittedGraph_ = {};
     activeWorkflowId_.clear();
     lastError_.clear();
     nextSubmissionRevision_ = 0;
@@ -1467,6 +1585,7 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
 
 void LiveSessionController::applyStats(const LiveSessionStatsSnapshot &s) {
     playing_ = s.playing;
+    audioDeviceRunning_ = s.audioDeviceRunning;
     QString res = QStringLiteral("%1×%2").arg(sessionSize_.width()).arg(sessionSize_.height());
     if (s.renderScale > 0.0 && s.renderScale < 0.99) {
         res += QStringLiteral(" · %1%").arg(qRound(s.renderScale * 100.0));
@@ -1485,7 +1604,7 @@ void LiveSessionController::applyStats(const LiveSessionStatsSnapshot &s) {
         state_->setSessionState(true, s.playing, statusText, errText);
         state_->setStats(res, timeText, s.framesRendered, s.planRevision, s.planSwaps,
                          s.underruns, s.linkedStates, static_cast<int>(s.batchRunsInFlight),
-                         s.surfaceAttached, s.gpuDeviceLost, streamSeconds);
+                         s.surfaceAttached, s.gpuDeviceLost, streamSeconds, s.audioDeviceRunning);
     }
 }
 

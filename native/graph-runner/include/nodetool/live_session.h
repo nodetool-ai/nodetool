@@ -120,6 +120,17 @@ enum class AudioBackend {
   System,
 };
 
+struct LiveAudioDeviceInfo {
+  std::string name;
+  bool isDefault = false;
+  unsigned defaultSampleRate = 0;
+  unsigned channels = 0;
+};
+
+// Enumerates available OS audio output devices for AudioBackend::System.
+// Safe to call from any non-realtime thread.
+std::vector<LiveAudioDeviceInfo> listLiveAudioOutputDevices(std::string* error = nullptr);
+
 struct FrameRate {
   bool display = true;  // true: pace from display refresh; false: fixed fps
   double fps = 60.0;

@@ -17,6 +17,7 @@
 #include "interfaces/EditorCommands.h"
 #include "interfaces/Selection.h"
 #include "interfaces/RunState.h"
+#include "interfaces/AudioSettingsState.h"
 #include "interfaces/LiveSessionState.h"
 #include "interfaces/Viewport.h"
 #include "interfaces/FirstWorkflowGuide.h"
@@ -227,6 +228,13 @@ struct RunStateForeign {
     QML_FOREIGN(nodetool::node_editor::RunState)
     QML_NAMED_ELEMENT(RunState)
     QML_UNCREATABLE("A RunState comes from its owner.")
+};
+
+struct AudioSettingsStateForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::node_editor::AudioSettingsState)
+    QML_NAMED_ELEMENT(AudioSettingsState)
+    QML_UNCREATABLE("An AudioSettingsState comes from its owner.")
 };
 
 struct LiveSessionStateForeign {

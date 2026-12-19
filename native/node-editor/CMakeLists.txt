@@ -83,6 +83,7 @@ add_library(node_editor_interfaces STATIC
  src/interfaces/EditorCommands.cpp src/interfaces/EditorCommands.h
  src/interfaces/Selection.cpp src/interfaces/Selection.h
  src/interfaces/RunState.cpp src/interfaces/RunState.h
+ src/interfaces/AudioSettingsState.cpp src/interfaces/AudioSettingsState.h
  src/interfaces/LiveSessionState.cpp src/interfaces/LiveSessionState.h
  src/interfaces/Viewport.cpp src/interfaces/Viewport.h
  src/interfaces/FirstWorkflowGuide.cpp src/interfaces/FirstWorkflowGuide.h
@@ -354,7 +355,7 @@ add_library(node_editor_core STATIC
  src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
  src/mcp/EditorMcpJson.h src/mcp/EditorMcpProxy.cpp src/mcp/EditorMcpProxy.h
  src/mcp/EditorMcpHost.cpp src/mcp/EditorMcpHost.h
- src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/TriggerTestDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/TriggerTestDialog.cpp src/ui/AudioSettingsDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/host/PanelBindings.cpp src/host/PanelBindings.h
  src/library/LocalAssetPreviews.cpp src/library/LocalAssetPreviews.h
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
@@ -1088,6 +1089,11 @@ if(BUILD_TESTING)
     nodetool_use_ui_primitives(node_editor_live_session_tests)
     add_test(NAME node_editor_live_session COMMAND node_editor_live_session_tests)
     set_tests_properties(node_editor_live_session PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    qt_add_executable(node_editor_audio_settings_tests tests/ui/AudioSettingsDialogTest.cpp)
+    target_link_libraries(node_editor_audio_settings_tests PRIVATE node_editor_core Qt6::Test)
+    nodetool_use_ui_primitives(node_editor_audio_settings_tests)
+    add_test(NAME node_editor_audio_settings COMMAND node_editor_audio_settings_tests)
+    set_tests_properties(node_editor_audio_settings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     qt_add_executable(node_editor_live_music_widgets_tests tests/ui/LiveMusicWidgetsTest.cpp)
     target_link_libraries(node_editor_live_music_widgets_tests PRIVATE node_editor_core Qt6::Test)
     nodetool_use_ui_primitives(node_editor_live_music_widgets_tests)

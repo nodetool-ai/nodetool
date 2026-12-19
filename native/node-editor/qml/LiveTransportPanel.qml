@@ -93,6 +93,13 @@ Ui.Surface {
                     enabled: root.live.active
                     onClicked: root.live.reset()
                 }
+
+                Ui.ToolbarIconButton {
+                    objectName: "live-audio-settings"
+                    iconName: "volumeUpOutlined"
+                    accessibleName: qsTr("Audio settings")
+                    onClicked: root.live.openAudioSettings()
+                }
             }
 
             RowLayout {

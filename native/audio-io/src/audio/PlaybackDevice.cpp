@@ -12,6 +12,78 @@
 
 namespace nt::audio {
 
+namespace {
+// RAII owner for a temporary miniaudio context used during device enumeration.
+// Thread affinity: confined to the calling non-realtime thread.
+struct ScopedMaContext final {
+    ma_context context{};
+    bool ready = false;
+
+    ScopedMaContext() = default;
+    ScopedMaContext(const ScopedMaContext&) = delete;
+    ScopedMaContext& operator=(const ScopedMaContext&) = delete;
+    ~ScopedMaContext() {
+        if (ready) {
+            ma_context_uninit(&context);
+            ready = false;
+        }
+    }
+};
+}  // namespace
+
+std::vector<PlaybackDeviceInfo> listPlaybackDevices(std::string* error) {
+    if (error) {
+        error->clear();
+    }
+    auto scoped = std::make_unique<ScopedMaContext>();
+    if (ma_context_init(nullptr, 0, nullptr, &scoped->context) != MA_SUCCESS) {
+        if (error) {
+            *error = "cannot create the audio context";
+        }
+        return {};
+    }
+    scoped->ready = true;
+    if (scoped->context.backend == ma_backend_null) {
+        return {};
+    }
+
+    ma_device_info* playbackDevices = nullptr;
+    ma_uint32 playbackCount = 0;
+    if (ma_context_get_devices(&scoped->context, &playbackDevices, &playbackCount, nullptr, nullptr) != MA_SUCCESS) {
+        if (error) {
+            *error = "cannot enumerate audio playback devices";
+        }
+        return {};
+    }
+
+    std::vector<PlaybackDeviceInfo> result;
+    result.reserve(playbackCount);
+    for (ma_uint32 i = 0; i < playbackCount; ++i) {
+        const ma_device_info& basic = playbackDevices[i];
+        PlaybackDeviceInfo info;
+        info.name = basic.name;
+        info.isDefault = basic.isDefault != MA_FALSE;
+
+        ma_device_info detailed{};
+        if (ma_context_get_device_info(&scoped->context, ma_device_type_playback, &basic.id, &detailed) == MA_SUCCESS) {
+            for (ma_uint32 f = 0; f < detailed.nativeDataFormatCount; ++f) {
+                const auto& fmt = detailed.nativeDataFormats[f];
+                if (info.defaultSampleRate == 0 && fmt.sampleRate > 0) {
+                    info.defaultSampleRate = fmt.sampleRate;
+                }
+                if (info.channels == 0 && fmt.channels > 0) {
+                    info.channels = fmt.channels;
+                }
+                if (info.defaultSampleRate > 0 && info.channels > 0) {
+                    break;
+                }
+            }
+        }
+        result.push_back(std::move(info));
+    }
+    return result;
+}
+
 // Owns the miniaudio context and device. Both are self-referential C structs,
 // so Impl stays at one heap address. The destructor releases the device, then
 // the context.

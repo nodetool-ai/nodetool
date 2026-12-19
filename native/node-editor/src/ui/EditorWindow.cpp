@@ -3312,6 +3312,7 @@ node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
     if (!liveController_) {
         // Unique ownership via std::unique_ptr (never mix unique_ptr with Qt parent ownership).
         liveController_ = std::make_unique<node_editor::LiveSessionController>(&liveSessionState_, nullptr);
+        seedLiveControllerAudioPreferences(*liveController_);
         connect(liveController_.get(), &node_editor::LiveSessionController::liveNodesChanged, this,
                 [this](const QSet<QString> &liveIds) {
                     model_.setLiveNodes(liveIds);
@@ -3368,6 +3369,8 @@ node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
         // A8: Clicking live-close always closes and hides the dock, even if open() failed.
         connect(&liveSessionState_, &node_editor::LiveSessionState::stopRequested, this,
                 &EditorWindow::closeLiveSession);
+        connect(&liveSessionState_, &node_editor::LiveSessionState::audioSettingsRequested, this,
+                &EditorWindow::showAudioSettingsDialog);
         auto syncLiveClock = [this] {
             model_.setLivePlaybackClock(liveSessionState_.active() && liveSessionState_.playing(),
                                         liveSessionState_.streamSeconds());
@@ -4566,6 +4569,7 @@ void EditorWindow::action(const QString &name) {
     return;
   }
   if (name == "Settings") { openSettings(); return; }
+  if (name == "Audio settings" || name == "Audio Settings") { showAudioSettingsDialog(); return; }
   if (name == "Cut") { if (menuActionEnabled(name)) { action("Copy"); action("Delete"); } return; }
   if (name == "Version history" || name == "Workflow metadata") {
     showWorkflowDetails(name == "Version history" ? "versions" : "metadata"); return;

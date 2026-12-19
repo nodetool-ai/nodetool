@@ -1652,6 +1652,8 @@ void EditorWindow::toggleCommandMenu() {
               {QStringLiteral("jobs")});
     addAction(QStringLiteral("Settings"), panelsSection, QStringLiteral("settings"),
               {QStringLiteral("preferences")});
+    addAction(QStringLiteral("Audio settings"), panelsSection, QStringLiteral("volumeUpOutlined"),
+              {QStringLiteral("sound"), QStringLiteral("output"), QStringLiteral("speakers"), QStringLiteral("hz")});
 
     // 7. Projects (GlobalCommandGroups.tsx ProjectCommands).
     const QString currentProject = owner->activeProject();

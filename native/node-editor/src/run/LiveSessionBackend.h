@@ -55,6 +55,20 @@ enum class LiveAudioMode {
     System,
 };
 
+struct LiveAudioDeviceInfo {
+    std::string name;
+    bool isDefault = false;
+    unsigned defaultSampleRate = 0;
+    unsigned channels = 0;
+    bool operator==(const LiveAudioDeviceInfo &) const = default;
+};
+
+using AudioDeviceEnumerator = std::function<std::vector<LiveAudioDeviceInfo>(std::string *error)>;
+
+// Enumerates available OS playback devices via gr::listLiveAudioOutputDevices().
+// Safe to call from any non-realtime thread.
+std::vector<LiveAudioDeviceInfo> listGraphRunnerAudioOutputDevices(std::string *error = nullptr);
+
 struct LiveSessionOpenOptions {
     std::string sessionId;
     std::string workflowId;

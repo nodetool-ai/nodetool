@@ -39,7 +39,8 @@ void LiveSessionState::setCandidateError(const QString &errorText) {
 void LiveSessionState::setStats(const QString &resolutionText, const QString &streamTimeText,
                                 quint64 framesRendered, quint64 planRevision, quint64 planSwaps,
                                 quint64 underruns, quint64 linkedStates, int batchInFlight,
-                                bool surfaceAttached, bool deviceLost, double streamSeconds) {
+                                bool surfaceAttached, bool deviceLost, double streamSeconds,
+                                bool audioDeviceRunning) {
     bool changed = assign(resolutionText_, resolutionText);
     if (assign(streamTimeText_, streamTimeText)) { changed = true; }
     if (assign(streamSeconds_, streamSeconds)) { changed = true; }
@@ -51,6 +52,7 @@ void LiveSessionState::setStats(const QString &resolutionText, const QString &st
     if (assign(batchInFlight_, batchInFlight)) { changed = true; }
     if (assign(surfaceAttached_, surfaceAttached)) { changed = true; }
     if (assign(deviceLost_, deviceLost)) { changed = true; }
+    if (assign(audioDeviceRunning_, audioDeviceRunning)) { changed = true; }
     if (changed) {
         emit statsChanged();
     }
@@ -59,7 +61,7 @@ void LiveSessionState::setStats(const QString &resolutionText, const QString &st
 void LiveSessionState::resetState() {
     setSessionState(false, false, QStringLiteral("Stopped"), {});
     setCompileReport({}, {}, QStringLiteral("No live nodes"), {});
-    setStats({}, QStringLiteral("0:00.0"), 0, 0, 0, 0, 0, 0, false, false, 0.0);
+    setStats({}, QStringLiteral("0:00.0"), 0, 0, 0, 0, 0, 0, false, false, 0.0, false);
 }
 
 }  // namespace nodetool::node_editor

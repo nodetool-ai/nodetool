@@ -95,6 +95,12 @@ struct CodeSnippetSpec {
   QJsonObject data; // json-boundary: dynamic snippet property defaults
   node_editor::schema::NodeMetadata metadata;
 };
+struct AudioPreferences {
+  QString backend = QStringLiteral("system");
+  QString deviceName;
+  int sampleRate = 44100;
+  bool operator==(const AudioPreferences &) const = default;
+};
 // UI thread only.
 class EditorWindow final : public QMainWindow, private canvas::CanvasViewportHost {
   Q_OBJECT
@@ -168,6 +174,13 @@ public:
     void closeLiveSession();
     void setLiveSessionFactory(node_editor::LiveSessionFactory factory);
     void setLiveSessionPreferences(const node_editor::LiveSessionPreferences &preferences);
+    // Persisted audio preferences and Audio Settings modal dialog.
+    void showAudioSettingsDialog();
+    AudioPreferences audioPreferences() const;
+    bool applyAudioPreferences(const AudioPreferences &preferences, QString *error = nullptr);
+    void setAudioSettingsStore(std::function<AudioPreferences()> load,
+                               std::function<void(const AudioPreferences &)> save);
+    void setAudioDeviceEnumerator(node_editor::AudioDeviceEnumerator enumerator);
     node_editor::NodeInspector *nodeInspector() { return activeEditor() == this ? &nodeInspector_ : activeEditor()->nodeInspector(); }
     void syncPackSetup();
   void setupAction(const QString &name);
@@ -539,6 +552,11 @@ private:
   QPointer<QDialog> dynamicPortDialog_;
   QPointer<QDialog> codeEditorDialog_;
   QPointer<QDialog> triggerTestDialog_;
+  QPointer<QDialog> audioSettingsDialog_;
+  std::function<AudioPreferences()> loadAudioPreferences_;
+  std::function<void(const AudioPreferences &)> saveAudioPreferences_;
+  node_editor::AudioDeviceEnumerator audioDeviceEnumerator_;
+  void seedLiveControllerAudioPreferences(node_editor::LiveSessionController &controller) const;
   QHash<QString, QVariantMap> triggerTestDrafts_;
   void fireTriggerWithPayload(const QString &nodeId, const QJsonObject &payload); // json-boundary: trigger_event payload
   EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindowOptions options = {});

@@ -38,6 +38,7 @@ class LiveSessionState;
 
 struct LiveSessionPreferences {
     std::optional<LiveAudioMode> audioMode;
+    std::string audioDeviceName;
     std::optional<QSize> pictureSize;
     std::optional<int> sampleRate;
     bool forceTextureTarget = false;
@@ -71,6 +72,11 @@ public:
     void setSessionFactory(LiveSessionFactory factory);
     void setPreferences(const LiveSessionPreferences &preferences);
     const LiveSessionPreferences &preferences() const { return preferences_; }
+
+    // Updates audio preferences and, when a live session is active with changed
+    // audio configuration, cleanly reopens it preserving the current graph and
+    // play/pause state. Rolls back to prior preferences and session on failure.
+    bool applyAudioPreferences(const LiveSessionPreferences &preferences, QString *error = nullptr);
 
     // Opens a live session for `graph`, attaching `panel`'s native surface (or
     // falling back to a texture target on offscreen platforms) and submitting
@@ -110,6 +116,11 @@ public:
     bool isActive() const noexcept { return session_ != nullptr; }
     bool isPlaying() const noexcept { return playing_; }
     bool isPollingActive() const { return pollTimer_.isActive(); }
+    LiveAudioMode activeAudioMode() const noexcept { return activeAudioMode_; }
+    int activeSampleRate() const noexcept { return sampleRate_; }
+    const std::string &activeAudioDeviceName() const noexcept { return activeAudioDeviceName_; }
+    bool activeHasAudioOutput() const noexcept { return activeHasAudioOutput_; }
+    bool audioDeviceRunning() const noexcept { return audioDeviceRunning_; }
     LiveSessionHandle *handle() const noexcept { return session_.get(); }
     QSet<QString> liveNodeIds() const { return liveNodeIds_; }
     const std::vector<LiveWireValueSnapshot> &wireValues() const noexcept { return lastWireValues_; }
@@ -203,9 +214,13 @@ private:
     bool surfaceAttached_ = false;
     bool needsVideoSurface_ = false;
     bool activeHasVideoOutput_ = false;
+    bool activeHasAudioOutput_ = false;
+    bool audioDeviceRunning_ = false;
     bool pendingHasVideoOutput_ = false;
     bool pollingSuspended_ = false;
     LiveAudioMode activeAudioMode_ = LiveAudioMode::Null;
+    std::string activeAudioDeviceName_;
+    schema::Graph lastSubmittedGraph_;
     QString activeWorkflowId_;
     QString lastError_;
     std::uint64_t sessionGeneration_ = 0;

@@ -60,6 +60,7 @@ private slots:
         QSignalSpy pauseSpy(&state, &LiveSessionState::pauseRequested);
         QSignalSpy resetSpy(&state, &LiveSessionState::resetRequested);
         QSignalSpy stopSpy(&state, &LiveSessionState::stopRequested);
+        QSignalSpy audioSettingsSpy(&state, &LiveSessionState::audioSettingsRequested);
 
         QQuickView view;
         show(view, state);
@@ -68,6 +69,7 @@ private slots:
         auto *playBtn = named(root, QStringLiteral("live-play"));
         auto *pauseBtn = named(root, QStringLiteral("live-pause"));
         auto *resetBtn = named(root, QStringLiteral("live-reset"));
+        auto *audioSettingsBtn = named(root, QStringLiteral("live-audio-settings"));
         auto *closeBtn = named(root, QStringLiteral("live-close"));
         auto *liveNodesText = named(root, QStringLiteral("live-nodes-status"));
         auto *stoppedText = named(root, QStringLiteral("live-stopped-status"));
@@ -77,6 +79,7 @@ private slots:
         QVERIFY(playBtn);
         QVERIFY(pauseBtn);
         QVERIFY(resetBtn);
+        QVERIFY(audioSettingsBtn);
         QVERIFY(closeBtn);
         QVERIFY(liveNodesText);
         QVERIFY(stoppedText);
@@ -89,6 +92,11 @@ private slots:
         QVERIFY(!resetBtn->isEnabled());
         QVERIFY(!batchChip->isVisible());
         QVERIFY(!errorStatus->isVisible());
+
+        // Audio settings button stays enabled even while inactive and emits its signal.
+        QVERIFY(audioSettingsBtn->isEnabled());
+        click(view, audioSettingsBtn);
+        QCOMPARE(audioSettingsSpy.size(), 1);
 
         // Active and playing: Pause and Reset enabled, Play disabled.
         state.setSessionState(true, true, QStringLiteral("Playing"));
