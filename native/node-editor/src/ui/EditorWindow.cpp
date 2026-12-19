@@ -3316,8 +3316,32 @@ node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
                 [this](const QSet<QString> &liveIds) {
                     model_.setLiveNodes(liveIds);
                 });
+        connect(liveController_.get(), &node_editor::LiveSessionController::wireValuesChanged, this,
+                [this](const std::vector<node_editor::LiveWireValueSnapshot> &values) {
+                    if (values.empty()) {
+                        model_.clearLiveWireValues();
+                        return;
+                    }
+                    QHash<QPair<QString, QString>, WorkflowGraphModel::LiveEdgeValue> map;
+                    map.reserve(static_cast<qsizetype>(values.size()));
+                    for (const auto &v : values) {
+                        WorkflowGraphModel::LiveEdgeValue entry;
+                        entry.kind = v.kind == node_editor::LiveWireValueKind::Audio
+                                         ? WorkflowGraphModel::LiveEdgeValue::Kind::Audio
+                                         : WorkflowGraphModel::LiveEdgeValue::Kind::Control;
+                        entry.value = v.value;
+                        entry.peak = v.peak;
+                        entry.rms = v.rms;
+                        map.insert({QString::fromStdString(v.sourceNodeId), QString::fromStdString(v.sourceHandle)},
+                                   entry);
+                    }
+                    model_.setLiveWireValues(map);
+                });
         connect(liveController_.get(), &node_editor::LiveSessionController::activeChanged, this,
                 [this](bool active) {
+                    if (!active && !liveOpenPending_) {
+                        model_.clearLiveWireValues();
+                    }
                     if (liveDock_) {
                         if (active) {
                             liveDock_->show();

@@ -182,6 +182,9 @@ public:
     // Nodes whose state came from an earlier plan.
     std::size_t linkedStates() const noexcept;
     nt_dsp_meter meter(unsigned node) const noexcept;
+    // Owner (audio render) thread, zero alloc: latest per-node output peak & RMS.
+    std::size_t nodeCount() const noexcept;
+    std::pair<float, float> nodeOutputLevel(std::size_t node) const noexcept;
     // Owner thread, while stopped. Clears delay memory, so not a quantum call.
     void reset() noexcept;
 private:

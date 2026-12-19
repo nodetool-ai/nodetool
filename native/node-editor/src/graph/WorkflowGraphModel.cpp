@@ -863,6 +863,34 @@ void WorkflowGraphModel::setLivePlaybackClock(bool playing, double streamSeconds
   liveStreamSeconds_ = clamped;
   emit liveClockChanged();
 }
+void WorkflowGraphModel::setLiveWireValues(const QHash<QPair<QString, QString>, LiveEdgeValue> &values) {
+  if (liveWireValues_ == values) { return; }
+  liveWireValues_ = values;
+  emit liveWireValuesChanged();
+}
+void WorkflowGraphModel::clearLiveWireValues() {
+  if (liveWireValues_.isEmpty()) { return; }
+  liveWireValues_.clear();
+  emit liveWireValuesChanged();
+}
+std::optional<WorkflowGraphModel::LiveEdgeValue> WorkflowGraphModel::liveEdgeValue(ConnectionId id) const {
+  if (liveWireValues_.isEmpty() || id.outNodeId == InvalidNodeId) { return std::nullopt; }
+  const QString srcNode = resourceId(id.outNodeId);
+  if (srcNode.isEmpty()) { return std::nullopt; }
+  const QString srcHandle = portName(id.outNodeId, PortType::Out, id.outPortIndex);
+  if (const auto it = liveWireValues_.constFind({srcNode, srcHandle}); it != liveWireValues_.constEnd()) {
+    return it.value();
+  }
+  return std::nullopt;
+}
+QString WorkflowGraphModel::edgeSourceHandle(ConnectionId id) const {
+  if (id.outNodeId == InvalidNodeId) { return {}; }
+  return portName(id.outNodeId, PortType::Out, id.outPortIndex);
+}
+QString WorkflowGraphModel::edgeTargetHandle(ConnectionId id) const {
+  if (id.inNodeId == InvalidNodeId) { return {}; }
+  return portName(id.inNodeId, PortType::In, id.inPortIndex);
+}
 QRectF WorkflowGraphModel::canvasPlaybackRect(NodeId id) const {
   if (!canvasMediaNodes_.contains(resourceId(id)) || collapsed(id)) { return {}; }
   const auto &card = layout(id);

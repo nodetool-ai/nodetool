@@ -1059,6 +1059,119 @@ void wp19AstraSolRegressions() {
     }
 }
 
+void wireTelemetryReportsLiveValuesWithZeroAudioAllocations() {
+    struct Probe {
+        std::atomic<std::uint64_t> allocations{0};
+        std::atomic<bool> counterWorks{false};
+    } probe;
+    LiveAudioThreadHooks hooks;
+    hooks.user = &probe;
+    hooks.loopEnter = [](void* user) {
+        auto& p = *static_cast<Probe*>(user);
+#ifndef NT_SANITIZED
+        p.counterWorks.store(nt::testing::countsAnAllocation(), std::memory_order_relaxed);
+        nt::testing::allocations = 0;
+        nt::testing::countAllocations = true;
+#else
+        p.counterWorks.store(true, std::memory_order_relaxed);
+#endif
+    };
+    hooks.loopExit = [](void* user) {
+        auto& p = *static_cast<Probe*>(user);
+#ifndef NT_SANITIZED
+        nt::testing::countAllocations = false;
+        p.allocations.store(static_cast<std::uint64_t>(nt::testing::allocations), std::memory_order_relaxed);
+#else
+        p.allocations.store(0, std::memory_order_relaxed);
+#endif
+    };
+
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.maxSlots = 4;
+    cfg.maxParams = 32;
+    cfg.requestRealtimeClass = false;
+    {
+        std::string err;
+        auto session = LiveSession::open(cfg, &err, hooks);
+        require(session != nullptr, "wire telemetry session open failed: " + err);
+
+        nlohmann::json plan = {
+            {"schemaVersion", 1}, {"revision", 1},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+            {"params", nlohmann::json::array({
+                {{"slot", 0}, {"node", "mini_kbd"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440.0}, {"audioConstant", 0}},
+                {{"slot", 1}, {"node", "mini_kbd"}, {"field", "gate"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 1.0}, {"audioConstant", 1}},
+                {{"slot", 2}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440.0}, {"audioControl", 0}},
+                {{"slot", 3}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.6}},
+                {{"slot", 4}, {"node", "vca"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}, {"audioControl", 1}},
+            })},
+            {"slots", nlohmann::json::array()},
+            {"control", {
+                {"registers", 3},
+                {"ops", nlohmann::json::array({
+                    {{"node", "@output:mini_kbd:frequency"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", nlohmann::json::array()}, {"values", {440.0}}},
+                    {{"node", "@output:mini_kbd:gate"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", nlohmann::json::array()}, {"values", {1.0}}},
+                })},
+                {"stateful", nlohmann::json::array({
+                    {{"node", "lfo"}, {"op", "oscillator"}, {"domain", "audio"}, {"out", 2}, {"in", {1}}, {"values", nlohmann::json::array()}, {"stateVersion", 1}},
+                })},
+            }},
+            {"render", {{"passes", nlohmann::json::array()}}},
+            {"audio", {
+                {"buffers", nlohmann::json::array({
+                    {{"id", 0}, {"channels", "stereo"}},
+                    {{"id", 1}, {"channels", "stereo"}},
+                })},
+                {"nodes", nlohmann::json::array({
+                    {{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+                     {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {2, 3}}},
+                    {{"node", "vca"}, {"kernel", "gain"}, {"stateVersion", 1},
+                     {"in", nlohmann::json::array({{{"node", "osc"}, {"output", 0}}})}, {"out", {1}}, {"params", {4}}},
+                })},
+                {"sinks", nlohmann::json::array({
+                    {{"node", "out"}, {"buffer", 1}, {"kind", "device"}, {"subgraphHash", "00000099"}},
+                })},
+            }},
+        };
+
+        session->update(plan.dump());
+        require(session->waitForRevision(1, 5s), "wire telemetry plan rev 1 did not activate");
+
+        auto findSample = [&](const std::string& node, const std::string& handle, WireValueKind kind)
+            -> std::optional<WireTelemetrySample> {
+            for (const auto& s : session->wireValues()) {
+                if (s.sourceNodeId == node && s.sourceHandle == handle && s.kind == kind) { return s; }
+            }
+            return std::nullopt;
+        };
+
+        require(waitUntil([&] {
+            const auto freq = findSample("mini_kbd", "frequency", WireValueKind::Control);
+            const auto gate = findSample("mini_kbd", "gate", WireValueKind::Control);
+            const auto lfo = findSample("lfo", "", WireValueKind::Control);
+            const auto osc = findSample("osc", "", WireValueKind::Audio);
+            const auto vca = findSample("vca", "", WireValueKind::Audio);
+            return freq && std::abs(freq->value - 440.0f) < 1e-2f &&
+                   gate && std::abs(gate->value - 1.0f) < 1e-2f &&
+                   lfo.has_value() &&
+                   osc && osc->peak > 0.2f && osc->rms > 0.1f &&
+                   vca && vca->peak > 0.2f && vca->rms > 0.1f;
+        }, 2s), "wireValues() did not report live control + audio peak/RMS telemetry");
+
+        // Live setParam updates control wire value immediately on the audio thread.
+        const double newFreq[] = {880.0};
+        require(session->setParam(0, newFreq), "wire telemetry setParam failed");
+        require(waitUntil([&] {
+            const auto freq = findSample("mini_kbd", "frequency", WireValueKind::Control);
+            return freq && std::abs(freq->value - 880.0f) < 1e-2f;
+        }, 2s), "wireValues() did not reflect live setParam update");
+    }
+    require(probe.counterWorks.load(), "allocation counter positive control failed in wire telemetry test");
+    require(probe.allocations.load() == 0,
+            "wire telemetry caused audio-thread allocations: " + std::to_string(probe.allocations.load()));
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -1075,6 +1188,7 @@ int main() {
         sessionFollowsADeviceThatStops();
         wp19AudioThreadZeroAllocations();
         wp19AstraSolRegressions();
+        wireTelemetryReportsLiveValuesWithZeroAudioAllocations();
         std::cout << "realtime-live: all checks passed\n";
         return 0;
     } catch (const std::exception& failure) {

@@ -1980,6 +1980,97 @@ void testCustomShaderAndFrameDelayLiveSession(gr::GraphRunner& runner, const std
   std::cout << "  PASS\n";
 }
 
+void testLiveWireValues(gr::GraphRunner& runner, const std::string& catalogPath) {
+  std::cout << "[test] LiveSession::wireValues() returns live control + audio telemetry\n";
+
+  gr::LiveOptions opts;
+  opts.target = gr::PresentTarget::texture();
+  opts.sampleRate = 48000;
+  opts.width = 64;
+  opts.height = 64;
+  opts.audio = gr::AudioBackend::Null;
+  opts.shaderCatalogJson = catalogPath;
+  opts.extraDescriptorsJson = testLiveDescriptors().dump();
+
+  std::string err;
+  auto session = runner.openLive(opts, &err);
+  require(session != nullptr, "wireValues openLive failed: " + err);
+
+  const Json synthGraph = {
+      {"nodes",
+       Json::array({
+           {{"id", "seq"},
+            {"type", "nodetool.audio.live.StepSequencer"},
+            {"data",
+             {{"bpm", 180.0},
+              {"steps", 8},
+              {"subdivision", 4.0},
+              {"gate_length", 0.9},
+              {"root_note", 60}}}},
+           {{"id", "osc"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 261.63}, {"amplitude", 0.8}}}},
+           {{"id", "env"}, {"type", "live.Envelope"}, {"properties", {{"gate", 0.0}, {"attack", 0.004}, {"release", 0.04}}}},
+           {{"id", "vca"}, {"type", "live.Gain"}, {"properties", {{"gain", 0.0}}}},
+           {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+           {{"id", "lvl"},
+            {"type", "live.Level"},
+            {"properties", {{"window_size", 256}, {"hop_size", 128}, {"mode", "rms"}, {"smoothing", 0.1}}}},
+           {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.4}, {"g", 0.5}, {"b", 0.6}, {"a", 1.0}}}},
+           {{"id", "fx"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.0}}}},
+           {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+       })},
+      {"edges",
+       Json::array({
+           {{"id", "e1"}, {"source", "seq"}, {"sourceHandle", "frequency"}, {"target", "osc"}, {"targetHandle", "frequency"}},
+           {{"id", "e2"}, {"source", "seq"}, {"sourceHandle", "gate"}, {"target", "env"}, {"targetHandle", "gate"}},
+           {{"id", "e3"}, {"source", "osc"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "audio"}},
+           {{"id", "e4"}, {"source", "env"}, {"sourceHandle", "output"}, {"target", "vca"}, {"targetHandle", "gain"}},
+           {{"id", "e5"}, {"source", "vca"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+           {{"id", "e6"}, {"source", "vca"}, {"sourceHandle", "output"}, {"target", "lvl"}, {"targetHandle", "audio"}},
+           {{"id", "e7"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "fx"}, {"targetHandle", "source"}},
+           {{"id", "e8"}, {"source", "lvl"}, {"sourceHandle", "level"}, {"target", "fx"}, {"targetHandle", "amount"}},
+           {{"id", "e9"}, {"source", "fx"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+       })},
+  };
+
+  session->update(synthGraph.dump());
+  require(session->waitForRevision(1, 10000), "wireValues synth graph did not activate");
+
+  bool sawFreq = false;
+  bool sawGateHigh = false;
+  bool sawStep = false;
+  bool sawLevel = false;
+  bool sawOscAudio = false;
+  bool sawVcaAudio = false;
+
+  const auto dl = Clock::now() + 5s;
+  while (Clock::now() < dl) {
+    const auto vals = session->wireValues();
+    for (const auto& v : vals) {
+      if (v.kind == gr::LiveWireKind::Control) {
+        if (v.sourceNodeId == "seq" && v.sourceHandle == "frequency" && v.value > 100.0f) sawFreq = true;
+        if (v.sourceNodeId == "seq" && v.sourceHandle == "gate" && v.value > 0.5f) sawGateHigh = true;
+        if (v.sourceNodeId == "seq" && v.sourceHandle == "step" && v.value >= 1.0f) sawStep = true;
+        if (v.sourceNodeId == "lvl" && v.sourceHandle == "level" && v.value > 0.01f) sawLevel = true;
+      } else if (v.kind == gr::LiveWireKind::Audio) {
+        if (v.sourceNodeId == "osc" && v.sourceHandle == "output" && v.peak > 0.1f && v.rms > 0.05f) sawOscAudio = true;
+        if (v.sourceNodeId == "vca" && v.sourceHandle == "output" && v.peak > 0.05f && v.rms > 0.02f) sawVcaAudio = true;
+      }
+    }
+    if (sawFreq && sawGateHigh && sawStep && sawLevel && sawOscAudio && sawVcaAudio) break;
+    std::this_thread::sleep_for(15ms);
+  }
+
+  require(sawFreq, "wireValues() missing live seq:frequency > 100 Hz");
+  require(sawGateHigh, "wireValues() missing live seq:gate > 0.5");
+  require(sawStep, "wireValues() missing advancing seq:step >= 1");
+  require(sawLevel, "wireValues() missing live lvl:level > 0.01");
+  require(sawOscAudio, "wireValues() missing live osc:output audio peak/RMS");
+  require(sawVcaAudio, "wireValues() missing live vca:output audio peak/RMS");
+
+  session.reset();
+  std::cout << "  PASS\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2028,6 +2119,7 @@ int main(int argc, char** argv) {
     testAstraSolGraphRunnerRegressions(runner, catalogPath);
     testMiniKeyboardAndStepSequencerLiveSession(runner, catalogPath);
     testCustomShaderAndFrameDelayLiveSession(runner, catalogPath);
+    testLiveWireValues(runner, catalogPath);
 
     std::cout << "ALL gr_live_session_tests PASSED\n";
     return 0;

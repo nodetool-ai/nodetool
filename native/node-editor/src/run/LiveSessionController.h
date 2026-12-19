@@ -112,12 +112,14 @@ public:
     bool isPollingActive() const { return pollTimer_.isActive(); }
     LiveSessionHandle *handle() const noexcept { return session_.get(); }
     QSet<QString> liveNodeIds() const { return liveNodeIds_; }
+    const std::vector<LiveWireValueSnapshot> &wireValues() const noexcept { return lastWireValues_; }
     LiveSessionStatsSnapshot stats() const;
     LiveCompileReportSnapshot lastCompileReport() const;
 
 signals:
     void activeChanged(bool active);
     void liveNodesChanged(const QSet<QString> &nodeIds);
+    void wireValuesChanged(const std::vector<LiveWireValueSnapshot> &values);
     void errorOccurred(const QString &message);
     void sessionMessage(const QJsonObject &message); // json-boundary: live ProcessingMessage
 
@@ -171,6 +173,9 @@ private:
     void requestOffscreenReadbackIfNeeded(std::uint64_t framesRendered);
     void applyCompileReport(const LiveCompileReportSnapshot &report);
     void applyStats(const LiveSessionStatsSnapshot &stats);
+    void onPollTick();
+    void refreshWireValues();
+    void clearWireValues();
     QString nodeDisplayLabel(const QString &nodeId) const;
     static std::optional<std::string> serializeScalarParam(const QJsonValue &value); // json-boundary: scalar value check
     static QString formatStreamTime(std::uint64_t streamFrame, int sampleRate);
@@ -190,6 +195,7 @@ private:
     std::unique_ptr<ReadbackWorker> readbackWorker_;
 
     QTimer pollTimer_;
+    int pollTickCounter_ = 0;
     QSize sessionSize_{1920, 1080};
     int sampleRate_ = 44100;
     bool playing_ = false;
@@ -211,6 +217,7 @@ private:
     std::size_t lastReportDiagCount_ = 0;
     std::uint64_t lastRequestedReadbackFrame_ = 0;
     QSet<QString> liveNodeIds_;
+    std::vector<LiveWireValueSnapshot> lastWireValues_;
     QSet<QPair<QString, QString>> activeWritableParams_;
     QHash<QPair<QString, QString>, QJsonValue> activeDrafts_; // json-boundary: uncommitted live preview values
     std::map<std::uint64_t, SubmittedSnapshot> pendingSubmissions_;

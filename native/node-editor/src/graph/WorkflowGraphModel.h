@@ -97,6 +97,22 @@ public:
   void setLivePlaybackClock(bool playing, double streamSeconds);
   bool livePlaying() const { return livePlaying_; }
   double liveStreamSeconds() const { return liveStreamSeconds_; }
+  // Lightweight live cable telemetry keyed by (sourceNodeResourceId, sourceHandle).
+  // Updates dirty only edge items and live wire pills — never triggers card layouts.
+  struct LiveEdgeValue {
+    enum class Kind : quint8 { Control = 0, Audio = 1 };
+    Kind kind = Kind::Control;
+    float value = 0.0f;
+    float peak = 0.0f;
+    float rms = 0.0f;
+    bool operator==(const LiveEdgeValue &) const = default;
+  };
+  void setLiveWireValues(const QHash<QPair<QString, QString>, LiveEdgeValue> &values);
+  void clearLiveWireValues();
+  bool hasLiveWireValues() const { return !liveWireValues_.isEmpty(); }
+  std::optional<LiveEdgeValue> liveEdgeValue(QtNodes::ConnectionId id) const;
+  QString edgeSourceHandle(QtNodes::ConnectionId id) const;
+  QString edgeTargetHandle(QtNodes::ConnectionId id) const;
   // The secrets the account has set. Until `known`, no card warns about a
   // missing key, as useApiKeyValidation waits for the credential check.
   // The node keyboard navigation has reached (web NodeFocusStore): drawn with
@@ -147,6 +163,8 @@ signals:
   void runtimeEdgeChanged(QtNodes::ConnectionId id);
   // Live session stream clock or play/pause state changed (for StepSequencer playhead repaint).
   void liveClockChanged();
+  // Live cable signal values changed (dirties wire items and live cable pills only).
+  void liveWireValuesChanged();
 public:
   QString resourceId(QtNodes::NodeId id) const;
   QtNodes::NodeFlags nodeFlags(QtNodes::NodeId) const override {
@@ -266,6 +284,7 @@ private:
   QSet<QString> liveNodes_;
   bool livePlaying_ = false;
   double liveStreamSeconds_ = 0.0;
+  QHash<QPair<QString, QString>, LiveEdgeValue> liveWireValues_;
   QSet<QString> configuredSecrets_;
   bool secretsKnown_ = false;
   QSet<QString> secretKeys_;

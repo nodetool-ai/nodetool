@@ -97,6 +97,26 @@ void copyWritableParamsIfPresent(const ReportT &r, LiveCompileReportSnapshot &ou
 }
 
 template <typename SessionT>
+std::vector<LiveWireValueSnapshot> copyWireValuesIfPresent(const SessionT &session) {
+    std::vector<LiveWireValueSnapshot> out;
+    if constexpr (requires { session.wireValues(); }) {
+        const auto raw = session.wireValues();
+        out.reserve(raw.size());
+        for (const auto &v : raw) {
+            LiveWireValueSnapshot snap;
+            snap.sourceNodeId = v.sourceNodeId;
+            snap.sourceHandle = v.sourceHandle;
+            snap.kind = (v.kind == gr::LiveWireKind::Audio) ? LiveWireValueKind::Audio : LiveWireValueKind::Control;
+            snap.value = v.value;
+            snap.peak = v.peak;
+            snap.rms = v.rms;
+            out.push_back(std::move(snap));
+        }
+    }
+    return out;
+}
+
+template <typename SessionT>
 bool readSessionFrameRgba(const SessionT &session, std::vector<std::uint8_t> &outRgba,
                           std::uint32_t &outWidth, std::uint32_t &outHeight, int timeoutMs) {
     if constexpr (requires { session.readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs); }) {
@@ -194,6 +214,10 @@ public:
         out.sessionTextureBytes = s.sessionTextureBytes;
         out.streamSlotUnderruns = s.streamSlotUnderruns;
         return out;
+    }
+
+    std::vector<LiveWireValueSnapshot> wireValues() const override {
+        return copyWireValuesIfPresent(*session_);
     }
 
     LiveCompileReportSnapshot lastCompileReport() const override {
@@ -414,9 +438,10 @@ LiveSessionController::LiveSessionController(LiveSessionState *state, QObject *p
       state_(state),
       factory_(openGraphRunnerLiveSession),
       readbackWorker_(std::make_unique<ReadbackWorker>()) {
-    // 4 Hz UI telemetry refresh (design section 14.1).
-    pollTimer_.setInterval(250);
-    connect(&pollTimer_, &QTimer::timeout, this, &LiveSessionController::syncNow);
+    // Single UI clock (PERFORMANCE.md rule 43): ~16.7 Hz live wire telemetry,
+    // with stats/compile/readback refreshed every 4th tick (~4 Hz, design 14.1).
+    pollTimer_.setInterval(60);
+    connect(&pollTimer_, &QTimer::timeout, this, &LiveSessionController::onPollTick);
 
     if (state_) {
         connect(state_, &LiveSessionState::playRequested, this, &LiveSessionController::play);
@@ -982,6 +1007,7 @@ void LiveSessionController::pause() {
     }
     session_->pause();
     playing_ = false;
+    clearWireValues();
     if (state_) {
         state_->setSessionState(true, false, tr("Paused"), lastError_);
     }
@@ -1046,6 +1072,8 @@ void LiveSessionController::close() {
 
 void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState) {
     pollTimer_.stop();
+    pollTickCounter_ = 0;
+    clearWireValues();
     if (bridge_) {
         bridge_->owner = nullptr;
     }
@@ -1134,7 +1162,63 @@ void LiveSessionController::syncNow() {
     }
     const auto s = session_->stats();
     applyStats(s);
+    if (playing_ && !pollingSuspended_) {
+        refreshWireValues();
+    } else if (!playing_) {
+        clearWireValues();
+    }
     requestOffscreenReadbackIfNeeded(s.framesRendered);
+}
+
+void LiveSessionController::onPollTick() {
+    if (!session_ || pollingSuspended_) {
+        return;
+    }
+    ++pollTickCounter_;
+    if (pollTickCounter_ >= 4) {
+        pollTickCounter_ = 0;
+        syncNow();
+        return;
+    }
+    if (playing_) {
+        refreshWireValues();
+    }
+}
+
+void LiveSessionController::refreshWireValues() {
+    if (!session_ || !playing_ || pollingSuspended_) {
+        if (!playing_) {
+            clearWireValues();
+        }
+        return;
+    }
+    auto next = session_->wireValues();
+    auto approxEqual = [](float a, float b) noexcept {
+        return std::abs(a - b) <= 1e-4f;
+    };
+    bool changed = next.size() != lastWireValues_.size();
+    if (!changed) {
+        for (std::size_t i = 0; i < next.size(); ++i) {
+            const auto &a = next[i];
+            const auto &b = lastWireValues_[i];
+            if (a.sourceNodeId != b.sourceNodeId || a.sourceHandle != b.sourceHandle || a.kind != b.kind
+                || !approxEqual(a.value, b.value) || !approxEqual(a.peak, b.peak) || !approxEqual(a.rms, b.rms)) {
+                changed = true;
+                break;
+            }
+        }
+    }
+    if (changed) {
+        lastWireValues_ = std::move(next);
+        emit wireValuesChanged(lastWireValues_);
+    }
+}
+
+void LiveSessionController::clearWireValues() {
+    if (!lastWireValues_.empty()) {
+        lastWireValues_.clear();
+        emit wireValuesChanged(lastWireValues_);
+    }
 }
 
 void LiveSessionController::requestOffscreenReadbackIfNeeded(std::uint64_t framesRendered) {

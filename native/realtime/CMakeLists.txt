@@ -20,7 +20,7 @@ file(READ ${CMAKE_CURRENT_SOURCE_DIR}/schema/plan-v1.schema.json NT_PLAN_SCHEMA)
 # MSVC limits each literal token. Adjacent raw literals preserve the same JSON.
 string(REPLACE "\n" ")nt_schema\"\nR\"nt_schema(" NT_PLAN_SCHEMA "${NT_PLAN_SCHEMA}")
 configure_file(src/plan_schema.h.in generated/plan_schema.h @ONLY)
-add_library(nodetool_realtime STATIC src/plan.cpp src/custom_shader.cpp src/control.cpp src/math.cpp src/audio.cpp src/dsp.cpp src/render.cpp src/feedback.cpp src/offline_clock.cpp src/analysis.cpp)
+add_library(nodetool_realtime STATIC src/plan.cpp src/custom_shader.cpp src/control.cpp src/math.cpp src/audio.cpp src/dsp.cpp src/render.cpp src/feedback.cpp src/offline_clock.cpp src/analysis.cpp src/wire_telemetry.cpp)
 target_include_directories(nodetool_realtime PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(nodetool_realtime PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
 add_library(nodetool_realtime_offline STATIC src/offline.cpp src/offline_cli.cpp src/offline_slots.cpp)

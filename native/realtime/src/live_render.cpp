@@ -535,6 +535,9 @@ public:
     std::vector<std::size_t> domainSlotIndices;
     std::vector<std::uint64_t> slotVersions;
     std::vector<std::string> slotIds;
+    // Shared with LiveRenderSession::Impl::activeTelemetry so wireValues() readers
+    // never dereference a retired RenderPlanInstance (native rule 1).
+    std::shared_ptr<WireTelemetryTable> telemetry;
 
     WGPURenderPipeline presentPipelineFor(WGPUTextureFormat fmt) const noexcept {
         for (const auto& entry : presentPipelines) {
@@ -603,6 +606,11 @@ struct LiveRenderSession::Impl {
     std::uint64_t nextSlotVersion = 1;
     // Prepare thread only (A8/S6): staged render plan awaiting atomic commit.
     std::unique_ptr<RenderPlanInstance> stagedPlan;
+    // Guarded by telemetryMutex (prepare thread and wireValues() callers ONLY —
+    // NEVER touched by the render thread).
+    mutable std::mutex telemetryMutex;
+    std::shared_ptr<WireTelemetryTable> activeTelemetry;
+    std::shared_ptr<WireTelemetryTable> previousTelemetry;
     // Prepare thread only (RT-F44): dedicated private-device custom WGSL
     // compiler so custom shader validation error scopes never touch the shared
     // live WGPUDevice. Destroyed on the prepare thread in reclaimAll().
@@ -1764,6 +1772,7 @@ bool LiveRenderSession::preparePlan(const Plan& plan,
         return false;
     }
     built->signals = std::move(signals);
+    built->telemetry = WireTelemetryTable::buildFromPlan(plan, ControlDomain::render, /*includeAudio=*/false);
     m_impl->stagedPlan = std::move(built);
     return true;
 }
@@ -1793,6 +1802,13 @@ void LiveRenderSession::commitPreparedPlan() {
         if (domIdx < m_impl->slotLastUsedPlanRev.size()) {
             m_impl->slotLastUsedPlanRev[domIdx] = rev;
         }
+    }
+    {
+        std::lock_guard lock(m_impl->telemetryMutex);
+        if (m_impl->activeTelemetry && m_impl->activeTelemetry->hasWritten()) {
+            m_impl->previousTelemetry = m_impl->activeTelemetry;
+        }
+        m_impl->activeTelemetry = built->telemetry;
     }
     (void)m_impl->domain.publishPlan(std::move(built));
     m_impl->recycleUnusedSlots();
@@ -2065,6 +2081,11 @@ std::size_t LiveRenderSession::drainRetired() {
 }
 
 void LiveRenderSession::reclaimAll() {
+    {
+        std::lock_guard lock(m_impl->telemetryMutex);
+        m_impl->activeTelemetry.reset();
+        m_impl->previousTelemetry.reset();
+    }
     m_impl->stagedPlan.reset();
     m_impl->domain.reclaim();
     m_impl->renderStates.discard();
@@ -2193,6 +2214,9 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
         plan->height,
     };
     (void)plan->control->tick(tickCtx, plan->signals.get(), /*recordSignalStats=*/true, /*autoCommitSignals=*/false);
+    if (plan->telemetry) {
+        plan->telemetry->publishControls(plan->control->registers());
+    }
 
     // 4. Detect newly arrived texture slots into preallocated scratch sized from
     //    maxSlots (A17/S17). Candidate versions are passed to schedule->beginFrame
@@ -2509,6 +2533,22 @@ LiveRenderStats LiveRenderSession::stats() const noexcept {
     s.linkedRetainedOutputs = m_impl->linkedRetained.load(std::memory_order_relaxed);
     s.linkedFeedbackPairs = m_impl->linkedFeedback.load(std::memory_order_relaxed);
     return s;
+}
+
+std::vector<WireTelemetrySample> LiveRenderSession::wireValues() const {
+    std::shared_ptr<WireTelemetryTable> active;
+    std::shared_ptr<WireTelemetryTable> previous;
+    {
+        std::lock_guard lock(m_impl->telemetryMutex);
+        active = m_impl->activeTelemetry;
+        previous = m_impl->previousTelemetry;
+    }
+    std::vector<WireTelemetrySample> out;
+    const auto table = (active && active->hasWritten()) ? active : (previous ? previous : active);
+    if (table && table->hasWritten()) {
+        table->appendSnapshot(out);
+    }
+    return out;
 }
 
 std::uint64_t LiveRenderSession::sessionTextureBytes() const noexcept {

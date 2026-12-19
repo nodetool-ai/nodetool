@@ -188,6 +188,20 @@ struct LiveParamBinding {
   std::string field;
 };
 
+enum class LiveWireKind {
+  Control,
+  Audio,
+};
+
+struct LiveWireValue {
+  std::string sourceNodeId;
+  std::string sourceHandle;
+  LiveWireKind kind = LiveWireKind::Control;
+  float value = 0.0f;
+  float peak = 0.0f;
+  float rms = 0.0f;
+};
+
 struct LiveCompileReport {
   uint64_t revision = 0;
   bool ok = false;
@@ -253,7 +267,7 @@ struct LiveStats {
 // - Host GUI thread: update(), setParam(), play(), pause(), reset(),
 //   attachSurface(), resizeSurface(), detachSurface(), and ~LiveSession().
 // - Host render thread: renderFrame() (HostTarget only).
-// - Any thread: stats(), lastCompileReport(), waitForRevision(),
+// - Any thread: stats(), wireValues(), lastCompileReport(), waitForRevision(),
 //   waitForSlotVersion(), readLastFrameRgba().
 class LiveSession {
 public:
@@ -286,6 +300,7 @@ public:
 
   // Any thread:
   LiveStats stats() const;
+  std::vector<LiveWireValue> wireValues() const;
   LiveCompileReport lastCompileReport() const;
   bool waitForRevision(uint64_t revision, int timeoutMs) const;
   bool waitForSlotVersion(const std::string& slotId, uint64_t minVersion, int timeoutMs) const;

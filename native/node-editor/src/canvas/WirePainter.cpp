@@ -21,6 +21,109 @@ QColor withOpacity(QColor color, double opacity) {
   return color;
 }
 
+QColor blendRgb(const QColor &a, const QColor &b, double t) {
+  const double clamped = std::clamp(t, 0.0, 1.0);
+  const double inv = 1.0 - clamped;
+  QColor out;
+  out.setRgbF(a.redF() * inv + b.redF() * clamped,
+              a.greenF() * inv + b.greenF() * clamped,
+              a.blueF() * inv + b.blueF() * clamped,
+              a.alphaF());
+  return out;
+}
+
+QFont livePillFont(const CanvasTheme &theme) {
+  QFont font(theme.monoFamily.isEmpty() ? theme.sansFamily : theme.monoFamily);
+  font.setPixelSize(11);
+  font.setWeight(QFont::DemiBold);
+  font.setHintingPreference(QFont::PreferNoHinting);
+  return font;
+}
+
+bool isGateHandleName(const QString &handle) {
+  return handle.compare(QLatin1String("gate"), Qt::CaseInsensitive) == 0 ||
+         handle.compare(QLatin1String("onset"), Qt::CaseInsensitive) == 0 ||
+         handle.compare(QLatin1String("trigger"), Qt::CaseInsensitive) == 0;
+}
+
+bool isFrequencyHandleName(const QString &handle) {
+  return handle.contains(QLatin1String("freq"), Qt::CaseInsensitive) ||
+         handle.contains(QLatin1String("cutoff"), Qt::CaseInsensitive);
+}
+
+struct LiveWireStyle {
+  bool hasGlow = false;
+  QColor glowColor;
+  double glowWidth = 0.0;
+  double glowOpacity = 0.0;
+};
+
+LiveWireStyle applyLiveWireStyle(const CanvasTheme &theme, const WirePaintState &state, bool selected, bool hovered,
+                                 bool zoomedOut, QColor &sourceStroke, QColor &targetStroke, double &width,
+                                 double &opacity) {
+  LiveWireStyle style;
+  if (state.liveKind == WireLiveKind::None || state.bypassed || state.connecting) {
+    return style;
+  }
+  const bool darkCanvas = theme.canvas.lightnessF() < 0.5;
+  const double t = std::clamp(double(state.liveIntensity), 0.0, 1.0);
+  const auto lift = [&](const QColor &base, double amount) {
+    return darkCanvas ? blendRgb(base, theme.textPrimary, amount) : base.darker(int(std::lround(100.0 + amount * 35.0)));
+  };
+
+  if (state.liveKind == WireLiveKind::Audio) {
+    if (state.liveHot) {
+      sourceStroke = blendRgb(sourceStroke, theme.error, 0.65);
+      targetStroke = blendRgb(targetStroke, theme.error, 0.65);
+      opacity = 1.0;
+      if (!hovered && !zoomedOut) { width = std::max(width, nm::wireWidth + 1.8); }
+      style.hasGlow = true;
+      style.glowColor = theme.error;
+      style.glowWidth = nm::wireWidth + 9.0;
+      style.glowOpacity = 0.42;
+    } else {
+      if (t > 0.03) {
+        sourceStroke = lift(sourceStroke, 0.28 * t);
+        targetStroke = lift(targetStroke, 0.28 * t);
+        style.hasGlow = true;
+        style.glowColor = sourceStroke;
+        style.glowWidth = nm::wireWidth + 4.5 + 5.5 * t;
+        style.glowOpacity = 0.14 + 0.26 * t;
+      }
+      opacity = std::max(opacity, std::clamp(nm::wireOpacity + 0.35 * t, nm::wireOpacity, 1.0));
+      if (!hovered && !zoomedOut) { width = std::max(width, nm::wireWidth + 1.6 * t); }
+    }
+  } else if (state.liveKind == WireLiveKind::Gate) {
+    if (t > 0.5) {
+      const QColor lit = lift(blendRgb(sourceStroke, theme.success, 0.50), 0.18);
+      sourceStroke = lit;
+      targetStroke = lit;
+      opacity = 1.0;
+      if (!hovered && !zoomedOut) { width = std::max(width, nm::wireWidth + 1.5); }
+      style.hasGlow = true;
+      style.glowColor = theme.success;
+      style.glowWidth = nm::wireWidth + 7.5;
+      style.glowOpacity = 0.34;
+    } else {
+      sourceStroke = blendRgb(sourceStroke, theme.textSecondary, 0.58);
+      targetStroke = blendRgb(targetStroke, theme.textSecondary, 0.58);
+      if (!selected && !hovered) { opacity = std::min(opacity, 0.42); }
+    }
+  } else if (state.liveKind == WireLiveKind::Control) {
+    sourceStroke = lift(sourceStroke, 0.22 * t);
+    targetStroke = lift(targetStroke, 0.22 * t);
+    opacity = std::max(opacity, 0.78 + 0.22 * t);
+    if (!hovered && !zoomedOut) { width = std::max(width, nm::wireWidth + 1.0 * t); }
+    if (t > 0.05) {
+      style.hasGlow = true;
+      style.glowColor = sourceStroke;
+      style.glowWidth = nm::wireWidth + 4.0 + 3.5 * t;
+      style.glowOpacity = 0.12 + 0.18 * t;
+    }
+  }
+  return style;
+}
+
 // The web's edge hover filter, saturate(1.3) brightness(1.15), applied to the
 // wire color (styles/handle_edge_tooltip.css).
 QColor hoverTint(const QColor &color) {
@@ -312,14 +415,20 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
       const auto &targetColor = state.targetColor;
       const bool zoomedOut = state.zoom <= zoomedOutThreshold;
       const double strokeOpacity = (selected || hovered) ? 1.0 : nm::wireOpacity;
-      const double opacity = state.connecting ? wireConnectingOpacity : strokeOpacity;
-      const auto sourceStroke = hovered ? hoverTint(source) : source;
-      const auto targetStroke = hovered ? hoverTint(targetColor) : targetColor;
-      const double width = hovered     ? nm::wireHoverWidth
-                           : zoomedOut ? zoomedWireWidth
-                           : selected  ? nm::wireSelectedWidth
-                                       : nm::wireWidth;
+      double opacity = state.connecting ? wireConnectingOpacity : strokeOpacity;
+      QColor sourceStroke = hovered ? hoverTint(source) : source;
+      QColor targetStroke = hovered ? hoverTint(targetColor) : targetColor;
+      double width = hovered     ? nm::wireHoverWidth
+                     : zoomedOut ? zoomedWireWidth
+                     : selected  ? nm::wireSelectedWidth
+                                 : nm::wireWidth;
+      const LiveWireStyle live = applyLiveWireStyle(theme, state, selected, hovered, zoomedOut, sourceStroke,
+                                                    targetStroke, width, opacity);
       const double painterOpacity = painter->opacity();
+      if (live.hasGlow) {
+        paintSolidWireDirect(*target, state.out, state.in, live.glowWidth, live.glowColor, live.glowColor,
+                             live.glowOpacity * painterOpacity, true);
+      }
       if (selected) {
         paintSolidWireDirect(*target, state.out, state.in, nm::wireGlowWidth, source, targetColor,
                              nm::wireGlowOpacity * painterOpacity, true);
@@ -380,7 +489,30 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
   const auto &target = state.targetColor;
   const bool messageSent = state.messageSent;
   const bool zoomedOut = state.zoom <= zoomedOutThreshold;
-  // Subtle colored halo on selected, hovered, and active flowing edges.
+  const bool connecting = state.connecting;
+  // The most specific rule wins: selected and hover are 1, then a streaming edge's 0.8,
+  // then a flowing edge's 1, then the static 0.5. A bypassed edge's element opacity is 0.5.
+  const double strokeOpacity = (selected || hovered) ? 1.0
+                               : streaming           ? streamingWireOpacity
+                               : flowing             ? 1.0
+                                                     : nm::wireOpacity;
+  double opacity = connecting ? wireConnectingOpacity : strokeOpacity * (disabled ? nm::disabledWireOpacity : 1.0);
+  QColor sourceStroke = hovered ? hoverTint(source) : source;
+  QColor targetStroke = hovered ? hoverTint(target) : target;
+  // Hover wins, then a streaming edge (4 wide while selected or flowing, otherwise 3),
+  // then the overview width, then a selected edge's 2.
+  double width = hovered     ? nm::wireHoverWidth
+                 : streaming ? (selected || flowing ? nm::wireStreamingWidth : streamingWireWidth)
+                 : zoomedOut ? zoomedWireWidth
+                 : selected  ? nm::wireSelectedWidth
+                             : nm::wireWidth;
+  const LiveWireStyle live =
+      applyLiveWireStyle(theme, state, selected, hovered, zoomedOut, sourceStroke, targetStroke, width, opacity);
+  // Subtle colored halo on live, selected, hovered, and active flowing edges.
+  if (live.hasGlow) {
+    painter->setPen(QPen(withOpacity(live.glowColor, live.glowOpacity), live.glowWidth, Qt::SolidLine, Qt::RoundCap));
+    painter->drawPath(path);
+  }
   if (selected || flowing) {
     painter->setPen(QPen(withOpacity(source, nm::wireGlowOpacity), nm::wireGlowWidth, Qt::SolidLine, Qt::RoundCap));
     painter->drawPath(path);
@@ -390,30 +522,13 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
                          Qt::SolidLine, Qt::RoundCap));
     painter->drawPath(path);
   }
-  const bool connecting = state.connecting;
-  // The most specific rule wins: selected and hover are 1, then a streaming edge's 0.8,
-  // then a flowing edge's 1, then the static 0.5. A bypassed edge's element opacity is 0.5.
-  const double strokeOpacity = (selected || hovered) ? 1.0
-                               : streaming           ? streamingWireOpacity
-                               : flowing             ? 1.0
-                                                     : nm::wireOpacity;
-  const auto opacity = connecting ? wireConnectingOpacity : strokeOpacity * (disabled ? nm::disabledWireOpacity : 1.0);
-  const auto sourceStroke = hovered ? hoverTint(source) : source;
-  const auto targetStroke = hovered ? hoverTint(target) : target;
   QBrush stroke(withOpacity(sourceStroke, opacity));
-  if (source != target) {
+  if (sourceStroke != targetStroke) {
     QLinearGradient gradient(state.out, state.in);
     gradient.setColorAt(0, withOpacity(sourceStroke, opacity));
     gradient.setColorAt(1, withOpacity(targetStroke, opacity));
     stroke = gradient;
   }
-  // Hover wins, then a streaming edge (4 wide while selected or flowing, otherwise 3),
-  // then the overview width, then a selected edge's 2.
-  const auto width = hovered     ? nm::wireHoverWidth
-                     : streaming ? (selected || flowing ? nm::wireStreamingWidth : streamingWireWidth)
-                     : zoomedOut ? zoomedWireWidth
-                     : selected  ? nm::wireSelectedWidth
-                                 : nm::wireWidth;
   // Dashes are in user units, not stroke widths. A status of message_sent sets 14 10 inline.
   // Otherwise a flowing edge in reduced motion is 4 2, a streaming edge 30 3 (8 when
   // selected) and a bypassed edge 5 5.
@@ -448,6 +563,163 @@ void WirePainter::paint(QPainter *painter, const CanvasTheme &theme, const WireP
 }
 
 QPainterPath WirePainter::path(const WirePaintState &state) { return state.visible ? wirePath(state) : QPainterPath{}; }
+
+QPointF WirePainter::midpoint(const WirePaintState &state) {
+  if (!state.visible) { return (state.out + state.in) * 0.5; }
+  return wirePath(state).pointAtPercent(0.5);
+}
+
+WireLiveKind WirePainter::classifyLiveWire(bool isAudio, const QString &sourceHandle, const QString &targetHandle) {
+  if (isAudio) { return WireLiveKind::Audio; }
+  if (isGateHandleName(sourceHandle) || isGateHandleName(targetHandle)) { return WireLiveKind::Gate; }
+  return WireLiveKind::Control;
+}
+
+float WirePainter::computeLiveIntensity(WireLiveKind kind, float value, float peak, float rms,
+                                        const QString &sourceHandle, const QString &targetHandle) {
+  if (kind == WireLiveKind::Audio) {
+    const float level = std::max(std::isfinite(rms) ? rms * 1.4f : 0.0f, std::isfinite(peak) ? peak * 0.7f : 0.0f);
+    if (level <= 1e-5f) { return 0.0f; }
+    const double db = 20.0 * std::log10(double(level));
+    return float(std::clamp((db + 54.0) / 54.0, 0.0, 1.0));
+  }
+  if (kind == WireLiveKind::Gate) {
+    return (std::isfinite(value) && value > 0.5f) ? 1.0f : 0.0f;
+  }
+  if (kind == WireLiveKind::Control) {
+    const double v = std::isfinite(value) ? double(value) : 0.0;
+    if (isFrequencyHandleName(sourceHandle) || isFrequencyHandleName(targetHandle)) {
+      if (v <= 0.0) { return 0.0f; }
+      const double norm = (std::log10(std::clamp(v, 20.0, 8000.0)) - std::log10(20.0)) /
+                          (std::log10(8000.0) - std::log10(20.0));
+      return float(std::clamp(0.2 + 0.8 * norm, 0.0, 1.0));
+    }
+    if (sourceHandle.compare(QLatin1String("step"), Qt::CaseInsensitive) == 0 ||
+        sourceHandle.compare(QLatin1String("note"), Qt::CaseInsensitive) == 0 ||
+        targetHandle.compare(QLatin1String("note"), Qt::CaseInsensitive) == 0) {
+      return 0.65f;
+    }
+    return float(std::clamp(std::abs(v), 0.0, 1.0));
+  }
+  return 0.0f;
+}
+
+QString WirePainter::formatLiveValue(bool isAudio, float value, float peak, float rms,
+                                     const QString &sourceHandle, const QString &targetHandle) {
+  if (isAudio) {
+    const float safePeak = std::isfinite(peak) ? std::max(0.0f, peak) : 0.0f;
+    const float safeRms = std::isfinite(rms) ? std::max(0.0f, rms) : 0.0f;
+    if (safePeak <= 1e-5f && safeRms <= 1e-5f) {
+      return QStringLiteral("\u2212\u221E dB");
+    }
+    const double level = safeRms > 1e-5f ? double(safeRms) : double(safePeak);
+    const double db = std::clamp(20.0 * std::log10(level), -60.0, 6.0);
+    const int rounded = int(std::lround(db));
+    if (rounded == 0) { return QStringLiteral("0 dB"); }
+    if (rounded > 0) { return QStringLiteral("+%1 dB").arg(rounded); }
+    return QStringLiteral("%1 dB").arg(rounded);
+  }
+  const double v = std::isfinite(value) ? double(value) : 0.0;
+  if (isGateHandleName(sourceHandle) || isGateHandleName(targetHandle)) {
+    return v > 0.5 ? QStringLiteral("ON") : QStringLiteral("OFF");
+  }
+  if (isFrequencyHandleName(sourceHandle) || isFrequencyHandleName(targetHandle)) {
+    const double absV = std::abs(v);
+    if (absV >= 1000.0) { return QStringLiteral("%1 kHz").arg(v / 1000.0, 0, 'f', 1); }
+    if (absV >= 100.0) { return QStringLiteral("%1 Hz").arg(std::round(v), 0, 'f', 0); }
+    if (absV >= 10.0) { return QStringLiteral("%1 Hz").arg(v, 0, 'f', 1); }
+    return QStringLiteral("%1 Hz").arg(v, 0, 'f', 2);
+  }
+  if (sourceHandle.compare(QLatin1String("step"), Qt::CaseInsensitive) == 0) {
+    return QStringLiteral("#%1").arg(int(std::lround(v)) + 1);
+  }
+  if (sourceHandle.compare(QLatin1String("note"), Qt::CaseInsensitive) == 0 ||
+      targetHandle.compare(QLatin1String("note"), Qt::CaseInsensitive) == 0) {
+    static constexpr const char *kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    const int midi = std::clamp(int(std::lround(v)), 0, 127);
+    const int octave = (midi / 12) - 1;
+    return QStringLiteral("%1%2 (%3)").arg(QLatin1String(kNoteNames[midi % 12])).arg(octave).arg(midi);
+  }
+  const double absV = std::abs(v);
+  if (absV < 0.005) { return QStringLiteral("0.00"); }
+  if (absV >= 100.0) { return QString::number(std::round(v), 'f', 0); }
+  if (absV >= 10.0) { return QString::number(v, 'f', 1); }
+  return QString::number(v, 'f', 2);
+}
+
+QSizeF WirePainter::liveValueBadgeSize(const CanvasTheme &theme, const WireLiveBadge &badge) {
+  constexpr double kPadX = 6.0;
+  constexpr double kHeight = 19.0;
+  constexpr double kAudioMeterW = 14.0;
+  constexpr double kAudioMeterGap = 5.0;
+  constexpr double kGateDotW = 5.0;
+  constexpr double kGateDotGap = 4.0;
+  const QFontMetricsF metrics(livePillFont(theme));
+  double extra = 0.0;
+  if (badge.kind == WireLiveKind::Audio) {
+    extra = kAudioMeterW + kAudioMeterGap;
+  } else if (badge.kind == WireLiveKind::Gate) {
+    extra = kGateDotW + kGateDotGap;
+  }
+  const double textW = std::ceil(metrics.horizontalAdvance(badge.text));
+  return QSizeF(std::max(28.0, kPadX * 2.0 + extra + textW), kHeight);
+}
+
+void WirePainter::paintLiveValueBadge(QPainter *painter, const CanvasTheme &theme, const QRectF &rect,
+                                      const WireLiveBadge &badge) {
+  if (!painter || rect.isEmpty() || badge.text.isEmpty()) { return; }
+  constexpr double kPadX = 6.0;
+  constexpr double kAudioMeterW = 14.0;
+  constexpr double kAudioMeterH = 4.0;
+  constexpr double kAudioMeterGap = 5.0;
+  constexpr double kGateDotD = 5.0;
+  constexpr double kGateDotGap = 4.0;
+
+  const bool darkCanvas = theme.canvas.lightnessF() < 0.5;
+  const double radius = rect.height() * 0.5;
+  const QColor bg = withOpacity(theme.node, darkCanvas ? 0.92 : 0.95);
+  const QColor border = badge.hot      ? theme.error
+                        : badge.active ? withOpacity(badge.accent.isValid() ? badge.accent : theme.primary, 0.82)
+                                       : withOpacity(theme.divider, 0.95);
+
+  painter->save();
+  painter->setRenderHint(QPainter::Antialiasing, true);
+  painter->setRenderHint(QPainter::TextAntialiasing, true);
+
+  painter->setPen(QPen(border, nm::borderWidth));
+  painter->setBrush(bg);
+  painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+
+  double textLeft = rect.left() + kPadX;
+  if (badge.kind == WireLiveKind::Audio) {
+    const QRectF barRect(textLeft, rect.center().y() - kAudioMeterH * 0.5, kAudioMeterW, kAudioMeterH);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(withOpacity(theme.divider, 0.9));
+    painter->drawRoundedRect(barRect, kAudioMeterH * 0.5, kAudioMeterH * 0.5);
+    const double fillRatio = std::clamp(double(badge.level), 0.0, 1.0);
+    if (fillRatio > 0.02) {
+      const QRectF fillRect(barRect.left(), barRect.top(), std::max(2.0, barRect.width() * fillRatio), barRect.height());
+      painter->setBrush(badge.hot ? theme.error : (badge.accent.isValid() ? badge.accent : theme.info));
+      painter->drawRoundedRect(fillRect, kAudioMeterH * 0.5, kAudioMeterH * 0.5);
+    }
+    textLeft += kAudioMeterW + kAudioMeterGap;
+  } else if (badge.kind == WireLiveKind::Gate) {
+    const QRectF dotRect(textLeft, rect.center().y() - kGateDotD * 0.5, kGateDotD, kGateDotD);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(badge.active ? theme.success : withOpacity(theme.textSecondary, 0.45));
+    painter->drawEllipse(dotRect);
+    textLeft += kGateDotD + kGateDotGap;
+  }
+
+  const QColor ink = badge.hot      ? theme.error
+                     : badge.active ? theme.textPrimary
+                                    : theme.textSecondary;
+  painter->setFont(livePillFont(theme));
+  painter->setPen(ink);
+  const QRectF textRect(textLeft, rect.top(), std::max(1.0, rect.right() - kPadX - textLeft), rect.height());
+  painter->drawText(textRect, Qt::AlignCenter, badge.text);
+  painter->restore();
+}
 
 QPainterPath WirePainter::hitStroke(const WirePaintState &state) {
   if (!state.visible) { return {}; }
@@ -817,6 +1089,26 @@ void WirePainter::buildGeometry(QSGGeometry &geometry, const CanvasTheme &theme,
     const bool flowing = state.flowing;
     const bool messageSent = state.messageSent;
     const bool zoomedOut = state.zoom <= zoomedOutThreshold;
+    const bool connecting = state.connecting;
+    const double strokeOpacity = (selected || hovered) ? 1.0
+                                 : streaming           ? streamingWireOpacity
+                                 : flowing             ? 1.0
+                                                       : nm::wireOpacity;
+    double opacity =
+        connecting ? wireConnectingOpacity : strokeOpacity * (disabled ? nm::disabledWireOpacity : 1.0);
+    QColor sourceBase = hovered ? hoverTint(source) : source;
+    QColor targetBase = hovered ? hoverTint(target) : target;
+    double width = hovered     ? nm::wireHoverWidth
+                   : streaming ? (selected || flowing ? nm::wireStreamingWidth : streamingWireWidth)
+                   : zoomedOut ? zoomedWireWidth
+                   : selected  ? nm::wireSelectedWidth
+                               : nm::wireWidth;
+    const LiveWireStyle live =
+        applyLiveWireStyle(theme, state, selected, hovered, zoomedOut, sourceBase, targetBase, width, opacity);
+    if (live.hasGlow) {
+      const QColor glow = withOpacity(live.glowColor, live.glowOpacity);
+      mesh.appendRibbon(pts, live.glowWidth, f, [&](QPointF) { return glow; }, true);
+    }
     if (selected || flowing) {
       const QColor glow = withOpacity(source, nm::wireGlowOpacity);
       mesh.appendRibbon(pts, nm::wireGlowWidth, f, [&](QPointF) { return glow; }, true);
@@ -825,16 +1117,9 @@ void WirePainter::buildGeometry(QSGGeometry &geometry, const CanvasTheme &theme,
       const QColor glow = withOpacity(source, nm::wireHoverGlowOpacity);
       mesh.appendRibbon(pts, nm::wireHoverWidth + nm::wireHoverGlowSpread, f, [&](QPointF) { return glow; }, true);
     }
-    const bool connecting = state.connecting;
-    const double strokeOpacity = (selected || hovered) ? 1.0
-                                 : streaming           ? streamingWireOpacity
-                                 : flowing             ? 1.0
-                                                       : nm::wireOpacity;
-    const double opacity =
-        connecting ? wireConnectingOpacity : strokeOpacity * (disabled ? nm::disabledWireOpacity : 1.0);
-    const QColor sourceStroke = withOpacity(hovered ? hoverTint(source) : source, opacity);
-    const QColor targetStroke = withOpacity(hovered ? hoverTint(target) : target, opacity);
-    const bool hasGradient = source != target;
+    const QColor sourceStroke = withOpacity(sourceBase, opacity);
+    const QColor targetStroke = withOpacity(targetBase, opacity);
+    const bool hasGradient = sourceBase != targetBase;
     const QPointF axis = bezier.p3 - bezier.p0;
     const double axisLenSq = QPointF::dotProduct(axis, axis);
     const auto colorAt = [&](QPointF p) -> QColor {
@@ -845,11 +1130,6 @@ void WirePainter::buildGeometry(QSGGeometry &geometry, const CanvasTheme &theme,
                               sourceStroke.blueF() + (targetStroke.blueF() - sourceStroke.blueF()) * t,
                               sourceStroke.alphaF() + (targetStroke.alphaF() - sourceStroke.alphaF()) * t);
     };
-    const double width = hovered     ? nm::wireHoverWidth
-                         : streaming ? (selected || flowing ? nm::wireStreamingWidth : streamingWireWidth)
-                         : zoomedOut ? zoomedWireWidth
-                         : selected  ? nm::wireSelectedWidth
-                                     : nm::wireWidth;
     QVector<qreal> dash;
     if (flowing && messageSent) {
       dash = {flowDashOn, flowDashOff};

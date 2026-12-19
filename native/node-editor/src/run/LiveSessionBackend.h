@@ -84,6 +84,21 @@ struct LiveParamBindingSnapshot {
     std::string field;
 };
 
+enum class LiveWireValueKind : std::uint8_t {
+    Control = 0,
+    Audio = 1,
+};
+
+struct LiveWireValueSnapshot {
+    std::string sourceNodeId;
+    std::string sourceHandle;
+    LiveWireValueKind kind = LiveWireValueKind::Control;
+    float value = 0.0f;
+    float peak = 0.0f;
+    float rms = 0.0f;
+    bool operator==(const LiveWireValueSnapshot &) const = default;
+};
+
 struct LiveCompileReportSnapshot {
     std::uint64_t revision = 0;
     bool ok = false;
@@ -145,6 +160,7 @@ public:
     virtual void resizeSurface(int width, int height) = 0;
     virtual void detachSurface() = 0;
     virtual LiveSessionStatsSnapshot stats() const = 0;
+    virtual std::vector<LiveWireValueSnapshot> wireValues() const { return {}; }
     virtual LiveCompileReportSnapshot lastCompileReport() const = 0;
     virtual bool waitForRevision(std::uint64_t revision, int timeoutMs) const = 0;
     virtual bool waitForSlotVersion(const std::string &slotId, std::uint64_t minVersion, int timeoutMs) const = 0;

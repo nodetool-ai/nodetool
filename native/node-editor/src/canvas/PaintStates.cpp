@@ -142,6 +142,15 @@ void fillWirePaintState(WirePaintState &state, const EditorSceneApi &scene, cons
     state.animationActive = scene.animationActive();
     state.animationPhase = scene.animationPhase();
     state.zoom = zoom;
+    if (const auto live = model.liveEdgeValue(id)) {
+      const QString srcHandle = model.edgeSourceHandle(id);
+      const QString dstHandle = model.edgeTargetHandle(id);
+      const bool isAudio = live->kind == WorkflowGraphModel::LiveEdgeValue::Kind::Audio;
+      state.liveKind = WirePainter::classifyLiveWire(isAudio, srcHandle, dstHandle);
+      state.liveIntensity =
+          WirePainter::computeLiveIntensity(state.liveKind, live->value, live->peak, live->rms, srcHandle, dstHandle);
+      state.liveHot = isAudio && live->peak >= 0.98f;
+    }
   }
 }
 

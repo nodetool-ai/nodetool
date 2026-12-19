@@ -7,6 +7,7 @@
 #include "params.h"
 #include "plan.h"
 #include "signal_history.h"
+#include "wire_telemetry.h"
 #include "audio/PlaybackDevice.h"
 #include <chrono>
 #include <cstdint>
@@ -187,6 +188,9 @@ public:
     // Thread-safe: clock view for RenderParamApplier and staged render plan swaps.
     RenderClockView renderClockView(double presentationSeconds) const;
     LiveStats stats() const;
+    // Thread-safe snapshot of latest audio-domain control & audio node wire values
+    // plus active analysis signal values (never locks or allocates on realtime threads).
+    std::vector<WireTelemetrySample> wireValues() const;
     std::optional<Diagnostic> lastRejection() const;
     // True once the audio render thread runs a plan with this revision. While
     // the device is stopped, once it took the plan.

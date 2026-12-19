@@ -719,6 +719,7 @@ struct LiveSession::Impl {
   bool compileInFlight = false;
   std::deque<PendingCompile> pendingCompiles;
   std::unordered_map<std::string, uint32_t> paramSlotMap;
+  std::unordered_map<std::string, std::vector<std::string>> committedOutputHandles;
   std::unordered_map<std::string, PendingHostParam> pendingHostParams;
   std::unordered_map<uint32_t, uint64_t> lastAppliedSlotSeq;
   std::unordered_map<std::string, std::string> lastBatchRegionHashes;
@@ -1488,6 +1489,20 @@ struct LiveSession::Impl {
       return false;
     }
 
+    std::unordered_map<std::string, std::vector<std::string>> outputHandlesByNode;
+    if (graph.is_object() && graph.contains("edges") && graph["edges"].is_array()) {
+      for (const auto& e : graph["edges"]) {
+        if (!e.is_object()) continue;
+        const std::string src = e.value("source", std::string());
+        const std::string srcHandle = e.value("sourceHandle", std::string());
+        if (src.empty() || srcHandle.empty()) continue;
+        auto& handles = outputHandlesByNode[src];
+        if (std::find(handles.begin(), handles.end(), srcHandle) == handles.end()) {
+          handles.push_back(srcHandle);
+        }
+      }
+    }
+
     Json req = Json::object();
     req["graph"] = std::move(graph);
     req["revision"] = revision;
@@ -1601,6 +1616,7 @@ struct LiveSession::Impl {
       bool hasAllocation = false;
       Json allocation;
       std::unordered_map<std::string, uint32_t> paramSlotMap;
+      std::unordered_map<std::string, std::vector<std::string>> outputHandlesByNode;
       std::vector<CandidateBatchRegion> batchRegions;
       LiveCompileReport report;
       bool hasRender = false;
@@ -1611,6 +1627,7 @@ struct LiveSession::Impl {
     cand->revision = revision;
     cand->plan = plan;
     cand->planText = plan.dump();
+    cand->outputHandlesByNode = std::move(outputHandlesByNode);
     if (result.contains("allocation") && result["allocation"].is_object()) {
       cand->hasAllocation = true;
       cand->allocation = result["allocation"];
@@ -1757,6 +1774,7 @@ struct LiveSession::Impl {
               guard->hasCommittedAllocation = true;
             }
             guard->paramSlotMap = cand->paramSlotMap;
+            guard->committedOutputHandles = cand->outputHandlesByNode;
             for (const auto& [key, slot] : guard->paramSlotMap) {
               auto pend = guard->pendingHostParams.find(key);
               if (pend != guard->pendingHostParams.end()) {
@@ -2216,6 +2234,65 @@ void LiveSession::renderFrame(HostFrame frame) {
 }
 
 LiveStats LiveSession::stats() const { return m_impl ? m_impl->collectStats() : LiveStats{}; }
+
+std::vector<LiveWireValue> LiveSession::wireValues() const {
+  if (!m_impl || m_impl->token->closed.load(std::memory_order_acquire) || !m_impl->audioSession) {
+    return {};
+  }
+  std::unordered_map<std::string, std::vector<std::string>> outputHandles;
+  {
+    std::lock_guard lock(m_impl->stateMutex);
+    outputHandles = m_impl->committedOutputHandles;
+  }
+
+  std::vector<LiveWireValue> out;
+  std::unordered_set<std::string> seen;
+
+  auto emitResolved = [&](const std::vector<nt::realtime::WireTelemetrySample>& samples) {
+    for (const auto& s : samples) {
+      if (s.sourceNodeId.empty()) continue;
+      const LiveWireKind kind =
+          s.kind == nt::realtime::WireValueKind::Audio ? LiveWireKind::Audio : LiveWireKind::Control;
+      auto pushOne = [&](const std::string& handle) {
+        std::string key;
+        key.reserve(s.sourceNodeId.size() + 2 + handle.size());
+        key.append(s.sourceNodeId);
+        key.push_back('\0');
+        key.append(handle);
+        key.push_back(kind == LiveWireKind::Audio ? 'A' : 'C');
+        if (!seen.insert(key).second) return;
+        LiveWireValue v;
+        v.sourceNodeId = s.sourceNodeId;
+        v.sourceHandle = handle;
+        v.kind = kind;
+        v.value = s.value;
+        v.peak = s.peak;
+        v.rms = s.rms;
+        out.push_back(std::move(v));
+      };
+      if (!s.sourceHandle.empty()) {
+        pushOne(s.sourceHandle);
+      } else {
+        const auto it = outputHandles.find(s.sourceNodeId);
+        if (it != outputHandles.end() && !it->second.empty()) {
+          for (const auto& h : it->second) {
+            pushOne(h);
+          }
+        } else {
+          pushOne(kind == LiveWireKind::Audio ? std::string("chunk") : std::string("output"));
+        }
+      }
+    }
+  };
+
+  emitResolved(m_impl->audioSession->wireValues());
+#ifdef NODETOOL_GRAPH_RUNNER_GPU
+  if (const auto* lr = m_impl->liveRender()) {
+    emitResolved(lr->wireValues());
+  }
+#endif
+  return out;
+}
 
 LiveCompileReport LiveSession::lastCompileReport() const {
   if (!m_impl) return {};

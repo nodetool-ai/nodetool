@@ -18,6 +18,7 @@
 #include "render_loop.h"
 #include "signal_history.h"
 #include "wgpu_surface_presenter.h"
+#include "wire_telemetry.h"
 
 #include <chrono>
 #include <cstdint>
@@ -171,6 +172,8 @@ public:
     // resuming via acknowledgeFeedbackReset().
     void requestFeedbackReset() noexcept;
     LiveRenderStats stats() const noexcept;
+    // Thread-safe snapshot of latest render-domain control wire values.
+    std::vector<WireTelemetrySample> wireValues() const;
     std::uint64_t sessionTextureBytes() const noexcept;
     bool hasVolatilePass() const noexcept;
     // Lock-free: true while a pending/staged plan or a synced param awaits its

@@ -31,6 +31,8 @@ struct Node {
     std::uint64_t sampleFrames = 0;
     int bufferSlotIndex = -1;
     nt_dsp_meter meter{};
+    float outputPeak = 0.0f;
+    float outputRms = 0.0f;
     unsigned eventStart = 0;
     unsigned eventCount = 0;
     bool delayed = false;
@@ -213,12 +215,22 @@ std::span<const float> AudioExecutor::sink(unsigned index) const noexcept {
     return index < storage_->sinks.size() ? std::span<const float>(storage_->sinks[index].pcm) : std::span<const float>{};
 }
 nt_dsp_meter AudioExecutor::meter(unsigned node) const noexcept { return node < storage_->nodes.size() ? storage_->nodes[node].meter : nt_dsp_meter{}; }
+std::size_t AudioExecutor::nodeCount() const noexcept { return storage_->nodes.size(); }
+std::pair<float, float> AudioExecutor::nodeOutputLevel(std::size_t node) const noexcept {
+    if (node >= storage_->nodes.size()) { return {0.0f, 0.0f}; }
+    return {storage_->nodes[node].outputPeak, storage_->nodes[node].outputRms};
+}
 void AudioExecutor::reset() noexcept {
     auto& data = *storage_;
     data.streamFrame = 0;
     for (std::size_t slot = 0; slot < data.initial.size(); ++slot) { *data.previous[slot] = data.initial[slot]; }
     std::copy(data.initial.begin(), data.initial.end(), data.snapshot.begin());
-    for (auto& node : data.nodes) { node.kernel->init(node.state->data(), &node.config); node.meter = {}; }
+    for (auto& node : data.nodes) {
+        node.kernel->init(node.state->data(), &node.config);
+        node.meter = {};
+        node.outputPeak = 0.0f;
+        node.outputRms = 0.0f;
+    }
     for (auto& buffer : data.buffers) { std::fill(buffer.pcm.begin(), buffer.pcm.end(), 0.0f); }
     for (auto& sink : data.sinks) { std::fill(sink.pcm.begin(), sink.pcm.end(), 0.0f); }
 }
@@ -303,6 +315,28 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
             nodeEvents, nodeEventCount, data.quantum, data.streamFrame,
             node.sample.data(), node.sampleFrames, &node.meter, node.parameterFrames.data()};
         node.kernel->process(node.state->data(), &args);
+        float outPeak = 0.0f;
+        double outSumSq = 0.0;
+        const std::size_t outChannels = node.outputs.size();
+        if (outChannels > 0 && data.quantum > 0) {
+            for (std::size_t ch = 0; ch < outChannels; ++ch) {
+                const float* samples = node.outputs[ch];
+                for (unsigned frame = 0; frame < data.quantum; ++frame) {
+                    const float s = samples[frame];
+                    if (std::isfinite(s)) {
+                        const float a = std::abs(s);
+                        if (a > outPeak) { outPeak = a; }
+                        outSumSq += static_cast<double>(s) * static_cast<double>(s);
+                    }
+                }
+            }
+            const double totalSamples = static_cast<double>(outChannels) * static_cast<double>(data.quantum);
+            node.outputPeak = outPeak;
+            node.outputRms = static_cast<float>(std::sqrt(outSumSq / totalSamples));
+        } else {
+            node.outputPeak = 0.0f;
+            node.outputRms = 0.0f;
+        }
     }
     // Capture phase for delayed kernels: all producers have written their outputs for
     // this quantum and buffer liveness holds them untouched until here (RT-F42).

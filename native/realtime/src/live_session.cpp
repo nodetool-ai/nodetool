@@ -76,6 +76,11 @@ public:
         unsigned sinkIndex = 0;
         std::shared_ptr<TapRing> ring;
     };
+    struct AnalysisTelemetryChannel {
+        std::uint32_t signalId = 0;
+        std::string sourceNodeId;
+        std::string sourceHandle;
+    };
 
     std::uint64_t revision = 0;
     std::uint64_t analysisToken = 0;
@@ -112,6 +117,11 @@ public:
     // Prepare thread: the plan's param values, written to the table before
     // the plan is published.
     std::vector<Initial> initial;
+    // Shared with LiveSession::Impl::activeTelemetry so wireValues() readers on
+    // non-realtime threads never dereference a retired AudioPlan (native rule 1).
+    // Written via relaxed atomics on the audio thread; never copied/destroyed there.
+    std::shared_ptr<WireTelemetryTable> telemetry;
+    std::vector<AnalysisTelemetryChannel> analysisTelemetry;
 
     // Audio render thread. Renders one quantum into interleaved stereo. The
     // reader already holds this quantum's param snapshot.
@@ -154,6 +164,9 @@ public:
         const TickContext context{seconds, seconds * 2, kQuantum / rate, 2, streamFrame / kQuantum + 1, width, height};
         result.controlAccepted = control->tick(context).accepted;
         const auto registers = control->registers();
+        if (telemetry) {
+            telemetry->publishControls(registers);
+        }
         // Section 5.4: publish shared audio-domain stateful controls to SignalHistory
         // (single writer: audio thread; zero alloc, zero lock).
         for (const auto& ctrlSig : controlSignals) {
@@ -188,6 +201,14 @@ public:
         }
         result.nonFinite += processed.nonFiniteSamples;
         result.streamSlotUnderruns += processed.streamSlotUnderruns;
+        if (telemetry) {
+            const std::size_t audioChannels = telemetry->audioCount();
+            for (std::size_t i = 0; i < audioChannels; ++i) {
+                const auto [nodePeak, nodeRms] = audio->nodeOutputLevel(telemetry->audioNodeIndex(i));
+                telemetry->publishAudio(i, nodePeak, nodeRms);
+            }
+            telemetry->markWritten();
+        }
         std::fill(out.begin(), out.end(), 0.0f);
         const std::span<float> left(sinkScratch.data(), kQuantum);
         const std::span<float> right(sinkScratch.data() + kQuantum, kQuantum);
@@ -487,10 +508,24 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
                 result->tapSinks.push_back({tapIndex, ring});
                 bundle->taps.push_back({tapIndex, std::move(ring)});
             }
+            for (const auto& entry : plan["analysis"]) {
+                if (!entry.is_object() || !entry.contains("id") || !entry.contains("node")) { continue; }
+                const std::string kind = entry.value("kind", std::string());
+                std::string handle = "output";
+                if (kind == "level") { handle = "level"; }
+                else if (kind == "spectrum") { handle = "energy"; }
+                else if (kind == "onset") { handle = "onset"; }
+                result->analysisTelemetry.push_back({
+                    entry["id"].get<std::uint32_t>(),
+                    entry["node"].get<std::string>(),
+                    std::move(handle),
+                });
+            }
             analysisOut = std::move(bundle);
         } else {
             analysisOut.reset();
         }
+        result->telemetry = WireTelemetryTable::buildFromPlan(plan, ControlDomain::audio, /*includeAudio=*/true);
         result->sinkScratch.resize(kQuantum * 2);
         return result;
     } catch (const std::exception& failure) {
@@ -737,6 +772,14 @@ struct LiveSession::Impl {
     // before the device starts, the notification thread after a reroute or a
     // restart, and the device callback reads it for the clock anchor.
     std::atomic<double> outputLatencySeconds{0.0};
+
+    // Guards activeTelemetry / previousTelemetry / activeAnalysisTelemetry.
+    // Touched ONLY on the prepare thread and wireValues() callers — NEVER on
+    // the audio render thread or device callback (zero lock on realtime path).
+    mutable std::mutex telemetryMutex;
+    std::shared_ptr<WireTelemetryTable> activeTelemetry;
+    std::shared_ptr<WireTelemetryTable> previousTelemetry;
+    std::vector<AudioPlan::AnalysisTelemetryChannel> activeAnalysisTelemetry;
 
     // Guards jobs, prepareTasks, hooks, stopPrepare and rejection. The prepare thread waits on cv.
     mutable std::mutex mutex;
@@ -1172,6 +1215,12 @@ struct LiveSession::Impl {
             prepareTasks.clear();
         }
         if (shutdownHook) { shutdownHook(); }
+        {
+            const std::lock_guard lock(telemetryMutex);
+            activeTelemetry.reset();
+            previousTelemetry.reset();
+            activeAnalysisTelemetry.clear();
+        }
         audio.reclaim();
         states.collect();
         controlStates.collect();
@@ -1250,6 +1299,14 @@ struct LiveSession::Impl {
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
         linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
         linkedAnalysisStates.store(plan->linkedAnalysis, std::memory_order_relaxed);
+        {
+            const std::lock_guard lock(telemetryMutex);
+            if (activeTelemetry && activeTelemetry->hasWritten()) {
+                previousTelemetry = activeTelemetry;
+            }
+            activeTelemetry = plan->telemetry;
+            activeAnalysisTelemetry = plan->analysisTelemetry;
+        }
         // AC2_2/SC2_2: if publishPlan displaced an untaken audio plan, immediately
         // cancel and destroy its staged AnalysisBundle off-lock so displaced bundles
         // never accumulate in stagedQueue.
@@ -1622,6 +1679,41 @@ LiveStats LiveSession::stats() const {
         }
     }
     return result;
+}
+
+std::vector<WireTelemetrySample> LiveSession::wireValues() const {
+    std::shared_ptr<WireTelemetryTable> active;
+    std::shared_ptr<WireTelemetryTable> previous;
+    std::vector<AudioPlan::AnalysisTelemetryChannel> analysisChannels;
+    {
+        const std::lock_guard lock(m_impl->telemetryMutex);
+        active = m_impl->activeTelemetry;
+        previous = m_impl->previousTelemetry;
+        analysisChannels = m_impl->activeAnalysisTelemetry;
+    }
+    std::vector<WireTelemetrySample> out;
+    const auto table = (active && active->hasWritten()) ? active : (previous ? previous : active);
+    if (table && table->hasWritten()) {
+        table->appendSnapshot(out);
+    }
+    if (!analysisChannels.empty() && m_impl->analysisThread) {
+        if (const auto bank = m_impl->analysisThread->activeSignals()) {
+            for (const auto& ch : analysisChannels) {
+                const auto* hist = bank->get(ch.signalId);
+                if (!hist) { continue; }
+                SignalEntry entry{};
+                if (!hist->latest(entry)) { continue; }
+                const double raw = entry.lanes[0];
+                WireTelemetrySample sample;
+                sample.sourceNodeId = ch.sourceNodeId;
+                sample.sourceHandle = ch.sourceHandle;
+                sample.kind = WireValueKind::Control;
+                sample.value = std::isfinite(raw) ? static_cast<float>(raw) : 0.0f;
+                out.push_back(std::move(sample));
+            }
+        }
+    }
+    return out;
 }
 
 std::optional<Diagnostic> LiveSession::lastRejection() const {

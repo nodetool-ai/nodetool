@@ -386,6 +386,25 @@ public:
         return result;
     }
 
+    // Any thread (lock-free, zero alloc): reads the most recently written entry
+    // without mutating reader cursor or statistics. Used for live wire telemetry.
+    bool latest(SignalEntry& out) const noexcept {
+        constexpr int kScanAttempts = 4;
+        for (int attempt = 0; attempt < kScanAttempts; ++attempt) {
+            const std::uint64_t writeEnd = m_writeSeq.load(std::memory_order_acquire);
+            const std::uint64_t validStart = m_validStartSeq.load(std::memory_order_acquire);
+            if (writeEnd <= validStart) { return false; }
+            SignalEntry candidate{};
+            if (!m_slots[static_cast<std::size_t>((writeEnd - 1) & m_mask)].tryLoad(candidate, kReadAttempts)) {
+                continue;
+            }
+            if (candidate.seq != writeEnd) { continue; }
+            out = candidate;
+            return true;
+        }
+        return false;
+    }
+
     SignalHistoryStats stats() const noexcept {
         const std::uint64_t end = m_writeSeq.load(std::memory_order_acquire);
         const std::uint64_t start = m_validStartSeq.load(std::memory_order_acquire);
