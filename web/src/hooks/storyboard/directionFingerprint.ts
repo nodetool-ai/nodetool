@@ -64,7 +64,7 @@ export function directionFingerprint(input: DirectionInputs): string {
       input.importKind
     ].join("␟");
   }
-  return deterministicFingerprint({
+  const payload: Record<string, unknown> = {
     kind: "storyboard-direction",
     brief: input.brief.trim(),
     genre: input.genre,
@@ -76,18 +76,17 @@ export function directionFingerprint(input: DirectionInputs): string {
     entityIds: input.entityIds ?? [],
     referenceAssetIds: input.referenceAssetIds ?? [],
     creativeContext: input.creativeContext,
-    production: input.production ?? [],
-    ...(input.beats && input.beats.length > 0
-      ? {
-          beats: input.beats.map((b) => ({
-            label: b.label,
-            line: b.line,
-            duration_seconds: b.duration_seconds ?? null,
-            entity_ids: b.entity_ids ?? []
-          }))
-        }
-      : {})
-  });
+    production: input.production ?? []
+  };
+  if (input.beats && input.beats.length > 0) {
+    payload.beats = input.beats.map((b) => ({
+      label: b.label,
+      line: b.line,
+      duration_seconds: b.duration_seconds ?? null,
+      entity_ids: b.entity_ids ?? []
+    }));
+  }
+  return deterministicFingerprint(payload);
 }
 
 /** The board fields a Director run answers. */

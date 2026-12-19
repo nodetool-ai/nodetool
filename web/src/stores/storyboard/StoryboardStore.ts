@@ -806,14 +806,11 @@ const structural = (
     return null;
   }
   const syncedBeats = syncBeatsAfterStructural(board.beats, next);
-  return withScenes(
-    {
-      ...board,
-      shots: next,
-      ...(syncedBeats !== undefined ? { beats: syncedBeats } : {})
-    },
-    kept
-  );
+  const nextBoard: StoryboardBoard = { ...board, shots: next };
+  if (syncedBeats !== undefined) {
+    nextBoard.beats = syncedBeats;
+  }
+  return withScenes(nextBoard, kept);
 };
 
 /**
@@ -887,11 +884,14 @@ const patchShot = (
     return next;
   };
   const syncedBeats = syncBeatsAfterShotPatch(board.beats, shotId, patch);
-  return {
+  const nextBoard: StoryboardBoard = {
     ...board,
-    shots: board.shots.map((s) => (s.id === shotId ? patched(s) : s)),
-    ...(syncedBeats !== undefined ? { beats: syncedBeats } : {})
+    shots: board.shots.map((s) => (s.id === shotId ? patched(s) : s))
   };
+  if (syncedBeats !== undefined) {
+    nextBoard.beats = syncedBeats;
+  }
+  return nextBoard;
 };
 
 // ── Store ────────────────────────────────────────────────────────────────────
@@ -1502,12 +1502,15 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
                     }
                   : beat
               );
-        return {
+        const nextBoard: StoryboardBoard = {
           ...b,
           entityIds,
-          shots,
-          ...(beats !== undefined ? { beats } : {})
+          shots
         };
+        if (beats !== undefined) {
+          nextBoard.beats = beats;
+        }
+        return nextBoard;
       })
     ),
 

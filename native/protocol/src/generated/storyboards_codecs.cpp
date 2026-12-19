@@ -445,6 +445,7 @@ std::optional<ProductionProtectedTransformation> fromJsonString_ProductionProtec
 std::string_view toJsonString(StoryboardSetupStage value) noexcept {
     switch (value) {
     case StoryboardSetupStage::Idea: return "idea";
+    case StoryboardSetupStage::Beats: return "beats";
     case StoryboardSetupStage::Genre: return "genre";
     case StoryboardSetupStage::Review: return "review";
     case StoryboardSetupStage::Entities: return "entities";
@@ -456,6 +457,7 @@ std::string_view toJsonString(StoryboardSetupStage value) noexcept {
 
 std::optional<StoryboardSetupStage> fromJsonString_StoryboardSetupStage(std::string_view value) noexcept {
     if (value == "idea") return StoryboardSetupStage::Idea;
+    if (value == "beats") return StoryboardSetupStage::Beats;
     if (value == "genre") return StoryboardSetupStage::Genre;
     if (value == "review") return StoryboardSetupStage::Review;
     if (value == "entities") return StoryboardSetupStage::Entities;
@@ -3821,6 +3823,99 @@ nlohmann::json toJson_CreativeContext(const CreativeContext& value) {
 
 nlohmann::json toJson(const CreativeContext& value) { return toJson_CreativeContext(value); }
 
+StoryboardBeat fromJson_StoryboardBeat(const nlohmann::json& obj) {
+    StoryboardBeat out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "id") {
+            if (val.is_string()) {
+                out.id = val.get<std::string>();
+                out.omittedFields_.reset(StoryboardBeat::kOmitted_id);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "label") {
+            if (val.is_string()) {
+                out.label = val.get<std::string>();
+                out.omittedFields_.reset(StoryboardBeat::kOmitted_label);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "line") {
+            if (val.is_string()) {
+                out.line = val.get<std::string>();
+                out.omittedFields_.reset(StoryboardBeat::kOmitted_line);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "duration_seconds") {
+            if (val.is_number()) {
+                out.duration_seconds = val.get<double>();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "entity_ids") {
+            if (val.is_array()) {
+                out.entity_ids = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "shot_id") {
+            if (val.is_null()) {
+                out.shot_id = Nullable<std::string>{std::nullopt};
+            } else {
+                if (val.is_string()) {
+                    out.shot_id = Nullable<std::string>{val.get<std::string>()};
+                } else {
+                    out.extras[key] = fromJson_OpaqueJson(val);
+                }
+            }
+        }
+        else {
+            out.extras[key] = fromJson_OpaqueJson(val);
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_StoryboardBeat(const StoryboardBeat& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    for (const auto& [ek, ev] : value.extras) {
+        obj[ek] = toJson(ev);
+    }
+    if (!value.omittedFields_.test(StoryboardBeat::kOmitted_id)) {
+        obj["id"] = nlohmann::json(value.id);
+    }
+    if (!value.omittedFields_.test(StoryboardBeat::kOmitted_label)) {
+        obj["label"] = nlohmann::json(value.label);
+    }
+    if (!value.omittedFields_.test(StoryboardBeat::kOmitted_line)) {
+        obj["line"] = nlohmann::json(value.line);
+    }
+    if (value.duration_seconds.has_value()) {
+        obj["duration_seconds"] = nlohmann::json(*value.duration_seconds);
+    }
+    if (value.entity_ids.has_value()) {
+        obj["entity_ids"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.entity_ids)) { a.push_back(nlohmann::json(el)); } return a; }();
+    }
+    if (value.shot_id.has_value()) {
+        if (value.shot_id->value.has_value()) {
+            obj["shot_id"] = nlohmann::json(*value.shot_id->value);
+        } else {
+            obj["shot_id"] = nullptr;
+        }
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const StoryboardBeat& value) { return toJson_StoryboardBeat(value); }
+
 OneTakeDirectionModel fromJson_OneTakeDirectionModel(const nlohmann::json& obj) {
     OneTakeDirectionModel out;
     out.omittedFields_.set();
@@ -4369,6 +4464,13 @@ StoryboardDocument fromJson_StoryboardDocument(const nlohmann::json& obj) {
                 out.extras[key] = fromJson_OpaqueJson(val);
             }
         }
+        else if (key == "beats") {
+            if (val.is_array()) {
+                out.beats = [&]() { std::vector<StoryboardBeat> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_StoryboardBeat(el)); } return v; }();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
         else if (key == "one_take") {
             if (val.is_object()) {
                 out.one_take = fromJson_OneTakeDirection(val);
@@ -4480,6 +4582,9 @@ nlohmann::json toJson_StoryboardDocument(const StoryboardDocument& value) {
     }
     if (value.creative_context.has_value()) {
         obj["creative_context"] = toJson_CreativeContext(*value.creative_context);
+    }
+    if (value.beats.has_value()) {
+        obj["beats"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.beats)) { a.push_back(toJson_StoryboardBeat(el)); } return a; }();
     }
     if (value.one_take.has_value()) {
         obj["one_take"] = toJson_OneTakeDirection(*value.one_take);
@@ -7760,6 +7865,99 @@ nlohmann::json toJson_PatchStoryboardInputDocumentCreativeContext(const PatchSto
 
 nlohmann::json toJson(const PatchStoryboardInputDocumentCreativeContext& value) { return toJson_PatchStoryboardInputDocumentCreativeContext(value); }
 
+PatchStoryboardInputDocumentBeatsItem fromJson_PatchStoryboardInputDocumentBeatsItem(const nlohmann::json& obj) {
+    PatchStoryboardInputDocumentBeatsItem out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "id") {
+            if (val.is_string()) {
+                out.id = val.get<std::string>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentBeatsItem::kOmitted_id);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "label") {
+            if (val.is_string()) {
+                out.label = val.get<std::string>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentBeatsItem::kOmitted_label);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "line") {
+            if (val.is_string()) {
+                out.line = val.get<std::string>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentBeatsItem::kOmitted_line);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "duration_seconds") {
+            if (val.is_number()) {
+                out.duration_seconds = val.get<double>();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "entity_ids") {
+            if (val.is_array()) {
+                out.entity_ids = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "shot_id") {
+            if (val.is_null()) {
+                out.shot_id = Nullable<std::string>{std::nullopt};
+            } else {
+                if (val.is_string()) {
+                    out.shot_id = Nullable<std::string>{val.get<std::string>()};
+                } else {
+                    out.extras[key] = fromJson_OpaqueJson(val);
+                }
+            }
+        }
+        else {
+            out.extras[key] = fromJson_OpaqueJson(val);
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_PatchStoryboardInputDocumentBeatsItem(const PatchStoryboardInputDocumentBeatsItem& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    for (const auto& [ek, ev] : value.extras) {
+        obj[ek] = toJson(ev);
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentBeatsItem::kOmitted_id)) {
+        obj["id"] = nlohmann::json(value.id);
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentBeatsItem::kOmitted_label)) {
+        obj["label"] = nlohmann::json(value.label);
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentBeatsItem::kOmitted_line)) {
+        obj["line"] = nlohmann::json(value.line);
+    }
+    if (value.duration_seconds.has_value()) {
+        obj["duration_seconds"] = nlohmann::json(*value.duration_seconds);
+    }
+    if (value.entity_ids.has_value()) {
+        obj["entity_ids"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.entity_ids)) { a.push_back(nlohmann::json(el)); } return a; }();
+    }
+    if (value.shot_id.has_value()) {
+        if (value.shot_id->value.has_value()) {
+            obj["shot_id"] = nlohmann::json(*value.shot_id->value);
+        } else {
+            obj["shot_id"] = nullptr;
+        }
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const PatchStoryboardInputDocumentBeatsItem& value) { return toJson_PatchStoryboardInputDocumentBeatsItem(value); }
+
 PatchStoryboardInputDocumentOneTakeModel fromJson_PatchStoryboardInputDocumentOneTakeModel(const nlohmann::json& obj) {
     PatchStoryboardInputDocumentOneTakeModel out;
     out.omittedFields_.set();
@@ -8210,6 +8408,11 @@ PatchStoryboardInputDocument fromJson_PatchStoryboardInputDocument(const nlohman
                 out.creative_context = fromJson_PatchStoryboardInputDocumentCreativeContext(val);
             }
         }
+        else if (key == "beats") {
+            if (val.is_array()) {
+                out.beats = [&]() { std::vector<PatchStoryboardInputDocumentBeatsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_PatchStoryboardInputDocumentBeatsItem(el)); } return v; }();
+            }
+        }
         else if (key == "one_take") {
             if (val.is_object()) {
                 out.one_take = fromJson_PatchStoryboardInputDocumentOneTake(val);
@@ -8311,6 +8514,9 @@ nlohmann::json toJson_PatchStoryboardInputDocument(const PatchStoryboardInputDoc
     }
     if (value.creative_context.has_value()) {
         obj["creative_context"] = toJson_PatchStoryboardInputDocumentCreativeContext(*value.creative_context);
+    }
+    if (value.beats.has_value()) {
+        obj["beats"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.beats)) { a.push_back(toJson_PatchStoryboardInputDocumentBeatsItem(el)); } return a; }();
     }
     if (value.one_take.has_value()) {
         obj["one_take"] = toJson_PatchStoryboardInputDocumentOneTake(*value.one_take);

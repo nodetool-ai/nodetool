@@ -7,7 +7,8 @@
  * outline and a storyboard direction pass never race on the same board.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   BEAT_SHEET_SYSTEM_PROMPT,
@@ -17,12 +18,20 @@ import {
   buildBeatSheetSchema,
   clampShotCount,
   fallbackBeatSheet,
-  parseBeatSheet
+  parseBeatSheet,
+  type Entity
 } from "@nodetool-ai/protocol";
 
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { useEntities } from "../../serverState/useEntities";
+import {
+  LOOSE_PROJECT_ID,
+  useWorkspaceTabsStore
+} from "../../stores/WorkspaceTabsStore";
+import {
+  entityQueryKey,
+  fetchProjectEntities
+} from "../../serverState/useEntities";
 import { mentionedEntityIds } from "../../components/storyboard/beatSheetMentions";
 import {
   describeDirectorFailure,
@@ -57,7 +66,7 @@ export const useGenerateBeatSheet = (): UseGenerateBeatSheetResult => {
     errorRef.current = message;
     setErrorState(message);
   }, []);
-  const { data: allEntities } = useEntities();
+  const queryClient = useContext(QueryClientContext);
 
   const generate = useCallback(
     async (
@@ -72,7 +81,24 @@ export const useGenerateBeatSheet = (): UseGenerateBeatSheetResult => {
         return false;
       }
 
-      const entitiesMap = new Map(allEntities?.map((e) => [e.id, e]));
+      let allEntities: Entity[] = [];
+      if ((board?.entityIds.length ?? 0) > 0 && queryClient) {
+        const activeProjectId =
+          useWorkspaceTabsStore.getState().activeProjectId ?? LOOSE_PROJECT_ID;
+        try {
+          allEntities = await queryClient.ensureQueryData({
+            queryKey: entityQueryKey(activeProjectId),
+            queryFn: () => fetchProjectEntities(activeProjectId, { signal }),
+            staleTime: 30_000
+          });
+        } catch {
+          allEntities =
+            queryClient.getQueryData<Entity[]>(
+              entityQueryKey(activeProjectId)
+            ) ?? [];
+        }
+      }
+      const entitiesMap = new Map(allEntities.map((e) => [e.id, e]));
       const cast = (board?.entityIds ?? [])
         .map((id) => entitiesMap.get(id))
         .filter((e): e is NonNullable<typeof e> => !!e);
@@ -180,7 +206,7 @@ export const useGenerateBeatSheet = (): UseGenerateBeatSheetResult => {
         setGenerating(false);
       }
     },
-    [allEntities, setError]
+    [queryClient, setError]
   );
 
   return {

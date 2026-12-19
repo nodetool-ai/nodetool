@@ -2377,19 +2377,20 @@ function applyBoardOp(
       if (doc.beats && doc.beats.length > 0) {
         doc.beats = doc.beats.map((beat) => {
           if (beat.shot_id !== shot.id) return beat;
-          return {
-            ...beat,
-            ...(args["action"] !== undefined ? { line: updated.action } : {}),
-            ...(args["slug"] !== undefined && updated.slug?.trim()
-              ? { label: updated.slug.trim() }
-              : {}),
-            ...(args["duration_seconds"] !== undefined
-              ? { duration_seconds: updated.duration_seconds }
-              : {}),
-            ...(args["entity_ids"] !== undefined
-              ? { entity_ids: updated.entity_ids }
-              : {})
-          };
+          const nextBeat: StoryboardBeat = { ...beat };
+          if (args["action"] !== undefined) {
+            nextBeat.line = updated.action;
+          }
+          if (args["slug"] !== undefined && updated.slug?.trim()) {
+            nextBeat.label = updated.slug.trim();
+          }
+          if (args["duration_seconds"] !== undefined) {
+            nextBeat.duration_seconds = updated.duration_seconds;
+          }
+          if (args["entity_ids"] !== undefined) {
+            nextBeat.entity_ids = updated.entity_ids;
+          }
+          return nextBeat;
         });
       }
       return { id: updated.id, action: updated.action };
@@ -2624,21 +2625,26 @@ function applyBoardOp(
       if (updated.shot_id) {
         doc.shots = doc.shots.map((s) => {
           if (s.id !== updated.shot_id) return s;
-          return {
-            ...s,
-            ...(args["line"] !== undefined ? { action: updated.line } : {}),
-            ...(args["label"] !== undefined && updated.label.trim()
-              ? { slug: updated.label.trim() }
-              : {}),
-            ...(args["duration_seconds"] !== undefined ||
+          const nextShot: Shot = { ...s };
+          if (args["line"] !== undefined) {
+            nextShot.action = updated.line;
+          }
+          if (args["label"] !== undefined && updated.label.trim()) {
+            nextShot.slug = updated.label.trim();
+          }
+          if (
+            args["duration_seconds"] !== undefined ||
             args["durationSeconds"] !== undefined
-              ? { duration_seconds: updated.duration_seconds }
-              : {}),
-            ...(args["entity_ids"] !== undefined ||
+          ) {
+            nextShot.duration_seconds = updated.duration_seconds;
+          }
+          if (
+            args["entity_ids"] !== undefined ||
             args["entityIds"] !== undefined
-              ? { entity_ids: updated.entity_ids }
-              : {})
-          };
+          ) {
+            nextShot.entity_ids = updated.entity_ids;
+          }
+          return nextShot;
         });
       }
       return { id: updated.id, index: idx, label: updated.label };

@@ -278,14 +278,15 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
       if (!shotId) {
         return null;
       }
-      updateShot(boardId, shotId, {
+      const shotPatch: Partial<Shot> = {
         slug: beat.label,
         action: beat.line.trim() || beat.label,
-        duration_seconds: beat.duration_seconds ?? DEFAULT_BEAT_DURATION_SECONDS,
-        ...(beat.entity_ids && beat.entity_ids.length > 0
-          ? { entity_ids: beat.entity_ids }
-          : {})
-      });
+        duration_seconds: beat.duration_seconds ?? DEFAULT_BEAT_DURATION_SECONDS
+      };
+      if (beat.entity_ids && beat.entity_ids.length > 0) {
+        shotPatch.entity_ids = beat.entity_ids;
+      }
+      updateShot(boardId, shotId, shotPatch);
       return shotId;
     },
     [addShot, boardId, updateShot]
