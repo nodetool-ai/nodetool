@@ -68,32 +68,34 @@ static const nlohmann::json& kVals50() { static const nlohmann::json value = nlo
 static const std::unordered_set<std::string>& kKeys51() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"type", "id", "title", "objective"}; return value; }
 static const std::unordered_set<std::string>& kKeys52() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"type", "id", "title", "shots", "script_id", "genre", "motion_design", "scenes", "acts"}; return value; }
 static const nlohmann::json& kDef53() { static const nlohmann::json value = nlohmann::json("done"); return value; }
-static const nlohmann::json& kVals54() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("idea"), nlohmann::json("genre"), nlohmann::json("review"), nlohmann::json("entities"), nlohmann::json("look"), nlohmann::json("done")}); return value; }
-static const nlohmann::json& kDef55() { static const nlohmann::json value = nlohmann::json(""); return value; }
-static const std::unordered_set<std::string>& kKeys56() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"type", "id", "provider", "name"}; return value; }
-static const nlohmann::json& kVals57() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("fdx"), nlohmann::json("text")}); return value; }
-static const std::unordered_set<std::string>& kKeys58() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"kind", "fileName", "importedAt", "preserveWords"}; return value; }
-static const nlohmann::json& kVals59() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("timeline"), nlohmann::json("storyboard"), nlohmann::json("script")}); return value; }
-static const std::unordered_set<std::string>& kKeys60() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"schema_version", "product_name", "product_description", "audience", "objective", "tone", "approved_claims", "prohibited_claims", "reference_bindings", "origin"}; return value; }
-static const nlohmann::json& kVals61() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("stills"), nlohmann::json("entities")}); return value; }
-static const std::unordered_set<std::string>& kKeys62() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"x", "y"}; return value; }
-static const std::unordered_set<std::string>& kKeys63() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"box", "fit", "align", "clip"}; return value; }
-static const std::unordered_set<std::string>& kKeys64() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"size", "weight", "align", "maxLines"}; return value; }
-static const std::unordered_set<std::string>& kKeys65() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"x", "y", "scale"}; return value; }
-static const std::unordered_set<std::string>& kKeys66() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"fill", "stroke", "strokeWidth", "cornerRadius"}; return value; }
-static const std::unordered_set<std::string>& kKeys67() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"kind", "assetId", "entityId", "descriptor", "revision"}; return value; }
-static const std::unordered_set<std::string>& kKeys68() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"startMs", "endMs"}; return value; }
-static const std::unordered_set<std::string>& kKeys69() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"sequenceId", "clipId", "sourceAssetId", "sourceTakeId", "sourceStartMs", "sourceEndMs", "timelineStartMs", "timelineDurationMs", "speedMultiplier"}; return value; }
-static const std::unordered_set<std::string>& kKeys70() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"word", "startMs", "endMs", "kind", "confidence", "cue"}; return value; }
-static const std::unordered_set<std::string>& kKeys71() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"assetId", "durationMs", "playback", "words"}; return value; }
-static const std::unordered_set<std::string>& kKeys72() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"sourceDurationMs", "playableWindow", "audio"}; return value; }
-static const std::unordered_set<std::string>& kKeys73() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"id", "provider", "name"}; return value; }
-static const std::unordered_set<std::string>& kKeys74() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"id", "kind", "asset_id", "entity_id", "value", "allowed_transformations"}; return value; }
-static const std::unordered_set<std::string>& kKeys75() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"document_id", "document_kind", "authoring_fingerprint"}; return value; }
-static const std::unordered_set<std::string>& kKeys76() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"prompt", "duration_seconds", "aspect_ratio", "resolution", "model", "reference_source"}; return value; }
-static const std::unordered_set<std::string>& kKeys77() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"prompt", "duration_seconds", "aspect_ratio", "resolution", "model", "reference_source", "id", "shot_ids", "reference_shot_ids", "reference_entity_ids"}; return value; }
-static const std::unordered_set<std::string>& kKeys78() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"screenplay", "shots", "brief", "style", "entityIds", "look_preset_ids", "aspectRatio", "setupStage", "genre", "directorModel", "imageModel", "videoModel", "templateId", "recastKey", "importSource", "setupShotCount", "setupDirectedFrom", "creative_context", "one_take", "scene_clips"}; return value; }
-static const nlohmann::json& kVals79() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json(true)}); return value; }
+static const nlohmann::json& kVals54() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("idea"), nlohmann::json("beats"), nlohmann::json("genre"), nlohmann::json("review"), nlohmann::json("entities"), nlohmann::json("look"), nlohmann::json("done")}); return value; }
+static const std::unordered_set<std::string>& kSet55() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"idea", "beats", "genre", "review", "entities", "look", "done"}; return value; }
+static const nlohmann::json& kDef56() { static const nlohmann::json value = nlohmann::json(""); return value; }
+static const std::unordered_set<std::string>& kKeys57() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"type", "id", "provider", "name"}; return value; }
+static const nlohmann::json& kVals58() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("fdx"), nlohmann::json("text")}); return value; }
+static const std::unordered_set<std::string>& kKeys59() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"kind", "fileName", "importedAt", "preserveWords"}; return value; }
+static const nlohmann::json& kVals60() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("timeline"), nlohmann::json("storyboard"), nlohmann::json("script")}); return value; }
+static const std::unordered_set<std::string>& kKeys61() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"schema_version", "product_name", "product_description", "audience", "objective", "tone", "approved_claims", "prohibited_claims", "reference_bindings", "origin"}; return value; }
+static const std::unordered_set<std::string>& kKeys62() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"id", "label", "line", "duration_seconds", "entity_ids", "shot_id"}; return value; }
+static const nlohmann::json& kVals63() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json("stills"), nlohmann::json("entities")}); return value; }
+static const std::unordered_set<std::string>& kKeys64() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"x", "y"}; return value; }
+static const std::unordered_set<std::string>& kKeys65() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"box", "fit", "align", "clip"}; return value; }
+static const std::unordered_set<std::string>& kKeys66() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"size", "weight", "align", "maxLines"}; return value; }
+static const std::unordered_set<std::string>& kKeys67() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"x", "y", "scale"}; return value; }
+static const std::unordered_set<std::string>& kKeys68() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"fill", "stroke", "strokeWidth", "cornerRadius"}; return value; }
+static const std::unordered_set<std::string>& kKeys69() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"kind", "assetId", "entityId", "descriptor", "revision"}; return value; }
+static const std::unordered_set<std::string>& kKeys70() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"startMs", "endMs"}; return value; }
+static const std::unordered_set<std::string>& kKeys71() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"sequenceId", "clipId", "sourceAssetId", "sourceTakeId", "sourceStartMs", "sourceEndMs", "timelineStartMs", "timelineDurationMs", "speedMultiplier"}; return value; }
+static const std::unordered_set<std::string>& kKeys72() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"word", "startMs", "endMs", "kind", "confidence", "cue"}; return value; }
+static const std::unordered_set<std::string>& kKeys73() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"assetId", "durationMs", "playback", "words"}; return value; }
+static const std::unordered_set<std::string>& kKeys74() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"sourceDurationMs", "playableWindow", "audio"}; return value; }
+static const std::unordered_set<std::string>& kKeys75() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"id", "provider", "name"}; return value; }
+static const std::unordered_set<std::string>& kKeys76() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"id", "kind", "asset_id", "entity_id", "value", "allowed_transformations"}; return value; }
+static const std::unordered_set<std::string>& kKeys77() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"document_id", "document_kind", "authoring_fingerprint"}; return value; }
+static const std::unordered_set<std::string>& kKeys78() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"prompt", "duration_seconds", "aspect_ratio", "resolution", "model", "reference_source"}; return value; }
+static const std::unordered_set<std::string>& kKeys79() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"prompt", "duration_seconds", "aspect_ratio", "resolution", "model", "reference_source", "id", "shot_ids", "reference_shot_ids", "reference_entity_ids"}; return value; }
+static const std::unordered_set<std::string>& kKeys80() { static const std::unordered_set<std::string> value = std::unordered_set<std::string>{"screenplay", "shots", "brief", "style", "entityIds", "look_preset_ids", "aspectRatio", "setupStage", "genre", "directorModel", "imageModel", "videoModel", "templateId", "recastKey", "importSource", "setupShotCount", "setupDirectedFrom", "creative_context", "beats", "one_take", "scene_clips"}; return value; }
+static const nlohmann::json& kVals81() { static const nlohmann::json value = nlohmann::json::array({nlohmann::json(true)}); return value; }
 
 static JsValue p0(JsValue v, std::vector<RawIssue>& iss);
 static JsValue p1(JsValue v, std::vector<RawIssue>& iss);
@@ -910,6 +912,28 @@ static JsValue p811(JsValue v, std::vector<RawIssue>& iss);
 static JsValue p812(JsValue v, std::vector<RawIssue>& iss);
 static JsValue p813(JsValue v, std::vector<RawIssue>& iss);
 static JsValue p814(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p815(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p816(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p817(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p818(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p819(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p820(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p821(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p822(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p823(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p824(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p825(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p826(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p827(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p828(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p829(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p830(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p831(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p832(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p833(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p834(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p835(JsValue v, std::vector<RawIssue>& iss);
+static JsValue p836(JsValue v, std::vector<RawIssue>& iss);
 
 static JsValue p0(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
@@ -1110,19 +1134,26 @@ static JsValue p0(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
       if (iss.size() > f1829) { if (pres1828) detail::prefix(iss, f1829, std::string("creative_context")); else iss.resize(f1829); }
       if (x1830.has_value()) obj0["creative_context"] = std::move(*x1830);
     }
-    { const auto it1886 = v->find("one_take");
-      const bool pres1887 = (it1886 != v->end());
-      const std::size_t f1888 = iss.size();
-      JsValue x1889 = p433(pres1887 ? JsValue(*it1886) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1888) { if (pres1887) detail::prefix(iss, f1888, std::string("one_take")); else iss.resize(f1888); }
-      if (x1889.has_value()) obj0["one_take"] = std::move(*x1889);
+    { const auto it1884 = v->find("beats");
+      const bool pres1885 = (it1884 != v->end());
+      const std::size_t f1886 = iss.size();
+      JsValue x1887 = p433(pres1885 ? JsValue(*it1884) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1886) { if (pres1885) detail::prefix(iss, f1886, std::string("beats")); else iss.resize(f1886); }
+      if (x1887.has_value()) obj0["beats"] = std::move(*x1887);
     }
-    { const auto it1965 = v->find("scene_clips");
-      const bool pres1966 = (it1965 != v->end());
-      const std::size_t f1967 = iss.size();
-      JsValue x1968 = p456(pres1966 ? JsValue(*it1965) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1967) { if (pres1966) detail::prefix(iss, f1967, std::string("scene_clips")); else iss.resize(f1967); }
-      if (x1968.has_value()) obj0["scene_clips"] = std::move(*x1968);
+    { const auto it1943 = v->find("one_take");
+      const bool pres1944 = (it1943 != v->end());
+      const std::size_t f1945 = iss.size();
+      JsValue x1946 = p447(pres1944 ? JsValue(*it1943) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1945) { if (pres1944) detail::prefix(iss, f1945, std::string("one_take")); else iss.resize(f1945); }
+      if (x1946.has_value()) obj0["one_take"] = std::move(*x1946);
+    }
+    { const auto it2022 = v->find("scene_clips");
+      const bool pres2023 = (it2022 != v->end());
+      const std::size_t f2024 = iss.size();
+      JsValue x2025 = p470(pres2023 ? JsValue(*it2022) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2024) { if (pres2023) detail::prefix(iss, f2024, std::string("scene_clips")); else iss.resize(f2024); }
+      if (x2025.has_value()) obj0["scene_clips"] = std::move(*x2025);
     }
     v = std::move(obj0);
   }
@@ -8200,10 +8231,7 @@ static JsValue p383(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
 static JsValue p384(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   bool ok1636 = false;
   if (v.has_value()) {
-    if (v->is_string()) {
-      const auto& s = v->get_ref<const std::string&>();
-      ok1636 = (s == "idea" || s == "genre" || s == "review" || s == "entities" || s == "look" || s == "done");
-    }
+    ok1636 = v->is_string() && kSet55().contains(v->get_ref<const std::string&>());
   }
   if (!ok1636) {
   { RawIssue ri1637;
@@ -8215,7 +8243,7 @@ static JsValue p384(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p385(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef55(); } else { v = p386(std::move(v), iss); if (!v.has_value()) v = kDef55(); }
+  if (!v.has_value()) { v = kDef56(); } else { v = p386(std::move(v), iss); if (!v.has_value()) v = kDef56(); }
   return v;
 }
 static JsValue p386(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -8294,7 +8322,7 @@ static JsValue p388(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
       if (x1671.has_value()) obj1647["name"] = std::move(*x1671);
     }
     for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys56().contains(k)) continue;
+      if (k == "__proto__" || kKeys57().contains(k)) continue;
       obj1647[k] = val;
     }
     v = std::move(obj1647);
@@ -8467,7 +8495,7 @@ static JsValue p404(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
       if (pres1720 && x1722.has_value()) obj1697["preserveWords"] = std::move(*x1722);
     }
     for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys58().contains(k)) continue;
+      if (k == "__proto__" || kKeys59().contains(k)) continue;
       obj1697[k] = val;
     }
     v = std::move(obj1697);
@@ -8485,7 +8513,7 @@ static JsValue p405(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!ok1699) {
   { RawIssue ri1700;
     ri1700.code = "invalid_value";
-    ri1700.values = kVals57();
+    ri1700.values = kVals58();
     ri1700.input = v;
     iss.push_back(std::move(ri1700)); }
   }
@@ -8637,7 +8665,7 @@ static JsValue p415(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
       if (x1826.has_value()) obj1738["origin"] = std::move(*x1826);
     }
     for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys60().contains(k)) continue;
+      if (k == "__proto__" || kKeys61().contains(k)) continue;
       obj1738[k] = val;
     }
     v = std::move(obj1738);
@@ -8858,7 +8886,7 @@ static JsValue p431(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!ok1812) {
   { RawIssue ri1813;
     ri1813.code = "invalid_value";
-    ri1813.values = kVals59();
+    ri1813.values = kVals60();
     ri1813.input = v;
     iss.push_back(std::move(ri1813)); }
   }
@@ -8873,6 +8901,25 @@ static JsValue p433(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p434(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri1883;
+    ri1883.code = "invalid_type";
+    ri1883.expected = "array";
+    ri1883.input = v;
+    iss.push_back(std::move(ri1883)); }
+  } else {
+    nlohmann::json arr1879 = nlohmann::json::array();
+    for (std::size_t i1880 = 0; i1880 < v->size(); ++i1880) {
+      const std::size_t f1881 = iss.size();
+      JsValue x1882 = p435(JsValue((*v)[i1880]), iss);
+      if (iss.size() > f1881) detail::prefix(iss, f1881, static_cast<std::int64_t>(i1880));
+      arr1879.push_back(x1882.has_value() ? std::move(*x1882) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr1879);
+  }
+  return v;
+}
+static JsValue p435(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
   { RawIssue ri1832;
     ri1832.code = "invalid_type";
@@ -8881,57 +8928,82 @@ static JsValue p434(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
     iss.push_back(std::move(ri1832)); }
   } else {
     nlohmann::json obj1831 = nlohmann::json::object();
-    { const auto it1834 = v->find("prompt");
-      const bool pres1835 = (it1834 != v->end());
-      const std::size_t f1836 = iss.size();
-      JsValue x1837 = p435(pres1835 ? JsValue(*it1834) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1836) detail::prefix(iss, f1836, std::string("prompt"));
-      if (x1837.has_value()) obj1831["prompt"] = std::move(*x1837);
+    { const auto it1838 = v->find("id");
+      const bool pres1839 = (it1838 != v->end());
+      const std::size_t f1840 = iss.size();
+      JsValue x1841 = p436(pres1839 ? JsValue(*it1838) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1840) { detail::prefix(iss, f1840, std::string("id")); }
+      else if (!pres1839) {
+  { RawIssue ri1842;
+    ri1842.code = "invalid_type";
+    ri1842.expected = "nonoptional";
+    ri1842.path = {std::string("id")};
+    ri1842.input = std::nullopt;
+    iss.push_back(std::move(ri1842)); }
+      }
+      if (pres1839 && x1841.has_value()) obj1831["id"] = std::move(*x1841);
     }
-    { const auto it1843 = v->find("duration_seconds");
-      const bool pres1844 = (it1843 != v->end());
-      const std::size_t f1845 = iss.size();
-      JsValue x1846 = p437(pres1844 ? JsValue(*it1843) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1845) { if (pres1844) detail::prefix(iss, f1845, std::string("duration_seconds")); else iss.resize(f1845); }
-      if (x1846.has_value()) obj1831["duration_seconds"] = std::move(*x1846);
+    { const auto it1844 = v->find("label");
+      const bool pres1845 = (it1844 != v->end());
+      const std::size_t f1846 = iss.size();
+      JsValue x1847 = p437(pres1845 ? JsValue(*it1844) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1846) { detail::prefix(iss, f1846, std::string("label")); }
+      else if (!pres1845) {
+  { RawIssue ri1848;
+    ri1848.code = "invalid_type";
+    ri1848.expected = "nonoptional";
+    ri1848.path = {std::string("label")};
+    ri1848.input = std::nullopt;
+    iss.push_back(std::move(ri1848)); }
+      }
+      if (pres1845 && x1847.has_value()) obj1831["label"] = std::move(*x1847);
     }
-    { const auto it1848 = v->find("aspect_ratio");
-      const bool pres1849 = (it1848 != v->end());
-      const std::size_t f1850 = iss.size();
-      JsValue x1851 = p440(pres1849 ? JsValue(*it1848) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1850) { if (pres1849) detail::prefix(iss, f1850, std::string("aspect_ratio")); else iss.resize(f1850); }
-      if (x1851.has_value()) obj1831["aspect_ratio"] = std::move(*x1851);
+    { const auto it1850 = v->find("line");
+      const bool pres1851 = (it1850 != v->end());
+      const std::size_t f1852 = iss.size();
+      JsValue x1853 = p438(pres1851 ? JsValue(*it1850) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1852) { detail::prefix(iss, f1852, std::string("line")); }
+      else if (!pres1851) {
+  { RawIssue ri1854;
+    ri1854.code = "invalid_type";
+    ri1854.expected = "nonoptional";
+    ri1854.path = {std::string("line")};
+    ri1854.input = std::nullopt;
+    iss.push_back(std::move(ri1854)); }
+      }
+      if (pres1851 && x1853.has_value()) obj1831["line"] = std::move(*x1853);
     }
-    { const auto it1853 = v->find("resolution");
-      const bool pres1854 = (it1853 != v->end());
-      const std::size_t f1855 = iss.size();
-      JsValue x1856 = p443(pres1854 ? JsValue(*it1853) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1855) { if (pres1854) detail::prefix(iss, f1855, std::string("resolution")); else iss.resize(f1855); }
-      if (x1856.has_value()) obj1831["resolution"] = std::move(*x1856);
+    { const auto it1860 = v->find("duration_seconds");
+      const bool pres1861 = (it1860 != v->end());
+      const std::size_t f1862 = iss.size();
+      JsValue x1863 = p439(pres1861 ? JsValue(*it1860) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1862) { if (pres1861) detail::prefix(iss, f1862, std::string("duration_seconds")); else iss.resize(f1862); }
+      if (x1863.has_value()) obj1831["duration_seconds"] = std::move(*x1863);
     }
-    { const auto it1876 = v->find("model");
-      const bool pres1877 = (it1876 != v->end());
-      const std::size_t f1878 = iss.size();
-      JsValue x1879 = p446(pres1877 ? JsValue(*it1876) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1878) { if (pres1877) detail::prefix(iss, f1878, std::string("model")); else iss.resize(f1878); }
-      if (x1879.has_value()) obj1831["model"] = std::move(*x1879);
+    { const auto it1870 = v->find("entity_ids");
+      const bool pres1871 = (it1870 != v->end());
+      const std::size_t f1872 = iss.size();
+      JsValue x1873 = p441(pres1871 ? JsValue(*it1870) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1872) { if (pres1871) detail::prefix(iss, f1872, std::string("entity_ids")); else iss.resize(f1872); }
+      if (x1873.has_value()) obj1831["entity_ids"] = std::move(*x1873);
     }
-    { const auto it1882 = v->find("reference_source");
-      const bool pres1883 = (it1882 != v->end());
-      const std::size_t f1884 = iss.size();
-      JsValue x1885 = p453(pres1883 ? JsValue(*it1882) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1884) { if (pres1883) detail::prefix(iss, f1884, std::string("reference_source")); else iss.resize(f1884); }
-      if (x1885.has_value()) obj1831["reference_source"] = std::move(*x1885);
+    { const auto it1875 = v->find("shot_id");
+      const bool pres1876 = (it1875 != v->end());
+      const std::size_t f1877 = iss.size();
+      JsValue x1878 = p444(pres1876 ? JsValue(*it1875) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1877) { if (pres1876) detail::prefix(iss, f1877, std::string("shot_id")); else iss.resize(f1877); }
+      if (x1878.has_value()) obj1831["shot_id"] = std::move(*x1878);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys62().contains(k)) continue;
+      obj1831[k] = val;
     }
     v = std::move(obj1831);
   }
   return v;
 }
-static JsValue p435(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef55(); } else { v = p436(std::move(v), iss); if (!v.has_value()) v = kDef55(); }
-  return v;
-}
 static JsValue p436(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_string()) {
   { RawIssue ri1833;
     ri1833.code = "invalid_type";
@@ -8939,151 +9011,190 @@ static JsValue p436(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
     ri1833.input = v;
     iss.push_back(std::move(ri1833)); }
   }
-  return v;
-}
-static JsValue p437(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p438(std::move(v), iss); }
-  return v;
-}
-static JsValue p438(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p439(std::move(v), iss); }
-  return v;
-}
-static JsValue p439(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!detail::finiteNumber(v).has_value()) {
-  { RawIssue ri1838;
-    ri1838.code = "invalid_type";
-    ri1838.expected = "number";
-    ri1838.input = v;
-    iss.push_back(std::move(ri1838)); }
-  }
-  bool ab1839 = detail::aborted(iss, from);
-  if (!ab1839) {
-    if (const auto num1840 = detail::finiteNumber(v); !num1840.has_value() || !(*num1840 > 0.0)) {
-    { RawIssue ri1841;
-      ri1841.code = "too_small";
-      ri1841.origin = "number";
-      ri1841.minimum = 0.0;
-      ri1841.inclusive = false;
-      ri1841.input = v;
-      ri1841.continueFlag = true;
-      iss.push_back(std::move(ri1841)); }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len1835 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len1835 < 1U) {
+    { RawIssue ri1836;
+      ri1836.code = "too_small";
+      ri1836.origin = detail::lengthOrigin(v);
+      ri1836.minimum = 1.0;
+      ri1836.inclusive = true;
+      ri1836.input = v;
+      ri1836.continueFlag = true;
+      iss.push_back(std::move(ri1836)); }
     }
   }
   return v;
 }
+static JsValue p437(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri1843;
+    ri1843.code = "invalid_type";
+    ri1843.expected = "string";
+    ri1843.input = v;
+    iss.push_back(std::move(ri1843)); }
+  }
+  return v;
+}
+static JsValue p438(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri1849;
+    ri1849.code = "invalid_type";
+    ri1849.expected = "string";
+    ri1849.input = v;
+    iss.push_back(std::move(ri1849)); }
+  }
+  return v;
+}
+static JsValue p439(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p440(std::move(v), iss); }
+  return v;
+}
 static JsValue p440(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p441(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!detail::finiteNumber(v).has_value()) {
+  { RawIssue ri1855;
+    ri1855.code = "invalid_type";
+    ri1855.expected = "number";
+    ri1855.input = v;
+    iss.push_back(std::move(ri1855)); }
+  }
+  bool ab1856 = detail::aborted(iss, from);
+  if (!ab1856) {
+    if (const auto num1857 = detail::finiteNumber(v); !num1857.has_value() || !(*num1857 > 0.0)) {
+    { RawIssue ri1858;
+      ri1858.code = "too_small";
+      ri1858.origin = "number";
+      ri1858.minimum = 0.0;
+      ri1858.inclusive = false;
+      ri1858.input = v;
+      ri1858.continueFlag = true;
+      iss.push_back(std::move(ri1858)); }
+    }
+  }
   return v;
 }
 static JsValue p441(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p442(std::move(v), iss); }
+  if (v.has_value()) { v = p442(std::move(v), iss); }
   return v;
 }
 static JsValue p442(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1847;
-    ri1847.code = "invalid_type";
-    ri1847.expected = "string";
-    ri1847.input = v;
-    iss.push_back(std::move(ri1847)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri1869;
+    ri1869.code = "invalid_type";
+    ri1869.expected = "array";
+    ri1869.input = v;
+    iss.push_back(std::move(ri1869)); }
+  } else {
+    nlohmann::json arr1865 = nlohmann::json::array();
+    for (std::size_t i1866 = 0; i1866 < v->size(); ++i1866) {
+      const std::size_t f1867 = iss.size();
+      JsValue x1868 = p443(JsValue((*v)[i1866]), iss);
+      if (iss.size() > f1867) detail::prefix(iss, f1867, static_cast<std::int64_t>(i1866));
+      arr1865.push_back(x1868.has_value() ? std::move(*x1868) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr1865);
   }
   return v;
 }
 static JsValue p443(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p444(std::move(v), iss); }
-  return v;
-}
-static JsValue p444(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p445(std::move(v), iss); }
-  return v;
-}
-static JsValue p445(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1852;
-    ri1852.code = "invalid_type";
-    ri1852.expected = "string";
-    ri1852.input = v;
-    iss.push_back(std::move(ri1852)); }
+  { RawIssue ri1864;
+    ri1864.code = "invalid_type";
+    ri1864.expected = "string";
+    ri1864.input = v;
+    iss.push_back(std::move(ri1864)); }
   }
   return v;
 }
+static JsValue p444(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p445(std::move(v), iss); }
+  return v;
+}
+static JsValue p445(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p446(std::move(v), iss); }
+  return v;
+}
 static JsValue p446(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p447(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri1874;
+    ri1874.code = "invalid_type";
+    ri1874.expected = "string";
+    ri1874.input = v;
+    iss.push_back(std::move(ri1874)); }
+  }
   return v;
 }
 static JsValue p447(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p448(std::move(v), iss); }
+  if (v.has_value()) { v = p448(std::move(v), iss); }
   return v;
 }
 static JsValue p448(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri1858;
-    ri1858.code = "invalid_type";
-    ri1858.expected = "object";
-    ri1858.input = v;
-    iss.push_back(std::move(ri1858)); }
+  { RawIssue ri1889;
+    ri1889.code = "invalid_type";
+    ri1889.expected = "object";
+    ri1889.input = v;
+    iss.push_back(std::move(ri1889)); }
   } else {
-    nlohmann::json obj1857 = nlohmann::json::object();
-    { const auto it1860 = v->find("id");
-      const bool pres1861 = (it1860 != v->end());
-      const std::size_t f1862 = iss.size();
-      JsValue x1863 = p449(pres1861 ? JsValue(*it1860) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1862) { detail::prefix(iss, f1862, std::string("id")); }
-      else if (!pres1861) {
-  { RawIssue ri1864;
-    ri1864.code = "invalid_type";
-    ri1864.expected = "nonoptional";
-    ri1864.path = {std::string("id")};
-    ri1864.input = std::nullopt;
-    iss.push_back(std::move(ri1864)); }
-      }
-      if (pres1861 && x1863.has_value()) obj1857["id"] = std::move(*x1863);
+    nlohmann::json obj1888 = nlohmann::json::object();
+    { const auto it1891 = v->find("prompt");
+      const bool pres1892 = (it1891 != v->end());
+      const std::size_t f1893 = iss.size();
+      JsValue x1894 = p449(pres1892 ? JsValue(*it1891) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1893) detail::prefix(iss, f1893, std::string("prompt"));
+      if (x1894.has_value()) obj1888["prompt"] = std::move(*x1894);
     }
-    { const auto it1866 = v->find("provider");
-      const bool pres1867 = (it1866 != v->end());
-      const std::size_t f1868 = iss.size();
-      JsValue x1869 = p450(pres1867 ? JsValue(*it1866) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1868) { detail::prefix(iss, f1868, std::string("provider")); }
-      else if (!pres1867) {
-  { RawIssue ri1870;
-    ri1870.code = "invalid_type";
-    ri1870.expected = "nonoptional";
-    ri1870.path = {std::string("provider")};
-    ri1870.input = std::nullopt;
-    iss.push_back(std::move(ri1870)); }
-      }
-      if (pres1867 && x1869.has_value()) obj1857["provider"] = std::move(*x1869);
+    { const auto it1900 = v->find("duration_seconds");
+      const bool pres1901 = (it1900 != v->end());
+      const std::size_t f1902 = iss.size();
+      JsValue x1903 = p451(pres1901 ? JsValue(*it1900) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1902) { if (pres1901) detail::prefix(iss, f1902, std::string("duration_seconds")); else iss.resize(f1902); }
+      if (x1903.has_value()) obj1888["duration_seconds"] = std::move(*x1903);
     }
-    { const auto it1872 = v->find("name");
-      const bool pres1873 = (it1872 != v->end());
-      const std::size_t f1874 = iss.size();
-      JsValue x1875 = p451(pres1873 ? JsValue(*it1872) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1874) { if (pres1873) detail::prefix(iss, f1874, std::string("name")); else iss.resize(f1874); }
-      if (x1875.has_value()) obj1857["name"] = std::move(*x1875);
+    { const auto it1905 = v->find("aspect_ratio");
+      const bool pres1906 = (it1905 != v->end());
+      const std::size_t f1907 = iss.size();
+      JsValue x1908 = p454(pres1906 ? JsValue(*it1905) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1907) { if (pres1906) detail::prefix(iss, f1907, std::string("aspect_ratio")); else iss.resize(f1907); }
+      if (x1908.has_value()) obj1888["aspect_ratio"] = std::move(*x1908);
     }
-    v = std::move(obj1857);
+    { const auto it1910 = v->find("resolution");
+      const bool pres1911 = (it1910 != v->end());
+      const std::size_t f1912 = iss.size();
+      JsValue x1913 = p457(pres1911 ? JsValue(*it1910) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1912) { if (pres1911) detail::prefix(iss, f1912, std::string("resolution")); else iss.resize(f1912); }
+      if (x1913.has_value()) obj1888["resolution"] = std::move(*x1913);
+    }
+    { const auto it1933 = v->find("model");
+      const bool pres1934 = (it1933 != v->end());
+      const std::size_t f1935 = iss.size();
+      JsValue x1936 = p460(pres1934 ? JsValue(*it1933) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1935) { if (pres1934) detail::prefix(iss, f1935, std::string("model")); else iss.resize(f1935); }
+      if (x1936.has_value()) obj1888["model"] = std::move(*x1936);
+    }
+    { const auto it1939 = v->find("reference_source");
+      const bool pres1940 = (it1939 != v->end());
+      const std::size_t f1941 = iss.size();
+      JsValue x1942 = p467(pres1940 ? JsValue(*it1939) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1941) { if (pres1940) detail::prefix(iss, f1941, std::string("reference_source")); else iss.resize(f1941); }
+      if (x1942.has_value()) obj1888["reference_source"] = std::move(*x1942);
+    }
+    v = std::move(obj1888);
   }
   return v;
 }
 static JsValue p449(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1859;
-    ri1859.code = "invalid_type";
-    ri1859.expected = "string";
-    ri1859.input = v;
-    iss.push_back(std::move(ri1859)); }
-  }
+  if (!v.has_value()) { v = kDef56(); } else { v = p450(std::move(v), iss); if (!v.has_value()) v = kDef56(); }
   return v;
 }
 static JsValue p450(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1865;
-    ri1865.code = "invalid_type";
-    ri1865.expected = "string";
-    ri1865.input = v;
-    iss.push_back(std::move(ri1865)); }
+  { RawIssue ri1890;
+    ri1890.code = "invalid_type";
+    ri1890.expected = "string";
+    ri1890.input = v;
+    iss.push_back(std::move(ri1890)); }
   }
   return v;
 }
@@ -9092,118 +9203,90 @@ static JsValue p451(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p452(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1871;
-    ri1871.code = "invalid_type";
-    ri1871.expected = "string";
-    ri1871.input = v;
-    iss.push_back(std::move(ri1871)); }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p453(std::move(v), iss); }
   return v;
 }
 static JsValue p453(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p454(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!detail::finiteNumber(v).has_value()) {
+  { RawIssue ri1895;
+    ri1895.code = "invalid_type";
+    ri1895.expected = "number";
+    ri1895.input = v;
+    iss.push_back(std::move(ri1895)); }
+  }
+  bool ab1896 = detail::aborted(iss, from);
+  if (!ab1896) {
+    if (const auto num1897 = detail::finiteNumber(v); !num1897.has_value() || !(*num1897 > 0.0)) {
+    { RawIssue ri1898;
+      ri1898.code = "too_small";
+      ri1898.origin = "number";
+      ri1898.minimum = 0.0;
+      ri1898.inclusive = false;
+      ri1898.input = v;
+      ri1898.continueFlag = true;
+      iss.push_back(std::move(ri1898)); }
+    }
+  }
   return v;
 }
 static JsValue p454(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p455(std::move(v), iss); }
+  if (v.has_value()) { v = p455(std::move(v), iss); }
   return v;
 }
 static JsValue p455(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  bool ok1880 = false;
-  if (v.has_value()) {
-    if (v->is_string()) {
-      const auto& s = v->get_ref<const std::string&>();
-      ok1880 = (s == "stills" || s == "entities");
-    }
-  }
-  if (!ok1880) {
-  { RawIssue ri1881;
-    ri1881.code = "invalid_value";
-    ri1881.values = kVals61();
-    ri1881.input = v;
-    iss.push_back(std::move(ri1881)); }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p456(std::move(v), iss); }
   return v;
 }
 static JsValue p456(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p457(std::move(v), iss); }
-  return v;
-}
-static JsValue p457(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri1964;
-    ri1964.code = "invalid_type";
-    ri1964.expected = "array";
-    ri1964.input = v;
-    iss.push_back(std::move(ri1964)); }
-  } else {
-    nlohmann::json arr1960 = nlohmann::json::array();
-    for (std::size_t i1961 = 0; i1961 < v->size(); ++i1961) {
-      const std::size_t f1962 = iss.size();
-      JsValue x1963 = p458(JsValue((*v)[i1961]), iss);
-      if (iss.size() > f1962) detail::prefix(iss, f1962, static_cast<std::int64_t>(i1961));
-      arr1960.push_back(x1963.has_value() ? std::move(*x1963) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr1960);
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri1904;
+    ri1904.code = "invalid_type";
+    ri1904.expected = "string";
+    ri1904.input = v;
+    iss.push_back(std::move(ri1904)); }
   }
   return v;
 }
+static JsValue p457(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p458(std::move(v), iss); }
+  return v;
+}
 static JsValue p458(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p459(std::move(v), iss); }
+  return v;
+}
+static JsValue p459(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri1909;
+    ri1909.code = "invalid_type";
+    ri1909.expected = "string";
+    ri1909.input = v;
+    iss.push_back(std::move(ri1909)); }
+  }
+  return v;
+}
+static JsValue p460(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p461(std::move(v), iss); }
+  return v;
+}
+static JsValue p461(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p462(std::move(v), iss); }
+  return v;
+}
+static JsValue p462(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri1891;
-    ri1891.code = "invalid_type";
-    ri1891.expected = "object";
-    ri1891.input = v;
-    iss.push_back(std::move(ri1891)); }
+  { RawIssue ri1915;
+    ri1915.code = "invalid_type";
+    ri1915.expected = "object";
+    ri1915.input = v;
+    iss.push_back(std::move(ri1915)); }
   } else {
-    nlohmann::json obj1890 = nlohmann::json::object();
-    { const auto it1892 = v->find("prompt");
-      const bool pres1893 = (it1892 != v->end());
-      const std::size_t f1894 = iss.size();
-      JsValue x1895 = p435(pres1893 ? JsValue(*it1892) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1894) detail::prefix(iss, f1894, std::string("prompt"));
-      if (x1895.has_value()) obj1890["prompt"] = std::move(*x1895);
-    }
-    { const auto it1896 = v->find("duration_seconds");
-      const bool pres1897 = (it1896 != v->end());
-      const std::size_t f1898 = iss.size();
-      JsValue x1899 = p437(pres1897 ? JsValue(*it1896) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1898) { if (pres1897) detail::prefix(iss, f1898, std::string("duration_seconds")); else iss.resize(f1898); }
-      if (x1899.has_value()) obj1890["duration_seconds"] = std::move(*x1899);
-    }
-    { const auto it1900 = v->find("aspect_ratio");
-      const bool pres1901 = (it1900 != v->end());
-      const std::size_t f1902 = iss.size();
-      JsValue x1903 = p440(pres1901 ? JsValue(*it1900) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1902) { if (pres1901) detail::prefix(iss, f1902, std::string("aspect_ratio")); else iss.resize(f1902); }
-      if (x1903.has_value()) obj1890["aspect_ratio"] = std::move(*x1903);
-    }
-    { const auto it1904 = v->find("resolution");
-      const bool pres1905 = (it1904 != v->end());
-      const std::size_t f1906 = iss.size();
-      JsValue x1907 = p443(pres1905 ? JsValue(*it1904) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1906) { if (pres1905) detail::prefix(iss, f1906, std::string("resolution")); else iss.resize(f1906); }
-      if (x1907.has_value()) obj1890["resolution"] = std::move(*x1907);
-    }
-    { const auto it1908 = v->find("model");
-      const bool pres1909 = (it1908 != v->end());
-      const std::size_t f1910 = iss.size();
-      JsValue x1911 = p446(pres1909 ? JsValue(*it1908) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1910) { if (pres1909) detail::prefix(iss, f1910, std::string("model")); else iss.resize(f1910); }
-      if (x1911.has_value()) obj1890["model"] = std::move(*x1911);
-    }
-    { const auto it1912 = v->find("reference_source");
-      const bool pres1913 = (it1912 != v->end());
-      const std::size_t f1914 = iss.size();
-      JsValue x1915 = p453(pres1913 ? JsValue(*it1912) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1914) { if (pres1913) detail::prefix(iss, f1914, std::string("reference_source")); else iss.resize(f1914); }
-      if (x1915.has_value()) obj1890["reference_source"] = std::move(*x1915);
-    }
+    nlohmann::json obj1914 = nlohmann::json::object();
     { const auto it1917 = v->find("id");
       const bool pres1918 = (it1917 != v->end());
       const std::size_t f1919 = iss.size();
-      JsValue x1920 = p459(pres1918 ? JsValue(*it1917) : JsValue(std::nullopt), iss);
+      JsValue x1920 = p463(pres1918 ? JsValue(*it1917) : JsValue(std::nullopt), iss);
       if (iss.size() > f1919) { detail::prefix(iss, f1919, std::string("id")); }
       else if (!pres1918) {
   { RawIssue ri1921;
@@ -9213,42 +9296,35 @@ static JsValue p458(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
     ri1921.input = std::nullopt;
     iss.push_back(std::move(ri1921)); }
       }
-      if (pres1918 && x1920.has_value()) obj1890["id"] = std::move(*x1920);
+      if (pres1918 && x1920.has_value()) obj1914["id"] = std::move(*x1920);
     }
-    { const auto it1935 = v->find("shot_ids");
-      const bool pres1936 = (it1935 != v->end());
-      const std::size_t f1937 = iss.size();
-      JsValue x1938 = p460(pres1936 ? JsValue(*it1935) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1937) { detail::prefix(iss, f1937, std::string("shot_ids")); }
-      else if (!pres1936) {
-  { RawIssue ri1939;
-    ri1939.code = "invalid_type";
-    ri1939.expected = "nonoptional";
-    ri1939.path = {std::string("shot_ids")};
-    ri1939.input = std::nullopt;
-    iss.push_back(std::move(ri1939)); }
+    { const auto it1923 = v->find("provider");
+      const bool pres1924 = (it1923 != v->end());
+      const std::size_t f1925 = iss.size();
+      JsValue x1926 = p464(pres1924 ? JsValue(*it1923) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1925) { detail::prefix(iss, f1925, std::string("provider")); }
+      else if (!pres1924) {
+  { RawIssue ri1927;
+    ri1927.code = "invalid_type";
+    ri1927.expected = "nonoptional";
+    ri1927.path = {std::string("provider")};
+    ri1927.input = std::nullopt;
+    iss.push_back(std::move(ri1927)); }
       }
-      if (pres1936 && x1938.has_value()) obj1890["shot_ids"] = std::move(*x1938);
+      if (pres1924 && x1926.has_value()) obj1914["provider"] = std::move(*x1926);
     }
-    { const auto it1946 = v->find("reference_shot_ids");
-      const bool pres1947 = (it1946 != v->end());
-      const std::size_t f1948 = iss.size();
-      JsValue x1949 = p462(pres1947 ? JsValue(*it1946) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1948) { if (pres1947) detail::prefix(iss, f1948, std::string("reference_shot_ids")); else iss.resize(f1948); }
-      if (x1949.has_value()) obj1890["reference_shot_ids"] = std::move(*x1949);
+    { const auto it1929 = v->find("name");
+      const bool pres1930 = (it1929 != v->end());
+      const std::size_t f1931 = iss.size();
+      JsValue x1932 = p465(pres1930 ? JsValue(*it1929) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1931) { if (pres1930) detail::prefix(iss, f1931, std::string("name")); else iss.resize(f1931); }
+      if (x1932.has_value()) obj1914["name"] = std::move(*x1932);
     }
-    { const auto it1956 = v->find("reference_entity_ids");
-      const bool pres1957 = (it1956 != v->end());
-      const std::size_t f1958 = iss.size();
-      JsValue x1959 = p466(pres1957 ? JsValue(*it1956) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1958) { if (pres1957) detail::prefix(iss, f1958, std::string("reference_entity_ids")); else iss.resize(f1958); }
-      if (x1959.has_value()) obj1890["reference_entity_ids"] = std::move(*x1959);
-    }
-    v = std::move(obj1890);
+    v = std::move(obj1914);
   }
   return v;
 }
-static JsValue p459(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p463(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
   { RawIssue ri1916;
     ri1916.code = "invalid_type";
@@ -9258,56 +9334,7 @@ static JsValue p459(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   }
   return v;
 }
-static JsValue p460(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri1927;
-    ri1927.code = "invalid_type";
-    ri1927.expected = "array";
-    ri1927.input = v;
-    iss.push_back(std::move(ri1927)); }
-  } else {
-    nlohmann::json arr1923 = nlohmann::json::array();
-    for (std::size_t i1924 = 0; i1924 < v->size(); ++i1924) {
-      const std::size_t f1925 = iss.size();
-      JsValue x1926 = p461(JsValue((*v)[i1924]), iss);
-      if (iss.size() > f1925) detail::prefix(iss, f1925, static_cast<std::int64_t>(i1924));
-      arr1923.push_back(x1926.has_value() ? std::move(*x1926) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr1923);
-  }
-  bool ab1928 = detail::aborted(iss, from);
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t c1931 = iss.size();
-    const std::size_t len1929 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len1929 < 2U) {
-    { RawIssue ri1930;
-      ri1930.code = "too_small";
-      ri1930.origin = detail::lengthOrigin(v);
-      ri1930.minimum = 2.0;
-      ri1930.inclusive = true;
-      ri1930.input = v;
-      ri1930.continueFlag = true;
-      iss.push_back(std::move(ri1930)); }
-    }
-    if (!ab1928 && iss.size() > c1931) ab1928 = detail::aborted(iss, c1931);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len1932 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len1932 > 5U) {
-    { RawIssue ri1933;
-      ri1933.code = "too_big";
-      ri1933.origin = detail::lengthOrigin(v);
-      ri1933.maximum = 5.0;
-      ri1933.inclusive = true;
-      ri1933.input = v;
-      ri1933.continueFlag = true;
-      iss.push_back(std::move(ri1933)); }
-    }
-  }
-  return v;
-}
-static JsValue p461(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p464(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
   { RawIssue ri1922;
     ri1922.code = "invalid_type";
@@ -9317,483 +9344,447 @@ static JsValue p461(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   }
   return v;
 }
-static JsValue p462(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p463(std::move(v), iss); }
-  return v;
-}
-static JsValue p463(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p464(std::move(v), iss); }
-  return v;
-}
-static JsValue p464(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri1945;
-    ri1945.code = "invalid_type";
-    ri1945.expected = "array";
-    ri1945.input = v;
-    iss.push_back(std::move(ri1945)); }
-  } else {
-    nlohmann::json arr1941 = nlohmann::json::array();
-    for (std::size_t i1942 = 0; i1942 < v->size(); ++i1942) {
-      const std::size_t f1943 = iss.size();
-      JsValue x1944 = p465(JsValue((*v)[i1942]), iss);
-      if (iss.size() > f1943) detail::prefix(iss, f1943, static_cast<std::int64_t>(i1942));
-      arr1941.push_back(x1944.has_value() ? std::move(*x1944) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr1941);
-  }
-  return v;
-}
 static JsValue p465(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1940;
-    ri1940.code = "invalid_type";
-    ri1940.expected = "string";
-    ri1940.input = v;
-    iss.push_back(std::move(ri1940)); }
-  }
+  if (v.has_value()) { v = p466(std::move(v), iss); }
   return v;
 }
 static JsValue p466(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p467(std::move(v), iss); }
-  return v;
-}
-static JsValue p467(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p468(std::move(v), iss); }
-  return v;
-}
-static JsValue p468(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri1955;
-    ri1955.code = "invalid_type";
-    ri1955.expected = "array";
-    ri1955.input = v;
-    iss.push_back(std::move(ri1955)); }
-  } else {
-    nlohmann::json arr1951 = nlohmann::json::array();
-    for (std::size_t i1952 = 0; i1952 < v->size(); ++i1952) {
-      const std::size_t f1953 = iss.size();
-      JsValue x1954 = p469(JsValue((*v)[i1952]), iss);
-      if (iss.size() > f1953) detail::prefix(iss, f1953, static_cast<std::int64_t>(i1952));
-      arr1951.push_back(x1954.has_value() ? std::move(*x1954) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr1951);
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri1928;
+    ri1928.code = "invalid_type";
+    ri1928.expected = "string";
+    ri1928.input = v;
+    iss.push_back(std::move(ri1928)); }
   }
   return v;
 }
+static JsValue p467(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p468(std::move(v), iss); }
+  return v;
+}
+static JsValue p468(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p469(std::move(v), iss); }
+  return v;
+}
 static JsValue p469(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1950;
-    ri1950.code = "invalid_type";
-    ri1950.expected = "string";
-    ri1950.input = v;
-    iss.push_back(std::move(ri1950)); }
+  bool ok1937 = false;
+  if (v.has_value()) {
+    if (v->is_string()) {
+      const auto& s = v->get_ref<const std::string&>();
+      ok1937 = (s == "stills" || s == "entities");
+    }
+  }
+  if (!ok1937) {
+  { RawIssue ri1938;
+    ri1938.code = "invalid_value";
+    ri1938.values = kVals63();
+    ri1938.input = v;
+    iss.push_back(std::move(ri1938)); }
   }
   return v;
 }
 static JsValue p470(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri1970;
-    ri1970.code = "invalid_type";
-    ri1970.expected = "object";
-    ri1970.input = v;
-    iss.push_back(std::move(ri1970)); }
-  } else {
-    nlohmann::json obj1969 = nlohmann::json::object();
-    { const auto it1972 = v->find("id");
-      const bool pres1973 = (it1972 != v->end());
-      const std::size_t f1974 = iss.size();
-      JsValue x1975 = p471(pres1973 ? JsValue(*it1972) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1974) { detail::prefix(iss, f1974, std::string("id")); }
-      else if (!pres1973) {
-  { RawIssue ri1976;
-    ri1976.code = "invalid_type";
-    ri1976.expected = "nonoptional";
-    ri1976.path = {std::string("id")};
-    ri1976.input = std::nullopt;
-    iss.push_back(std::move(ri1976)); }
-      }
-      if (pres1973 && x1975.has_value()) obj1969["id"] = std::move(*x1975);
-    }
-    { const auto it1978 = v->find("projectId");
-      const bool pres1979 = (it1978 != v->end());
-      const std::size_t f1980 = iss.size();
-      JsValue x1981 = p472(pres1979 ? JsValue(*it1978) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1980) { detail::prefix(iss, f1980, std::string("projectId")); }
-      else if (!pres1979) {
-  { RawIssue ri1982;
-    ri1982.code = "invalid_type";
-    ri1982.expected = "nonoptional";
-    ri1982.path = {std::string("projectId")};
-    ri1982.input = std::nullopt;
-    iss.push_back(std::move(ri1982)); }
-      }
-      if (pres1979 && x1981.has_value()) obj1969["projectId"] = std::move(*x1981);
-    }
-    { const auto it1984 = v->find("name");
-      const bool pres1985 = (it1984 != v->end());
-      const std::size_t f1986 = iss.size();
-      JsValue x1987 = p473(pres1985 ? JsValue(*it1984) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1986) { detail::prefix(iss, f1986, std::string("name")); }
-      else if (!pres1985) {
-  { RawIssue ri1988;
-    ri1988.code = "invalid_type";
-    ri1988.expected = "nonoptional";
-    ri1988.path = {std::string("name")};
-    ri1988.input = std::nullopt;
-    iss.push_back(std::move(ri1988)); }
-      }
-      if (pres1985 && x1987.has_value()) obj1969["name"] = std::move(*x1987);
-    }
-    { const auto it1989 = v->find("document");
-      const bool pres1990 = (it1989 != v->end());
-      const std::size_t f1991 = iss.size();
-      JsValue x1992 = p0(pres1990 ? JsValue(*it1989) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1991) { detail::prefix(iss, f1991, std::string("document")); }
-      else if (!pres1990) {
-  { RawIssue ri1993;
-    ri1993.code = "invalid_type";
-    ri1993.expected = "nonoptional";
-    ri1993.path = {std::string("document")};
-    ri1993.input = std::nullopt;
-    iss.push_back(std::move(ri1993)); }
-      }
-      if (pres1990 && x1992.has_value()) obj1969["document"] = std::move(*x1992);
-    }
-    { const auto it1995 = v->find("timelineId");
-      const bool pres1996 = (it1995 != v->end());
-      const std::size_t f1997 = iss.size();
-      JsValue x1998 = p474(pres1996 ? JsValue(*it1995) : JsValue(std::nullopt), iss);
-      if (iss.size() > f1997) { if (pres1996) detail::prefix(iss, f1997, std::string("timelineId")); else iss.resize(f1997); }
-      if (x1998.has_value()) obj1969["timelineId"] = std::move(*x1998);
-    }
-    { const auto it2000 = v->find("createdAt");
-      const bool pres2001 = (it2000 != v->end());
-      const std::size_t f2002 = iss.size();
-      JsValue x2003 = p476(pres2001 ? JsValue(*it2000) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2002) { detail::prefix(iss, f2002, std::string("createdAt")); }
-      else if (!pres2001) {
-  { RawIssue ri2004;
-    ri2004.code = "invalid_type";
-    ri2004.expected = "nonoptional";
-    ri2004.path = {std::string("createdAt")};
-    ri2004.input = std::nullopt;
-    iss.push_back(std::move(ri2004)); }
-      }
-      if (pres2001 && x2003.has_value()) obj1969["createdAt"] = std::move(*x2003);
-    }
-    { const auto it2006 = v->find("updatedAt");
-      const bool pres2007 = (it2006 != v->end());
-      const std::size_t f2008 = iss.size();
-      JsValue x2009 = p477(pres2007 ? JsValue(*it2006) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2008) { detail::prefix(iss, f2008, std::string("updatedAt")); }
-      else if (!pres2007) {
-  { RawIssue ri2010;
-    ri2010.code = "invalid_type";
-    ri2010.expected = "nonoptional";
-    ri2010.path = {std::string("updatedAt")};
-    ri2010.input = std::nullopt;
-    iss.push_back(std::move(ri2010)); }
-      }
-      if (pres2007 && x2009.has_value()) obj1969["updatedAt"] = std::move(*x2009);
-    }
-    v = std::move(obj1969);
-  }
+  if (v.has_value()) { v = p471(std::move(v), iss); }
   return v;
 }
 static JsValue p471(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1971;
-    ri1971.code = "invalid_type";
-    ri1971.expected = "string";
-    ri1971.input = v;
-    iss.push_back(std::move(ri1971)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2021;
+    ri2021.code = "invalid_type";
+    ri2021.expected = "array";
+    ri2021.input = v;
+    iss.push_back(std::move(ri2021)); }
+  } else {
+    nlohmann::json arr2017 = nlohmann::json::array();
+    for (std::size_t i2018 = 0; i2018 < v->size(); ++i2018) {
+      const std::size_t f2019 = iss.size();
+      JsValue x2020 = p472(JsValue((*v)[i2018]), iss);
+      if (iss.size() > f2019) detail::prefix(iss, f2019, static_cast<std::int64_t>(i2018));
+      arr2017.push_back(x2020.has_value() ? std::move(*x2020) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2017);
   }
   return v;
 }
 static JsValue p472(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1977;
-    ri1977.code = "invalid_type";
-    ri1977.expected = "string";
-    ri1977.input = v;
-    iss.push_back(std::move(ri1977)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri1948;
+    ri1948.code = "invalid_type";
+    ri1948.expected = "object";
+    ri1948.input = v;
+    iss.push_back(std::move(ri1948)); }
+  } else {
+    nlohmann::json obj1947 = nlohmann::json::object();
+    { const auto it1949 = v->find("prompt");
+      const bool pres1950 = (it1949 != v->end());
+      const std::size_t f1951 = iss.size();
+      JsValue x1952 = p449(pres1950 ? JsValue(*it1949) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1951) detail::prefix(iss, f1951, std::string("prompt"));
+      if (x1952.has_value()) obj1947["prompt"] = std::move(*x1952);
+    }
+    { const auto it1953 = v->find("duration_seconds");
+      const bool pres1954 = (it1953 != v->end());
+      const std::size_t f1955 = iss.size();
+      JsValue x1956 = p451(pres1954 ? JsValue(*it1953) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1955) { if (pres1954) detail::prefix(iss, f1955, std::string("duration_seconds")); else iss.resize(f1955); }
+      if (x1956.has_value()) obj1947["duration_seconds"] = std::move(*x1956);
+    }
+    { const auto it1957 = v->find("aspect_ratio");
+      const bool pres1958 = (it1957 != v->end());
+      const std::size_t f1959 = iss.size();
+      JsValue x1960 = p454(pres1958 ? JsValue(*it1957) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1959) { if (pres1958) detail::prefix(iss, f1959, std::string("aspect_ratio")); else iss.resize(f1959); }
+      if (x1960.has_value()) obj1947["aspect_ratio"] = std::move(*x1960);
+    }
+    { const auto it1961 = v->find("resolution");
+      const bool pres1962 = (it1961 != v->end());
+      const std::size_t f1963 = iss.size();
+      JsValue x1964 = p457(pres1962 ? JsValue(*it1961) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1963) { if (pres1962) detail::prefix(iss, f1963, std::string("resolution")); else iss.resize(f1963); }
+      if (x1964.has_value()) obj1947["resolution"] = std::move(*x1964);
+    }
+    { const auto it1965 = v->find("model");
+      const bool pres1966 = (it1965 != v->end());
+      const std::size_t f1967 = iss.size();
+      JsValue x1968 = p460(pres1966 ? JsValue(*it1965) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1967) { if (pres1966) detail::prefix(iss, f1967, std::string("model")); else iss.resize(f1967); }
+      if (x1968.has_value()) obj1947["model"] = std::move(*x1968);
+    }
+    { const auto it1969 = v->find("reference_source");
+      const bool pres1970 = (it1969 != v->end());
+      const std::size_t f1971 = iss.size();
+      JsValue x1972 = p467(pres1970 ? JsValue(*it1969) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1971) { if (pres1970) detail::prefix(iss, f1971, std::string("reference_source")); else iss.resize(f1971); }
+      if (x1972.has_value()) obj1947["reference_source"] = std::move(*x1972);
+    }
+    { const auto it1974 = v->find("id");
+      const bool pres1975 = (it1974 != v->end());
+      const std::size_t f1976 = iss.size();
+      JsValue x1977 = p473(pres1975 ? JsValue(*it1974) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1976) { detail::prefix(iss, f1976, std::string("id")); }
+      else if (!pres1975) {
+  { RawIssue ri1978;
+    ri1978.code = "invalid_type";
+    ri1978.expected = "nonoptional";
+    ri1978.path = {std::string("id")};
+    ri1978.input = std::nullopt;
+    iss.push_back(std::move(ri1978)); }
+      }
+      if (pres1975 && x1977.has_value()) obj1947["id"] = std::move(*x1977);
+    }
+    { const auto it1992 = v->find("shot_ids");
+      const bool pres1993 = (it1992 != v->end());
+      const std::size_t f1994 = iss.size();
+      JsValue x1995 = p474(pres1993 ? JsValue(*it1992) : JsValue(std::nullopt), iss);
+      if (iss.size() > f1994) { detail::prefix(iss, f1994, std::string("shot_ids")); }
+      else if (!pres1993) {
+  { RawIssue ri1996;
+    ri1996.code = "invalid_type";
+    ri1996.expected = "nonoptional";
+    ri1996.path = {std::string("shot_ids")};
+    ri1996.input = std::nullopt;
+    iss.push_back(std::move(ri1996)); }
+      }
+      if (pres1993 && x1995.has_value()) obj1947["shot_ids"] = std::move(*x1995);
+    }
+    { const auto it2003 = v->find("reference_shot_ids");
+      const bool pres2004 = (it2003 != v->end());
+      const std::size_t f2005 = iss.size();
+      JsValue x2006 = p476(pres2004 ? JsValue(*it2003) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2005) { if (pres2004) detail::prefix(iss, f2005, std::string("reference_shot_ids")); else iss.resize(f2005); }
+      if (x2006.has_value()) obj1947["reference_shot_ids"] = std::move(*x2006);
+    }
+    { const auto it2013 = v->find("reference_entity_ids");
+      const bool pres2014 = (it2013 != v->end());
+      const std::size_t f2015 = iss.size();
+      JsValue x2016 = p480(pres2014 ? JsValue(*it2013) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2015) { if (pres2014) detail::prefix(iss, f2015, std::string("reference_entity_ids")); else iss.resize(f2015); }
+      if (x2016.has_value()) obj1947["reference_entity_ids"] = std::move(*x2016);
+    }
+    v = std::move(obj1947);
   }
   return v;
 }
 static JsValue p473(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1983;
-    ri1983.code = "invalid_type";
-    ri1983.expected = "string";
-    ri1983.input = v;
-    iss.push_back(std::move(ri1983)); }
+  { RawIssue ri1973;
+    ri1973.code = "invalid_type";
+    ri1973.expected = "string";
+    ri1973.input = v;
+    iss.push_back(std::move(ri1973)); }
   }
   return v;
 }
 static JsValue p474(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p475(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri1984;
+    ri1984.code = "invalid_type";
+    ri1984.expected = "array";
+    ri1984.input = v;
+    iss.push_back(std::move(ri1984)); }
+  } else {
+    nlohmann::json arr1980 = nlohmann::json::array();
+    for (std::size_t i1981 = 0; i1981 < v->size(); ++i1981) {
+      const std::size_t f1982 = iss.size();
+      JsValue x1983 = p475(JsValue((*v)[i1981]), iss);
+      if (iss.size() > f1982) detail::prefix(iss, f1982, static_cast<std::int64_t>(i1981));
+      arr1980.push_back(x1983.has_value() ? std::move(*x1983) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr1980);
+  }
+  bool ab1985 = detail::aborted(iss, from);
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t c1988 = iss.size();
+    const std::size_t len1986 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len1986 < 2U) {
+    { RawIssue ri1987;
+      ri1987.code = "too_small";
+      ri1987.origin = detail::lengthOrigin(v);
+      ri1987.minimum = 2.0;
+      ri1987.inclusive = true;
+      ri1987.input = v;
+      ri1987.continueFlag = true;
+      iss.push_back(std::move(ri1987)); }
+    }
+    if (!ab1985 && iss.size() > c1988) ab1985 = detail::aborted(iss, c1988);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len1989 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len1989 > 5U) {
+    { RawIssue ri1990;
+      ri1990.code = "too_big";
+      ri1990.origin = detail::lengthOrigin(v);
+      ri1990.maximum = 5.0;
+      ri1990.inclusive = true;
+      ri1990.input = v;
+      ri1990.continueFlag = true;
+      iss.push_back(std::move(ri1990)); }
+    }
+  }
   return v;
 }
 static JsValue p475(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1994;
-    ri1994.code = "invalid_type";
-    ri1994.expected = "string";
-    ri1994.input = v;
-    iss.push_back(std::move(ri1994)); }
+  { RawIssue ri1979;
+    ri1979.code = "invalid_type";
+    ri1979.expected = "string";
+    ri1979.input = v;
+    iss.push_back(std::move(ri1979)); }
   }
   return v;
 }
 static JsValue p476(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri1999;
-    ri1999.code = "invalid_type";
-    ri1999.expected = "string";
-    ri1999.input = v;
-    iss.push_back(std::move(ri1999)); }
-  }
+  if (v.has_value()) { v = p477(std::move(v), iss); }
   return v;
 }
 static JsValue p477(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2005;
-    ri2005.code = "invalid_type";
-    ri2005.expected = "string";
-    ri2005.input = v;
-    iss.push_back(std::move(ri2005)); }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p478(std::move(v), iss); }
   return v;
 }
 static JsValue p478(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2012;
-    ri2012.code = "invalid_type";
-    ri2012.expected = "object";
-    ri2012.input = v;
-    iss.push_back(std::move(ri2012)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2002;
+    ri2002.code = "invalid_type";
+    ri2002.expected = "array";
+    ri2002.input = v;
+    iss.push_back(std::move(ri2002)); }
   } else {
-    nlohmann::json obj2011 = nlohmann::json::object();
-    { const auto it2014 = v->find("id");
-      const bool pres2015 = (it2014 != v->end());
-      const std::size_t f2016 = iss.size();
-      JsValue x2017 = p479(pres2015 ? JsValue(*it2014) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2016) { detail::prefix(iss, f2016, std::string("id")); }
-      else if (!pres2015) {
-  { RawIssue ri2018;
-    ri2018.code = "invalid_type";
-    ri2018.expected = "nonoptional";
-    ri2018.path = {std::string("id")};
-    ri2018.input = std::nullopt;
-    iss.push_back(std::move(ri2018)); }
-      }
-      if (pres2015 && x2017.has_value()) obj2011["id"] = std::move(*x2017);
+    nlohmann::json arr1998 = nlohmann::json::array();
+    for (std::size_t i1999 = 0; i1999 < v->size(); ++i1999) {
+      const std::size_t f2000 = iss.size();
+      JsValue x2001 = p479(JsValue((*v)[i1999]), iss);
+      if (iss.size() > f2000) detail::prefix(iss, f2000, static_cast<std::int64_t>(i1999));
+      arr1998.push_back(x2001.has_value() ? std::move(*x2001) : nlohmann::json(nullptr));
     }
-    { const auto it2020 = v->find("projectId");
-      const bool pres2021 = (it2020 != v->end());
-      const std::size_t f2022 = iss.size();
-      JsValue x2023 = p480(pres2021 ? JsValue(*it2020) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2022) { detail::prefix(iss, f2022, std::string("projectId")); }
-      else if (!pres2021) {
-  { RawIssue ri2024;
-    ri2024.code = "invalid_type";
-    ri2024.expected = "nonoptional";
-    ri2024.path = {std::string("projectId")};
-    ri2024.input = std::nullopt;
-    iss.push_back(std::move(ri2024)); }
-      }
-      if (pres2021 && x2023.has_value()) obj2011["projectId"] = std::move(*x2023);
-    }
-    { const auto it2026 = v->find("name");
-      const bool pres2027 = (it2026 != v->end());
-      const std::size_t f2028 = iss.size();
-      JsValue x2029 = p481(pres2027 ? JsValue(*it2026) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2028) { detail::prefix(iss, f2028, std::string("name")); }
-      else if (!pres2027) {
-  { RawIssue ri2030;
-    ri2030.code = "invalid_type";
-    ri2030.expected = "nonoptional";
-    ri2030.path = {std::string("name")};
-    ri2030.input = std::nullopt;
-    iss.push_back(std::move(ri2030)); }
-      }
-      if (pres2027 && x2029.has_value()) obj2011["name"] = std::move(*x2029);
-    }
-    { const auto it2032 = v->find("shotCount");
-      const bool pres2033 = (it2032 != v->end());
-      const std::size_t f2034 = iss.size();
-      JsValue x2035 = p482(pres2033 ? JsValue(*it2032) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2034) { detail::prefix(iss, f2034, std::string("shotCount")); }
-      else if (!pres2033) {
-  { RawIssue ri2036;
-    ri2036.code = "invalid_type";
-    ri2036.expected = "nonoptional";
-    ri2036.path = {std::string("shotCount")};
-    ri2036.input = std::nullopt;
-    iss.push_back(std::move(ri2036)); }
-      }
-      if (pres2033 && x2035.has_value()) obj2011["shotCount"] = std::move(*x2035);
-    }
-    { const auto it2038 = v->find("updatedAt");
-      const bool pres2039 = (it2038 != v->end());
-      const std::size_t f2040 = iss.size();
-      JsValue x2041 = p483(pres2039 ? JsValue(*it2038) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2040) { detail::prefix(iss, f2040, std::string("updatedAt")); }
-      else if (!pres2039) {
-  { RawIssue ri2042;
-    ri2042.code = "invalid_type";
-    ri2042.expected = "nonoptional";
-    ri2042.path = {std::string("updatedAt")};
-    ri2042.input = std::nullopt;
-    iss.push_back(std::move(ri2042)); }
-      }
-      if (pres2039 && x2041.has_value()) obj2011["updatedAt"] = std::move(*x2041);
-    }
-    v = std::move(obj2011);
+    v = std::move(arr1998);
   }
   return v;
 }
 static JsValue p479(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2013;
-    ri2013.code = "invalid_type";
-    ri2013.expected = "string";
-    ri2013.input = v;
-    iss.push_back(std::move(ri2013)); }
+  { RawIssue ri1997;
+    ri1997.code = "invalid_type";
+    ri1997.expected = "string";
+    ri1997.input = v;
+    iss.push_back(std::move(ri1997)); }
   }
   return v;
 }
 static JsValue p480(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2019;
-    ri2019.code = "invalid_type";
-    ri2019.expected = "string";
-    ri2019.input = v;
-    iss.push_back(std::move(ri2019)); }
-  }
+  if (v.has_value()) { v = p481(std::move(v), iss); }
   return v;
 }
 static JsValue p481(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2025;
-    ri2025.code = "invalid_type";
-    ri2025.expected = "string";
-    ri2025.input = v;
-    iss.push_back(std::move(ri2025)); }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p482(std::move(v), iss); }
   return v;
 }
 static JsValue p482(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!detail::finiteNumber(v).has_value()) {
-  { RawIssue ri2031;
-    ri2031.code = "invalid_type";
-    ri2031.expected = "number";
-    ri2031.input = v;
-    iss.push_back(std::move(ri2031)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2012;
+    ri2012.code = "invalid_type";
+    ri2012.expected = "array";
+    ri2012.input = v;
+    iss.push_back(std::move(ri2012)); }
+  } else {
+    nlohmann::json arr2008 = nlohmann::json::array();
+    for (std::size_t i2009 = 0; i2009 < v->size(); ++i2009) {
+      const std::size_t f2010 = iss.size();
+      JsValue x2011 = p483(JsValue((*v)[i2009]), iss);
+      if (iss.size() > f2010) detail::prefix(iss, f2010, static_cast<std::int64_t>(i2009));
+      arr2008.push_back(x2011.has_value() ? std::move(*x2011) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2008);
   }
   return v;
 }
 static JsValue p483(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2037;
-    ri2037.code = "invalid_type";
-    ri2037.expected = "string";
-    ri2037.input = v;
-    iss.push_back(std::move(ri2037)); }
+  { RawIssue ri2007;
+    ri2007.code = "invalid_type";
+    ri2007.expected = "string";
+    ri2007.input = v;
+    iss.push_back(std::move(ri2007)); }
   }
   return v;
 }
 static JsValue p484(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2047;
-    ri2047.code = "invalid_type";
-    ri2047.expected = "array";
-    ri2047.input = v;
-    iss.push_back(std::move(ri2047)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2027;
+    ri2027.code = "invalid_type";
+    ri2027.expected = "object";
+    ri2027.input = v;
+    iss.push_back(std::move(ri2027)); }
   } else {
-    nlohmann::json arr2043 = nlohmann::json::array();
-    for (std::size_t i2044 = 0; i2044 < v->size(); ++i2044) {
-      const std::size_t f2045 = iss.size();
-      JsValue x2046 = p478(JsValue((*v)[i2044]), iss);
-      if (iss.size() > f2045) detail::prefix(iss, f2045, static_cast<std::int64_t>(i2044));
-      arr2043.push_back(x2046.has_value() ? std::move(*x2046) : nlohmann::json(nullptr));
+    nlohmann::json obj2026 = nlohmann::json::object();
+    { const auto it2029 = v->find("id");
+      const bool pres2030 = (it2029 != v->end());
+      const std::size_t f2031 = iss.size();
+      JsValue x2032 = p485(pres2030 ? JsValue(*it2029) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2031) { detail::prefix(iss, f2031, std::string("id")); }
+      else if (!pres2030) {
+  { RawIssue ri2033;
+    ri2033.code = "invalid_type";
+    ri2033.expected = "nonoptional";
+    ri2033.path = {std::string("id")};
+    ri2033.input = std::nullopt;
+    iss.push_back(std::move(ri2033)); }
+      }
+      if (pres2030 && x2032.has_value()) obj2026["id"] = std::move(*x2032);
     }
-    v = std::move(arr2043);
+    { const auto it2035 = v->find("projectId");
+      const bool pres2036 = (it2035 != v->end());
+      const std::size_t f2037 = iss.size();
+      JsValue x2038 = p486(pres2036 ? JsValue(*it2035) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2037) { detail::prefix(iss, f2037, std::string("projectId")); }
+      else if (!pres2036) {
+  { RawIssue ri2039;
+    ri2039.code = "invalid_type";
+    ri2039.expected = "nonoptional";
+    ri2039.path = {std::string("projectId")};
+    ri2039.input = std::nullopt;
+    iss.push_back(std::move(ri2039)); }
+      }
+      if (pres2036 && x2038.has_value()) obj2026["projectId"] = std::move(*x2038);
+    }
+    { const auto it2041 = v->find("name");
+      const bool pres2042 = (it2041 != v->end());
+      const std::size_t f2043 = iss.size();
+      JsValue x2044 = p487(pres2042 ? JsValue(*it2041) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2043) { detail::prefix(iss, f2043, std::string("name")); }
+      else if (!pres2042) {
+  { RawIssue ri2045;
+    ri2045.code = "invalid_type";
+    ri2045.expected = "nonoptional";
+    ri2045.path = {std::string("name")};
+    ri2045.input = std::nullopt;
+    iss.push_back(std::move(ri2045)); }
+      }
+      if (pres2042 && x2044.has_value()) obj2026["name"] = std::move(*x2044);
+    }
+    { const auto it2046 = v->find("document");
+      const bool pres2047 = (it2046 != v->end());
+      const std::size_t f2048 = iss.size();
+      JsValue x2049 = p0(pres2047 ? JsValue(*it2046) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2048) { detail::prefix(iss, f2048, std::string("document")); }
+      else if (!pres2047) {
+  { RawIssue ri2050;
+    ri2050.code = "invalid_type";
+    ri2050.expected = "nonoptional";
+    ri2050.path = {std::string("document")};
+    ri2050.input = std::nullopt;
+    iss.push_back(std::move(ri2050)); }
+      }
+      if (pres2047 && x2049.has_value()) obj2026["document"] = std::move(*x2049);
+    }
+    { const auto it2052 = v->find("timelineId");
+      const bool pres2053 = (it2052 != v->end());
+      const std::size_t f2054 = iss.size();
+      JsValue x2055 = p488(pres2053 ? JsValue(*it2052) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2054) { if (pres2053) detail::prefix(iss, f2054, std::string("timelineId")); else iss.resize(f2054); }
+      if (x2055.has_value()) obj2026["timelineId"] = std::move(*x2055);
+    }
+    { const auto it2057 = v->find("createdAt");
+      const bool pres2058 = (it2057 != v->end());
+      const std::size_t f2059 = iss.size();
+      JsValue x2060 = p490(pres2058 ? JsValue(*it2057) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2059) { detail::prefix(iss, f2059, std::string("createdAt")); }
+      else if (!pres2058) {
+  { RawIssue ri2061;
+    ri2061.code = "invalid_type";
+    ri2061.expected = "nonoptional";
+    ri2061.path = {std::string("createdAt")};
+    ri2061.input = std::nullopt;
+    iss.push_back(std::move(ri2061)); }
+      }
+      if (pres2058 && x2060.has_value()) obj2026["createdAt"] = std::move(*x2060);
+    }
+    { const auto it2063 = v->find("updatedAt");
+      const bool pres2064 = (it2063 != v->end());
+      const std::size_t f2065 = iss.size();
+      JsValue x2066 = p491(pres2064 ? JsValue(*it2063) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2065) { detail::prefix(iss, f2065, std::string("updatedAt")); }
+      else if (!pres2064) {
+  { RawIssue ri2067;
+    ri2067.code = "invalid_type";
+    ri2067.expected = "nonoptional";
+    ri2067.path = {std::string("updatedAt")};
+    ri2067.input = std::nullopt;
+    iss.push_back(std::move(ri2067)); }
+      }
+      if (pres2064 && x2066.has_value()) obj2026["updatedAt"] = std::move(*x2066);
+    }
+    v = std::move(obj2026);
   }
   return v;
 }
 static JsValue p485(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2049;
-    ri2049.code = "invalid_type";
-    ri2049.expected = "object";
-    ri2049.input = v;
-    iss.push_back(std::move(ri2049)); }
-  } else {
-    nlohmann::json obj2048 = nlohmann::json::object();
-    { const auto it2055 = v->find("name");
-      const bool pres2056 = (it2055 != v->end());
-      const std::size_t f2057 = iss.size();
-      JsValue x2058 = p486(pres2056 ? JsValue(*it2055) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2057) { if (pres2056) detail::prefix(iss, f2057, std::string("name")); else iss.resize(f2057); }
-      if (x2058.has_value()) obj2048["name"] = std::move(*x2058);
-    }
-    { const auto it3678 = v->find("document");
-      const bool pres3679 = (it3678 != v->end());
-      const std::size_t f3680 = iss.size();
-      JsValue x3681 = p488(pres3679 ? JsValue(*it3678) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3680) { if (pres3679) detail::prefix(iss, f3680, std::string("document")); else iss.resize(f3680); }
-      if (x3681.has_value()) obj2048["document"] = std::move(*x3681);
-    }
-    { const auto it3683 = v->find("timelineId");
-      const bool pres3684 = (it3683 != v->end());
-      const std::size_t f3685 = iss.size();
-      JsValue x3686 = p801(pres3684 ? JsValue(*it3683) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3685) { if (pres3684) detail::prefix(iss, f3685, std::string("timelineId")); else iss.resize(f3685); }
-      if (x3686.has_value()) obj2048["timelineId"] = std::move(*x3686);
-    }
-    v = std::move(obj2048);
-  }
-  bool ab3687 = detail::aborted(iss, from);
-  if (!ab3687) {
-    if (!rules::hasAnyField(v)) {
-    { RawIssue ri3688;
-      ri3688.code = "custom";
-      ri3688.path = {};
-      ri3688.input = v;
-      ri3688.continueFlag = true;
-      ri3688.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("At least one field must be provided"); };
-      iss.push_back(std::move(ri3688)); }
-    }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2028;
+    ri2028.code = "invalid_type";
+    ri2028.expected = "string";
+    ri2028.input = v;
+    iss.push_back(std::move(ri2028)); }
   }
   return v;
 }
 static JsValue p486(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p487(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2034;
+    ri2034.code = "invalid_type";
+    ri2034.expected = "string";
+    ri2034.input = v;
+    iss.push_back(std::move(ri2034)); }
+  }
   return v;
 }
 static JsValue p487(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2050;
-    ri2050.code = "invalid_type";
-    ri2050.expected = "string";
-    ri2050.input = v;
-    iss.push_back(std::move(ri2050)); }
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len2052 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len2052 < 1U) {
-    { RawIssue ri2053;
-      ri2053.code = "too_small";
-      ri2053.origin = detail::lengthOrigin(v);
-      ri2053.minimum = 1.0;
-      ri2053.inclusive = true;
-      ri2053.input = v;
-      ri2053.continueFlag = true;
-      iss.push_back(std::move(ri2053)); }
-    }
+  { RawIssue ri2040;
+    ri2040.code = "invalid_type";
+    ri2040.expected = "string";
+    ri2040.input = v;
+    iss.push_back(std::move(ri2040)); }
   }
   return v;
 }
@@ -9802,619 +9793,174 @@ static JsValue p488(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p489(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2060;
-    ri2060.code = "invalid_type";
-    ri2060.expected = "object";
-    ri2060.input = v;
-    iss.push_back(std::move(ri2060)); }
-  } else {
-    nlohmann::json obj2059 = nlohmann::json::object();
-    { const auto it3329 = v->find("screenplay");
-      const bool pres3330 = (it3329 != v->end());
-      const std::size_t f3331 = iss.size();
-      JsValue x3332 = p490(pres3330 ? JsValue(*it3329) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3331) { detail::prefix(iss, f3331, std::string("screenplay")); }
-      else if (!pres3330) {
-  { RawIssue ri3333;
-    ri3333.code = "invalid_type";
-    ri3333.expected = "nonoptional";
-    ri3333.path = {std::string("screenplay")};
-    ri3333.input = std::nullopt;
-    iss.push_back(std::move(ri3333)); }
-      }
-      if (pres3330 && x3332.has_value()) obj2059["screenplay"] = std::move(*x3332);
-    }
-    { const auto it3339 = v->find("shots");
-      const bool pres3340 = (it3339 != v->end());
-      const std::size_t f3341 = iss.size();
-      JsValue x3342 = p738(pres3340 ? JsValue(*it3339) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3341) { detail::prefix(iss, f3341, std::string("shots")); }
-      else if (!pres3340) {
-  { RawIssue ri3343;
-    ri3343.code = "invalid_type";
-    ri3343.expected = "nonoptional";
-    ri3343.path = {std::string("shots")};
-    ri3343.input = std::nullopt;
-    iss.push_back(std::move(ri3343)); }
-      }
-      if (pres3340 && x3342.has_value()) obj2059["shots"] = std::move(*x3342);
-    }
-    { const auto it3344 = v->find("brief");
-      const bool pres3345 = (it3344 != v->end());
-      const std::size_t f3346 = iss.size();
-      JsValue x3347 = p376(pres3345 ? JsValue(*it3344) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3346) { detail::prefix(iss, f3346, std::string("brief")); }
-      else if (!pres3345) {
-  { RawIssue ri3348;
-    ri3348.code = "invalid_type";
-    ri3348.expected = "nonoptional";
-    ri3348.path = {std::string("brief")};
-    ri3348.input = std::nullopt;
-    iss.push_back(std::move(ri3348)); }
-      }
-      if (pres3345 && x3347.has_value()) obj2059["brief"] = std::move(*x3347);
-    }
-    { const auto it3349 = v->find("style");
-      const bool pres3350 = (it3349 != v->end());
-      const std::size_t f3351 = iss.size();
-      JsValue x3352 = p377(pres3350 ? JsValue(*it3349) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3351) { detail::prefix(iss, f3351, std::string("style")); }
-      else if (!pres3350) {
-  { RawIssue ri3353;
-    ri3353.code = "invalid_type";
-    ri3353.expected = "nonoptional";
-    ri3353.path = {std::string("style")};
-    ri3353.input = std::nullopt;
-    iss.push_back(std::move(ri3353)); }
-      }
-      if (pres3350 && x3352.has_value()) obj2059["style"] = std::move(*x3352);
-    }
-    { const auto it3359 = v->find("entityIds");
-      const bool pres3360 = (it3359 != v->end());
-      const std::size_t f3361 = iss.size();
-      JsValue x3362 = p739(pres3360 ? JsValue(*it3359) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3361) detail::prefix(iss, f3361, std::string("entityIds"));
-      if (x3362.has_value()) obj2059["entityIds"] = std::move(*x3362);
-    }
-    { const auto it3363 = v->find("look_preset_ids");
-      const bool pres3364 = (it3363 != v->end());
-      const std::size_t f3365 = iss.size();
-      JsValue x3366 = p741(pres3364 ? JsValue(*it3363) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3365) { if (pres3364) detail::prefix(iss, f3365, std::string("look_preset_ids")); else iss.resize(f3365); }
-      if (x3366.has_value()) obj2059["look_preset_ids"] = std::move(*x3366);
-    }
-    { const auto it3367 = v->find("aspectRatio");
-      const bool pres3368 = (it3367 != v->end());
-      const std::size_t f3369 = iss.size();
-      JsValue x3370 = p382(pres3368 ? JsValue(*it3367) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3369) { detail::prefix(iss, f3369, std::string("aspectRatio")); }
-      else if (!pres3368) {
-  { RawIssue ri3371;
-    ri3371.code = "invalid_type";
-    ri3371.expected = "nonoptional";
-    ri3371.path = {std::string("aspectRatio")};
-    ri3371.input = std::nullopt;
-    iss.push_back(std::move(ri3371)); }
-      }
-      if (pres3368 && x3370.has_value()) obj2059["aspectRatio"] = std::move(*x3370);
-    }
-    { const auto it3372 = v->find("setupStage");
-      const bool pres3373 = (it3372 != v->end());
-      const std::size_t f3374 = iss.size();
-      JsValue x3375 = p742(pres3373 ? JsValue(*it3372) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3374) detail::prefix(iss, f3374, std::string("setupStage"));
-      if (x3375.has_value()) obj2059["setupStage"] = std::move(*x3375);
-    }
-    { const auto it3376 = v->find("genre");
-      const bool pres3377 = (it3376 != v->end());
-      const std::size_t f3378 = iss.size();
-      JsValue x3379 = p743(pres3377 ? JsValue(*it3376) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3378) detail::prefix(iss, f3378, std::string("genre"));
-      if (x3379.has_value()) obj2059["genre"] = std::move(*x3379);
-    }
-    { const auto it3401 = v->find("directorModel");
-      const bool pres3402 = (it3401 != v->end());
-      const std::size_t f3403 = iss.size();
-      JsValue x3404 = p744(pres3402 ? JsValue(*it3401) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3403) { detail::prefix(iss, f3403, std::string("directorModel")); }
-      else if (!pres3402) {
-  { RawIssue ri3405;
-    ri3405.code = "invalid_type";
-    ri3405.expected = "nonoptional";
-    ri3405.path = {std::string("directorModel")};
-    ri3405.input = std::nullopt;
-    iss.push_back(std::move(ri3405)); }
-      }
-      if (pres3402 && x3404.has_value()) obj2059["directorModel"] = std::move(*x3404);
-    }
-    { const auto it3406 = v->find("imageModel");
-      const bool pres3407 = (it3406 != v->end());
-      const std::size_t f3408 = iss.size();
-      JsValue x3409 = p747(pres3407 ? JsValue(*it3406) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3408) { detail::prefix(iss, f3408, std::string("imageModel")); }
-      else if (!pres3407) {
-  { RawIssue ri3410;
-    ri3410.code = "invalid_type";
-    ri3410.expected = "nonoptional";
-    ri3410.path = {std::string("imageModel")};
-    ri3410.input = std::nullopt;
-    iss.push_back(std::move(ri3410)); }
-      }
-      if (pres3407 && x3409.has_value()) obj2059["imageModel"] = std::move(*x3409);
-    }
-    { const auto it3411 = v->find("videoModel");
-      const bool pres3412 = (it3411 != v->end());
-      const std::size_t f3413 = iss.size();
-      JsValue x3414 = p748(pres3412 ? JsValue(*it3411) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3413) { detail::prefix(iss, f3413, std::string("videoModel")); }
-      else if (!pres3412) {
-  { RawIssue ri3415;
-    ri3415.code = "invalid_type";
-    ri3415.expected = "nonoptional";
-    ri3415.path = {std::string("videoModel")};
-    ri3415.input = std::nullopt;
-    iss.push_back(std::move(ri3415)); }
-      }
-      if (pres3412 && x3414.has_value()) obj2059["videoModel"] = std::move(*x3414);
-    }
-    { const auto it3416 = v->find("templateId");
-      const bool pres3417 = (it3416 != v->end());
-      const std::size_t f3418 = iss.size();
-      JsValue x3419 = p749(pres3417 ? JsValue(*it3416) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3418) { if (pres3417) detail::prefix(iss, f3418, std::string("templateId")); else iss.resize(f3418); }
-      if (x3419.has_value()) obj2059["templateId"] = std::move(*x3419);
-    }
-    { const auto it3420 = v->find("recastKey");
-      const bool pres3421 = (it3420 != v->end());
-      const std::size_t f3422 = iss.size();
-      JsValue x3423 = p751(pres3421 ? JsValue(*it3420) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3422) { if (pres3421) detail::prefix(iss, f3422, std::string("recastKey")); else iss.resize(f3422); }
-      if (x3423.has_value()) obj2059["recastKey"] = std::move(*x3423);
-    }
-    { const auto it3446 = v->find("importSource");
-      const bool pres3447 = (it3446 != v->end());
-      const std::size_t f3448 = iss.size();
-      JsValue x3449 = p753(pres3447 ? JsValue(*it3446) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3448) { if (pres3447) detail::prefix(iss, f3448, std::string("importSource")); else iss.resize(f3448); }
-      if (x3449.has_value()) obj2059["importSource"] = std::move(*x3449);
-    }
-    { const auto it3450 = v->find("setupShotCount");
-      const bool pres3451 = (it3450 != v->end());
-      const std::size_t f3452 = iss.size();
-      JsValue x3453 = p756(pres3451 ? JsValue(*it3450) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3452) { if (pres3451) detail::prefix(iss, f3452, std::string("setupShotCount")); else iss.resize(f3452); }
-      if (x3453.has_value()) obj2059["setupShotCount"] = std::move(*x3453);
-    }
-    { const auto it3454 = v->find("setupDirectedFrom");
-      const bool pres3455 = (it3454 != v->end());
-      const std::size_t f3456 = iss.size();
-      JsValue x3457 = p757(pres3455 ? JsValue(*it3454) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3456) { if (pres3455) detail::prefix(iss, f3456, std::string("setupDirectedFrom")); else iss.resize(f3456); }
-      if (x3457.has_value()) obj2059["setupDirectedFrom"] = std::move(*x3457);
-    }
-    { const auto it3545 = v->find("creative_context");
-      const bool pres3546 = (it3545 != v->end());
-      const std::size_t f3547 = iss.size();
-      JsValue x3548 = p759(pres3546 ? JsValue(*it3545) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3547) { if (pres3546) detail::prefix(iss, f3547, std::string("creative_context")); else iss.resize(f3547); }
-      if (x3548.has_value()) obj2059["creative_context"] = std::move(*x3548);
-    }
-    { const auto it3595 = v->find("one_take");
-      const bool pres3596 = (it3595 != v->end());
-      const std::size_t f3597 = iss.size();
-      JsValue x3598 = p776(pres3596 ? JsValue(*it3595) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3597) { if (pres3596) detail::prefix(iss, f3597, std::string("one_take")); else iss.resize(f3597); }
-      if (x3598.has_value()) obj2059["one_take"] = std::move(*x3598);
-    }
-    { const auto it3672 = v->find("scene_clips");
-      const bool pres3673 = (it3672 != v->end());
-      const std::size_t f3674 = iss.size();
-      JsValue x3675 = p791(pres3673 ? JsValue(*it3672) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3674) { if (pres3673) detail::prefix(iss, f3674, std::string("scene_clips")); else iss.resize(f3674); }
-      if (x3675.has_value()) obj2059["scene_clips"] = std::move(*x3675);
-    }
-    std::vector<std::string> un3676;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys78().contains(k)) continue;
-      un3676.push_back(k);
-    }
-    if (!un3676.empty()) {
-  { RawIssue ri3677;
-    ri3677.code = "unrecognized_keys";
-    ri3677.keys = std::move(un3676);
-    ri3677.input = v;
-    iss.push_back(std::move(ri3677)); }
-    }
-    v = std::move(obj2059);
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2051;
+    ri2051.code = "invalid_type";
+    ri2051.expected = "string";
+    ri2051.input = v;
+    iss.push_back(std::move(ri2051)); }
   }
   return v;
 }
 static JsValue p490(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p491(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2056;
+    ri2056.code = "invalid_type";
+    ri2056.expected = "string";
+    ri2056.input = v;
+    iss.push_back(std::move(ri2056)); }
+  }
   return v;
 }
 static JsValue p491(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
+  if (!v.has_value() || !v->is_string()) {
   { RawIssue ri2062;
     ri2062.code = "invalid_type";
-    ri2062.expected = "object";
+    ri2062.expected = "string";
     ri2062.input = v;
     iss.push_back(std::move(ri2062)); }
-  } else {
-    nlohmann::json obj2061 = nlohmann::json::object();
-    { const auto it2063 = v->find("type");
-      const bool pres2064 = (it2063 != v->end());
-      const std::size_t f2065 = iss.size();
-      JsValue x2066 = p3(pres2064 ? JsValue(*it2063) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2065) { detail::prefix(iss, f2065, std::string("type")); }
-      else if (!pres2064) {
-  { RawIssue ri2067;
-    ri2067.code = "invalid_type";
-    ri2067.expected = "nonoptional";
-    ri2067.path = {std::string("type")};
-    ri2067.input = std::nullopt;
-    iss.push_back(std::move(ri2067)); }
-      }
-      if (pres2064 && x2066.has_value()) obj2061["type"] = std::move(*x2066);
-    }
-    { const auto it2068 = v->find("id");
-      const bool pres2069 = (it2068 != v->end());
-      const std::size_t f2070 = iss.size();
-      JsValue x2071 = p4(pres2069 ? JsValue(*it2068) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2070) { detail::prefix(iss, f2070, std::string("id")); }
-      else if (!pres2069) {
-  { RawIssue ri2072;
-    ri2072.code = "invalid_type";
-    ri2072.expected = "nonoptional";
-    ri2072.path = {std::string("id")};
-    ri2072.input = std::nullopt;
-    iss.push_back(std::move(ri2072)); }
-      }
-      if (pres2069 && x2071.has_value()) obj2061["id"] = std::move(*x2071);
-    }
-    { const auto it2073 = v->find("title");
-      const bool pres2074 = (it2073 != v->end());
-      const std::size_t f2075 = iss.size();
-      JsValue x2076 = p5(pres2074 ? JsValue(*it2073) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2075) { detail::prefix(iss, f2075, std::string("title")); }
-      else if (!pres2074) {
-  { RawIssue ri2077;
-    ri2077.code = "invalid_type";
-    ri2077.expected = "nonoptional";
-    ri2077.path = {std::string("title")};
-    ri2077.input = std::nullopt;
-    iss.push_back(std::move(ri2077)); }
-      }
-      if (pres2074 && x2076.has_value()) obj2061["title"] = std::move(*x2076);
-    }
-    { const auto it3184 = v->find("shots");
-      const bool pres3185 = (it3184 != v->end());
-      const std::size_t f3186 = iss.size();
-      JsValue x3187 = p492(pres3185 ? JsValue(*it3184) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3186) { detail::prefix(iss, f3186, std::string("shots")); }
-      else if (!pres3185) {
-  { RawIssue ri3188;
-    ri3188.code = "invalid_type";
-    ri3188.expected = "nonoptional";
-    ri3188.path = {std::string("shots")};
-    ri3188.input = std::nullopt;
-    iss.push_back(std::move(ri3188)); }
-      }
-      if (pres3185 && x3187.has_value()) obj2061["shots"] = std::move(*x3187);
-    }
-    { const auto it3189 = v->find("script_id");
-      const bool pres3190 = (it3189 != v->end());
-      const std::size_t f3191 = iss.size();
-      JsValue x3192 = p715(pres3190 ? JsValue(*it3189) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3191) { if (pres3190) detail::prefix(iss, f3191, std::string("script_id")); else iss.resize(f3191); }
-      if (x3192.has_value()) obj2061["script_id"] = std::move(*x3192);
-    }
-    { const auto it3193 = v->find("genre");
-      const bool pres3194 = (it3193 != v->end());
-      const std::size_t f3195 = iss.size();
-      JsValue x3196 = p717(pres3194 ? JsValue(*it3193) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3195) { if (pres3194) detail::prefix(iss, f3195, std::string("genre")); else iss.resize(f3195); }
-      if (x3196.has_value()) obj2061["genre"] = std::move(*x3196);
-    }
-    { const auto it3259 = v->find("motion_design");
-      const bool pres3260 = (it3259 != v->end());
-      const std::size_t f3261 = iss.size();
-      JsValue x3262 = p718(pres3260 ? JsValue(*it3259) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3261) { if (pres3260) detail::prefix(iss, f3261, std::string("motion_design")); else iss.resize(f3261); }
-      if (x3262.has_value()) obj2061["motion_design"] = std::move(*x3262);
-    }
-    { const auto it3293 = v->find("scenes");
-      const bool pres3294 = (it3293 != v->end());
-      const std::size_t f3295 = iss.size();
-      JsValue x3296 = p729(pres3294 ? JsValue(*it3293) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3295) { if (pres3294) detail::prefix(iss, f3295, std::string("scenes")); else iss.resize(f3295); }
-      if (x3296.has_value()) obj2061["scenes"] = std::move(*x3296);
-    }
-    { const auto it3323 = v->find("acts");
-      const bool pres3324 = (it3323 != v->end());
-      const std::size_t f3325 = iss.size();
-      JsValue x3326 = p734(pres3324 ? JsValue(*it3323) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3325) { if (pres3324) detail::prefix(iss, f3325, std::string("acts")); else iss.resize(f3325); }
-      if (x3326.has_value()) obj2061["acts"] = std::move(*x3326);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys52().contains(k)) continue;
-      obj2061[k] = val;
-    }
-    v = std::move(obj2061);
-  }
-  bool ab3327 = detail::aborted(iss, from);
-  if (!ab3327) {
-    rules::screenplayReferences(v, RefinementContext{iss, v});
   }
   return v;
 }
 static JsValue p492(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3183;
-    ri3183.code = "invalid_type";
-    ri3183.expected = "array";
-    ri3183.input = v;
-    iss.push_back(std::move(ri3183)); }
-  } else {
-    nlohmann::json arr3179 = nlohmann::json::array();
-    for (std::size_t i3180 = 0; i3180 < v->size(); ++i3180) {
-      const std::size_t f3181 = iss.size();
-      JsValue x3182 = p493(JsValue((*v)[i3180]), iss);
-      if (iss.size() > f3181) detail::prefix(iss, f3181, static_cast<std::int64_t>(i3180));
-      arr3179.push_back(x3182.has_value() ? std::move(*x3182) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3179);
-  }
-  return v;
-}
-static JsValue p493(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2079;
-    ri2079.code = "invalid_type";
-    ri2079.expected = "object";
-    ri2079.input = v;
-    iss.push_back(std::move(ri2079)); }
+  { RawIssue ri2069;
+    ri2069.code = "invalid_type";
+    ri2069.expected = "object";
+    ri2069.input = v;
+    iss.push_back(std::move(ri2069)); }
   } else {
-    nlohmann::json obj2078 = nlohmann::json::object();
-    { const auto it2080 = v->find("type");
-      const bool pres2081 = (it2080 != v->end());
-      const std::size_t f2082 = iss.size();
-      JsValue x2083 = p8(pres2081 ? JsValue(*it2080) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2082) { detail::prefix(iss, f2082, std::string("type")); }
-      else if (!pres2081) {
-  { RawIssue ri2084;
-    ri2084.code = "invalid_type";
-    ri2084.expected = "nonoptional";
-    ri2084.path = {std::string("type")};
-    ri2084.input = std::nullopt;
-    iss.push_back(std::move(ri2084)); }
+    nlohmann::json obj2068 = nlohmann::json::object();
+    { const auto it2071 = v->find("id");
+      const bool pres2072 = (it2071 != v->end());
+      const std::size_t f2073 = iss.size();
+      JsValue x2074 = p493(pres2072 ? JsValue(*it2071) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2073) { detail::prefix(iss, f2073, std::string("id")); }
+      else if (!pres2072) {
+  { RawIssue ri2075;
+    ri2075.code = "invalid_type";
+    ri2075.expected = "nonoptional";
+    ri2075.path = {std::string("id")};
+    ri2075.input = std::nullopt;
+    iss.push_back(std::move(ri2075)); }
       }
-      if (pres2081 && x2083.has_value()) obj2078["type"] = std::move(*x2083);
+      if (pres2072 && x2074.has_value()) obj2068["id"] = std::move(*x2074);
     }
-    { const auto it2085 = v->find("id");
-      const bool pres2086 = (it2085 != v->end());
-      const std::size_t f2087 = iss.size();
-      JsValue x2088 = p9(pres2086 ? JsValue(*it2085) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2087) { detail::prefix(iss, f2087, std::string("id")); }
-      else if (!pres2086) {
-  { RawIssue ri2089;
-    ri2089.code = "invalid_type";
-    ri2089.expected = "nonoptional";
-    ri2089.path = {std::string("id")};
-    ri2089.input = std::nullopt;
-    iss.push_back(std::move(ri2089)); }
+    { const auto it2077 = v->find("projectId");
+      const bool pres2078 = (it2077 != v->end());
+      const std::size_t f2079 = iss.size();
+      JsValue x2080 = p494(pres2078 ? JsValue(*it2077) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2079) { detail::prefix(iss, f2079, std::string("projectId")); }
+      else if (!pres2078) {
+  { RawIssue ri2081;
+    ri2081.code = "invalid_type";
+    ri2081.expected = "nonoptional";
+    ri2081.path = {std::string("projectId")};
+    ri2081.input = std::nullopt;
+    iss.push_back(std::move(ri2081)); }
       }
-      if (pres2086 && x2088.has_value()) obj2078["id"] = std::move(*x2088);
+      if (pres2078 && x2080.has_value()) obj2068["projectId"] = std::move(*x2080);
     }
-    { const auto it2090 = v->find("index");
-      const bool pres2091 = (it2090 != v->end());
-      const std::size_t f2092 = iss.size();
-      JsValue x2093 = p10(pres2091 ? JsValue(*it2090) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2092) { detail::prefix(iss, f2092, std::string("index")); }
-      else if (!pres2091) {
-  { RawIssue ri2094;
-    ri2094.code = "invalid_type";
-    ri2094.expected = "nonoptional";
-    ri2094.path = {std::string("index")};
-    ri2094.input = std::nullopt;
-    iss.push_back(std::move(ri2094)); }
+    { const auto it2083 = v->find("name");
+      const bool pres2084 = (it2083 != v->end());
+      const std::size_t f2085 = iss.size();
+      JsValue x2086 = p495(pres2084 ? JsValue(*it2083) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2085) { detail::prefix(iss, f2085, std::string("name")); }
+      else if (!pres2084) {
+  { RawIssue ri2087;
+    ri2087.code = "invalid_type";
+    ri2087.expected = "nonoptional";
+    ri2087.path = {std::string("name")};
+    ri2087.input = std::nullopt;
+    iss.push_back(std::move(ri2087)); }
       }
-      if (pres2091 && x2093.has_value()) obj2078["index"] = std::move(*x2093);
+      if (pres2084 && x2086.has_value()) obj2068["name"] = std::move(*x2086);
     }
-    { const auto it2095 = v->find("action");
+    { const auto it2089 = v->find("shotCount");
+      const bool pres2090 = (it2089 != v->end());
+      const std::size_t f2091 = iss.size();
+      JsValue x2092 = p496(pres2090 ? JsValue(*it2089) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2091) { detail::prefix(iss, f2091, std::string("shotCount")); }
+      else if (!pres2090) {
+  { RawIssue ri2093;
+    ri2093.code = "invalid_type";
+    ri2093.expected = "nonoptional";
+    ri2093.path = {std::string("shotCount")};
+    ri2093.input = std::nullopt;
+    iss.push_back(std::move(ri2093)); }
+      }
+      if (pres2090 && x2092.has_value()) obj2068["shotCount"] = std::move(*x2092);
+    }
+    { const auto it2095 = v->find("updatedAt");
       const bool pres2096 = (it2095 != v->end());
       const std::size_t f2097 = iss.size();
-      JsValue x2098 = p11(pres2096 ? JsValue(*it2095) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2097) { detail::prefix(iss, f2097, std::string("action")); }
+      JsValue x2098 = p497(pres2096 ? JsValue(*it2095) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2097) { detail::prefix(iss, f2097, std::string("updatedAt")); }
       else if (!pres2096) {
   { RawIssue ri2099;
     ri2099.code = "invalid_type";
     ri2099.expected = "nonoptional";
-    ri2099.path = {std::string("action")};
+    ri2099.path = {std::string("updatedAt")};
     ri2099.input = std::nullopt;
     iss.push_back(std::move(ri2099)); }
       }
-      if (pres2096 && x2098.has_value()) obj2078["action"] = std::move(*x2098);
+      if (pres2096 && x2098.has_value()) obj2068["updatedAt"] = std::move(*x2098);
     }
-    { const auto it2109 = v->find("look_preset_ids");
-      const bool pres2110 = (it2109 != v->end());
-      const std::size_t f2111 = iss.size();
-      JsValue x2112 = p494(pres2110 ? JsValue(*it2109) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2111) { if (pres2110) detail::prefix(iss, f2111, std::string("look_preset_ids")); else iss.resize(f2111); }
-      if (x2112.has_value()) obj2078["look_preset_ids"] = std::move(*x2112);
-    }
-    { const auto it2113 = v->find("status");
-      const bool pres2114 = (it2113 != v->end());
-      const std::size_t f2115 = iss.size();
-      JsValue x2116 = p15(pres2114 ? JsValue(*it2113) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2115) { detail::prefix(iss, f2115, std::string("status")); }
-      else if (!pres2114) {
-  { RawIssue ri2117;
-    ri2117.code = "invalid_type";
-    ri2117.expected = "nonoptional";
-    ri2117.path = {std::string("status")};
-    ri2117.input = std::nullopt;
-    iss.push_back(std::move(ri2117)); }
-      }
-      if (pres2114 && x2116.has_value()) obj2078["status"] = std::move(*x2116);
-    }
-    { const auto it2118 = v->find("failure_reason");
-      const bool pres2119 = (it2118 != v->end());
-      const std::size_t f2120 = iss.size();
-      JsValue x2121 = p496(pres2119 ? JsValue(*it2118) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2120) { if (pres2119) detail::prefix(iss, f2120, std::string("failure_reason")); else iss.resize(f2120); }
-      if (x2121.has_value()) obj2078["failure_reason"] = std::move(*x2121);
-    }
-    { const auto it2122 = v->find("slug");
-      const bool pres2123 = (it2122 != v->end());
-      const std::size_t f2124 = iss.size();
-      JsValue x2125 = p497(pres2123 ? JsValue(*it2122) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2124) { if (pres2123) detail::prefix(iss, f2124, std::string("slug")); else iss.resize(f2124); }
-      if (x2125.has_value()) obj2078["slug"] = std::move(*x2125);
-    }
-    { const auto it2126 = v->find("motion");
-      const bool pres2127 = (it2126 != v->end());
-      const std::size_t f2128 = iss.size();
-      JsValue x2129 = p498(pres2127 ? JsValue(*it2126) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2128) { if (pres2127) detail::prefix(iss, f2128, std::string("motion")); else iss.resize(f2128); }
-      if (x2129.has_value()) obj2078["motion"] = std::move(*x2129);
-    }
-    { const auto it2130 = v->find("end_state");
-      const bool pres2131 = (it2130 != v->end());
-      const std::size_t f2132 = iss.size();
-      JsValue x2133 = p499(pres2131 ? JsValue(*it2130) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2132) { if (pres2131) detail::prefix(iss, f2132, std::string("end_state")); else iss.resize(f2132); }
-      if (x2133.has_value()) obj2078["end_state"] = std::move(*x2133);
-    }
-    { const auto it2134 = v->find("sound");
-      const bool pres2135 = (it2134 != v->end());
-      const std::size_t f2136 = iss.size();
-      JsValue x2137 = p500(pres2135 ? JsValue(*it2134) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2136) { if (pres2135) detail::prefix(iss, f2136, std::string("sound")); else iss.resize(f2136); }
-      if (x2137.has_value()) obj2078["sound"] = std::move(*x2137);
-    }
-    { const auto it2165 = v->find("camera");
-      const bool pres2166 = (it2165 != v->end());
-      const std::size_t f2167 = iss.size();
-      JsValue x2168 = p501(pres2166 ? JsValue(*it2165) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2167) { if (pres2166) detail::prefix(iss, f2167, std::string("camera")); else iss.resize(f2167); }
-      if (x2168.has_value()) obj2078["camera"] = std::move(*x2168);
-    }
-    { const auto it2357 = v->find("graphics");
-      const bool pres2358 = (it2357 != v->end());
-      const std::size_t f2359 = iss.size();
-      JsValue x2360 = p510(pres2358 ? JsValue(*it2357) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2359) { if (pres2358) detail::prefix(iss, f2359, std::string("graphics")); else iss.resize(f2359); }
-      if (x2360.has_value()) obj2078["graphics"] = std::move(*x2360);
-    }
-    { const auto it2361 = v->find("duration_seconds");
-      const bool pres2362 = (it2361 != v->end());
-      const std::size_t f2363 = iss.size();
-      JsValue x2364 = p554(pres2362 ? JsValue(*it2361) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2363) { if (pres2362) detail::prefix(iss, f2363, std::string("duration_seconds")); else iss.resize(f2363); }
-      if (x2364.has_value()) obj2078["duration_seconds"] = std::move(*x2364);
-    }
-    { const auto it2879 = v->find("keyframe");
-      const bool pres2880 = (it2879 != v->end());
-      const std::size_t f2881 = iss.size();
-      JsValue x2882 = p555(pres2880 ? JsValue(*it2879) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2881) { if (pres2880) detail::prefix(iss, f2881, std::string("keyframe")); else iss.resize(f2881); }
-      if (x2882.has_value()) obj2078["keyframe"] = std::move(*x2882);
-    }
-    { const auto it2883 = v->find("clip");
-      const bool pres2884 = (it2883 != v->end());
-      const std::size_t f2885 = iss.size();
-      JsValue x2886 = p658(pres2884 ? JsValue(*it2883) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2885) { if (pres2884) detail::prefix(iss, f2885, std::string("clip")); else iss.resize(f2885); }
-      if (x2886.has_value()) obj2078["clip"] = std::move(*x2886);
-    }
-    { const auto it2892 = v->find("keyframe_versions");
-      const bool pres2893 = (it2892 != v->end());
-      const std::size_t f2894 = iss.size();
-      JsValue x2895 = p660(pres2893 ? JsValue(*it2892) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2894) { if (pres2893) detail::prefix(iss, f2894, std::string("keyframe_versions")); else iss.resize(f2894); }
-      if (x2895.has_value()) obj2078["keyframe_versions"] = std::move(*x2895);
-    }
-    { const auto it2901 = v->find("clip_versions");
-      const bool pres2902 = (it2901 != v->end());
-      const std::size_t f2903 = iss.size();
-      JsValue x2904 = p662(pres2902 ? JsValue(*it2901) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2903) { if (pres2902) detail::prefix(iss, f2903, std::string("clip_versions")); else iss.resize(f2903); }
-      if (x2904.has_value()) obj2078["clip_versions"] = std::move(*x2904);
-    }
-    { const auto it2923 = v->find("still_model");
-      const bool pres2924 = (it2923 != v->end());
-      const std::size_t f2925 = iss.size();
-      JsValue x2926 = p664(pres2924 ? JsValue(*it2923) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2925) { if (pres2924) detail::prefix(iss, f2925, std::string("still_model")); else iss.resize(f2925); }
-      if (x2926.has_value()) obj2078["still_model"] = std::move(*x2926);
-    }
-    { const auto it2927 = v->find("clip_model");
-      const bool pres2928 = (it2927 != v->end());
-      const std::size_t f2929 = iss.size();
-      JsValue x2930 = p667(pres2928 ? JsValue(*it2927) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2929) { if (pres2928) detail::prefix(iss, f2929, std::string("clip_model")); else iss.resize(f2929); }
-      if (x2930.has_value()) obj2078["clip_model"] = std::move(*x2930);
-    }
-    { const auto it2936 = v->find("script_line_ids");
-      const bool pres2937 = (it2936 != v->end());
-      const std::size_t f2938 = iss.size();
-      JsValue x2939 = p668(pres2937 ? JsValue(*it2936) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2938) { if (pres2937) detail::prefix(iss, f2938, std::string("script_line_ids")); else iss.resize(f2938); }
-      if (x2939.has_value()) obj2078["script_line_ids"] = std::move(*x2939);
-    }
-    { const auto it2940 = v->find("script_text_snapshot");
-      const bool pres2941 = (it2940 != v->end());
-      const std::size_t f2942 = iss.size();
-      JsValue x2943 = p670(pres2941 ? JsValue(*it2940) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2942) { if (pres2941) detail::prefix(iss, f2942, std::string("script_text_snapshot")); else iss.resize(f2942); }
-      if (x2943.has_value()) obj2078["script_text_snapshot"] = std::move(*x2943);
-    }
-    { const auto it2944 = v->find("duration_source");
-      const bool pres2945 = (it2944 != v->end());
-      const std::size_t f2946 = iss.size();
-      JsValue x2947 = p671(pres2945 ? JsValue(*it2944) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2946) { if (pres2945) detail::prefix(iss, f2946, std::string("duration_source")); else iss.resize(f2946); }
-      if (x2947.has_value()) obj2078["duration_source"] = std::move(*x2947);
-    }
-    { const auto it2948 = v->find("render_mode");
-      const bool pres2949 = (it2948 != v->end());
-      const std::size_t f2950 = iss.size();
-      JsValue x2951 = p672(pres2949 ? JsValue(*it2948) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2950) { if (pres2949) detail::prefix(iss, f2950, std::string("render_mode")); else iss.resize(f2950); }
-      if (x2951.has_value()) obj2078["render_mode"] = std::move(*x2951);
-    }
-    { const auto it2952 = v->find("scene_id");
-      const bool pres2953 = (it2952 != v->end());
-      const std::size_t f2954 = iss.size();
-      JsValue x2955 = p673(pres2953 ? JsValue(*it2952) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2954) { if (pres2953) detail::prefix(iss, f2954, std::string("scene_id")); else iss.resize(f2954); }
-      if (x2955.has_value()) obj2078["scene_id"] = std::move(*x2955);
-    }
-    { const auto it3175 = v->find("production");
-      const bool pres3176 = (it3175 != v->end());
-      const std::size_t f3177 = iss.size();
-      JsValue x3178 = p674(pres3176 ? JsValue(*it3175) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3177) { if (pres3176) detail::prefix(iss, f3177, std::string("production")); else iss.resize(f3177); }
-      if (x3178.has_value()) obj2078["production"] = std::move(*x3178);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys44().contains(k)) continue;
-      obj2078[k] = val;
-    }
-    v = std::move(obj2078);
+    v = std::move(obj2068);
+  }
+  return v;
+}
+static JsValue p493(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2070;
+    ri2070.code = "invalid_type";
+    ri2070.expected = "string";
+    ri2070.input = v;
+    iss.push_back(std::move(ri2070)); }
   }
   return v;
 }
 static JsValue p494(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p495(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2076;
+    ri2076.code = "invalid_type";
+    ri2076.expected = "string";
+    ri2076.input = v;
+    iss.push_back(std::move(ri2076)); }
+  }
   return v;
 }
 static JsValue p495(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2082;
+    ri2082.code = "invalid_type";
+    ri2082.expected = "string";
+    ri2082.input = v;
+    iss.push_back(std::move(ri2082)); }
+  }
+  return v;
+}
+static JsValue p496(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!detail::finiteNumber(v).has_value()) {
+  { RawIssue ri2088;
+    ri2088.code = "invalid_type";
+    ri2088.expected = "number";
+    ri2088.input = v;
+    iss.push_back(std::move(ri2088)); }
+  }
+  return v;
+}
+static JsValue p497(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2094;
+    ri2094.code = "invalid_type";
+    ri2094.expected = "string";
+    ri2094.input = v;
+    iss.push_back(std::move(ri2094)); }
+  }
+  return v;
+}
+static JsValue p498(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_array()) {
   { RawIssue ri2104;
     ri2104.code = "invalid_type";
@@ -10425,51 +9971,87 @@ static JsValue p495(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
     nlohmann::json arr2100 = nlohmann::json::array();
     for (std::size_t i2101 = 0; i2101 < v->size(); ++i2101) {
       const std::size_t f2102 = iss.size();
-      JsValue x2103 = p14(JsValue((*v)[i2101]), iss);
+      JsValue x2103 = p492(JsValue((*v)[i2101]), iss);
       if (iss.size() > f2102) detail::prefix(iss, f2102, static_cast<std::int64_t>(i2101));
       arr2100.push_back(x2103.has_value() ? std::move(*x2103) : nlohmann::json(nullptr));
     }
     v = std::move(arr2100);
   }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len2106 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len2106 > 3U) {
-    { RawIssue ri2107;
-      ri2107.code = "too_big";
-      ri2107.origin = detail::lengthOrigin(v);
-      ri2107.maximum = 3.0;
-      ri2107.inclusive = true;
-      ri2107.input = v;
-      ri2107.continueFlag = true;
-      iss.push_back(std::move(ri2107)); }
+  return v;
+}
+static JsValue p499(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2106;
+    ri2106.code = "invalid_type";
+    ri2106.expected = "object";
+    ri2106.input = v;
+    iss.push_back(std::move(ri2106)); }
+  } else {
+    nlohmann::json obj2105 = nlohmann::json::object();
+    { const auto it2112 = v->find("name");
+      const bool pres2113 = (it2112 != v->end());
+      const std::size_t f2114 = iss.size();
+      JsValue x2115 = p500(pres2113 ? JsValue(*it2112) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2114) { if (pres2113) detail::prefix(iss, f2114, std::string("name")); else iss.resize(f2114); }
+      if (x2115.has_value()) obj2105["name"] = std::move(*x2115);
+    }
+    { const auto it3778 = v->find("document");
+      const bool pres3779 = (it3778 != v->end());
+      const std::size_t f3780 = iss.size();
+      JsValue x3781 = p502(pres3779 ? JsValue(*it3778) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3780) { if (pres3779) detail::prefix(iss, f3780, std::string("document")); else iss.resize(f3780); }
+      if (x3781.has_value()) obj2105["document"] = std::move(*x3781);
+    }
+    { const auto it3783 = v->find("timelineId");
+      const bool pres3784 = (it3783 != v->end());
+      const std::size_t f3785 = iss.size();
+      JsValue x3786 = p823(pres3784 ? JsValue(*it3783) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3785) { if (pres3784) detail::prefix(iss, f3785, std::string("timelineId")); else iss.resize(f3785); }
+      if (x3786.has_value()) obj2105["timelineId"] = std::move(*x3786);
+    }
+    v = std::move(obj2105);
+  }
+  bool ab3787 = detail::aborted(iss, from);
+  if (!ab3787) {
+    if (!rules::hasAnyField(v)) {
+    { RawIssue ri3788;
+      ri3788.code = "custom";
+      ri3788.path = {};
+      ri3788.input = v;
+      ri3788.continueFlag = true;
+      ri3788.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("At least one field must be provided"); };
+      iss.push_back(std::move(ri3788)); }
     }
   }
   return v;
 }
-static JsValue p496(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p17(std::move(v), iss); }
-  return v;
-}
-static JsValue p497(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p19(std::move(v), iss); }
-  return v;
-}
-static JsValue p498(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p21(std::move(v), iss); }
-  return v;
-}
-static JsValue p499(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p23(std::move(v), iss); }
-  return v;
-}
 static JsValue p500(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p25(std::move(v), iss); }
+  if (v.has_value()) { v = p501(std::move(v), iss); }
   return v;
 }
 static JsValue p501(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t f2164 = iss.size();
-  v = p27(std::move(v), iss);
-  if (iss.size() == f2164) { v = p502(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2107;
+    ri2107.code = "invalid_type";
+    ri2107.expected = "string";
+    ri2107.input = v;
+    iss.push_back(std::move(ri2107)); }
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len2109 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len2109 < 1U) {
+    { RawIssue ri2110;
+      ri2110.code = "too_small";
+      ri2110.origin = detail::lengthOrigin(v);
+      ri2110.minimum = 1.0;
+      ri2110.inclusive = true;
+      ri2110.input = v;
+      ri2110.continueFlag = true;
+      iss.push_back(std::move(ri2110)); }
+    }
+  }
   return v;
 }
 static JsValue p502(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -10478,414 +10060,1096 @@ static JsValue p502(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
 }
 static JsValue p503(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2139;
-    ri2139.code = "invalid_type";
-    ri2139.expected = "object";
-    ri2139.input = v;
-    iss.push_back(std::move(ri2139)); }
+  { RawIssue ri2117;
+    ri2117.code = "invalid_type";
+    ri2117.expected = "object";
+    ri2117.input = v;
+    iss.push_back(std::move(ri2117)); }
   } else {
-    nlohmann::json obj2138 = nlohmann::json::object();
-    { const auto it2140 = v->find("framing");
-      const bool pres2141 = (it2140 != v->end());
-      const std::size_t f2142 = iss.size();
-      JsValue x2143 = p504(pres2141 ? JsValue(*it2140) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2142) { if (pres2141) detail::prefix(iss, f2142, std::string("framing")); else iss.resize(f2142); }
-      if (x2143.has_value()) obj2138["framing"] = std::move(*x2143);
+    nlohmann::json obj2116 = nlohmann::json::object();
+    { const auto it3386 = v->find("screenplay");
+      const bool pres3387 = (it3386 != v->end());
+      const std::size_t f3388 = iss.size();
+      JsValue x3389 = p504(pres3387 ? JsValue(*it3386) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3388) { detail::prefix(iss, f3388, std::string("screenplay")); }
+      else if (!pres3387) {
+  { RawIssue ri3390;
+    ri3390.code = "invalid_type";
+    ri3390.expected = "nonoptional";
+    ri3390.path = {std::string("screenplay")};
+    ri3390.input = std::nullopt;
+    iss.push_back(std::move(ri3390)); }
+      }
+      if (pres3387 && x3389.has_value()) obj2116["screenplay"] = std::move(*x3389);
     }
-    { const auto it2144 = v->find("lens");
-      const bool pres2145 = (it2144 != v->end());
-      const std::size_t f2146 = iss.size();
-      JsValue x2147 = p505(pres2145 ? JsValue(*it2144) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2146) { if (pres2145) detail::prefix(iss, f2146, std::string("lens")); else iss.resize(f2146); }
-      if (x2147.has_value()) obj2138["lens"] = std::move(*x2147);
+    { const auto it3396 = v->find("shots");
+      const bool pres3397 = (it3396 != v->end());
+      const std::size_t f3398 = iss.size();
+      JsValue x3399 = p752(pres3397 ? JsValue(*it3396) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3398) { detail::prefix(iss, f3398, std::string("shots")); }
+      else if (!pres3397) {
+  { RawIssue ri3400;
+    ri3400.code = "invalid_type";
+    ri3400.expected = "nonoptional";
+    ri3400.path = {std::string("shots")};
+    ri3400.input = std::nullopt;
+    iss.push_back(std::move(ri3400)); }
+      }
+      if (pres3397 && x3399.has_value()) obj2116["shots"] = std::move(*x3399);
     }
-    { const auto it2148 = v->find("angle");
-      const bool pres2149 = (it2148 != v->end());
-      const std::size_t f2150 = iss.size();
-      JsValue x2151 = p506(pres2149 ? JsValue(*it2148) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2150) { if (pres2149) detail::prefix(iss, f2150, std::string("angle")); else iss.resize(f2150); }
-      if (x2151.has_value()) obj2138["angle"] = std::move(*x2151);
+    { const auto it3401 = v->find("brief");
+      const bool pres3402 = (it3401 != v->end());
+      const std::size_t f3403 = iss.size();
+      JsValue x3404 = p376(pres3402 ? JsValue(*it3401) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3403) { detail::prefix(iss, f3403, std::string("brief")); }
+      else if (!pres3402) {
+  { RawIssue ri3405;
+    ri3405.code = "invalid_type";
+    ri3405.expected = "nonoptional";
+    ri3405.path = {std::string("brief")};
+    ri3405.input = std::nullopt;
+    iss.push_back(std::move(ri3405)); }
+      }
+      if (pres3402 && x3404.has_value()) obj2116["brief"] = std::move(*x3404);
     }
-    { const auto it2152 = v->find("movement");
-      const bool pres2153 = (it2152 != v->end());
-      const std::size_t f2154 = iss.size();
-      JsValue x2155 = p507(pres2153 ? JsValue(*it2152) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2154) { if (pres2153) detail::prefix(iss, f2154, std::string("movement")); else iss.resize(f2154); }
-      if (x2155.has_value()) obj2138["movement"] = std::move(*x2155);
+    { const auto it3406 = v->find("style");
+      const bool pres3407 = (it3406 != v->end());
+      const std::size_t f3408 = iss.size();
+      JsValue x3409 = p377(pres3407 ? JsValue(*it3406) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3408) { detail::prefix(iss, f3408, std::string("style")); }
+      else if (!pres3407) {
+  { RawIssue ri3410;
+    ri3410.code = "invalid_type";
+    ri3410.expected = "nonoptional";
+    ri3410.path = {std::string("style")};
+    ri3410.input = std::nullopt;
+    iss.push_back(std::move(ri3410)); }
+      }
+      if (pres3407 && x3409.has_value()) obj2116["style"] = std::move(*x3409);
     }
-    { const auto it2156 = v->find("equipment");
-      const bool pres2157 = (it2156 != v->end());
-      const std::size_t f2158 = iss.size();
-      JsValue x2159 = p508(pres2157 ? JsValue(*it2156) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2158) { if (pres2157) detail::prefix(iss, f2158, std::string("equipment")); else iss.resize(f2158); }
-      if (x2159.has_value()) obj2138["equipment"] = std::move(*x2159);
+    { const auto it3416 = v->find("entityIds");
+      const bool pres3417 = (it3416 != v->end());
+      const std::size_t f3418 = iss.size();
+      JsValue x3419 = p753(pres3417 ? JsValue(*it3416) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3418) detail::prefix(iss, f3418, std::string("entityIds"));
+      if (x3419.has_value()) obj2116["entityIds"] = std::move(*x3419);
     }
-    { const auto it2160 = v->find("preset_ids");
-      const bool pres2161 = (it2160 != v->end());
-      const std::size_t f2162 = iss.size();
-      JsValue x2163 = p509(pres2161 ? JsValue(*it2160) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2162) { if (pres2161) detail::prefix(iss, f2162, std::string("preset_ids")); else iss.resize(f2162); }
-      if (x2163.has_value()) obj2138["preset_ids"] = std::move(*x2163);
+    { const auto it3420 = v->find("look_preset_ids");
+      const bool pres3421 = (it3420 != v->end());
+      const std::size_t f3422 = iss.size();
+      JsValue x3423 = p755(pres3421 ? JsValue(*it3420) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3422) { if (pres3421) detail::prefix(iss, f3422, std::string("look_preset_ids")); else iss.resize(f3422); }
+      if (x3423.has_value()) obj2116["look_preset_ids"] = std::move(*x3423);
     }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys2().contains(k)) continue;
-      obj2138[k] = val;
+    { const auto it3424 = v->find("aspectRatio");
+      const bool pres3425 = (it3424 != v->end());
+      const std::size_t f3426 = iss.size();
+      JsValue x3427 = p382(pres3425 ? JsValue(*it3424) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3426) { detail::prefix(iss, f3426, std::string("aspectRatio")); }
+      else if (!pres3425) {
+  { RawIssue ri3428;
+    ri3428.code = "invalid_type";
+    ri3428.expected = "nonoptional";
+    ri3428.path = {std::string("aspectRatio")};
+    ri3428.input = std::nullopt;
+    iss.push_back(std::move(ri3428)); }
+      }
+      if (pres3425 && x3427.has_value()) obj2116["aspectRatio"] = std::move(*x3427);
     }
-    v = std::move(obj2138);
+    { const auto it3429 = v->find("setupStage");
+      const bool pres3430 = (it3429 != v->end());
+      const std::size_t f3431 = iss.size();
+      JsValue x3432 = p756(pres3430 ? JsValue(*it3429) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3431) detail::prefix(iss, f3431, std::string("setupStage"));
+      if (x3432.has_value()) obj2116["setupStage"] = std::move(*x3432);
+    }
+    { const auto it3433 = v->find("genre");
+      const bool pres3434 = (it3433 != v->end());
+      const std::size_t f3435 = iss.size();
+      JsValue x3436 = p757(pres3434 ? JsValue(*it3433) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3435) detail::prefix(iss, f3435, std::string("genre"));
+      if (x3436.has_value()) obj2116["genre"] = std::move(*x3436);
+    }
+    { const auto it3458 = v->find("directorModel");
+      const bool pres3459 = (it3458 != v->end());
+      const std::size_t f3460 = iss.size();
+      JsValue x3461 = p758(pres3459 ? JsValue(*it3458) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3460) { detail::prefix(iss, f3460, std::string("directorModel")); }
+      else if (!pres3459) {
+  { RawIssue ri3462;
+    ri3462.code = "invalid_type";
+    ri3462.expected = "nonoptional";
+    ri3462.path = {std::string("directorModel")};
+    ri3462.input = std::nullopt;
+    iss.push_back(std::move(ri3462)); }
+      }
+      if (pres3459 && x3461.has_value()) obj2116["directorModel"] = std::move(*x3461);
+    }
+    { const auto it3463 = v->find("imageModel");
+      const bool pres3464 = (it3463 != v->end());
+      const std::size_t f3465 = iss.size();
+      JsValue x3466 = p761(pres3464 ? JsValue(*it3463) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3465) { detail::prefix(iss, f3465, std::string("imageModel")); }
+      else if (!pres3464) {
+  { RawIssue ri3467;
+    ri3467.code = "invalid_type";
+    ri3467.expected = "nonoptional";
+    ri3467.path = {std::string("imageModel")};
+    ri3467.input = std::nullopt;
+    iss.push_back(std::move(ri3467)); }
+      }
+      if (pres3464 && x3466.has_value()) obj2116["imageModel"] = std::move(*x3466);
+    }
+    { const auto it3468 = v->find("videoModel");
+      const bool pres3469 = (it3468 != v->end());
+      const std::size_t f3470 = iss.size();
+      JsValue x3471 = p762(pres3469 ? JsValue(*it3468) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3470) { detail::prefix(iss, f3470, std::string("videoModel")); }
+      else if (!pres3469) {
+  { RawIssue ri3472;
+    ri3472.code = "invalid_type";
+    ri3472.expected = "nonoptional";
+    ri3472.path = {std::string("videoModel")};
+    ri3472.input = std::nullopt;
+    iss.push_back(std::move(ri3472)); }
+      }
+      if (pres3469 && x3471.has_value()) obj2116["videoModel"] = std::move(*x3471);
+    }
+    { const auto it3473 = v->find("templateId");
+      const bool pres3474 = (it3473 != v->end());
+      const std::size_t f3475 = iss.size();
+      JsValue x3476 = p763(pres3474 ? JsValue(*it3473) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3475) { if (pres3474) detail::prefix(iss, f3475, std::string("templateId")); else iss.resize(f3475); }
+      if (x3476.has_value()) obj2116["templateId"] = std::move(*x3476);
+    }
+    { const auto it3477 = v->find("recastKey");
+      const bool pres3478 = (it3477 != v->end());
+      const std::size_t f3479 = iss.size();
+      JsValue x3480 = p765(pres3478 ? JsValue(*it3477) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3479) { if (pres3478) detail::prefix(iss, f3479, std::string("recastKey")); else iss.resize(f3479); }
+      if (x3480.has_value()) obj2116["recastKey"] = std::move(*x3480);
+    }
+    { const auto it3503 = v->find("importSource");
+      const bool pres3504 = (it3503 != v->end());
+      const std::size_t f3505 = iss.size();
+      JsValue x3506 = p767(pres3504 ? JsValue(*it3503) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3505) { if (pres3504) detail::prefix(iss, f3505, std::string("importSource")); else iss.resize(f3505); }
+      if (x3506.has_value()) obj2116["importSource"] = std::move(*x3506);
+    }
+    { const auto it3507 = v->find("setupShotCount");
+      const bool pres3508 = (it3507 != v->end());
+      const std::size_t f3509 = iss.size();
+      JsValue x3510 = p770(pres3508 ? JsValue(*it3507) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3509) { if (pres3508) detail::prefix(iss, f3509, std::string("setupShotCount")); else iss.resize(f3509); }
+      if (x3510.has_value()) obj2116["setupShotCount"] = std::move(*x3510);
+    }
+    { const auto it3511 = v->find("setupDirectedFrom");
+      const bool pres3512 = (it3511 != v->end());
+      const std::size_t f3513 = iss.size();
+      JsValue x3514 = p771(pres3512 ? JsValue(*it3511) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3513) { if (pres3512) detail::prefix(iss, f3513, std::string("setupDirectedFrom")); else iss.resize(f3513); }
+      if (x3514.has_value()) obj2116["setupDirectedFrom"] = std::move(*x3514);
+    }
+    { const auto it3602 = v->find("creative_context");
+      const bool pres3603 = (it3602 != v->end());
+      const std::size_t f3604 = iss.size();
+      JsValue x3605 = p773(pres3603 ? JsValue(*it3602) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3604) { if (pres3603) detail::prefix(iss, f3604, std::string("creative_context")); else iss.resize(f3604); }
+      if (x3605.has_value()) obj2116["creative_context"] = std::move(*x3605);
+    }
+    { const auto it3645 = v->find("beats");
+      const bool pres3646 = (it3645 != v->end());
+      const std::size_t f3647 = iss.size();
+      JsValue x3648 = p790(pres3646 ? JsValue(*it3645) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3647) { if (pres3646) detail::prefix(iss, f3647, std::string("beats")); else iss.resize(f3647); }
+      if (x3648.has_value()) obj2116["beats"] = std::move(*x3648);
+    }
+    { const auto it3695 = v->find("one_take");
+      const bool pres3696 = (it3695 != v->end());
+      const std::size_t f3697 = iss.size();
+      JsValue x3698 = p798(pres3696 ? JsValue(*it3695) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3697) { if (pres3696) detail::prefix(iss, f3697, std::string("one_take")); else iss.resize(f3697); }
+      if (x3698.has_value()) obj2116["one_take"] = std::move(*x3698);
+    }
+    { const auto it3772 = v->find("scene_clips");
+      const bool pres3773 = (it3772 != v->end());
+      const std::size_t f3774 = iss.size();
+      JsValue x3775 = p813(pres3773 ? JsValue(*it3772) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3774) { if (pres3773) detail::prefix(iss, f3774, std::string("scene_clips")); else iss.resize(f3774); }
+      if (x3775.has_value()) obj2116["scene_clips"] = std::move(*x3775);
+    }
+    std::vector<std::string> un3776;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys80().contains(k)) continue;
+      un3776.push_back(k);
+    }
+    if (!un3776.empty()) {
+  { RawIssue ri3777;
+    ri3777.code = "unrecognized_keys";
+    ri3777.keys = std::move(un3776);
+    ri3777.input = v;
+    iss.push_back(std::move(ri3777)); }
+    }
+    v = std::move(obj2116);
   }
   return v;
 }
 static JsValue p504(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p31(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p505(std::move(v), iss); }
   return v;
 }
 static JsValue p505(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p33(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2119;
+    ri2119.code = "invalid_type";
+    ri2119.expected = "object";
+    ri2119.input = v;
+    iss.push_back(std::move(ri2119)); }
+  } else {
+    nlohmann::json obj2118 = nlohmann::json::object();
+    { const auto it2120 = v->find("type");
+      const bool pres2121 = (it2120 != v->end());
+      const std::size_t f2122 = iss.size();
+      JsValue x2123 = p3(pres2121 ? JsValue(*it2120) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2122) { detail::prefix(iss, f2122, std::string("type")); }
+      else if (!pres2121) {
+  { RawIssue ri2124;
+    ri2124.code = "invalid_type";
+    ri2124.expected = "nonoptional";
+    ri2124.path = {std::string("type")};
+    ri2124.input = std::nullopt;
+    iss.push_back(std::move(ri2124)); }
+      }
+      if (pres2121 && x2123.has_value()) obj2118["type"] = std::move(*x2123);
+    }
+    { const auto it2125 = v->find("id");
+      const bool pres2126 = (it2125 != v->end());
+      const std::size_t f2127 = iss.size();
+      JsValue x2128 = p4(pres2126 ? JsValue(*it2125) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2127) { detail::prefix(iss, f2127, std::string("id")); }
+      else if (!pres2126) {
+  { RawIssue ri2129;
+    ri2129.code = "invalid_type";
+    ri2129.expected = "nonoptional";
+    ri2129.path = {std::string("id")};
+    ri2129.input = std::nullopt;
+    iss.push_back(std::move(ri2129)); }
+      }
+      if (pres2126 && x2128.has_value()) obj2118["id"] = std::move(*x2128);
+    }
+    { const auto it2130 = v->find("title");
+      const bool pres2131 = (it2130 != v->end());
+      const std::size_t f2132 = iss.size();
+      JsValue x2133 = p5(pres2131 ? JsValue(*it2130) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2132) { detail::prefix(iss, f2132, std::string("title")); }
+      else if (!pres2131) {
+  { RawIssue ri2134;
+    ri2134.code = "invalid_type";
+    ri2134.expected = "nonoptional";
+    ri2134.path = {std::string("title")};
+    ri2134.input = std::nullopt;
+    iss.push_back(std::move(ri2134)); }
+      }
+      if (pres2131 && x2133.has_value()) obj2118["title"] = std::move(*x2133);
+    }
+    { const auto it3241 = v->find("shots");
+      const bool pres3242 = (it3241 != v->end());
+      const std::size_t f3243 = iss.size();
+      JsValue x3244 = p506(pres3242 ? JsValue(*it3241) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3243) { detail::prefix(iss, f3243, std::string("shots")); }
+      else if (!pres3242) {
+  { RawIssue ri3245;
+    ri3245.code = "invalid_type";
+    ri3245.expected = "nonoptional";
+    ri3245.path = {std::string("shots")};
+    ri3245.input = std::nullopt;
+    iss.push_back(std::move(ri3245)); }
+      }
+      if (pres3242 && x3244.has_value()) obj2118["shots"] = std::move(*x3244);
+    }
+    { const auto it3246 = v->find("script_id");
+      const bool pres3247 = (it3246 != v->end());
+      const std::size_t f3248 = iss.size();
+      JsValue x3249 = p729(pres3247 ? JsValue(*it3246) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3248) { if (pres3247) detail::prefix(iss, f3248, std::string("script_id")); else iss.resize(f3248); }
+      if (x3249.has_value()) obj2118["script_id"] = std::move(*x3249);
+    }
+    { const auto it3250 = v->find("genre");
+      const bool pres3251 = (it3250 != v->end());
+      const std::size_t f3252 = iss.size();
+      JsValue x3253 = p731(pres3251 ? JsValue(*it3250) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3252) { if (pres3251) detail::prefix(iss, f3252, std::string("genre")); else iss.resize(f3252); }
+      if (x3253.has_value()) obj2118["genre"] = std::move(*x3253);
+    }
+    { const auto it3316 = v->find("motion_design");
+      const bool pres3317 = (it3316 != v->end());
+      const std::size_t f3318 = iss.size();
+      JsValue x3319 = p732(pres3317 ? JsValue(*it3316) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3318) { if (pres3317) detail::prefix(iss, f3318, std::string("motion_design")); else iss.resize(f3318); }
+      if (x3319.has_value()) obj2118["motion_design"] = std::move(*x3319);
+    }
+    { const auto it3350 = v->find("scenes");
+      const bool pres3351 = (it3350 != v->end());
+      const std::size_t f3352 = iss.size();
+      JsValue x3353 = p743(pres3351 ? JsValue(*it3350) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3352) { if (pres3351) detail::prefix(iss, f3352, std::string("scenes")); else iss.resize(f3352); }
+      if (x3353.has_value()) obj2118["scenes"] = std::move(*x3353);
+    }
+    { const auto it3380 = v->find("acts");
+      const bool pres3381 = (it3380 != v->end());
+      const std::size_t f3382 = iss.size();
+      JsValue x3383 = p748(pres3381 ? JsValue(*it3380) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3382) { if (pres3381) detail::prefix(iss, f3382, std::string("acts")); else iss.resize(f3382); }
+      if (x3383.has_value()) obj2118["acts"] = std::move(*x3383);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys52().contains(k)) continue;
+      obj2118[k] = val;
+    }
+    v = std::move(obj2118);
+  }
+  bool ab3384 = detail::aborted(iss, from);
+  if (!ab3384) {
+    rules::screenplayReferences(v, RefinementContext{iss, v});
+  }
   return v;
 }
 static JsValue p506(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p35(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3240;
+    ri3240.code = "invalid_type";
+    ri3240.expected = "array";
+    ri3240.input = v;
+    iss.push_back(std::move(ri3240)); }
+  } else {
+    nlohmann::json arr3236 = nlohmann::json::array();
+    for (std::size_t i3237 = 0; i3237 < v->size(); ++i3237) {
+      const std::size_t f3238 = iss.size();
+      JsValue x3239 = p507(JsValue((*v)[i3237]), iss);
+      if (iss.size() > f3238) detail::prefix(iss, f3238, static_cast<std::int64_t>(i3237));
+      arr3236.push_back(x3239.has_value() ? std::move(*x3239) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3236);
+  }
   return v;
 }
 static JsValue p507(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p37(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2136;
+    ri2136.code = "invalid_type";
+    ri2136.expected = "object";
+    ri2136.input = v;
+    iss.push_back(std::move(ri2136)); }
+  } else {
+    nlohmann::json obj2135 = nlohmann::json::object();
+    { const auto it2137 = v->find("type");
+      const bool pres2138 = (it2137 != v->end());
+      const std::size_t f2139 = iss.size();
+      JsValue x2140 = p8(pres2138 ? JsValue(*it2137) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2139) { detail::prefix(iss, f2139, std::string("type")); }
+      else if (!pres2138) {
+  { RawIssue ri2141;
+    ri2141.code = "invalid_type";
+    ri2141.expected = "nonoptional";
+    ri2141.path = {std::string("type")};
+    ri2141.input = std::nullopt;
+    iss.push_back(std::move(ri2141)); }
+      }
+      if (pres2138 && x2140.has_value()) obj2135["type"] = std::move(*x2140);
+    }
+    { const auto it2142 = v->find("id");
+      const bool pres2143 = (it2142 != v->end());
+      const std::size_t f2144 = iss.size();
+      JsValue x2145 = p9(pres2143 ? JsValue(*it2142) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2144) { detail::prefix(iss, f2144, std::string("id")); }
+      else if (!pres2143) {
+  { RawIssue ri2146;
+    ri2146.code = "invalid_type";
+    ri2146.expected = "nonoptional";
+    ri2146.path = {std::string("id")};
+    ri2146.input = std::nullopt;
+    iss.push_back(std::move(ri2146)); }
+      }
+      if (pres2143 && x2145.has_value()) obj2135["id"] = std::move(*x2145);
+    }
+    { const auto it2147 = v->find("index");
+      const bool pres2148 = (it2147 != v->end());
+      const std::size_t f2149 = iss.size();
+      JsValue x2150 = p10(pres2148 ? JsValue(*it2147) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2149) { detail::prefix(iss, f2149, std::string("index")); }
+      else if (!pres2148) {
+  { RawIssue ri2151;
+    ri2151.code = "invalid_type";
+    ri2151.expected = "nonoptional";
+    ri2151.path = {std::string("index")};
+    ri2151.input = std::nullopt;
+    iss.push_back(std::move(ri2151)); }
+      }
+      if (pres2148 && x2150.has_value()) obj2135["index"] = std::move(*x2150);
+    }
+    { const auto it2152 = v->find("action");
+      const bool pres2153 = (it2152 != v->end());
+      const std::size_t f2154 = iss.size();
+      JsValue x2155 = p11(pres2153 ? JsValue(*it2152) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2154) { detail::prefix(iss, f2154, std::string("action")); }
+      else if (!pres2153) {
+  { RawIssue ri2156;
+    ri2156.code = "invalid_type";
+    ri2156.expected = "nonoptional";
+    ri2156.path = {std::string("action")};
+    ri2156.input = std::nullopt;
+    iss.push_back(std::move(ri2156)); }
+      }
+      if (pres2153 && x2155.has_value()) obj2135["action"] = std::move(*x2155);
+    }
+    { const auto it2166 = v->find("look_preset_ids");
+      const bool pres2167 = (it2166 != v->end());
+      const std::size_t f2168 = iss.size();
+      JsValue x2169 = p508(pres2167 ? JsValue(*it2166) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2168) { if (pres2167) detail::prefix(iss, f2168, std::string("look_preset_ids")); else iss.resize(f2168); }
+      if (x2169.has_value()) obj2135["look_preset_ids"] = std::move(*x2169);
+    }
+    { const auto it2170 = v->find("status");
+      const bool pres2171 = (it2170 != v->end());
+      const std::size_t f2172 = iss.size();
+      JsValue x2173 = p15(pres2171 ? JsValue(*it2170) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2172) { detail::prefix(iss, f2172, std::string("status")); }
+      else if (!pres2171) {
+  { RawIssue ri2174;
+    ri2174.code = "invalid_type";
+    ri2174.expected = "nonoptional";
+    ri2174.path = {std::string("status")};
+    ri2174.input = std::nullopt;
+    iss.push_back(std::move(ri2174)); }
+      }
+      if (pres2171 && x2173.has_value()) obj2135["status"] = std::move(*x2173);
+    }
+    { const auto it2175 = v->find("failure_reason");
+      const bool pres2176 = (it2175 != v->end());
+      const std::size_t f2177 = iss.size();
+      JsValue x2178 = p510(pres2176 ? JsValue(*it2175) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2177) { if (pres2176) detail::prefix(iss, f2177, std::string("failure_reason")); else iss.resize(f2177); }
+      if (x2178.has_value()) obj2135["failure_reason"] = std::move(*x2178);
+    }
+    { const auto it2179 = v->find("slug");
+      const bool pres2180 = (it2179 != v->end());
+      const std::size_t f2181 = iss.size();
+      JsValue x2182 = p511(pres2180 ? JsValue(*it2179) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2181) { if (pres2180) detail::prefix(iss, f2181, std::string("slug")); else iss.resize(f2181); }
+      if (x2182.has_value()) obj2135["slug"] = std::move(*x2182);
+    }
+    { const auto it2183 = v->find("motion");
+      const bool pres2184 = (it2183 != v->end());
+      const std::size_t f2185 = iss.size();
+      JsValue x2186 = p512(pres2184 ? JsValue(*it2183) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2185) { if (pres2184) detail::prefix(iss, f2185, std::string("motion")); else iss.resize(f2185); }
+      if (x2186.has_value()) obj2135["motion"] = std::move(*x2186);
+    }
+    { const auto it2187 = v->find("end_state");
+      const bool pres2188 = (it2187 != v->end());
+      const std::size_t f2189 = iss.size();
+      JsValue x2190 = p513(pres2188 ? JsValue(*it2187) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2189) { if (pres2188) detail::prefix(iss, f2189, std::string("end_state")); else iss.resize(f2189); }
+      if (x2190.has_value()) obj2135["end_state"] = std::move(*x2190);
+    }
+    { const auto it2191 = v->find("sound");
+      const bool pres2192 = (it2191 != v->end());
+      const std::size_t f2193 = iss.size();
+      JsValue x2194 = p514(pres2192 ? JsValue(*it2191) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2193) { if (pres2192) detail::prefix(iss, f2193, std::string("sound")); else iss.resize(f2193); }
+      if (x2194.has_value()) obj2135["sound"] = std::move(*x2194);
+    }
+    { const auto it2222 = v->find("camera");
+      const bool pres2223 = (it2222 != v->end());
+      const std::size_t f2224 = iss.size();
+      JsValue x2225 = p515(pres2223 ? JsValue(*it2222) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2224) { if (pres2223) detail::prefix(iss, f2224, std::string("camera")); else iss.resize(f2224); }
+      if (x2225.has_value()) obj2135["camera"] = std::move(*x2225);
+    }
+    { const auto it2414 = v->find("graphics");
+      const bool pres2415 = (it2414 != v->end());
+      const std::size_t f2416 = iss.size();
+      JsValue x2417 = p524(pres2415 ? JsValue(*it2414) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2416) { if (pres2415) detail::prefix(iss, f2416, std::string("graphics")); else iss.resize(f2416); }
+      if (x2417.has_value()) obj2135["graphics"] = std::move(*x2417);
+    }
+    { const auto it2418 = v->find("duration_seconds");
+      const bool pres2419 = (it2418 != v->end());
+      const std::size_t f2420 = iss.size();
+      JsValue x2421 = p568(pres2419 ? JsValue(*it2418) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2420) { if (pres2419) detail::prefix(iss, f2420, std::string("duration_seconds")); else iss.resize(f2420); }
+      if (x2421.has_value()) obj2135["duration_seconds"] = std::move(*x2421);
+    }
+    { const auto it2936 = v->find("keyframe");
+      const bool pres2937 = (it2936 != v->end());
+      const std::size_t f2938 = iss.size();
+      JsValue x2939 = p569(pres2937 ? JsValue(*it2936) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2938) { if (pres2937) detail::prefix(iss, f2938, std::string("keyframe")); else iss.resize(f2938); }
+      if (x2939.has_value()) obj2135["keyframe"] = std::move(*x2939);
+    }
+    { const auto it2940 = v->find("clip");
+      const bool pres2941 = (it2940 != v->end());
+      const std::size_t f2942 = iss.size();
+      JsValue x2943 = p672(pres2941 ? JsValue(*it2940) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2942) { if (pres2941) detail::prefix(iss, f2942, std::string("clip")); else iss.resize(f2942); }
+      if (x2943.has_value()) obj2135["clip"] = std::move(*x2943);
+    }
+    { const auto it2949 = v->find("keyframe_versions");
+      const bool pres2950 = (it2949 != v->end());
+      const std::size_t f2951 = iss.size();
+      JsValue x2952 = p674(pres2950 ? JsValue(*it2949) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2951) { if (pres2950) detail::prefix(iss, f2951, std::string("keyframe_versions")); else iss.resize(f2951); }
+      if (x2952.has_value()) obj2135["keyframe_versions"] = std::move(*x2952);
+    }
+    { const auto it2958 = v->find("clip_versions");
+      const bool pres2959 = (it2958 != v->end());
+      const std::size_t f2960 = iss.size();
+      JsValue x2961 = p676(pres2959 ? JsValue(*it2958) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2960) { if (pres2959) detail::prefix(iss, f2960, std::string("clip_versions")); else iss.resize(f2960); }
+      if (x2961.has_value()) obj2135["clip_versions"] = std::move(*x2961);
+    }
+    { const auto it2980 = v->find("still_model");
+      const bool pres2981 = (it2980 != v->end());
+      const std::size_t f2982 = iss.size();
+      JsValue x2983 = p678(pres2981 ? JsValue(*it2980) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2982) { if (pres2981) detail::prefix(iss, f2982, std::string("still_model")); else iss.resize(f2982); }
+      if (x2983.has_value()) obj2135["still_model"] = std::move(*x2983);
+    }
+    { const auto it2984 = v->find("clip_model");
+      const bool pres2985 = (it2984 != v->end());
+      const std::size_t f2986 = iss.size();
+      JsValue x2987 = p681(pres2985 ? JsValue(*it2984) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2986) { if (pres2985) detail::prefix(iss, f2986, std::string("clip_model")); else iss.resize(f2986); }
+      if (x2987.has_value()) obj2135["clip_model"] = std::move(*x2987);
+    }
+    { const auto it2993 = v->find("script_line_ids");
+      const bool pres2994 = (it2993 != v->end());
+      const std::size_t f2995 = iss.size();
+      JsValue x2996 = p682(pres2994 ? JsValue(*it2993) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2995) { if (pres2994) detail::prefix(iss, f2995, std::string("script_line_ids")); else iss.resize(f2995); }
+      if (x2996.has_value()) obj2135["script_line_ids"] = std::move(*x2996);
+    }
+    { const auto it2997 = v->find("script_text_snapshot");
+      const bool pres2998 = (it2997 != v->end());
+      const std::size_t f2999 = iss.size();
+      JsValue x3000 = p684(pres2998 ? JsValue(*it2997) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2999) { if (pres2998) detail::prefix(iss, f2999, std::string("script_text_snapshot")); else iss.resize(f2999); }
+      if (x3000.has_value()) obj2135["script_text_snapshot"] = std::move(*x3000);
+    }
+    { const auto it3001 = v->find("duration_source");
+      const bool pres3002 = (it3001 != v->end());
+      const std::size_t f3003 = iss.size();
+      JsValue x3004 = p685(pres3002 ? JsValue(*it3001) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3003) { if (pres3002) detail::prefix(iss, f3003, std::string("duration_source")); else iss.resize(f3003); }
+      if (x3004.has_value()) obj2135["duration_source"] = std::move(*x3004);
+    }
+    { const auto it3005 = v->find("render_mode");
+      const bool pres3006 = (it3005 != v->end());
+      const std::size_t f3007 = iss.size();
+      JsValue x3008 = p686(pres3006 ? JsValue(*it3005) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3007) { if (pres3006) detail::prefix(iss, f3007, std::string("render_mode")); else iss.resize(f3007); }
+      if (x3008.has_value()) obj2135["render_mode"] = std::move(*x3008);
+    }
+    { const auto it3009 = v->find("scene_id");
+      const bool pres3010 = (it3009 != v->end());
+      const std::size_t f3011 = iss.size();
+      JsValue x3012 = p687(pres3010 ? JsValue(*it3009) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3011) { if (pres3010) detail::prefix(iss, f3011, std::string("scene_id")); else iss.resize(f3011); }
+      if (x3012.has_value()) obj2135["scene_id"] = std::move(*x3012);
+    }
+    { const auto it3232 = v->find("production");
+      const bool pres3233 = (it3232 != v->end());
+      const std::size_t f3234 = iss.size();
+      JsValue x3235 = p688(pres3233 ? JsValue(*it3232) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3234) { if (pres3233) detail::prefix(iss, f3234, std::string("production")); else iss.resize(f3234); }
+      if (x3235.has_value()) obj2135["production"] = std::move(*x3235);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys44().contains(k)) continue;
+      obj2135[k] = val;
+    }
+    v = std::move(obj2135);
+  }
   return v;
 }
 static JsValue p508(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p39(std::move(v), iss); }
+  if (v.has_value()) { v = p509(std::move(v), iss); }
   return v;
 }
 static JsValue p509(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p495(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2161;
+    ri2161.code = "invalid_type";
+    ri2161.expected = "array";
+    ri2161.input = v;
+    iss.push_back(std::move(ri2161)); }
+  } else {
+    nlohmann::json arr2157 = nlohmann::json::array();
+    for (std::size_t i2158 = 0; i2158 < v->size(); ++i2158) {
+      const std::size_t f2159 = iss.size();
+      JsValue x2160 = p14(JsValue((*v)[i2158]), iss);
+      if (iss.size() > f2159) detail::prefix(iss, f2159, static_cast<std::int64_t>(i2158));
+      arr2157.push_back(x2160.has_value() ? std::move(*x2160) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2157);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len2163 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len2163 > 3U) {
+    { RawIssue ri2164;
+      ri2164.code = "too_big";
+      ri2164.origin = detail::lengthOrigin(v);
+      ri2164.maximum = 3.0;
+      ri2164.inclusive = true;
+      ri2164.input = v;
+      ri2164.continueFlag = true;
+      iss.push_back(std::move(ri2164)); }
+    }
+  }
   return v;
 }
 static JsValue p510(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p511(std::move(v), iss); }
+  if (v.has_value()) { v = p17(std::move(v), iss); }
   return v;
 }
 static JsValue p511(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p19(std::move(v), iss); }
+  return v;
+}
+static JsValue p512(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p21(std::move(v), iss); }
+  return v;
+}
+static JsValue p513(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p23(std::move(v), iss); }
+  return v;
+}
+static JsValue p514(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p25(std::move(v), iss); }
+  return v;
+}
+static JsValue p515(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t f2221 = iss.size();
+  v = p27(std::move(v), iss);
+  if (iss.size() == f2221) { v = p516(std::move(v), iss); }
+  return v;
+}
+static JsValue p516(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p517(std::move(v), iss); }
+  return v;
+}
+static JsValue p517(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2196;
+    ri2196.code = "invalid_type";
+    ri2196.expected = "object";
+    ri2196.input = v;
+    iss.push_back(std::move(ri2196)); }
+  } else {
+    nlohmann::json obj2195 = nlohmann::json::object();
+    { const auto it2197 = v->find("framing");
+      const bool pres2198 = (it2197 != v->end());
+      const std::size_t f2199 = iss.size();
+      JsValue x2200 = p518(pres2198 ? JsValue(*it2197) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2199) { if (pres2198) detail::prefix(iss, f2199, std::string("framing")); else iss.resize(f2199); }
+      if (x2200.has_value()) obj2195["framing"] = std::move(*x2200);
+    }
+    { const auto it2201 = v->find("lens");
+      const bool pres2202 = (it2201 != v->end());
+      const std::size_t f2203 = iss.size();
+      JsValue x2204 = p519(pres2202 ? JsValue(*it2201) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2203) { if (pres2202) detail::prefix(iss, f2203, std::string("lens")); else iss.resize(f2203); }
+      if (x2204.has_value()) obj2195["lens"] = std::move(*x2204);
+    }
+    { const auto it2205 = v->find("angle");
+      const bool pres2206 = (it2205 != v->end());
+      const std::size_t f2207 = iss.size();
+      JsValue x2208 = p520(pres2206 ? JsValue(*it2205) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2207) { if (pres2206) detail::prefix(iss, f2207, std::string("angle")); else iss.resize(f2207); }
+      if (x2208.has_value()) obj2195["angle"] = std::move(*x2208);
+    }
+    { const auto it2209 = v->find("movement");
+      const bool pres2210 = (it2209 != v->end());
+      const std::size_t f2211 = iss.size();
+      JsValue x2212 = p521(pres2210 ? JsValue(*it2209) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2211) { if (pres2210) detail::prefix(iss, f2211, std::string("movement")); else iss.resize(f2211); }
+      if (x2212.has_value()) obj2195["movement"] = std::move(*x2212);
+    }
+    { const auto it2213 = v->find("equipment");
+      const bool pres2214 = (it2213 != v->end());
+      const std::size_t f2215 = iss.size();
+      JsValue x2216 = p522(pres2214 ? JsValue(*it2213) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2215) { if (pres2214) detail::prefix(iss, f2215, std::string("equipment")); else iss.resize(f2215); }
+      if (x2216.has_value()) obj2195["equipment"] = std::move(*x2216);
+    }
+    { const auto it2217 = v->find("preset_ids");
+      const bool pres2218 = (it2217 != v->end());
+      const std::size_t f2219 = iss.size();
+      JsValue x2220 = p523(pres2218 ? JsValue(*it2217) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2219) { if (pres2218) detail::prefix(iss, f2219, std::string("preset_ids")); else iss.resize(f2219); }
+      if (x2220.has_value()) obj2195["preset_ids"] = std::move(*x2220);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys2().contains(k)) continue;
+      obj2195[k] = val;
+    }
+    v = std::move(obj2195);
+  }
+  return v;
+}
+static JsValue p518(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p31(std::move(v), iss); }
+  return v;
+}
+static JsValue p519(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p33(std::move(v), iss); }
+  return v;
+}
+static JsValue p520(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p35(std::move(v), iss); }
+  return v;
+}
+static JsValue p521(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p37(std::move(v), iss); }
+  return v;
+}
+static JsValue p522(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p39(std::move(v), iss); }
+  return v;
+}
+static JsValue p523(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p509(std::move(v), iss); }
+  return v;
+}
+static JsValue p524(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p525(std::move(v), iss); }
+  return v;
+}
+static JsValue p525(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2170;
-    ri2170.code = "invalid_type";
-    ri2170.expected = "object";
-    ri2170.input = v;
-    iss.push_back(std::move(ri2170)); }
+  { RawIssue ri2227;
+    ri2227.code = "invalid_type";
+    ri2227.expected = "object";
+    ri2227.input = v;
+    iss.push_back(std::move(ri2227)); }
   } else {
-    nlohmann::json obj2169 = nlohmann::json::object();
-    { const auto it2171 = v->find("mode");
-      const bool pres2172 = (it2171 != v->end());
-      const std::size_t f2173 = iss.size();
-      JsValue x2174 = p512(pres2172 ? JsValue(*it2171) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2173) { if (pres2172) detail::prefix(iss, f2173, std::string("mode")); else iss.resize(f2173); }
-      if (x2174.has_value()) obj2169["mode"] = std::move(*x2174);
+    nlohmann::json obj2226 = nlohmann::json::object();
+    { const auto it2228 = v->find("mode");
+      const bool pres2229 = (it2228 != v->end());
+      const std::size_t f2230 = iss.size();
+      JsValue x2231 = p526(pres2229 ? JsValue(*it2228) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2230) { if (pres2229) detail::prefix(iss, f2230, std::string("mode")); else iss.resize(f2230); }
+      if (x2231.has_value()) obj2226["mode"] = std::move(*x2231);
     }
-    { const auto it2175 = v->find("direction");
-      const bool pres2176 = (it2175 != v->end());
-      const std::size_t f2177 = iss.size();
-      JsValue x2178 = p513(pres2176 ? JsValue(*it2175) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2177) { if (pres2176) detail::prefix(iss, f2177, std::string("direction")); else iss.resize(f2177); }
-      if (x2178.has_value()) obj2169["direction"] = std::move(*x2178);
+    { const auto it2232 = v->find("direction");
+      const bool pres2233 = (it2232 != v->end());
+      const std::size_t f2234 = iss.size();
+      JsValue x2235 = p527(pres2233 ? JsValue(*it2232) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2234) { if (pres2233) detail::prefix(iss, f2234, std::string("direction")); else iss.resize(f2234); }
+      if (x2235.has_value()) obj2226["direction"] = std::move(*x2235);
     }
-    { const auto it2342 = v->find("elements");
-      const bool pres2343 = (it2342 != v->end());
-      const std::size_t f2344 = iss.size();
-      JsValue x2345 = p514(pres2343 ? JsValue(*it2342) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2344) { if (pres2343) detail::prefix(iss, f2344, std::string("elements")); else iss.resize(f2344); }
-      if (x2345.has_value()) obj2169["elements"] = std::move(*x2345);
+    { const auto it2399 = v->find("elements");
+      const bool pres2400 = (it2399 != v->end());
+      const std::size_t f2401 = iss.size();
+      JsValue x2402 = p528(pres2400 ? JsValue(*it2399) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2401) { if (pres2400) detail::prefix(iss, f2401, std::string("elements")); else iss.resize(f2401); }
+      if (x2402.has_value()) obj2226["elements"] = std::move(*x2402);
     }
-    { const auto it2351 = v->find("review_rules");
-      const bool pres2352 = (it2351 != v->end());
-      const std::size_t f2353 = iss.size();
-      JsValue x2354 = p552(pres2352 ? JsValue(*it2351) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2353) { if (pres2352) detail::prefix(iss, f2353, std::string("review_rules")); else iss.resize(f2353); }
-      if (x2354.has_value()) obj2169["review_rules"] = std::move(*x2354);
+    { const auto it2408 = v->find("review_rules");
+      const bool pres2409 = (it2408 != v->end());
+      const std::size_t f2410 = iss.size();
+      JsValue x2411 = p566(pres2409 ? JsValue(*it2408) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2410) { if (pres2409) detail::prefix(iss, f2410, std::string("review_rules")); else iss.resize(f2410); }
+      if (x2411.has_value()) obj2226["review_rules"] = std::move(*x2411);
     }
     for (const auto& [k, val] : v->items()) {
       if (k == "__proto__" || kKeys16().contains(k)) continue;
-      obj2169[k] = val;
+      obj2226[k] = val;
     }
-    v = std::move(obj2169);
+    v = std::move(obj2226);
   }
-  bool ab2355 = detail::aborted(iss, from);
-  if (!ab2355) {
+  bool ab2412 = detail::aborted(iss, from);
+  if (!ab2412) {
     rules::shotGraphicsElements(v, RefinementContext{iss, v});
   }
   return v;
 }
-static JsValue p512(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p526(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p44(std::move(v), iss); }
   return v;
 }
-static JsValue p513(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p527(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p46(std::move(v), iss); }
   return v;
 }
-static JsValue p514(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p515(std::move(v), iss); }
+static JsValue p528(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p529(std::move(v), iss); }
   return v;
 }
-static JsValue p515(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p529(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2341;
-    ri2341.code = "invalid_type";
-    ri2341.expected = "array";
-    ri2341.input = v;
-    iss.push_back(std::move(ri2341)); }
+  { RawIssue ri2398;
+    ri2398.code = "invalid_type";
+    ri2398.expected = "array";
+    ri2398.input = v;
+    iss.push_back(std::move(ri2398)); }
   } else {
-    nlohmann::json arr2337 = nlohmann::json::array();
-    for (std::size_t i2338 = 0; i2338 < v->size(); ++i2338) {
-      const std::size_t f2339 = iss.size();
-      JsValue x2340 = p516(JsValue((*v)[i2338]), iss);
-      if (iss.size() > f2339) detail::prefix(iss, f2339, static_cast<std::int64_t>(i2338));
-      arr2337.push_back(x2340.has_value() ? std::move(*x2340) : nlohmann::json(nullptr));
+    nlohmann::json arr2394 = nlohmann::json::array();
+    for (std::size_t i2395 = 0; i2395 < v->size(); ++i2395) {
+      const std::size_t f2396 = iss.size();
+      JsValue x2397 = p530(JsValue((*v)[i2395]), iss);
+      if (iss.size() > f2396) detail::prefix(iss, f2396, static_cast<std::int64_t>(i2395));
+      arr2394.push_back(x2397.has_value() ? std::move(*x2397) : nlohmann::json(nullptr));
     }
-    v = std::move(arr2337);
+    v = std::move(arr2394);
   }
   return v;
 }
-static JsValue p516(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p530(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2180;
-    ri2180.code = "invalid_type";
-    ri2180.expected = "object";
-    ri2180.input = v;
-    iss.push_back(std::move(ri2180)); }
+  { RawIssue ri2237;
+    ri2237.code = "invalid_type";
+    ri2237.expected = "object";
+    ri2237.input = v;
+    iss.push_back(std::move(ri2237)); }
   } else {
-    nlohmann::json obj2179 = nlohmann::json::object();
-    { const auto it2181 = v->find("id");
-      const bool pres2182 = (it2181 != v->end());
-      const std::size_t f2183 = iss.size();
-      JsValue x2184 = p50(pres2182 ? JsValue(*it2181) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2183) { detail::prefix(iss, f2183, std::string("id")); }
-      else if (!pres2182) {
-  { RawIssue ri2185;
-    ri2185.code = "invalid_type";
-    ri2185.expected = "nonoptional";
-    ri2185.path = {std::string("id")};
-    ri2185.input = std::nullopt;
-    iss.push_back(std::move(ri2185)); }
+    nlohmann::json obj2236 = nlohmann::json::object();
+    { const auto it2238 = v->find("id");
+      const bool pres2239 = (it2238 != v->end());
+      const std::size_t f2240 = iss.size();
+      JsValue x2241 = p50(pres2239 ? JsValue(*it2238) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2240) { detail::prefix(iss, f2240, std::string("id")); }
+      else if (!pres2239) {
+  { RawIssue ri2242;
+    ri2242.code = "invalid_type";
+    ri2242.expected = "nonoptional";
+    ri2242.path = {std::string("id")};
+    ri2242.input = std::nullopt;
+    iss.push_back(std::move(ri2242)); }
       }
-      if (pres2182 && x2184.has_value()) obj2179["id"] = std::move(*x2184);
+      if (pres2239 && x2241.has_value()) obj2236["id"] = std::move(*x2241);
     }
-    { const auto it2186 = v->find("kind");
-      const bool pres2187 = (it2186 != v->end());
-      const std::size_t f2188 = iss.size();
-      JsValue x2189 = p51(pres2187 ? JsValue(*it2186) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2188) { detail::prefix(iss, f2188, std::string("kind")); }
-      else if (!pres2187) {
-  { RawIssue ri2190;
-    ri2190.code = "invalid_type";
-    ri2190.expected = "nonoptional";
-    ri2190.path = {std::string("kind")};
-    ri2190.input = std::nullopt;
-    iss.push_back(std::move(ri2190)); }
+    { const auto it2243 = v->find("kind");
+      const bool pres2244 = (it2243 != v->end());
+      const std::size_t f2245 = iss.size();
+      JsValue x2246 = p51(pres2244 ? JsValue(*it2243) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2245) { detail::prefix(iss, f2245, std::string("kind")); }
+      else if (!pres2244) {
+  { RawIssue ri2247;
+    ri2247.code = "invalid_type";
+    ri2247.expected = "nonoptional";
+    ri2247.path = {std::string("kind")};
+    ri2247.input = std::nullopt;
+    iss.push_back(std::move(ri2247)); }
       }
-      if (pres2187 && x2189.has_value()) obj2179["kind"] = std::move(*x2189);
+      if (pres2244 && x2246.has_value()) obj2236["kind"] = std::move(*x2246);
     }
-    { const auto it2191 = v->find("role");
-      const bool pres2192 = (it2191 != v->end());
-      const std::size_t f2193 = iss.size();
-      JsValue x2194 = p517(pres2192 ? JsValue(*it2191) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2193) { if (pres2192) detail::prefix(iss, f2193, std::string("role")); else iss.resize(f2193); }
-      if (x2194.has_value()) obj2179["role"] = std::move(*x2194);
+    { const auto it2248 = v->find("role");
+      const bool pres2249 = (it2248 != v->end());
+      const std::size_t f2250 = iss.size();
+      JsValue x2251 = p531(pres2249 ? JsValue(*it2248) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2250) { if (pres2249) detail::prefix(iss, f2250, std::string("role")); else iss.resize(f2250); }
+      if (x2251.has_value()) obj2236["role"] = std::move(*x2251);
     }
-    { const auto it2195 = v->find("text");
-      const bool pres2196 = (it2195 != v->end());
-      const std::size_t f2197 = iss.size();
-      JsValue x2198 = p518(pres2196 ? JsValue(*it2195) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2197) { if (pres2196) detail::prefix(iss, f2197, std::string("text")); else iss.resize(f2197); }
-      if (x2198.has_value()) obj2179["text"] = std::move(*x2198);
+    { const auto it2252 = v->find("text");
+      const bool pres2253 = (it2252 != v->end());
+      const std::size_t f2254 = iss.size();
+      JsValue x2255 = p532(pres2253 ? JsValue(*it2252) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2254) { if (pres2253) detail::prefix(iss, f2254, std::string("text")); else iss.resize(f2254); }
+      if (x2255.has_value()) obj2236["text"] = std::move(*x2255);
     }
-    { const auto it2199 = v->find("asset_id");
-      const bool pres2200 = (it2199 != v->end());
-      const std::size_t f2201 = iss.size();
-      JsValue x2202 = p519(pres2200 ? JsValue(*it2199) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2201) { if (pres2200) detail::prefix(iss, f2201, std::string("asset_id")); else iss.resize(f2201); }
-      if (x2202.has_value()) obj2179["asset_id"] = std::move(*x2202);
+    { const auto it2256 = v->find("asset_id");
+      const bool pres2257 = (it2256 != v->end());
+      const std::size_t f2258 = iss.size();
+      JsValue x2259 = p533(pres2257 ? JsValue(*it2256) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2258) { if (pres2257) detail::prefix(iss, f2258, std::string("asset_id")); else iss.resize(f2258); }
+      if (x2259.has_value()) obj2236["asset_id"] = std::move(*x2259);
     }
-    { const auto it2203 = v->find("entity_id");
-      const bool pres2204 = (it2203 != v->end());
-      const std::size_t f2205 = iss.size();
-      JsValue x2206 = p520(pres2204 ? JsValue(*it2203) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2205) { if (pres2204) detail::prefix(iss, f2205, std::string("entity_id")); else iss.resize(f2205); }
-      if (x2206.has_value()) obj2179["entity_id"] = std::move(*x2206);
+    { const auto it2260 = v->find("entity_id");
+      const bool pres2261 = (it2260 != v->end());
+      const std::size_t f2262 = iss.size();
+      JsValue x2263 = p534(pres2261 ? JsValue(*it2260) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2262) { if (pres2261) detail::prefix(iss, f2262, std::string("entity_id")); else iss.resize(f2262); }
+      if (x2263.has_value()) obj2236["entity_id"] = std::move(*x2263);
     }
-    { const auto it2207 = v->find("protected_input_id");
-      const bool pres2208 = (it2207 != v->end());
-      const std::size_t f2209 = iss.size();
-      JsValue x2210 = p521(pres2208 ? JsValue(*it2207) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2209) { if (pres2208) detail::prefix(iss, f2209, std::string("protected_input_id")); else iss.resize(f2209); }
-      if (x2210.has_value()) obj2179["protected_input_id"] = std::move(*x2210);
+    { const auto it2264 = v->find("protected_input_id");
+      const bool pres2265 = (it2264 != v->end());
+      const std::size_t f2266 = iss.size();
+      JsValue x2267 = p535(pres2265 ? JsValue(*it2264) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2266) { if (pres2265) detail::prefix(iss, f2266, std::string("protected_input_id")); else iss.resize(f2266); }
+      if (x2267.has_value()) obj2236["protected_input_id"] = std::move(*x2267);
     }
-    { const auto it2211 = v->find("direction");
-      const bool pres2212 = (it2211 != v->end());
-      const std::size_t f2213 = iss.size();
-      JsValue x2214 = p522(pres2212 ? JsValue(*it2211) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2213) { if (pres2212) detail::prefix(iss, f2213, std::string("direction")); else iss.resize(f2213); }
-      if (x2214.has_value()) obj2179["direction"] = std::move(*x2214);
+    { const auto it2268 = v->find("direction");
+      const bool pres2269 = (it2268 != v->end());
+      const std::size_t f2270 = iss.size();
+      JsValue x2271 = p536(pres2269 ? JsValue(*it2268) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2270) { if (pres2269) detail::prefix(iss, f2270, std::string("direction")); else iss.resize(f2270); }
+      if (x2271.has_value()) obj2236["direction"] = std::move(*x2271);
     }
-    { const auto it2253 = v->find("frame");
-      const bool pres2254 = (it2253 != v->end());
-      const std::size_t f2255 = iss.size();
-      JsValue x2256 = p523(pres2254 ? JsValue(*it2253) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2255) { if (pres2254) detail::prefix(iss, f2255, std::string("frame")); else iss.resize(f2255); }
-      if (x2256.has_value()) obj2179["frame"] = std::move(*x2256);
+    { const auto it2310 = v->find("frame");
+      const bool pres2311 = (it2310 != v->end());
+      const std::size_t f2312 = iss.size();
+      JsValue x2313 = p537(pres2311 ? JsValue(*it2310) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2312) { if (pres2311) detail::prefix(iss, f2312, std::string("frame")); else iss.resize(f2312); }
+      if (x2313.has_value()) obj2236["frame"] = std::move(*x2313);
     }
-    { const auto it2280 = v->find("typography");
-      const bool pres2281 = (it2280 != v->end());
-      const std::size_t f2282 = iss.size();
-      JsValue x2283 = p532(pres2281 ? JsValue(*it2280) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2282) { if (pres2281) detail::prefix(iss, f2282, std::string("typography")); else iss.resize(f2282); }
-      if (x2283.has_value()) obj2179["typography"] = std::move(*x2283);
+    { const auto it2337 = v->find("typography");
+      const bool pres2338 = (it2337 != v->end());
+      const std::size_t f2339 = iss.size();
+      JsValue x2340 = p546(pres2338 ? JsValue(*it2337) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2339) { if (pres2338) detail::prefix(iss, f2339, std::string("typography")); else iss.resize(f2339); }
+      if (x2340.has_value()) obj2236["typography"] = std::move(*x2340);
     }
-    { const auto it2289 = v->find("lock");
-      const bool pres2290 = (it2289 != v->end());
-      const std::size_t f2291 = iss.size();
-      JsValue x2292 = p539(pres2290 ? JsValue(*it2289) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2291) { if (pres2290) detail::prefix(iss, f2291, std::string("lock")); else iss.resize(f2291); }
-      if (x2292.has_value()) obj2179["lock"] = std::move(*x2292);
+    { const auto it2346 = v->find("lock");
+      const bool pres2347 = (it2346 != v->end());
+      const std::size_t f2348 = iss.size();
+      JsValue x2349 = p553(pres2347 ? JsValue(*it2346) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2348) { if (pres2347) detail::prefix(iss, f2348, std::string("lock")); else iss.resize(f2348); }
+      if (x2349.has_value()) obj2236["lock"] = std::move(*x2349);
     }
-    { const auto it2309 = v->find("limits");
-      const bool pres2310 = (it2309 != v->end());
-      const std::size_t f2311 = iss.size();
-      JsValue x2312 = p541(pres2310 ? JsValue(*it2309) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2311) { if (pres2310) detail::prefix(iss, f2311, std::string("limits")); else iss.resize(f2311); }
-      if (x2312.has_value()) obj2179["limits"] = std::move(*x2312);
+    { const auto it2366 = v->find("limits");
+      const bool pres2367 = (it2366 != v->end());
+      const std::size_t f2368 = iss.size();
+      JsValue x2369 = p555(pres2367 ? JsValue(*it2366) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2368) { if (pres2367) detail::prefix(iss, f2368, std::string("limits")); else iss.resize(f2368); }
+      if (x2369.has_value()) obj2236["limits"] = std::move(*x2369);
     }
-    { const auto it2333 = v->find("style");
-      const bool pres2334 = (it2333 != v->end());
-      const std::size_t f2335 = iss.size();
-      JsValue x2336 = p546(pres2334 ? JsValue(*it2333) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2335) { if (pres2334) detail::prefix(iss, f2335, std::string("style")); else iss.resize(f2335); }
-      if (x2336.has_value()) obj2179["style"] = std::move(*x2336);
+    { const auto it2390 = v->find("style");
+      const bool pres2391 = (it2390 != v->end());
+      const std::size_t f2392 = iss.size();
+      JsValue x2393 = p560(pres2391 ? JsValue(*it2390) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2392) { if (pres2391) detail::prefix(iss, f2392, std::string("style")); else iss.resize(f2392); }
+      if (x2393.has_value()) obj2236["style"] = std::move(*x2393);
     }
     for (const auto& [k, val] : v->items()) {
       if (k == "__proto__" || kKeys15().contains(k)) continue;
-      obj2179[k] = val;
+      obj2236[k] = val;
     }
-    v = std::move(obj2179);
+    v = std::move(obj2236);
   }
   return v;
 }
-static JsValue p517(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p531(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p53(std::move(v), iss); }
   return v;
 }
-static JsValue p518(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p532(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p55(std::move(v), iss); }
   return v;
 }
-static JsValue p519(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p533(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p57(std::move(v), iss); }
   return v;
 }
-static JsValue p520(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p534(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p59(std::move(v), iss); }
   return v;
 }
-static JsValue p521(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p535(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p61(std::move(v), iss); }
   return v;
 }
-static JsValue p522(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p536(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p63(std::move(v), iss); }
   return v;
 }
-static JsValue p523(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p524(std::move(v), iss); }
+static JsValue p537(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p538(std::move(v), iss); }
   return v;
 }
-static JsValue p524(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p538(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2216;
-    ri2216.code = "invalid_type";
-    ri2216.expected = "object";
-    ri2216.input = v;
-    iss.push_back(std::move(ri2216)); }
+  { RawIssue ri2273;
+    ri2273.code = "invalid_type";
+    ri2273.expected = "object";
+    ri2273.input = v;
+    iss.push_back(std::move(ri2273)); }
   } else {
-    nlohmann::json obj2215 = nlohmann::json::object();
-    { const auto it2222 = v->find("box");
-      const bool pres2223 = (it2222 != v->end());
-      const std::size_t f2224 = iss.size();
-      JsValue x2225 = p525(pres2223 ? JsValue(*it2222) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2224) { detail::prefix(iss, f2224, std::string("box")); }
-      else if (!pres2223) {
-  { RawIssue ri2226;
-    ri2226.code = "invalid_type";
-    ri2226.expected = "nonoptional";
-    ri2226.path = {std::string("box")};
-    ri2226.input = std::nullopt;
-    iss.push_back(std::move(ri2226)); }
+    nlohmann::json obj2272 = nlohmann::json::object();
+    { const auto it2279 = v->find("box");
+      const bool pres2280 = (it2279 != v->end());
+      const std::size_t f2281 = iss.size();
+      JsValue x2282 = p539(pres2280 ? JsValue(*it2279) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2281) { detail::prefix(iss, f2281, std::string("box")); }
+      else if (!pres2280) {
+  { RawIssue ri2283;
+    ri2283.code = "invalid_type";
+    ri2283.expected = "nonoptional";
+    ri2283.path = {std::string("box")};
+    ri2283.input = std::nullopt;
+    iss.push_back(std::move(ri2283)); }
       }
-      if (pres2223 && x2225.has_value()) obj2215["box"] = std::move(*x2225);
+      if (pres2280 && x2282.has_value()) obj2272["box"] = std::move(*x2282);
     }
-    { const auto it2227 = v->find("fit");
-      const bool pres2228 = (it2227 != v->end());
-      const std::size_t f2229 = iss.size();
-      JsValue x2230 = p526(pres2228 ? JsValue(*it2227) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2229) { if (pres2228) detail::prefix(iss, f2229, std::string("fit")); else iss.resize(f2229); }
-      if (x2230.has_value()) obj2215["fit"] = std::move(*x2230);
+    { const auto it2284 = v->find("fit");
+      const bool pres2285 = (it2284 != v->end());
+      const std::size_t f2286 = iss.size();
+      JsValue x2287 = p540(pres2285 ? JsValue(*it2284) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2286) { if (pres2285) detail::prefix(iss, f2286, std::string("fit")); else iss.resize(f2286); }
+      if (x2287.has_value()) obj2272["fit"] = std::move(*x2287);
     }
-    { const auto it2243 = v->find("align");
-      const bool pres2244 = (it2243 != v->end());
-      const std::size_t f2245 = iss.size();
-      JsValue x2246 = p527(pres2244 ? JsValue(*it2243) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2245) { if (pres2244) detail::prefix(iss, f2245, std::string("align")); else iss.resize(f2245); }
-      if (x2246.has_value()) obj2215["align"] = std::move(*x2246);
+    { const auto it2300 = v->find("align");
+      const bool pres2301 = (it2300 != v->end());
+      const std::size_t f2302 = iss.size();
+      JsValue x2303 = p541(pres2301 ? JsValue(*it2300) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2302) { if (pres2301) detail::prefix(iss, f2302, std::string("align")); else iss.resize(f2302); }
+      if (x2303.has_value()) obj2272["align"] = std::move(*x2303);
     }
-    { const auto it2247 = v->find("clip");
-      const bool pres2248 = (it2247 != v->end());
-      const std::size_t f2249 = iss.size();
-      JsValue x2250 = p531(pres2248 ? JsValue(*it2247) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2249) { if (pres2248) detail::prefix(iss, f2249, std::string("clip")); else iss.resize(f2249); }
-      if (x2250.has_value()) obj2215["clip"] = std::move(*x2250);
+    { const auto it2304 = v->find("clip");
+      const bool pres2305 = (it2304 != v->end());
+      const std::size_t f2306 = iss.size();
+      JsValue x2307 = p545(pres2305 ? JsValue(*it2304) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2306) { if (pres2305) detail::prefix(iss, f2306, std::string("clip")); else iss.resize(f2306); }
+      if (x2307.has_value()) obj2272["clip"] = std::move(*x2307);
     }
-    std::vector<std::string> un2251;
+    std::vector<std::string> un2308;
     for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys63().contains(k)) continue;
-      un2251.push_back(k);
+      if (k == "__proto__" || kKeys65().contains(k)) continue;
+      un2308.push_back(k);
     }
-    if (!un2251.empty()) {
-  { RawIssue ri2252;
-    ri2252.code = "unrecognized_keys";
-    ri2252.keys = std::move(un2251);
-    ri2252.input = v;
-    iss.push_back(std::move(ri2252)); }
+    if (!un2308.empty()) {
+  { RawIssue ri2309;
+    ri2309.code = "unrecognized_keys";
+    ri2309.keys = std::move(un2308);
+    ri2309.input = v;
+    iss.push_back(std::move(ri2309)); }
     }
-    v = std::move(obj2215);
+    v = std::move(obj2272);
   }
   return v;
 }
-static JsValue p525(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p539(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2219;
-    ri2219.code = "invalid_type";
-    ri2219.expected = "tuple";
-    ri2219.input = v;
-    iss.push_back(std::move(ri2219)); }
+  { RawIssue ri2276;
+    ri2276.code = "invalid_type";
+    ri2276.expected = "tuple";
+    ri2276.input = v;
+    iss.push_back(std::move(ri2276)); }
   } else {
-    nlohmann::json tup2217 = nlohmann::json::array();
-    bool ok2218 = true;
+    nlohmann::json tup2274 = nlohmann::json::array();
+    bool ok2275 = true;
     if (v->size() < 4U) {
-  { RawIssue ri2220;
-    ri2220.code = "too_small";
-    ri2220.origin = "array";
-    ri2220.minimum = 4.0;
-    ri2220.inclusive = true;
-    ri2220.input = v;
-    iss.push_back(std::move(ri2220)); }
-      ok2218 = false;
+  { RawIssue ri2277;
+    ri2277.code = "too_small";
+    ri2277.origin = "array";
+    ri2277.minimum = 4.0;
+    ri2277.inclusive = true;
+    ri2277.input = v;
+    iss.push_back(std::move(ri2277)); }
+      ok2275 = false;
     } else if (v->size() > 4U) {
-  { RawIssue ri2221;
-    ri2221.code = "too_big";
-    ri2221.origin = "array";
-    ri2221.maximum = 4.0;
-    ri2221.inclusive = true;
-    ri2221.input = v;
-    iss.push_back(std::move(ri2221)); }
+  { RawIssue ri2278;
+    ri2278.code = "too_big";
+    ri2278.origin = "array";
+    ri2278.maximum = 4.0;
+    ri2278.inclusive = true;
+    ri2278.input = v;
+    iss.push_back(std::move(ri2278)); }
     }
-    if (ok2218) {
+    if (ok2275) {
       std::vector<std::pair<JsValue, std::vector<RawIssue>>> rs;
       rs.reserve(4U);
       { std::vector<RawIssue> ri;
@@ -10919,212 +11183,14 @@ static JsValue p525(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
         const std::size_t last = vals.size() - 1U;
         if (outOpt[last] && !vals[last].has_value()) vals.pop_back(); else break;
       }
-      for (auto& item : vals) tup2217.push_back(item.has_value() ? std::move(*item) : nlohmann::json(nullptr));
+      for (auto& item : vals) tup2274.push_back(item.has_value() ? std::move(*item) : nlohmann::json(nullptr));
     }
-    v = std::move(tup2217);
+    v = std::move(tup2274);
   }
-  return v;
-}
-static JsValue p526(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p72(std::move(v), iss); }
-  return v;
-}
-static JsValue p527(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p528(std::move(v), iss); }
-  return v;
-}
-static JsValue p528(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2232;
-    ri2232.code = "invalid_type";
-    ri2232.expected = "object";
-    ri2232.input = v;
-    iss.push_back(std::move(ri2232)); }
-  } else {
-    nlohmann::json obj2231 = nlohmann::json::object();
-    { const auto it2233 = v->find("x");
-      const bool pres2234 = (it2233 != v->end());
-      const std::size_t f2235 = iss.size();
-      JsValue x2236 = p529(pres2234 ? JsValue(*it2233) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2235) { if (pres2234) detail::prefix(iss, f2235, std::string("x")); else iss.resize(f2235); }
-      if (x2236.has_value()) obj2231["x"] = std::move(*x2236);
-    }
-    { const auto it2237 = v->find("y");
-      const bool pres2238 = (it2237 != v->end());
-      const std::size_t f2239 = iss.size();
-      JsValue x2240 = p530(pres2238 ? JsValue(*it2237) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2239) { if (pres2238) detail::prefix(iss, f2239, std::string("y")); else iss.resize(f2239); }
-      if (x2240.has_value()) obj2231["y"] = std::move(*x2240);
-    }
-    std::vector<std::string> un2241;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys62().contains(k)) continue;
-      un2241.push_back(k);
-    }
-    if (!un2241.empty()) {
-  { RawIssue ri2242;
-    ri2242.code = "unrecognized_keys";
-    ri2242.keys = std::move(un2241);
-    ri2242.input = v;
-    iss.push_back(std::move(ri2242)); }
-    }
-    v = std::move(obj2231);
-  }
-  return v;
-}
-static JsValue p529(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p76(std::move(v), iss); }
-  return v;
-}
-static JsValue p530(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p78(std::move(v), iss); }
-  return v;
-}
-static JsValue p531(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p80(std::move(v), iss); }
-  return v;
-}
-static JsValue p532(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p533(std::move(v), iss); }
-  return v;
-}
-static JsValue p533(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2258;
-    ri2258.code = "invalid_type";
-    ri2258.expected = "object";
-    ri2258.input = v;
-    iss.push_back(std::move(ri2258)); }
-  } else {
-    nlohmann::json obj2257 = nlohmann::json::object();
-    { const auto it2259 = v->find("size");
-      const bool pres2260 = (it2259 != v->end());
-      const std::size_t f2261 = iss.size();
-      JsValue x2262 = p534(pres2260 ? JsValue(*it2259) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2261) { if (pres2260) detail::prefix(iss, f2261, std::string("size")); else iss.resize(f2261); }
-      if (x2262.has_value()) obj2257["size"] = std::move(*x2262);
-    }
-    { const auto it2266 = v->find("weight");
-      const bool pres2267 = (it2266 != v->end());
-      const std::size_t f2268 = iss.size();
-      JsValue x2269 = p535(pres2267 ? JsValue(*it2266) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2268) { if (pres2267) detail::prefix(iss, f2268, std::string("weight")); else iss.resize(f2268); }
-      if (x2269.has_value()) obj2257["weight"] = std::move(*x2269);
-    }
-    { const auto it2270 = v->find("align");
-      const bool pres2271 = (it2270 != v->end());
-      const std::size_t f2272 = iss.size();
-      JsValue x2273 = p537(pres2271 ? JsValue(*it2270) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2272) { if (pres2271) detail::prefix(iss, f2272, std::string("align")); else iss.resize(f2272); }
-      if (x2273.has_value()) obj2257["align"] = std::move(*x2273);
-    }
-    { const auto it2274 = v->find("maxLines");
-      const bool pres2275 = (it2274 != v->end());
-      const std::size_t f2276 = iss.size();
-      JsValue x2277 = p538(pres2275 ? JsValue(*it2274) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2276) { if (pres2275) detail::prefix(iss, f2276, std::string("maxLines")); else iss.resize(f2276); }
-      if (x2277.has_value()) obj2257["maxLines"] = std::move(*x2277);
-    }
-    std::vector<std::string> un2278;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys64().contains(k)) continue;
-      un2278.push_back(k);
-    }
-    if (!un2278.empty()) {
-  { RawIssue ri2279;
-    ri2279.code = "unrecognized_keys";
-    ri2279.keys = std::move(un2278);
-    ri2279.input = v;
-    iss.push_back(std::move(ri2279)); }
-    }
-    v = std::move(obj2257);
-  }
-  return v;
-}
-static JsValue p534(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p84(std::move(v), iss); }
-  return v;
-}
-static JsValue p535(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p536(std::move(v), iss); }
-  return v;
-}
-static JsValue p536(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2264;
-    urs2264.reserve(4U);
-    bool uok2263 = false;
-    {
-      std::vector<RawIssue> oi;
-      JsValue r = p87(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2263 = true; } else { urs2264.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2263) {
-      std::vector<RawIssue> oi;
-      JsValue r = p88(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2263 = true; } else { urs2264.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2263) {
-      std::vector<RawIssue> oi;
-      JsValue r = p89(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2263 = true; } else { urs2264.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2263) {
-      std::vector<RawIssue> oi;
-      JsValue r = p90(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2263 = true; } else { urs2264.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2263) {
-      std::vector<std::size_t> na;
-      for (std::size_t i = 0; i < urs2264.size(); ++i) { if (!detail::aborted(urs2264[i].second, 0)) na.push_back(i); }
-      if (na.size() == 1U) {
-        v = std::move(urs2264[na[0]].first);
-        for (auto& e : urs2264[na[0]].second) iss.push_back(std::move(e));
-      } else {
-        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2264.size());
-        for (const auto& branch : urs2264) {
-          std::vector<ValidationIssue> b; b.reserve(branch.second.size());
-          for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
-          errs.push_back(std::move(b));
-        }
-  { RawIssue ri2265;
-    ri2265.code = "invalid_union";
-    ri2265.unionErrors = std::move(errs);
-    ri2265.input = v;
-    iss.push_back(std::move(ri2265)); }
-      }
-    }
-  }
-  return v;
-}
-static JsValue p537(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p92(std::move(v), iss); }
-  return v;
-}
-static JsValue p538(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p94(std::move(v), iss); }
-  return v;
-}
-static JsValue p539(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p540(std::move(v), iss); }
   return v;
 }
 static JsValue p540(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2288;
-    ri2288.code = "invalid_type";
-    ri2288.expected = "array";
-    ri2288.input = v;
-    iss.push_back(std::move(ri2288)); }
-  } else {
-    nlohmann::json arr2284 = nlohmann::json::array();
-    for (std::size_t i2285 = 0; i2285 < v->size(); ++i2285) {
-      const std::size_t f2286 = iss.size();
-      JsValue x2287 = p97(JsValue((*v)[i2285]), iss);
-      if (iss.size() > f2286) detail::prefix(iss, f2286, static_cast<std::int64_t>(i2285));
-      arr2284.push_back(x2287.has_value() ? std::move(*x2287) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2284);
-  }
+  if (v.has_value()) { v = p72(std::move(v), iss); }
   return v;
 }
 static JsValue p541(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11133,60 +11199,53 @@ static JsValue p541(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
 }
 static JsValue p542(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2294;
-    ri2294.code = "invalid_type";
-    ri2294.expected = "object";
-    ri2294.input = v;
-    iss.push_back(std::move(ri2294)); }
+  { RawIssue ri2289;
+    ri2289.code = "invalid_type";
+    ri2289.expected = "object";
+    ri2289.input = v;
+    iss.push_back(std::move(ri2289)); }
   } else {
-    nlohmann::json obj2293 = nlohmann::json::object();
-    { const auto it2295 = v->find("x");
-      const bool pres2296 = (it2295 != v->end());
-      const std::size_t f2297 = iss.size();
-      JsValue x2298 = p543(pres2296 ? JsValue(*it2295) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2297) { if (pres2296) detail::prefix(iss, f2297, std::string("x")); else iss.resize(f2297); }
-      if (x2298.has_value()) obj2293["x"] = std::move(*x2298);
+    nlohmann::json obj2288 = nlohmann::json::object();
+    { const auto it2290 = v->find("x");
+      const bool pres2291 = (it2290 != v->end());
+      const std::size_t f2292 = iss.size();
+      JsValue x2293 = p543(pres2291 ? JsValue(*it2290) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2292) { if (pres2291) detail::prefix(iss, f2292, std::string("x")); else iss.resize(f2292); }
+      if (x2293.has_value()) obj2288["x"] = std::move(*x2293);
     }
-    { const auto it2299 = v->find("y");
-      const bool pres2300 = (it2299 != v->end());
-      const std::size_t f2301 = iss.size();
-      JsValue x2302 = p544(pres2300 ? JsValue(*it2299) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2301) { if (pres2300) detail::prefix(iss, f2301, std::string("y")); else iss.resize(f2301); }
-      if (x2302.has_value()) obj2293["y"] = std::move(*x2302);
+    { const auto it2294 = v->find("y");
+      const bool pres2295 = (it2294 != v->end());
+      const std::size_t f2296 = iss.size();
+      JsValue x2297 = p544(pres2295 ? JsValue(*it2294) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2296) { if (pres2295) detail::prefix(iss, f2296, std::string("y")); else iss.resize(f2296); }
+      if (x2297.has_value()) obj2288["y"] = std::move(*x2297);
     }
-    { const auto it2303 = v->find("scale");
-      const bool pres2304 = (it2303 != v->end());
-      const std::size_t f2305 = iss.size();
-      JsValue x2306 = p545(pres2304 ? JsValue(*it2303) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2305) { if (pres2304) detail::prefix(iss, f2305, std::string("scale")); else iss.resize(f2305); }
-      if (x2306.has_value()) obj2293["scale"] = std::move(*x2306);
-    }
-    std::vector<std::string> un2307;
+    std::vector<std::string> un2298;
     for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys65().contains(k)) continue;
-      un2307.push_back(k);
+      if (k == "__proto__" || kKeys64().contains(k)) continue;
+      un2298.push_back(k);
     }
-    if (!un2307.empty()) {
-  { RawIssue ri2308;
-    ri2308.code = "unrecognized_keys";
-    ri2308.keys = std::move(un2307);
-    ri2308.input = v;
-    iss.push_back(std::move(ri2308)); }
+    if (!un2298.empty()) {
+  { RawIssue ri2299;
+    ri2299.code = "unrecognized_keys";
+    ri2299.keys = std::move(un2298);
+    ri2299.input = v;
+    iss.push_back(std::move(ri2299)); }
     }
-    v = std::move(obj2293);
+    v = std::move(obj2288);
   }
   return v;
 }
 static JsValue p543(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p101(std::move(v), iss); }
+  if (v.has_value()) { v = p76(std::move(v), iss); }
   return v;
 }
 static JsValue p544(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p103(std::move(v), iss); }
+  if (v.has_value()) { v = p78(std::move(v), iss); }
   return v;
 }
 static JsValue p545(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p105(std::move(v), iss); }
+  if (v.has_value()) { v = p80(std::move(v), iss); }
   return v;
 }
 static JsValue p546(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11195,98 +11254,141 @@ static JsValue p546(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
 }
 static JsValue p547(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2314;
-    ri2314.code = "invalid_type";
-    ri2314.expected = "object";
-    ri2314.input = v;
-    iss.push_back(std::move(ri2314)); }
+  { RawIssue ri2315;
+    ri2315.code = "invalid_type";
+    ri2315.expected = "object";
+    ri2315.input = v;
+    iss.push_back(std::move(ri2315)); }
   } else {
-    nlohmann::json obj2313 = nlohmann::json::object();
-    { const auto it2315 = v->find("fill");
-      const bool pres2316 = (it2315 != v->end());
-      const std::size_t f2317 = iss.size();
-      JsValue x2318 = p548(pres2316 ? JsValue(*it2315) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2317) { if (pres2316) detail::prefix(iss, f2317, std::string("fill")); else iss.resize(f2317); }
-      if (x2318.has_value()) obj2313["fill"] = std::move(*x2318);
+    nlohmann::json obj2314 = nlohmann::json::object();
+    { const auto it2316 = v->find("size");
+      const bool pres2317 = (it2316 != v->end());
+      const std::size_t f2318 = iss.size();
+      JsValue x2319 = p548(pres2317 ? JsValue(*it2316) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2318) { if (pres2317) detail::prefix(iss, f2318, std::string("size")); else iss.resize(f2318); }
+      if (x2319.has_value()) obj2314["size"] = std::move(*x2319);
     }
-    { const auto it2319 = v->find("stroke");
-      const bool pres2320 = (it2319 != v->end());
-      const std::size_t f2321 = iss.size();
-      JsValue x2322 = p549(pres2320 ? JsValue(*it2319) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2321) { if (pres2320) detail::prefix(iss, f2321, std::string("stroke")); else iss.resize(f2321); }
-      if (x2322.has_value()) obj2313["stroke"] = std::move(*x2322);
-    }
-    { const auto it2323 = v->find("strokeWidth");
+    { const auto it2323 = v->find("weight");
       const bool pres2324 = (it2323 != v->end());
       const std::size_t f2325 = iss.size();
-      JsValue x2326 = p550(pres2324 ? JsValue(*it2323) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2325) { if (pres2324) detail::prefix(iss, f2325, std::string("strokeWidth")); else iss.resize(f2325); }
-      if (x2326.has_value()) obj2313["strokeWidth"] = std::move(*x2326);
+      JsValue x2326 = p549(pres2324 ? JsValue(*it2323) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2325) { if (pres2324) detail::prefix(iss, f2325, std::string("weight")); else iss.resize(f2325); }
+      if (x2326.has_value()) obj2314["weight"] = std::move(*x2326);
     }
-    { const auto it2327 = v->find("cornerRadius");
+    { const auto it2327 = v->find("align");
       const bool pres2328 = (it2327 != v->end());
       const std::size_t f2329 = iss.size();
       JsValue x2330 = p551(pres2328 ? JsValue(*it2327) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2329) { if (pres2328) detail::prefix(iss, f2329, std::string("cornerRadius")); else iss.resize(f2329); }
-      if (x2330.has_value()) obj2313["cornerRadius"] = std::move(*x2330);
+      if (iss.size() > f2329) { if (pres2328) detail::prefix(iss, f2329, std::string("align")); else iss.resize(f2329); }
+      if (x2330.has_value()) obj2314["align"] = std::move(*x2330);
     }
-    std::vector<std::string> un2331;
+    { const auto it2331 = v->find("maxLines");
+      const bool pres2332 = (it2331 != v->end());
+      const std::size_t f2333 = iss.size();
+      JsValue x2334 = p552(pres2332 ? JsValue(*it2331) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2333) { if (pres2332) detail::prefix(iss, f2333, std::string("maxLines")); else iss.resize(f2333); }
+      if (x2334.has_value()) obj2314["maxLines"] = std::move(*x2334);
+    }
+    std::vector<std::string> un2335;
     for (const auto& [k, _val] : v->items()) {
       if (k == "__proto__" || kKeys66().contains(k)) continue;
-      un2331.push_back(k);
+      un2335.push_back(k);
     }
-    if (!un2331.empty()) {
-  { RawIssue ri2332;
-    ri2332.code = "unrecognized_keys";
-    ri2332.keys = std::move(un2331);
-    ri2332.input = v;
-    iss.push_back(std::move(ri2332)); }
+    if (!un2335.empty()) {
+  { RawIssue ri2336;
+    ri2336.code = "unrecognized_keys";
+    ri2336.keys = std::move(un2335);
+    ri2336.input = v;
+    iss.push_back(std::move(ri2336)); }
     }
-    v = std::move(obj2313);
+    v = std::move(obj2314);
   }
   return v;
 }
 static JsValue p548(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p109(std::move(v), iss); }
+  if (v.has_value()) { v = p84(std::move(v), iss); }
   return v;
 }
 static JsValue p549(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p109(std::move(v), iss); }
+  if (v.has_value()) { v = p550(std::move(v), iss); }
   return v;
 }
 static JsValue p550(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p112(std::move(v), iss); }
-  return v;
-}
-static JsValue p551(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p114(std::move(v), iss); }
-  return v;
-}
-static JsValue p552(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p553(std::move(v), iss); }
-  return v;
-}
-static JsValue p553(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2350;
-    ri2350.code = "invalid_type";
-    ri2350.expected = "array";
-    ri2350.input = v;
-    iss.push_back(std::move(ri2350)); }
-  } else {
-    nlohmann::json arr2346 = nlohmann::json::array();
-    for (std::size_t i2347 = 0; i2347 < v->size(); ++i2347) {
-      const std::size_t f2348 = iss.size();
-      JsValue x2349 = p117(JsValue((*v)[i2347]), iss);
-      if (iss.size() > f2348) detail::prefix(iss, f2348, static_cast<std::int64_t>(i2347));
-      arr2346.push_back(x2349.has_value() ? std::move(*x2349) : nlohmann::json(nullptr));
+  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2321;
+    urs2321.reserve(4U);
+    bool uok2320 = false;
+    {
+      std::vector<RawIssue> oi;
+      JsValue r = p87(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2320 = true; } else { urs2321.emplace_back(std::move(r), std::move(oi)); }
     }
-    v = std::move(arr2346);
+    if (!uok2320) {
+      std::vector<RawIssue> oi;
+      JsValue r = p88(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2320 = true; } else { urs2321.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2320) {
+      std::vector<RawIssue> oi;
+      JsValue r = p89(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2320 = true; } else { urs2321.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2320) {
+      std::vector<RawIssue> oi;
+      JsValue r = p90(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2320 = true; } else { urs2321.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2320) {
+      std::vector<std::size_t> na;
+      for (std::size_t i = 0; i < urs2321.size(); ++i) { if (!detail::aborted(urs2321[i].second, 0)) na.push_back(i); }
+      if (na.size() == 1U) {
+        v = std::move(urs2321[na[0]].first);
+        for (auto& e : urs2321[na[0]].second) iss.push_back(std::move(e));
+      } else {
+        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2321.size());
+        for (const auto& branch : urs2321) {
+          std::vector<ValidationIssue> b; b.reserve(branch.second.size());
+          for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
+          errs.push_back(std::move(b));
+        }
+  { RawIssue ri2322;
+    ri2322.code = "invalid_union";
+    ri2322.unionErrors = std::move(errs);
+    ri2322.input = v;
+    iss.push_back(std::move(ri2322)); }
+      }
+    }
   }
   return v;
 }
+static JsValue p551(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p92(std::move(v), iss); }
+  return v;
+}
+static JsValue p552(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p94(std::move(v), iss); }
+  return v;
+}
+static JsValue p553(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p554(std::move(v), iss); }
+  return v;
+}
 static JsValue p554(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p119(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2345;
+    ri2345.code = "invalid_type";
+    ri2345.expected = "array";
+    ri2345.input = v;
+    iss.push_back(std::move(ri2345)); }
+  } else {
+    nlohmann::json arr2341 = nlohmann::json::array();
+    for (std::size_t i2342 = 0; i2342 < v->size(); ++i2342) {
+      const std::size_t f2343 = iss.size();
+      JsValue x2344 = p97(JsValue((*v)[i2342]), iss);
+      if (iss.size() > f2343) detail::prefix(iss, f2343, static_cast<std::int64_t>(i2342));
+      arr2341.push_back(x2344.has_value() ? std::move(*x2344) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2341);
+  }
   return v;
 }
 static JsValue p555(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11294,460 +11396,264 @@ static JsValue p555(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p556(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p557(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2351;
+    ri2351.code = "invalid_type";
+    ri2351.expected = "object";
+    ri2351.input = v;
+    iss.push_back(std::move(ri2351)); }
+  } else {
+    nlohmann::json obj2350 = nlohmann::json::object();
+    { const auto it2352 = v->find("x");
+      const bool pres2353 = (it2352 != v->end());
+      const std::size_t f2354 = iss.size();
+      JsValue x2355 = p557(pres2353 ? JsValue(*it2352) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2354) { if (pres2353) detail::prefix(iss, f2354, std::string("x")); else iss.resize(f2354); }
+      if (x2355.has_value()) obj2350["x"] = std::move(*x2355);
+    }
+    { const auto it2356 = v->find("y");
+      const bool pres2357 = (it2356 != v->end());
+      const std::size_t f2358 = iss.size();
+      JsValue x2359 = p558(pres2357 ? JsValue(*it2356) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2358) { if (pres2357) detail::prefix(iss, f2358, std::string("y")); else iss.resize(f2358); }
+      if (x2359.has_value()) obj2350["y"] = std::move(*x2359);
+    }
+    { const auto it2360 = v->find("scale");
+      const bool pres2361 = (it2360 != v->end());
+      const std::size_t f2362 = iss.size();
+      JsValue x2363 = p559(pres2361 ? JsValue(*it2360) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2362) { if (pres2361) detail::prefix(iss, f2362, std::string("scale")); else iss.resize(f2362); }
+      if (x2363.has_value()) obj2350["scale"] = std::move(*x2363);
+    }
+    std::vector<std::string> un2364;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys67().contains(k)) continue;
+      un2364.push_back(k);
+    }
+    if (!un2364.empty()) {
+  { RawIssue ri2365;
+    ri2365.code = "unrecognized_keys";
+    ri2365.keys = std::move(un2364);
+    ri2365.input = v;
+    iss.push_back(std::move(ri2365)); }
+    }
+    v = std::move(obj2350);
+  }
   return v;
 }
 static JsValue p557(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2366;
-    ri2366.code = "invalid_type";
-    ri2366.expected = "object";
-    ri2366.input = v;
-    iss.push_back(std::move(ri2366)); }
-  } else {
-    nlohmann::json obj2365 = nlohmann::json::object();
-    { const auto it2367 = v->find("candidateId");
-      const bool pres2368 = (it2367 != v->end());
-      const std::size_t f2369 = iss.size();
-      JsValue x2370 = p558(pres2368 ? JsValue(*it2367) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2369) { if (pres2368) detail::prefix(iss, f2369, std::string("candidateId")); else iss.resize(f2369); }
-      if (x2370.has_value()) obj2365["candidateId"] = std::move(*x2370);
-    }
-    { const auto it2371 = v->find("batchId");
-      const bool pres2372 = (it2371 != v->end());
-      const std::size_t f2373 = iss.size();
-      JsValue x2374 = p559(pres2372 ? JsValue(*it2371) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2373) { if (pres2372) detail::prefix(iss, f2373, std::string("batchId")); else iss.resize(f2373); }
-      if (x2374.has_value()) obj2365["batchId"] = std::move(*x2374);
-    }
-    { const auto it2375 = v->find("requestId");
-      const bool pres2376 = (it2375 != v->end());
-      const std::size_t f2377 = iss.size();
-      JsValue x2378 = p560(pres2376 ? JsValue(*it2375) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2377) { if (pres2376) detail::prefix(iss, f2377, std::string("requestId")); else iss.resize(f2377); }
-      if (x2378.has_value()) obj2365["requestId"] = std::move(*x2378);
-    }
-    { const auto it2379 = v->find("variationId");
-      const bool pres2380 = (it2379 != v->end());
-      const std::size_t f2381 = iss.size();
-      JsValue x2382 = p561(pres2380 ? JsValue(*it2379) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2381) { if (pres2380) detail::prefix(iss, f2381, std::string("variationId")); else iss.resize(f2381); }
-      if (x2382.has_value()) obj2365["variationId"] = std::move(*x2382);
-    }
-    { const auto it2383 = v->find("variationIndex");
-      const bool pres2384 = (it2383 != v->end());
-      const std::size_t f2385 = iss.size();
-      JsValue x2386 = p562(pres2384 ? JsValue(*it2383) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2385) { if (pres2384) detail::prefix(iss, f2385, std::string("variationIndex")); else iss.resize(f2385); }
-      if (x2386.has_value()) obj2365["variationIndex"] = std::move(*x2386);
-    }
-    { const auto it2778 = v->find("productionSnapshot");
-      const bool pres2779 = (it2778 != v->end());
-      const std::size_t f2780 = iss.size();
-      JsValue x2781 = p563(pres2779 ? JsValue(*it2778) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2780) { if (pres2779) detail::prefix(iss, f2780, std::string("productionSnapshot")); else iss.resize(f2780); }
-      if (x2781.has_value()) obj2365["productionSnapshot"] = std::move(*x2781);
-    }
-    { const auto it2862 = v->find("productionResult");
-      const bool pres2863 = (it2862 != v->end());
-      const std::size_t f2864 = iss.size();
-      JsValue x2865 = p646(pres2863 ? JsValue(*it2862) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2864) { if (pres2863) detail::prefix(iss, f2864, std::string("productionResult")); else iss.resize(f2864); }
-      if (x2865.has_value()) obj2365["productionResult"] = std::move(*x2865);
-    }
-    { const auto it2866 = v->find("type");
-      const bool pres2867 = (it2866 != v->end());
-      const std::size_t f2868 = iss.size();
-      JsValue x2869 = p250(pres2867 ? JsValue(*it2866) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2868) { detail::prefix(iss, f2868, std::string("type")); }
-      else if (!pres2867) {
-  { RawIssue ri2870;
-    ri2870.code = "invalid_type";
-    ri2870.expected = "nonoptional";
-    ri2870.path = {std::string("type")};
-    ri2870.input = std::nullopt;
-    iss.push_back(std::move(ri2870)); }
-      }
-      if (pres2867 && x2869.has_value()) obj2365["type"] = std::move(*x2869);
-    }
-    { const auto it2871 = v->find("uri");
-      const bool pres2872 = (it2871 != v->end());
-      const std::size_t f2873 = iss.size();
-      JsValue x2874 = p655(pres2872 ? JsValue(*it2871) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2873) { if (pres2872) detail::prefix(iss, f2873, std::string("uri")); else iss.resize(f2873); }
-      if (x2874.has_value()) obj2365["uri"] = std::move(*x2874);
-    }
-    { const auto it2875 = v->find("asset_id");
-      const bool pres2876 = (it2875 != v->end());
-      const std::size_t f2877 = iss.size();
-      JsValue x2878 = p656(pres2876 ? JsValue(*it2875) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2877) { if (pres2876) detail::prefix(iss, f2877, std::string("asset_id")); else iss.resize(f2877); }
-      if (x2878.has_value()) obj2365["asset_id"] = std::move(*x2878);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys27().contains(k)) continue;
-      obj2365[k] = val;
-    }
-    v = std::move(obj2365);
-  }
+  if (v.has_value()) { v = p101(std::move(v), iss); }
   return v;
 }
 static JsValue p558(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p103(std::move(v), iss); }
   return v;
 }
 static JsValue p559(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p105(std::move(v), iss); }
   return v;
 }
 static JsValue p560(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p561(std::move(v), iss); }
   return v;
 }
 static JsValue p561(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2371;
+    ri2371.code = "invalid_type";
+    ri2371.expected = "object";
+    ri2371.input = v;
+    iss.push_back(std::move(ri2371)); }
+  } else {
+    nlohmann::json obj2370 = nlohmann::json::object();
+    { const auto it2372 = v->find("fill");
+      const bool pres2373 = (it2372 != v->end());
+      const std::size_t f2374 = iss.size();
+      JsValue x2375 = p562(pres2373 ? JsValue(*it2372) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2374) { if (pres2373) detail::prefix(iss, f2374, std::string("fill")); else iss.resize(f2374); }
+      if (x2375.has_value()) obj2370["fill"] = std::move(*x2375);
+    }
+    { const auto it2376 = v->find("stroke");
+      const bool pres2377 = (it2376 != v->end());
+      const std::size_t f2378 = iss.size();
+      JsValue x2379 = p563(pres2377 ? JsValue(*it2376) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2378) { if (pres2377) detail::prefix(iss, f2378, std::string("stroke")); else iss.resize(f2378); }
+      if (x2379.has_value()) obj2370["stroke"] = std::move(*x2379);
+    }
+    { const auto it2380 = v->find("strokeWidth");
+      const bool pres2381 = (it2380 != v->end());
+      const std::size_t f2382 = iss.size();
+      JsValue x2383 = p564(pres2381 ? JsValue(*it2380) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2382) { if (pres2381) detail::prefix(iss, f2382, std::string("strokeWidth")); else iss.resize(f2382); }
+      if (x2383.has_value()) obj2370["strokeWidth"] = std::move(*x2383);
+    }
+    { const auto it2384 = v->find("cornerRadius");
+      const bool pres2385 = (it2384 != v->end());
+      const std::size_t f2386 = iss.size();
+      JsValue x2387 = p565(pres2385 ? JsValue(*it2384) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2386) { if (pres2385) detail::prefix(iss, f2386, std::string("cornerRadius")); else iss.resize(f2386); }
+      if (x2387.has_value()) obj2370["cornerRadius"] = std::move(*x2387);
+    }
+    std::vector<std::string> un2388;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys68().contains(k)) continue;
+      un2388.push_back(k);
+    }
+    if (!un2388.empty()) {
+  { RawIssue ri2389;
+    ri2389.code = "unrecognized_keys";
+    ri2389.keys = std::move(un2388);
+    ri2389.input = v;
+    iss.push_back(std::move(ri2389)); }
+    }
+    v = std::move(obj2370);
+  }
   return v;
 }
 static JsValue p562(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p129(std::move(v), iss); }
+  if (v.has_value()) { v = p109(std::move(v), iss); }
   return v;
 }
 static JsValue p563(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p564(std::move(v), iss); }
+  if (v.has_value()) { v = p109(std::move(v), iss); }
   return v;
 }
 static JsValue p564(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2388;
-    ri2388.code = "invalid_type";
-    ri2388.expected = "object";
-    ri2388.input = v;
-    iss.push_back(std::move(ri2388)); }
-  } else {
-    nlohmann::json obj2387 = nlohmann::json::object();
-    { const auto it2389 = v->find("schemaVersion");
-      const bool pres2390 = (it2389 != v->end());
-      const std::size_t f2391 = iss.size();
-      JsValue x2392 = p565(pres2390 ? JsValue(*it2389) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2391) detail::prefix(iss, f2391, std::string("schemaVersion"));
-      if (x2392.has_value()) obj2387["schemaVersion"] = std::move(*x2392);
-    }
-    { const auto it2393 = v->find("batchId");
-      const bool pres2394 = (it2393 != v->end());
-      const std::size_t f2395 = iss.size();
-      JsValue x2396 = p124(pres2394 ? JsValue(*it2393) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2395) { detail::prefix(iss, f2395, std::string("batchId")); }
-      else if (!pres2394) {
-  { RawIssue ri2397;
-    ri2397.code = "invalid_type";
-    ri2397.expected = "nonoptional";
-    ri2397.path = {std::string("batchId")};
-    ri2397.input = std::nullopt;
-    iss.push_back(std::move(ri2397)); }
-      }
-      if (pres2394 && x2396.has_value()) obj2387["batchId"] = std::move(*x2396);
-    }
-    { const auto it2398 = v->find("requestId");
-      const bool pres2399 = (it2398 != v->end());
-      const std::size_t f2400 = iss.size();
-      JsValue x2401 = p124(pres2399 ? JsValue(*it2398) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2400) { detail::prefix(iss, f2400, std::string("requestId")); }
-      else if (!pres2399) {
-  { RawIssue ri2402;
-    ri2402.code = "invalid_type";
-    ri2402.expected = "nonoptional";
-    ri2402.path = {std::string("requestId")};
-    ri2402.input = std::nullopt;
-    iss.push_back(std::move(ri2402)); }
-      }
-      if (pres2399 && x2401.has_value()) obj2387["requestId"] = std::move(*x2401);
-    }
-    { const auto it2403 = v->find("candidateId");
-      const bool pres2404 = (it2403 != v->end());
-      const std::size_t f2405 = iss.size();
-      JsValue x2406 = p124(pres2404 ? JsValue(*it2403) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2405) { detail::prefix(iss, f2405, std::string("candidateId")); }
-      else if (!pres2404) {
-  { RawIssue ri2407;
-    ri2407.code = "invalid_type";
-    ri2407.expected = "nonoptional";
-    ri2407.path = {std::string("candidateId")};
-    ri2407.input = std::nullopt;
-    iss.push_back(std::move(ri2407)); }
-      }
-      if (pres2404 && x2406.has_value()) obj2387["candidateId"] = std::move(*x2406);
-    }
-    { const auto it2408 = v->find("variationId");
-      const bool pres2409 = (it2408 != v->end());
-      const std::size_t f2410 = iss.size();
-      JsValue x2411 = p124(pres2409 ? JsValue(*it2408) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2410) { detail::prefix(iss, f2410, std::string("variationId")); }
-      else if (!pres2409) {
-  { RawIssue ri2412;
-    ri2412.code = "invalid_type";
-    ri2412.expected = "nonoptional";
-    ri2412.path = {std::string("variationId")};
-    ri2412.input = std::nullopt;
-    iss.push_back(std::move(ri2412)); }
-      }
-      if (pres2409 && x2411.has_value()) obj2387["variationId"] = std::move(*x2411);
-    }
-    { const auto it2413 = v->find("variationIndex");
-      const bool pres2414 = (it2413 != v->end());
-      const std::size_t f2415 = iss.size();
-      JsValue x2416 = p134(pres2414 ? JsValue(*it2413) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2415) { detail::prefix(iss, f2415, std::string("variationIndex")); }
-      else if (!pres2414) {
-  { RawIssue ri2417;
-    ri2417.code = "invalid_type";
-    ri2417.expected = "nonoptional";
-    ri2417.path = {std::string("variationIndex")};
-    ri2417.input = std::nullopt;
-    iss.push_back(std::move(ri2417)); }
-      }
-      if (pres2414 && x2416.has_value()) obj2387["variationIndex"] = std::move(*x2416);
-    }
-    { const auto it2418 = v->find("destinationKind");
-      const bool pres2419 = (it2418 != v->end());
-      const std::size_t f2420 = iss.size();
-      JsValue x2421 = p135(pres2419 ? JsValue(*it2418) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2420) { detail::prefix(iss, f2420, std::string("destinationKind")); }
-      else if (!pres2419) {
-  { RawIssue ri2422;
-    ri2422.code = "invalid_type";
-    ri2422.expected = "nonoptional";
-    ri2422.path = {std::string("destinationKind")};
-    ri2422.input = std::nullopt;
-    iss.push_back(std::move(ri2422)); }
-      }
-      if (pres2419 && x2421.has_value()) obj2387["destinationKind"] = std::move(*x2421);
-    }
-    { const auto it2423 = v->find("destinationId");
-      const bool pres2424 = (it2423 != v->end());
-      const std::size_t f2425 = iss.size();
-      JsValue x2426 = p124(pres2424 ? JsValue(*it2423) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2425) { detail::prefix(iss, f2425, std::string("destinationId")); }
-      else if (!pres2424) {
-  { RawIssue ri2427;
-    ri2427.code = "invalid_type";
-    ri2427.expected = "nonoptional";
-    ri2427.path = {std::string("destinationId")};
-    ri2427.input = std::nullopt;
-    iss.push_back(std::move(ri2427)); }
-      }
-      if (pres2424 && x2426.has_value()) obj2387["destinationId"] = std::move(*x2426);
-    }
-    { const auto it2428 = v->find("ownerId");
-      const bool pres2429 = (it2428 != v->end());
-      const std::size_t f2430 = iss.size();
-      JsValue x2431 = p566(pres2429 ? JsValue(*it2428) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2430) { if (pres2429) detail::prefix(iss, f2430, std::string("ownerId")); else iss.resize(f2430); }
-      if (x2431.has_value()) obj2387["ownerId"] = std::move(*x2431);
-    }
-    { const auto it2432 = v->find("projectId");
-      const bool pres2433 = (it2432 != v->end());
-      const std::size_t f2434 = iss.size();
-      JsValue x2435 = p567(pres2433 ? JsValue(*it2432) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2434) { if (pres2433) detail::prefix(iss, f2434, std::string("projectId")); else iss.resize(f2434); }
-      if (x2435.has_value()) obj2387["projectId"] = std::move(*x2435);
-    }
-    { const auto it2436 = v->find("documentId");
-      const bool pres2437 = (it2436 != v->end());
-      const std::size_t f2438 = iss.size();
-      JsValue x2439 = p568(pres2437 ? JsValue(*it2436) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2438) { if (pres2437) detail::prefix(iss, f2438, std::string("documentId")); else iss.resize(f2438); }
-      if (x2439.has_value()) obj2387["documentId"] = std::move(*x2439);
-    }
-    { const auto it2440 = v->find("targetVersion");
-      const bool pres2441 = (it2440 != v->end());
-      const std::size_t f2442 = iss.size();
-      JsValue x2443 = p569(pres2441 ? JsValue(*it2440) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2442) { if (pres2441) detail::prefix(iss, f2442, std::string("targetVersion")); else iss.resize(f2442); }
-      if (x2443.has_value()) obj2387["targetVersion"] = std::move(*x2443);
-    }
-    { const auto it2444 = v->find("originatingBeatId");
-      const bool pres2445 = (it2444 != v->end());
-      const std::size_t f2446 = iss.size();
-      JsValue x2447 = p570(pres2445 ? JsValue(*it2444) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2446) { if (pres2445) detail::prefix(iss, f2446, std::string("originatingBeatId")); else iss.resize(f2446); }
-      if (x2447.has_value()) obj2387["originatingBeatId"] = std::move(*x2447);
-    }
-    { const auto it2448 = v->find("originatingShotId");
-      const bool pres2449 = (it2448 != v->end());
-      const std::size_t f2450 = iss.size();
-      JsValue x2451 = p571(pres2449 ? JsValue(*it2448) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2450) { if (pres2449) detail::prefix(iss, f2450, std::string("originatingShotId")); else iss.resize(f2450); }
-      if (x2451.has_value()) obj2387["originatingShotId"] = std::move(*x2451);
-    }
-    { const auto it2452 = v->find("operation");
-      const bool pres2453 = (it2452 != v->end());
-      const std::size_t f2454 = iss.size();
-      JsValue x2455 = p143(pres2453 ? JsValue(*it2452) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2454) { detail::prefix(iss, f2454, std::string("operation")); }
-      else if (!pres2453) {
-  { RawIssue ri2456;
-    ri2456.code = "invalid_type";
-    ri2456.expected = "nonoptional";
-    ri2456.path = {std::string("operation")};
-    ri2456.input = std::nullopt;
-    iss.push_back(std::move(ri2456)); }
-      }
-      if (pres2453 && x2455.has_value()) obj2387["operation"] = std::move(*x2455);
-    }
-    { const auto it2457 = v->find("authoringFingerprint");
-      const bool pres2458 = (it2457 != v->end());
-      const std::size_t f2459 = iss.size();
-      JsValue x2460 = p572(pres2458 ? JsValue(*it2457) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2459) { if (pres2458) detail::prefix(iss, f2459, std::string("authoringFingerprint")); else iss.resize(f2459); }
-      if (x2460.has_value()) obj2387["authoringFingerprint"] = std::move(*x2460);
-    }
-    { const auto it2466 = v->find("entityIds");
-      const bool pres2467 = (it2466 != v->end());
-      const std::size_t f2468 = iss.size();
-      JsValue x2469 = p573(pres2467 ? JsValue(*it2466) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2468) { if (pres2467) detail::prefix(iss, f2468, std::string("entityIds")); else iss.resize(f2468); }
-      if (x2469.has_value()) obj2387["entityIds"] = std::move(*x2469);
-    }
-    { const auto it2475 = v->find("referenceAssetIds");
-      const bool pres2476 = (it2475 != v->end());
-      const std::size_t f2477 = iss.size();
-      JsValue x2478 = p575(pres2476 ? JsValue(*it2475) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2477) { if (pres2476) detail::prefix(iss, f2477, std::string("referenceAssetIds")); else iss.resize(f2477); }
-      if (x2478.has_value()) obj2387["referenceAssetIds"] = std::move(*x2478);
-    }
-    { const auto it2511 = v->find("references");
-      const bool pres2512 = (it2511 != v->end());
-      const std::size_t f2513 = iss.size();
-      JsValue x2514 = p577(pres2512 ? JsValue(*it2511) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2513) { if (pres2512) detail::prefix(iss, f2513, std::string("references")); else iss.resize(f2513); }
-      if (x2514.has_value()) obj2387["references"] = std::move(*x2514);
-    }
-    { const auto it2524 = v->find("requiredCapabilities");
-      const bool pres2525 = (it2524 != v->end());
-      const std::size_t f2526 = iss.size();
-      JsValue x2527 = p582(pres2525 ? JsValue(*it2524) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2526) { if (pres2525) detail::prefix(iss, f2526, std::string("requiredCapabilities")); else iss.resize(f2526); }
-      if (x2527.has_value()) obj2387["requiredCapabilities"] = std::move(*x2527);
-    }
-    { const auto it2528 = v->find("executionRoute");
-      const bool pres2529 = (it2528 != v->end());
-      const std::size_t f2530 = iss.size();
-      JsValue x2531 = p584(pres2529 ? JsValue(*it2528) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2530) { if (pres2529) detail::prefix(iss, f2530, std::string("executionRoute")); else iss.resize(f2530); }
-      if (x2531.has_value()) obj2387["executionRoute"] = std::move(*x2531);
-    }
-    { const auto it2532 = v->find("prompt");
-      const bool pres2533 = (it2532 != v->end());
-      const std::size_t f2534 = iss.size();
-      JsValue x2535 = p585(pres2533 ? JsValue(*it2532) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2534) { if (pres2533) detail::prefix(iss, f2534, std::string("prompt")); else iss.resize(f2534); }
-      if (x2535.has_value()) obj2387["prompt"] = std::move(*x2535);
-    }
-    { const auto it2623 = v->find("speech");
-      const bool pres2624 = (it2623 != v->end());
-      const std::size_t f2625 = iss.size();
-      JsValue x2626 = p586(pres2624 ? JsValue(*it2623) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2625) { if (pres2624) detail::prefix(iss, f2625, std::string("speech")); else iss.resize(f2625); }
-      if (x2626.has_value()) obj2387["speech"] = std::move(*x2626);
-    }
-    { const auto it2627 = v->find("provider");
-      const bool pres2628 = (it2627 != v->end());
-      const std::size_t f2629 = iss.size();
-      JsValue x2630 = p616(pres2628 ? JsValue(*it2627) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2629) { if (pres2628) detail::prefix(iss, f2629, std::string("provider")); else iss.resize(f2629); }
-      if (x2630.has_value()) obj2387["provider"] = std::move(*x2630);
-    }
-    { const auto it2631 = v->find("model");
-      const bool pres2632 = (it2631 != v->end());
-      const std::size_t f2633 = iss.size();
-      JsValue x2634 = p617(pres2632 ? JsValue(*it2631) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2633) { if (pres2632) detail::prefix(iss, f2633, std::string("model")); else iss.resize(f2633); }
-      if (x2634.has_value()) obj2387["model"] = std::move(*x2634);
-    }
-    { const auto it2662 = v->find("parameters");
-      const bool pres2663 = (it2662 != v->end());
-      const std::size_t f2664 = iss.size();
-      JsValue x2665 = p618(pres2663 ? JsValue(*it2662) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2664) { if (pres2663) detail::prefix(iss, f2664, std::string("parameters")); else iss.resize(f2664); }
-      if (x2665.has_value()) obj2387["parameters"] = std::move(*x2665);
-    }
-    { const auto it2666 = v->find("outputFormat");
-      const bool pres2667 = (it2666 != v->end());
-      const std::size_t f2668 = iss.size();
-      JsValue x2669 = p629(pres2667 ? JsValue(*it2666) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2668) { if (pres2667) detail::prefix(iss, f2668, std::string("outputFormat")); else iss.resize(f2668); }
-      if (x2669.has_value()) obj2387["outputFormat"] = std::move(*x2669);
-    }
-    { const auto it2670 = v->find("requestedDurationMs");
-      const bool pres2671 = (it2670 != v->end());
-      const std::size_t f2672 = iss.size();
-      JsValue x2673 = p630(pres2671 ? JsValue(*it2670) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2672) { if (pres2671) detail::prefix(iss, f2672, std::string("requestedDurationMs")); else iss.resize(f2672); }
-      if (x2673.has_value()) obj2387["requestedDurationMs"] = std::move(*x2673);
-    }
-    { const auto it2691 = v->find("playableWindow");
-      const bool pres2692 = (it2691 != v->end());
-      const std::size_t f2693 = iss.size();
-      JsValue x2694 = p631(pres2692 ? JsValue(*it2691) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2693) { if (pres2692) detail::prefix(iss, f2693, std::string("playableWindow")); else iss.resize(f2693); }
-      if (x2694.has_value()) obj2387["playableWindow"] = std::move(*x2694);
-    }
-    { const auto it2695 = v->find("parentTakeId");
-      const bool pres2696 = (it2695 != v->end());
-      const std::size_t f2697 = iss.size();
-      JsValue x2698 = p633(pres2696 ? JsValue(*it2695) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2697) { if (pres2696) detail::prefix(iss, f2697, std::string("parentTakeId")); else iss.resize(f2697); }
-      if (x2698.has_value()) obj2387["parentTakeId"] = std::move(*x2698);
-    }
-    { const auto it2750 = v->find("sourceContext");
-      const bool pres2751 = (it2750 != v->end());
-      const std::size_t f2752 = iss.size();
-      JsValue x2753 = p634(pres2751 ? JsValue(*it2750) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2752) { if (pres2751) detail::prefix(iss, f2752, std::string("sourceContext")); else iss.resize(f2752); }
-      if (x2753.has_value()) obj2387["sourceContext"] = std::move(*x2753);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys23().contains(k)) continue;
-      const std::size_t f2774 = iss.size();
-      JsValue cx2775 = p637(JsValue(val), iss);
-      if (iss.size() > f2774) detail::prefix(iss, f2774, k);
-      if (cx2775.has_value()) obj2387[k] = std::move(*cx2775);
-    }
-    v = std::move(obj2387);
-  }
-  bool ab2776 = detail::aborted(iss, from);
-  if (!ab2776) {
-    rules::snapshotDurations(v, RefinementContext{iss, v});
-  }
+  if (v.has_value()) { v = p112(std::move(v), iss); }
   return v;
 }
 static JsValue p565(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef17(); } else { v = p133(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
+  if (v.has_value()) { v = p114(std::move(v), iss); }
   return v;
 }
 static JsValue p566(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p567(std::move(v), iss); }
   return v;
 }
 static JsValue p567(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2407;
+    ri2407.code = "invalid_type";
+    ri2407.expected = "array";
+    ri2407.input = v;
+    iss.push_back(std::move(ri2407)); }
+  } else {
+    nlohmann::json arr2403 = nlohmann::json::array();
+    for (std::size_t i2404 = 0; i2404 < v->size(); ++i2404) {
+      const std::size_t f2405 = iss.size();
+      JsValue x2406 = p117(JsValue((*v)[i2404]), iss);
+      if (iss.size() > f2405) detail::prefix(iss, f2405, static_cast<std::int64_t>(i2404));
+      arr2403.push_back(x2406.has_value() ? std::move(*x2406) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2403);
+  }
   return v;
 }
 static JsValue p568(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p119(std::move(v), iss); }
   return v;
 }
 static JsValue p569(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p140(std::move(v), iss); }
+  if (v.has_value()) { v = p570(std::move(v), iss); }
   return v;
 }
 static JsValue p570(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p571(std::move(v), iss); }
   return v;
 }
 static JsValue p571(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2423;
+    ri2423.code = "invalid_type";
+    ri2423.expected = "object";
+    ri2423.input = v;
+    iss.push_back(std::move(ri2423)); }
+  } else {
+    nlohmann::json obj2422 = nlohmann::json::object();
+    { const auto it2424 = v->find("candidateId");
+      const bool pres2425 = (it2424 != v->end());
+      const std::size_t f2426 = iss.size();
+      JsValue x2427 = p572(pres2425 ? JsValue(*it2424) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2426) { if (pres2425) detail::prefix(iss, f2426, std::string("candidateId")); else iss.resize(f2426); }
+      if (x2427.has_value()) obj2422["candidateId"] = std::move(*x2427);
+    }
+    { const auto it2428 = v->find("batchId");
+      const bool pres2429 = (it2428 != v->end());
+      const std::size_t f2430 = iss.size();
+      JsValue x2431 = p573(pres2429 ? JsValue(*it2428) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2430) { if (pres2429) detail::prefix(iss, f2430, std::string("batchId")); else iss.resize(f2430); }
+      if (x2431.has_value()) obj2422["batchId"] = std::move(*x2431);
+    }
+    { const auto it2432 = v->find("requestId");
+      const bool pres2433 = (it2432 != v->end());
+      const std::size_t f2434 = iss.size();
+      JsValue x2435 = p574(pres2433 ? JsValue(*it2432) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2434) { if (pres2433) detail::prefix(iss, f2434, std::string("requestId")); else iss.resize(f2434); }
+      if (x2435.has_value()) obj2422["requestId"] = std::move(*x2435);
+    }
+    { const auto it2436 = v->find("variationId");
+      const bool pres2437 = (it2436 != v->end());
+      const std::size_t f2438 = iss.size();
+      JsValue x2439 = p575(pres2437 ? JsValue(*it2436) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2438) { if (pres2437) detail::prefix(iss, f2438, std::string("variationId")); else iss.resize(f2438); }
+      if (x2439.has_value()) obj2422["variationId"] = std::move(*x2439);
+    }
+    { const auto it2440 = v->find("variationIndex");
+      const bool pres2441 = (it2440 != v->end());
+      const std::size_t f2442 = iss.size();
+      JsValue x2443 = p576(pres2441 ? JsValue(*it2440) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2442) { if (pres2441) detail::prefix(iss, f2442, std::string("variationIndex")); else iss.resize(f2442); }
+      if (x2443.has_value()) obj2422["variationIndex"] = std::move(*x2443);
+    }
+    { const auto it2835 = v->find("productionSnapshot");
+      const bool pres2836 = (it2835 != v->end());
+      const std::size_t f2837 = iss.size();
+      JsValue x2838 = p577(pres2836 ? JsValue(*it2835) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2837) { if (pres2836) detail::prefix(iss, f2837, std::string("productionSnapshot")); else iss.resize(f2837); }
+      if (x2838.has_value()) obj2422["productionSnapshot"] = std::move(*x2838);
+    }
+    { const auto it2919 = v->find("productionResult");
+      const bool pres2920 = (it2919 != v->end());
+      const std::size_t f2921 = iss.size();
+      JsValue x2922 = p660(pres2920 ? JsValue(*it2919) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2921) { if (pres2920) detail::prefix(iss, f2921, std::string("productionResult")); else iss.resize(f2921); }
+      if (x2922.has_value()) obj2422["productionResult"] = std::move(*x2922);
+    }
+    { const auto it2923 = v->find("type");
+      const bool pres2924 = (it2923 != v->end());
+      const std::size_t f2925 = iss.size();
+      JsValue x2926 = p250(pres2924 ? JsValue(*it2923) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2925) { detail::prefix(iss, f2925, std::string("type")); }
+      else if (!pres2924) {
+  { RawIssue ri2927;
+    ri2927.code = "invalid_type";
+    ri2927.expected = "nonoptional";
+    ri2927.path = {std::string("type")};
+    ri2927.input = std::nullopt;
+    iss.push_back(std::move(ri2927)); }
+      }
+      if (pres2924 && x2926.has_value()) obj2422["type"] = std::move(*x2926);
+    }
+    { const auto it2928 = v->find("uri");
+      const bool pres2929 = (it2928 != v->end());
+      const std::size_t f2930 = iss.size();
+      JsValue x2931 = p669(pres2929 ? JsValue(*it2928) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2930) { if (pres2929) detail::prefix(iss, f2930, std::string("uri")); else iss.resize(f2930); }
+      if (x2931.has_value()) obj2422["uri"] = std::move(*x2931);
+    }
+    { const auto it2932 = v->find("asset_id");
+      const bool pres2933 = (it2932 != v->end());
+      const std::size_t f2934 = iss.size();
+      JsValue x2935 = p670(pres2933 ? JsValue(*it2932) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2934) { if (pres2933) detail::prefix(iss, f2934, std::string("asset_id")); else iss.resize(f2934); }
+      if (x2935.has_value()) obj2422["asset_id"] = std::move(*x2935);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys27().contains(k)) continue;
+      obj2422[k] = val;
+    }
+    v = std::move(obj2422);
+  }
   return v;
 }
 static JsValue p572(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11755,49 +11661,19 @@ static JsValue p572(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p573(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p574(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p574(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2465;
-    ri2465.code = "invalid_type";
-    ri2465.expected = "array";
-    ri2465.input = v;
-    iss.push_back(std::move(ri2465)); }
-  } else {
-    nlohmann::json arr2461 = nlohmann::json::array();
-    for (std::size_t i2462 = 0; i2462 < v->size(); ++i2462) {
-      const std::size_t f2463 = iss.size();
-      JsValue x2464 = p124(JsValue((*v)[i2462]), iss);
-      if (iss.size() > f2463) detail::prefix(iss, f2463, static_cast<std::int64_t>(i2462));
-      arr2461.push_back(x2464.has_value() ? std::move(*x2464) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2461);
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p575(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p576(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p576(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2474;
-    ri2474.code = "invalid_type";
-    ri2474.expected = "array";
-    ri2474.input = v;
-    iss.push_back(std::move(ri2474)); }
-  } else {
-    nlohmann::json arr2470 = nlohmann::json::array();
-    for (std::size_t i2471 = 0; i2471 < v->size(); ++i2471) {
-      const std::size_t f2472 = iss.size();
-      JsValue x2473 = p124(JsValue((*v)[i2471]), iss);
-      if (iss.size() > f2472) detail::prefix(iss, f2472, static_cast<std::int64_t>(i2471));
-      arr2470.push_back(x2473.has_value() ? std::move(*x2473) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2470);
-  }
+  if (v.has_value()) { v = p129(std::move(v), iss); }
   return v;
 }
 static JsValue p577(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11805,106 +11681,313 @@ static JsValue p577(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p578(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2510;
-    ri2510.code = "invalid_type";
-    ri2510.expected = "array";
-    ri2510.input = v;
-    iss.push_back(std::move(ri2510)); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2445;
+    ri2445.code = "invalid_type";
+    ri2445.expected = "object";
+    ri2445.input = v;
+    iss.push_back(std::move(ri2445)); }
   } else {
-    nlohmann::json arr2506 = nlohmann::json::array();
-    for (std::size_t i2507 = 0; i2507 < v->size(); ++i2507) {
-      const std::size_t f2508 = iss.size();
-      JsValue x2509 = p579(JsValue((*v)[i2507]), iss);
-      if (iss.size() > f2508) detail::prefix(iss, f2508, static_cast<std::int64_t>(i2507));
-      arr2506.push_back(x2509.has_value() ? std::move(*x2509) : nlohmann::json(nullptr));
+    nlohmann::json obj2444 = nlohmann::json::object();
+    { const auto it2446 = v->find("schemaVersion");
+      const bool pres2447 = (it2446 != v->end());
+      const std::size_t f2448 = iss.size();
+      JsValue x2449 = p579(pres2447 ? JsValue(*it2446) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2448) detail::prefix(iss, f2448, std::string("schemaVersion"));
+      if (x2449.has_value()) obj2444["schemaVersion"] = std::move(*x2449);
     }
-    v = std::move(arr2506);
+    { const auto it2450 = v->find("batchId");
+      const bool pres2451 = (it2450 != v->end());
+      const std::size_t f2452 = iss.size();
+      JsValue x2453 = p124(pres2451 ? JsValue(*it2450) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2452) { detail::prefix(iss, f2452, std::string("batchId")); }
+      else if (!pres2451) {
+  { RawIssue ri2454;
+    ri2454.code = "invalid_type";
+    ri2454.expected = "nonoptional";
+    ri2454.path = {std::string("batchId")};
+    ri2454.input = std::nullopt;
+    iss.push_back(std::move(ri2454)); }
+      }
+      if (pres2451 && x2453.has_value()) obj2444["batchId"] = std::move(*x2453);
+    }
+    { const auto it2455 = v->find("requestId");
+      const bool pres2456 = (it2455 != v->end());
+      const std::size_t f2457 = iss.size();
+      JsValue x2458 = p124(pres2456 ? JsValue(*it2455) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2457) { detail::prefix(iss, f2457, std::string("requestId")); }
+      else if (!pres2456) {
+  { RawIssue ri2459;
+    ri2459.code = "invalid_type";
+    ri2459.expected = "nonoptional";
+    ri2459.path = {std::string("requestId")};
+    ri2459.input = std::nullopt;
+    iss.push_back(std::move(ri2459)); }
+      }
+      if (pres2456 && x2458.has_value()) obj2444["requestId"] = std::move(*x2458);
+    }
+    { const auto it2460 = v->find("candidateId");
+      const bool pres2461 = (it2460 != v->end());
+      const std::size_t f2462 = iss.size();
+      JsValue x2463 = p124(pres2461 ? JsValue(*it2460) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2462) { detail::prefix(iss, f2462, std::string("candidateId")); }
+      else if (!pres2461) {
+  { RawIssue ri2464;
+    ri2464.code = "invalid_type";
+    ri2464.expected = "nonoptional";
+    ri2464.path = {std::string("candidateId")};
+    ri2464.input = std::nullopt;
+    iss.push_back(std::move(ri2464)); }
+      }
+      if (pres2461 && x2463.has_value()) obj2444["candidateId"] = std::move(*x2463);
+    }
+    { const auto it2465 = v->find("variationId");
+      const bool pres2466 = (it2465 != v->end());
+      const std::size_t f2467 = iss.size();
+      JsValue x2468 = p124(pres2466 ? JsValue(*it2465) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2467) { detail::prefix(iss, f2467, std::string("variationId")); }
+      else if (!pres2466) {
+  { RawIssue ri2469;
+    ri2469.code = "invalid_type";
+    ri2469.expected = "nonoptional";
+    ri2469.path = {std::string("variationId")};
+    ri2469.input = std::nullopt;
+    iss.push_back(std::move(ri2469)); }
+      }
+      if (pres2466 && x2468.has_value()) obj2444["variationId"] = std::move(*x2468);
+    }
+    { const auto it2470 = v->find("variationIndex");
+      const bool pres2471 = (it2470 != v->end());
+      const std::size_t f2472 = iss.size();
+      JsValue x2473 = p134(pres2471 ? JsValue(*it2470) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2472) { detail::prefix(iss, f2472, std::string("variationIndex")); }
+      else if (!pres2471) {
+  { RawIssue ri2474;
+    ri2474.code = "invalid_type";
+    ri2474.expected = "nonoptional";
+    ri2474.path = {std::string("variationIndex")};
+    ri2474.input = std::nullopt;
+    iss.push_back(std::move(ri2474)); }
+      }
+      if (pres2471 && x2473.has_value()) obj2444["variationIndex"] = std::move(*x2473);
+    }
+    { const auto it2475 = v->find("destinationKind");
+      const bool pres2476 = (it2475 != v->end());
+      const std::size_t f2477 = iss.size();
+      JsValue x2478 = p135(pres2476 ? JsValue(*it2475) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2477) { detail::prefix(iss, f2477, std::string("destinationKind")); }
+      else if (!pres2476) {
+  { RawIssue ri2479;
+    ri2479.code = "invalid_type";
+    ri2479.expected = "nonoptional";
+    ri2479.path = {std::string("destinationKind")};
+    ri2479.input = std::nullopt;
+    iss.push_back(std::move(ri2479)); }
+      }
+      if (pres2476 && x2478.has_value()) obj2444["destinationKind"] = std::move(*x2478);
+    }
+    { const auto it2480 = v->find("destinationId");
+      const bool pres2481 = (it2480 != v->end());
+      const std::size_t f2482 = iss.size();
+      JsValue x2483 = p124(pres2481 ? JsValue(*it2480) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2482) { detail::prefix(iss, f2482, std::string("destinationId")); }
+      else if (!pres2481) {
+  { RawIssue ri2484;
+    ri2484.code = "invalid_type";
+    ri2484.expected = "nonoptional";
+    ri2484.path = {std::string("destinationId")};
+    ri2484.input = std::nullopt;
+    iss.push_back(std::move(ri2484)); }
+      }
+      if (pres2481 && x2483.has_value()) obj2444["destinationId"] = std::move(*x2483);
+    }
+    { const auto it2485 = v->find("ownerId");
+      const bool pres2486 = (it2485 != v->end());
+      const std::size_t f2487 = iss.size();
+      JsValue x2488 = p580(pres2486 ? JsValue(*it2485) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2487) { if (pres2486) detail::prefix(iss, f2487, std::string("ownerId")); else iss.resize(f2487); }
+      if (x2488.has_value()) obj2444["ownerId"] = std::move(*x2488);
+    }
+    { const auto it2489 = v->find("projectId");
+      const bool pres2490 = (it2489 != v->end());
+      const std::size_t f2491 = iss.size();
+      JsValue x2492 = p581(pres2490 ? JsValue(*it2489) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2491) { if (pres2490) detail::prefix(iss, f2491, std::string("projectId")); else iss.resize(f2491); }
+      if (x2492.has_value()) obj2444["projectId"] = std::move(*x2492);
+    }
+    { const auto it2493 = v->find("documentId");
+      const bool pres2494 = (it2493 != v->end());
+      const std::size_t f2495 = iss.size();
+      JsValue x2496 = p582(pres2494 ? JsValue(*it2493) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2495) { if (pres2494) detail::prefix(iss, f2495, std::string("documentId")); else iss.resize(f2495); }
+      if (x2496.has_value()) obj2444["documentId"] = std::move(*x2496);
+    }
+    { const auto it2497 = v->find("targetVersion");
+      const bool pres2498 = (it2497 != v->end());
+      const std::size_t f2499 = iss.size();
+      JsValue x2500 = p583(pres2498 ? JsValue(*it2497) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2499) { if (pres2498) detail::prefix(iss, f2499, std::string("targetVersion")); else iss.resize(f2499); }
+      if (x2500.has_value()) obj2444["targetVersion"] = std::move(*x2500);
+    }
+    { const auto it2501 = v->find("originatingBeatId");
+      const bool pres2502 = (it2501 != v->end());
+      const std::size_t f2503 = iss.size();
+      JsValue x2504 = p584(pres2502 ? JsValue(*it2501) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2503) { if (pres2502) detail::prefix(iss, f2503, std::string("originatingBeatId")); else iss.resize(f2503); }
+      if (x2504.has_value()) obj2444["originatingBeatId"] = std::move(*x2504);
+    }
+    { const auto it2505 = v->find("originatingShotId");
+      const bool pres2506 = (it2505 != v->end());
+      const std::size_t f2507 = iss.size();
+      JsValue x2508 = p585(pres2506 ? JsValue(*it2505) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2507) { if (pres2506) detail::prefix(iss, f2507, std::string("originatingShotId")); else iss.resize(f2507); }
+      if (x2508.has_value()) obj2444["originatingShotId"] = std::move(*x2508);
+    }
+    { const auto it2509 = v->find("operation");
+      const bool pres2510 = (it2509 != v->end());
+      const std::size_t f2511 = iss.size();
+      JsValue x2512 = p143(pres2510 ? JsValue(*it2509) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2511) { detail::prefix(iss, f2511, std::string("operation")); }
+      else if (!pres2510) {
+  { RawIssue ri2513;
+    ri2513.code = "invalid_type";
+    ri2513.expected = "nonoptional";
+    ri2513.path = {std::string("operation")};
+    ri2513.input = std::nullopt;
+    iss.push_back(std::move(ri2513)); }
+      }
+      if (pres2510 && x2512.has_value()) obj2444["operation"] = std::move(*x2512);
+    }
+    { const auto it2514 = v->find("authoringFingerprint");
+      const bool pres2515 = (it2514 != v->end());
+      const std::size_t f2516 = iss.size();
+      JsValue x2517 = p586(pres2515 ? JsValue(*it2514) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2516) { if (pres2515) detail::prefix(iss, f2516, std::string("authoringFingerprint")); else iss.resize(f2516); }
+      if (x2517.has_value()) obj2444["authoringFingerprint"] = std::move(*x2517);
+    }
+    { const auto it2523 = v->find("entityIds");
+      const bool pres2524 = (it2523 != v->end());
+      const std::size_t f2525 = iss.size();
+      JsValue x2526 = p587(pres2524 ? JsValue(*it2523) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2525) { if (pres2524) detail::prefix(iss, f2525, std::string("entityIds")); else iss.resize(f2525); }
+      if (x2526.has_value()) obj2444["entityIds"] = std::move(*x2526);
+    }
+    { const auto it2532 = v->find("referenceAssetIds");
+      const bool pres2533 = (it2532 != v->end());
+      const std::size_t f2534 = iss.size();
+      JsValue x2535 = p589(pres2533 ? JsValue(*it2532) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2534) { if (pres2533) detail::prefix(iss, f2534, std::string("referenceAssetIds")); else iss.resize(f2534); }
+      if (x2535.has_value()) obj2444["referenceAssetIds"] = std::move(*x2535);
+    }
+    { const auto it2568 = v->find("references");
+      const bool pres2569 = (it2568 != v->end());
+      const std::size_t f2570 = iss.size();
+      JsValue x2571 = p591(pres2569 ? JsValue(*it2568) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2570) { if (pres2569) detail::prefix(iss, f2570, std::string("references")); else iss.resize(f2570); }
+      if (x2571.has_value()) obj2444["references"] = std::move(*x2571);
+    }
+    { const auto it2581 = v->find("requiredCapabilities");
+      const bool pres2582 = (it2581 != v->end());
+      const std::size_t f2583 = iss.size();
+      JsValue x2584 = p596(pres2582 ? JsValue(*it2581) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2583) { if (pres2582) detail::prefix(iss, f2583, std::string("requiredCapabilities")); else iss.resize(f2583); }
+      if (x2584.has_value()) obj2444["requiredCapabilities"] = std::move(*x2584);
+    }
+    { const auto it2585 = v->find("executionRoute");
+      const bool pres2586 = (it2585 != v->end());
+      const std::size_t f2587 = iss.size();
+      JsValue x2588 = p598(pres2586 ? JsValue(*it2585) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2587) { if (pres2586) detail::prefix(iss, f2587, std::string("executionRoute")); else iss.resize(f2587); }
+      if (x2588.has_value()) obj2444["executionRoute"] = std::move(*x2588);
+    }
+    { const auto it2589 = v->find("prompt");
+      const bool pres2590 = (it2589 != v->end());
+      const std::size_t f2591 = iss.size();
+      JsValue x2592 = p599(pres2590 ? JsValue(*it2589) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2591) { if (pres2590) detail::prefix(iss, f2591, std::string("prompt")); else iss.resize(f2591); }
+      if (x2592.has_value()) obj2444["prompt"] = std::move(*x2592);
+    }
+    { const auto it2680 = v->find("speech");
+      const bool pres2681 = (it2680 != v->end());
+      const std::size_t f2682 = iss.size();
+      JsValue x2683 = p600(pres2681 ? JsValue(*it2680) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2682) { if (pres2681) detail::prefix(iss, f2682, std::string("speech")); else iss.resize(f2682); }
+      if (x2683.has_value()) obj2444["speech"] = std::move(*x2683);
+    }
+    { const auto it2684 = v->find("provider");
+      const bool pres2685 = (it2684 != v->end());
+      const std::size_t f2686 = iss.size();
+      JsValue x2687 = p630(pres2685 ? JsValue(*it2684) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2686) { if (pres2685) detail::prefix(iss, f2686, std::string("provider")); else iss.resize(f2686); }
+      if (x2687.has_value()) obj2444["provider"] = std::move(*x2687);
+    }
+    { const auto it2688 = v->find("model");
+      const bool pres2689 = (it2688 != v->end());
+      const std::size_t f2690 = iss.size();
+      JsValue x2691 = p631(pres2689 ? JsValue(*it2688) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2690) { if (pres2689) detail::prefix(iss, f2690, std::string("model")); else iss.resize(f2690); }
+      if (x2691.has_value()) obj2444["model"] = std::move(*x2691);
+    }
+    { const auto it2719 = v->find("parameters");
+      const bool pres2720 = (it2719 != v->end());
+      const std::size_t f2721 = iss.size();
+      JsValue x2722 = p632(pres2720 ? JsValue(*it2719) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2721) { if (pres2720) detail::prefix(iss, f2721, std::string("parameters")); else iss.resize(f2721); }
+      if (x2722.has_value()) obj2444["parameters"] = std::move(*x2722);
+    }
+    { const auto it2723 = v->find("outputFormat");
+      const bool pres2724 = (it2723 != v->end());
+      const std::size_t f2725 = iss.size();
+      JsValue x2726 = p643(pres2724 ? JsValue(*it2723) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2725) { if (pres2724) detail::prefix(iss, f2725, std::string("outputFormat")); else iss.resize(f2725); }
+      if (x2726.has_value()) obj2444["outputFormat"] = std::move(*x2726);
+    }
+    { const auto it2727 = v->find("requestedDurationMs");
+      const bool pres2728 = (it2727 != v->end());
+      const std::size_t f2729 = iss.size();
+      JsValue x2730 = p644(pres2728 ? JsValue(*it2727) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2729) { if (pres2728) detail::prefix(iss, f2729, std::string("requestedDurationMs")); else iss.resize(f2729); }
+      if (x2730.has_value()) obj2444["requestedDurationMs"] = std::move(*x2730);
+    }
+    { const auto it2748 = v->find("playableWindow");
+      const bool pres2749 = (it2748 != v->end());
+      const std::size_t f2750 = iss.size();
+      JsValue x2751 = p645(pres2749 ? JsValue(*it2748) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2750) { if (pres2749) detail::prefix(iss, f2750, std::string("playableWindow")); else iss.resize(f2750); }
+      if (x2751.has_value()) obj2444["playableWindow"] = std::move(*x2751);
+    }
+    { const auto it2752 = v->find("parentTakeId");
+      const bool pres2753 = (it2752 != v->end());
+      const std::size_t f2754 = iss.size();
+      JsValue x2755 = p647(pres2753 ? JsValue(*it2752) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2754) { if (pres2753) detail::prefix(iss, f2754, std::string("parentTakeId")); else iss.resize(f2754); }
+      if (x2755.has_value()) obj2444["parentTakeId"] = std::move(*x2755);
+    }
+    { const auto it2807 = v->find("sourceContext");
+      const bool pres2808 = (it2807 != v->end());
+      const std::size_t f2809 = iss.size();
+      JsValue x2810 = p648(pres2808 ? JsValue(*it2807) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2809) { if (pres2808) detail::prefix(iss, f2809, std::string("sourceContext")); else iss.resize(f2809); }
+      if (x2810.has_value()) obj2444["sourceContext"] = std::move(*x2810);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys23().contains(k)) continue;
+      const std::size_t f2831 = iss.size();
+      JsValue cx2832 = p651(JsValue(val), iss);
+      if (iss.size() > f2831) detail::prefix(iss, f2831, k);
+      if (cx2832.has_value()) obj2444[k] = std::move(*cx2832);
+    }
+    v = std::move(obj2444);
+  }
+  bool ab2833 = detail::aborted(iss, from);
+  if (!ab2833) {
+    rules::snapshotDurations(v, RefinementContext{iss, v});
   }
   return v;
 }
 static JsValue p579(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2480;
-    ri2480.code = "invalid_type";
-    ri2480.expected = "object";
-    ri2480.input = v;
-    iss.push_back(std::move(ri2480)); }
-  } else {
-    nlohmann::json obj2479 = nlohmann::json::object();
-    { const auto it2481 = v->find("kind");
-      const bool pres2482 = (it2481 != v->end());
-      const std::size_t f2483 = iss.size();
-      JsValue x2484 = p152(pres2482 ? JsValue(*it2481) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2483) { detail::prefix(iss, f2483, std::string("kind")); }
-      else if (!pres2482) {
-  { RawIssue ri2485;
-    ri2485.code = "invalid_type";
-    ri2485.expected = "nonoptional";
-    ri2485.path = {std::string("kind")};
-    ri2485.input = std::nullopt;
-    iss.push_back(std::move(ri2485)); }
-      }
-      if (pres2482 && x2484.has_value()) obj2479["kind"] = std::move(*x2484);
-    }
-    { const auto it2486 = v->find("assetId");
-      const bool pres2487 = (it2486 != v->end());
-      const std::size_t f2488 = iss.size();
-      JsValue x2489 = p124(pres2487 ? JsValue(*it2486) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2488) { detail::prefix(iss, f2488, std::string("assetId")); }
-      else if (!pres2487) {
-  { RawIssue ri2490;
-    ri2490.code = "invalid_type";
-    ri2490.expected = "nonoptional";
-    ri2490.path = {std::string("assetId")};
-    ri2490.input = std::nullopt;
-    iss.push_back(std::move(ri2490)); }
-      }
-      if (pres2487 && x2489.has_value()) obj2479["assetId"] = std::move(*x2489);
-    }
-    { const auto it2491 = v->find("entityId");
-      const bool pres2492 = (it2491 != v->end());
-      const std::size_t f2493 = iss.size();
-      JsValue x2494 = p580(pres2492 ? JsValue(*it2491) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2493) { if (pres2492) detail::prefix(iss, f2493, std::string("entityId")); else iss.resize(f2493); }
-      if (x2494.has_value()) obj2479["entityId"] = std::move(*x2494);
-    }
-    { const auto it2495 = v->find("descriptor");
-      const bool pres2496 = (it2495 != v->end());
-      const std::size_t f2497 = iss.size();
-      JsValue x2498 = p154(pres2496 ? JsValue(*it2495) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2497) { detail::prefix(iss, f2497, std::string("descriptor")); }
-      else if (!pres2496) {
-  { RawIssue ri2499;
-    ri2499.code = "invalid_type";
-    ri2499.expected = "nonoptional";
-    ri2499.path = {std::string("descriptor")};
-    ri2499.input = std::nullopt;
-    iss.push_back(std::move(ri2499)); }
-      }
-      if (pres2496 && x2498.has_value()) obj2479["descriptor"] = std::move(*x2498);
-    }
-    { const auto it2500 = v->find("revision");
-      const bool pres2501 = (it2500 != v->end());
-      const std::size_t f2502 = iss.size();
-      JsValue x2503 = p581(pres2501 ? JsValue(*it2500) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2502) { if (pres2501) detail::prefix(iss, f2502, std::string("revision")); else iss.resize(f2502); }
-      if (x2503.has_value()) obj2479["revision"] = std::move(*x2503);
-    }
-    std::vector<std::string> un2504;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys67().contains(k)) continue;
-      un2504.push_back(k);
-    }
-    if (!un2504.empty()) {
-  { RawIssue ri2505;
-    ri2505.code = "unrecognized_keys";
-    ri2505.keys = std::move(un2504);
-    ri2505.input = v;
-    iss.push_back(std::move(ri2505)); }
-    }
-    v = std::move(obj2479);
-  }
+  if (!v.has_value()) { v = kDef17(); } else { v = p133(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
   return v;
 }
 static JsValue p580(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11916,40 +11999,11 @@ static JsValue p581(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p582(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p583(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p583(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2519;
-    ri2519.code = "invalid_type";
-    ri2519.expected = "array";
-    ri2519.input = v;
-    iss.push_back(std::move(ri2519)); }
-  } else {
-    nlohmann::json arr2515 = nlohmann::json::array();
-    for (std::size_t i2516 = 0; i2516 < v->size(); ++i2516) {
-      const std::size_t f2517 = iss.size();
-      JsValue x2518 = p124(JsValue((*v)[i2516]), iss);
-      if (iss.size() > f2517) detail::prefix(iss, f2517, static_cast<std::int64_t>(i2516));
-      arr2515.push_back(x2518.has_value() ? std::move(*x2518) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2515);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len2521 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len2521 < 1U) {
-    { RawIssue ri2522;
-      ri2522.code = "too_small";
-      ri2522.origin = detail::lengthOrigin(v);
-      ri2522.minimum = 1.0;
-      ri2522.inclusive = true;
-      ri2522.input = v;
-      ri2522.continueFlag = true;
-      iss.push_back(std::move(ri2522)); }
-    }
-  }
+  if (v.has_value()) { v = p140(std::move(v), iss); }
   return v;
 }
 static JsValue p584(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -11957,14 +12011,83 @@ static JsValue p584(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p585(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p586(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p587(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p587(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p588(std::move(v), iss); }
+  return v;
+}
+static JsValue p588(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2522;
+    ri2522.code = "invalid_type";
+    ri2522.expected = "array";
+    ri2522.input = v;
+    iss.push_back(std::move(ri2522)); }
+  } else {
+    nlohmann::json arr2518 = nlohmann::json::array();
+    for (std::size_t i2519 = 0; i2519 < v->size(); ++i2519) {
+      const std::size_t f2520 = iss.size();
+      JsValue x2521 = p124(JsValue((*v)[i2519]), iss);
+      if (iss.size() > f2520) detail::prefix(iss, f2520, static_cast<std::int64_t>(i2519));
+      arr2518.push_back(x2521.has_value() ? std::move(*x2521) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2518);
+  }
+  return v;
+}
+static JsValue p589(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p590(std::move(v), iss); }
+  return v;
+}
+static JsValue p590(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2531;
+    ri2531.code = "invalid_type";
+    ri2531.expected = "array";
+    ri2531.input = v;
+    iss.push_back(std::move(ri2531)); }
+  } else {
+    nlohmann::json arr2527 = nlohmann::json::array();
+    for (std::size_t i2528 = 0; i2528 < v->size(); ++i2528) {
+      const std::size_t f2529 = iss.size();
+      JsValue x2530 = p124(JsValue((*v)[i2528]), iss);
+      if (iss.size() > f2529) detail::prefix(iss, f2529, static_cast<std::int64_t>(i2528));
+      arr2527.push_back(x2530.has_value() ? std::move(*x2530) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2527);
+  }
+  return v;
+}
+static JsValue p591(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p592(std::move(v), iss); }
+  return v;
+}
+static JsValue p592(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2567;
+    ri2567.code = "invalid_type";
+    ri2567.expected = "array";
+    ri2567.input = v;
+    iss.push_back(std::move(ri2567)); }
+  } else {
+    nlohmann::json arr2563 = nlohmann::json::array();
+    for (std::size_t i2564 = 0; i2564 < v->size(); ++i2564) {
+      const std::size_t f2565 = iss.size();
+      JsValue x2566 = p593(JsValue((*v)[i2564]), iss);
+      if (iss.size() > f2565) detail::prefix(iss, f2565, static_cast<std::int64_t>(i2564));
+      arr2563.push_back(x2566.has_value() ? std::move(*x2566) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2563);
+  }
+  return v;
+}
+static JsValue p593(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
   { RawIssue ri2537;
     ri2537.code = "invalid_type";
@@ -11973,494 +12096,445 @@ static JsValue p587(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
     iss.push_back(std::move(ri2537)); }
   } else {
     nlohmann::json obj2536 = nlohmann::json::object();
-    { const auto it2538 = v->find("text");
+    { const auto it2538 = v->find("kind");
       const bool pres2539 = (it2538 != v->end());
       const std::size_t f2540 = iss.size();
-      JsValue x2541 = p588(pres2539 ? JsValue(*it2538) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2540) { if (pres2539) detail::prefix(iss, f2540, std::string("text")); else iss.resize(f2540); }
-      if (x2541.has_value()) obj2536["text"] = std::move(*x2541);
+      JsValue x2541 = p152(pres2539 ? JsValue(*it2538) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2540) { detail::prefix(iss, f2540, std::string("kind")); }
+      else if (!pres2539) {
+  { RawIssue ri2542;
+    ri2542.code = "invalid_type";
+    ri2542.expected = "nonoptional";
+    ri2542.path = {std::string("kind")};
+    ri2542.input = std::nullopt;
+    iss.push_back(std::move(ri2542)); }
+      }
+      if (pres2539 && x2541.has_value()) obj2536["kind"] = std::move(*x2541);
     }
-    { const auto it2542 = v->find("direction");
-      const bool pres2543 = (it2542 != v->end());
-      const std::size_t f2544 = iss.size();
-      JsValue x2545 = p589(pres2543 ? JsValue(*it2542) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2544) { if (pres2543) detail::prefix(iss, f2544, std::string("direction")); else iss.resize(f2544); }
-      if (x2545.has_value()) obj2536["direction"] = std::move(*x2545);
+    { const auto it2543 = v->find("assetId");
+      const bool pres2544 = (it2543 != v->end());
+      const std::size_t f2545 = iss.size();
+      JsValue x2546 = p124(pres2544 ? JsValue(*it2543) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2545) { detail::prefix(iss, f2545, std::string("assetId")); }
+      else if (!pres2544) {
+  { RawIssue ri2547;
+    ri2547.code = "invalid_type";
+    ri2547.expected = "nonoptional";
+    ri2547.path = {std::string("assetId")};
+    ri2547.input = std::nullopt;
+    iss.push_back(std::move(ri2547)); }
+      }
+      if (pres2544 && x2546.has_value()) obj2536["assetId"] = std::move(*x2546);
     }
-    { const auto it2573 = v->find("voice");
-      const bool pres2574 = (it2573 != v->end());
-      const std::size_t f2575 = iss.size();
-      JsValue x2576 = p590(pres2574 ? JsValue(*it2573) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2575) { if (pres2574) detail::prefix(iss, f2575, std::string("voice")); else iss.resize(f2575); }
-      if (x2576.has_value()) obj2536["voice"] = std::move(*x2576);
+    { const auto it2548 = v->find("entityId");
+      const bool pres2549 = (it2548 != v->end());
+      const std::size_t f2550 = iss.size();
+      JsValue x2551 = p594(pres2549 ? JsValue(*it2548) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2550) { if (pres2549) detail::prefix(iss, f2550, std::string("entityId")); else iss.resize(f2550); }
+      if (x2551.has_value()) obj2536["entityId"] = std::move(*x2551);
     }
-    { const auto it2577 = v->find("audioAssetId");
-      const bool pres2578 = (it2577 != v->end());
-      const std::size_t f2579 = iss.size();
-      JsValue x2580 = p601(pres2578 ? JsValue(*it2577) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2579) { if (pres2578) detail::prefix(iss, f2579, std::string("audioAssetId")); else iss.resize(f2579); }
-      if (x2580.has_value()) obj2536["audioAssetId"] = std::move(*x2580);
+    { const auto it2552 = v->find("descriptor");
+      const bool pres2553 = (it2552 != v->end());
+      const std::size_t f2554 = iss.size();
+      JsValue x2555 = p154(pres2553 ? JsValue(*it2552) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2554) { detail::prefix(iss, f2554, std::string("descriptor")); }
+      else if (!pres2553) {
+  { RawIssue ri2556;
+    ri2556.code = "invalid_type";
+    ri2556.expected = "nonoptional";
+    ri2556.path = {std::string("descriptor")};
+    ri2556.input = std::nullopt;
+    iss.push_back(std::move(ri2556)); }
+      }
+      if (pres2553 && x2555.has_value()) obj2536["descriptor"] = std::move(*x2555);
     }
-    { const auto it2581 = v->find("scriptId");
-      const bool pres2582 = (it2581 != v->end());
-      const std::size_t f2583 = iss.size();
-      JsValue x2584 = p602(pres2582 ? JsValue(*it2581) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2583) { if (pres2582) detail::prefix(iss, f2583, std::string("scriptId")); else iss.resize(f2583); }
-      if (x2584.has_value()) obj2536["scriptId"] = std::move(*x2584);
+    { const auto it2557 = v->find("revision");
+      const bool pres2558 = (it2557 != v->end());
+      const std::size_t f2559 = iss.size();
+      JsValue x2560 = p595(pres2558 ? JsValue(*it2557) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2559) { if (pres2558) detail::prefix(iss, f2559, std::string("revision")); else iss.resize(f2559); }
+      if (x2560.has_value()) obj2536["revision"] = std::move(*x2560);
     }
-    { const auto it2585 = v->find("scriptLineId");
-      const bool pres2586 = (it2585 != v->end());
-      const std::size_t f2587 = iss.size();
-      JsValue x2588 = p603(pres2586 ? JsValue(*it2585) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2587) { if (pres2586) detail::prefix(iss, f2587, std::string("scriptLineId")); else iss.resize(f2587); }
-      if (x2588.has_value()) obj2536["scriptLineId"] = std::move(*x2588);
+    std::vector<std::string> un2561;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys69().contains(k)) continue;
+      un2561.push_back(k);
     }
-    { const auto it2589 = v->find("speakerId");
-      const bool pres2590 = (it2589 != v->end());
-      const std::size_t f2591 = iss.size();
-      JsValue x2592 = p604(pres2590 ? JsValue(*it2589) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2591) { if (pres2590) detail::prefix(iss, f2591, std::string("speakerId")); else iss.resize(f2591); }
-      if (x2592.has_value()) obj2536["speakerId"] = std::move(*x2592);
-    }
-    { const auto it2593 = v->find("takeId");
-      const bool pres2594 = (it2593 != v->end());
-      const std::size_t f2595 = iss.size();
-      JsValue x2596 = p605(pres2594 ? JsValue(*it2593) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2595) { if (pres2594) detail::prefix(iss, f2595, std::string("takeId")); else iss.resize(f2595); }
-      if (x2596.has_value()) obj2536["takeId"] = std::move(*x2596);
-    }
-    { const auto it2597 = v->find("durationMs");
-      const bool pres2598 = (it2597 != v->end());
-      const std::size_t f2599 = iss.size();
-      JsValue x2600 = p606(pres2598 ? JsValue(*it2597) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2599) { if (pres2598) detail::prefix(iss, f2599, std::string("durationMs")); else iss.resize(f2599); }
-      if (x2600.has_value()) obj2536["durationMs"] = std::move(*x2600);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys22().contains(k)) continue;
-      const std::size_t f2621 = iss.size();
-      JsValue cx2622 = p607(JsValue(val), iss);
-      if (iss.size() > f2621) detail::prefix(iss, f2621, k);
-      if (cx2622.has_value()) obj2536[k] = std::move(*cx2622);
+    if (!un2561.empty()) {
+  { RawIssue ri2562;
+    ri2562.code = "unrecognized_keys";
+    ri2562.keys = std::move(un2561);
+    ri2562.input = v;
+    iss.push_back(std::move(ri2562)); }
     }
     v = std::move(obj2536);
   }
   return v;
 }
-static JsValue p588(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
-  return v;
-}
-static JsValue p589(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
-  return v;
-}
-static JsValue p590(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p591(std::move(v), iss); }
-  return v;
-}
-static JsValue p591(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2571;
-    ri2571.code = "invalid_type";
-    ri2571.expected = "record";
-    ri2571.input = v;
-    iss.push_back(std::move(ri2571)); }
-  } else {
-    nlohmann::json rec2566 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki2567;
-      JsValue kr2568 = p166(JsValue(nlohmann::json(k)), ki2567);
-      if (!ki2567.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p166(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki2567.clear(); kr2568 = std::move(numRes); }
-      }
-      if (!ki2567.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki2567.size());
-        for (const auto& item : ki2567) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri2572;
-    ri2572.code = "invalid_key";
-    ri2572.origin = "record";
-    ri2572.keyIssues = std::move(fin);
-    ri2572.path = {k};
-    ri2572.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri2572)); }
-        continue;
-      }
-      const std::size_t f2569 = iss.size();
-      JsValue x2570 = p592(JsValue(val), iss);
-      if (iss.size() > f2569) detail::prefix(iss, f2569, k);
-      const std::string outKey = (kr2568.has_value() && kr2568->is_string()) ? kr2568->get<std::string>() : k;
-      if (x2570.has_value()) rec2566[outKey] = std::move(*x2570);
-    }
-    v = std::move(rec2566);
-  }
-  return v;
-}
-static JsValue p592(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  v = p593(std::move(v), iss);
-  return v;
-}
-static JsValue p593(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2547;
-    urs2547.reserve(6U);
-    bool uok2546 = false;
-    {
-      std::vector<RawIssue> oi;
-      JsValue r = p594(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2546 = true; } else { urs2547.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2546) {
-      std::vector<RawIssue> oi;
-      JsValue r = p595(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2546 = true; } else { urs2547.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2546) {
-      std::vector<RawIssue> oi;
-      JsValue r = p596(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2546 = true; } else { urs2547.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2546) {
-      std::vector<RawIssue> oi;
-      JsValue r = p597(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2546 = true; } else { urs2547.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2546) {
-      std::vector<RawIssue> oi;
-      JsValue r = p598(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2546 = true; } else { urs2547.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2546) {
-      std::vector<RawIssue> oi;
-      JsValue r = p599(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2546 = true; } else { urs2547.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2546) {
-      std::vector<std::size_t> na;
-      for (std::size_t i = 0; i < urs2547.size(); ++i) { if (!detail::aborted(urs2547[i].second, 0)) na.push_back(i); }
-      if (na.size() == 1U) {
-        v = std::move(urs2547[na[0]].first);
-        for (auto& e : urs2547[na[0]].second) iss.push_back(std::move(e));
-      } else {
-        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2547.size());
-        for (const auto& branch : urs2547) {
-          std::vector<ValidationIssue> b; b.reserve(branch.second.size());
-          for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
-          errs.push_back(std::move(b));
-        }
-  { RawIssue ri2565;
-    ri2565.code = "invalid_union";
-    ri2565.unionErrors = std::move(errs);
-    ri2565.input = v;
-    iss.push_back(std::move(ri2565)); }
-      }
-    }
-  }
-  return v;
-}
 static JsValue p594(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2548;
-    ri2548.code = "invalid_type";
-    ri2548.expected = "string";
-    ri2548.input = v;
-    iss.push_back(std::move(ri2548)); }
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p595(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!detail::finiteNumber(v).has_value()) {
-  { RawIssue ri2549;
-    ri2549.code = "invalid_type";
-    ri2549.expected = "number";
-    ri2549.input = v;
-    iss.push_back(std::move(ri2549)); }
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p596(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_boolean()) {
-  { RawIssue ri2550;
-    ri2550.code = "invalid_type";
-    ri2550.expected = "boolean";
-    ri2550.input = v;
-    iss.push_back(std::move(ri2550)); }
-  }
+  if (v.has_value()) { v = p597(std::move(v), iss); }
   return v;
 }
 static JsValue p597(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) {
-  { RawIssue ri2551;
-    ri2551.code = "invalid_type";
-    ri2551.expected = "null";
-    ri2551.input = v;
-    iss.push_back(std::move(ri2551)); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2576;
+    ri2576.code = "invalid_type";
+    ri2576.expected = "array";
+    ri2576.input = v;
+    iss.push_back(std::move(ri2576)); }
+  } else {
+    nlohmann::json arr2572 = nlohmann::json::array();
+    for (std::size_t i2573 = 0; i2573 < v->size(); ++i2573) {
+      const std::size_t f2574 = iss.size();
+      JsValue x2575 = p124(JsValue((*v)[i2573]), iss);
+      if (iss.size() > f2574) detail::prefix(iss, f2574, static_cast<std::int64_t>(i2573));
+      arr2572.push_back(x2575.has_value() ? std::move(*x2575) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2572);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len2578 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len2578 < 1U) {
+    { RawIssue ri2579;
+      ri2579.code = "too_small";
+      ri2579.origin = detail::lengthOrigin(v);
+      ri2579.minimum = 1.0;
+      ri2579.inclusive = true;
+      ri2579.input = v;
+      ri2579.continueFlag = true;
+      iss.push_back(std::move(ri2579)); }
+    }
   }
   return v;
 }
 static JsValue p598(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2556;
-    ri2556.code = "invalid_type";
-    ri2556.expected = "array";
-    ri2556.input = v;
-    iss.push_back(std::move(ri2556)); }
-  } else {
-    nlohmann::json arr2552 = nlohmann::json::array();
-    for (std::size_t i2553 = 0; i2553 < v->size(); ++i2553) {
-      const std::size_t f2554 = iss.size();
-      JsValue x2555 = p592(JsValue((*v)[i2553]), iss);
-      if (iss.size() > f2554) detail::prefix(iss, f2554, static_cast<std::int64_t>(i2553));
-      arr2552.push_back(x2555.has_value() ? std::move(*x2555) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2552);
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p599(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2563;
-    ri2563.code = "invalid_type";
-    ri2563.expected = "record";
-    ri2563.input = v;
-    iss.push_back(std::move(ri2563)); }
-  } else {
-    nlohmann::json rec2558 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki2559;
-      JsValue kr2560 = p600(JsValue(nlohmann::json(k)), ki2559);
-      if (!ki2559.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p600(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki2559.clear(); kr2560 = std::move(numRes); }
-      }
-      if (!ki2559.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki2559.size());
-        for (const auto& item : ki2559) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri2564;
-    ri2564.code = "invalid_key";
-    ri2564.origin = "record";
-    ri2564.keyIssues = std::move(fin);
-    ri2564.path = {k};
-    ri2564.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri2564)); }
-        continue;
-      }
-      const std::size_t f2561 = iss.size();
-      JsValue x2562 = p592(JsValue(val), iss);
-      if (iss.size() > f2561) detail::prefix(iss, f2561, k);
-      const std::string outKey = (kr2560.has_value() && kr2560->is_string()) ? kr2560->get<std::string>() : k;
-      if (x2562.has_value()) rec2558[outKey] = std::move(*x2562);
-    }
-    v = std::move(rec2558);
-  }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p600(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2557;
-    ri2557.code = "invalid_type";
-    ri2557.expected = "string";
-    ri2557.input = v;
-    iss.push_back(std::move(ri2557)); }
-  }
+  if (v.has_value()) { v = p601(std::move(v), iss); }
   return v;
 }
 static JsValue p601(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2594;
+    ri2594.code = "invalid_type";
+    ri2594.expected = "object";
+    ri2594.input = v;
+    iss.push_back(std::move(ri2594)); }
+  } else {
+    nlohmann::json obj2593 = nlohmann::json::object();
+    { const auto it2595 = v->find("text");
+      const bool pres2596 = (it2595 != v->end());
+      const std::size_t f2597 = iss.size();
+      JsValue x2598 = p602(pres2596 ? JsValue(*it2595) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2597) { if (pres2596) detail::prefix(iss, f2597, std::string("text")); else iss.resize(f2597); }
+      if (x2598.has_value()) obj2593["text"] = std::move(*x2598);
+    }
+    { const auto it2599 = v->find("direction");
+      const bool pres2600 = (it2599 != v->end());
+      const std::size_t f2601 = iss.size();
+      JsValue x2602 = p603(pres2600 ? JsValue(*it2599) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2601) { if (pres2600) detail::prefix(iss, f2601, std::string("direction")); else iss.resize(f2601); }
+      if (x2602.has_value()) obj2593["direction"] = std::move(*x2602);
+    }
+    { const auto it2630 = v->find("voice");
+      const bool pres2631 = (it2630 != v->end());
+      const std::size_t f2632 = iss.size();
+      JsValue x2633 = p604(pres2631 ? JsValue(*it2630) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2632) { if (pres2631) detail::prefix(iss, f2632, std::string("voice")); else iss.resize(f2632); }
+      if (x2633.has_value()) obj2593["voice"] = std::move(*x2633);
+    }
+    { const auto it2634 = v->find("audioAssetId");
+      const bool pres2635 = (it2634 != v->end());
+      const std::size_t f2636 = iss.size();
+      JsValue x2637 = p615(pres2635 ? JsValue(*it2634) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2636) { if (pres2635) detail::prefix(iss, f2636, std::string("audioAssetId")); else iss.resize(f2636); }
+      if (x2637.has_value()) obj2593["audioAssetId"] = std::move(*x2637);
+    }
+    { const auto it2638 = v->find("scriptId");
+      const bool pres2639 = (it2638 != v->end());
+      const std::size_t f2640 = iss.size();
+      JsValue x2641 = p616(pres2639 ? JsValue(*it2638) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2640) { if (pres2639) detail::prefix(iss, f2640, std::string("scriptId")); else iss.resize(f2640); }
+      if (x2641.has_value()) obj2593["scriptId"] = std::move(*x2641);
+    }
+    { const auto it2642 = v->find("scriptLineId");
+      const bool pres2643 = (it2642 != v->end());
+      const std::size_t f2644 = iss.size();
+      JsValue x2645 = p617(pres2643 ? JsValue(*it2642) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2644) { if (pres2643) detail::prefix(iss, f2644, std::string("scriptLineId")); else iss.resize(f2644); }
+      if (x2645.has_value()) obj2593["scriptLineId"] = std::move(*x2645);
+    }
+    { const auto it2646 = v->find("speakerId");
+      const bool pres2647 = (it2646 != v->end());
+      const std::size_t f2648 = iss.size();
+      JsValue x2649 = p618(pres2647 ? JsValue(*it2646) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2648) { if (pres2647) detail::prefix(iss, f2648, std::string("speakerId")); else iss.resize(f2648); }
+      if (x2649.has_value()) obj2593["speakerId"] = std::move(*x2649);
+    }
+    { const auto it2650 = v->find("takeId");
+      const bool pres2651 = (it2650 != v->end());
+      const std::size_t f2652 = iss.size();
+      JsValue x2653 = p619(pres2651 ? JsValue(*it2650) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2652) { if (pres2651) detail::prefix(iss, f2652, std::string("takeId")); else iss.resize(f2652); }
+      if (x2653.has_value()) obj2593["takeId"] = std::move(*x2653);
+    }
+    { const auto it2654 = v->find("durationMs");
+      const bool pres2655 = (it2654 != v->end());
+      const std::size_t f2656 = iss.size();
+      JsValue x2657 = p620(pres2655 ? JsValue(*it2654) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2656) { if (pres2655) detail::prefix(iss, f2656, std::string("durationMs")); else iss.resize(f2656); }
+      if (x2657.has_value()) obj2593["durationMs"] = std::move(*x2657);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys22().contains(k)) continue;
+      const std::size_t f2678 = iss.size();
+      JsValue cx2679 = p621(JsValue(val), iss);
+      if (iss.size() > f2678) detail::prefix(iss, f2678, k);
+      if (cx2679.has_value()) obj2593[k] = std::move(*cx2679);
+    }
+    v = std::move(obj2593);
+  }
   return v;
 }
 static JsValue p602(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p603(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p604(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p605(std::move(v), iss); }
   return v;
 }
 static JsValue p605(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2628;
+    ri2628.code = "invalid_type";
+    ri2628.expected = "record";
+    ri2628.input = v;
+    iss.push_back(std::move(ri2628)); }
+  } else {
+    nlohmann::json rec2623 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki2624;
+      JsValue kr2625 = p166(JsValue(nlohmann::json(k)), ki2624);
+      if (!ki2624.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p166(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki2624.clear(); kr2625 = std::move(numRes); }
+      }
+      if (!ki2624.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki2624.size());
+        for (const auto& item : ki2624) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri2629;
+    ri2629.code = "invalid_key";
+    ri2629.origin = "record";
+    ri2629.keyIssues = std::move(fin);
+    ri2629.path = {k};
+    ri2629.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri2629)); }
+        continue;
+      }
+      const std::size_t f2626 = iss.size();
+      JsValue x2627 = p606(JsValue(val), iss);
+      if (iss.size() > f2626) detail::prefix(iss, f2626, k);
+      const std::string outKey = (kr2625.has_value() && kr2625->is_string()) ? kr2625->get<std::string>() : k;
+      if (x2627.has_value()) rec2623[outKey] = std::move(*x2627);
+    }
+    v = std::move(rec2623);
+  }
   return v;
 }
 static JsValue p606(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p182(std::move(v), iss); }
+  v = p607(std::move(v), iss);
   return v;
 }
 static JsValue p607(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  v = p608(std::move(v), iss);
-  return v;
-}
-static JsValue p608(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2602;
-    urs2602.reserve(6U);
-    bool uok2601 = false;
+  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2604;
+    urs2604.reserve(6U);
+    bool uok2603 = false;
     {
       std::vector<RawIssue> oi;
-      JsValue r = p609(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2601 = true; } else { urs2602.emplace_back(std::move(r), std::move(oi)); }
+      JsValue r = p608(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2603 = true; } else { urs2604.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2601) {
+    if (!uok2603) {
+      std::vector<RawIssue> oi;
+      JsValue r = p609(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2603 = true; } else { urs2604.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2603) {
       std::vector<RawIssue> oi;
       JsValue r = p610(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2601 = true; } else { urs2602.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2603 = true; } else { urs2604.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2601) {
+    if (!uok2603) {
       std::vector<RawIssue> oi;
       JsValue r = p611(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2601 = true; } else { urs2602.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2603 = true; } else { urs2604.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2601) {
+    if (!uok2603) {
       std::vector<RawIssue> oi;
       JsValue r = p612(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2601 = true; } else { urs2602.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2603 = true; } else { urs2604.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2601) {
+    if (!uok2603) {
       std::vector<RawIssue> oi;
       JsValue r = p613(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2601 = true; } else { urs2602.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2603 = true; } else { urs2604.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2601) {
-      std::vector<RawIssue> oi;
-      JsValue r = p614(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2601 = true; } else { urs2602.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2601) {
+    if (!uok2603) {
       std::vector<std::size_t> na;
-      for (std::size_t i = 0; i < urs2602.size(); ++i) { if (!detail::aborted(urs2602[i].second, 0)) na.push_back(i); }
+      for (std::size_t i = 0; i < urs2604.size(); ++i) { if (!detail::aborted(urs2604[i].second, 0)) na.push_back(i); }
       if (na.size() == 1U) {
-        v = std::move(urs2602[na[0]].first);
-        for (auto& e : urs2602[na[0]].second) iss.push_back(std::move(e));
+        v = std::move(urs2604[na[0]].first);
+        for (auto& e : urs2604[na[0]].second) iss.push_back(std::move(e));
       } else {
-        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2602.size());
-        for (const auto& branch : urs2602) {
+        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2604.size());
+        for (const auto& branch : urs2604) {
           std::vector<ValidationIssue> b; b.reserve(branch.second.size());
           for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
           errs.push_back(std::move(b));
         }
-  { RawIssue ri2620;
-    ri2620.code = "invalid_union";
-    ri2620.unionErrors = std::move(errs);
-    ri2620.input = v;
-    iss.push_back(std::move(ri2620)); }
+  { RawIssue ri2622;
+    ri2622.code = "invalid_union";
+    ri2622.unionErrors = std::move(errs);
+    ri2622.input = v;
+    iss.push_back(std::move(ri2622)); }
       }
     }
   }
   return v;
 }
-static JsValue p609(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p608(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2603;
-    ri2603.code = "invalid_type";
-    ri2603.expected = "string";
-    ri2603.input = v;
-    iss.push_back(std::move(ri2603)); }
-  }
-  return v;
-}
-static JsValue p610(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!detail::finiteNumber(v).has_value()) {
-  { RawIssue ri2604;
-    ri2604.code = "invalid_type";
-    ri2604.expected = "number";
-    ri2604.input = v;
-    iss.push_back(std::move(ri2604)); }
-  }
-  return v;
-}
-static JsValue p611(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_boolean()) {
   { RawIssue ri2605;
     ri2605.code = "invalid_type";
-    ri2605.expected = "boolean";
+    ri2605.expected = "string";
     ri2605.input = v;
     iss.push_back(std::move(ri2605)); }
   }
   return v;
 }
-static JsValue p612(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) {
+static JsValue p609(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!detail::finiteNumber(v).has_value()) {
   { RawIssue ri2606;
     ri2606.code = "invalid_type";
-    ri2606.expected = "null";
+    ri2606.expected = "number";
     ri2606.input = v;
     iss.push_back(std::move(ri2606)); }
   }
   return v;
 }
-static JsValue p613(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+static JsValue p610(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_boolean()) {
+  { RawIssue ri2607;
+    ri2607.code = "invalid_type";
+    ri2607.expected = "boolean";
+    ri2607.input = v;
+    iss.push_back(std::move(ri2607)); }
+  }
+  return v;
+}
+static JsValue p611(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) {
+  { RawIssue ri2608;
+    ri2608.code = "invalid_type";
+    ri2608.expected = "null";
+    ri2608.input = v;
+    iss.push_back(std::move(ri2608)); }
+  }
+  return v;
+}
+static JsValue p612(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2611;
-    ri2611.code = "invalid_type";
-    ri2611.expected = "array";
-    ri2611.input = v;
-    iss.push_back(std::move(ri2611)); }
+  { RawIssue ri2613;
+    ri2613.code = "invalid_type";
+    ri2613.expected = "array";
+    ri2613.input = v;
+    iss.push_back(std::move(ri2613)); }
   } else {
-    nlohmann::json arr2607 = nlohmann::json::array();
-    for (std::size_t i2608 = 0; i2608 < v->size(); ++i2608) {
-      const std::size_t f2609 = iss.size();
-      JsValue x2610 = p607(JsValue((*v)[i2608]), iss);
-      if (iss.size() > f2609) detail::prefix(iss, f2609, static_cast<std::int64_t>(i2608));
-      arr2607.push_back(x2610.has_value() ? std::move(*x2610) : nlohmann::json(nullptr));
+    nlohmann::json arr2609 = nlohmann::json::array();
+    for (std::size_t i2610 = 0; i2610 < v->size(); ++i2610) {
+      const std::size_t f2611 = iss.size();
+      JsValue x2612 = p606(JsValue((*v)[i2610]), iss);
+      if (iss.size() > f2611) detail::prefix(iss, f2611, static_cast<std::int64_t>(i2610));
+      arr2609.push_back(x2612.has_value() ? std::move(*x2612) : nlohmann::json(nullptr));
     }
-    v = std::move(arr2607);
+    v = std::move(arr2609);
+  }
+  return v;
+}
+static JsValue p613(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2620;
+    ri2620.code = "invalid_type";
+    ri2620.expected = "record";
+    ri2620.input = v;
+    iss.push_back(std::move(ri2620)); }
+  } else {
+    nlohmann::json rec2615 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki2616;
+      JsValue kr2617 = p614(JsValue(nlohmann::json(k)), ki2616);
+      if (!ki2616.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p614(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki2616.clear(); kr2617 = std::move(numRes); }
+      }
+      if (!ki2616.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki2616.size());
+        for (const auto& item : ki2616) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri2621;
+    ri2621.code = "invalid_key";
+    ri2621.origin = "record";
+    ri2621.keyIssues = std::move(fin);
+    ri2621.path = {k};
+    ri2621.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri2621)); }
+        continue;
+      }
+      const std::size_t f2618 = iss.size();
+      JsValue x2619 = p606(JsValue(val), iss);
+      if (iss.size() > f2618) detail::prefix(iss, f2618, k);
+      const std::string outKey = (kr2617.has_value() && kr2617->is_string()) ? kr2617->get<std::string>() : k;
+      if (x2619.has_value()) rec2615[outKey] = std::move(*x2619);
+    }
+    v = std::move(rec2615);
   }
   return v;
 }
 static JsValue p614(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2618;
-    ri2618.code = "invalid_type";
-    ri2618.expected = "record";
-    ri2618.input = v;
-    iss.push_back(std::move(ri2618)); }
-  } else {
-    nlohmann::json rec2613 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki2614;
-      JsValue kr2615 = p615(JsValue(nlohmann::json(k)), ki2614);
-      if (!ki2614.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p615(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki2614.clear(); kr2615 = std::move(numRes); }
-      }
-      if (!ki2614.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki2614.size());
-        for (const auto& item : ki2614) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri2619;
-    ri2619.code = "invalid_key";
-    ri2619.origin = "record";
-    ri2619.keyIssues = std::move(fin);
-    ri2619.path = {k};
-    ri2619.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri2619)); }
-        continue;
-      }
-      const std::size_t f2616 = iss.size();
-      JsValue x2617 = p607(JsValue(val), iss);
-      if (iss.size() > f2616) detail::prefix(iss, f2616, k);
-      const std::string outKey = (kr2615.has_value() && kr2615->is_string()) ? kr2615->get<std::string>() : k;
-      if (x2617.has_value()) rec2613[outKey] = std::move(*x2617);
-    }
-    v = std::move(rec2613);
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2614;
+    ri2614.code = "invalid_type";
+    ri2614.expected = "string";
+    ri2614.input = v;
+    iss.push_back(std::move(ri2614)); }
   }
   return v;
 }
 static JsValue p615(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2612;
-    ri2612.code = "invalid_type";
-    ri2612.expected = "string";
-    ri2612.input = v;
-    iss.push_back(std::move(ri2612)); }
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p616(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -12472,715 +12546,491 @@ static JsValue p617(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p618(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p619(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p619(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2660;
-    ri2660.code = "invalid_type";
-    ri2660.expected = "record";
-    ri2660.input = v;
-    iss.push_back(std::move(ri2660)); }
-  } else {
-    nlohmann::json rec2655 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki2656;
-      JsValue kr2657 = p196(JsValue(nlohmann::json(k)), ki2656);
-      if (!ki2656.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p196(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki2656.clear(); kr2657 = std::move(numRes); }
-      }
-      if (!ki2656.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki2656.size());
-        for (const auto& item : ki2656) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri2661;
-    ri2661.code = "invalid_key";
-    ri2661.origin = "record";
-    ri2661.keyIssues = std::move(fin);
-    ri2661.path = {k};
-    ri2661.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri2661)); }
-        continue;
-      }
-      const std::size_t f2658 = iss.size();
-      JsValue x2659 = p620(JsValue(val), iss);
-      if (iss.size() > f2658) detail::prefix(iss, f2658, k);
-      const std::string outKey = (kr2657.has_value() && kr2657->is_string()) ? kr2657->get<std::string>() : k;
-      if (x2659.has_value()) rec2655[outKey] = std::move(*x2659);
-    }
-    v = std::move(rec2655);
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p620(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  v = p621(std::move(v), iss);
+  if (v.has_value()) { v = p182(std::move(v), iss); }
   return v;
 }
 static JsValue p621(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2636;
-    urs2636.reserve(6U);
-    bool uok2635 = false;
+  v = p622(std::move(v), iss);
+  return v;
+}
+static JsValue p622(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2659;
+    urs2659.reserve(6U);
+    bool uok2658 = false;
     {
       std::vector<RawIssue> oi;
-      JsValue r = p622(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2635 = true; } else { urs2636.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2635) {
-      std::vector<RawIssue> oi;
       JsValue r = p623(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2635 = true; } else { urs2636.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2658 = true; } else { urs2659.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2635) {
+    if (!uok2658) {
       std::vector<RawIssue> oi;
       JsValue r = p624(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2635 = true; } else { urs2636.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2658 = true; } else { urs2659.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2635) {
+    if (!uok2658) {
       std::vector<RawIssue> oi;
       JsValue r = p625(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2635 = true; } else { urs2636.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2658 = true; } else { urs2659.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2635) {
+    if (!uok2658) {
       std::vector<RawIssue> oi;
       JsValue r = p626(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2635 = true; } else { urs2636.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2658 = true; } else { urs2659.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2635) {
+    if (!uok2658) {
       std::vector<RawIssue> oi;
       JsValue r = p627(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2635 = true; } else { urs2636.emplace_back(std::move(r), std::move(oi)); }
+      if (oi.empty()) { v = std::move(r); uok2658 = true; } else { urs2659.emplace_back(std::move(r), std::move(oi)); }
     }
-    if (!uok2635) {
+    if (!uok2658) {
+      std::vector<RawIssue> oi;
+      JsValue r = p628(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2658 = true; } else { urs2659.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2658) {
       std::vector<std::size_t> na;
-      for (std::size_t i = 0; i < urs2636.size(); ++i) { if (!detail::aborted(urs2636[i].second, 0)) na.push_back(i); }
+      for (std::size_t i = 0; i < urs2659.size(); ++i) { if (!detail::aborted(urs2659[i].second, 0)) na.push_back(i); }
       if (na.size() == 1U) {
-        v = std::move(urs2636[na[0]].first);
-        for (auto& e : urs2636[na[0]].second) iss.push_back(std::move(e));
+        v = std::move(urs2659[na[0]].first);
+        for (auto& e : urs2659[na[0]].second) iss.push_back(std::move(e));
       } else {
-        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2636.size());
-        for (const auto& branch : urs2636) {
+        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2659.size());
+        for (const auto& branch : urs2659) {
           std::vector<ValidationIssue> b; b.reserve(branch.second.size());
           for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
           errs.push_back(std::move(b));
         }
-  { RawIssue ri2654;
-    ri2654.code = "invalid_union";
-    ri2654.unionErrors = std::move(errs);
-    ri2654.input = v;
-    iss.push_back(std::move(ri2654)); }
+  { RawIssue ri2677;
+    ri2677.code = "invalid_union";
+    ri2677.unionErrors = std::move(errs);
+    ri2677.input = v;
+    iss.push_back(std::move(ri2677)); }
       }
     }
-  }
-  return v;
-}
-static JsValue p622(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2637;
-    ri2637.code = "invalid_type";
-    ri2637.expected = "string";
-    ri2637.input = v;
-    iss.push_back(std::move(ri2637)); }
   }
   return v;
 }
 static JsValue p623(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!detail::finiteNumber(v).has_value()) {
-  { RawIssue ri2638;
-    ri2638.code = "invalid_type";
-    ri2638.expected = "number";
-    ri2638.input = v;
-    iss.push_back(std::move(ri2638)); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2660;
+    ri2660.code = "invalid_type";
+    ri2660.expected = "string";
+    ri2660.input = v;
+    iss.push_back(std::move(ri2660)); }
   }
   return v;
 }
 static JsValue p624(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_boolean()) {
-  { RawIssue ri2639;
-    ri2639.code = "invalid_type";
-    ri2639.expected = "boolean";
-    ri2639.input = v;
-    iss.push_back(std::move(ri2639)); }
+  if (!detail::finiteNumber(v).has_value()) {
+  { RawIssue ri2661;
+    ri2661.code = "invalid_type";
+    ri2661.expected = "number";
+    ri2661.input = v;
+    iss.push_back(std::move(ri2661)); }
   }
   return v;
 }
 static JsValue p625(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) {
-  { RawIssue ri2640;
-    ri2640.code = "invalid_type";
-    ri2640.expected = "null";
-    ri2640.input = v;
-    iss.push_back(std::move(ri2640)); }
+  if (!v.has_value() || !v->is_boolean()) {
+  { RawIssue ri2662;
+    ri2662.code = "invalid_type";
+    ri2662.expected = "boolean";
+    ri2662.input = v;
+    iss.push_back(std::move(ri2662)); }
   }
   return v;
 }
 static JsValue p626(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2645;
-    ri2645.code = "invalid_type";
-    ri2645.expected = "array";
-    ri2645.input = v;
-    iss.push_back(std::move(ri2645)); }
-  } else {
-    nlohmann::json arr2641 = nlohmann::json::array();
-    for (std::size_t i2642 = 0; i2642 < v->size(); ++i2642) {
-      const std::size_t f2643 = iss.size();
-      JsValue x2644 = p620(JsValue((*v)[i2642]), iss);
-      if (iss.size() > f2643) detail::prefix(iss, f2643, static_cast<std::int64_t>(i2642));
-      arr2641.push_back(x2644.has_value() ? std::move(*x2644) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2641);
+  if (!v.has_value() || !v->is_null()) {
+  { RawIssue ri2663;
+    ri2663.code = "invalid_type";
+    ri2663.expected = "null";
+    ri2663.input = v;
+    iss.push_back(std::move(ri2663)); }
   }
   return v;
 }
 static JsValue p627(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2652;
-    ri2652.code = "invalid_type";
-    ri2652.expected = "record";
-    ri2652.input = v;
-    iss.push_back(std::move(ri2652)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2668;
+    ri2668.code = "invalid_type";
+    ri2668.expected = "array";
+    ri2668.input = v;
+    iss.push_back(std::move(ri2668)); }
   } else {
-    nlohmann::json rec2647 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki2648;
-      JsValue kr2649 = p628(JsValue(nlohmann::json(k)), ki2648);
-      if (!ki2648.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p628(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki2648.clear(); kr2649 = std::move(numRes); }
-      }
-      if (!ki2648.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki2648.size());
-        for (const auto& item : ki2648) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri2653;
-    ri2653.code = "invalid_key";
-    ri2653.origin = "record";
-    ri2653.keyIssues = std::move(fin);
-    ri2653.path = {k};
-    ri2653.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri2653)); }
-        continue;
-      }
-      const std::size_t f2650 = iss.size();
-      JsValue x2651 = p620(JsValue(val), iss);
-      if (iss.size() > f2650) detail::prefix(iss, f2650, k);
-      const std::string outKey = (kr2649.has_value() && kr2649->is_string()) ? kr2649->get<std::string>() : k;
-      if (x2651.has_value()) rec2647[outKey] = std::move(*x2651);
+    nlohmann::json arr2664 = nlohmann::json::array();
+    for (std::size_t i2665 = 0; i2665 < v->size(); ++i2665) {
+      const std::size_t f2666 = iss.size();
+      JsValue x2667 = p621(JsValue((*v)[i2665]), iss);
+      if (iss.size() > f2666) detail::prefix(iss, f2666, static_cast<std::int64_t>(i2665));
+      arr2664.push_back(x2667.has_value() ? std::move(*x2667) : nlohmann::json(nullptr));
     }
-    v = std::move(rec2647);
+    v = std::move(arr2664);
   }
   return v;
 }
 static JsValue p628(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2646;
-    ri2646.code = "invalid_type";
-    ri2646.expected = "string";
-    ri2646.input = v;
-    iss.push_back(std::move(ri2646)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2675;
+    ri2675.code = "invalid_type";
+    ri2675.expected = "record";
+    ri2675.input = v;
+    iss.push_back(std::move(ri2675)); }
+  } else {
+    nlohmann::json rec2670 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki2671;
+      JsValue kr2672 = p629(JsValue(nlohmann::json(k)), ki2671);
+      if (!ki2671.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p629(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki2671.clear(); kr2672 = std::move(numRes); }
+      }
+      if (!ki2671.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki2671.size());
+        for (const auto& item : ki2671) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri2676;
+    ri2676.code = "invalid_key";
+    ri2676.origin = "record";
+    ri2676.keyIssues = std::move(fin);
+    ri2676.path = {k};
+    ri2676.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri2676)); }
+        continue;
+      }
+      const std::size_t f2673 = iss.size();
+      JsValue x2674 = p621(JsValue(val), iss);
+      if (iss.size() > f2673) detail::prefix(iss, f2673, k);
+      const std::string outKey = (kr2672.has_value() && kr2672->is_string()) ? kr2672->get<std::string>() : k;
+      if (x2674.has_value()) rec2670[outKey] = std::move(*x2674);
+    }
+    v = std::move(rec2670);
   }
   return v;
 }
 static JsValue p629(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p207(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2669;
+    ri2669.code = "invalid_type";
+    ri2669.expected = "string";
+    ri2669.input = v;
+    iss.push_back(std::move(ri2669)); }
+  }
   return v;
 }
 static JsValue p630(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p209(std::move(v), iss); }
-  return v;
-}
-static JsValue p631(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p632(std::move(v), iss); }
-  return v;
-}
-static JsValue p632(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2675;
-    ri2675.code = "invalid_type";
-    ri2675.expected = "object";
-    ri2675.input = v;
-    iss.push_back(std::move(ri2675)); }
-  } else {
-    nlohmann::json obj2674 = nlohmann::json::object();
-    { const auto it2676 = v->find("startMs");
-      const bool pres2677 = (it2676 != v->end());
-      const std::size_t f2678 = iss.size();
-      JsValue x2679 = p212(pres2677 ? JsValue(*it2676) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2678) { detail::prefix(iss, f2678, std::string("startMs")); }
-      else if (!pres2677) {
-  { RawIssue ri2680;
-    ri2680.code = "invalid_type";
-    ri2680.expected = "nonoptional";
-    ri2680.path = {std::string("startMs")};
-    ri2680.input = std::nullopt;
-    iss.push_back(std::move(ri2680)); }
-      }
-      if (pres2677 && x2679.has_value()) obj2674["startMs"] = std::move(*x2679);
-    }
-    { const auto it2681 = v->find("endMs");
-      const bool pres2682 = (it2681 != v->end());
-      const std::size_t f2683 = iss.size();
-      JsValue x2684 = p213(pres2682 ? JsValue(*it2681) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2683) { detail::prefix(iss, f2683, std::string("endMs")); }
-      else if (!pres2682) {
-  { RawIssue ri2685;
-    ri2685.code = "invalid_type";
-    ri2685.expected = "nonoptional";
-    ri2685.path = {std::string("endMs")};
-    ri2685.input = std::nullopt;
-    iss.push_back(std::move(ri2685)); }
-      }
-      if (pres2682 && x2684.has_value()) obj2674["endMs"] = std::move(*x2684);
-    }
-    std::vector<std::string> un2686;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys68().contains(k)) continue;
-      un2686.push_back(k);
-    }
-    if (!un2686.empty()) {
-  { RawIssue ri2687;
-    ri2687.code = "unrecognized_keys";
-    ri2687.keys = std::move(un2686);
-    ri2687.input = v;
-    iss.push_back(std::move(ri2687)); }
-    }
-    v = std::move(obj2674);
-  }
-  bool ab2688 = detail::aborted(iss, from);
-  if (!ab2688) {
-    if (!rules::positiveWindow(v)) {
-    { RawIssue ri2689;
-      ri2689.code = "custom";
-      ri2689.path = {std::string("endMs")};
-      ri2689.input = v;
-      ri2689.continueFlag = true;
-      ri2689.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("The playable window must have positive duration."); };
-      iss.push_back(std::move(ri2689)); }
-    }
-  }
-  return v;
-}
-static JsValue p633(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
+static JsValue p631(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p124(std::move(v), iss); }
+  return v;
+}
+static JsValue p632(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p633(std::move(v), iss); }
+  return v;
+}
+static JsValue p633(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2717;
+    ri2717.code = "invalid_type";
+    ri2717.expected = "record";
+    ri2717.input = v;
+    iss.push_back(std::move(ri2717)); }
+  } else {
+    nlohmann::json rec2712 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki2713;
+      JsValue kr2714 = p196(JsValue(nlohmann::json(k)), ki2713);
+      if (!ki2713.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p196(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki2713.clear(); kr2714 = std::move(numRes); }
+      }
+      if (!ki2713.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki2713.size());
+        for (const auto& item : ki2713) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri2718;
+    ri2718.code = "invalid_key";
+    ri2718.origin = "record";
+    ri2718.keyIssues = std::move(fin);
+    ri2718.path = {k};
+    ri2718.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri2718)); }
+        continue;
+      }
+      const std::size_t f2715 = iss.size();
+      JsValue x2716 = p634(JsValue(val), iss);
+      if (iss.size() > f2715) detail::prefix(iss, f2715, k);
+      const std::string outKey = (kr2714.has_value() && kr2714->is_string()) ? kr2714->get<std::string>() : k;
+      if (x2716.has_value()) rec2712[outKey] = std::move(*x2716);
+    }
+    v = std::move(rec2712);
+  }
+  return v;
+}
 static JsValue p634(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p635(std::move(v), iss); }
+  v = p635(std::move(v), iss);
   return v;
 }
 static JsValue p635(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2700;
-    ri2700.code = "invalid_type";
-    ri2700.expected = "object";
-    ri2700.input = v;
-    iss.push_back(std::move(ri2700)); }
-  } else {
-    nlohmann::json obj2699 = nlohmann::json::object();
-    { const auto it2701 = v->find("sequenceId");
-      const bool pres2702 = (it2701 != v->end());
-      const std::size_t f2703 = iss.size();
-      JsValue x2704 = p124(pres2702 ? JsValue(*it2701) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2703) { detail::prefix(iss, f2703, std::string("sequenceId")); }
-      else if (!pres2702) {
-  { RawIssue ri2705;
-    ri2705.code = "invalid_type";
-    ri2705.expected = "nonoptional";
-    ri2705.path = {std::string("sequenceId")};
-    ri2705.input = std::nullopt;
-    iss.push_back(std::move(ri2705)); }
+  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2693;
+    urs2693.reserve(6U);
+    bool uok2692 = false;
+    {
+      std::vector<RawIssue> oi;
+      JsValue r = p636(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2692 = true; } else { urs2693.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2692) {
+      std::vector<RawIssue> oi;
+      JsValue r = p637(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2692 = true; } else { urs2693.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2692) {
+      std::vector<RawIssue> oi;
+      JsValue r = p638(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2692 = true; } else { urs2693.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2692) {
+      std::vector<RawIssue> oi;
+      JsValue r = p639(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2692 = true; } else { urs2693.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2692) {
+      std::vector<RawIssue> oi;
+      JsValue r = p640(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2692 = true; } else { urs2693.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2692) {
+      std::vector<RawIssue> oi;
+      JsValue r = p641(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2692 = true; } else { urs2693.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2692) {
+      std::vector<std::size_t> na;
+      for (std::size_t i = 0; i < urs2693.size(); ++i) { if (!detail::aborted(urs2693[i].second, 0)) na.push_back(i); }
+      if (na.size() == 1U) {
+        v = std::move(urs2693[na[0]].first);
+        for (auto& e : urs2693[na[0]].second) iss.push_back(std::move(e));
+      } else {
+        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2693.size());
+        for (const auto& branch : urs2693) {
+          std::vector<ValidationIssue> b; b.reserve(branch.second.size());
+          for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
+          errs.push_back(std::move(b));
+        }
+  { RawIssue ri2711;
+    ri2711.code = "invalid_union";
+    ri2711.unionErrors = std::move(errs);
+    ri2711.input = v;
+    iss.push_back(std::move(ri2711)); }
       }
-      if (pres2702 && x2704.has_value()) obj2699["sequenceId"] = std::move(*x2704);
-    }
-    { const auto it2706 = v->find("clipId");
-      const bool pres2707 = (it2706 != v->end());
-      const std::size_t f2708 = iss.size();
-      JsValue x2709 = p124(pres2707 ? JsValue(*it2706) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2708) { detail::prefix(iss, f2708, std::string("clipId")); }
-      else if (!pres2707) {
-  { RawIssue ri2710;
-    ri2710.code = "invalid_type";
-    ri2710.expected = "nonoptional";
-    ri2710.path = {std::string("clipId")};
-    ri2710.input = std::nullopt;
-    iss.push_back(std::move(ri2710)); }
-      }
-      if (pres2707 && x2709.has_value()) obj2699["clipId"] = std::move(*x2709);
-    }
-    { const auto it2711 = v->find("sourceAssetId");
-      const bool pres2712 = (it2711 != v->end());
-      const std::size_t f2713 = iss.size();
-      JsValue x2714 = p124(pres2712 ? JsValue(*it2711) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2713) { detail::prefix(iss, f2713, std::string("sourceAssetId")); }
-      else if (!pres2712) {
-  { RawIssue ri2715;
-    ri2715.code = "invalid_type";
-    ri2715.expected = "nonoptional";
-    ri2715.path = {std::string("sourceAssetId")};
-    ri2715.input = std::nullopt;
-    iss.push_back(std::move(ri2715)); }
-      }
-      if (pres2712 && x2714.has_value()) obj2699["sourceAssetId"] = std::move(*x2714);
-    }
-    { const auto it2716 = v->find("sourceTakeId");
-      const bool pres2717 = (it2716 != v->end());
-      const std::size_t f2718 = iss.size();
-      JsValue x2719 = p636(pres2717 ? JsValue(*it2716) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2718) { if (pres2717) detail::prefix(iss, f2718, std::string("sourceTakeId")); else iss.resize(f2718); }
-      if (x2719.has_value()) obj2699["sourceTakeId"] = std::move(*x2719);
-    }
-    { const auto it2720 = v->find("sourceStartMs");
-      const bool pres2721 = (it2720 != v->end());
-      const std::size_t f2722 = iss.size();
-      JsValue x2723 = p218(pres2721 ? JsValue(*it2720) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2722) { detail::prefix(iss, f2722, std::string("sourceStartMs")); }
-      else if (!pres2721) {
-  { RawIssue ri2724;
-    ri2724.code = "invalid_type";
-    ri2724.expected = "nonoptional";
-    ri2724.path = {std::string("sourceStartMs")};
-    ri2724.input = std::nullopt;
-    iss.push_back(std::move(ri2724)); }
-      }
-      if (pres2721 && x2723.has_value()) obj2699["sourceStartMs"] = std::move(*x2723);
-    }
-    { const auto it2725 = v->find("sourceEndMs");
-      const bool pres2726 = (it2725 != v->end());
-      const std::size_t f2727 = iss.size();
-      JsValue x2728 = p219(pres2726 ? JsValue(*it2725) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2727) { detail::prefix(iss, f2727, std::string("sourceEndMs")); }
-      else if (!pres2726) {
-  { RawIssue ri2729;
-    ri2729.code = "invalid_type";
-    ri2729.expected = "nonoptional";
-    ri2729.path = {std::string("sourceEndMs")};
-    ri2729.input = std::nullopt;
-    iss.push_back(std::move(ri2729)); }
-      }
-      if (pres2726 && x2728.has_value()) obj2699["sourceEndMs"] = std::move(*x2728);
-    }
-    { const auto it2730 = v->find("timelineStartMs");
-      const bool pres2731 = (it2730 != v->end());
-      const std::size_t f2732 = iss.size();
-      JsValue x2733 = p220(pres2731 ? JsValue(*it2730) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2732) { detail::prefix(iss, f2732, std::string("timelineStartMs")); }
-      else if (!pres2731) {
-  { RawIssue ri2734;
-    ri2734.code = "invalid_type";
-    ri2734.expected = "nonoptional";
-    ri2734.path = {std::string("timelineStartMs")};
-    ri2734.input = std::nullopt;
-    iss.push_back(std::move(ri2734)); }
-      }
-      if (pres2731 && x2733.has_value()) obj2699["timelineStartMs"] = std::move(*x2733);
-    }
-    { const auto it2735 = v->find("timelineDurationMs");
-      const bool pres2736 = (it2735 != v->end());
-      const std::size_t f2737 = iss.size();
-      JsValue x2738 = p221(pres2736 ? JsValue(*it2735) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2737) { detail::prefix(iss, f2737, std::string("timelineDurationMs")); }
-      else if (!pres2736) {
-  { RawIssue ri2739;
-    ri2739.code = "invalid_type";
-    ri2739.expected = "nonoptional";
-    ri2739.path = {std::string("timelineDurationMs")};
-    ri2739.input = std::nullopt;
-    iss.push_back(std::move(ri2739)); }
-      }
-      if (pres2736 && x2738.has_value()) obj2699["timelineDurationMs"] = std::move(*x2738);
-    }
-    { const auto it2740 = v->find("speedMultiplier");
-      const bool pres2741 = (it2740 != v->end());
-      const std::size_t f2742 = iss.size();
-      JsValue x2743 = p222(pres2741 ? JsValue(*it2740) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2742) { detail::prefix(iss, f2742, std::string("speedMultiplier")); }
-      else if (!pres2741) {
-  { RawIssue ri2744;
-    ri2744.code = "invalid_type";
-    ri2744.expected = "nonoptional";
-    ri2744.path = {std::string("speedMultiplier")};
-    ri2744.input = std::nullopt;
-    iss.push_back(std::move(ri2744)); }
-      }
-      if (pres2741 && x2743.has_value()) obj2699["speedMultiplier"] = std::move(*x2743);
-    }
-    std::vector<std::string> un2745;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys69().contains(k)) continue;
-      un2745.push_back(k);
-    }
-    if (!un2745.empty()) {
-  { RawIssue ri2746;
-    ri2746.code = "unrecognized_keys";
-    ri2746.keys = std::move(un2745);
-    ri2746.input = v;
-    iss.push_back(std::move(ri2746)); }
-    }
-    v = std::move(obj2699);
-  }
-  bool ab2747 = detail::aborted(iss, from);
-  if (!ab2747) {
-    if (!rules::positiveSourceWindow(v)) {
-    { RawIssue ri2748;
-      ri2748.code = "custom";
-      ri2748.path = {std::string("sourceEndMs")};
-      ri2748.input = v;
-      ri2748.continueFlag = true;
-      ri2748.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("The edit source window must have positive duration."); };
-      iss.push_back(std::move(ri2748)); }
     }
   }
   return v;
 }
 static JsValue p636(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2694;
+    ri2694.code = "invalid_type";
+    ri2694.expected = "string";
+    ri2694.input = v;
+    iss.push_back(std::move(ri2694)); }
+  }
   return v;
 }
 static JsValue p637(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  v = p638(std::move(v), iss);
+  if (!detail::finiteNumber(v).has_value()) {
+  { RawIssue ri2695;
+    ri2695.code = "invalid_type";
+    ri2695.expected = "number";
+    ri2695.input = v;
+    iss.push_back(std::move(ri2695)); }
+  }
   return v;
 }
 static JsValue p638(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2755;
-    urs2755.reserve(6U);
-    bool uok2754 = false;
-    {
-      std::vector<RawIssue> oi;
-      JsValue r = p639(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2754 = true; } else { urs2755.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2754) {
-      std::vector<RawIssue> oi;
-      JsValue r = p640(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2754 = true; } else { urs2755.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2754) {
-      std::vector<RawIssue> oi;
-      JsValue r = p641(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2754 = true; } else { urs2755.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2754) {
-      std::vector<RawIssue> oi;
-      JsValue r = p642(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2754 = true; } else { urs2755.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2754) {
-      std::vector<RawIssue> oi;
-      JsValue r = p643(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2754 = true; } else { urs2755.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2754) {
-      std::vector<RawIssue> oi;
-      JsValue r = p644(v, oi);
-      if (oi.empty()) { v = std::move(r); uok2754 = true; } else { urs2755.emplace_back(std::move(r), std::move(oi)); }
-    }
-    if (!uok2754) {
-      std::vector<std::size_t> na;
-      for (std::size_t i = 0; i < urs2755.size(); ++i) { if (!detail::aborted(urs2755[i].second, 0)) na.push_back(i); }
-      if (na.size() == 1U) {
-        v = std::move(urs2755[na[0]].first);
-        for (auto& e : urs2755[na[0]].second) iss.push_back(std::move(e));
-      } else {
-        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2755.size());
-        for (const auto& branch : urs2755) {
-          std::vector<ValidationIssue> b; b.reserve(branch.second.size());
-          for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
-          errs.push_back(std::move(b));
-        }
-  { RawIssue ri2773;
-    ri2773.code = "invalid_union";
-    ri2773.unionErrors = std::move(errs);
-    ri2773.input = v;
-    iss.push_back(std::move(ri2773)); }
-      }
-    }
+  if (!v.has_value() || !v->is_boolean()) {
+  { RawIssue ri2696;
+    ri2696.code = "invalid_type";
+    ri2696.expected = "boolean";
+    ri2696.input = v;
+    iss.push_back(std::move(ri2696)); }
   }
   return v;
 }
 static JsValue p639(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2756;
-    ri2756.code = "invalid_type";
-    ri2756.expected = "string";
-    ri2756.input = v;
-    iss.push_back(std::move(ri2756)); }
+  if (!v.has_value() || !v->is_null()) {
+  { RawIssue ri2697;
+    ri2697.code = "invalid_type";
+    ri2697.expected = "null";
+    ri2697.input = v;
+    iss.push_back(std::move(ri2697)); }
   }
   return v;
 }
 static JsValue p640(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!detail::finiteNumber(v).has_value()) {
-  { RawIssue ri2757;
-    ri2757.code = "invalid_type";
-    ri2757.expected = "number";
-    ri2757.input = v;
-    iss.push_back(std::move(ri2757)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2702;
+    ri2702.code = "invalid_type";
+    ri2702.expected = "array";
+    ri2702.input = v;
+    iss.push_back(std::move(ri2702)); }
+  } else {
+    nlohmann::json arr2698 = nlohmann::json::array();
+    for (std::size_t i2699 = 0; i2699 < v->size(); ++i2699) {
+      const std::size_t f2700 = iss.size();
+      JsValue x2701 = p634(JsValue((*v)[i2699]), iss);
+      if (iss.size() > f2700) detail::prefix(iss, f2700, static_cast<std::int64_t>(i2699));
+      arr2698.push_back(x2701.has_value() ? std::move(*x2701) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2698);
   }
   return v;
 }
 static JsValue p641(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_boolean()) {
-  { RawIssue ri2758;
-    ri2758.code = "invalid_type";
-    ri2758.expected = "boolean";
-    ri2758.input = v;
-    iss.push_back(std::move(ri2758)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2709;
+    ri2709.code = "invalid_type";
+    ri2709.expected = "record";
+    ri2709.input = v;
+    iss.push_back(std::move(ri2709)); }
+  } else {
+    nlohmann::json rec2704 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki2705;
+      JsValue kr2706 = p642(JsValue(nlohmann::json(k)), ki2705);
+      if (!ki2705.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p642(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki2705.clear(); kr2706 = std::move(numRes); }
+      }
+      if (!ki2705.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki2705.size());
+        for (const auto& item : ki2705) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri2710;
+    ri2710.code = "invalid_key";
+    ri2710.origin = "record";
+    ri2710.keyIssues = std::move(fin);
+    ri2710.path = {k};
+    ri2710.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri2710)); }
+        continue;
+      }
+      const std::size_t f2707 = iss.size();
+      JsValue x2708 = p634(JsValue(val), iss);
+      if (iss.size() > f2707) detail::prefix(iss, f2707, k);
+      const std::string outKey = (kr2706.has_value() && kr2706->is_string()) ? kr2706->get<std::string>() : k;
+      if (x2708.has_value()) rec2704[outKey] = std::move(*x2708);
+    }
+    v = std::move(rec2704);
   }
   return v;
 }
 static JsValue p642(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) {
-  { RawIssue ri2759;
-    ri2759.code = "invalid_type";
-    ri2759.expected = "null";
-    ri2759.input = v;
-    iss.push_back(std::move(ri2759)); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2703;
+    ri2703.code = "invalid_type";
+    ri2703.expected = "string";
+    ri2703.input = v;
+    iss.push_back(std::move(ri2703)); }
   }
   return v;
 }
 static JsValue p643(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2764;
-    ri2764.code = "invalid_type";
-    ri2764.expected = "array";
-    ri2764.input = v;
-    iss.push_back(std::move(ri2764)); }
-  } else {
-    nlohmann::json arr2760 = nlohmann::json::array();
-    for (std::size_t i2761 = 0; i2761 < v->size(); ++i2761) {
-      const std::size_t f2762 = iss.size();
-      JsValue x2763 = p637(JsValue((*v)[i2761]), iss);
-      if (iss.size() > f2762) detail::prefix(iss, f2762, static_cast<std::int64_t>(i2761));
-      arr2760.push_back(x2763.has_value() ? std::move(*x2763) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2760);
-  }
+  if (v.has_value()) { v = p207(std::move(v), iss); }
   return v;
 }
 static JsValue p644(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2771;
-    ri2771.code = "invalid_type";
-    ri2771.expected = "record";
-    ri2771.input = v;
-    iss.push_back(std::move(ri2771)); }
-  } else {
-    nlohmann::json rec2766 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki2767;
-      JsValue kr2768 = p645(JsValue(nlohmann::json(k)), ki2767);
-      if (!ki2767.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p645(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki2767.clear(); kr2768 = std::move(numRes); }
-      }
-      if (!ki2767.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki2767.size());
-        for (const auto& item : ki2767) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri2772;
-    ri2772.code = "invalid_key";
-    ri2772.origin = "record";
-    ri2772.keyIssues = std::move(fin);
-    ri2772.path = {k};
-    ri2772.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri2772)); }
-        continue;
-      }
-      const std::size_t f2769 = iss.size();
-      JsValue x2770 = p637(JsValue(val), iss);
-      if (iss.size() > f2769) detail::prefix(iss, f2769, k);
-      const std::string outKey = (kr2768.has_value() && kr2768->is_string()) ? kr2768->get<std::string>() : k;
-      if (x2770.has_value()) rec2766[outKey] = std::move(*x2770);
-    }
-    v = std::move(rec2766);
-  }
+  if (v.has_value()) { v = p209(std::move(v), iss); }
   return v;
 }
 static JsValue p645(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri2765;
-    ri2765.code = "invalid_type";
-    ri2765.expected = "string";
-    ri2765.input = v;
-    iss.push_back(std::move(ri2765)); }
-  }
+  if (v.has_value()) { v = p646(std::move(v), iss); }
   return v;
 }
 static JsValue p646(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p647(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2732;
+    ri2732.code = "invalid_type";
+    ri2732.expected = "object";
+    ri2732.input = v;
+    iss.push_back(std::move(ri2732)); }
+  } else {
+    nlohmann::json obj2731 = nlohmann::json::object();
+    { const auto it2733 = v->find("startMs");
+      const bool pres2734 = (it2733 != v->end());
+      const std::size_t f2735 = iss.size();
+      JsValue x2736 = p212(pres2734 ? JsValue(*it2733) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2735) { detail::prefix(iss, f2735, std::string("startMs")); }
+      else if (!pres2734) {
+  { RawIssue ri2737;
+    ri2737.code = "invalid_type";
+    ri2737.expected = "nonoptional";
+    ri2737.path = {std::string("startMs")};
+    ri2737.input = std::nullopt;
+    iss.push_back(std::move(ri2737)); }
+      }
+      if (pres2734 && x2736.has_value()) obj2731["startMs"] = std::move(*x2736);
+    }
+    { const auto it2738 = v->find("endMs");
+      const bool pres2739 = (it2738 != v->end());
+      const std::size_t f2740 = iss.size();
+      JsValue x2741 = p213(pres2739 ? JsValue(*it2738) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2740) { detail::prefix(iss, f2740, std::string("endMs")); }
+      else if (!pres2739) {
+  { RawIssue ri2742;
+    ri2742.code = "invalid_type";
+    ri2742.expected = "nonoptional";
+    ri2742.path = {std::string("endMs")};
+    ri2742.input = std::nullopt;
+    iss.push_back(std::move(ri2742)); }
+      }
+      if (pres2739 && x2741.has_value()) obj2731["endMs"] = std::move(*x2741);
+    }
+    std::vector<std::string> un2743;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys70().contains(k)) continue;
+      un2743.push_back(k);
+    }
+    if (!un2743.empty()) {
+  { RawIssue ri2744;
+    ri2744.code = "unrecognized_keys";
+    ri2744.keys = std::move(un2743);
+    ri2744.input = v;
+    iss.push_back(std::move(ri2744)); }
+    }
+    v = std::move(obj2731);
+  }
+  bool ab2745 = detail::aborted(iss, from);
+  if (!ab2745) {
+    if (!rules::positiveWindow(v)) {
+    { RawIssue ri2746;
+      ri2746.code = "custom";
+      ri2746.path = {std::string("endMs")};
+      ri2746.input = v;
+      ri2746.continueFlag = true;
+      ri2746.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("The playable window must have positive duration."); };
+      iss.push_back(std::move(ri2746)); }
+    }
+  }
   return v;
 }
 static JsValue p647(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2783;
-    ri2783.code = "invalid_type";
-    ri2783.expected = "object";
-    ri2783.input = v;
-    iss.push_back(std::move(ri2783)); }
-  } else {
-    nlohmann::json obj2782 = nlohmann::json::object();
-    { const auto it2784 = v->find("sourceDurationMs");
-      const bool pres2785 = (it2784 != v->end());
-      const std::size_t f2786 = iss.size();
-      JsValue x2787 = p234(pres2785 ? JsValue(*it2784) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2786) { detail::prefix(iss, f2786, std::string("sourceDurationMs")); }
-      else if (!pres2785) {
-  { RawIssue ri2788;
-    ri2788.code = "invalid_type";
-    ri2788.expected = "nonoptional";
-    ri2788.path = {std::string("sourceDurationMs")};
-    ri2788.input = std::nullopt;
-    iss.push_back(std::move(ri2788)); }
-      }
-      if (pres2785 && x2787.has_value()) obj2782["sourceDurationMs"] = std::move(*x2787);
-    }
-    { const auto it2789 = v->find("playableWindow");
-      const bool pres2790 = (it2789 != v->end());
-      const std::size_t f2791 = iss.size();
-      JsValue x2792 = p632(pres2790 ? JsValue(*it2789) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2791) { detail::prefix(iss, f2791, std::string("playableWindow")); }
-      else if (!pres2790) {
-  { RawIssue ri2793;
-    ri2793.code = "invalid_type";
-    ri2793.expected = "nonoptional";
-    ri2793.path = {std::string("playableWindow")};
-    ri2793.input = std::nullopt;
-    iss.push_back(std::move(ri2793)); }
-      }
-      if (pres2790 && x2792.has_value()) obj2782["playableWindow"] = std::move(*x2792);
-    }
-    { const auto it2854 = v->find("audio");
-      const bool pres2855 = (it2854 != v->end());
-      const std::size_t f2856 = iss.size();
-      JsValue x2857 = p648(pres2855 ? JsValue(*it2854) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2856) { if (pres2855) detail::prefix(iss, f2856, std::string("audio")); else iss.resize(f2856); }
-      if (x2857.has_value()) obj2782["audio"] = std::move(*x2857);
-    }
-    std::vector<std::string> un2858;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys72().contains(k)) continue;
-      un2858.push_back(k);
-    }
-    if (!un2858.empty()) {
-  { RawIssue ri2859;
-    ri2859.code = "unrecognized_keys";
-    ri2859.keys = std::move(un2858);
-    ri2859.input = v;
-    iss.push_back(std::move(ri2859)); }
-    }
-    v = std::move(obj2782);
-  }
-  bool ab2860 = detail::aborted(iss, from);
-  if (!ab2860) {
-    rules::candidateResultFits(v, RefinementContext{iss, v});
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p648(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -13188,230 +13038,342 @@ static JsValue p648(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p649(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2795;
-    ri2795.code = "invalid_type";
-    ri2795.expected = "object";
-    ri2795.input = v;
-    iss.push_back(std::move(ri2795)); }
+  { RawIssue ri2757;
+    ri2757.code = "invalid_type";
+    ri2757.expected = "object";
+    ri2757.input = v;
+    iss.push_back(std::move(ri2757)); }
   } else {
-    nlohmann::json obj2794 = nlohmann::json::object();
-    { const auto it2796 = v->find("assetId");
-      const bool pres2797 = (it2796 != v->end());
-      const std::size_t f2798 = iss.size();
-      JsValue x2799 = p124(pres2797 ? JsValue(*it2796) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2798) { detail::prefix(iss, f2798, std::string("assetId")); }
-      else if (!pres2797) {
-  { RawIssue ri2800;
-    ri2800.code = "invalid_type";
-    ri2800.expected = "nonoptional";
-    ri2800.path = {std::string("assetId")};
-    ri2800.input = std::nullopt;
-    iss.push_back(std::move(ri2800)); }
+    nlohmann::json obj2756 = nlohmann::json::object();
+    { const auto it2758 = v->find("sequenceId");
+      const bool pres2759 = (it2758 != v->end());
+      const std::size_t f2760 = iss.size();
+      JsValue x2761 = p124(pres2759 ? JsValue(*it2758) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2760) { detail::prefix(iss, f2760, std::string("sequenceId")); }
+      else if (!pres2759) {
+  { RawIssue ri2762;
+    ri2762.code = "invalid_type";
+    ri2762.expected = "nonoptional";
+    ri2762.path = {std::string("sequenceId")};
+    ri2762.input = std::nullopt;
+    iss.push_back(std::move(ri2762)); }
       }
-      if (pres2797 && x2799.has_value()) obj2794["assetId"] = std::move(*x2799);
+      if (pres2759 && x2761.has_value()) obj2756["sequenceId"] = std::move(*x2761);
     }
-    { const auto it2801 = v->find("durationMs");
-      const bool pres2802 = (it2801 != v->end());
-      const std::size_t f2803 = iss.size();
-      JsValue x2804 = p237(pres2802 ? JsValue(*it2801) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2803) { detail::prefix(iss, f2803, std::string("durationMs")); }
-      else if (!pres2802) {
-  { RawIssue ri2805;
-    ri2805.code = "invalid_type";
-    ri2805.expected = "nonoptional";
-    ri2805.path = {std::string("durationMs")};
-    ri2805.input = std::nullopt;
-    iss.push_back(std::move(ri2805)); }
+    { const auto it2763 = v->find("clipId");
+      const bool pres2764 = (it2763 != v->end());
+      const std::size_t f2765 = iss.size();
+      JsValue x2766 = p124(pres2764 ? JsValue(*it2763) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2765) { detail::prefix(iss, f2765, std::string("clipId")); }
+      else if (!pres2764) {
+  { RawIssue ri2767;
+    ri2767.code = "invalid_type";
+    ri2767.expected = "nonoptional";
+    ri2767.path = {std::string("clipId")};
+    ri2767.input = std::nullopt;
+    iss.push_back(std::move(ri2767)); }
       }
-      if (pres2802 && x2804.has_value()) obj2794["durationMs"] = std::move(*x2804);
+      if (pres2764 && x2766.has_value()) obj2756["clipId"] = std::move(*x2766);
     }
-    { const auto it2806 = v->find("playback");
-      const bool pres2807 = (it2806 != v->end());
-      const std::size_t f2808 = iss.size();
-      JsValue x2809 = p238(pres2807 ? JsValue(*it2806) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2808) { detail::prefix(iss, f2808, std::string("playback")); }
-      else if (!pres2807) {
-  { RawIssue ri2810;
-    ri2810.code = "invalid_type";
-    ri2810.expected = "nonoptional";
-    ri2810.path = {std::string("playback")};
-    ri2810.input = std::nullopt;
-    iss.push_back(std::move(ri2810)); }
+    { const auto it2768 = v->find("sourceAssetId");
+      const bool pres2769 = (it2768 != v->end());
+      const std::size_t f2770 = iss.size();
+      JsValue x2771 = p124(pres2769 ? JsValue(*it2768) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2770) { detail::prefix(iss, f2770, std::string("sourceAssetId")); }
+      else if (!pres2769) {
+  { RawIssue ri2772;
+    ri2772.code = "invalid_type";
+    ri2772.expected = "nonoptional";
+    ri2772.path = {std::string("sourceAssetId")};
+    ri2772.input = std::nullopt;
+    iss.push_back(std::move(ri2772)); }
       }
-      if (pres2807 && x2809.has_value()) obj2794["playback"] = std::move(*x2809);
+      if (pres2769 && x2771.has_value()) obj2756["sourceAssetId"] = std::move(*x2771);
     }
-    { const auto it2847 = v->find("words");
-      const bool pres2848 = (it2847 != v->end());
-      const std::size_t f2849 = iss.size();
-      JsValue x2850 = p650(pres2848 ? JsValue(*it2847) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2849) { detail::prefix(iss, f2849, std::string("words")); }
-      else if (!pres2848) {
-  { RawIssue ri2851;
-    ri2851.code = "invalid_type";
-    ri2851.expected = "nonoptional";
-    ri2851.path = {std::string("words")};
-    ri2851.input = std::nullopt;
-    iss.push_back(std::move(ri2851)); }
+    { const auto it2773 = v->find("sourceTakeId");
+      const bool pres2774 = (it2773 != v->end());
+      const std::size_t f2775 = iss.size();
+      JsValue x2776 = p650(pres2774 ? JsValue(*it2773) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2775) { if (pres2774) detail::prefix(iss, f2775, std::string("sourceTakeId")); else iss.resize(f2775); }
+      if (x2776.has_value()) obj2756["sourceTakeId"] = std::move(*x2776);
+    }
+    { const auto it2777 = v->find("sourceStartMs");
+      const bool pres2778 = (it2777 != v->end());
+      const std::size_t f2779 = iss.size();
+      JsValue x2780 = p218(pres2778 ? JsValue(*it2777) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2779) { detail::prefix(iss, f2779, std::string("sourceStartMs")); }
+      else if (!pres2778) {
+  { RawIssue ri2781;
+    ri2781.code = "invalid_type";
+    ri2781.expected = "nonoptional";
+    ri2781.path = {std::string("sourceStartMs")};
+    ri2781.input = std::nullopt;
+    iss.push_back(std::move(ri2781)); }
       }
-      if (pres2848 && x2850.has_value()) obj2794["words"] = std::move(*x2850);
+      if (pres2778 && x2780.has_value()) obj2756["sourceStartMs"] = std::move(*x2780);
     }
-    std::vector<std::string> un2852;
+    { const auto it2782 = v->find("sourceEndMs");
+      const bool pres2783 = (it2782 != v->end());
+      const std::size_t f2784 = iss.size();
+      JsValue x2785 = p219(pres2783 ? JsValue(*it2782) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2784) { detail::prefix(iss, f2784, std::string("sourceEndMs")); }
+      else if (!pres2783) {
+  { RawIssue ri2786;
+    ri2786.code = "invalid_type";
+    ri2786.expected = "nonoptional";
+    ri2786.path = {std::string("sourceEndMs")};
+    ri2786.input = std::nullopt;
+    iss.push_back(std::move(ri2786)); }
+      }
+      if (pres2783 && x2785.has_value()) obj2756["sourceEndMs"] = std::move(*x2785);
+    }
+    { const auto it2787 = v->find("timelineStartMs");
+      const bool pres2788 = (it2787 != v->end());
+      const std::size_t f2789 = iss.size();
+      JsValue x2790 = p220(pres2788 ? JsValue(*it2787) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2789) { detail::prefix(iss, f2789, std::string("timelineStartMs")); }
+      else if (!pres2788) {
+  { RawIssue ri2791;
+    ri2791.code = "invalid_type";
+    ri2791.expected = "nonoptional";
+    ri2791.path = {std::string("timelineStartMs")};
+    ri2791.input = std::nullopt;
+    iss.push_back(std::move(ri2791)); }
+      }
+      if (pres2788 && x2790.has_value()) obj2756["timelineStartMs"] = std::move(*x2790);
+    }
+    { const auto it2792 = v->find("timelineDurationMs");
+      const bool pres2793 = (it2792 != v->end());
+      const std::size_t f2794 = iss.size();
+      JsValue x2795 = p221(pres2793 ? JsValue(*it2792) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2794) { detail::prefix(iss, f2794, std::string("timelineDurationMs")); }
+      else if (!pres2793) {
+  { RawIssue ri2796;
+    ri2796.code = "invalid_type";
+    ri2796.expected = "nonoptional";
+    ri2796.path = {std::string("timelineDurationMs")};
+    ri2796.input = std::nullopt;
+    iss.push_back(std::move(ri2796)); }
+      }
+      if (pres2793 && x2795.has_value()) obj2756["timelineDurationMs"] = std::move(*x2795);
+    }
+    { const auto it2797 = v->find("speedMultiplier");
+      const bool pres2798 = (it2797 != v->end());
+      const std::size_t f2799 = iss.size();
+      JsValue x2800 = p222(pres2798 ? JsValue(*it2797) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2799) { detail::prefix(iss, f2799, std::string("speedMultiplier")); }
+      else if (!pres2798) {
+  { RawIssue ri2801;
+    ri2801.code = "invalid_type";
+    ri2801.expected = "nonoptional";
+    ri2801.path = {std::string("speedMultiplier")};
+    ri2801.input = std::nullopt;
+    iss.push_back(std::move(ri2801)); }
+      }
+      if (pres2798 && x2800.has_value()) obj2756["speedMultiplier"] = std::move(*x2800);
+    }
+    std::vector<std::string> un2802;
     for (const auto& [k, _val] : v->items()) {
       if (k == "__proto__" || kKeys71().contains(k)) continue;
-      un2852.push_back(k);
+      un2802.push_back(k);
     }
-    if (!un2852.empty()) {
-  { RawIssue ri2853;
-    ri2853.code = "unrecognized_keys";
-    ri2853.keys = std::move(un2852);
-    ri2853.input = v;
-    iss.push_back(std::move(ri2853)); }
+    if (!un2802.empty()) {
+  { RawIssue ri2803;
+    ri2803.code = "unrecognized_keys";
+    ri2803.keys = std::move(un2802);
+    ri2803.input = v;
+    iss.push_back(std::move(ri2803)); }
     }
-    v = std::move(obj2794);
+    v = std::move(obj2756);
+  }
+  bool ab2804 = detail::aborted(iss, from);
+  if (!ab2804) {
+    if (!rules::positiveSourceWindow(v)) {
+    { RawIssue ri2805;
+      ri2805.code = "custom";
+      ri2805.path = {std::string("sourceEndMs")};
+      ri2805.input = v;
+      ri2805.continueFlag = true;
+      ri2805.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("The edit source window must have positive duration."); };
+      iss.push_back(std::move(ri2805)); }
+    }
   }
   return v;
 }
 static JsValue p650(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2846;
-    ri2846.code = "invalid_type";
-    ri2846.expected = "array";
-    ri2846.input = v;
-    iss.push_back(std::move(ri2846)); }
-  } else {
-    nlohmann::json arr2842 = nlohmann::json::array();
-    for (std::size_t i2843 = 0; i2843 < v->size(); ++i2843) {
-      const std::size_t f2844 = iss.size();
-      JsValue x2845 = p651(JsValue((*v)[i2843]), iss);
-      if (iss.size() > f2844) detail::prefix(iss, f2844, static_cast<std::int64_t>(i2843));
-      arr2842.push_back(x2845.has_value() ? std::move(*x2845) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2842);
-  }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p651(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2812;
-    ri2812.code = "invalid_type";
-    ri2812.expected = "object";
-    ri2812.input = v;
-    iss.push_back(std::move(ri2812)); }
-  } else {
-    nlohmann::json obj2811 = nlohmann::json::object();
-    { const auto it2813 = v->find("word");
-      const bool pres2814 = (it2813 != v->end());
-      const std::size_t f2815 = iss.size();
-      JsValue x2816 = p241(pres2814 ? JsValue(*it2813) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2815) { detail::prefix(iss, f2815, std::string("word")); }
-      else if (!pres2814) {
-  { RawIssue ri2817;
-    ri2817.code = "invalid_type";
-    ri2817.expected = "nonoptional";
-    ri2817.path = {std::string("word")};
-    ri2817.input = std::nullopt;
-    iss.push_back(std::move(ri2817)); }
-      }
-      if (pres2814 && x2816.has_value()) obj2811["word"] = std::move(*x2816);
-    }
-    { const auto it2818 = v->find("startMs");
-      const bool pres2819 = (it2818 != v->end());
-      const std::size_t f2820 = iss.size();
-      JsValue x2821 = p242(pres2819 ? JsValue(*it2818) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2820) { detail::prefix(iss, f2820, std::string("startMs")); }
-      else if (!pres2819) {
-  { RawIssue ri2822;
-    ri2822.code = "invalid_type";
-    ri2822.expected = "nonoptional";
-    ri2822.path = {std::string("startMs")};
-    ri2822.input = std::nullopt;
-    iss.push_back(std::move(ri2822)); }
-      }
-      if (pres2819 && x2821.has_value()) obj2811["startMs"] = std::move(*x2821);
-    }
-    { const auto it2823 = v->find("endMs");
-      const bool pres2824 = (it2823 != v->end());
-      const std::size_t f2825 = iss.size();
-      JsValue x2826 = p243(pres2824 ? JsValue(*it2823) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2825) { detail::prefix(iss, f2825, std::string("endMs")); }
-      else if (!pres2824) {
-  { RawIssue ri2827;
-    ri2827.code = "invalid_type";
-    ri2827.expected = "nonoptional";
-    ri2827.path = {std::string("endMs")};
-    ri2827.input = std::nullopt;
-    iss.push_back(std::move(ri2827)); }
-      }
-      if (pres2824 && x2826.has_value()) obj2811["endMs"] = std::move(*x2826);
-    }
-    { const auto it2828 = v->find("kind");
-      const bool pres2829 = (it2828 != v->end());
-      const std::size_t f2830 = iss.size();
-      JsValue x2831 = p652(pres2829 ? JsValue(*it2828) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2830) { if (pres2829) detail::prefix(iss, f2830, std::string("kind")); else iss.resize(f2830); }
-      if (x2831.has_value()) obj2811["kind"] = std::move(*x2831);
-    }
-    { const auto it2832 = v->find("confidence");
-      const bool pres2833 = (it2832 != v->end());
-      const std::size_t f2834 = iss.size();
-      JsValue x2835 = p653(pres2833 ? JsValue(*it2832) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2834) { if (pres2833) detail::prefix(iss, f2834, std::string("confidence")); else iss.resize(f2834); }
-      if (x2835.has_value()) obj2811["confidence"] = std::move(*x2835);
-    }
-    { const auto it2836 = v->find("cue");
-      const bool pres2837 = (it2836 != v->end());
-      const std::size_t f2838 = iss.size();
-      JsValue x2839 = p654(pres2837 ? JsValue(*it2836) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2838) { if (pres2837) detail::prefix(iss, f2838, std::string("cue")); else iss.resize(f2838); }
-      if (x2839.has_value()) obj2811["cue"] = std::move(*x2839);
-    }
-    std::vector<std::string> un2840;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys70().contains(k)) continue;
-      un2840.push_back(k);
-    }
-    if (!un2840.empty()) {
-  { RawIssue ri2841;
-    ri2841.code = "unrecognized_keys";
-    ri2841.keys = std::move(un2840);
-    ri2841.input = v;
-    iss.push_back(std::move(ri2841)); }
-    }
-    v = std::move(obj2811);
-  }
+  v = p652(std::move(v), iss);
   return v;
 }
 static JsValue p652(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p245(std::move(v), iss); }
+  { std::vector<std::pair<JsValue, std::vector<RawIssue>>> urs2812;
+    urs2812.reserve(6U);
+    bool uok2811 = false;
+    {
+      std::vector<RawIssue> oi;
+      JsValue r = p653(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2811 = true; } else { urs2812.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2811) {
+      std::vector<RawIssue> oi;
+      JsValue r = p654(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2811 = true; } else { urs2812.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2811) {
+      std::vector<RawIssue> oi;
+      JsValue r = p655(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2811 = true; } else { urs2812.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2811) {
+      std::vector<RawIssue> oi;
+      JsValue r = p656(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2811 = true; } else { urs2812.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2811) {
+      std::vector<RawIssue> oi;
+      JsValue r = p657(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2811 = true; } else { urs2812.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2811) {
+      std::vector<RawIssue> oi;
+      JsValue r = p658(v, oi);
+      if (oi.empty()) { v = std::move(r); uok2811 = true; } else { urs2812.emplace_back(std::move(r), std::move(oi)); }
+    }
+    if (!uok2811) {
+      std::vector<std::size_t> na;
+      for (std::size_t i = 0; i < urs2812.size(); ++i) { if (!detail::aborted(urs2812[i].second, 0)) na.push_back(i); }
+      if (na.size() == 1U) {
+        v = std::move(urs2812[na[0]].first);
+        for (auto& e : urs2812[na[0]].second) iss.push_back(std::move(e));
+      } else {
+        std::vector<std::vector<ValidationIssue>> errs; errs.reserve(urs2812.size());
+        for (const auto& branch : urs2812) {
+          std::vector<ValidationIssue> b; b.reserve(branch.second.size());
+          for (const auto& e : branch.second) b.push_back(detail::finalizeIssue(e));
+          errs.push_back(std::move(b));
+        }
+  { RawIssue ri2830;
+    ri2830.code = "invalid_union";
+    ri2830.unionErrors = std::move(errs);
+    ri2830.input = v;
+    iss.push_back(std::move(ri2830)); }
+      }
+    }
+  }
   return v;
 }
 static JsValue p653(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p247(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2813;
+    ri2813.code = "invalid_type";
+    ri2813.expected = "string";
+    ri2813.input = v;
+    iss.push_back(std::move(ri2813)); }
+  }
   return v;
 }
 static JsValue p654(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p249(std::move(v), iss); }
+  if (!detail::finiteNumber(v).has_value()) {
+  { RawIssue ri2814;
+    ri2814.code = "invalid_type";
+    ri2814.expected = "number";
+    ri2814.input = v;
+    iss.push_back(std::move(ri2814)); }
+  }
   return v;
 }
 static JsValue p655(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p252(std::move(v), iss); }
+  if (!v.has_value() || !v->is_boolean()) {
+  { RawIssue ri2815;
+    ri2815.code = "invalid_type";
+    ri2815.expected = "boolean";
+    ri2815.input = v;
+    iss.push_back(std::move(ri2815)); }
+  }
   return v;
 }
 static JsValue p656(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p657(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) {
+  { RawIssue ri2816;
+    ri2816.code = "invalid_type";
+    ri2816.expected = "null";
+    ri2816.input = v;
+    iss.push_back(std::move(ri2816)); }
+  }
   return v;
 }
 static JsValue p657(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p255(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2821;
+    ri2821.code = "invalid_type";
+    ri2821.expected = "array";
+    ri2821.input = v;
+    iss.push_back(std::move(ri2821)); }
+  } else {
+    nlohmann::json arr2817 = nlohmann::json::array();
+    for (std::size_t i2818 = 0; i2818 < v->size(); ++i2818) {
+      const std::size_t f2819 = iss.size();
+      JsValue x2820 = p651(JsValue((*v)[i2818]), iss);
+      if (iss.size() > f2819) detail::prefix(iss, f2819, static_cast<std::int64_t>(i2818));
+      arr2817.push_back(x2820.has_value() ? std::move(*x2820) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2817);
+  }
   return v;
 }
 static JsValue p658(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p659(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2828;
+    ri2828.code = "invalid_type";
+    ri2828.expected = "record";
+    ri2828.input = v;
+    iss.push_back(std::move(ri2828)); }
+  } else {
+    nlohmann::json rec2823 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki2824;
+      JsValue kr2825 = p659(JsValue(nlohmann::json(k)), ki2824);
+      if (!ki2824.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p659(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki2824.clear(); kr2825 = std::move(numRes); }
+      }
+      if (!ki2824.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki2824.size());
+        for (const auto& item : ki2824) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri2829;
+    ri2829.code = "invalid_key";
+    ri2829.origin = "record";
+    ri2829.keyIssues = std::move(fin);
+    ri2829.path = {k};
+    ri2829.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri2829)); }
+        continue;
+      }
+      const std::size_t f2826 = iss.size();
+      JsValue x2827 = p651(JsValue(val), iss);
+      if (iss.size() > f2826) detail::prefix(iss, f2826, k);
+      const std::string outKey = (kr2825.has_value() && kr2825->is_string()) ? kr2825->get<std::string>() : k;
+      if (x2827.has_value()) rec2823[outKey] = std::move(*x2827);
+    }
+    v = std::move(rec2823);
+  }
   return v;
 }
 static JsValue p659(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p557(std::move(v), iss); }
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri2822;
+    ri2822.code = "invalid_type";
+    ri2822.expected = "string";
+    ri2822.input = v;
+    iss.push_back(std::move(ri2822)); }
+  }
   return v;
 }
 static JsValue p660(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -13419,21 +13381,69 @@ static JsValue p660(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p661(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2891;
-    ri2891.code = "invalid_type";
-    ri2891.expected = "array";
-    ri2891.input = v;
-    iss.push_back(std::move(ri2891)); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2840;
+    ri2840.code = "invalid_type";
+    ri2840.expected = "object";
+    ri2840.input = v;
+    iss.push_back(std::move(ri2840)); }
   } else {
-    nlohmann::json arr2887 = nlohmann::json::array();
-    for (std::size_t i2888 = 0; i2888 < v->size(); ++i2888) {
-      const std::size_t f2889 = iss.size();
-      JsValue x2890 = p557(JsValue((*v)[i2888]), iss);
-      if (iss.size() > f2889) detail::prefix(iss, f2889, static_cast<std::int64_t>(i2888));
-      arr2887.push_back(x2890.has_value() ? std::move(*x2890) : nlohmann::json(nullptr));
+    nlohmann::json obj2839 = nlohmann::json::object();
+    { const auto it2841 = v->find("sourceDurationMs");
+      const bool pres2842 = (it2841 != v->end());
+      const std::size_t f2843 = iss.size();
+      JsValue x2844 = p234(pres2842 ? JsValue(*it2841) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2843) { detail::prefix(iss, f2843, std::string("sourceDurationMs")); }
+      else if (!pres2842) {
+  { RawIssue ri2845;
+    ri2845.code = "invalid_type";
+    ri2845.expected = "nonoptional";
+    ri2845.path = {std::string("sourceDurationMs")};
+    ri2845.input = std::nullopt;
+    iss.push_back(std::move(ri2845)); }
+      }
+      if (pres2842 && x2844.has_value()) obj2839["sourceDurationMs"] = std::move(*x2844);
     }
-    v = std::move(arr2887);
+    { const auto it2846 = v->find("playableWindow");
+      const bool pres2847 = (it2846 != v->end());
+      const std::size_t f2848 = iss.size();
+      JsValue x2849 = p646(pres2847 ? JsValue(*it2846) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2848) { detail::prefix(iss, f2848, std::string("playableWindow")); }
+      else if (!pres2847) {
+  { RawIssue ri2850;
+    ri2850.code = "invalid_type";
+    ri2850.expected = "nonoptional";
+    ri2850.path = {std::string("playableWindow")};
+    ri2850.input = std::nullopt;
+    iss.push_back(std::move(ri2850)); }
+      }
+      if (pres2847 && x2849.has_value()) obj2839["playableWindow"] = std::move(*x2849);
+    }
+    { const auto it2911 = v->find("audio");
+      const bool pres2912 = (it2911 != v->end());
+      const std::size_t f2913 = iss.size();
+      JsValue x2914 = p662(pres2912 ? JsValue(*it2911) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2913) { if (pres2912) detail::prefix(iss, f2913, std::string("audio")); else iss.resize(f2913); }
+      if (x2914.has_value()) obj2839["audio"] = std::move(*x2914);
+    }
+    std::vector<std::string> un2915;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys74().contains(k)) continue;
+      un2915.push_back(k);
+    }
+    if (!un2915.empty()) {
+  { RawIssue ri2916;
+    ri2916.code = "unrecognized_keys";
+    ri2916.keys = std::move(un2915);
+    ri2916.input = v;
+    iss.push_back(std::move(ri2916)); }
+    }
+    v = std::move(obj2839);
+  }
+  bool ab2917 = detail::aborted(iss, from);
+  if (!ab2917) {
+    rules::candidateResultFits(v, RefinementContext{iss, v});
   }
   return v;
 }
@@ -13442,135 +13452,230 @@ static JsValue p662(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p663(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2900;
-    ri2900.code = "invalid_type";
-    ri2900.expected = "array";
-    ri2900.input = v;
-    iss.push_back(std::move(ri2900)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2852;
+    ri2852.code = "invalid_type";
+    ri2852.expected = "object";
+    ri2852.input = v;
+    iss.push_back(std::move(ri2852)); }
   } else {
-    nlohmann::json arr2896 = nlohmann::json::array();
-    for (std::size_t i2897 = 0; i2897 < v->size(); ++i2897) {
-      const std::size_t f2898 = iss.size();
-      JsValue x2899 = p557(JsValue((*v)[i2897]), iss);
-      if (iss.size() > f2898) detail::prefix(iss, f2898, static_cast<std::int64_t>(i2897));
-      arr2896.push_back(x2899.has_value() ? std::move(*x2899) : nlohmann::json(nullptr));
+    nlohmann::json obj2851 = nlohmann::json::object();
+    { const auto it2853 = v->find("assetId");
+      const bool pres2854 = (it2853 != v->end());
+      const std::size_t f2855 = iss.size();
+      JsValue x2856 = p124(pres2854 ? JsValue(*it2853) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2855) { detail::prefix(iss, f2855, std::string("assetId")); }
+      else if (!pres2854) {
+  { RawIssue ri2857;
+    ri2857.code = "invalid_type";
+    ri2857.expected = "nonoptional";
+    ri2857.path = {std::string("assetId")};
+    ri2857.input = std::nullopt;
+    iss.push_back(std::move(ri2857)); }
+      }
+      if (pres2854 && x2856.has_value()) obj2851["assetId"] = std::move(*x2856);
     }
-    v = std::move(arr2896);
+    { const auto it2858 = v->find("durationMs");
+      const bool pres2859 = (it2858 != v->end());
+      const std::size_t f2860 = iss.size();
+      JsValue x2861 = p237(pres2859 ? JsValue(*it2858) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2860) { detail::prefix(iss, f2860, std::string("durationMs")); }
+      else if (!pres2859) {
+  { RawIssue ri2862;
+    ri2862.code = "invalid_type";
+    ri2862.expected = "nonoptional";
+    ri2862.path = {std::string("durationMs")};
+    ri2862.input = std::nullopt;
+    iss.push_back(std::move(ri2862)); }
+      }
+      if (pres2859 && x2861.has_value()) obj2851["durationMs"] = std::move(*x2861);
+    }
+    { const auto it2863 = v->find("playback");
+      const bool pres2864 = (it2863 != v->end());
+      const std::size_t f2865 = iss.size();
+      JsValue x2866 = p238(pres2864 ? JsValue(*it2863) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2865) { detail::prefix(iss, f2865, std::string("playback")); }
+      else if (!pres2864) {
+  { RawIssue ri2867;
+    ri2867.code = "invalid_type";
+    ri2867.expected = "nonoptional";
+    ri2867.path = {std::string("playback")};
+    ri2867.input = std::nullopt;
+    iss.push_back(std::move(ri2867)); }
+      }
+      if (pres2864 && x2866.has_value()) obj2851["playback"] = std::move(*x2866);
+    }
+    { const auto it2904 = v->find("words");
+      const bool pres2905 = (it2904 != v->end());
+      const std::size_t f2906 = iss.size();
+      JsValue x2907 = p664(pres2905 ? JsValue(*it2904) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2906) { detail::prefix(iss, f2906, std::string("words")); }
+      else if (!pres2905) {
+  { RawIssue ri2908;
+    ri2908.code = "invalid_type";
+    ri2908.expected = "nonoptional";
+    ri2908.path = {std::string("words")};
+    ri2908.input = std::nullopt;
+    iss.push_back(std::move(ri2908)); }
+      }
+      if (pres2905 && x2907.has_value()) obj2851["words"] = std::move(*x2907);
+    }
+    std::vector<std::string> un2909;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys73().contains(k)) continue;
+      un2909.push_back(k);
+    }
+    if (!un2909.empty()) {
+  { RawIssue ri2910;
+    ri2910.code = "unrecognized_keys";
+    ri2910.keys = std::move(un2909);
+    ri2910.input = v;
+    iss.push_back(std::move(ri2910)); }
+    }
+    v = std::move(obj2851);
   }
   return v;
 }
 static JsValue p664(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p665(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2903;
+    ri2903.code = "invalid_type";
+    ri2903.expected = "array";
+    ri2903.input = v;
+    iss.push_back(std::move(ri2903)); }
+  } else {
+    nlohmann::json arr2899 = nlohmann::json::array();
+    for (std::size_t i2900 = 0; i2900 < v->size(); ++i2900) {
+      const std::size_t f2901 = iss.size();
+      JsValue x2902 = p665(JsValue((*v)[i2900]), iss);
+      if (iss.size() > f2901) detail::prefix(iss, f2901, static_cast<std::int64_t>(i2900));
+      arr2899.push_back(x2902.has_value() ? std::move(*x2902) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2899);
+  }
   return v;
 }
 static JsValue p665(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2906;
-    ri2906.code = "invalid_type";
-    ri2906.expected = "object";
-    ri2906.input = v;
-    iss.push_back(std::move(ri2906)); }
+  { RawIssue ri2869;
+    ri2869.code = "invalid_type";
+    ri2869.expected = "object";
+    ri2869.input = v;
+    iss.push_back(std::move(ri2869)); }
   } else {
-    nlohmann::json obj2905 = nlohmann::json::object();
-    { const auto it2907 = v->find("id");
-      const bool pres2908 = (it2907 != v->end());
-      const std::size_t f2909 = iss.size();
-      JsValue x2910 = p264(pres2908 ? JsValue(*it2907) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2909) { detail::prefix(iss, f2909, std::string("id")); }
-      else if (!pres2908) {
-  { RawIssue ri2911;
-    ri2911.code = "invalid_type";
-    ri2911.expected = "nonoptional";
-    ri2911.path = {std::string("id")};
-    ri2911.input = std::nullopt;
-    iss.push_back(std::move(ri2911)); }
+    nlohmann::json obj2868 = nlohmann::json::object();
+    { const auto it2870 = v->find("word");
+      const bool pres2871 = (it2870 != v->end());
+      const std::size_t f2872 = iss.size();
+      JsValue x2873 = p241(pres2871 ? JsValue(*it2870) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2872) { detail::prefix(iss, f2872, std::string("word")); }
+      else if (!pres2871) {
+  { RawIssue ri2874;
+    ri2874.code = "invalid_type";
+    ri2874.expected = "nonoptional";
+    ri2874.path = {std::string("word")};
+    ri2874.input = std::nullopt;
+    iss.push_back(std::move(ri2874)); }
       }
-      if (pres2908 && x2910.has_value()) obj2905["id"] = std::move(*x2910);
+      if (pres2871 && x2873.has_value()) obj2868["word"] = std::move(*x2873);
     }
-    { const auto it2912 = v->find("provider");
-      const bool pres2913 = (it2912 != v->end());
-      const std::size_t f2914 = iss.size();
-      JsValue x2915 = p265(pres2913 ? JsValue(*it2912) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2914) { detail::prefix(iss, f2914, std::string("provider")); }
-      else if (!pres2913) {
-  { RawIssue ri2916;
-    ri2916.code = "invalid_type";
-    ri2916.expected = "nonoptional";
-    ri2916.path = {std::string("provider")};
-    ri2916.input = std::nullopt;
-    iss.push_back(std::move(ri2916)); }
+    { const auto it2875 = v->find("startMs");
+      const bool pres2876 = (it2875 != v->end());
+      const std::size_t f2877 = iss.size();
+      JsValue x2878 = p242(pres2876 ? JsValue(*it2875) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2877) { detail::prefix(iss, f2877, std::string("startMs")); }
+      else if (!pres2876) {
+  { RawIssue ri2879;
+    ri2879.code = "invalid_type";
+    ri2879.expected = "nonoptional";
+    ri2879.path = {std::string("startMs")};
+    ri2879.input = std::nullopt;
+    iss.push_back(std::move(ri2879)); }
       }
-      if (pres2913 && x2915.has_value()) obj2905["provider"] = std::move(*x2915);
+      if (pres2876 && x2878.has_value()) obj2868["startMs"] = std::move(*x2878);
     }
-    { const auto it2917 = v->find("name");
-      const bool pres2918 = (it2917 != v->end());
-      const std::size_t f2919 = iss.size();
-      JsValue x2920 = p666(pres2918 ? JsValue(*it2917) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2919) { if (pres2918) detail::prefix(iss, f2919, std::string("name")); else iss.resize(f2919); }
-      if (x2920.has_value()) obj2905["name"] = std::move(*x2920);
+    { const auto it2880 = v->find("endMs");
+      const bool pres2881 = (it2880 != v->end());
+      const std::size_t f2882 = iss.size();
+      JsValue x2883 = p243(pres2881 ? JsValue(*it2880) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2882) { detail::prefix(iss, f2882, std::string("endMs")); }
+      else if (!pres2881) {
+  { RawIssue ri2884;
+    ri2884.code = "invalid_type";
+    ri2884.expected = "nonoptional";
+    ri2884.path = {std::string("endMs")};
+    ri2884.input = std::nullopt;
+    iss.push_back(std::move(ri2884)); }
+      }
+      if (pres2881 && x2883.has_value()) obj2868["endMs"] = std::move(*x2883);
     }
-    std::vector<std::string> un2921;
+    { const auto it2885 = v->find("kind");
+      const bool pres2886 = (it2885 != v->end());
+      const std::size_t f2887 = iss.size();
+      JsValue x2888 = p666(pres2886 ? JsValue(*it2885) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2887) { if (pres2886) detail::prefix(iss, f2887, std::string("kind")); else iss.resize(f2887); }
+      if (x2888.has_value()) obj2868["kind"] = std::move(*x2888);
+    }
+    { const auto it2889 = v->find("confidence");
+      const bool pres2890 = (it2889 != v->end());
+      const std::size_t f2891 = iss.size();
+      JsValue x2892 = p667(pres2890 ? JsValue(*it2889) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2891) { if (pres2890) detail::prefix(iss, f2891, std::string("confidence")); else iss.resize(f2891); }
+      if (x2892.has_value()) obj2868["confidence"] = std::move(*x2892);
+    }
+    { const auto it2893 = v->find("cue");
+      const bool pres2894 = (it2893 != v->end());
+      const std::size_t f2895 = iss.size();
+      JsValue x2896 = p668(pres2894 ? JsValue(*it2893) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2895) { if (pres2894) detail::prefix(iss, f2895, std::string("cue")); else iss.resize(f2895); }
+      if (x2896.has_value()) obj2868["cue"] = std::move(*x2896);
+    }
+    std::vector<std::string> un2897;
     for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys73().contains(k)) continue;
-      un2921.push_back(k);
+      if (k == "__proto__" || kKeys72().contains(k)) continue;
+      un2897.push_back(k);
     }
-    if (!un2921.empty()) {
-  { RawIssue ri2922;
-    ri2922.code = "unrecognized_keys";
-    ri2922.keys = std::move(un2921);
-    ri2922.input = v;
-    iss.push_back(std::move(ri2922)); }
+    if (!un2897.empty()) {
+  { RawIssue ri2898;
+    ri2898.code = "unrecognized_keys";
+    ri2898.keys = std::move(un2897);
+    ri2898.input = v;
+    iss.push_back(std::move(ri2898)); }
     }
-    v = std::move(obj2905);
+    v = std::move(obj2868);
   }
   return v;
 }
 static JsValue p666(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p267(std::move(v), iss); }
+  if (v.has_value()) { v = p245(std::move(v), iss); }
   return v;
 }
 static JsValue p667(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p665(std::move(v), iss); }
+  if (v.has_value()) { v = p247(std::move(v), iss); }
   return v;
 }
 static JsValue p668(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p669(std::move(v), iss); }
+  if (v.has_value()) { v = p249(std::move(v), iss); }
   return v;
 }
 static JsValue p669(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri2935;
-    ri2935.code = "invalid_type";
-    ri2935.expected = "array";
-    ri2935.input = v;
-    iss.push_back(std::move(ri2935)); }
-  } else {
-    nlohmann::json arr2931 = nlohmann::json::array();
-    for (std::size_t i2932 = 0; i2932 < v->size(); ++i2932) {
-      const std::size_t f2933 = iss.size();
-      JsValue x2934 = p271(JsValue((*v)[i2932]), iss);
-      if (iss.size() > f2933) detail::prefix(iss, f2933, static_cast<std::int64_t>(i2932));
-      arr2931.push_back(x2934.has_value() ? std::move(*x2934) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr2931);
-  }
+  if (v.has_value()) { v = p252(std::move(v), iss); }
   return v;
 }
 static JsValue p670(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p273(std::move(v), iss); }
+  if (v.has_value()) { v = p671(std::move(v), iss); }
   return v;
 }
 static JsValue p671(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p275(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p255(std::move(v), iss); }
   return v;
 }
 static JsValue p672(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p277(std::move(v), iss); }
+  if (v.has_value()) { v = p673(std::move(v), iss); }
   return v;
 }
 static JsValue p673(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p279(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p571(std::move(v), iss); }
   return v;
 }
 static JsValue p674(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -13578,231 +13683,158 @@ static JsValue p674(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p675(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2957;
-    ri2957.code = "invalid_type";
-    ri2957.expected = "object";
-    ri2957.input = v;
-    iss.push_back(std::move(ri2957)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2948;
+    ri2948.code = "invalid_type";
+    ri2948.expected = "array";
+    ri2948.input = v;
+    iss.push_back(std::move(ri2948)); }
   } else {
-    nlohmann::json obj2956 = nlohmann::json::object();
-    { const auto it2958 = v->find("schema_version");
-      const bool pres2959 = (it2958 != v->end());
-      const std::size_t f2960 = iss.size();
-      JsValue x2961 = p676(pres2959 ? JsValue(*it2958) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2960) detail::prefix(iss, f2960, std::string("schema_version"));
-      if (x2961.has_value()) obj2956["schema_version"] = std::move(*x2961);
+    nlohmann::json arr2944 = nlohmann::json::array();
+    for (std::size_t i2945 = 0; i2945 < v->size(); ++i2945) {
+      const std::size_t f2946 = iss.size();
+      JsValue x2947 = p571(JsValue((*v)[i2945]), iss);
+      if (iss.size() > f2946) detail::prefix(iss, f2946, static_cast<std::int64_t>(i2945));
+      arr2944.push_back(x2947.has_value() ? std::move(*x2947) : nlohmann::json(nullptr));
     }
-    { const auto it2962 = v->find("editorial_purpose");
-      const bool pres2963 = (it2962 != v->end());
-      const std::size_t f2964 = iss.size();
-      JsValue x2965 = p677(pres2963 ? JsValue(*it2962) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2964) { if (pres2963) detail::prefix(iss, f2964, std::string("editorial_purpose")); else iss.resize(f2964); }
-      if (x2965.has_value()) obj2956["editorial_purpose"] = std::move(*x2965);
-    }
-    { const auto it2966 = v->find("visual_treatment");
-      const bool pres2967 = (it2966 != v->end());
-      const std::size_t f2968 = iss.size();
-      JsValue x2969 = p678(pres2967 ? JsValue(*it2966) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2968) { if (pres2967) detail::prefix(iss, f2968, std::string("visual_treatment")); else iss.resize(f2968); }
-      if (x2969.has_value()) obj2956["visual_treatment"] = std::move(*x2969);
-    }
-    { const auto it2970 = v->find("speech_mode");
-      const bool pres2971 = (it2970 != v->end());
-      const std::size_t f2972 = iss.size();
-      JsValue x2973 = p679(pres2971 ? JsValue(*it2970) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2972) detail::prefix(iss, f2972, std::string("speech_mode"));
-      if (x2973.has_value()) obj2956["speech_mode"] = std::move(*x2973);
-    }
-    { const auto it3034 = v->find("speech_binding");
-      const bool pres3035 = (it3034 != v->end());
-      const std::size_t f3036 = iss.size();
-      JsValue x3037 = p680(pres3035 ? JsValue(*it3034) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3036) { if (pres3035) detail::prefix(iss, f3036, std::string("speech_binding")); else iss.resize(f3036); }
-      if (x3037.has_value()) obj2956["speech_binding"] = std::move(*x3037);
-    }
-    { const auto it3067 = v->find("reference_bindings");
-      const bool pres3068 = (it3067 != v->end());
-      const std::size_t f3069 = iss.size();
-      JsValue x3070 = p692(pres3068 ? JsValue(*it3067) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3069) { if (pres3068) detail::prefix(iss, f3069, std::string("reference_bindings")); else iss.resize(f3069); }
-      if (x3070.has_value()) obj2956["reference_bindings"] = std::move(*x3070);
-    }
-    { const auto it3095 = v->find("references");
-      const bool pres3096 = (it3095 != v->end());
-      const std::size_t f3097 = iss.size();
-      JsValue x3098 = p697(pres3096 ? JsValue(*it3095) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3097) { if (pres3096) detail::prefix(iss, f3097, std::string("references")); else iss.resize(f3097); }
-      if (x3098.has_value()) obj2956["references"] = std::move(*x3098);
-    }
-    { const auto it3099 = v->find("media_strategy");
-      const bool pres3100 = (it3099 != v->end());
-      const std::size_t f3101 = iss.size();
-      JsValue x3102 = p702(pres3100 ? JsValue(*it3099) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3101) { if (pres3100) detail::prefix(iss, f3101, std::string("media_strategy")); else iss.resize(f3101); }
-      if (x3102.has_value()) obj2956["media_strategy"] = std::move(*x3102);
-    }
-    { const auto it3153 = v->find("protected_inputs");
-      const bool pres3154 = (it3153 != v->end());
-      const std::size_t f3155 = iss.size();
-      JsValue x3156 = p703(pres3154 ? JsValue(*it3153) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3155) { if (pres3154) detail::prefix(iss, f3155, std::string("protected_inputs")); else iss.resize(f3155); }
-      if (x3156.has_value()) obj2956["protected_inputs"] = std::move(*x3156);
-    }
-    { const auto it3157 = v->find("duration_ms");
-      const bool pres3158 = (it3157 != v->end());
-      const std::size_t f3159 = iss.size();
-      JsValue x3160 = p711(pres3158 ? JsValue(*it3157) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3159) { if (pres3158) detail::prefix(iss, f3159, std::string("duration_ms")); else iss.resize(f3159); }
-      if (x3160.has_value()) obj2956["duration_ms"] = std::move(*x3160);
-    }
-    { const auto it3161 = v->find("speech_duration_ms");
-      const bool pres3162 = (it3161 != v->end());
-      const std::size_t f3163 = iss.size();
-      JsValue x3164 = p712(pres3162 ? JsValue(*it3161) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3163) { if (pres3162) detail::prefix(iss, f3163, std::string("speech_duration_ms")); else iss.resize(f3163); }
-      if (x3164.has_value()) obj2956["speech_duration_ms"] = std::move(*x3164);
-    }
-    { const auto it3165 = v->find("local_direction");
-      const bool pres3166 = (it3165 != v->end());
-      const std::size_t f3167 = iss.size();
-      JsValue x3168 = p713(pres3166 ? JsValue(*it3165) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3167) { if (pres3166) detail::prefix(iss, f3167, std::string("local_direction")); else iss.resize(f3167); }
-      if (x3168.has_value()) obj2956["local_direction"] = std::move(*x3168);
-    }
-    { const auto it3169 = v->find("requested_take_count");
-      const bool pres3170 = (it3169 != v->end());
-      const std::size_t f3171 = iss.size();
-      JsValue x3172 = p714(pres3170 ? JsValue(*it3169) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3171) detail::prefix(iss, f3171, std::string("requested_take_count"));
-      if (x3172.has_value()) obj2956["requested_take_count"] = std::move(*x3172);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys43().contains(k)) continue;
-      obj2956[k] = val;
-    }
-    v = std::move(obj2956);
-  }
-  bool ab3173 = detail::aborted(iss, from);
-  if (!ab3173) {
-    rules::productionRequirementShape(v, RefinementContext{iss, v});
+    v = std::move(arr2944);
   }
   return v;
 }
 static JsValue p676(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef17(); } else { v = p283(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
+  if (v.has_value()) { v = p677(std::move(v), iss); }
   return v;
 }
 static JsValue p677(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p285(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2957;
+    ri2957.code = "invalid_type";
+    ri2957.expected = "array";
+    ri2957.input = v;
+    iss.push_back(std::move(ri2957)); }
+  } else {
+    nlohmann::json arr2953 = nlohmann::json::array();
+    for (std::size_t i2954 = 0; i2954 < v->size(); ++i2954) {
+      const std::size_t f2955 = iss.size();
+      JsValue x2956 = p571(JsValue((*v)[i2954]), iss);
+      if (iss.size() > f2955) detail::prefix(iss, f2955, static_cast<std::int64_t>(i2954));
+      arr2953.push_back(x2956.has_value() ? std::move(*x2956) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2953);
+  }
   return v;
 }
 static JsValue p678(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p287(std::move(v), iss); }
+  if (v.has_value()) { v = p679(std::move(v), iss); }
   return v;
 }
 static JsValue p679(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef32(); } else { v = p289(std::move(v), iss); if (!v.has_value()) v = kDef32(); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri2963;
+    ri2963.code = "invalid_type";
+    ri2963.expected = "object";
+    ri2963.input = v;
+    iss.push_back(std::move(ri2963)); }
+  } else {
+    nlohmann::json obj2962 = nlohmann::json::object();
+    { const auto it2964 = v->find("id");
+      const bool pres2965 = (it2964 != v->end());
+      const std::size_t f2966 = iss.size();
+      JsValue x2967 = p264(pres2965 ? JsValue(*it2964) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2966) { detail::prefix(iss, f2966, std::string("id")); }
+      else if (!pres2965) {
+  { RawIssue ri2968;
+    ri2968.code = "invalid_type";
+    ri2968.expected = "nonoptional";
+    ri2968.path = {std::string("id")};
+    ri2968.input = std::nullopt;
+    iss.push_back(std::move(ri2968)); }
+      }
+      if (pres2965 && x2967.has_value()) obj2962["id"] = std::move(*x2967);
+    }
+    { const auto it2969 = v->find("provider");
+      const bool pres2970 = (it2969 != v->end());
+      const std::size_t f2971 = iss.size();
+      JsValue x2972 = p265(pres2970 ? JsValue(*it2969) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2971) { detail::prefix(iss, f2971, std::string("provider")); }
+      else if (!pres2970) {
+  { RawIssue ri2973;
+    ri2973.code = "invalid_type";
+    ri2973.expected = "nonoptional";
+    ri2973.path = {std::string("provider")};
+    ri2973.input = std::nullopt;
+    iss.push_back(std::move(ri2973)); }
+      }
+      if (pres2970 && x2972.has_value()) obj2962["provider"] = std::move(*x2972);
+    }
+    { const auto it2974 = v->find("name");
+      const bool pres2975 = (it2974 != v->end());
+      const std::size_t f2976 = iss.size();
+      JsValue x2977 = p680(pres2975 ? JsValue(*it2974) : JsValue(std::nullopt), iss);
+      if (iss.size() > f2976) { if (pres2975) detail::prefix(iss, f2976, std::string("name")); else iss.resize(f2976); }
+      if (x2977.has_value()) obj2962["name"] = std::move(*x2977);
+    }
+    std::vector<std::string> un2978;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys75().contains(k)) continue;
+      un2978.push_back(k);
+    }
+    if (!un2978.empty()) {
+  { RawIssue ri2979;
+    ri2979.code = "unrecognized_keys";
+    ri2979.keys = std::move(un2978);
+    ri2979.input = v;
+    iss.push_back(std::move(ri2979)); }
+    }
+    v = std::move(obj2962);
+  }
   return v;
 }
 static JsValue p680(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p681(std::move(v), iss); }
+  if (v.has_value()) { v = p267(std::move(v), iss); }
   return v;
 }
 static JsValue p681(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri2975;
-    ri2975.code = "invalid_type";
-    ri2975.expected = "object";
-    ri2975.input = v;
-    iss.push_back(std::move(ri2975)); }
-  } else {
-    nlohmann::json obj2974 = nlohmann::json::object();
-    { const auto it2976 = v->find("script_line_id");
-      const bool pres2977 = (it2976 != v->end());
-      const std::size_t f2978 = iss.size();
-      JsValue x2979 = p682(pres2977 ? JsValue(*it2976) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2978) { if (pres2977) detail::prefix(iss, f2978, std::string("script_line_id")); else iss.resize(f2978); }
-      if (x2979.has_value()) obj2974["script_line_id"] = std::move(*x2979);
-    }
-    { const auto it2980 = v->find("speaker_id");
-      const bool pres2981 = (it2980 != v->end());
-      const std::size_t f2982 = iss.size();
-      JsValue x2983 = p683(pres2981 ? JsValue(*it2980) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2982) { if (pres2981) detail::prefix(iss, f2982, std::string("speaker_id")); else iss.resize(f2982); }
-      if (x2983.has_value()) obj2974["speaker_id"] = std::move(*x2983);
-    }
-    { const auto it2984 = v->find("text");
-      const bool pres2985 = (it2984 != v->end());
-      const std::size_t f2986 = iss.size();
-      JsValue x2987 = p684(pres2985 ? JsValue(*it2984) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2986) { if (pres2985) detail::prefix(iss, f2986, std::string("text")); else iss.resize(f2986); }
-      if (x2987.has_value()) obj2974["text"] = std::move(*x2987);
-    }
-    { const auto it2988 = v->find("direction");
-      const bool pres2989 = (it2988 != v->end());
-      const std::size_t f2990 = iss.size();
-      JsValue x2991 = p685(pres2989 ? JsValue(*it2988) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2990) { if (pres2989) detail::prefix(iss, f2990, std::string("direction")); else iss.resize(f2990); }
-      if (x2991.has_value()) obj2974["direction"] = std::move(*x2991);
-    }
-    { const auto it2992 = v->find("audio_asset_id");
-      const bool pres2993 = (it2992 != v->end());
-      const std::size_t f2994 = iss.size();
-      JsValue x2995 = p686(pres2993 ? JsValue(*it2992) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2994) { if (pres2993) detail::prefix(iss, f2994, std::string("audio_asset_id")); else iss.resize(f2994); }
-      if (x2995.has_value()) obj2974["audio_asset_id"] = std::move(*x2995);
-    }
-    { const auto it2996 = v->find("voice_id");
-      const bool pres2997 = (it2996 != v->end());
-      const std::size_t f2998 = iss.size();
-      JsValue x2999 = p687(pres2997 ? JsValue(*it2996) : JsValue(std::nullopt), iss);
-      if (iss.size() > f2998) { if (pres2997) detail::prefix(iss, f2998, std::string("voice_id")); else iss.resize(f2998); }
-      if (x2999.has_value()) obj2974["voice_id"] = std::move(*x2999);
-    }
-    { const auto it3028 = v->find("voice");
-      const bool pres3029 = (it3028 != v->end());
-      const std::size_t f3030 = iss.size();
-      JsValue x3031 = p688(pres3029 ? JsValue(*it3028) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3030) { if (pres3029) detail::prefix(iss, f3030, std::string("voice")); else iss.resize(f3030); }
-      if (x3031.has_value()) obj2974["voice"] = std::move(*x3031);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys35().contains(k)) continue;
-      obj2974[k] = val;
-    }
-    v = std::move(obj2974);
-  }
-  bool ab3032 = detail::aborted(iss, from);
-  if (!ab3032) {
-    rules::speechBindingSource(v, RefinementContext{iss, v});
-  }
+  if (v.has_value()) { v = p679(std::move(v), iss); }
   return v;
 }
 static JsValue p682(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p683(std::move(v), iss); }
   return v;
 }
 static JsValue p683(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri2992;
+    ri2992.code = "invalid_type";
+    ri2992.expected = "array";
+    ri2992.input = v;
+    iss.push_back(std::move(ri2992)); }
+  } else {
+    nlohmann::json arr2988 = nlohmann::json::array();
+    for (std::size_t i2989 = 0; i2989 < v->size(); ++i2989) {
+      const std::size_t f2990 = iss.size();
+      JsValue x2991 = p271(JsValue((*v)[i2989]), iss);
+      if (iss.size() > f2990) detail::prefix(iss, f2990, static_cast<std::int64_t>(i2989));
+      arr2988.push_back(x2991.has_value() ? std::move(*x2991) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr2988);
+  }
   return v;
 }
 static JsValue p684(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p273(std::move(v), iss); }
   return v;
 }
 static JsValue p685(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p275(std::move(v), iss); }
   return v;
 }
 static JsValue p686(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p277(std::move(v), iss); }
   return v;
 }
 static JsValue p687(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p279(std::move(v), iss); }
   return v;
 }
 static JsValue p688(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -13810,750 +13842,739 @@ static JsValue p688(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p689(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3001;
-    ri3001.code = "invalid_type";
-    ri3001.expected = "object";
-    ri3001.input = v;
-    iss.push_back(std::move(ri3001)); }
+  { RawIssue ri3014;
+    ri3014.code = "invalid_type";
+    ri3014.expected = "object";
+    ri3014.input = v;
+    iss.push_back(std::move(ri3014)); }
   } else {
-    nlohmann::json obj3000 = nlohmann::json::object();
-    { const auto it3002 = v->find("provider");
-      const bool pres3003 = (it3002 != v->end());
-      const std::size_t f3004 = iss.size();
-      JsValue x3005 = p124(pres3003 ? JsValue(*it3002) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3004) { detail::prefix(iss, f3004, std::string("provider")); }
-      else if (!pres3003) {
-  { RawIssue ri3006;
-    ri3006.code = "invalid_type";
-    ri3006.expected = "nonoptional";
-    ri3006.path = {std::string("provider")};
-    ri3006.input = std::nullopt;
-    iss.push_back(std::move(ri3006)); }
-      }
-      if (pres3003 && x3005.has_value()) obj3000["provider"] = std::move(*x3005);
+    nlohmann::json obj3013 = nlohmann::json::object();
+    { const auto it3015 = v->find("schema_version");
+      const bool pres3016 = (it3015 != v->end());
+      const std::size_t f3017 = iss.size();
+      JsValue x3018 = p690(pres3016 ? JsValue(*it3015) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3017) detail::prefix(iss, f3017, std::string("schema_version"));
+      if (x3018.has_value()) obj3013["schema_version"] = std::move(*x3018);
     }
-    { const auto it3007 = v->find("model");
-      const bool pres3008 = (it3007 != v->end());
-      const std::size_t f3009 = iss.size();
-      JsValue x3010 = p124(pres3008 ? JsValue(*it3007) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3009) { detail::prefix(iss, f3009, std::string("model")); }
-      else if (!pres3008) {
-  { RawIssue ri3011;
-    ri3011.code = "invalid_type";
-    ri3011.expected = "nonoptional";
-    ri3011.path = {std::string("model")};
-    ri3011.input = std::nullopt;
-    iss.push_back(std::move(ri3011)); }
-      }
-      if (pres3008 && x3010.has_value()) obj3000["model"] = std::move(*x3010);
+    { const auto it3019 = v->find("editorial_purpose");
+      const bool pres3020 = (it3019 != v->end());
+      const std::size_t f3021 = iss.size();
+      JsValue x3022 = p691(pres3020 ? JsValue(*it3019) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3021) { if (pres3020) detail::prefix(iss, f3021, std::string("editorial_purpose")); else iss.resize(f3021); }
+      if (x3022.has_value()) obj3013["editorial_purpose"] = std::move(*x3022);
     }
-    { const auto it3012 = v->find("voice");
-      const bool pres3013 = (it3012 != v->end());
-      const std::size_t f3014 = iss.size();
-      JsValue x3015 = p124(pres3013 ? JsValue(*it3012) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3014) { detail::prefix(iss, f3014, std::string("voice")); }
-      else if (!pres3013) {
-  { RawIssue ri3016;
-    ri3016.code = "invalid_type";
-    ri3016.expected = "nonoptional";
-    ri3016.path = {std::string("voice")};
-    ri3016.input = std::nullopt;
-    iss.push_back(std::move(ri3016)); }
-      }
-      if (pres3013 && x3015.has_value()) obj3000["voice"] = std::move(*x3015);
+    { const auto it3023 = v->find("visual_treatment");
+      const bool pres3024 = (it3023 != v->end());
+      const std::size_t f3025 = iss.size();
+      JsValue x3026 = p692(pres3024 ? JsValue(*it3023) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3025) { if (pres3024) detail::prefix(iss, f3025, std::string("visual_treatment")); else iss.resize(f3025); }
+      if (x3026.has_value()) obj3013["visual_treatment"] = std::move(*x3026);
     }
-    { const auto it3024 = v->find("settings");
-      const bool pres3025 = (it3024 != v->end());
-      const std::size_t f3026 = iss.size();
-      JsValue x3027 = p690(pres3025 ? JsValue(*it3024) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3026) { if (pres3025) detail::prefix(iss, f3026, std::string("settings")); else iss.resize(f3026); }
-      if (x3027.has_value()) obj3000["settings"] = std::move(*x3027);
+    { const auto it3027 = v->find("speech_mode");
+      const bool pres3028 = (it3027 != v->end());
+      const std::size_t f3029 = iss.size();
+      JsValue x3030 = p693(pres3028 ? JsValue(*it3027) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3029) detail::prefix(iss, f3029, std::string("speech_mode"));
+      if (x3030.has_value()) obj3013["speech_mode"] = std::move(*x3030);
+    }
+    { const auto it3091 = v->find("speech_binding");
+      const bool pres3092 = (it3091 != v->end());
+      const std::size_t f3093 = iss.size();
+      JsValue x3094 = p694(pres3092 ? JsValue(*it3091) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3093) { if (pres3092) detail::prefix(iss, f3093, std::string("speech_binding")); else iss.resize(f3093); }
+      if (x3094.has_value()) obj3013["speech_binding"] = std::move(*x3094);
+    }
+    { const auto it3124 = v->find("reference_bindings");
+      const bool pres3125 = (it3124 != v->end());
+      const std::size_t f3126 = iss.size();
+      JsValue x3127 = p706(pres3125 ? JsValue(*it3124) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3126) { if (pres3125) detail::prefix(iss, f3126, std::string("reference_bindings")); else iss.resize(f3126); }
+      if (x3127.has_value()) obj3013["reference_bindings"] = std::move(*x3127);
+    }
+    { const auto it3152 = v->find("references");
+      const bool pres3153 = (it3152 != v->end());
+      const std::size_t f3154 = iss.size();
+      JsValue x3155 = p711(pres3153 ? JsValue(*it3152) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3154) { if (pres3153) detail::prefix(iss, f3154, std::string("references")); else iss.resize(f3154); }
+      if (x3155.has_value()) obj3013["references"] = std::move(*x3155);
+    }
+    { const auto it3156 = v->find("media_strategy");
+      const bool pres3157 = (it3156 != v->end());
+      const std::size_t f3158 = iss.size();
+      JsValue x3159 = p716(pres3157 ? JsValue(*it3156) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3158) { if (pres3157) detail::prefix(iss, f3158, std::string("media_strategy")); else iss.resize(f3158); }
+      if (x3159.has_value()) obj3013["media_strategy"] = std::move(*x3159);
+    }
+    { const auto it3210 = v->find("protected_inputs");
+      const bool pres3211 = (it3210 != v->end());
+      const std::size_t f3212 = iss.size();
+      JsValue x3213 = p717(pres3211 ? JsValue(*it3210) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3212) { if (pres3211) detail::prefix(iss, f3212, std::string("protected_inputs")); else iss.resize(f3212); }
+      if (x3213.has_value()) obj3013["protected_inputs"] = std::move(*x3213);
+    }
+    { const auto it3214 = v->find("duration_ms");
+      const bool pres3215 = (it3214 != v->end());
+      const std::size_t f3216 = iss.size();
+      JsValue x3217 = p725(pres3215 ? JsValue(*it3214) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3216) { if (pres3215) detail::prefix(iss, f3216, std::string("duration_ms")); else iss.resize(f3216); }
+      if (x3217.has_value()) obj3013["duration_ms"] = std::move(*x3217);
+    }
+    { const auto it3218 = v->find("speech_duration_ms");
+      const bool pres3219 = (it3218 != v->end());
+      const std::size_t f3220 = iss.size();
+      JsValue x3221 = p726(pres3219 ? JsValue(*it3218) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3220) { if (pres3219) detail::prefix(iss, f3220, std::string("speech_duration_ms")); else iss.resize(f3220); }
+      if (x3221.has_value()) obj3013["speech_duration_ms"] = std::move(*x3221);
+    }
+    { const auto it3222 = v->find("local_direction");
+      const bool pres3223 = (it3222 != v->end());
+      const std::size_t f3224 = iss.size();
+      JsValue x3225 = p727(pres3223 ? JsValue(*it3222) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3224) { if (pres3223) detail::prefix(iss, f3224, std::string("local_direction")); else iss.resize(f3224); }
+      if (x3225.has_value()) obj3013["local_direction"] = std::move(*x3225);
+    }
+    { const auto it3226 = v->find("requested_take_count");
+      const bool pres3227 = (it3226 != v->end());
+      const std::size_t f3228 = iss.size();
+      JsValue x3229 = p728(pres3227 ? JsValue(*it3226) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3228) detail::prefix(iss, f3228, std::string("requested_take_count"));
+      if (x3229.has_value()) obj3013["requested_take_count"] = std::move(*x3229);
     }
     for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys34().contains(k)) continue;
-      obj3000[k] = val;
+      if (k == "__proto__" || kKeys43().contains(k)) continue;
+      obj3013[k] = val;
     }
-    v = std::move(obj3000);
+    v = std::move(obj3013);
+  }
+  bool ab3230 = detail::aborted(iss, from);
+  if (!ab3230) {
+    rules::productionRequirementShape(v, RefinementContext{iss, v});
   }
   return v;
 }
 static JsValue p690(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p691(std::move(v), iss); }
+  if (!v.has_value()) { v = kDef17(); } else { v = p283(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
   return v;
 }
 static JsValue p691(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3022;
-    ri3022.code = "invalid_type";
-    ri3022.expected = "record";
-    ri3022.input = v;
-    iss.push_back(std::move(ri3022)); }
-  } else {
-    nlohmann::json rec3017 = nlohmann::json::object();
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__") continue;
-      std::vector<RawIssue> ki3018;
-      JsValue kr3019 = p302(JsValue(nlohmann::json(k)), ki3018);
-      if (!ki3018.empty() && detail::isNumericRecordKey(k)) {
-        std::vector<RawIssue> numIss;
-        JsValue numRes = p302(JsValue(nlohmann::json(std::stod(k))), numIss);
-        if (numIss.empty()) { ki3018.clear(); kr3019 = std::move(numRes); }
-      }
-      if (!ki3018.empty()) {
-        std::vector<ValidationIssue> fin; fin.reserve(ki3018.size());
-        for (const auto& item : ki3018) fin.push_back(detail::finalizeIssue(item));
-  { RawIssue ri3023;
-    ri3023.code = "invalid_key";
-    ri3023.origin = "record";
-    ri3023.keyIssues = std::move(fin);
-    ri3023.path = {k};
-    ri3023.input = JsValue(nlohmann::json(k));
-    iss.push_back(std::move(ri3023)); }
-        continue;
-      }
-      const std::size_t f3020 = iss.size();
-      JsValue x3021 = p303(JsValue(val), iss);
-      if (iss.size() > f3020) detail::prefix(iss, f3020, k);
-      const std::string outKey = (kr3019.has_value() && kr3019->is_string()) ? kr3019->get<std::string>() : k;
-      if (x3021.has_value()) rec3017[outKey] = std::move(*x3021);
-    }
-    v = std::move(rec3017);
-  }
+  if (v.has_value()) { v = p285(std::move(v), iss); }
   return v;
 }
 static JsValue p692(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p693(std::move(v), iss); }
+  if (v.has_value()) { v = p287(std::move(v), iss); }
   return v;
 }
 static JsValue p693(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3062;
-    ri3062.code = "invalid_type";
-    ri3062.expected = "array";
-    ri3062.input = v;
-    iss.push_back(std::move(ri3062)); }
-  } else {
-    nlohmann::json arr3058 = nlohmann::json::array();
-    for (std::size_t i3059 = 0; i3059 < v->size(); ++i3059) {
-      const std::size_t f3060 = iss.size();
-      JsValue x3061 = p694(JsValue((*v)[i3059]), iss);
-      if (iss.size() > f3060) detail::prefix(iss, f3060, static_cast<std::int64_t>(i3059));
-      arr3058.push_back(x3061.has_value() ? std::move(*x3061) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3058);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3064 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3064 > 32U) {
-    { RawIssue ri3065;
-      ri3065.code = "too_big";
-      ri3065.origin = detail::lengthOrigin(v);
-      ri3065.maximum = 32.0;
-      ri3065.inclusive = true;
-      ri3065.input = v;
-      ri3065.continueFlag = true;
-      iss.push_back(std::move(ri3065)); }
-    }
-  }
+  if (!v.has_value()) { v = kDef32(); } else { v = p289(std::move(v), iss); if (!v.has_value()) v = kDef32(); }
   return v;
 }
 static JsValue p694(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3039;
-    ri3039.code = "invalid_type";
-    ri3039.expected = "object";
-    ri3039.input = v;
-    iss.push_back(std::move(ri3039)); }
-  } else {
-    nlohmann::json obj3038 = nlohmann::json::object();
-    { const auto it3040 = v->find("kind");
-      const bool pres3041 = (it3040 != v->end());
-      const std::size_t f3042 = iss.size();
-      JsValue x3043 = p152(pres3041 ? JsValue(*it3040) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3042) { detail::prefix(iss, f3042, std::string("kind")); }
-      else if (!pres3041) {
-  { RawIssue ri3044;
-    ri3044.code = "invalid_type";
-    ri3044.expected = "nonoptional";
-    ri3044.path = {std::string("kind")};
-    ri3044.input = std::nullopt;
-    iss.push_back(std::move(ri3044)); }
-      }
-      if (pres3041 && x3043.has_value()) obj3038["kind"] = std::move(*x3043);
-    }
-    { const auto it3045 = v->find("asset_id");
-      const bool pres3046 = (it3045 != v->end());
-      const std::size_t f3047 = iss.size();
-      JsValue x3048 = p124(pres3046 ? JsValue(*it3045) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3047) { detail::prefix(iss, f3047, std::string("asset_id")); }
-      else if (!pres3046) {
-  { RawIssue ri3049;
-    ri3049.code = "invalid_type";
-    ri3049.expected = "nonoptional";
-    ri3049.path = {std::string("asset_id")};
-    ri3049.input = std::nullopt;
-    iss.push_back(std::move(ri3049)); }
-      }
-      if (pres3046 && x3048.has_value()) obj3038["asset_id"] = std::move(*x3048);
-    }
-    { const auto it3050 = v->find("entity_id");
-      const bool pres3051 = (it3050 != v->end());
-      const std::size_t f3052 = iss.size();
-      JsValue x3053 = p695(pres3051 ? JsValue(*it3050) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3052) { if (pres3051) detail::prefix(iss, f3052, std::string("entity_id")); else iss.resize(f3052); }
-      if (x3053.has_value()) obj3038["entity_id"] = std::move(*x3053);
-    }
-    { const auto it3054 = v->find("label");
-      const bool pres3055 = (it3054 != v->end());
-      const std::size_t f3056 = iss.size();
-      JsValue x3057 = p696(pres3055 ? JsValue(*it3054) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3056) { if (pres3055) detail::prefix(iss, f3056, std::string("label")); else iss.resize(f3056); }
-      if (x3057.has_value()) obj3038["label"] = std::move(*x3057);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys36().contains(k)) continue;
-      obj3038[k] = val;
-    }
-    v = std::move(obj3038);
-  }
+  if (v.has_value()) { v = p695(std::move(v), iss); }
   return v;
 }
 static JsValue p695(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3032;
+    ri3032.code = "invalid_type";
+    ri3032.expected = "object";
+    ri3032.input = v;
+    iss.push_back(std::move(ri3032)); }
+  } else {
+    nlohmann::json obj3031 = nlohmann::json::object();
+    { const auto it3033 = v->find("script_line_id");
+      const bool pres3034 = (it3033 != v->end());
+      const std::size_t f3035 = iss.size();
+      JsValue x3036 = p696(pres3034 ? JsValue(*it3033) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3035) { if (pres3034) detail::prefix(iss, f3035, std::string("script_line_id")); else iss.resize(f3035); }
+      if (x3036.has_value()) obj3031["script_line_id"] = std::move(*x3036);
+    }
+    { const auto it3037 = v->find("speaker_id");
+      const bool pres3038 = (it3037 != v->end());
+      const std::size_t f3039 = iss.size();
+      JsValue x3040 = p697(pres3038 ? JsValue(*it3037) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3039) { if (pres3038) detail::prefix(iss, f3039, std::string("speaker_id")); else iss.resize(f3039); }
+      if (x3040.has_value()) obj3031["speaker_id"] = std::move(*x3040);
+    }
+    { const auto it3041 = v->find("text");
+      const bool pres3042 = (it3041 != v->end());
+      const std::size_t f3043 = iss.size();
+      JsValue x3044 = p698(pres3042 ? JsValue(*it3041) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3043) { if (pres3042) detail::prefix(iss, f3043, std::string("text")); else iss.resize(f3043); }
+      if (x3044.has_value()) obj3031["text"] = std::move(*x3044);
+    }
+    { const auto it3045 = v->find("direction");
+      const bool pres3046 = (it3045 != v->end());
+      const std::size_t f3047 = iss.size();
+      JsValue x3048 = p699(pres3046 ? JsValue(*it3045) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3047) { if (pres3046) detail::prefix(iss, f3047, std::string("direction")); else iss.resize(f3047); }
+      if (x3048.has_value()) obj3031["direction"] = std::move(*x3048);
+    }
+    { const auto it3049 = v->find("audio_asset_id");
+      const bool pres3050 = (it3049 != v->end());
+      const std::size_t f3051 = iss.size();
+      JsValue x3052 = p700(pres3050 ? JsValue(*it3049) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3051) { if (pres3050) detail::prefix(iss, f3051, std::string("audio_asset_id")); else iss.resize(f3051); }
+      if (x3052.has_value()) obj3031["audio_asset_id"] = std::move(*x3052);
+    }
+    { const auto it3053 = v->find("voice_id");
+      const bool pres3054 = (it3053 != v->end());
+      const std::size_t f3055 = iss.size();
+      JsValue x3056 = p701(pres3054 ? JsValue(*it3053) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3055) { if (pres3054) detail::prefix(iss, f3055, std::string("voice_id")); else iss.resize(f3055); }
+      if (x3056.has_value()) obj3031["voice_id"] = std::move(*x3056);
+    }
+    { const auto it3085 = v->find("voice");
+      const bool pres3086 = (it3085 != v->end());
+      const std::size_t f3087 = iss.size();
+      JsValue x3088 = p702(pres3086 ? JsValue(*it3085) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3087) { if (pres3086) detail::prefix(iss, f3087, std::string("voice")); else iss.resize(f3087); }
+      if (x3088.has_value()) obj3031["voice"] = std::move(*x3088);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys35().contains(k)) continue;
+      obj3031[k] = val;
+    }
+    v = std::move(obj3031);
+  }
+  bool ab3089 = detail::aborted(iss, from);
+  if (!ab3089) {
+    rules::speechBindingSource(v, RefinementContext{iss, v});
+  }
   return v;
 }
 static JsValue p696(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p697(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p698(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p698(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3090;
-    ri3090.code = "invalid_type";
-    ri3090.expected = "array";
-    ri3090.input = v;
-    iss.push_back(std::move(ri3090)); }
-  } else {
-    nlohmann::json arr3086 = nlohmann::json::array();
-    for (std::size_t i3087 = 0; i3087 < v->size(); ++i3087) {
-      const std::size_t f3088 = iss.size();
-      JsValue x3089 = p699(JsValue((*v)[i3087]), iss);
-      if (iss.size() > f3088) detail::prefix(iss, f3088, static_cast<std::int64_t>(i3087));
-      arr3086.push_back(x3089.has_value() ? std::move(*x3089) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3086);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3092 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3092 > 32U) {
-    { RawIssue ri3093;
-      ri3093.code = "too_big";
-      ri3093.origin = detail::lengthOrigin(v);
-      ri3093.maximum = 32.0;
-      ri3093.inclusive = true;
-      ri3093.input = v;
-      ri3093.continueFlag = true;
-      iss.push_back(std::move(ri3093)); }
-    }
-  }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p699(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3072;
-    ri3072.code = "invalid_type";
-    ri3072.expected = "object";
-    ri3072.input = v;
-    iss.push_back(std::move(ri3072)); }
-  } else {
-    nlohmann::json obj3071 = nlohmann::json::object();
-    { const auto it3073 = v->find("uri");
-      const bool pres3074 = (it3073 != v->end());
-      const std::size_t f3075 = iss.size();
-      JsValue x3076 = p154(pres3074 ? JsValue(*it3073) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3075) { detail::prefix(iss, f3075, std::string("uri")); }
-      else if (!pres3074) {
-  { RawIssue ri3077;
-    ri3077.code = "invalid_type";
-    ri3077.expected = "nonoptional";
-    ri3077.path = {std::string("uri")};
-    ri3077.input = std::nullopt;
-    iss.push_back(std::move(ri3077)); }
-      }
-      if (pres3074 && x3076.has_value()) obj3071["uri"] = std::move(*x3076);
-    }
-    { const auto it3078 = v->find("name");
-      const bool pres3079 = (it3078 != v->end());
-      const std::size_t f3080 = iss.size();
-      JsValue x3081 = p700(pres3079 ? JsValue(*it3078) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3080) { if (pres3079) detail::prefix(iss, f3080, std::string("name")); else iss.resize(f3080); }
-      if (x3081.has_value()) obj3071["name"] = std::move(*x3081);
-    }
-    { const auto it3082 = v->find("revision");
-      const bool pres3083 = (it3082 != v->end());
-      const std::size_t f3084 = iss.size();
-      JsValue x3085 = p701(pres3083 ? JsValue(*it3082) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3084) { if (pres3083) detail::prefix(iss, f3084, std::string("revision")); else iss.resize(f3084); }
-      if (x3085.has_value()) obj3071["revision"] = std::move(*x3085);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys37().contains(k)) continue;
-      obj3071[k] = val;
-    }
-    v = std::move(obj3071);
-  }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p700(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p701(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p702(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p315(std::move(v), iss); }
+  if (v.has_value()) { v = p703(std::move(v), iss); }
   return v;
 }
 static JsValue p703(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p704(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3058;
+    ri3058.code = "invalid_type";
+    ri3058.expected = "object";
+    ri3058.input = v;
+    iss.push_back(std::move(ri3058)); }
+  } else {
+    nlohmann::json obj3057 = nlohmann::json::object();
+    { const auto it3059 = v->find("provider");
+      const bool pres3060 = (it3059 != v->end());
+      const std::size_t f3061 = iss.size();
+      JsValue x3062 = p124(pres3060 ? JsValue(*it3059) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3061) { detail::prefix(iss, f3061, std::string("provider")); }
+      else if (!pres3060) {
+  { RawIssue ri3063;
+    ri3063.code = "invalid_type";
+    ri3063.expected = "nonoptional";
+    ri3063.path = {std::string("provider")};
+    ri3063.input = std::nullopt;
+    iss.push_back(std::move(ri3063)); }
+      }
+      if (pres3060 && x3062.has_value()) obj3057["provider"] = std::move(*x3062);
+    }
+    { const auto it3064 = v->find("model");
+      const bool pres3065 = (it3064 != v->end());
+      const std::size_t f3066 = iss.size();
+      JsValue x3067 = p124(pres3065 ? JsValue(*it3064) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3066) { detail::prefix(iss, f3066, std::string("model")); }
+      else if (!pres3065) {
+  { RawIssue ri3068;
+    ri3068.code = "invalid_type";
+    ri3068.expected = "nonoptional";
+    ri3068.path = {std::string("model")};
+    ri3068.input = std::nullopt;
+    iss.push_back(std::move(ri3068)); }
+      }
+      if (pres3065 && x3067.has_value()) obj3057["model"] = std::move(*x3067);
+    }
+    { const auto it3069 = v->find("voice");
+      const bool pres3070 = (it3069 != v->end());
+      const std::size_t f3071 = iss.size();
+      JsValue x3072 = p124(pres3070 ? JsValue(*it3069) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3071) { detail::prefix(iss, f3071, std::string("voice")); }
+      else if (!pres3070) {
+  { RawIssue ri3073;
+    ri3073.code = "invalid_type";
+    ri3073.expected = "nonoptional";
+    ri3073.path = {std::string("voice")};
+    ri3073.input = std::nullopt;
+    iss.push_back(std::move(ri3073)); }
+      }
+      if (pres3070 && x3072.has_value()) obj3057["voice"] = std::move(*x3072);
+    }
+    { const auto it3081 = v->find("settings");
+      const bool pres3082 = (it3081 != v->end());
+      const std::size_t f3083 = iss.size();
+      JsValue x3084 = p704(pres3082 ? JsValue(*it3081) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3083) { if (pres3082) detail::prefix(iss, f3083, std::string("settings")); else iss.resize(f3083); }
+      if (x3084.has_value()) obj3057["settings"] = std::move(*x3084);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys34().contains(k)) continue;
+      obj3057[k] = val;
+    }
+    v = std::move(obj3057);
+  }
   return v;
 }
 static JsValue p704(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3148;
-    ri3148.code = "invalid_type";
-    ri3148.expected = "array";
-    ri3148.input = v;
-    iss.push_back(std::move(ri3148)); }
-  } else {
-    nlohmann::json arr3144 = nlohmann::json::array();
-    for (std::size_t i3145 = 0; i3145 < v->size(); ++i3145) {
-      const std::size_t f3146 = iss.size();
-      JsValue x3147 = p705(JsValue((*v)[i3145]), iss);
-      if (iss.size() > f3146) detail::prefix(iss, f3146, static_cast<std::int64_t>(i3145));
-      arr3144.push_back(x3147.has_value() ? std::move(*x3147) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3144);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3150 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3150 > 64U) {
-    { RawIssue ri3151;
-      ri3151.code = "too_big";
-      ri3151.origin = detail::lengthOrigin(v);
-      ri3151.maximum = 64.0;
-      ri3151.inclusive = true;
-      ri3151.input = v;
-      ri3151.continueFlag = true;
-      iss.push_back(std::move(ri3151)); }
-    }
-  }
+  if (v.has_value()) { v = p705(std::move(v), iss); }
   return v;
 }
 static JsValue p705(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3104;
-    ri3104.code = "invalid_type";
-    ri3104.expected = "object";
-    ri3104.input = v;
-    iss.push_back(std::move(ri3104)); }
+  { RawIssue ri3079;
+    ri3079.code = "invalid_type";
+    ri3079.expected = "record";
+    ri3079.input = v;
+    iss.push_back(std::move(ri3079)); }
   } else {
-    nlohmann::json obj3103 = nlohmann::json::object();
-    { const auto it3105 = v->find("id");
-      const bool pres3106 = (it3105 != v->end());
-      const std::size_t f3107 = iss.size();
-      JsValue x3108 = p124(pres3106 ? JsValue(*it3105) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3107) { detail::prefix(iss, f3107, std::string("id")); }
-      else if (!pres3106) {
-  { RawIssue ri3109;
-    ri3109.code = "invalid_type";
-    ri3109.expected = "nonoptional";
-    ri3109.path = {std::string("id")};
-    ri3109.input = std::nullopt;
-    iss.push_back(std::move(ri3109)); }
+    nlohmann::json rec3074 = nlohmann::json::object();
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__") continue;
+      std::vector<RawIssue> ki3075;
+      JsValue kr3076 = p302(JsValue(nlohmann::json(k)), ki3075);
+      if (!ki3075.empty() && detail::isNumericRecordKey(k)) {
+        std::vector<RawIssue> numIss;
+        JsValue numRes = p302(JsValue(nlohmann::json(std::stod(k))), numIss);
+        if (numIss.empty()) { ki3075.clear(); kr3076 = std::move(numRes); }
       }
-      if (pres3106 && x3108.has_value()) obj3103["id"] = std::move(*x3108);
-    }
-    { const auto it3110 = v->find("kind");
-      const bool pres3111 = (it3110 != v->end());
-      const std::size_t f3112 = iss.size();
-      JsValue x3113 = p319(pres3111 ? JsValue(*it3110) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3112) { detail::prefix(iss, f3112, std::string("kind")); }
-      else if (!pres3111) {
-  { RawIssue ri3114;
-    ri3114.code = "invalid_type";
-    ri3114.expected = "nonoptional";
-    ri3114.path = {std::string("kind")};
-    ri3114.input = std::nullopt;
-    iss.push_back(std::move(ri3114)); }
+      if (!ki3075.empty()) {
+        std::vector<ValidationIssue> fin; fin.reserve(ki3075.size());
+        for (const auto& item : ki3075) fin.push_back(detail::finalizeIssue(item));
+  { RawIssue ri3080;
+    ri3080.code = "invalid_key";
+    ri3080.origin = "record";
+    ri3080.keyIssues = std::move(fin);
+    ri3080.path = {k};
+    ri3080.input = JsValue(nlohmann::json(k));
+    iss.push_back(std::move(ri3080)); }
+        continue;
       }
-      if (pres3111 && x3113.has_value()) obj3103["kind"] = std::move(*x3113);
+      const std::size_t f3077 = iss.size();
+      JsValue x3078 = p303(JsValue(val), iss);
+      if (iss.size() > f3077) detail::prefix(iss, f3077, k);
+      const std::string outKey = (kr3076.has_value() && kr3076->is_string()) ? kr3076->get<std::string>() : k;
+      if (x3078.has_value()) rec3074[outKey] = std::move(*x3078);
     }
-    { const auto it3115 = v->find("asset_id");
-      const bool pres3116 = (it3115 != v->end());
-      const std::size_t f3117 = iss.size();
-      JsValue x3118 = p706(pres3116 ? JsValue(*it3115) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3117) { if (pres3116) detail::prefix(iss, f3117, std::string("asset_id")); else iss.resize(f3117); }
-      if (x3118.has_value()) obj3103["asset_id"] = std::move(*x3118);
-    }
-    { const auto it3119 = v->find("entity_id");
-      const bool pres3120 = (it3119 != v->end());
-      const std::size_t f3121 = iss.size();
-      JsValue x3122 = p707(pres3120 ? JsValue(*it3119) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3121) { if (pres3120) detail::prefix(iss, f3121, std::string("entity_id")); else iss.resize(f3121); }
-      if (x3122.has_value()) obj3103["entity_id"] = std::move(*x3122);
-    }
-    { const auto it3123 = v->find("value");
-      const bool pres3124 = (it3123 != v->end());
-      const std::size_t f3125 = iss.size();
-      JsValue x3126 = p708(pres3124 ? JsValue(*it3123) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3125) { if (pres3124) detail::prefix(iss, f3125, std::string("value")); else iss.resize(f3125); }
-      if (x3126.has_value()) obj3103["value"] = std::move(*x3126);
-    }
-    { const auto it3136 = v->find("allowed_transformations");
-      const bool pres3137 = (it3136 != v->end());
-      const std::size_t f3138 = iss.size();
-      JsValue x3139 = p709(pres3137 ? JsValue(*it3136) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3138) detail::prefix(iss, f3138, std::string("allowed_transformations"));
-      if (x3139.has_value()) obj3103["allowed_transformations"] = std::move(*x3139);
-    }
-    std::vector<std::string> un3140;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys74().contains(k)) continue;
-      un3140.push_back(k);
-    }
-    if (!un3140.empty()) {
-  { RawIssue ri3141;
-    ri3141.code = "unrecognized_keys";
-    ri3141.keys = std::move(un3140);
-    ri3141.input = v;
-    iss.push_back(std::move(ri3141)); }
-    }
-    v = std::move(obj3103);
-  }
-  bool ab3142 = detail::aborted(iss, from);
-  if (!ab3142) {
-    rules::protectedInputSource(v, RefinementContext{iss, v});
+    v = std::move(rec3074);
   }
   return v;
 }
 static JsValue p706(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (v.has_value()) { v = p707(std::move(v), iss); }
   return v;
 }
 static JsValue p707(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3119;
+    ri3119.code = "invalid_type";
+    ri3119.expected = "array";
+    ri3119.input = v;
+    iss.push_back(std::move(ri3119)); }
+  } else {
+    nlohmann::json arr3115 = nlohmann::json::array();
+    for (std::size_t i3116 = 0; i3116 < v->size(); ++i3116) {
+      const std::size_t f3117 = iss.size();
+      JsValue x3118 = p708(JsValue((*v)[i3116]), iss);
+      if (iss.size() > f3117) detail::prefix(iss, f3117, static_cast<std::int64_t>(i3116));
+      arr3115.push_back(x3118.has_value() ? std::move(*x3118) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3115);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3121 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3121 > 32U) {
+    { RawIssue ri3122;
+      ri3122.code = "too_big";
+      ri3122.origin = detail::lengthOrigin(v);
+      ri3122.maximum = 32.0;
+      ri3122.inclusive = true;
+      ri3122.input = v;
+      ri3122.continueFlag = true;
+      iss.push_back(std::move(ri3122)); }
+    }
+  }
   return v;
 }
 static JsValue p708(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p323(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3096;
+    ri3096.code = "invalid_type";
+    ri3096.expected = "object";
+    ri3096.input = v;
+    iss.push_back(std::move(ri3096)); }
+  } else {
+    nlohmann::json obj3095 = nlohmann::json::object();
+    { const auto it3097 = v->find("kind");
+      const bool pres3098 = (it3097 != v->end());
+      const std::size_t f3099 = iss.size();
+      JsValue x3100 = p152(pres3098 ? JsValue(*it3097) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3099) { detail::prefix(iss, f3099, std::string("kind")); }
+      else if (!pres3098) {
+  { RawIssue ri3101;
+    ri3101.code = "invalid_type";
+    ri3101.expected = "nonoptional";
+    ri3101.path = {std::string("kind")};
+    ri3101.input = std::nullopt;
+    iss.push_back(std::move(ri3101)); }
+      }
+      if (pres3098 && x3100.has_value()) obj3095["kind"] = std::move(*x3100);
+    }
+    { const auto it3102 = v->find("asset_id");
+      const bool pres3103 = (it3102 != v->end());
+      const std::size_t f3104 = iss.size();
+      JsValue x3105 = p124(pres3103 ? JsValue(*it3102) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3104) { detail::prefix(iss, f3104, std::string("asset_id")); }
+      else if (!pres3103) {
+  { RawIssue ri3106;
+    ri3106.code = "invalid_type";
+    ri3106.expected = "nonoptional";
+    ri3106.path = {std::string("asset_id")};
+    ri3106.input = std::nullopt;
+    iss.push_back(std::move(ri3106)); }
+      }
+      if (pres3103 && x3105.has_value()) obj3095["asset_id"] = std::move(*x3105);
+    }
+    { const auto it3107 = v->find("entity_id");
+      const bool pres3108 = (it3107 != v->end());
+      const std::size_t f3109 = iss.size();
+      JsValue x3110 = p709(pres3108 ? JsValue(*it3107) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3109) { if (pres3108) detail::prefix(iss, f3109, std::string("entity_id")); else iss.resize(f3109); }
+      if (x3110.has_value()) obj3095["entity_id"] = std::move(*x3110);
+    }
+    { const auto it3111 = v->find("label");
+      const bool pres3112 = (it3111 != v->end());
+      const std::size_t f3113 = iss.size();
+      JsValue x3114 = p710(pres3112 ? JsValue(*it3111) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3113) { if (pres3112) detail::prefix(iss, f3113, std::string("label")); else iss.resize(f3113); }
+      if (x3114.has_value()) obj3095["label"] = std::move(*x3114);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys36().contains(k)) continue;
+      obj3095[k] = val;
+    }
+    v = std::move(obj3095);
+  }
   return v;
 }
 static JsValue p709(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef40(); } else { v = p710(std::move(v), iss); if (!v.has_value()) v = kDef40(); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p710(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3131;
-    ri3131.code = "invalid_type";
-    ri3131.expected = "array";
-    ri3131.input = v;
-    iss.push_back(std::move(ri3131)); }
-  } else {
-    nlohmann::json arr3127 = nlohmann::json::array();
-    for (std::size_t i3128 = 0; i3128 < v->size(); ++i3128) {
-      const std::size_t f3129 = iss.size();
-      JsValue x3130 = p326(JsValue((*v)[i3128]), iss);
-      if (iss.size() > f3129) detail::prefix(iss, f3129, static_cast<std::int64_t>(i3128));
-      arr3127.push_back(x3130.has_value() ? std::move(*x3130) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3127);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3133 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3133 > 7U) {
-    { RawIssue ri3134;
-      ri3134.code = "too_big";
-      ri3134.origin = detail::lengthOrigin(v);
-      ri3134.maximum = 7.0;
-      ri3134.inclusive = true;
-      ri3134.input = v;
-      ri3134.continueFlag = true;
-      iss.push_back(std::move(ri3134)); }
-    }
-  }
-  return v;
-}
-static JsValue p711(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p328(std::move(v), iss); }
-  return v;
-}
-static JsValue p712(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p330(std::move(v), iss); }
-  return v;
-}
-static JsValue p713(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
+static JsValue p711(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p712(std::move(v), iss); }
+  return v;
+}
+static JsValue p712(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3147;
+    ri3147.code = "invalid_type";
+    ri3147.expected = "array";
+    ri3147.input = v;
+    iss.push_back(std::move(ri3147)); }
+  } else {
+    nlohmann::json arr3143 = nlohmann::json::array();
+    for (std::size_t i3144 = 0; i3144 < v->size(); ++i3144) {
+      const std::size_t f3145 = iss.size();
+      JsValue x3146 = p713(JsValue((*v)[i3144]), iss);
+      if (iss.size() > f3145) detail::prefix(iss, f3145, static_cast<std::int64_t>(i3144));
+      arr3143.push_back(x3146.has_value() ? std::move(*x3146) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3143);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3149 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3149 > 32U) {
+    { RawIssue ri3150;
+      ri3150.code = "too_big";
+      ri3150.origin = detail::lengthOrigin(v);
+      ri3150.maximum = 32.0;
+      ri3150.inclusive = true;
+      ri3150.input = v;
+      ri3150.continueFlag = true;
+      iss.push_back(std::move(ri3150)); }
+    }
+  }
+  return v;
+}
+static JsValue p713(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3129;
+    ri3129.code = "invalid_type";
+    ri3129.expected = "object";
+    ri3129.input = v;
+    iss.push_back(std::move(ri3129)); }
+  } else {
+    nlohmann::json obj3128 = nlohmann::json::object();
+    { const auto it3130 = v->find("uri");
+      const bool pres3131 = (it3130 != v->end());
+      const std::size_t f3132 = iss.size();
+      JsValue x3133 = p154(pres3131 ? JsValue(*it3130) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3132) { detail::prefix(iss, f3132, std::string("uri")); }
+      else if (!pres3131) {
+  { RawIssue ri3134;
+    ri3134.code = "invalid_type";
+    ri3134.expected = "nonoptional";
+    ri3134.path = {std::string("uri")};
+    ri3134.input = std::nullopt;
+    iss.push_back(std::move(ri3134)); }
+      }
+      if (pres3131 && x3133.has_value()) obj3128["uri"] = std::move(*x3133);
+    }
+    { const auto it3135 = v->find("name");
+      const bool pres3136 = (it3135 != v->end());
+      const std::size_t f3137 = iss.size();
+      JsValue x3138 = p714(pres3136 ? JsValue(*it3135) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3137) { if (pres3136) detail::prefix(iss, f3137, std::string("name")); else iss.resize(f3137); }
+      if (x3138.has_value()) obj3128["name"] = std::move(*x3138);
+    }
+    { const auto it3139 = v->find("revision");
+      const bool pres3140 = (it3139 != v->end());
+      const std::size_t f3141 = iss.size();
+      JsValue x3142 = p715(pres3140 ? JsValue(*it3139) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3141) { if (pres3140) detail::prefix(iss, f3141, std::string("revision")); else iss.resize(f3141); }
+      if (x3142.has_value()) obj3128["revision"] = std::move(*x3142);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys37().contains(k)) continue;
+      obj3128[k] = val;
+    }
+    v = std::move(obj3128);
+  }
+  return v;
+}
 static JsValue p714(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef17(); } else { v = p333(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p715(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p716(std::move(v), iss); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p716(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p336(std::move(v), iss); }
+  if (v.has_value()) { v = p315(std::move(v), iss); }
   return v;
 }
 static JsValue p717(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p338(std::move(v), iss); }
+  if (v.has_value()) { v = p718(std::move(v), iss); }
   return v;
 }
 static JsValue p718(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p719(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3205;
+    ri3205.code = "invalid_type";
+    ri3205.expected = "array";
+    ri3205.input = v;
+    iss.push_back(std::move(ri3205)); }
+  } else {
+    nlohmann::json arr3201 = nlohmann::json::array();
+    for (std::size_t i3202 = 0; i3202 < v->size(); ++i3202) {
+      const std::size_t f3203 = iss.size();
+      JsValue x3204 = p719(JsValue((*v)[i3202]), iss);
+      if (iss.size() > f3203) detail::prefix(iss, f3203, static_cast<std::int64_t>(i3202));
+      arr3201.push_back(x3204.has_value() ? std::move(*x3204) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3201);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3207 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3207 > 64U) {
+    { RawIssue ri3208;
+      ri3208.code = "too_big";
+      ri3208.origin = detail::lengthOrigin(v);
+      ri3208.maximum = 64.0;
+      ri3208.inclusive = true;
+      ri3208.input = v;
+      ri3208.continueFlag = true;
+      iss.push_back(std::move(ri3208)); }
+    }
+  }
   return v;
 }
 static JsValue p719(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
   if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3161;
+    ri3161.code = "invalid_type";
+    ri3161.expected = "object";
+    ri3161.input = v;
+    iss.push_back(std::move(ri3161)); }
+  } else {
+    nlohmann::json obj3160 = nlohmann::json::object();
+    { const auto it3162 = v->find("id");
+      const bool pres3163 = (it3162 != v->end());
+      const std::size_t f3164 = iss.size();
+      JsValue x3165 = p124(pres3163 ? JsValue(*it3162) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3164) { detail::prefix(iss, f3164, std::string("id")); }
+      else if (!pres3163) {
+  { RawIssue ri3166;
+    ri3166.code = "invalid_type";
+    ri3166.expected = "nonoptional";
+    ri3166.path = {std::string("id")};
+    ri3166.input = std::nullopt;
+    iss.push_back(std::move(ri3166)); }
+      }
+      if (pres3163 && x3165.has_value()) obj3160["id"] = std::move(*x3165);
+    }
+    { const auto it3167 = v->find("kind");
+      const bool pres3168 = (it3167 != v->end());
+      const std::size_t f3169 = iss.size();
+      JsValue x3170 = p319(pres3168 ? JsValue(*it3167) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3169) { detail::prefix(iss, f3169, std::string("kind")); }
+      else if (!pres3168) {
+  { RawIssue ri3171;
+    ri3171.code = "invalid_type";
+    ri3171.expected = "nonoptional";
+    ri3171.path = {std::string("kind")};
+    ri3171.input = std::nullopt;
+    iss.push_back(std::move(ri3171)); }
+      }
+      if (pres3168 && x3170.has_value()) obj3160["kind"] = std::move(*x3170);
+    }
+    { const auto it3172 = v->find("asset_id");
+      const bool pres3173 = (it3172 != v->end());
+      const std::size_t f3174 = iss.size();
+      JsValue x3175 = p720(pres3173 ? JsValue(*it3172) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3174) { if (pres3173) detail::prefix(iss, f3174, std::string("asset_id")); else iss.resize(f3174); }
+      if (x3175.has_value()) obj3160["asset_id"] = std::move(*x3175);
+    }
+    { const auto it3176 = v->find("entity_id");
+      const bool pres3177 = (it3176 != v->end());
+      const std::size_t f3178 = iss.size();
+      JsValue x3179 = p721(pres3177 ? JsValue(*it3176) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3178) { if (pres3177) detail::prefix(iss, f3178, std::string("entity_id")); else iss.resize(f3178); }
+      if (x3179.has_value()) obj3160["entity_id"] = std::move(*x3179);
+    }
+    { const auto it3180 = v->find("value");
+      const bool pres3181 = (it3180 != v->end());
+      const std::size_t f3182 = iss.size();
+      JsValue x3183 = p722(pres3181 ? JsValue(*it3180) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3182) { if (pres3181) detail::prefix(iss, f3182, std::string("value")); else iss.resize(f3182); }
+      if (x3183.has_value()) obj3160["value"] = std::move(*x3183);
+    }
+    { const auto it3193 = v->find("allowed_transformations");
+      const bool pres3194 = (it3193 != v->end());
+      const std::size_t f3195 = iss.size();
+      JsValue x3196 = p723(pres3194 ? JsValue(*it3193) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3195) detail::prefix(iss, f3195, std::string("allowed_transformations"));
+      if (x3196.has_value()) obj3160["allowed_transformations"] = std::move(*x3196);
+    }
+    std::vector<std::string> un3197;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys76().contains(k)) continue;
+      un3197.push_back(k);
+    }
+    if (!un3197.empty()) {
   { RawIssue ri3198;
-    ri3198.code = "invalid_type";
-    ri3198.expected = "object";
+    ri3198.code = "unrecognized_keys";
+    ri3198.keys = std::move(un3197);
     ri3198.input = v;
     iss.push_back(std::move(ri3198)); }
-  } else {
-    nlohmann::json obj3197 = nlohmann::json::object();
-    { const auto it3199 = v->find("direction");
-      const bool pres3200 = (it3199 != v->end());
-      const std::size_t f3201 = iss.size();
-      JsValue x3202 = p720(pres3200 ? JsValue(*it3199) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3201) { if (pres3200) detail::prefix(iss, f3201, std::string("direction")); else iss.resize(f3201); }
-      if (x3202.has_value()) obj3197["direction"] = std::move(*x3202);
     }
-    { const auto it3224 = v->find("transitions");
-      const bool pres3225 = (it3224 != v->end());
-      const std::size_t f3226 = iss.size();
-      JsValue x3227 = p721(pres3225 ? JsValue(*it3224) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3226) { if (pres3225) detail::prefix(iss, f3226, std::string("transitions")); else iss.resize(f3226); }
-      if (x3227.has_value()) obj3197["transitions"] = std::move(*x3227);
-    }
-    { const auto it3255 = v->find("continuities");
-      const bool pres3256 = (it3255 != v->end());
-      const std::size_t f3257 = iss.size();
-      JsValue x3258 = p725(pres3256 ? JsValue(*it3255) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3257) { if (pres3256) detail::prefix(iss, f3257, std::string("continuities")); else iss.resize(f3257); }
-      if (x3258.has_value()) obj3197["continuities"] = std::move(*x3258);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys47().contains(k)) continue;
-      obj3197[k] = val;
-    }
-    v = std::move(obj3197);
+    v = std::move(obj3160);
+  }
+  bool ab3199 = detail::aborted(iss, from);
+  if (!ab3199) {
+    rules::protectedInputSource(v, RefinementContext{iss, v});
   }
   return v;
 }
 static JsValue p720(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p342(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p721(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p722(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p722(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3223;
-    ri3223.code = "invalid_type";
-    ri3223.expected = "array";
-    ri3223.input = v;
-    iss.push_back(std::move(ri3223)); }
-  } else {
-    nlohmann::json arr3219 = nlohmann::json::array();
-    for (std::size_t i3220 = 0; i3220 < v->size(); ++i3220) {
-      const std::size_t f3221 = iss.size();
-      JsValue x3222 = p723(JsValue((*v)[i3220]), iss);
-      if (iss.size() > f3221) detail::prefix(iss, f3221, static_cast<std::int64_t>(i3220));
-      arr3219.push_back(x3222.has_value() ? std::move(*x3222) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3219);
-  }
+  if (v.has_value()) { v = p323(std::move(v), iss); }
   return v;
 }
 static JsValue p723(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3204;
-    ri3204.code = "invalid_type";
-    ri3204.expected = "object";
-    ri3204.input = v;
-    iss.push_back(std::move(ri3204)); }
-  } else {
-    nlohmann::json obj3203 = nlohmann::json::object();
-    { const auto it3205 = v->find("from_shot_id");
-      const bool pres3206 = (it3205 != v->end());
-      const std::size_t f3207 = iss.size();
-      JsValue x3208 = p346(pres3206 ? JsValue(*it3205) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3207) { detail::prefix(iss, f3207, std::string("from_shot_id")); }
-      else if (!pres3206) {
-  { RawIssue ri3209;
-    ri3209.code = "invalid_type";
-    ri3209.expected = "nonoptional";
-    ri3209.path = {std::string("from_shot_id")};
-    ri3209.input = std::nullopt;
-    iss.push_back(std::move(ri3209)); }
-      }
-      if (pres3206 && x3208.has_value()) obj3203["from_shot_id"] = std::move(*x3208);
-    }
-    { const auto it3210 = v->find("to_shot_id");
-      const bool pres3211 = (it3210 != v->end());
-      const std::size_t f3212 = iss.size();
-      JsValue x3213 = p347(pres3211 ? JsValue(*it3210) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3212) { detail::prefix(iss, f3212, std::string("to_shot_id")); }
-      else if (!pres3211) {
-  { RawIssue ri3214;
-    ri3214.code = "invalid_type";
-    ri3214.expected = "nonoptional";
-    ri3214.path = {std::string("to_shot_id")};
-    ri3214.input = std::nullopt;
-    iss.push_back(std::move(ri3214)); }
-      }
-      if (pres3211 && x3213.has_value()) obj3203["to_shot_id"] = std::move(*x3213);
-    }
-    { const auto it3215 = v->find("direction");
-      const bool pres3216 = (it3215 != v->end());
-      const std::size_t f3217 = iss.size();
-      JsValue x3218 = p724(pres3216 ? JsValue(*it3215) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3217) { if (pres3216) detail::prefix(iss, f3217, std::string("direction")); else iss.resize(f3217); }
-      if (x3218.has_value()) obj3203["direction"] = std::move(*x3218);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys45().contains(k)) continue;
-      obj3203[k] = val;
-    }
-    v = std::move(obj3203);
-  }
+  if (!v.has_value()) { v = kDef40(); } else { v = p724(std::move(v), iss); if (!v.has_value()) v = kDef40(); }
   return v;
 }
 static JsValue p724(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p349(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3188;
+    ri3188.code = "invalid_type";
+    ri3188.expected = "array";
+    ri3188.input = v;
+    iss.push_back(std::move(ri3188)); }
+  } else {
+    nlohmann::json arr3184 = nlohmann::json::array();
+    for (std::size_t i3185 = 0; i3185 < v->size(); ++i3185) {
+      const std::size_t f3186 = iss.size();
+      JsValue x3187 = p326(JsValue((*v)[i3185]), iss);
+      if (iss.size() > f3186) detail::prefix(iss, f3186, static_cast<std::int64_t>(i3185));
+      arr3184.push_back(x3187.has_value() ? std::move(*x3187) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3184);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3190 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3190 > 7U) {
+    { RawIssue ri3191;
+      ri3191.code = "too_big";
+      ri3191.origin = detail::lengthOrigin(v);
+      ri3191.maximum = 7.0;
+      ri3191.inclusive = true;
+      ri3191.input = v;
+      ri3191.continueFlag = true;
+      iss.push_back(std::move(ri3191)); }
+    }
+  }
   return v;
 }
 static JsValue p725(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p726(std::move(v), iss); }
+  if (v.has_value()) { v = p328(std::move(v), iss); }
   return v;
 }
 static JsValue p726(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3254;
-    ri3254.code = "invalid_type";
-    ri3254.expected = "array";
-    ri3254.input = v;
-    iss.push_back(std::move(ri3254)); }
-  } else {
-    nlohmann::json arr3250 = nlohmann::json::array();
-    for (std::size_t i3251 = 0; i3251 < v->size(); ++i3251) {
-      const std::size_t f3252 = iss.size();
-      JsValue x3253 = p727(JsValue((*v)[i3251]), iss);
-      if (iss.size() > f3252) detail::prefix(iss, f3252, static_cast<std::int64_t>(i3251));
-      arr3250.push_back(x3253.has_value() ? std::move(*x3253) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3250);
-  }
+  if (v.has_value()) { v = p330(std::move(v), iss); }
   return v;
 }
 static JsValue p727(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3229;
-    ri3229.code = "invalid_type";
-    ri3229.expected = "object";
-    ri3229.input = v;
-    iss.push_back(std::move(ri3229)); }
-  } else {
-    nlohmann::json obj3228 = nlohmann::json::object();
-    { const auto it3230 = v->find("id");
-      const bool pres3231 = (it3230 != v->end());
-      const std::size_t f3232 = iss.size();
-      JsValue x3233 = p353(pres3231 ? JsValue(*it3230) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3232) { detail::prefix(iss, f3232, std::string("id")); }
-      else if (!pres3231) {
-  { RawIssue ri3234;
-    ri3234.code = "invalid_type";
-    ri3234.expected = "nonoptional";
-    ri3234.path = {std::string("id")};
-    ri3234.input = std::nullopt;
-    iss.push_back(std::move(ri3234)); }
-      }
-      if (pres3231 && x3233.has_value()) obj3228["id"] = std::move(*x3233);
-    }
-    { const auto it3240 = v->find("shot_ids");
-      const bool pres3241 = (it3240 != v->end());
-      const std::size_t f3242 = iss.size();
-      JsValue x3243 = p728(pres3241 ? JsValue(*it3240) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3242) { detail::prefix(iss, f3242, std::string("shot_ids")); }
-      else if (!pres3241) {
-  { RawIssue ri3244;
-    ri3244.code = "invalid_type";
-    ri3244.expected = "nonoptional";
-    ri3244.path = {std::string("shot_ids")};
-    ri3244.input = std::nullopt;
-    iss.push_back(std::move(ri3244)); }
-      }
-      if (pres3241 && x3243.has_value()) obj3228["shot_ids"] = std::move(*x3243);
-    }
-    { const auto it3245 = v->find("direction");
-      const bool pres3246 = (it3245 != v->end());
-      const std::size_t f3247 = iss.size();
-      JsValue x3248 = p356(pres3246 ? JsValue(*it3245) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3247) { detail::prefix(iss, f3247, std::string("direction")); }
-      else if (!pres3246) {
-  { RawIssue ri3249;
-    ri3249.code = "invalid_type";
-    ri3249.expected = "nonoptional";
-    ri3249.path = {std::string("direction")};
-    ri3249.input = std::nullopt;
-    iss.push_back(std::move(ri3249)); }
-      }
-      if (pres3246 && x3248.has_value()) obj3228["direction"] = std::move(*x3248);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys46().contains(k)) continue;
-      obj3228[k] = val;
-    }
-    v = std::move(obj3228);
-  }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p728(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3239;
-    ri3239.code = "invalid_type";
-    ri3239.expected = "array";
-    ri3239.input = v;
-    iss.push_back(std::move(ri3239)); }
-  } else {
-    nlohmann::json arr3235 = nlohmann::json::array();
-    for (std::size_t i3236 = 0; i3236 < v->size(); ++i3236) {
-      const std::size_t f3237 = iss.size();
-      JsValue x3238 = p355(JsValue((*v)[i3236]), iss);
-      if (iss.size() > f3237) detail::prefix(iss, f3237, static_cast<std::int64_t>(i3236));
-      arr3235.push_back(x3238.has_value() ? std::move(*x3238) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3235);
-  }
+  if (!v.has_value()) { v = kDef17(); } else { v = p333(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
   return v;
 }
 static JsValue p729(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -14561,569 +14582,600 @@ static JsValue p729(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p730(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3292;
-    ri3292.code = "invalid_type";
-    ri3292.expected = "array";
-    ri3292.input = v;
-    iss.push_back(std::move(ri3292)); }
-  } else {
-    nlohmann::json arr3288 = nlohmann::json::array();
-    for (std::size_t i3289 = 0; i3289 < v->size(); ++i3289) {
-      const std::size_t f3290 = iss.size();
-      JsValue x3291 = p731(JsValue((*v)[i3289]), iss);
-      if (iss.size() > f3290) detail::prefix(iss, f3290, static_cast<std::int64_t>(i3289));
-      arr3288.push_back(x3291.has_value() ? std::move(*x3291) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3288);
-  }
+  if (!v.has_value() || !v->is_null()) { v = p336(std::move(v), iss); }
   return v;
 }
 static JsValue p731(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3264;
-    ri3264.code = "invalid_type";
-    ri3264.expected = "object";
-    ri3264.input = v;
-    iss.push_back(std::move(ri3264)); }
-  } else {
-    nlohmann::json obj3263 = nlohmann::json::object();
-    { const auto it3265 = v->find("type");
-      const bool pres3266 = (it3265 != v->end());
-      const std::size_t f3267 = iss.size();
-      JsValue x3268 = p360(pres3266 ? JsValue(*it3265) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3267) { detail::prefix(iss, f3267, std::string("type")); }
-      else if (!pres3266) {
-  { RawIssue ri3269;
-    ri3269.code = "invalid_type";
-    ri3269.expected = "nonoptional";
-    ri3269.path = {std::string("type")};
-    ri3269.input = std::nullopt;
-    iss.push_back(std::move(ri3269)); }
-      }
-      if (pres3266 && x3268.has_value()) obj3263["type"] = std::move(*x3268);
-    }
-    { const auto it3270 = v->find("id");
-      const bool pres3271 = (it3270 != v->end());
-      const std::size_t f3272 = iss.size();
-      JsValue x3273 = p361(pres3271 ? JsValue(*it3270) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3272) { detail::prefix(iss, f3272, std::string("id")); }
-      else if (!pres3271) {
-  { RawIssue ri3274;
-    ri3274.code = "invalid_type";
-    ri3274.expected = "nonoptional";
-    ri3274.path = {std::string("id")};
-    ri3274.input = std::nullopt;
-    iss.push_back(std::move(ri3274)); }
-      }
-      if (pres3271 && x3273.has_value()) obj3263["id"] = std::move(*x3273);
-    }
-    { const auto it3275 = v->find("slugline");
-      const bool pres3276 = (it3275 != v->end());
-      const std::size_t f3277 = iss.size();
-      JsValue x3278 = p362(pres3276 ? JsValue(*it3275) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3277) { detail::prefix(iss, f3277, std::string("slugline")); }
-      else if (!pres3276) {
-  { RawIssue ri3279;
-    ri3279.code = "invalid_type";
-    ri3279.expected = "nonoptional";
-    ri3279.path = {std::string("slugline")};
-    ri3279.input = std::nullopt;
-    iss.push_back(std::move(ri3279)); }
-      }
-      if (pres3276 && x3278.has_value()) obj3263["slugline"] = std::move(*x3278);
-    }
-    { const auto it3280 = v->find("lighting");
-      const bool pres3281 = (it3280 != v->end());
-      const std::size_t f3282 = iss.size();
-      JsValue x3283 = p732(pres3281 ? JsValue(*it3280) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3282) { if (pres3281) detail::prefix(iss, f3282, std::string("lighting")); else iss.resize(f3282); }
-      if (x3283.has_value()) obj3263["lighting"] = std::move(*x3283);
-    }
-    { const auto it3284 = v->find("act_id");
-      const bool pres3285 = (it3284 != v->end());
-      const std::size_t f3286 = iss.size();
-      JsValue x3287 = p733(pres3285 ? JsValue(*it3284) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3286) { if (pres3285) detail::prefix(iss, f3286, std::string("act_id")); else iss.resize(f3286); }
-      if (x3287.has_value()) obj3263["act_id"] = std::move(*x3287);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys49().contains(k)) continue;
-      obj3263[k] = val;
-    }
-    v = std::move(obj3263);
-  }
+  if (v.has_value()) { v = p338(std::move(v), iss); }
   return v;
 }
 static JsValue p732(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p364(std::move(v), iss); }
+  if (v.has_value()) { v = p733(std::move(v), iss); }
   return v;
 }
 static JsValue p733(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p366(std::move(v), iss); }
-  return v;
-}
-static JsValue p734(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p735(std::move(v), iss); }
-  return v;
-}
-static JsValue p735(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3322;
-    ri3322.code = "invalid_type";
-    ri3322.expected = "array";
-    ri3322.input = v;
-    iss.push_back(std::move(ri3322)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3255;
+    ri3255.code = "invalid_type";
+    ri3255.expected = "object";
+    ri3255.input = v;
+    iss.push_back(std::move(ri3255)); }
   } else {
-    nlohmann::json arr3318 = nlohmann::json::array();
-    for (std::size_t i3319 = 0; i3319 < v->size(); ++i3319) {
-      const std::size_t f3320 = iss.size();
-      JsValue x3321 = p736(JsValue((*v)[i3319]), iss);
-      if (iss.size() > f3320) detail::prefix(iss, f3320, static_cast<std::int64_t>(i3319));
-      arr3318.push_back(x3321.has_value() ? std::move(*x3321) : nlohmann::json(nullptr));
+    nlohmann::json obj3254 = nlohmann::json::object();
+    { const auto it3256 = v->find("direction");
+      const bool pres3257 = (it3256 != v->end());
+      const std::size_t f3258 = iss.size();
+      JsValue x3259 = p734(pres3257 ? JsValue(*it3256) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3258) { if (pres3257) detail::prefix(iss, f3258, std::string("direction")); else iss.resize(f3258); }
+      if (x3259.has_value()) obj3254["direction"] = std::move(*x3259);
     }
-    v = std::move(arr3318);
+    { const auto it3281 = v->find("transitions");
+      const bool pres3282 = (it3281 != v->end());
+      const std::size_t f3283 = iss.size();
+      JsValue x3284 = p735(pres3282 ? JsValue(*it3281) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3283) { if (pres3282) detail::prefix(iss, f3283, std::string("transitions")); else iss.resize(f3283); }
+      if (x3284.has_value()) obj3254["transitions"] = std::move(*x3284);
+    }
+    { const auto it3312 = v->find("continuities");
+      const bool pres3313 = (it3312 != v->end());
+      const std::size_t f3314 = iss.size();
+      JsValue x3315 = p739(pres3313 ? JsValue(*it3312) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3314) { if (pres3313) detail::prefix(iss, f3314, std::string("continuities")); else iss.resize(f3314); }
+      if (x3315.has_value()) obj3254["continuities"] = std::move(*x3315);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys47().contains(k)) continue;
+      obj3254[k] = val;
+    }
+    v = std::move(obj3254);
   }
   return v;
 }
+static JsValue p734(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p342(std::move(v), iss); }
+  return v;
+}
+static JsValue p735(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p736(std::move(v), iss); }
+  return v;
+}
 static JsValue p736(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3298;
-    ri3298.code = "invalid_type";
-    ri3298.expected = "object";
-    ri3298.input = v;
-    iss.push_back(std::move(ri3298)); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3280;
+    ri3280.code = "invalid_type";
+    ri3280.expected = "array";
+    ri3280.input = v;
+    iss.push_back(std::move(ri3280)); }
   } else {
-    nlohmann::json obj3297 = nlohmann::json::object();
-    { const auto it3299 = v->find("type");
-      const bool pres3300 = (it3299 != v->end());
-      const std::size_t f3301 = iss.size();
-      JsValue x3302 = p370(pres3300 ? JsValue(*it3299) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3301) { detail::prefix(iss, f3301, std::string("type")); }
-      else if (!pres3300) {
-  { RawIssue ri3303;
-    ri3303.code = "invalid_type";
-    ri3303.expected = "nonoptional";
-    ri3303.path = {std::string("type")};
-    ri3303.input = std::nullopt;
-    iss.push_back(std::move(ri3303)); }
-      }
-      if (pres3300 && x3302.has_value()) obj3297["type"] = std::move(*x3302);
+    nlohmann::json arr3276 = nlohmann::json::array();
+    for (std::size_t i3277 = 0; i3277 < v->size(); ++i3277) {
+      const std::size_t f3278 = iss.size();
+      JsValue x3279 = p737(JsValue((*v)[i3277]), iss);
+      if (iss.size() > f3278) detail::prefix(iss, f3278, static_cast<std::int64_t>(i3277));
+      arr3276.push_back(x3279.has_value() ? std::move(*x3279) : nlohmann::json(nullptr));
     }
-    { const auto it3304 = v->find("id");
-      const bool pres3305 = (it3304 != v->end());
-      const std::size_t f3306 = iss.size();
-      JsValue x3307 = p371(pres3305 ? JsValue(*it3304) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3306) { detail::prefix(iss, f3306, std::string("id")); }
-      else if (!pres3305) {
-  { RawIssue ri3308;
-    ri3308.code = "invalid_type";
-    ri3308.expected = "nonoptional";
-    ri3308.path = {std::string("id")};
-    ri3308.input = std::nullopt;
-    iss.push_back(std::move(ri3308)); }
-      }
-      if (pres3305 && x3307.has_value()) obj3297["id"] = std::move(*x3307);
-    }
-    { const auto it3309 = v->find("title");
-      const bool pres3310 = (it3309 != v->end());
-      const std::size_t f3311 = iss.size();
-      JsValue x3312 = p372(pres3310 ? JsValue(*it3309) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3311) { detail::prefix(iss, f3311, std::string("title")); }
-      else if (!pres3310) {
-  { RawIssue ri3313;
-    ri3313.code = "invalid_type";
-    ri3313.expected = "nonoptional";
-    ri3313.path = {std::string("title")};
-    ri3313.input = std::nullopt;
-    iss.push_back(std::move(ri3313)); }
-      }
-      if (pres3310 && x3312.has_value()) obj3297["title"] = std::move(*x3312);
-    }
-    { const auto it3314 = v->find("objective");
-      const bool pres3315 = (it3314 != v->end());
-      const std::size_t f3316 = iss.size();
-      JsValue x3317 = p737(pres3315 ? JsValue(*it3314) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3316) { if (pres3315) detail::prefix(iss, f3316, std::string("objective")); else iss.resize(f3316); }
-      if (x3317.has_value()) obj3297["objective"] = std::move(*x3317);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys51().contains(k)) continue;
-      obj3297[k] = val;
-    }
-    v = std::move(obj3297);
+    v = std::move(arr3276);
   }
   return v;
 }
 static JsValue p737(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p374(std::move(v), iss); }
-  return v;
-}
-static JsValue p738(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3338;
-    ri3338.code = "invalid_type";
-    ri3338.expected = "array";
-    ri3338.input = v;
-    iss.push_back(std::move(ri3338)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3261;
+    ri3261.code = "invalid_type";
+    ri3261.expected = "object";
+    ri3261.input = v;
+    iss.push_back(std::move(ri3261)); }
   } else {
-    nlohmann::json arr3334 = nlohmann::json::array();
-    for (std::size_t i3335 = 0; i3335 < v->size(); ++i3335) {
-      const std::size_t f3336 = iss.size();
-      JsValue x3337 = p493(JsValue((*v)[i3335]), iss);
-      if (iss.size() > f3336) detail::prefix(iss, f3336, static_cast<std::int64_t>(i3335));
-      arr3334.push_back(x3337.has_value() ? std::move(*x3337) : nlohmann::json(nullptr));
+    nlohmann::json obj3260 = nlohmann::json::object();
+    { const auto it3262 = v->find("from_shot_id");
+      const bool pres3263 = (it3262 != v->end());
+      const std::size_t f3264 = iss.size();
+      JsValue x3265 = p346(pres3263 ? JsValue(*it3262) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3264) { detail::prefix(iss, f3264, std::string("from_shot_id")); }
+      else if (!pres3263) {
+  { RawIssue ri3266;
+    ri3266.code = "invalid_type";
+    ri3266.expected = "nonoptional";
+    ri3266.path = {std::string("from_shot_id")};
+    ri3266.input = std::nullopt;
+    iss.push_back(std::move(ri3266)); }
+      }
+      if (pres3263 && x3265.has_value()) obj3260["from_shot_id"] = std::move(*x3265);
     }
-    v = std::move(arr3334);
+    { const auto it3267 = v->find("to_shot_id");
+      const bool pres3268 = (it3267 != v->end());
+      const std::size_t f3269 = iss.size();
+      JsValue x3270 = p347(pres3268 ? JsValue(*it3267) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3269) { detail::prefix(iss, f3269, std::string("to_shot_id")); }
+      else if (!pres3268) {
+  { RawIssue ri3271;
+    ri3271.code = "invalid_type";
+    ri3271.expected = "nonoptional";
+    ri3271.path = {std::string("to_shot_id")};
+    ri3271.input = std::nullopt;
+    iss.push_back(std::move(ri3271)); }
+      }
+      if (pres3268 && x3270.has_value()) obj3260["to_shot_id"] = std::move(*x3270);
+    }
+    { const auto it3272 = v->find("direction");
+      const bool pres3273 = (it3272 != v->end());
+      const std::size_t f3274 = iss.size();
+      JsValue x3275 = p738(pres3273 ? JsValue(*it3272) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3274) { if (pres3273) detail::prefix(iss, f3274, std::string("direction")); else iss.resize(f3274); }
+      if (x3275.has_value()) obj3260["direction"] = std::move(*x3275);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys45().contains(k)) continue;
+      obj3260[k] = val;
+    }
+    v = std::move(obj3260);
   }
   return v;
 }
+static JsValue p738(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p349(std::move(v), iss); }
+  return v;
+}
 static JsValue p739(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef40(); } else { v = p740(std::move(v), iss); if (!v.has_value()) v = kDef40(); }
+  if (v.has_value()) { v = p740(std::move(v), iss); }
   return v;
 }
 static JsValue p740(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3358;
-    ri3358.code = "invalid_type";
-    ri3358.expected = "array";
-    ri3358.input = v;
-    iss.push_back(std::move(ri3358)); }
+  { RawIssue ri3311;
+    ri3311.code = "invalid_type";
+    ri3311.expected = "array";
+    ri3311.input = v;
+    iss.push_back(std::move(ri3311)); }
   } else {
-    nlohmann::json arr3354 = nlohmann::json::array();
-    for (std::size_t i3355 = 0; i3355 < v->size(); ++i3355) {
-      const std::size_t f3356 = iss.size();
-      JsValue x3357 = p380(JsValue((*v)[i3355]), iss);
-      if (iss.size() > f3356) detail::prefix(iss, f3356, static_cast<std::int64_t>(i3355));
-      arr3354.push_back(x3357.has_value() ? std::move(*x3357) : nlohmann::json(nullptr));
+    nlohmann::json arr3307 = nlohmann::json::array();
+    for (std::size_t i3308 = 0; i3308 < v->size(); ++i3308) {
+      const std::size_t f3309 = iss.size();
+      JsValue x3310 = p741(JsValue((*v)[i3308]), iss);
+      if (iss.size() > f3309) detail::prefix(iss, f3309, static_cast<std::int64_t>(i3308));
+      arr3307.push_back(x3310.has_value() ? std::move(*x3310) : nlohmann::json(nullptr));
     }
-    v = std::move(arr3354);
+    v = std::move(arr3307);
   }
   return v;
 }
 static JsValue p741(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p495(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3286;
+    ri3286.code = "invalid_type";
+    ri3286.expected = "object";
+    ri3286.input = v;
+    iss.push_back(std::move(ri3286)); }
+  } else {
+    nlohmann::json obj3285 = nlohmann::json::object();
+    { const auto it3287 = v->find("id");
+      const bool pres3288 = (it3287 != v->end());
+      const std::size_t f3289 = iss.size();
+      JsValue x3290 = p353(pres3288 ? JsValue(*it3287) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3289) { detail::prefix(iss, f3289, std::string("id")); }
+      else if (!pres3288) {
+  { RawIssue ri3291;
+    ri3291.code = "invalid_type";
+    ri3291.expected = "nonoptional";
+    ri3291.path = {std::string("id")};
+    ri3291.input = std::nullopt;
+    iss.push_back(std::move(ri3291)); }
+      }
+      if (pres3288 && x3290.has_value()) obj3285["id"] = std::move(*x3290);
+    }
+    { const auto it3297 = v->find("shot_ids");
+      const bool pres3298 = (it3297 != v->end());
+      const std::size_t f3299 = iss.size();
+      JsValue x3300 = p742(pres3298 ? JsValue(*it3297) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3299) { detail::prefix(iss, f3299, std::string("shot_ids")); }
+      else if (!pres3298) {
+  { RawIssue ri3301;
+    ri3301.code = "invalid_type";
+    ri3301.expected = "nonoptional";
+    ri3301.path = {std::string("shot_ids")};
+    ri3301.input = std::nullopt;
+    iss.push_back(std::move(ri3301)); }
+      }
+      if (pres3298 && x3300.has_value()) obj3285["shot_ids"] = std::move(*x3300);
+    }
+    { const auto it3302 = v->find("direction");
+      const bool pres3303 = (it3302 != v->end());
+      const std::size_t f3304 = iss.size();
+      JsValue x3305 = p356(pres3303 ? JsValue(*it3302) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3304) { detail::prefix(iss, f3304, std::string("direction")); }
+      else if (!pres3303) {
+  { RawIssue ri3306;
+    ri3306.code = "invalid_type";
+    ri3306.expected = "nonoptional";
+    ri3306.path = {std::string("direction")};
+    ri3306.input = std::nullopt;
+    iss.push_back(std::move(ri3306)); }
+      }
+      if (pres3303 && x3305.has_value()) obj3285["direction"] = std::move(*x3305);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys46().contains(k)) continue;
+      obj3285[k] = val;
+    }
+    v = std::move(obj3285);
+  }
   return v;
 }
 static JsValue p742(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef53(); } else { v = p384(std::move(v), iss); if (!v.has_value()) v = kDef53(); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3296;
+    ri3296.code = "invalid_type";
+    ri3296.expected = "array";
+    ri3296.input = v;
+    iss.push_back(std::move(ri3296)); }
+  } else {
+    nlohmann::json arr3292 = nlohmann::json::array();
+    for (std::size_t i3293 = 0; i3293 < v->size(); ++i3293) {
+      const std::size_t f3294 = iss.size();
+      JsValue x3295 = p355(JsValue((*v)[i3293]), iss);
+      if (iss.size() > f3294) detail::prefix(iss, f3294, static_cast<std::int64_t>(i3293));
+      arr3292.push_back(x3295.has_value() ? std::move(*x3295) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3292);
+  }
   return v;
 }
 static JsValue p743(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef55(); } else { v = p386(std::move(v), iss); if (!v.has_value()) v = kDef55(); }
+  if (v.has_value()) { v = p744(std::move(v), iss); }
   return v;
 }
 static JsValue p744(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p745(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3349;
+    ri3349.code = "invalid_type";
+    ri3349.expected = "array";
+    ri3349.input = v;
+    iss.push_back(std::move(ri3349)); }
+  } else {
+    nlohmann::json arr3345 = nlohmann::json::array();
+    for (std::size_t i3346 = 0; i3346 < v->size(); ++i3346) {
+      const std::size_t f3347 = iss.size();
+      JsValue x3348 = p745(JsValue((*v)[i3346]), iss);
+      if (iss.size() > f3347) detail::prefix(iss, f3347, static_cast<std::int64_t>(i3346));
+      arr3345.push_back(x3348.has_value() ? std::move(*x3348) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3345);
+  }
   return v;
 }
 static JsValue p745(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3381;
-    ri3381.code = "invalid_type";
-    ri3381.expected = "object";
-    ri3381.input = v;
-    iss.push_back(std::move(ri3381)); }
+  { RawIssue ri3321;
+    ri3321.code = "invalid_type";
+    ri3321.expected = "object";
+    ri3321.input = v;
+    iss.push_back(std::move(ri3321)); }
   } else {
-    nlohmann::json obj3380 = nlohmann::json::object();
-    { const auto it3382 = v->find("type");
-      const bool pres3383 = (it3382 != v->end());
-      const std::size_t f3384 = iss.size();
-      JsValue x3385 = p389(pres3383 ? JsValue(*it3382) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3384) { detail::prefix(iss, f3384, std::string("type")); }
-      else if (!pres3383) {
-  { RawIssue ri3386;
-    ri3386.code = "invalid_type";
-    ri3386.expected = "nonoptional";
-    ri3386.path = {std::string("type")};
-    ri3386.input = std::nullopt;
-    iss.push_back(std::move(ri3386)); }
+    nlohmann::json obj3320 = nlohmann::json::object();
+    { const auto it3322 = v->find("type");
+      const bool pres3323 = (it3322 != v->end());
+      const std::size_t f3324 = iss.size();
+      JsValue x3325 = p360(pres3323 ? JsValue(*it3322) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3324) { detail::prefix(iss, f3324, std::string("type")); }
+      else if (!pres3323) {
+  { RawIssue ri3326;
+    ri3326.code = "invalid_type";
+    ri3326.expected = "nonoptional";
+    ri3326.path = {std::string("type")};
+    ri3326.input = std::nullopt;
+    iss.push_back(std::move(ri3326)); }
       }
-      if (pres3383 && x3385.has_value()) obj3380["type"] = std::move(*x3385);
+      if (pres3323 && x3325.has_value()) obj3320["type"] = std::move(*x3325);
     }
-    { const auto it3387 = v->find("id");
-      const bool pres3388 = (it3387 != v->end());
-      const std::size_t f3389 = iss.size();
-      JsValue x3390 = p390(pres3388 ? JsValue(*it3387) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3389) { detail::prefix(iss, f3389, std::string("id")); }
-      else if (!pres3388) {
-  { RawIssue ri3391;
-    ri3391.code = "invalid_type";
-    ri3391.expected = "nonoptional";
-    ri3391.path = {std::string("id")};
-    ri3391.input = std::nullopt;
-    iss.push_back(std::move(ri3391)); }
+    { const auto it3327 = v->find("id");
+      const bool pres3328 = (it3327 != v->end());
+      const std::size_t f3329 = iss.size();
+      JsValue x3330 = p361(pres3328 ? JsValue(*it3327) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3329) { detail::prefix(iss, f3329, std::string("id")); }
+      else if (!pres3328) {
+  { RawIssue ri3331;
+    ri3331.code = "invalid_type";
+    ri3331.expected = "nonoptional";
+    ri3331.path = {std::string("id")};
+    ri3331.input = std::nullopt;
+    iss.push_back(std::move(ri3331)); }
       }
-      if (pres3388 && x3390.has_value()) obj3380["id"] = std::move(*x3390);
+      if (pres3328 && x3330.has_value()) obj3320["id"] = std::move(*x3330);
     }
-    { const auto it3392 = v->find("provider");
-      const bool pres3393 = (it3392 != v->end());
-      const std::size_t f3394 = iss.size();
-      JsValue x3395 = p391(pres3393 ? JsValue(*it3392) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3394) { detail::prefix(iss, f3394, std::string("provider")); }
-      else if (!pres3393) {
-  { RawIssue ri3396;
-    ri3396.code = "invalid_type";
-    ri3396.expected = "nonoptional";
-    ri3396.path = {std::string("provider")};
-    ri3396.input = std::nullopt;
-    iss.push_back(std::move(ri3396)); }
+    { const auto it3332 = v->find("slugline");
+      const bool pres3333 = (it3332 != v->end());
+      const std::size_t f3334 = iss.size();
+      JsValue x3335 = p362(pres3333 ? JsValue(*it3332) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3334) { detail::prefix(iss, f3334, std::string("slugline")); }
+      else if (!pres3333) {
+  { RawIssue ri3336;
+    ri3336.code = "invalid_type";
+    ri3336.expected = "nonoptional";
+    ri3336.path = {std::string("slugline")};
+    ri3336.input = std::nullopt;
+    iss.push_back(std::move(ri3336)); }
       }
-      if (pres3393 && x3395.has_value()) obj3380["provider"] = std::move(*x3395);
+      if (pres3333 && x3335.has_value()) obj3320["slugline"] = std::move(*x3335);
     }
-    { const auto it3397 = v->find("name");
-      const bool pres3398 = (it3397 != v->end());
-      const std::size_t f3399 = iss.size();
-      JsValue x3400 = p746(pres3398 ? JsValue(*it3397) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3399) { if (pres3398) detail::prefix(iss, f3399, std::string("name")); else iss.resize(f3399); }
-      if (x3400.has_value()) obj3380["name"] = std::move(*x3400);
+    { const auto it3337 = v->find("lighting");
+      const bool pres3338 = (it3337 != v->end());
+      const std::size_t f3339 = iss.size();
+      JsValue x3340 = p746(pres3338 ? JsValue(*it3337) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3339) { if (pres3338) detail::prefix(iss, f3339, std::string("lighting")); else iss.resize(f3339); }
+      if (x3340.has_value()) obj3320["lighting"] = std::move(*x3340);
+    }
+    { const auto it3341 = v->find("act_id");
+      const bool pres3342 = (it3341 != v->end());
+      const std::size_t f3343 = iss.size();
+      JsValue x3344 = p747(pres3342 ? JsValue(*it3341) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3343) { if (pres3342) detail::prefix(iss, f3343, std::string("act_id")); else iss.resize(f3343); }
+      if (x3344.has_value()) obj3320["act_id"] = std::move(*x3344);
     }
     for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys56().contains(k)) continue;
-      obj3380[k] = val;
+      if (k == "__proto__" || kKeys49().contains(k)) continue;
+      obj3320[k] = val;
     }
-    v = std::move(obj3380);
+    v = std::move(obj3320);
   }
   return v;
 }
 static JsValue p746(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p393(std::move(v), iss); }
+  if (v.has_value()) { v = p364(std::move(v), iss); }
   return v;
 }
 static JsValue p747(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p745(std::move(v), iss); }
+  if (v.has_value()) { v = p366(std::move(v), iss); }
   return v;
 }
 static JsValue p748(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p745(std::move(v), iss); }
+  if (v.has_value()) { v = p749(std::move(v), iss); }
   return v;
 }
 static JsValue p749(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p750(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3379;
+    ri3379.code = "invalid_type";
+    ri3379.expected = "array";
+    ri3379.input = v;
+    iss.push_back(std::move(ri3379)); }
+  } else {
+    nlohmann::json arr3375 = nlohmann::json::array();
+    for (std::size_t i3376 = 0; i3376 < v->size(); ++i3376) {
+      const std::size_t f3377 = iss.size();
+      JsValue x3378 = p750(JsValue((*v)[i3376]), iss);
+      if (iss.size() > f3377) detail::prefix(iss, f3377, static_cast<std::int64_t>(i3376));
+      arr3375.push_back(x3378.has_value() ? std::move(*x3378) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3375);
+  }
   return v;
 }
 static JsValue p750(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p398(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3355;
+    ri3355.code = "invalid_type";
+    ri3355.expected = "object";
+    ri3355.input = v;
+    iss.push_back(std::move(ri3355)); }
+  } else {
+    nlohmann::json obj3354 = nlohmann::json::object();
+    { const auto it3356 = v->find("type");
+      const bool pres3357 = (it3356 != v->end());
+      const std::size_t f3358 = iss.size();
+      JsValue x3359 = p370(pres3357 ? JsValue(*it3356) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3358) { detail::prefix(iss, f3358, std::string("type")); }
+      else if (!pres3357) {
+  { RawIssue ri3360;
+    ri3360.code = "invalid_type";
+    ri3360.expected = "nonoptional";
+    ri3360.path = {std::string("type")};
+    ri3360.input = std::nullopt;
+    iss.push_back(std::move(ri3360)); }
+      }
+      if (pres3357 && x3359.has_value()) obj3354["type"] = std::move(*x3359);
+    }
+    { const auto it3361 = v->find("id");
+      const bool pres3362 = (it3361 != v->end());
+      const std::size_t f3363 = iss.size();
+      JsValue x3364 = p371(pres3362 ? JsValue(*it3361) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3363) { detail::prefix(iss, f3363, std::string("id")); }
+      else if (!pres3362) {
+  { RawIssue ri3365;
+    ri3365.code = "invalid_type";
+    ri3365.expected = "nonoptional";
+    ri3365.path = {std::string("id")};
+    ri3365.input = std::nullopt;
+    iss.push_back(std::move(ri3365)); }
+      }
+      if (pres3362 && x3364.has_value()) obj3354["id"] = std::move(*x3364);
+    }
+    { const auto it3366 = v->find("title");
+      const bool pres3367 = (it3366 != v->end());
+      const std::size_t f3368 = iss.size();
+      JsValue x3369 = p372(pres3367 ? JsValue(*it3366) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3368) { detail::prefix(iss, f3368, std::string("title")); }
+      else if (!pres3367) {
+  { RawIssue ri3370;
+    ri3370.code = "invalid_type";
+    ri3370.expected = "nonoptional";
+    ri3370.path = {std::string("title")};
+    ri3370.input = std::nullopt;
+    iss.push_back(std::move(ri3370)); }
+      }
+      if (pres3367 && x3369.has_value()) obj3354["title"] = std::move(*x3369);
+    }
+    { const auto it3371 = v->find("objective");
+      const bool pres3372 = (it3371 != v->end());
+      const std::size_t f3373 = iss.size();
+      JsValue x3374 = p751(pres3372 ? JsValue(*it3371) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3373) { if (pres3372) detail::prefix(iss, f3373, std::string("objective")); else iss.resize(f3373); }
+      if (x3374.has_value()) obj3354["objective"] = std::move(*x3374);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys51().contains(k)) continue;
+      obj3354[k] = val;
+    }
+    v = std::move(obj3354);
+  }
   return v;
 }
 static JsValue p751(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p752(std::move(v), iss); }
+  if (v.has_value()) { v = p374(std::move(v), iss); }
   return v;
 }
 static JsValue p752(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p401(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3395;
+    ri3395.code = "invalid_type";
+    ri3395.expected = "array";
+    ri3395.input = v;
+    iss.push_back(std::move(ri3395)); }
+  } else {
+    nlohmann::json arr3391 = nlohmann::json::array();
+    for (std::size_t i3392 = 0; i3392 < v->size(); ++i3392) {
+      const std::size_t f3393 = iss.size();
+      JsValue x3394 = p507(JsValue((*v)[i3392]), iss);
+      if (iss.size() > f3393) detail::prefix(iss, f3393, static_cast<std::int64_t>(i3392));
+      arr3391.push_back(x3394.has_value() ? std::move(*x3394) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3391);
+  }
   return v;
 }
 static JsValue p753(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p754(std::move(v), iss); }
+  if (!v.has_value()) { v = kDef40(); } else { v = p754(std::move(v), iss); if (!v.has_value()) v = kDef40(); }
   return v;
 }
 static JsValue p754(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p755(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3415;
+    ri3415.code = "invalid_type";
+    ri3415.expected = "array";
+    ri3415.input = v;
+    iss.push_back(std::move(ri3415)); }
+  } else {
+    nlohmann::json arr3411 = nlohmann::json::array();
+    for (std::size_t i3412 = 0; i3412 < v->size(); ++i3412) {
+      const std::size_t f3413 = iss.size();
+      JsValue x3414 = p380(JsValue((*v)[i3412]), iss);
+      if (iss.size() > f3413) detail::prefix(iss, f3413, static_cast<std::int64_t>(i3412));
+      arr3411.push_back(x3414.has_value() ? std::move(*x3414) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3411);
+  }
   return v;
 }
 static JsValue p755(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3425;
-    ri3425.code = "invalid_type";
-    ri3425.expected = "object";
-    ri3425.input = v;
-    iss.push_back(std::move(ri3425)); }
-  } else {
-    nlohmann::json obj3424 = nlohmann::json::object();
-    { const auto it3426 = v->find("kind");
-      const bool pres3427 = (it3426 != v->end());
-      const std::size_t f3428 = iss.size();
-      JsValue x3429 = p405(pres3427 ? JsValue(*it3426) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3428) { detail::prefix(iss, f3428, std::string("kind")); }
-      else if (!pres3427) {
-  { RawIssue ri3430;
-    ri3430.code = "invalid_type";
-    ri3430.expected = "nonoptional";
-    ri3430.path = {std::string("kind")};
-    ri3430.input = std::nullopt;
-    iss.push_back(std::move(ri3430)); }
-      }
-      if (pres3427 && x3429.has_value()) obj3424["kind"] = std::move(*x3429);
-    }
-    { const auto it3431 = v->find("fileName");
-      const bool pres3432 = (it3431 != v->end());
-      const std::size_t f3433 = iss.size();
-      JsValue x3434 = p406(pres3432 ? JsValue(*it3431) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3433) { detail::prefix(iss, f3433, std::string("fileName")); }
-      else if (!pres3432) {
-  { RawIssue ri3435;
-    ri3435.code = "invalid_type";
-    ri3435.expected = "nonoptional";
-    ri3435.path = {std::string("fileName")};
-    ri3435.input = std::nullopt;
-    iss.push_back(std::move(ri3435)); }
-      }
-      if (pres3432 && x3434.has_value()) obj3424["fileName"] = std::move(*x3434);
-    }
-    { const auto it3436 = v->find("importedAt");
-      const bool pres3437 = (it3436 != v->end());
-      const std::size_t f3438 = iss.size();
-      JsValue x3439 = p407(pres3437 ? JsValue(*it3436) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3438) { detail::prefix(iss, f3438, std::string("importedAt")); }
-      else if (!pres3437) {
-  { RawIssue ri3440;
-    ri3440.code = "invalid_type";
-    ri3440.expected = "nonoptional";
-    ri3440.path = {std::string("importedAt")};
-    ri3440.input = std::nullopt;
-    iss.push_back(std::move(ri3440)); }
-      }
-      if (pres3437 && x3439.has_value()) obj3424["importedAt"] = std::move(*x3439);
-    }
-    { const auto it3441 = v->find("preserveWords");
-      const bool pres3442 = (it3441 != v->end());
-      const std::size_t f3443 = iss.size();
-      JsValue x3444 = p408(pres3442 ? JsValue(*it3441) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3443) { detail::prefix(iss, f3443, std::string("preserveWords")); }
-      else if (!pres3442) {
-  { RawIssue ri3445;
-    ri3445.code = "invalid_type";
-    ri3445.expected = "nonoptional";
-    ri3445.path = {std::string("preserveWords")};
-    ri3445.input = std::nullopt;
-    iss.push_back(std::move(ri3445)); }
-      }
-      if (pres3442 && x3444.has_value()) obj3424["preserveWords"] = std::move(*x3444);
-    }
-    for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys58().contains(k)) continue;
-      obj3424[k] = val;
-    }
-    v = std::move(obj3424);
-  }
+  if (v.has_value()) { v = p509(std::move(v), iss); }
   return v;
 }
 static JsValue p756(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p410(std::move(v), iss); }
+  if (!v.has_value()) { v = kDef53(); } else { v = p384(std::move(v), iss); if (!v.has_value()) v = kDef53(); }
   return v;
 }
 static JsValue p757(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p758(std::move(v), iss); }
+  if (!v.has_value()) { v = kDef56(); } else { v = p386(std::move(v), iss); if (!v.has_value()) v = kDef56(); }
   return v;
 }
 static JsValue p758(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p413(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p759(std::move(v), iss); }
   return v;
 }
 static JsValue p759(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p760(std::move(v), iss); }
-  return v;
-}
-static JsValue p760(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3459;
-    ri3459.code = "invalid_type";
-    ri3459.expected = "object";
-    ri3459.input = v;
-    iss.push_back(std::move(ri3459)); }
+  { RawIssue ri3438;
+    ri3438.code = "invalid_type";
+    ri3438.expected = "object";
+    ri3438.input = v;
+    iss.push_back(std::move(ri3438)); }
   } else {
-    nlohmann::json obj3458 = nlohmann::json::object();
-    { const auto it3460 = v->find("schema_version");
-      const bool pres3461 = (it3460 != v->end());
-      const std::size_t f3462 = iss.size();
-      JsValue x3463 = p761(pres3461 ? JsValue(*it3460) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3462) detail::prefix(iss, f3462, std::string("schema_version"));
-      if (x3463.has_value()) obj3458["schema_version"] = std::move(*x3463);
+    nlohmann::json obj3437 = nlohmann::json::object();
+    { const auto it3439 = v->find("type");
+      const bool pres3440 = (it3439 != v->end());
+      const std::size_t f3441 = iss.size();
+      JsValue x3442 = p389(pres3440 ? JsValue(*it3439) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3441) { detail::prefix(iss, f3441, std::string("type")); }
+      else if (!pres3440) {
+  { RawIssue ri3443;
+    ri3443.code = "invalid_type";
+    ri3443.expected = "nonoptional";
+    ri3443.path = {std::string("type")};
+    ri3443.input = std::nullopt;
+    iss.push_back(std::move(ri3443)); }
+      }
+      if (pres3440 && x3442.has_value()) obj3437["type"] = std::move(*x3442);
     }
-    { const auto it3464 = v->find("product_name");
-      const bool pres3465 = (it3464 != v->end());
-      const std::size_t f3466 = iss.size();
-      JsValue x3467 = p762(pres3465 ? JsValue(*it3464) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3466) { if (pres3465) detail::prefix(iss, f3466, std::string("product_name")); else iss.resize(f3466); }
-      if (x3467.has_value()) obj3458["product_name"] = std::move(*x3467);
+    { const auto it3444 = v->find("id");
+      const bool pres3445 = (it3444 != v->end());
+      const std::size_t f3446 = iss.size();
+      JsValue x3447 = p390(pres3445 ? JsValue(*it3444) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3446) { detail::prefix(iss, f3446, std::string("id")); }
+      else if (!pres3445) {
+  { RawIssue ri3448;
+    ri3448.code = "invalid_type";
+    ri3448.expected = "nonoptional";
+    ri3448.path = {std::string("id")};
+    ri3448.input = std::nullopt;
+    iss.push_back(std::move(ri3448)); }
+      }
+      if (pres3445 && x3447.has_value()) obj3437["id"] = std::move(*x3447);
     }
-    { const auto it3468 = v->find("product_description");
-      const bool pres3469 = (it3468 != v->end());
-      const std::size_t f3470 = iss.size();
-      JsValue x3471 = p763(pres3469 ? JsValue(*it3468) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3470) { if (pres3469) detail::prefix(iss, f3470, std::string("product_description")); else iss.resize(f3470); }
-      if (x3471.has_value()) obj3458["product_description"] = std::move(*x3471);
+    { const auto it3449 = v->find("provider");
+      const bool pres3450 = (it3449 != v->end());
+      const std::size_t f3451 = iss.size();
+      JsValue x3452 = p391(pres3450 ? JsValue(*it3449) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3451) { detail::prefix(iss, f3451, std::string("provider")); }
+      else if (!pres3450) {
+  { RawIssue ri3453;
+    ri3453.code = "invalid_type";
+    ri3453.expected = "nonoptional";
+    ri3453.path = {std::string("provider")};
+    ri3453.input = std::nullopt;
+    iss.push_back(std::move(ri3453)); }
+      }
+      if (pres3450 && x3452.has_value()) obj3437["provider"] = std::move(*x3452);
     }
-    { const auto it3472 = v->find("audience");
-      const bool pres3473 = (it3472 != v->end());
-      const std::size_t f3474 = iss.size();
-      JsValue x3475 = p764(pres3473 ? JsValue(*it3472) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3474) { if (pres3473) detail::prefix(iss, f3474, std::string("audience")); else iss.resize(f3474); }
-      if (x3475.has_value()) obj3458["audience"] = std::move(*x3475);
-    }
-    { const auto it3476 = v->find("objective");
-      const bool pres3477 = (it3476 != v->end());
-      const std::size_t f3478 = iss.size();
-      JsValue x3479 = p765(pres3477 ? JsValue(*it3476) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3478) { if (pres3477) detail::prefix(iss, f3478, std::string("objective")); else iss.resize(f3478); }
-      if (x3479.has_value()) obj3458["objective"] = std::move(*x3479);
-    }
-    { const auto it3480 = v->find("tone");
-      const bool pres3481 = (it3480 != v->end());
-      const std::size_t f3482 = iss.size();
-      JsValue x3483 = p766(pres3481 ? JsValue(*it3480) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3482) { if (pres3481) detail::prefix(iss, f3482, std::string("tone")); else iss.resize(f3482); }
-      if (x3483.has_value()) obj3458["tone"] = std::move(*x3483);
-    }
-    { const auto it3493 = v->find("approved_claims");
-      const bool pres3494 = (it3493 != v->end());
-      const std::size_t f3495 = iss.size();
-      JsValue x3496 = p767(pres3494 ? JsValue(*it3493) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3495) { if (pres3494) detail::prefix(iss, f3495, std::string("approved_claims")); else iss.resize(f3495); }
-      if (x3496.has_value()) obj3458["approved_claims"] = std::move(*x3496);
-    }
-    { const auto it3506 = v->find("prohibited_claims");
-      const bool pres3507 = (it3506 != v->end());
-      const std::size_t f3508 = iss.size();
-      JsValue x3509 = p769(pres3507 ? JsValue(*it3506) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3508) { if (pres3507) detail::prefix(iss, f3508, std::string("prohibited_claims")); else iss.resize(f3508); }
-      if (x3509.has_value()) obj3458["prohibited_claims"] = std::move(*x3509);
-    }
-    { const auto it3519 = v->find("reference_bindings");
-      const bool pres3520 = (it3519 != v->end());
-      const std::size_t f3521 = iss.size();
-      JsValue x3522 = p771(pres3520 ? JsValue(*it3519) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3521) { if (pres3520) detail::prefix(iss, f3521, std::string("reference_bindings")); else iss.resize(f3521); }
-      if (x3522.has_value()) obj3458["reference_bindings"] = std::move(*x3522);
-    }
-    { const auto it3541 = v->find("origin");
-      const bool pres3542 = (it3541 != v->end());
-      const std::size_t f3543 = iss.size();
-      JsValue x3544 = p773(pres3542 ? JsValue(*it3541) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3543) { if (pres3542) detail::prefix(iss, f3543, std::string("origin")); else iss.resize(f3543); }
-      if (x3544.has_value()) obj3458["origin"] = std::move(*x3544);
+    { const auto it3454 = v->find("name");
+      const bool pres3455 = (it3454 != v->end());
+      const std::size_t f3456 = iss.size();
+      JsValue x3457 = p760(pres3455 ? JsValue(*it3454) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3456) { if (pres3455) detail::prefix(iss, f3456, std::string("name")); else iss.resize(f3456); }
+      if (x3457.has_value()) obj3437["name"] = std::move(*x3457);
     }
     for (const auto& [k, val] : v->items()) {
-      if (k == "__proto__" || kKeys60().contains(k)) continue;
-      obj3458[k] = val;
+      if (k == "__proto__" || kKeys57().contains(k)) continue;
+      obj3437[k] = val;
     }
-    v = std::move(obj3458);
+    v = std::move(obj3437);
   }
   return v;
 }
+static JsValue p760(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p393(std::move(v), iss); }
+  return v;
+}
 static JsValue p761(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef17(); } else { v = p417(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
+  if (!v.has_value() || !v->is_null()) { v = p759(std::move(v), iss); }
   return v;
 }
 static JsValue p762(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p759(std::move(v), iss); }
   return v;
 }
 static JsValue p763(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p764(std::move(v), iss); }
   return v;
 }
 static JsValue p764(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p398(std::move(v), iss); }
   return v;
 }
 static JsValue p765(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (v.has_value()) { v = p766(std::move(v), iss); }
   return v;
 }
 static JsValue p766(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p154(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p401(std::move(v), iss); }
   return v;
 }
 static JsValue p767(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15131,73 +15183,88 @@ static JsValue p767(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p768(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3488;
-    ri3488.code = "invalid_type";
-    ri3488.expected = "array";
-    ri3488.input = v;
-    iss.push_back(std::move(ri3488)); }
-  } else {
-    nlohmann::json arr3484 = nlohmann::json::array();
-    for (std::size_t i3485 = 0; i3485 < v->size(); ++i3485) {
-      const std::size_t f3486 = iss.size();
-      JsValue x3487 = p154(JsValue((*v)[i3485]), iss);
-      if (iss.size() > f3486) detail::prefix(iss, f3486, static_cast<std::int64_t>(i3485));
-      arr3484.push_back(x3487.has_value() ? std::move(*x3487) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3484);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3490 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3490 > 64U) {
-    { RawIssue ri3491;
-      ri3491.code = "too_big";
-      ri3491.origin = detail::lengthOrigin(v);
-      ri3491.maximum = 64.0;
-      ri3491.inclusive = true;
-      ri3491.input = v;
-      ri3491.continueFlag = true;
-      iss.push_back(std::move(ri3491)); }
-    }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p769(std::move(v), iss); }
   return v;
 }
 static JsValue p769(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p770(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3482;
+    ri3482.code = "invalid_type";
+    ri3482.expected = "object";
+    ri3482.input = v;
+    iss.push_back(std::move(ri3482)); }
+  } else {
+    nlohmann::json obj3481 = nlohmann::json::object();
+    { const auto it3483 = v->find("kind");
+      const bool pres3484 = (it3483 != v->end());
+      const std::size_t f3485 = iss.size();
+      JsValue x3486 = p405(pres3484 ? JsValue(*it3483) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3485) { detail::prefix(iss, f3485, std::string("kind")); }
+      else if (!pres3484) {
+  { RawIssue ri3487;
+    ri3487.code = "invalid_type";
+    ri3487.expected = "nonoptional";
+    ri3487.path = {std::string("kind")};
+    ri3487.input = std::nullopt;
+    iss.push_back(std::move(ri3487)); }
+      }
+      if (pres3484 && x3486.has_value()) obj3481["kind"] = std::move(*x3486);
+    }
+    { const auto it3488 = v->find("fileName");
+      const bool pres3489 = (it3488 != v->end());
+      const std::size_t f3490 = iss.size();
+      JsValue x3491 = p406(pres3489 ? JsValue(*it3488) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3490) { detail::prefix(iss, f3490, std::string("fileName")); }
+      else if (!pres3489) {
+  { RawIssue ri3492;
+    ri3492.code = "invalid_type";
+    ri3492.expected = "nonoptional";
+    ri3492.path = {std::string("fileName")};
+    ri3492.input = std::nullopt;
+    iss.push_back(std::move(ri3492)); }
+      }
+      if (pres3489 && x3491.has_value()) obj3481["fileName"] = std::move(*x3491);
+    }
+    { const auto it3493 = v->find("importedAt");
+      const bool pres3494 = (it3493 != v->end());
+      const std::size_t f3495 = iss.size();
+      JsValue x3496 = p407(pres3494 ? JsValue(*it3493) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3495) { detail::prefix(iss, f3495, std::string("importedAt")); }
+      else if (!pres3494) {
+  { RawIssue ri3497;
+    ri3497.code = "invalid_type";
+    ri3497.expected = "nonoptional";
+    ri3497.path = {std::string("importedAt")};
+    ri3497.input = std::nullopt;
+    iss.push_back(std::move(ri3497)); }
+      }
+      if (pres3494 && x3496.has_value()) obj3481["importedAt"] = std::move(*x3496);
+    }
+    { const auto it3498 = v->find("preserveWords");
+      const bool pres3499 = (it3498 != v->end());
+      const std::size_t f3500 = iss.size();
+      JsValue x3501 = p408(pres3499 ? JsValue(*it3498) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3500) { detail::prefix(iss, f3500, std::string("preserveWords")); }
+      else if (!pres3499) {
+  { RawIssue ri3502;
+    ri3502.code = "invalid_type";
+    ri3502.expected = "nonoptional";
+    ri3502.path = {std::string("preserveWords")};
+    ri3502.input = std::nullopt;
+    iss.push_back(std::move(ri3502)); }
+      }
+      if (pres3499 && x3501.has_value()) obj3481["preserveWords"] = std::move(*x3501);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys59().contains(k)) continue;
+      obj3481[k] = val;
+    }
+    v = std::move(obj3481);
+  }
   return v;
 }
 static JsValue p770(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3501;
-    ri3501.code = "invalid_type";
-    ri3501.expected = "array";
-    ri3501.input = v;
-    iss.push_back(std::move(ri3501)); }
-  } else {
-    nlohmann::json arr3497 = nlohmann::json::array();
-    for (std::size_t i3498 = 0; i3498 < v->size(); ++i3498) {
-      const std::size_t f3499 = iss.size();
-      JsValue x3500 = p154(JsValue((*v)[i3498]), iss);
-      if (iss.size() > f3499) detail::prefix(iss, f3499, static_cast<std::int64_t>(i3498));
-      arr3497.push_back(x3500.has_value() ? std::move(*x3500) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3497);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3503 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3503 > 64U) {
-    { RawIssue ri3504;
-      ri3504.code = "too_big";
-      ri3504.origin = detail::lengthOrigin(v);
-      ri3504.maximum = 64.0;
-      ri3504.inclusive = true;
-      ri3504.input = v;
-      ri3504.continueFlag = true;
-      iss.push_back(std::move(ri3504)); }
-    }
-  }
+  if (v.has_value()) { v = p410(std::move(v), iss); }
   return v;
 }
 static JsValue p771(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15205,36 +15272,7 @@ static JsValue p771(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p772(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3514;
-    ri3514.code = "invalid_type";
-    ri3514.expected = "array";
-    ri3514.input = v;
-    iss.push_back(std::move(ri3514)); }
-  } else {
-    nlohmann::json arr3510 = nlohmann::json::array();
-    for (std::size_t i3511 = 0; i3511 < v->size(); ++i3511) {
-      const std::size_t f3512 = iss.size();
-      JsValue x3513 = p694(JsValue((*v)[i3511]), iss);
-      if (iss.size() > f3512) detail::prefix(iss, f3512, static_cast<std::int64_t>(i3511));
-      arr3510.push_back(x3513.has_value() ? std::move(*x3513) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3510);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3516 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3516 > 32U) {
-    { RawIssue ri3517;
-      ri3517.code = "too_big";
-      ri3517.origin = detail::lengthOrigin(v);
-      ri3517.maximum = 32.0;
-      ri3517.inclusive = true;
-      ri3517.input = v;
-      ri3517.continueFlag = true;
-      iss.push_back(std::move(ri3517)); }
-    }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p413(std::move(v), iss); }
   return v;
 }
 static JsValue p773(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15243,151 +15281,113 @@ static JsValue p773(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
 }
 static JsValue p774(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3524;
-    ri3524.code = "invalid_type";
-    ri3524.expected = "object";
-    ri3524.input = v;
-    iss.push_back(std::move(ri3524)); }
+  { RawIssue ri3516;
+    ri3516.code = "invalid_type";
+    ri3516.expected = "object";
+    ri3516.input = v;
+    iss.push_back(std::move(ri3516)); }
   } else {
-    nlohmann::json obj3523 = nlohmann::json::object();
-    { const auto it3525 = v->find("document_id");
+    nlohmann::json obj3515 = nlohmann::json::object();
+    { const auto it3517 = v->find("schema_version");
+      const bool pres3518 = (it3517 != v->end());
+      const std::size_t f3519 = iss.size();
+      JsValue x3520 = p775(pres3518 ? JsValue(*it3517) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3519) detail::prefix(iss, f3519, std::string("schema_version"));
+      if (x3520.has_value()) obj3515["schema_version"] = std::move(*x3520);
+    }
+    { const auto it3521 = v->find("product_name");
+      const bool pres3522 = (it3521 != v->end());
+      const std::size_t f3523 = iss.size();
+      JsValue x3524 = p776(pres3522 ? JsValue(*it3521) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3523) { if (pres3522) detail::prefix(iss, f3523, std::string("product_name")); else iss.resize(f3523); }
+      if (x3524.has_value()) obj3515["product_name"] = std::move(*x3524);
+    }
+    { const auto it3525 = v->find("product_description");
       const bool pres3526 = (it3525 != v->end());
       const std::size_t f3527 = iss.size();
-      JsValue x3528 = p124(pres3526 ? JsValue(*it3525) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3527) { detail::prefix(iss, f3527, std::string("document_id")); }
-      else if (!pres3526) {
-  { RawIssue ri3529;
-    ri3529.code = "invalid_type";
-    ri3529.expected = "nonoptional";
-    ri3529.path = {std::string("document_id")};
-    ri3529.input = std::nullopt;
-    iss.push_back(std::move(ri3529)); }
-      }
-      if (pres3526 && x3528.has_value()) obj3523["document_id"] = std::move(*x3528);
+      JsValue x3528 = p777(pres3526 ? JsValue(*it3525) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3527) { if (pres3526) detail::prefix(iss, f3527, std::string("product_description")); else iss.resize(f3527); }
+      if (x3528.has_value()) obj3515["product_description"] = std::move(*x3528);
     }
-    { const auto it3530 = v->find("document_kind");
-      const bool pres3531 = (it3530 != v->end());
-      const std::size_t f3532 = iss.size();
-      JsValue x3533 = p431(pres3531 ? JsValue(*it3530) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3532) { detail::prefix(iss, f3532, std::string("document_kind")); }
-      else if (!pres3531) {
-  { RawIssue ri3534;
-    ri3534.code = "invalid_type";
-    ri3534.expected = "nonoptional";
-    ri3534.path = {std::string("document_kind")};
-    ri3534.input = std::nullopt;
-    iss.push_back(std::move(ri3534)); }
-      }
-      if (pres3531 && x3533.has_value()) obj3523["document_kind"] = std::move(*x3533);
+    { const auto it3529 = v->find("audience");
+      const bool pres3530 = (it3529 != v->end());
+      const std::size_t f3531 = iss.size();
+      JsValue x3532 = p778(pres3530 ? JsValue(*it3529) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3531) { if (pres3530) detail::prefix(iss, f3531, std::string("audience")); else iss.resize(f3531); }
+      if (x3532.has_value()) obj3515["audience"] = std::move(*x3532);
     }
-    { const auto it3535 = v->find("authoring_fingerprint");
-      const bool pres3536 = (it3535 != v->end());
-      const std::size_t f3537 = iss.size();
-      JsValue x3538 = p775(pres3536 ? JsValue(*it3535) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3537) { if (pres3536) detail::prefix(iss, f3537, std::string("authoring_fingerprint")); else iss.resize(f3537); }
-      if (x3538.has_value()) obj3523["authoring_fingerprint"] = std::move(*x3538);
+    { const auto it3533 = v->find("objective");
+      const bool pres3534 = (it3533 != v->end());
+      const std::size_t f3535 = iss.size();
+      JsValue x3536 = p779(pres3534 ? JsValue(*it3533) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3535) { if (pres3534) detail::prefix(iss, f3535, std::string("objective")); else iss.resize(f3535); }
+      if (x3536.has_value()) obj3515["objective"] = std::move(*x3536);
     }
-    std::vector<std::string> un3539;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys75().contains(k)) continue;
-      un3539.push_back(k);
+    { const auto it3537 = v->find("tone");
+      const bool pres3538 = (it3537 != v->end());
+      const std::size_t f3539 = iss.size();
+      JsValue x3540 = p780(pres3538 ? JsValue(*it3537) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3539) { if (pres3538) detail::prefix(iss, f3539, std::string("tone")); else iss.resize(f3539); }
+      if (x3540.has_value()) obj3515["tone"] = std::move(*x3540);
     }
-    if (!un3539.empty()) {
-  { RawIssue ri3540;
-    ri3540.code = "unrecognized_keys";
-    ri3540.keys = std::move(un3539);
-    ri3540.input = v;
-    iss.push_back(std::move(ri3540)); }
+    { const auto it3550 = v->find("approved_claims");
+      const bool pres3551 = (it3550 != v->end());
+      const std::size_t f3552 = iss.size();
+      JsValue x3553 = p781(pres3551 ? JsValue(*it3550) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3552) { if (pres3551) detail::prefix(iss, f3552, std::string("approved_claims")); else iss.resize(f3552); }
+      if (x3553.has_value()) obj3515["approved_claims"] = std::move(*x3553);
     }
-    v = std::move(obj3523);
+    { const auto it3563 = v->find("prohibited_claims");
+      const bool pres3564 = (it3563 != v->end());
+      const std::size_t f3565 = iss.size();
+      JsValue x3566 = p783(pres3564 ? JsValue(*it3563) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3565) { if (pres3564) detail::prefix(iss, f3565, std::string("prohibited_claims")); else iss.resize(f3565); }
+      if (x3566.has_value()) obj3515["prohibited_claims"] = std::move(*x3566);
+    }
+    { const auto it3576 = v->find("reference_bindings");
+      const bool pres3577 = (it3576 != v->end());
+      const std::size_t f3578 = iss.size();
+      JsValue x3579 = p785(pres3577 ? JsValue(*it3576) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3578) { if (pres3577) detail::prefix(iss, f3578, std::string("reference_bindings")); else iss.resize(f3578); }
+      if (x3579.has_value()) obj3515["reference_bindings"] = std::move(*x3579);
+    }
+    { const auto it3598 = v->find("origin");
+      const bool pres3599 = (it3598 != v->end());
+      const std::size_t f3600 = iss.size();
+      JsValue x3601 = p787(pres3599 ? JsValue(*it3598) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3600) { if (pres3599) detail::prefix(iss, f3600, std::string("origin")); else iss.resize(f3600); }
+      if (x3601.has_value()) obj3515["origin"] = std::move(*x3601);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys61().contains(k)) continue;
+      obj3515[k] = val;
+    }
+    v = std::move(obj3515);
   }
   return v;
 }
 static JsValue p775(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p124(std::move(v), iss); }
+  if (!v.has_value()) { v = kDef17(); } else { v = p417(std::move(v), iss); if (!v.has_value()) v = kDef17(); }
   return v;
 }
 static JsValue p776(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p777(std::move(v), iss); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p777(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3550;
-    ri3550.code = "invalid_type";
-    ri3550.expected = "object";
-    ri3550.input = v;
-    iss.push_back(std::move(ri3550)); }
-  } else {
-    nlohmann::json obj3549 = nlohmann::json::object();
-    { const auto it3551 = v->find("prompt");
-      const bool pres3552 = (it3551 != v->end());
-      const std::size_t f3553 = iss.size();
-      JsValue x3554 = p778(pres3552 ? JsValue(*it3551) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3553) detail::prefix(iss, f3553, std::string("prompt"));
-      if (x3554.has_value()) obj3549["prompt"] = std::move(*x3554);
-    }
-    { const auto it3555 = v->find("duration_seconds");
-      const bool pres3556 = (it3555 != v->end());
-      const std::size_t f3557 = iss.size();
-      JsValue x3558 = p779(pres3556 ? JsValue(*it3555) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3557) { if (pres3556) detail::prefix(iss, f3557, std::string("duration_seconds")); else iss.resize(f3557); }
-      if (x3558.has_value()) obj3549["duration_seconds"] = std::move(*x3558);
-    }
-    { const auto it3559 = v->find("aspect_ratio");
-      const bool pres3560 = (it3559 != v->end());
-      const std::size_t f3561 = iss.size();
-      JsValue x3562 = p781(pres3560 ? JsValue(*it3559) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3561) { if (pres3560) detail::prefix(iss, f3561, std::string("aspect_ratio")); else iss.resize(f3561); }
-      if (x3562.has_value()) obj3549["aspect_ratio"] = std::move(*x3562);
-    }
-    { const auto it3563 = v->find("resolution");
-      const bool pres3564 = (it3563 != v->end());
-      const std::size_t f3565 = iss.size();
-      JsValue x3566 = p783(pres3564 ? JsValue(*it3563) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3565) { if (pres3564) detail::prefix(iss, f3565, std::string("resolution")); else iss.resize(f3565); }
-      if (x3566.has_value()) obj3549["resolution"] = std::move(*x3566);
-    }
-    { const auto it3585 = v->find("model");
-      const bool pres3586 = (it3585 != v->end());
-      const std::size_t f3587 = iss.size();
-      JsValue x3588 = p785(pres3586 ? JsValue(*it3585) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3587) { if (pres3586) detail::prefix(iss, f3587, std::string("model")); else iss.resize(f3587); }
-      if (x3588.has_value()) obj3549["model"] = std::move(*x3588);
-    }
-    { const auto it3589 = v->find("reference_source");
-      const bool pres3590 = (it3589 != v->end());
-      const std::size_t f3591 = iss.size();
-      JsValue x3592 = p789(pres3590 ? JsValue(*it3589) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3591) { if (pres3590) detail::prefix(iss, f3591, std::string("reference_source")); else iss.resize(f3591); }
-      if (x3592.has_value()) obj3549["reference_source"] = std::move(*x3592);
-    }
-    std::vector<std::string> un3593;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys76().contains(k)) continue;
-      un3593.push_back(k);
-    }
-    if (!un3593.empty()) {
-  { RawIssue ri3594;
-    ri3594.code = "unrecognized_keys";
-    ri3594.keys = std::move(un3593);
-    ri3594.input = v;
-    iss.push_back(std::move(ri3594)); }
-    }
-    v = std::move(obj3549);
-  }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p778(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value()) { v = kDef55(); } else { v = p436(std::move(v), iss); if (!v.has_value()) v = kDef55(); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p779(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p780(std::move(v), iss); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p780(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p439(std::move(v), iss); }
+  if (v.has_value()) { v = p154(std::move(v), iss); }
   return v;
 }
 static JsValue p781(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15395,7 +15395,36 @@ static JsValue p781(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p782(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p442(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3545;
+    ri3545.code = "invalid_type";
+    ri3545.expected = "array";
+    ri3545.input = v;
+    iss.push_back(std::move(ri3545)); }
+  } else {
+    nlohmann::json arr3541 = nlohmann::json::array();
+    for (std::size_t i3542 = 0; i3542 < v->size(); ++i3542) {
+      const std::size_t f3543 = iss.size();
+      JsValue x3544 = p154(JsValue((*v)[i3542]), iss);
+      if (iss.size() > f3543) detail::prefix(iss, f3543, static_cast<std::int64_t>(i3542));
+      arr3541.push_back(x3544.has_value() ? std::move(*x3544) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3541);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3547 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3547 > 64U) {
+    { RawIssue ri3548;
+      ri3548.code = "too_big";
+      ri3548.origin = detail::lengthOrigin(v);
+      ri3548.maximum = 64.0;
+      ri3548.inclusive = true;
+      ri3548.input = v;
+      ri3548.continueFlag = true;
+      iss.push_back(std::move(ri3548)); }
+    }
+  }
   return v;
 }
 static JsValue p783(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15403,7 +15432,36 @@ static JsValue p783(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p784(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p445(std::move(v), iss); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3558;
+    ri3558.code = "invalid_type";
+    ri3558.expected = "array";
+    ri3558.input = v;
+    iss.push_back(std::move(ri3558)); }
+  } else {
+    nlohmann::json arr3554 = nlohmann::json::array();
+    for (std::size_t i3555 = 0; i3555 < v->size(); ++i3555) {
+      const std::size_t f3556 = iss.size();
+      JsValue x3557 = p154(JsValue((*v)[i3555]), iss);
+      if (iss.size() > f3556) detail::prefix(iss, f3556, static_cast<std::int64_t>(i3555));
+      arr3554.push_back(x3557.has_value() ? std::move(*x3557) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3554);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3560 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3560 > 64U) {
+    { RawIssue ri3561;
+      ri3561.code = "too_big";
+      ri3561.origin = detail::lengthOrigin(v);
+      ri3561.maximum = 64.0;
+      ri3561.inclusive = true;
+      ri3561.input = v;
+      ri3561.continueFlag = true;
+      iss.push_back(std::move(ri3561)); }
+    }
+  }
   return v;
 }
 static JsValue p785(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15411,291 +15469,247 @@ static JsValue p785(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p786(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p787(std::move(v), iss); }
-  return v;
-}
-static JsValue p787(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3568;
-    ri3568.code = "invalid_type";
-    ri3568.expected = "object";
-    ri3568.input = v;
-    iss.push_back(std::move(ri3568)); }
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3571;
+    ri3571.code = "invalid_type";
+    ri3571.expected = "array";
+    ri3571.input = v;
+    iss.push_back(std::move(ri3571)); }
   } else {
-    nlohmann::json obj3567 = nlohmann::json::object();
-    { const auto it3569 = v->find("id");
-      const bool pres3570 = (it3569 != v->end());
-      const std::size_t f3571 = iss.size();
-      JsValue x3572 = p449(pres3570 ? JsValue(*it3569) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3571) { detail::prefix(iss, f3571, std::string("id")); }
-      else if (!pres3570) {
-  { RawIssue ri3573;
-    ri3573.code = "invalid_type";
-    ri3573.expected = "nonoptional";
-    ri3573.path = {std::string("id")};
-    ri3573.input = std::nullopt;
-    iss.push_back(std::move(ri3573)); }
-      }
-      if (pres3570 && x3572.has_value()) obj3567["id"] = std::move(*x3572);
+    nlohmann::json arr3567 = nlohmann::json::array();
+    for (std::size_t i3568 = 0; i3568 < v->size(); ++i3568) {
+      const std::size_t f3569 = iss.size();
+      JsValue x3570 = p708(JsValue((*v)[i3568]), iss);
+      if (iss.size() > f3569) detail::prefix(iss, f3569, static_cast<std::int64_t>(i3568));
+      arr3567.push_back(x3570.has_value() ? std::move(*x3570) : nlohmann::json(nullptr));
     }
-    { const auto it3574 = v->find("provider");
-      const bool pres3575 = (it3574 != v->end());
-      const std::size_t f3576 = iss.size();
-      JsValue x3577 = p450(pres3575 ? JsValue(*it3574) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3576) { detail::prefix(iss, f3576, std::string("provider")); }
-      else if (!pres3575) {
-  { RawIssue ri3578;
-    ri3578.code = "invalid_type";
-    ri3578.expected = "nonoptional";
-    ri3578.path = {std::string("provider")};
-    ri3578.input = std::nullopt;
-    iss.push_back(std::move(ri3578)); }
-      }
-      if (pres3575 && x3577.has_value()) obj3567["provider"] = std::move(*x3577);
+    v = std::move(arr3567);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3573 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3573 > 32U) {
+    { RawIssue ri3574;
+      ri3574.code = "too_big";
+      ri3574.origin = detail::lengthOrigin(v);
+      ri3574.maximum = 32.0;
+      ri3574.inclusive = true;
+      ri3574.input = v;
+      ri3574.continueFlag = true;
+      iss.push_back(std::move(ri3574)); }
     }
-    { const auto it3579 = v->find("name");
-      const bool pres3580 = (it3579 != v->end());
-      const std::size_t f3581 = iss.size();
-      JsValue x3582 = p788(pres3580 ? JsValue(*it3579) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3581) { if (pres3580) detail::prefix(iss, f3581, std::string("name")); else iss.resize(f3581); }
-      if (x3582.has_value()) obj3567["name"] = std::move(*x3582);
-    }
-    std::vector<std::string> un3583;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys73().contains(k)) continue;
-      un3583.push_back(k);
-    }
-    if (!un3583.empty()) {
-  { RawIssue ri3584;
-    ri3584.code = "unrecognized_keys";
-    ri3584.keys = std::move(un3583);
-    ri3584.input = v;
-    iss.push_back(std::move(ri3584)); }
-    }
-    v = std::move(obj3567);
   }
   return v;
 }
+static JsValue p787(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p788(std::move(v), iss); }
+  return v;
+}
 static JsValue p788(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p452(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3581;
+    ri3581.code = "invalid_type";
+    ri3581.expected = "object";
+    ri3581.input = v;
+    iss.push_back(std::move(ri3581)); }
+  } else {
+    nlohmann::json obj3580 = nlohmann::json::object();
+    { const auto it3582 = v->find("document_id");
+      const bool pres3583 = (it3582 != v->end());
+      const std::size_t f3584 = iss.size();
+      JsValue x3585 = p124(pres3583 ? JsValue(*it3582) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3584) { detail::prefix(iss, f3584, std::string("document_id")); }
+      else if (!pres3583) {
+  { RawIssue ri3586;
+    ri3586.code = "invalid_type";
+    ri3586.expected = "nonoptional";
+    ri3586.path = {std::string("document_id")};
+    ri3586.input = std::nullopt;
+    iss.push_back(std::move(ri3586)); }
+      }
+      if (pres3583 && x3585.has_value()) obj3580["document_id"] = std::move(*x3585);
+    }
+    { const auto it3587 = v->find("document_kind");
+      const bool pres3588 = (it3587 != v->end());
+      const std::size_t f3589 = iss.size();
+      JsValue x3590 = p431(pres3588 ? JsValue(*it3587) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3589) { detail::prefix(iss, f3589, std::string("document_kind")); }
+      else if (!pres3588) {
+  { RawIssue ri3591;
+    ri3591.code = "invalid_type";
+    ri3591.expected = "nonoptional";
+    ri3591.path = {std::string("document_kind")};
+    ri3591.input = std::nullopt;
+    iss.push_back(std::move(ri3591)); }
+      }
+      if (pres3588 && x3590.has_value()) obj3580["document_kind"] = std::move(*x3590);
+    }
+    { const auto it3592 = v->find("authoring_fingerprint");
+      const bool pres3593 = (it3592 != v->end());
+      const std::size_t f3594 = iss.size();
+      JsValue x3595 = p789(pres3593 ? JsValue(*it3592) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3594) { if (pres3593) detail::prefix(iss, f3594, std::string("authoring_fingerprint")); else iss.resize(f3594); }
+      if (x3595.has_value()) obj3580["authoring_fingerprint"] = std::move(*x3595);
+    }
+    std::vector<std::string> un3596;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys77().contains(k)) continue;
+      un3596.push_back(k);
+    }
+    if (!un3596.empty()) {
+  { RawIssue ri3597;
+    ri3597.code = "unrecognized_keys";
+    ri3597.keys = std::move(un3596);
+    ri3597.input = v;
+    iss.push_back(std::move(ri3597)); }
+    }
+    v = std::move(obj3580);
+  }
   return v;
 }
 static JsValue p789(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p790(std::move(v), iss); }
+  if (v.has_value()) { v = p124(std::move(v), iss); }
   return v;
 }
 static JsValue p790(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p455(std::move(v), iss); }
+  if (v.has_value()) { v = p791(std::move(v), iss); }
   return v;
 }
 static JsValue p791(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p792(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3644;
+    ri3644.code = "invalid_type";
+    ri3644.expected = "array";
+    ri3644.input = v;
+    iss.push_back(std::move(ri3644)); }
+  } else {
+    nlohmann::json arr3640 = nlohmann::json::array();
+    for (std::size_t i3641 = 0; i3641 < v->size(); ++i3641) {
+      const std::size_t f3642 = iss.size();
+      JsValue x3643 = p792(JsValue((*v)[i3641]), iss);
+      if (iss.size() > f3642) detail::prefix(iss, f3642, static_cast<std::int64_t>(i3641));
+      arr3640.push_back(x3643.has_value() ? std::move(*x3643) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3640);
+  }
   return v;
 }
 static JsValue p792(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3671;
-    ri3671.code = "invalid_type";
-    ri3671.expected = "array";
-    ri3671.input = v;
-    iss.push_back(std::move(ri3671)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3607;
+    ri3607.code = "invalid_type";
+    ri3607.expected = "object";
+    ri3607.input = v;
+    iss.push_back(std::move(ri3607)); }
   } else {
-    nlohmann::json arr3667 = nlohmann::json::array();
-    for (std::size_t i3668 = 0; i3668 < v->size(); ++i3668) {
-      const std::size_t f3669 = iss.size();
-      JsValue x3670 = p793(JsValue((*v)[i3668]), iss);
-      if (iss.size() > f3669) detail::prefix(iss, f3669, static_cast<std::int64_t>(i3668));
-      arr3667.push_back(x3670.has_value() ? std::move(*x3670) : nlohmann::json(nullptr));
+    nlohmann::json obj3606 = nlohmann::json::object();
+    { const auto it3608 = v->find("id");
+      const bool pres3609 = (it3608 != v->end());
+      const std::size_t f3610 = iss.size();
+      JsValue x3611 = p436(pres3609 ? JsValue(*it3608) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3610) { detail::prefix(iss, f3610, std::string("id")); }
+      else if (!pres3609) {
+  { RawIssue ri3612;
+    ri3612.code = "invalid_type";
+    ri3612.expected = "nonoptional";
+    ri3612.path = {std::string("id")};
+    ri3612.input = std::nullopt;
+    iss.push_back(std::move(ri3612)); }
+      }
+      if (pres3609 && x3611.has_value()) obj3606["id"] = std::move(*x3611);
     }
-    v = std::move(arr3667);
+    { const auto it3613 = v->find("label");
+      const bool pres3614 = (it3613 != v->end());
+      const std::size_t f3615 = iss.size();
+      JsValue x3616 = p437(pres3614 ? JsValue(*it3613) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3615) { detail::prefix(iss, f3615, std::string("label")); }
+      else if (!pres3614) {
+  { RawIssue ri3617;
+    ri3617.code = "invalid_type";
+    ri3617.expected = "nonoptional";
+    ri3617.path = {std::string("label")};
+    ri3617.input = std::nullopt;
+    iss.push_back(std::move(ri3617)); }
+      }
+      if (pres3614 && x3616.has_value()) obj3606["label"] = std::move(*x3616);
+    }
+    { const auto it3618 = v->find("line");
+      const bool pres3619 = (it3618 != v->end());
+      const std::size_t f3620 = iss.size();
+      JsValue x3621 = p438(pres3619 ? JsValue(*it3618) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3620) { detail::prefix(iss, f3620, std::string("line")); }
+      else if (!pres3619) {
+  { RawIssue ri3622;
+    ri3622.code = "invalid_type";
+    ri3622.expected = "nonoptional";
+    ri3622.path = {std::string("line")};
+    ri3622.input = std::nullopt;
+    iss.push_back(std::move(ri3622)); }
+      }
+      if (pres3619 && x3621.has_value()) obj3606["line"] = std::move(*x3621);
+    }
+    { const auto it3623 = v->find("duration_seconds");
+      const bool pres3624 = (it3623 != v->end());
+      const std::size_t f3625 = iss.size();
+      JsValue x3626 = p793(pres3624 ? JsValue(*it3623) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3625) { if (pres3624) detail::prefix(iss, f3625, std::string("duration_seconds")); else iss.resize(f3625); }
+      if (x3626.has_value()) obj3606["duration_seconds"] = std::move(*x3626);
+    }
+    { const auto it3632 = v->find("entity_ids");
+      const bool pres3633 = (it3632 != v->end());
+      const std::size_t f3634 = iss.size();
+      JsValue x3635 = p794(pres3633 ? JsValue(*it3632) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3634) { if (pres3633) detail::prefix(iss, f3634, std::string("entity_ids")); else iss.resize(f3634); }
+      if (x3635.has_value()) obj3606["entity_ids"] = std::move(*x3635);
+    }
+    { const auto it3636 = v->find("shot_id");
+      const bool pres3637 = (it3636 != v->end());
+      const std::size_t f3638 = iss.size();
+      JsValue x3639 = p796(pres3637 ? JsValue(*it3636) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3638) { if (pres3637) detail::prefix(iss, f3638, std::string("shot_id")); else iss.resize(f3638); }
+      if (x3639.has_value()) obj3606["shot_id"] = std::move(*x3639);
+    }
+    for (const auto& [k, val] : v->items()) {
+      if (k == "__proto__" || kKeys62().contains(k)) continue;
+      obj3606[k] = val;
+    }
+    v = std::move(obj3606);
   }
   return v;
 }
 static JsValue p793(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3600;
-    ri3600.code = "invalid_type";
-    ri3600.expected = "object";
-    ri3600.input = v;
-    iss.push_back(std::move(ri3600)); }
-  } else {
-    nlohmann::json obj3599 = nlohmann::json::object();
-    { const auto it3601 = v->find("prompt");
-      const bool pres3602 = (it3601 != v->end());
-      const std::size_t f3603 = iss.size();
-      JsValue x3604 = p778(pres3602 ? JsValue(*it3601) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3603) detail::prefix(iss, f3603, std::string("prompt"));
-      if (x3604.has_value()) obj3599["prompt"] = std::move(*x3604);
-    }
-    { const auto it3605 = v->find("duration_seconds");
-      const bool pres3606 = (it3605 != v->end());
-      const std::size_t f3607 = iss.size();
-      JsValue x3608 = p779(pres3606 ? JsValue(*it3605) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3607) { if (pres3606) detail::prefix(iss, f3607, std::string("duration_seconds")); else iss.resize(f3607); }
-      if (x3608.has_value()) obj3599["duration_seconds"] = std::move(*x3608);
-    }
-    { const auto it3609 = v->find("aspect_ratio");
-      const bool pres3610 = (it3609 != v->end());
-      const std::size_t f3611 = iss.size();
-      JsValue x3612 = p781(pres3610 ? JsValue(*it3609) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3611) { if (pres3610) detail::prefix(iss, f3611, std::string("aspect_ratio")); else iss.resize(f3611); }
-      if (x3612.has_value()) obj3599["aspect_ratio"] = std::move(*x3612);
-    }
-    { const auto it3613 = v->find("resolution");
-      const bool pres3614 = (it3613 != v->end());
-      const std::size_t f3615 = iss.size();
-      JsValue x3616 = p783(pres3614 ? JsValue(*it3613) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3615) { if (pres3614) detail::prefix(iss, f3615, std::string("resolution")); else iss.resize(f3615); }
-      if (x3616.has_value()) obj3599["resolution"] = std::move(*x3616);
-    }
-    { const auto it3617 = v->find("model");
-      const bool pres3618 = (it3617 != v->end());
-      const std::size_t f3619 = iss.size();
-      JsValue x3620 = p785(pres3618 ? JsValue(*it3617) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3619) { if (pres3618) detail::prefix(iss, f3619, std::string("model")); else iss.resize(f3619); }
-      if (x3620.has_value()) obj3599["model"] = std::move(*x3620);
-    }
-    { const auto it3621 = v->find("reference_source");
-      const bool pres3622 = (it3621 != v->end());
-      const std::size_t f3623 = iss.size();
-      JsValue x3624 = p789(pres3622 ? JsValue(*it3621) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3623) { if (pres3622) detail::prefix(iss, f3623, std::string("reference_source")); else iss.resize(f3623); }
-      if (x3624.has_value()) obj3599["reference_source"] = std::move(*x3624);
-    }
-    { const auto it3625 = v->find("id");
-      const bool pres3626 = (it3625 != v->end());
-      const std::size_t f3627 = iss.size();
-      JsValue x3628 = p459(pres3626 ? JsValue(*it3625) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3627) { detail::prefix(iss, f3627, std::string("id")); }
-      else if (!pres3626) {
-  { RawIssue ri3629;
-    ri3629.code = "invalid_type";
-    ri3629.expected = "nonoptional";
-    ri3629.path = {std::string("id")};
-    ri3629.input = std::nullopt;
-    iss.push_back(std::move(ri3629)); }
-      }
-      if (pres3626 && x3628.has_value()) obj3599["id"] = std::move(*x3628);
-    }
-    { const auto it3642 = v->find("shot_ids");
-      const bool pres3643 = (it3642 != v->end());
-      const std::size_t f3644 = iss.size();
-      JsValue x3645 = p794(pres3643 ? JsValue(*it3642) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3644) { detail::prefix(iss, f3644, std::string("shot_ids")); }
-      else if (!pres3643) {
-  { RawIssue ri3646;
-    ri3646.code = "invalid_type";
-    ri3646.expected = "nonoptional";
-    ri3646.path = {std::string("shot_ids")};
-    ri3646.input = std::nullopt;
-    iss.push_back(std::move(ri3646)); }
-      }
-      if (pres3643 && x3645.has_value()) obj3599["shot_ids"] = std::move(*x3645);
-    }
-    { const auto it3652 = v->find("reference_shot_ids");
-      const bool pres3653 = (it3652 != v->end());
-      const std::size_t f3654 = iss.size();
-      JsValue x3655 = p795(pres3653 ? JsValue(*it3652) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3654) { if (pres3653) detail::prefix(iss, f3654, std::string("reference_shot_ids")); else iss.resize(f3654); }
-      if (x3655.has_value()) obj3599["reference_shot_ids"] = std::move(*x3655);
-    }
-    { const auto it3661 = v->find("reference_entity_ids");
-      const bool pres3662 = (it3661 != v->end());
-      const std::size_t f3663 = iss.size();
-      JsValue x3664 = p798(pres3662 ? JsValue(*it3661) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3663) { if (pres3662) detail::prefix(iss, f3663, std::string("reference_entity_ids")); else iss.resize(f3663); }
-      if (x3664.has_value()) obj3599["reference_entity_ids"] = std::move(*x3664);
-    }
-    std::vector<std::string> un3665;
-    for (const auto& [k, _val] : v->items()) {
-      if (k == "__proto__" || kKeys77().contains(k)) continue;
-      un3665.push_back(k);
-    }
-    if (!un3665.empty()) {
-  { RawIssue ri3666;
-    ri3666.code = "unrecognized_keys";
-    ri3666.keys = std::move(un3665);
-    ri3666.input = v;
-    iss.push_back(std::move(ri3666)); }
-    }
-    v = std::move(obj3599);
-  }
+  if (v.has_value()) { v = p440(std::move(v), iss); }
   return v;
 }
 static JsValue p794(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3634;
-    ri3634.code = "invalid_type";
-    ri3634.expected = "array";
-    ri3634.input = v;
-    iss.push_back(std::move(ri3634)); }
-  } else {
-    nlohmann::json arr3630 = nlohmann::json::array();
-    for (std::size_t i3631 = 0; i3631 < v->size(); ++i3631) {
-      const std::size_t f3632 = iss.size();
-      JsValue x3633 = p461(JsValue((*v)[i3631]), iss);
-      if (iss.size() > f3632) detail::prefix(iss, f3632, static_cast<std::int64_t>(i3631));
-      arr3630.push_back(x3633.has_value() ? std::move(*x3633) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3630);
-  }
-  bool ab3635 = detail::aborted(iss, from);
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t c3638 = iss.size();
-    const std::size_t len3636 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3636 < 2U) {
-    { RawIssue ri3637;
-      ri3637.code = "too_small";
-      ri3637.origin = detail::lengthOrigin(v);
-      ri3637.minimum = 2.0;
-      ri3637.inclusive = true;
-      ri3637.input = v;
-      ri3637.continueFlag = true;
-      iss.push_back(std::move(ri3637)); }
-    }
-    if (!ab3635 && iss.size() > c3638) ab3635 = detail::aborted(iss, c3638);
-  }
-  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
-    const std::size_t len3639 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
-    if (len3639 > 5U) {
-    { RawIssue ri3640;
-      ri3640.code = "too_big";
-      ri3640.origin = detail::lengthOrigin(v);
-      ri3640.maximum = 5.0;
-      ri3640.inclusive = true;
-      ri3640.input = v;
-      ri3640.continueFlag = true;
-      iss.push_back(std::move(ri3640)); }
-    }
-  }
+  if (v.has_value()) { v = p795(std::move(v), iss); }
   return v;
 }
 static JsValue p795(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p796(std::move(v), iss); }
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3631;
+    ri3631.code = "invalid_type";
+    ri3631.expected = "array";
+    ri3631.input = v;
+    iss.push_back(std::move(ri3631)); }
+  } else {
+    nlohmann::json arr3627 = nlohmann::json::array();
+    for (std::size_t i3628 = 0; i3628 < v->size(); ++i3628) {
+      const std::size_t f3629 = iss.size();
+      JsValue x3630 = p443(JsValue((*v)[i3628]), iss);
+      if (iss.size() > f3629) detail::prefix(iss, f3629, static_cast<std::int64_t>(i3628));
+      arr3627.push_back(x3630.has_value() ? std::move(*x3630) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3627);
+  }
   return v;
 }
 static JsValue p796(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p797(std::move(v), iss); }
+  if (v.has_value()) { v = p797(std::move(v), iss); }
   return v;
 }
 static JsValue p797(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3651;
-    ri3651.code = "invalid_type";
-    ri3651.expected = "array";
-    ri3651.input = v;
-    iss.push_back(std::move(ri3651)); }
-  } else {
-    nlohmann::json arr3647 = nlohmann::json::array();
-    for (std::size_t i3648 = 0; i3648 < v->size(); ++i3648) {
-      const std::size_t f3649 = iss.size();
-      JsValue x3650 = p465(JsValue((*v)[i3648]), iss);
-      if (iss.size() > f3649) detail::prefix(iss, f3649, static_cast<std::int64_t>(i3648));
-      arr3647.push_back(x3650.has_value() ? std::move(*x3650) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3647);
-  }
+  if (!v.has_value() || !v->is_null()) { v = p446(std::move(v), iss); }
   return v;
 }
 static JsValue p798(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15703,26 +15717,74 @@ static JsValue p798(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p799(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p800(std::move(v), iss); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3650;
+    ri3650.code = "invalid_type";
+    ri3650.expected = "object";
+    ri3650.input = v;
+    iss.push_back(std::move(ri3650)); }
+  } else {
+    nlohmann::json obj3649 = nlohmann::json::object();
+    { const auto it3651 = v->find("prompt");
+      const bool pres3652 = (it3651 != v->end());
+      const std::size_t f3653 = iss.size();
+      JsValue x3654 = p800(pres3652 ? JsValue(*it3651) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3653) detail::prefix(iss, f3653, std::string("prompt"));
+      if (x3654.has_value()) obj3649["prompt"] = std::move(*x3654);
+    }
+    { const auto it3655 = v->find("duration_seconds");
+      const bool pres3656 = (it3655 != v->end());
+      const std::size_t f3657 = iss.size();
+      JsValue x3658 = p801(pres3656 ? JsValue(*it3655) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3657) { if (pres3656) detail::prefix(iss, f3657, std::string("duration_seconds")); else iss.resize(f3657); }
+      if (x3658.has_value()) obj3649["duration_seconds"] = std::move(*x3658);
+    }
+    { const auto it3659 = v->find("aspect_ratio");
+      const bool pres3660 = (it3659 != v->end());
+      const std::size_t f3661 = iss.size();
+      JsValue x3662 = p803(pres3660 ? JsValue(*it3659) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3661) { if (pres3660) detail::prefix(iss, f3661, std::string("aspect_ratio")); else iss.resize(f3661); }
+      if (x3662.has_value()) obj3649["aspect_ratio"] = std::move(*x3662);
+    }
+    { const auto it3663 = v->find("resolution");
+      const bool pres3664 = (it3663 != v->end());
+      const std::size_t f3665 = iss.size();
+      JsValue x3666 = p805(pres3664 ? JsValue(*it3663) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3665) { if (pres3664) detail::prefix(iss, f3665, std::string("resolution")); else iss.resize(f3665); }
+      if (x3666.has_value()) obj3649["resolution"] = std::move(*x3666);
+    }
+    { const auto it3685 = v->find("model");
+      const bool pres3686 = (it3685 != v->end());
+      const std::size_t f3687 = iss.size();
+      JsValue x3688 = p807(pres3686 ? JsValue(*it3685) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3687) { if (pres3686) detail::prefix(iss, f3687, std::string("model")); else iss.resize(f3687); }
+      if (x3688.has_value()) obj3649["model"] = std::move(*x3688);
+    }
+    { const auto it3689 = v->find("reference_source");
+      const bool pres3690 = (it3689 != v->end());
+      const std::size_t f3691 = iss.size();
+      JsValue x3692 = p811(pres3690 ? JsValue(*it3689) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3691) { if (pres3690) detail::prefix(iss, f3691, std::string("reference_source")); else iss.resize(f3691); }
+      if (x3692.has_value()) obj3649["reference_source"] = std::move(*x3692);
+    }
+    std::vector<std::string> un3693;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys78().contains(k)) continue;
+      un3693.push_back(k);
+    }
+    if (!un3693.empty()) {
+  { RawIssue ri3694;
+    ri3694.code = "unrecognized_keys";
+    ri3694.keys = std::move(un3693);
+    ri3694.input = v;
+    iss.push_back(std::move(ri3694)); }
+    }
+    v = std::move(obj3649);
+  }
   return v;
 }
 static JsValue p800(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_array()) {
-  { RawIssue ri3660;
-    ri3660.code = "invalid_type";
-    ri3660.expected = "array";
-    ri3660.input = v;
-    iss.push_back(std::move(ri3660)); }
-  } else {
-    nlohmann::json arr3656 = nlohmann::json::array();
-    for (std::size_t i3657 = 0; i3657 < v->size(); ++i3657) {
-      const std::size_t f3658 = iss.size();
-      JsValue x3659 = p469(JsValue((*v)[i3657]), iss);
-      if (iss.size() > f3658) detail::prefix(iss, f3658, static_cast<std::int64_t>(i3657));
-      arr3656.push_back(x3659.has_value() ? std::move(*x3659) : nlohmann::json(nullptr));
-    }
-    v = std::move(arr3656);
-  }
+  if (!v.has_value()) { v = kDef56(); } else { v = p450(std::move(v), iss); if (!v.has_value()) v = kDef56(); }
   return v;
 }
 static JsValue p801(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -15730,299 +15792,105 @@ static JsValue p801(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p802(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_null()) { v = p803(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p453(std::move(v), iss); }
   return v;
 }
 static JsValue p803(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri3682;
-    ri3682.code = "invalid_type";
-    ri3682.expected = "string";
-    ri3682.input = v;
-    iss.push_back(std::move(ri3682)); }
-  }
+  if (v.has_value()) { v = p804(std::move(v), iss); }
   return v;
 }
 static JsValue p804(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3691;
-    ri3691.code = "invalid_type";
-    ri3691.expected = "object";
-    ri3691.input = v;
-    iss.push_back(std::move(ri3691)); }
-  } else {
-    nlohmann::json obj3690 = nlohmann::json::object();
-    { const auto it3692 = v->find("name");
-      const bool pres3693 = (it3692 != v->end());
-      const std::size_t f3694 = iss.size();
-      JsValue x3695 = p486(pres3693 ? JsValue(*it3692) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3694) { if (pres3693) detail::prefix(iss, f3694, std::string("name")); else iss.resize(f3694); }
-      if (x3695.has_value()) obj3690["name"] = std::move(*x3695);
-    }
-    { const auto it3696 = v->find("document");
-      const bool pres3697 = (it3696 != v->end());
-      const std::size_t f3698 = iss.size();
-      JsValue x3699 = p488(pres3697 ? JsValue(*it3696) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3698) { if (pres3697) detail::prefix(iss, f3698, std::string("document")); else iss.resize(f3698); }
-      if (x3699.has_value()) obj3690["document"] = std::move(*x3699);
-    }
-    { const auto it3700 = v->find("timelineId");
-      const bool pres3701 = (it3700 != v->end());
-      const std::size_t f3702 = iss.size();
-      JsValue x3703 = p801(pres3701 ? JsValue(*it3700) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3702) { if (pres3701) detail::prefix(iss, f3702, std::string("timelineId")); else iss.resize(f3702); }
-      if (x3703.has_value()) obj3690["timelineId"] = std::move(*x3703);
-    }
-    { const auto it3705 = v->find("id");
-      const bool pres3706 = (it3705 != v->end());
-      const std::size_t f3707 = iss.size();
-      JsValue x3708 = p805(pres3706 ? JsValue(*it3705) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3707) { detail::prefix(iss, f3707, std::string("id")); }
-      else if (!pres3706) {
-  { RawIssue ri3709;
-    ri3709.code = "invalid_type";
-    ri3709.expected = "nonoptional";
-    ri3709.path = {std::string("id")};
-    ri3709.input = std::nullopt;
-    iss.push_back(std::move(ri3709)); }
-      }
-      if (pres3706 && x3708.has_value()) obj3690["id"] = std::move(*x3708);
-    }
-    { const auto it3711 = v->find("baseUpdatedAt");
-      const bool pres3712 = (it3711 != v->end());
-      const std::size_t f3713 = iss.size();
-      JsValue x3714 = p806(pres3712 ? JsValue(*it3711) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3713) { if (pres3712) detail::prefix(iss, f3713, std::string("baseUpdatedAt")); else iss.resize(f3713); }
-      if (x3714.has_value()) obj3690["baseUpdatedAt"] = std::move(*x3714);
-    }
-    { const auto it3719 = v->find("editingInstance");
-      const bool pres3720 = (it3719 != v->end());
-      const std::size_t f3721 = iss.size();
-      JsValue x3722 = p808(pres3720 ? JsValue(*it3719) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3721) { if (pres3720) detail::prefix(iss, f3721, std::string("editingInstance")); else iss.resize(f3721); }
-      if (x3722.has_value()) obj3690["editingInstance"] = std::move(*x3722);
-    }
-    { const auto it3727 = v->find("mutationId");
-      const bool pres3728 = (it3727 != v->end());
-      const std::size_t f3729 = iss.size();
-      JsValue x3730 = p810(pres3728 ? JsValue(*it3727) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3729) { if (pres3728) detail::prefix(iss, f3729, std::string("mutationId")); else iss.resize(f3729); }
-      if (x3730.has_value()) obj3690["mutationId"] = std::move(*x3730);
-    }
-    v = std::move(obj3690);
-  }
-  bool ab3731 = detail::aborted(iss, from);
-  if (!ab3731) {
-    if (!rules::someFieldSet(std::vector<std::string>{"name", "document", "timelineId"}, v)) {
-    { RawIssue ri3732;
-      ri3732.code = "custom";
-      ri3732.path = {};
-      ri3732.input = v;
-      ri3732.continueFlag = true;
-      ri3732.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("At least one field must be provided"); };
-      iss.push_back(std::move(ri3732)); }
-    }
-  }
+  if (!v.has_value() || !v->is_null()) { v = p456(std::move(v), iss); }
   return v;
 }
 static JsValue p805(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri3704;
-    ri3704.code = "invalid_type";
-    ri3704.expected = "string";
-    ri3704.input = v;
-    iss.push_back(std::move(ri3704)); }
-  }
+  if (v.has_value()) { v = p806(std::move(v), iss); }
   return v;
 }
 static JsValue p806(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p807(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p459(std::move(v), iss); }
   return v;
 }
 static JsValue p807(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri3710;
-    ri3710.code = "invalid_type";
-    ri3710.expected = "string";
-    ri3710.input = v;
-    iss.push_back(std::move(ri3710)); }
-  }
+  if (v.has_value()) { v = p808(std::move(v), iss); }
   return v;
 }
 static JsValue p808(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p809(std::move(v), iss); }
+  if (!v.has_value() || !v->is_null()) { v = p809(std::move(v), iss); }
   return v;
 }
 static JsValue p809(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri3715;
-    ri3715.code = "invalid_type";
-    ri3715.expected = "string";
-    ri3715.input = v;
-    iss.push_back(std::move(ri3715)); }
-  }
-  bool ab3716 = detail::aborted(iss, from);
-  if (!ab3716) {
-    if (!v.has_value() || !v->is_string() || !detail::matchRegex("/^[0-9a-f]{32}$/", v->get_ref<const std::string&>())) {
-    { RawIssue ri3717;
-      ri3717.code = "invalid_format";
-      ri3717.origin = "string";
-      ri3717.format = "regex";
-      ri3717.pattern = "/^[0-9a-f]{32}$/";
-      ri3717.input = v;
-      ri3717.continueFlag = true;
-      ri3717.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("An editing instance id is 32 lowercase hex characters"); };
-      iss.push_back(std::move(ri3717)); }
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3668;
+    ri3668.code = "invalid_type";
+    ri3668.expected = "object";
+    ri3668.input = v;
+    iss.push_back(std::move(ri3668)); }
+  } else {
+    nlohmann::json obj3667 = nlohmann::json::object();
+    { const auto it3669 = v->find("id");
+      const bool pres3670 = (it3669 != v->end());
+      const std::size_t f3671 = iss.size();
+      JsValue x3672 = p463(pres3670 ? JsValue(*it3669) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3671) { detail::prefix(iss, f3671, std::string("id")); }
+      else if (!pres3670) {
+  { RawIssue ri3673;
+    ri3673.code = "invalid_type";
+    ri3673.expected = "nonoptional";
+    ri3673.path = {std::string("id")};
+    ri3673.input = std::nullopt;
+    iss.push_back(std::move(ri3673)); }
+      }
+      if (pres3670 && x3672.has_value()) obj3667["id"] = std::move(*x3672);
     }
+    { const auto it3674 = v->find("provider");
+      const bool pres3675 = (it3674 != v->end());
+      const std::size_t f3676 = iss.size();
+      JsValue x3677 = p464(pres3675 ? JsValue(*it3674) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3676) { detail::prefix(iss, f3676, std::string("provider")); }
+      else if (!pres3675) {
+  { RawIssue ri3678;
+    ri3678.code = "invalid_type";
+    ri3678.expected = "nonoptional";
+    ri3678.path = {std::string("provider")};
+    ri3678.input = std::nullopt;
+    iss.push_back(std::move(ri3678)); }
+      }
+      if (pres3675 && x3677.has_value()) obj3667["provider"] = std::move(*x3677);
+    }
+    { const auto it3679 = v->find("name");
+      const bool pres3680 = (it3679 != v->end());
+      const std::size_t f3681 = iss.size();
+      JsValue x3682 = p810(pres3680 ? JsValue(*it3679) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3681) { if (pres3680) detail::prefix(iss, f3681, std::string("name")); else iss.resize(f3681); }
+      if (x3682.has_value()) obj3667["name"] = std::move(*x3682);
+    }
+    std::vector<std::string> un3683;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys75().contains(k)) continue;
+      un3683.push_back(k);
+    }
+    if (!un3683.empty()) {
+  { RawIssue ri3684;
+    ri3684.code = "unrecognized_keys";
+    ri3684.keys = std::move(un3683);
+    ri3684.input = v;
+    iss.push_back(std::move(ri3684)); }
+    }
+    v = std::move(obj3667);
   }
   return v;
 }
 static JsValue p810(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (v.has_value()) { v = p811(std::move(v), iss); }
+  if (v.has_value()) { v = p466(std::move(v), iss); }
   return v;
 }
 static JsValue p811(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  const std::size_t from = iss.size();
-  if (!v.has_value() || !v->is_string()) {
-  { RawIssue ri3723;
-    ri3723.code = "invalid_type";
-    ri3723.expected = "string";
-    ri3723.input = v;
-    iss.push_back(std::move(ri3723)); }
-  }
-  bool ab3724 = detail::aborted(iss, from);
-  if (!ab3724) {
-    if (!v.has_value() || !v->is_string() || !detail::matchRegex("/^[0-9a-f]{32}$/", v->get_ref<const std::string&>())) {
-    { RawIssue ri3725;
-      ri3725.code = "invalid_format";
-      ri3725.origin = "string";
-      ri3725.format = "regex";
-      ri3725.pattern = "/^[0-9a-f]{32}$/";
-      ri3725.input = v;
-      ri3725.continueFlag = true;
-      ri3725.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("A mutation id is 32 lowercase hex characters"); };
-      iss.push_back(std::move(ri3725)); }
-    }
-  }
+  if (v.has_value()) { v = p812(std::move(v), iss); }
   return v;
 }
 static JsValue p812(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  if (!v.has_value() || !v->is_object()) {
-  { RawIssue ri3735;
-    ri3735.code = "invalid_type";
-    ri3735.expected = "object";
-    ri3735.input = v;
-    iss.push_back(std::move(ri3735)); }
-  } else {
-    nlohmann::json obj3734 = nlohmann::json::object();
-    { const auto it3736 = v->find("id");
-      const bool pres3737 = (it3736 != v->end());
-      const std::size_t f3738 = iss.size();
-      JsValue x3739 = p471(pres3737 ? JsValue(*it3736) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3738) { detail::prefix(iss, f3738, std::string("id")); }
-      else if (!pres3737) {
-  { RawIssue ri3740;
-    ri3740.code = "invalid_type";
-    ri3740.expected = "nonoptional";
-    ri3740.path = {std::string("id")};
-    ri3740.input = std::nullopt;
-    iss.push_back(std::move(ri3740)); }
-      }
-      if (pres3737 && x3739.has_value()) obj3734["id"] = std::move(*x3739);
-    }
-    { const auto it3741 = v->find("projectId");
-      const bool pres3742 = (it3741 != v->end());
-      const std::size_t f3743 = iss.size();
-      JsValue x3744 = p472(pres3742 ? JsValue(*it3741) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3743) { detail::prefix(iss, f3743, std::string("projectId")); }
-      else if (!pres3742) {
-  { RawIssue ri3745;
-    ri3745.code = "invalid_type";
-    ri3745.expected = "nonoptional";
-    ri3745.path = {std::string("projectId")};
-    ri3745.input = std::nullopt;
-    iss.push_back(std::move(ri3745)); }
-      }
-      if (pres3742 && x3744.has_value()) obj3734["projectId"] = std::move(*x3744);
-    }
-    { const auto it3746 = v->find("name");
-      const bool pres3747 = (it3746 != v->end());
-      const std::size_t f3748 = iss.size();
-      JsValue x3749 = p473(pres3747 ? JsValue(*it3746) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3748) { detail::prefix(iss, f3748, std::string("name")); }
-      else if (!pres3747) {
-  { RawIssue ri3750;
-    ri3750.code = "invalid_type";
-    ri3750.expected = "nonoptional";
-    ri3750.path = {std::string("name")};
-    ri3750.input = std::nullopt;
-    iss.push_back(std::move(ri3750)); }
-      }
-      if (pres3747 && x3749.has_value()) obj3734["name"] = std::move(*x3749);
-    }
-    { const auto it3751 = v->find("document");
-      const bool pres3752 = (it3751 != v->end());
-      const std::size_t f3753 = iss.size();
-      JsValue x3754 = p0(pres3752 ? JsValue(*it3751) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3753) { detail::prefix(iss, f3753, std::string("document")); }
-      else if (!pres3752) {
-  { RawIssue ri3755;
-    ri3755.code = "invalid_type";
-    ri3755.expected = "nonoptional";
-    ri3755.path = {std::string("document")};
-    ri3755.input = std::nullopt;
-    iss.push_back(std::move(ri3755)); }
-      }
-      if (pres3752 && x3754.has_value()) obj3734["document"] = std::move(*x3754);
-    }
-    { const auto it3756 = v->find("timelineId");
-      const bool pres3757 = (it3756 != v->end());
-      const std::size_t f3758 = iss.size();
-      JsValue x3759 = p474(pres3757 ? JsValue(*it3756) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3758) { if (pres3757) detail::prefix(iss, f3758, std::string("timelineId")); else iss.resize(f3758); }
-      if (x3759.has_value()) obj3734["timelineId"] = std::move(*x3759);
-    }
-    { const auto it3760 = v->find("createdAt");
-      const bool pres3761 = (it3760 != v->end());
-      const std::size_t f3762 = iss.size();
-      JsValue x3763 = p476(pres3761 ? JsValue(*it3760) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3762) { detail::prefix(iss, f3762, std::string("createdAt")); }
-      else if (!pres3761) {
-  { RawIssue ri3764;
-    ri3764.code = "invalid_type";
-    ri3764.expected = "nonoptional";
-    ri3764.path = {std::string("createdAt")};
-    ri3764.input = std::nullopt;
-    iss.push_back(std::move(ri3764)); }
-      }
-      if (pres3761 && x3763.has_value()) obj3734["createdAt"] = std::move(*x3763);
-    }
-    { const auto it3765 = v->find("updatedAt");
-      const bool pres3766 = (it3765 != v->end());
-      const std::size_t f3767 = iss.size();
-      JsValue x3768 = p477(pres3766 ? JsValue(*it3765) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3767) { detail::prefix(iss, f3767, std::string("updatedAt")); }
-      else if (!pres3766) {
-  { RawIssue ri3769;
-    ri3769.code = "invalid_type";
-    ri3769.expected = "nonoptional";
-    ri3769.path = {std::string("updatedAt")};
-    ri3769.input = std::nullopt;
-    iss.push_back(std::move(ri3769)); }
-      }
-      if (pres3766 && x3768.has_value()) obj3734["updatedAt"] = std::move(*x3768);
-    }
-    { const auto it3772 = v->find("replayed");
-      const bool pres3773 = (it3772 != v->end());
-      const std::size_t f3774 = iss.size();
-      JsValue x3775 = p813(pres3773 ? JsValue(*it3772) : JsValue(std::nullopt), iss);
-      if (iss.size() > f3774) { if (pres3773) detail::prefix(iss, f3774, std::string("replayed")); else iss.resize(f3774); }
-      if (x3775.has_value()) obj3734["replayed"] = std::move(*x3775);
-    }
-    v = std::move(obj3734);
-  }
+  if (!v.has_value() || !v->is_null()) { v = p469(std::move(v), iss); }
   return v;
 }
 static JsValue p813(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
@@ -16030,16 +15898,553 @@ static JsValue p813(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
   return v;
 }
 static JsValue p814(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
-  bool ok3770 = false;
-  if (v.has_value()) {
-    for (const auto& allowed : kVals79()) { if (*v == allowed) { ok3770 = true; break; } }
-  }
-  if (!ok3770) {
+  if (!v.has_value() || !v->is_array()) {
   { RawIssue ri3771;
-    ri3771.code = "invalid_value";
-    ri3771.values = kVals79();
+    ri3771.code = "invalid_type";
+    ri3771.expected = "array";
     ri3771.input = v;
     iss.push_back(std::move(ri3771)); }
+  } else {
+    nlohmann::json arr3767 = nlohmann::json::array();
+    for (std::size_t i3768 = 0; i3768 < v->size(); ++i3768) {
+      const std::size_t f3769 = iss.size();
+      JsValue x3770 = p815(JsValue((*v)[i3768]), iss);
+      if (iss.size() > f3769) detail::prefix(iss, f3769, static_cast<std::int64_t>(i3768));
+      arr3767.push_back(x3770.has_value() ? std::move(*x3770) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3767);
+  }
+  return v;
+}
+static JsValue p815(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3700;
+    ri3700.code = "invalid_type";
+    ri3700.expected = "object";
+    ri3700.input = v;
+    iss.push_back(std::move(ri3700)); }
+  } else {
+    nlohmann::json obj3699 = nlohmann::json::object();
+    { const auto it3701 = v->find("prompt");
+      const bool pres3702 = (it3701 != v->end());
+      const std::size_t f3703 = iss.size();
+      JsValue x3704 = p800(pres3702 ? JsValue(*it3701) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3703) detail::prefix(iss, f3703, std::string("prompt"));
+      if (x3704.has_value()) obj3699["prompt"] = std::move(*x3704);
+    }
+    { const auto it3705 = v->find("duration_seconds");
+      const bool pres3706 = (it3705 != v->end());
+      const std::size_t f3707 = iss.size();
+      JsValue x3708 = p801(pres3706 ? JsValue(*it3705) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3707) { if (pres3706) detail::prefix(iss, f3707, std::string("duration_seconds")); else iss.resize(f3707); }
+      if (x3708.has_value()) obj3699["duration_seconds"] = std::move(*x3708);
+    }
+    { const auto it3709 = v->find("aspect_ratio");
+      const bool pres3710 = (it3709 != v->end());
+      const std::size_t f3711 = iss.size();
+      JsValue x3712 = p803(pres3710 ? JsValue(*it3709) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3711) { if (pres3710) detail::prefix(iss, f3711, std::string("aspect_ratio")); else iss.resize(f3711); }
+      if (x3712.has_value()) obj3699["aspect_ratio"] = std::move(*x3712);
+    }
+    { const auto it3713 = v->find("resolution");
+      const bool pres3714 = (it3713 != v->end());
+      const std::size_t f3715 = iss.size();
+      JsValue x3716 = p805(pres3714 ? JsValue(*it3713) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3715) { if (pres3714) detail::prefix(iss, f3715, std::string("resolution")); else iss.resize(f3715); }
+      if (x3716.has_value()) obj3699["resolution"] = std::move(*x3716);
+    }
+    { const auto it3717 = v->find("model");
+      const bool pres3718 = (it3717 != v->end());
+      const std::size_t f3719 = iss.size();
+      JsValue x3720 = p807(pres3718 ? JsValue(*it3717) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3719) { if (pres3718) detail::prefix(iss, f3719, std::string("model")); else iss.resize(f3719); }
+      if (x3720.has_value()) obj3699["model"] = std::move(*x3720);
+    }
+    { const auto it3721 = v->find("reference_source");
+      const bool pres3722 = (it3721 != v->end());
+      const std::size_t f3723 = iss.size();
+      JsValue x3724 = p811(pres3722 ? JsValue(*it3721) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3723) { if (pres3722) detail::prefix(iss, f3723, std::string("reference_source")); else iss.resize(f3723); }
+      if (x3724.has_value()) obj3699["reference_source"] = std::move(*x3724);
+    }
+    { const auto it3725 = v->find("id");
+      const bool pres3726 = (it3725 != v->end());
+      const std::size_t f3727 = iss.size();
+      JsValue x3728 = p473(pres3726 ? JsValue(*it3725) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3727) { detail::prefix(iss, f3727, std::string("id")); }
+      else if (!pres3726) {
+  { RawIssue ri3729;
+    ri3729.code = "invalid_type";
+    ri3729.expected = "nonoptional";
+    ri3729.path = {std::string("id")};
+    ri3729.input = std::nullopt;
+    iss.push_back(std::move(ri3729)); }
+      }
+      if (pres3726 && x3728.has_value()) obj3699["id"] = std::move(*x3728);
+    }
+    { const auto it3742 = v->find("shot_ids");
+      const bool pres3743 = (it3742 != v->end());
+      const std::size_t f3744 = iss.size();
+      JsValue x3745 = p816(pres3743 ? JsValue(*it3742) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3744) { detail::prefix(iss, f3744, std::string("shot_ids")); }
+      else if (!pres3743) {
+  { RawIssue ri3746;
+    ri3746.code = "invalid_type";
+    ri3746.expected = "nonoptional";
+    ri3746.path = {std::string("shot_ids")};
+    ri3746.input = std::nullopt;
+    iss.push_back(std::move(ri3746)); }
+      }
+      if (pres3743 && x3745.has_value()) obj3699["shot_ids"] = std::move(*x3745);
+    }
+    { const auto it3752 = v->find("reference_shot_ids");
+      const bool pres3753 = (it3752 != v->end());
+      const std::size_t f3754 = iss.size();
+      JsValue x3755 = p817(pres3753 ? JsValue(*it3752) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3754) { if (pres3753) detail::prefix(iss, f3754, std::string("reference_shot_ids")); else iss.resize(f3754); }
+      if (x3755.has_value()) obj3699["reference_shot_ids"] = std::move(*x3755);
+    }
+    { const auto it3761 = v->find("reference_entity_ids");
+      const bool pres3762 = (it3761 != v->end());
+      const std::size_t f3763 = iss.size();
+      JsValue x3764 = p820(pres3762 ? JsValue(*it3761) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3763) { if (pres3762) detail::prefix(iss, f3763, std::string("reference_entity_ids")); else iss.resize(f3763); }
+      if (x3764.has_value()) obj3699["reference_entity_ids"] = std::move(*x3764);
+    }
+    std::vector<std::string> un3765;
+    for (const auto& [k, _val] : v->items()) {
+      if (k == "__proto__" || kKeys79().contains(k)) continue;
+      un3765.push_back(k);
+    }
+    if (!un3765.empty()) {
+  { RawIssue ri3766;
+    ri3766.code = "unrecognized_keys";
+    ri3766.keys = std::move(un3765);
+    ri3766.input = v;
+    iss.push_back(std::move(ri3766)); }
+    }
+    v = std::move(obj3699);
+  }
+  return v;
+}
+static JsValue p816(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3734;
+    ri3734.code = "invalid_type";
+    ri3734.expected = "array";
+    ri3734.input = v;
+    iss.push_back(std::move(ri3734)); }
+  } else {
+    nlohmann::json arr3730 = nlohmann::json::array();
+    for (std::size_t i3731 = 0; i3731 < v->size(); ++i3731) {
+      const std::size_t f3732 = iss.size();
+      JsValue x3733 = p475(JsValue((*v)[i3731]), iss);
+      if (iss.size() > f3732) detail::prefix(iss, f3732, static_cast<std::int64_t>(i3731));
+      arr3730.push_back(x3733.has_value() ? std::move(*x3733) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3730);
+  }
+  bool ab3735 = detail::aborted(iss, from);
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t c3738 = iss.size();
+    const std::size_t len3736 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3736 < 2U) {
+    { RawIssue ri3737;
+      ri3737.code = "too_small";
+      ri3737.origin = detail::lengthOrigin(v);
+      ri3737.minimum = 2.0;
+      ri3737.inclusive = true;
+      ri3737.input = v;
+      ri3737.continueFlag = true;
+      iss.push_back(std::move(ri3737)); }
+    }
+    if (!ab3735 && iss.size() > c3738) ab3735 = detail::aborted(iss, c3738);
+  }
+  if (!detail::explicitlyAborted(iss, from) && v.has_value() && (v->is_string() || v->is_array())) {
+    const std::size_t len3739 = (v.has_value() && v->is_string()) ? detail::utf16Length(v->get_ref<const std::string&>()) : ((v.has_value() && v->is_array()) ? v->size() : 0U);
+    if (len3739 > 5U) {
+    { RawIssue ri3740;
+      ri3740.code = "too_big";
+      ri3740.origin = detail::lengthOrigin(v);
+      ri3740.maximum = 5.0;
+      ri3740.inclusive = true;
+      ri3740.input = v;
+      ri3740.continueFlag = true;
+      iss.push_back(std::move(ri3740)); }
+    }
+  }
+  return v;
+}
+static JsValue p817(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p818(std::move(v), iss); }
+  return v;
+}
+static JsValue p818(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p819(std::move(v), iss); }
+  return v;
+}
+static JsValue p819(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3751;
+    ri3751.code = "invalid_type";
+    ri3751.expected = "array";
+    ri3751.input = v;
+    iss.push_back(std::move(ri3751)); }
+  } else {
+    nlohmann::json arr3747 = nlohmann::json::array();
+    for (std::size_t i3748 = 0; i3748 < v->size(); ++i3748) {
+      const std::size_t f3749 = iss.size();
+      JsValue x3750 = p479(JsValue((*v)[i3748]), iss);
+      if (iss.size() > f3749) detail::prefix(iss, f3749, static_cast<std::int64_t>(i3748));
+      arr3747.push_back(x3750.has_value() ? std::move(*x3750) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3747);
+  }
+  return v;
+}
+static JsValue p820(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p821(std::move(v), iss); }
+  return v;
+}
+static JsValue p821(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p822(std::move(v), iss); }
+  return v;
+}
+static JsValue p822(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_array()) {
+  { RawIssue ri3760;
+    ri3760.code = "invalid_type";
+    ri3760.expected = "array";
+    ri3760.input = v;
+    iss.push_back(std::move(ri3760)); }
+  } else {
+    nlohmann::json arr3756 = nlohmann::json::array();
+    for (std::size_t i3757 = 0; i3757 < v->size(); ++i3757) {
+      const std::size_t f3758 = iss.size();
+      JsValue x3759 = p483(JsValue((*v)[i3757]), iss);
+      if (iss.size() > f3758) detail::prefix(iss, f3758, static_cast<std::int64_t>(i3757));
+      arr3756.push_back(x3759.has_value() ? std::move(*x3759) : nlohmann::json(nullptr));
+    }
+    v = std::move(arr3756);
+  }
+  return v;
+}
+static JsValue p823(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p824(std::move(v), iss); }
+  return v;
+}
+static JsValue p824(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_null()) { v = p825(std::move(v), iss); }
+  return v;
+}
+static JsValue p825(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri3782;
+    ri3782.code = "invalid_type";
+    ri3782.expected = "string";
+    ri3782.input = v;
+    iss.push_back(std::move(ri3782)); }
+  }
+  return v;
+}
+static JsValue p826(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3791;
+    ri3791.code = "invalid_type";
+    ri3791.expected = "object";
+    ri3791.input = v;
+    iss.push_back(std::move(ri3791)); }
+  } else {
+    nlohmann::json obj3790 = nlohmann::json::object();
+    { const auto it3792 = v->find("name");
+      const bool pres3793 = (it3792 != v->end());
+      const std::size_t f3794 = iss.size();
+      JsValue x3795 = p500(pres3793 ? JsValue(*it3792) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3794) { if (pres3793) detail::prefix(iss, f3794, std::string("name")); else iss.resize(f3794); }
+      if (x3795.has_value()) obj3790["name"] = std::move(*x3795);
+    }
+    { const auto it3796 = v->find("document");
+      const bool pres3797 = (it3796 != v->end());
+      const std::size_t f3798 = iss.size();
+      JsValue x3799 = p502(pres3797 ? JsValue(*it3796) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3798) { if (pres3797) detail::prefix(iss, f3798, std::string("document")); else iss.resize(f3798); }
+      if (x3799.has_value()) obj3790["document"] = std::move(*x3799);
+    }
+    { const auto it3800 = v->find("timelineId");
+      const bool pres3801 = (it3800 != v->end());
+      const std::size_t f3802 = iss.size();
+      JsValue x3803 = p823(pres3801 ? JsValue(*it3800) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3802) { if (pres3801) detail::prefix(iss, f3802, std::string("timelineId")); else iss.resize(f3802); }
+      if (x3803.has_value()) obj3790["timelineId"] = std::move(*x3803);
+    }
+    { const auto it3805 = v->find("id");
+      const bool pres3806 = (it3805 != v->end());
+      const std::size_t f3807 = iss.size();
+      JsValue x3808 = p827(pres3806 ? JsValue(*it3805) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3807) { detail::prefix(iss, f3807, std::string("id")); }
+      else if (!pres3806) {
+  { RawIssue ri3809;
+    ri3809.code = "invalid_type";
+    ri3809.expected = "nonoptional";
+    ri3809.path = {std::string("id")};
+    ri3809.input = std::nullopt;
+    iss.push_back(std::move(ri3809)); }
+      }
+      if (pres3806 && x3808.has_value()) obj3790["id"] = std::move(*x3808);
+    }
+    { const auto it3811 = v->find("baseUpdatedAt");
+      const bool pres3812 = (it3811 != v->end());
+      const std::size_t f3813 = iss.size();
+      JsValue x3814 = p828(pres3812 ? JsValue(*it3811) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3813) { if (pres3812) detail::prefix(iss, f3813, std::string("baseUpdatedAt")); else iss.resize(f3813); }
+      if (x3814.has_value()) obj3790["baseUpdatedAt"] = std::move(*x3814);
+    }
+    { const auto it3819 = v->find("editingInstance");
+      const bool pres3820 = (it3819 != v->end());
+      const std::size_t f3821 = iss.size();
+      JsValue x3822 = p830(pres3820 ? JsValue(*it3819) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3821) { if (pres3820) detail::prefix(iss, f3821, std::string("editingInstance")); else iss.resize(f3821); }
+      if (x3822.has_value()) obj3790["editingInstance"] = std::move(*x3822);
+    }
+    { const auto it3827 = v->find("mutationId");
+      const bool pres3828 = (it3827 != v->end());
+      const std::size_t f3829 = iss.size();
+      JsValue x3830 = p832(pres3828 ? JsValue(*it3827) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3829) { if (pres3828) detail::prefix(iss, f3829, std::string("mutationId")); else iss.resize(f3829); }
+      if (x3830.has_value()) obj3790["mutationId"] = std::move(*x3830);
+    }
+    v = std::move(obj3790);
+  }
+  bool ab3831 = detail::aborted(iss, from);
+  if (!ab3831) {
+    if (!rules::someFieldSet(std::vector<std::string>{"name", "document", "timelineId"}, v)) {
+    { RawIssue ri3832;
+      ri3832.code = "custom";
+      ri3832.path = {};
+      ri3832.input = v;
+      ri3832.continueFlag = true;
+      ri3832.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("At least one field must be provided"); };
+      iss.push_back(std::move(ri3832)); }
+    }
+  }
+  return v;
+}
+static JsValue p827(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri3804;
+    ri3804.code = "invalid_type";
+    ri3804.expected = "string";
+    ri3804.input = v;
+    iss.push_back(std::move(ri3804)); }
+  }
+  return v;
+}
+static JsValue p828(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p829(std::move(v), iss); }
+  return v;
+}
+static JsValue p829(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri3810;
+    ri3810.code = "invalid_type";
+    ri3810.expected = "string";
+    ri3810.input = v;
+    iss.push_back(std::move(ri3810)); }
+  }
+  return v;
+}
+static JsValue p830(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p831(std::move(v), iss); }
+  return v;
+}
+static JsValue p831(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri3815;
+    ri3815.code = "invalid_type";
+    ri3815.expected = "string";
+    ri3815.input = v;
+    iss.push_back(std::move(ri3815)); }
+  }
+  bool ab3816 = detail::aborted(iss, from);
+  if (!ab3816) {
+    if (!v.has_value() || !v->is_string() || !detail::matchRegex("/^[0-9a-f]{32}$/", v->get_ref<const std::string&>())) {
+    { RawIssue ri3817;
+      ri3817.code = "invalid_format";
+      ri3817.origin = "string";
+      ri3817.format = "regex";
+      ri3817.pattern = "/^[0-9a-f]{32}$/";
+      ri3817.input = v;
+      ri3817.continueFlag = true;
+      ri3817.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("An editing instance id is 32 lowercase hex characters"); };
+      iss.push_back(std::move(ri3817)); }
+    }
+  }
+  return v;
+}
+static JsValue p832(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p833(std::move(v), iss); }
+  return v;
+}
+static JsValue p833(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  const std::size_t from = iss.size();
+  if (!v.has_value() || !v->is_string()) {
+  { RawIssue ri3823;
+    ri3823.code = "invalid_type";
+    ri3823.expected = "string";
+    ri3823.input = v;
+    iss.push_back(std::move(ri3823)); }
+  }
+  bool ab3824 = detail::aborted(iss, from);
+  if (!ab3824) {
+    if (!v.has_value() || !v->is_string() || !detail::matchRegex("/^[0-9a-f]{32}$/", v->get_ref<const std::string&>())) {
+    { RawIssue ri3825;
+      ri3825.code = "invalid_format";
+      ri3825.origin = "string";
+      ri3825.format = "regex";
+      ri3825.pattern = "/^[0-9a-f]{32}$/";
+      ri3825.input = v;
+      ri3825.continueFlag = true;
+      ri3825.customMessage = [](const RawIssue&) -> std::optional<std::string> { return std::string("A mutation id is 32 lowercase hex characters"); };
+      iss.push_back(std::move(ri3825)); }
+    }
+  }
+  return v;
+}
+static JsValue p834(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (!v.has_value() || !v->is_object()) {
+  { RawIssue ri3835;
+    ri3835.code = "invalid_type";
+    ri3835.expected = "object";
+    ri3835.input = v;
+    iss.push_back(std::move(ri3835)); }
+  } else {
+    nlohmann::json obj3834 = nlohmann::json::object();
+    { const auto it3836 = v->find("id");
+      const bool pres3837 = (it3836 != v->end());
+      const std::size_t f3838 = iss.size();
+      JsValue x3839 = p485(pres3837 ? JsValue(*it3836) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3838) { detail::prefix(iss, f3838, std::string("id")); }
+      else if (!pres3837) {
+  { RawIssue ri3840;
+    ri3840.code = "invalid_type";
+    ri3840.expected = "nonoptional";
+    ri3840.path = {std::string("id")};
+    ri3840.input = std::nullopt;
+    iss.push_back(std::move(ri3840)); }
+      }
+      if (pres3837 && x3839.has_value()) obj3834["id"] = std::move(*x3839);
+    }
+    { const auto it3841 = v->find("projectId");
+      const bool pres3842 = (it3841 != v->end());
+      const std::size_t f3843 = iss.size();
+      JsValue x3844 = p486(pres3842 ? JsValue(*it3841) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3843) { detail::prefix(iss, f3843, std::string("projectId")); }
+      else if (!pres3842) {
+  { RawIssue ri3845;
+    ri3845.code = "invalid_type";
+    ri3845.expected = "nonoptional";
+    ri3845.path = {std::string("projectId")};
+    ri3845.input = std::nullopt;
+    iss.push_back(std::move(ri3845)); }
+      }
+      if (pres3842 && x3844.has_value()) obj3834["projectId"] = std::move(*x3844);
+    }
+    { const auto it3846 = v->find("name");
+      const bool pres3847 = (it3846 != v->end());
+      const std::size_t f3848 = iss.size();
+      JsValue x3849 = p487(pres3847 ? JsValue(*it3846) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3848) { detail::prefix(iss, f3848, std::string("name")); }
+      else if (!pres3847) {
+  { RawIssue ri3850;
+    ri3850.code = "invalid_type";
+    ri3850.expected = "nonoptional";
+    ri3850.path = {std::string("name")};
+    ri3850.input = std::nullopt;
+    iss.push_back(std::move(ri3850)); }
+      }
+      if (pres3847 && x3849.has_value()) obj3834["name"] = std::move(*x3849);
+    }
+    { const auto it3851 = v->find("document");
+      const bool pres3852 = (it3851 != v->end());
+      const std::size_t f3853 = iss.size();
+      JsValue x3854 = p0(pres3852 ? JsValue(*it3851) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3853) { detail::prefix(iss, f3853, std::string("document")); }
+      else if (!pres3852) {
+  { RawIssue ri3855;
+    ri3855.code = "invalid_type";
+    ri3855.expected = "nonoptional";
+    ri3855.path = {std::string("document")};
+    ri3855.input = std::nullopt;
+    iss.push_back(std::move(ri3855)); }
+      }
+      if (pres3852 && x3854.has_value()) obj3834["document"] = std::move(*x3854);
+    }
+    { const auto it3856 = v->find("timelineId");
+      const bool pres3857 = (it3856 != v->end());
+      const std::size_t f3858 = iss.size();
+      JsValue x3859 = p488(pres3857 ? JsValue(*it3856) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3858) { if (pres3857) detail::prefix(iss, f3858, std::string("timelineId")); else iss.resize(f3858); }
+      if (x3859.has_value()) obj3834["timelineId"] = std::move(*x3859);
+    }
+    { const auto it3860 = v->find("createdAt");
+      const bool pres3861 = (it3860 != v->end());
+      const std::size_t f3862 = iss.size();
+      JsValue x3863 = p490(pres3861 ? JsValue(*it3860) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3862) { detail::prefix(iss, f3862, std::string("createdAt")); }
+      else if (!pres3861) {
+  { RawIssue ri3864;
+    ri3864.code = "invalid_type";
+    ri3864.expected = "nonoptional";
+    ri3864.path = {std::string("createdAt")};
+    ri3864.input = std::nullopt;
+    iss.push_back(std::move(ri3864)); }
+      }
+      if (pres3861 && x3863.has_value()) obj3834["createdAt"] = std::move(*x3863);
+    }
+    { const auto it3865 = v->find("updatedAt");
+      const bool pres3866 = (it3865 != v->end());
+      const std::size_t f3867 = iss.size();
+      JsValue x3868 = p491(pres3866 ? JsValue(*it3865) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3867) { detail::prefix(iss, f3867, std::string("updatedAt")); }
+      else if (!pres3866) {
+  { RawIssue ri3869;
+    ri3869.code = "invalid_type";
+    ri3869.expected = "nonoptional";
+    ri3869.path = {std::string("updatedAt")};
+    ri3869.input = std::nullopt;
+    iss.push_back(std::move(ri3869)); }
+      }
+      if (pres3866 && x3868.has_value()) obj3834["updatedAt"] = std::move(*x3868);
+    }
+    { const auto it3872 = v->find("replayed");
+      const bool pres3873 = (it3872 != v->end());
+      const std::size_t f3874 = iss.size();
+      JsValue x3875 = p835(pres3873 ? JsValue(*it3872) : JsValue(std::nullopt), iss);
+      if (iss.size() > f3874) { if (pres3873) detail::prefix(iss, f3874, std::string("replayed")); else iss.resize(f3874); }
+      if (x3875.has_value()) obj3834["replayed"] = std::move(*x3875);
+    }
+    v = std::move(obj3834);
+  }
+  return v;
+}
+static JsValue p835(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  if (v.has_value()) { v = p836(std::move(v), iss); }
+  return v;
+}
+static JsValue p836(JsValue v, [[maybe_unused]] std::vector<RawIssue>& iss) {
+  bool ok3870 = false;
+  if (v.has_value()) {
+    for (const auto& allowed : kVals81()) { if (*v == allowed) { ok3870 = true; break; } }
+  }
+  if (!ok3870) {
+  { RawIssue ri3871;
+    ri3871.code = "invalid_value";
+    ri3871.values = kVals81();
+    ri3871.input = v;
+    iss.push_back(std::move(ri3871)); }
   }
   return v;
 }
@@ -16054,42 +16459,42 @@ ValidationResult validate_storyboardDocument(const nlohmann::json& input) {
 }
 
 ValidationResult validate_storyboardResponse(const JsValue& input) {
-  return detail::runSchemaCheck(input, p470);
+  return detail::runSchemaCheck(input, p484);
 }
 ValidationResult validate_storyboardResponse(const nlohmann::json& input) {
   return validate_storyboardResponse(JsValue(input));
 }
 
 ValidationResult validate_storyboardListItem(const JsValue& input) {
-  return detail::runSchemaCheck(input, p478);
+  return detail::runSchemaCheck(input, p492);
 }
 ValidationResult validate_storyboardListItem(const nlohmann::json& input) {
   return validate_storyboardListItem(JsValue(input));
 }
 
 ValidationResult validate_storyboardListOutput(const JsValue& input) {
-  return detail::runSchemaCheck(input, p484);
+  return detail::runSchemaCheck(input, p498);
 }
 ValidationResult validate_storyboardListOutput(const nlohmann::json& input) {
   return validate_storyboardListOutput(JsValue(input));
 }
 
 ValidationResult validate_patchStoryboardInput(const JsValue& input) {
-  return detail::runSchemaCheck(input, p485);
+  return detail::runSchemaCheck(input, p499);
 }
 ValidationResult validate_patchStoryboardInput(const nlohmann::json& input) {
   return validate_patchStoryboardInput(JsValue(input));
 }
 
 ValidationResult validate_storyboardUpdateInput(const JsValue& input) {
-  return detail::runSchemaCheck(input, p804);
+  return detail::runSchemaCheck(input, p826);
 }
 ValidationResult validate_storyboardUpdateInput(const nlohmann::json& input) {
   return validate_storyboardUpdateInput(JsValue(input));
 }
 
 ValidationResult validate_storyboardUpdateOutput(const JsValue& input) {
-  return detail::runSchemaCheck(input, p812);
+  return detail::runSchemaCheck(input, p834);
 }
 ValidationResult validate_storyboardUpdateOutput(const nlohmann::json& input) {
   return validate_storyboardUpdateOutput(JsValue(input));

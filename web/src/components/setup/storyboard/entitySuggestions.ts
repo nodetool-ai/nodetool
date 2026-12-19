@@ -1,4 +1,10 @@
-import type { EntityKind, Screenplay } from "@nodetool-ai/protocol";
+import {
+  beatStartSeconds,
+  formatBeatTimecode,
+  type EntityKind,
+  type Screenplay,
+  type StoryboardBeat
+} from "@nodetool-ai/protocol";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
 
 export interface EntitySuggestion {
@@ -32,7 +38,7 @@ export const ENTITY_SUGGESTIONS_SCHEMA = {
 } as const;
 
 export const ENTITY_SUGGESTIONS_SYSTEM_PROMPT = [
-  "You are casting a storyboard from its finished screenplay.",
+  "You are casting a storyboard from its beat sheet or screenplay.",
   "Return only recurring or visually important characters, locations, and props that need consistent reference images.",
   "Do not return styles, generic objects, crowds, or one-off background details.",
   "The descriptor contains stable visual traits only.",
@@ -56,6 +62,27 @@ export const buildEntitySuggestionsPrompt = (screenplay: Screenplay): string => 
     screenplay.logline ? `Logline: ${screenplay.logline}` : "",
     scenes ? `Scenes:\n${scenes}` : "",
     `Shots:\n${shots}`
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+};
+
+export const buildEntitySuggestionsPromptFromBeats = (opts: {
+  title?: string;
+  brief?: string;
+  beats: readonly StoryboardBeat[];
+}): string => {
+  if (opts.beats.length === 0) {
+    return "";
+  }
+  const beatLines = opts.beats.map((beat, idx, all) => {
+    const tc = formatBeatTimecode(beatStartSeconds(all, idx));
+    return `${idx + 1}. [${tc}] ${beat.label}: ${beat.line}`;
+  });
+  return [
+    opts.title?.trim() ? `Title: ${opts.title.trim()}` : "",
+    opts.brief?.trim() ? `Brief: ${opts.brief.trim()}` : "",
+    `Beat sheet:\n${beatLines.join("\n")}`
   ]
     .filter(Boolean)
     .join("\n\n");

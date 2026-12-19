@@ -73,40 +73,52 @@ Call them only inside a render the user has already authorized.
 
 ## The loop
 
-1. **Find the board.** `list_storyboards`, or read `ui_context`. No board yet →
+Follow this order: **idea → beat sheet → references → storyboard → stills → clips**.
+
+1. **Idea & board.** `list_storyboards`, or read `ui_context`. No board yet →
    `create_storyboard {name, brief, style, aspect_ratio}`.
-2. **Cast the entities.** `list_entities` first. A new one needs an image asset —
-   `generate_image` or the user's upload — then
+2. **Beat sheet.** Outline the story spine before casting or directing shots:
+   `edit_storyboard` → `{op: "set_beats", beats: [{label, line, duration_seconds, entity_ids?}, ...]}`
+   (or `ui_storyboard_set_beats` on an open board) and set
+   `{op: "set_setup", stage: "beats"}` when pacing in guided setup. Keep each
+   beat to one concrete visual sentence naming the characters, locations, props
+   and styles the piece needs.
+3. **References (cast entities).** `list_entities` first. Create any missing
+   reference from the beat sheet — a new entity needs an image asset
+   (`generate_image` or the user's upload), then
    `create_entity {asset_id, kind, name, descriptor}`. **There is no create-from-text.**
-3. **Attach the cast to the board:** `edit_storyboard` → `{op: "set_board", entity_ids: [...]}`,
-   or `ui_storyboard_set_entities {storyboard_id, entity_ids}` on an open board.
-   Name matching only searches the board cast, so an entity cast nowhere seasons
-   nothing, no matter what the shots say. An id in a shot's own `entity_ids` is
-   added to the board cast when the board is read.
-4. **Pin the models.** `find_model` with `capability` `text_to_image`, then
-   `reference_to_video` (or `text_to_video` for a board with no cast images);
-   write both through
-   `{op: "set_board", image_model, video_model}`. There is no default — an unset
-   model fails the render rather than spending on a model nobody chose.
-5. **Direct.** One `{op: "add_shot", ...}` per shot. Report the shot count and
-   selected models. Continue to the stages authorized by the request. A board-only
-   request ends here. Honor any checkpoint the user requested.
-6. **Stills.** `render_storyboard_stills {storyboard_id}` — omit `targets` for every
+   Attach the cast to the board with `edit_storyboard` →
+   `{op: "set_board", entity_ids: [...]}` (or `ui_storyboard_set_entities` on an
+   open board) and set `{op: "set_setup", stage: "entities"}` when in guided
+   setup. Name matching only searches the board cast, so an entity cast nowhere
+   seasons nothing, no matter what the shots say. An id in a shot's own
+   `entity_ids` is added to the board cast when the board is read.
+4. **Storyboard (shots & models).** Pin models with `find_model` (`text_to_image`,
+   then `reference_to_video` or `text_to_video` for a board with no cast images)
+   and write both through `{op: "set_board", image_model, video_model}`. There is
+   no default — an unset model fails the render rather than spending on a model
+   nobody chose. Then turn the beat sheet + locked references into storyboard
+   shots with `direct_storyboard` (which reads `beats` and links each beat's
+   `shot_id` to its generated shot) or one `{op: "add_shot", ...}` per beat, and
+   mark `{op: "set_setup", stage: "done"}`. Report the shot count and selected
+   models. Continue to the stages authorized by the request. A board-only request
+   ends here. Honor any checkpoint the user requested.
+5. **Stills.** `render_storyboard_stills {storyboard_id}` — omit `targets` for every
    shot that still needs one. Cap 24 shots per call. Stills are the board's
    picture of each shot, for review. They never go to the video model (§ Stills
    are not video inputs).
-7. **Take selection, when requested.** Every render keeps the old still in
+6. **Take selection, when requested.** Every render keeps the old still in
    `keyframe_versions` and the old clip in `clip_versions`, and makes the new one
    selected. `edit_storyboard` → `{op: "select_version", target, kind: "keyframe"|"clip",
    version}` selects another (0-based, oldest first). Pause if the user reserved
    the pick for themselves in the takes gallery.
-8. **Clips.** `render_storyboard_clips {storyboard_id}` within the requested
+7. **Clips.** `render_storyboard_clips {storyboard_id}` within the requested
    generation scope and budget. Reuse prior authorization instead of asking again.
-9. **Revise one shot:** `revise_storyboard_clip {target, instruction}`. Needs an
+8. **Revise one shot:** `revise_storyboard_clip {target, instruction}`. Needs an
    existing clip; it is video-to-video and touches no other shot.
-10. **Cut.** `assemble_storyboard_timeline`, then `validate_timeline`. Re-running
-    rebuilds the same sequence in place and keeps tracks the board does not own.
-11. **Finish** with `edit_timeline` ops (**Tool contract** § Timeline, below).
+9. **Cut.** `assemble_storyboard_timeline`, then `validate_timeline`. Re-running
+   rebuilds the same sequence in place and keeps tracks the board does not own.
+10. **Finish** with `edit_timeline` ops (**Tool contract** § Timeline, below).
     Load `timeline-edit-ops` with `load_skill` for the full op list, the presets
     and the preview contract, and `motion-graphics` for the build loop. A repair
     on a delivered clip belongs to `nodetool-video-post`.

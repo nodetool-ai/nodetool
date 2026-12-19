@@ -32,6 +32,7 @@ import {
   clampShotCount,
   fallbackScreenplay,
   formatBeatTimecode,
+  linkBeatsToShots,
   parseScreenplay
 } from "@nodetool-ai/protocol";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
@@ -103,12 +104,12 @@ interface UseDirectScreenplayResult {
 }
 
 /**
- * Whether a setup stage is waiting for its screenplay: the idea step's
- * "Write shots" and the genre step both run the Director and move on to
- * review when it lands.
+ * Whether a legacy setup stage is waiting for its screenplay: the genre step
+ * moves on to review when a screenplay lands. The `beats` step advances to
+ * `entities` itself once `onReviewed` finishes.
  */
 const isAwaitingScreenplay = (stage: string | undefined): boolean =>
-  stage === "idea" || stage === "genre";
+  stage === "genre";
 
 const preserveNonDirectorIntent = (
   previous: Screenplay | null | undefined,
@@ -274,6 +275,13 @@ export const useDirectScreenplay = (): UseDirectScreenplayResult => {
             creativeContext
           );
           store.setScreenplay(boardId, screenplay);
+          const currentBeats = store.getBoard(boardId)?.beats;
+          if (currentBeats && currentBeats.length > 0) {
+            store.setBeats(
+              boardId,
+              linkBeatsToShots(currentBeats, screenplay.shots)
+            );
+          }
           recordDirection();
           setImportNotice(boardId, {
             kind: "fdx",
@@ -329,6 +337,13 @@ export const useDirectScreenplay = (): UseDirectScreenplayResult => {
         setUsedFallback(fell);
         const store = useStoryboardStore.getState();
         store.setScreenplay(boardId, screenplay);
+        const currentBeats = store.getBoard(boardId)?.beats;
+        if (currentBeats && currentBeats.length > 0) {
+          store.setBeats(
+            boardId,
+            linkBeatsToShots(currentBeats, screenplay.shots)
+          );
+        }
         recordDirection();
         if (imported && !imported.preserveWords) {
           // The source text is the brief the creator is looking at, so the

@@ -186,5 +186,67 @@ describe("storyboard beat sheet agent flow", () => {
     expect(seenPrompt).toContain("Beat sheet");
     expect(seenPrompt).toContain("[0:00] Hook (2s): Wave forms inside the washing machine.");
     expect(seenPrompt).toContain("[0:02] Loop (3s): Whirlpool drains into the tile floor.");
+
+    const afterDirect = (await getStoryboard.impl(run, {
+      storyboard_id: board.id
+    })) as {
+      beats: Array<{ id: string; shot_id?: string | null }>;
+      shots: Array<{ id: string }>;
+    };
+    expect(afterDirect.beats.map((b) => b.shot_id)).toEqual(
+      afterDirect.shots.map((s) => s.id)
+    );
+
+    // Live sync in edit_storyboard: update_beat updates linked shot,
+    // update_shot updates linked beat, remove_shot clears beat.shot_id.
+    await editStoryboard.impl(run, {
+      storyboard_id: board.id,
+      ops: [
+        {
+          op: "update_beat",
+          target: "0",
+          label: "Break",
+          line: "Door swings open on its own.",
+          duration_seconds: 5
+        }
+      ]
+    });
+    const afterBeatEdit = (await getStoryboard.impl(run, {
+      storyboard_id: board.id
+    })) as {
+      shots: Array<{ id: string; slug?: string; action: string; duration_seconds?: number }>;
+      beats: Array<{ id: string; label: string; line: string; duration_seconds?: number; shot_id?: string | null }>;
+    };
+    expect(afterBeatEdit.shots[0]).toMatchObject({
+      slug: "Break",
+      action: "Door swings open on its own.",
+      duration_seconds: 5
+    });
+
+    await editStoryboard.impl(run, {
+      storyboard_id: board.id,
+      ops: [
+        {
+          op: "update_shot",
+          target: afterBeatEdit.shots[1].id,
+          action: "Whirlpool spins into the drain.",
+          duration_seconds: 6
+        },
+        {
+          op: "remove_shot",
+          target: afterBeatEdit.shots[0].id
+        }
+      ]
+    });
+    const afterShotEdits = (await getStoryboard.impl(run, {
+      storyboard_id: board.id
+    })) as {
+      beats: Array<{ line: string; duration_seconds?: number; shot_id?: string | null }>;
+    };
+    expect(afterShotEdits.beats[0].shot_id).toBeNull();
+    expect(afterShotEdits.beats[1]).toMatchObject({
+      line: "Whirlpool spins into the drain.",
+      duration_seconds: 6
+    });
   });
 });

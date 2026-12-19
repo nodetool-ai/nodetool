@@ -44,6 +44,9 @@ const mockDocumentConflicts = {
 jest.mock("../../../components/setup/storyboard/EntitiesStep", () => ({
   EntitiesStep: () => null
 }));
+jest.mock("../../../components/setup/storyboard/BeatSheetStep", () => ({
+  BeatSheetStep: () => null
+}));
 
 // Counts board mounts, so a test can tell a re-render from a remount.
 let mockBoardMounts = 0;
@@ -126,7 +129,20 @@ jest.mock("../../../hooks/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct: jest.fn(),
     directing: false,
-    error: null
+    error: null,
+    errorRef: { current: null },
+    usedFallback: false,
+    acceptFallback: jest.fn()
+  })
+}));
+jest.mock("../../../hooks/storyboard/useGenerateBeatSheet", () => ({
+  useGenerateBeatSheet: () => ({
+    generate: jest.fn(),
+    generating: false,
+    error: null,
+    errorRef: { current: null },
+    usedFallback: false,
+    acceptFallback: jest.fn()
   })
 }));
 jest.mock("../../../hooks/storyboard/useAssembleTimeline", () => ({
@@ -210,7 +226,8 @@ beforeEach(() => {
 
 describe("StoryboardSurface setup stages", () => {
   it.each([
-    ["idea", "Write shots"],
+    ["idea", "Write beat sheet"],
+    ["beats", "Set up references"],
     ["genre", "Generate screenplay"],
     ["review", "Set up references"],
     ["entities", "Open storyboard"]
@@ -341,7 +358,7 @@ describe("StoryboardSurface setup stages", () => {
       screen.getByRole("heading", { name: "What's your story?" })
     ).toBeInTheDocument();
     expect(screen.getByText("View only")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Write shots" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Write beat sheet" })).toBeNull();
     expect(screen.getByRole("textbox")).toHaveAttribute("readonly");
   });
 
