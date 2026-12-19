@@ -1404,12 +1404,14 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       std::atomic<bool> reentrantClosed{false};
       std::atomic<bool> sawTerminal{false};
 
-      void resetSession() {
+      void resetSession(bool waitIfDestroying) {
         std::unique_ptr<gr::LiveSession> toClose;
         {
           std::unique_lock lock(sessionMu);
           if (!session) {
-            sessionCv.wait(lock, [this] { return !destroying; });
+            if (waitIfDestroying) {
+              sessionCv.wait(lock, [this] { return !destroying; });
+            }
             return;
           }
           toClose = std::move(session);
@@ -1435,7 +1437,7 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       ReentrantCleanup& operator=(ReentrantCleanup&&) = delete;
       ~ReentrantCleanup() {
         try {
-          if (state) state->resetSession();
+          if (state) state->resetSession(true);
         } catch (...) {
           std::fputs("WARN | live-session-test | ReentrantCleanup threw\n", stderr);
         }
@@ -1450,7 +1452,7 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       Json m = Json::parse(text);
       if (m.value("type", std::string()) == "live_compile_report" && m.value("ok", false) &&
           !rState->sawOkReport.exchange(true, std::memory_order_acq_rel)) {
-        rState->resetSession();
+        rState->resetSession(false);
         rState->reentrantClosed.store(true, std::memory_order_release);
       } else if (m.value("type", std::string()) == "job_update" && m.value("status", std::string()) == "completed") {
         rState->sawTerminal.store(true, std::memory_order_release);
@@ -1485,7 +1487,7 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       std::this_thread::sleep_for(5ms);
     }
     // Break any cycle and wait for in-flight teardown BEFORE require() (which calls std::exit(1)).
-    rState->resetSession();
+    rState->resetSession(true);
     require(rState->reentrantClosed.load(std::memory_order_acquire),
             "AC2_2/SC2_2: reentrant teardown from successful live_compile_report deadlocked or did not fire");
     require(rState->sawTerminal.load(std::memory_order_acquire),
