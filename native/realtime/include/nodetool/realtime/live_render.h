@@ -57,8 +57,8 @@ struct LiveRenderConfig {
     std::size_t textureBudgetBytes = std::size_t{512} * 1024 * 1024;
     std::size_t maxBindGroups = 4096;
     // Optional SubmitGate used to serialize initial texture upload (sharedWhite)
-    // when a render loop is already active on the shared device (A5 / RT-9.2).
-    SubmitGate* initGate = nullptr;
+    // when a render loop or HostTarget is active on the shared device (AC2/SC2, A5).
+    std::weak_ptr<SubmitGate> initGate;
 };
 
 struct LiveRenderStats {
@@ -140,7 +140,7 @@ public:
                                     const std::shared_ptr<RenderLoop>& loop,
                                     std::uint64_t* outVersion = nullptr,
                                     std::string* error = nullptr,
-                                    SubmitGate* hostGate = nullptr);
+                                    const std::shared_ptr<SubmitGate>& hostGate = nullptr);
 
     // Drains the render retire queue and frees reclaimed retained GPU textures.
     std::size_t drainRetired();

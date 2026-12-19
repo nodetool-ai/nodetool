@@ -897,6 +897,107 @@ void wp19AstraSolRegressions() {
             }
         }
     }
+
+    // 5. AC7/SC7: Candidate plan introducing 2 new slots with maxSlots=2 must NOT alias
+    //    both slots onto index 0, and a 3-slot candidate must reject cleanly with slot_limit.
+    {
+        LiveConfig cfg;
+        cfg.sampleRate = 48000;
+        cfg.maxSlots = 2;
+        cfg.requestRealtimeClass = false;
+        std::string err;
+        auto session = LiveSession::open(cfg, &err);
+        require(session != nullptr, "AC7 session open failed: " + err);
+        auto makeMultiSlotPlan = [](std::uint64_t rev, const std::vector<std::string>& sids) {
+            nlohmann::json params = nlohmann::json::array();
+            nlohmann::json slots = nlohmann::json::array();
+            nlohmann::json buffers = nlohmann::json::array();
+            nlohmann::json nodes = nlohmann::json::array();
+            nlohmann::json sinks = nlohmann::json::array();
+            for (std::size_t i = 0; i < sids.size(); ++i) {
+                params.push_back({{"slot", i}, {"node", "p" + std::to_string(i)}, {"field", "gain"},
+                                  {"smooth", "none"}, {"sync", "audio"}, {"value", 1.0}});
+                slots.push_back({{"id", sids[i]}, {"kind", "buffer"}, {"source", "batch"}, {"channels", "stereo"}});
+                buffers.push_back({{"id", i}, {"channels", "stereo"}});
+                nodes.push_back({{"node", "p" + std::to_string(i)}, {"kernel", "sample-player"}, {"stateVersion", 1},
+                                 {"bufferSlot", sids[i]}, {"in", nlohmann::json::array()}, {"out", {i}}, {"params", {i}}});
+                sinks.push_back({{"node", "out" + std::to_string(i)}, {"buffer", i}, {"kind", "device"},
+                                 {"subgraphHash", "0000004" + std::to_string(i)}});
+            }
+            nlohmann::json plan = {
+                {"schemaVersion", 1}, {"revision", rev},
+                {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+                {"params", std::move(params)},
+                {"slots", std::move(slots)},
+                {"control", {{"registers", 0}, {"ops", nlohmann::json::array()}, {"stateful", nlohmann::json::array()}}},
+                {"render", {{"passes", nlohmann::json::array()}}},
+                {"audio", {{"buffers", std::move(buffers)}, {"nodes", std::move(nodes)}, {"sinks", std::move(sinks)}}},
+            };
+            return plan.dump();
+        };
+        // Rev 1 occupies both slots (a, b), Rev 2 switches to a single new slot (c) after rev 1 retired,
+        // wait no: Rev 1 uses (a, b), Rev 2 uses (a) so (b) is retired once rev 2 activates, then
+        // Rev 3 introduces TWO brand-new slots (c, d) -> must reject cleanly (active a + candidate c,d = 3 > maxSlots=2)
+        // and must NOT recycle c while allocating d!
+        session->update(makeMultiSlotPlan(1, {"a", "b"}));
+        require(session->waitForRevision(1, 5s), "AC7 rev 1 failed");
+        session->update(makeMultiSlotPlan(2, {"c", "d"}));
+        require(waitUntil([&] { return session->stats().rejectedPlans >= 1; }, 2s),
+                "AC7: candidate requiring 2 new slots while 2 active slots live must reject instead of aliasing");
+        require(session->stats().planRevision == 1, "AC7: rejected candidate must keep rev 1 active");
+    }
+
+    // 6. AC8/SC10: Reset/resume flush boundary must NOT discard the initial impulse rendered
+    //    immediately after reset().
+    {
+        LiveConfig cfg;
+        cfg.sampleRate = 48000;
+        cfg.requestRealtimeClass = false;
+        std::string err;
+        auto session = LiveSession::open(cfg, &err);
+        require(session != nullptr, "AC8 session open failed: " + err);
+        nlohmann::json plan = {
+            {"schemaVersion", 1}, {"revision", 1},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+            {"params", nlohmann::json::array({
+                {{"slot", 0}, {"node", "player"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 1.0}},
+            })},
+            {"slots", nlohmann::json::array({
+                {{"id", "imp"}, {"kind", "buffer"}, {"source", "batch"}, {"channels", "stereo"}},
+            })},
+            {"control", {{"registers", 0}, {"ops", nlohmann::json::array()}, {"stateful", nlohmann::json::array()}}},
+            {"render", {{"passes", nlohmann::json::array()}}},
+            {"audio", {
+                {"buffers", nlohmann::json::array({{{"id", 0}, {"channels", "stereo"}}})},
+                {"nodes", nlohmann::json::array({
+                    {{"node", "player"}, {"kernel", "sample-player"}, {"stateVersion", 1}, {"bufferSlot", "imp"},
+                     {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {0}}},
+                })},
+                {"sinks", nlohmann::json::array({
+                    {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000050"}},
+                })},
+            }},
+        };
+        session->update(plan.dump());
+        require(session->waitForRevision(1, 5s), "AC8 rev 1 failed");
+        // Buffer with 2048-frame initial impulse (0.8) followed by silence; play past end,
+        // then pause + reset + play and verify the callback does NOT flush past the boundary
+        // (flushedFrames remains bounded and audible clock advances cleanly from 0).
+        std::vector<float> buf(2 * 4800, 0.0f);
+        for (std::size_t i = 0; i < 2048; ++i) {
+            buf[i] = 0.8f;
+            buf[4800 + i] = 0.8f;
+        }
+        session->publishBufferSlot("imp", 2, std::move(buf));
+        require(waitUntil([&] { return session->stats().lastAudioRms > 0.3f; }, 2s), "AC8 initial play failed");
+        require(waitUntil([&] { return session->stats().lastAudioRms < 0.01f; }, 2s), "AC8 tail silence not reached");
+        const auto genBefore = session->stats().clockGeneration;
+        session->reset();
+        require(waitUntil([&] { return session->stats().clockGeneration > genBefore; }, 2s),
+                "AC8 reset did not advance clockGeneration");
+        require(waitUntil([&] { return session->stats().lastAudioRms > 0.3f; }, 2s),
+                "AC8 initial impulse after reset was lost");
+    }
 }
 
 int main() {

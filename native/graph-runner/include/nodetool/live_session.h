@@ -270,7 +270,10 @@ public:
   LiveCompileReport lastCompileReport() const;
   bool waitForRevision(uint64_t revision, int timeoutMs) const;
   bool waitForSlotVersion(const std::string& slotId, uint64_t minVersion, int timeoutMs) const;
-  bool readLastFrameRgba(std::vector<uint8_t>& outRgba, uint32_t& outWidth, uint32_t& outHeight) const;
+  bool readLastFrameRgba(std::vector<uint8_t>& outRgba,
+                         uint32_t& outWidth,
+                         uint32_t& outHeight,
+                         int timeoutMs = 3000) const;
 
 private:
   // Shared with SessionToken / worker / prepare callbacks via weak_ptr (native rule 12).

@@ -558,6 +558,7 @@ struct LiveRenderSession::Impl {
     std::unordered_map<std::uint64_t, std::shared_ptr<PersistentTexture>> persistentTextures;
     std::unordered_map<std::string, std::size_t> slotIndices;
     std::unordered_set<std::string> activePlanSlotIds;
+    std::unordered_set<std::string> candidatePlanSlotIds;
     std::vector<std::uint64_t> slotLastUsedPlanRev;
     std::uint64_t nextSlotVersion = 1;
     // Prepare thread only (A8/S6): staged render plan awaiting atomic commit.
@@ -624,7 +625,7 @@ struct LiveRenderSession::Impl {
         const auto activeRev = statsLock.load().activeRevision;
         std::vector<std::string> toErase;
         for (const auto& [id, idx] : slotIndices) {
-            if (activePlanSlotIds.contains(id)) { continue; }
+            if (activePlanSlotIds.contains(id) || candidatePlanSlotIds.contains(id)) { continue; }
             if (idx < slotLastUsedPlanRev.size() && activeRev > slotLastUsedPlanRev[idx]) {
                 auto empty = std::make_shared<live::SlotValue>();
                 empty->id = id;
@@ -636,7 +637,8 @@ struct LiveRenderSession::Impl {
         for (const auto& id : toErase) { slotIndices.erase(id); }
     }
 
-    std::size_t slotIndexFor(const std::string& id) {
+    std::size_t slotIndexFor(const std::string& id, bool trackCandidate = false) {
+        if (trackCandidate) { candidatePlanSlotIds.insert(id); }
         const auto found = slotIndices.find(id);
         if (found != slotIndices.end()) { return found->second; }
         if (slotIndices.size() >= config.maxSlots) { recycleUnusedSlots(); }
@@ -880,7 +882,7 @@ struct LiveRenderSession::Impl {
             for (unsigned i = 0; i < inst->schedule->slots().size(); ++i) {
                 const auto& sid = inst->schedule->slots()[i].id;
                 slotIds.emplace(sid, i);
-                const auto domIdx = slotIndexFor(sid);
+                const auto domIdx = slotIndexFor(sid, /*trackCandidate=*/true);
                 requireCond(domIdx < config.maxSlots, "Render slot limit exceeded");
                 inst->domainSlotIndices.push_back(domIdx);
                 inst->slotVersions.push_back(0);
@@ -1216,7 +1218,8 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
 
         auto blitShader = createShader(impl->device, kSlotBlitWgsl);
         if (!blitShader) { return fail("Failed to create slot blit shader"); }
-        const bool hasExtPoller = (config.initGate != nullptr);
+        const auto lockedInitGate = config.initGate.lock();
+        const bool hasExtPoller = (lockedInitGate != nullptr);
         std::string pipeErr;
         impl->slotBlitPremul8 = createRenderPipelineChecked(
             impl->instance, impl->device, impl->slotBlitLayout.get(), blitShader.get(), "vs", "fs_premul",
@@ -1234,30 +1237,51 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
             return fail(pipeErr.empty() ? "Failed to create slot blit pipelines" : pipeErr);
         }
         // Immutable 1x1 opaque white texture initialized once at session open
-        // via unified SessionTextureAccount + SubmitGate/work-done completion (A5/A7).
+        // via unified SessionTextureAccount + SubmitGate/work-done completion (AC2/SC2, A5/A7).
         std::string whiteErr;
-        impl->sharedWhite =
+        auto whiteTex =
             createAccountedTexture(impl->device, impl->textureAccount, {1, 1, RenderFormat::rgba8unorm}, &whiteErr);
-        if (!impl->sharedWhite) {
+        if (!whiteTex) {
             return fail(whiteErr.empty() ? "Failed to create shared white texture" : whiteErr);
         }
-        impl->sharedWhiteView.reset(wgpuTextureCreateView(impl->sharedWhite.get(), nullptr));
-        if (!impl->sharedWhiteView) { return fail("Failed to create shared white texture view"); }
         {
             struct WhiteUploadSync {
                 std::mutex mutex;
                 std::condition_variable cv;
+                bool started = false;
+                bool cancelled = false;
                 bool done = false;
                 bool ok = false;
-                SubmitGate* gate = nullptr;
+                // Owns the texture + SessionTextureAccount reservation until GPU work
+                // completes, preventing timeout UAF and premature budget release (AC2/SC2).
+                AccountedTexture whiteTex;
+                std::weak_ptr<SubmitGate> gate;
                 std::shared_ptr<WhiteUploadSync> inFlightSelf;
             };
             auto sync = std::make_shared<WhiteUploadSync>();
+            sync->whiteTex = std::move(whiteTex);
             sync->gate = config.initGate;
-            auto runWhiteUpload = [device = impl->device, queue = impl->queue, tex = impl->sharedWhite.get(), sync]() {
+            auto runWhiteUpload = [device = impl->device, queue = impl->queue, sync]() {
+                WGPUTexture rawTex = nullptr;
+                {
+                    std::lock_guard lock(sync->mutex);
+                    if (sync->cancelled) {
+                        sync->done = true;
+                        sync->ok = false;
+                    } else {
+                        sync->started = true;
+                        sync->inFlightSelf = sync;
+                        rawTex = sync->whiteTex.get();
+                    }
+                }
+                if (!rawTex) {
+                    if (auto g = sync->gate.lock()) { g->batchDone(); }
+                    sync->cv.notify_all();
+                    return;
+                }
                 const std::array<std::uint8_t, 4> whitePx{255, 255, 255, 255};
                 WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-                dst.texture = tex;
+                dst.texture = rawTex;
                 WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
                 lay.bytesPerRow = 4;
                 lay.rowsPerImage = 1;
@@ -1271,27 +1295,23 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
                     const auto rawCmd = cmd.get();
                     wgpuQueueSubmit(queue, 1, &rawCmd);
                 }
-                {
-                    std::lock_guard lock(sync->mutex);
-                    sync->inFlightSelf = sync;
-                }
                 WGPUQueueWorkDoneCallbackInfo cb{
                     nullptr,
                     WGPUCallbackMode_AllowProcessEvents,
                     [](WGPUQueueWorkDoneStatus status, WGPUStringView, void* ud1, void*) {
                         std::shared_ptr<WhiteUploadSync> self;
-                        SubmitGate* gateToFinish = nullptr;
+                        std::weak_ptr<SubmitGate> gateWeak;
                         try {
                             auto* raw = static_cast<WhiteUploadSync*>(ud1);
                             if (!raw) { return; }
                             {
                                 std::lock_guard lock(raw->mutex);
                                 self = std::move(raw->inFlightSelf);
-                                gateToFinish = raw->gate;
-                                raw->ok = (status == WGPUQueueWorkDoneStatus_Success);
+                                gateWeak = raw->gate;
+                                raw->ok = (status == WGPUQueueWorkDoneStatus_Success) && !raw->cancelled;
                                 raw->done = true;
                             }
-                            if (gateToFinish) { gateToFinish->batchDone(); }
+                            if (auto g = gateWeak.lock()) { g->batchDone(); }
                             raw->cv.notify_all();
                         } catch (...) {
                             // C callback boundary: keep any exception from crossing into wgpu-native.
@@ -1303,12 +1323,16 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
                 };
                 wgpuQueueOnSubmittedWorkDone(queue, cb);
             };
-            if (config.initGate) {
-                if (!config.initGate->submitBatch(std::move(runWhiteUpload))) {
+            bool uploadOk = false;
+            if (lockedInitGate) {
+                if (!lockedInitGate->submitBatch(std::move(runWhiteUpload))) {
                     return fail("SubmitGate rejected shared white texture initialization");
                 }
                 std::unique_lock lock(sync->mutex);
                 sync->cv.wait_for(lock, std::chrono::seconds(5), [&] { return sync->done; });
+                if (!sync->done) { sync->cancelled = true; }
+                uploadOk = sync->done && sync->ok;
+                if (uploadOk) { impl->sharedWhite = std::move(sync->whiteTex); }
             } else {
                 runWhiteUpload();
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -1320,11 +1344,16 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
                     lock.lock();
                     if (!sync->done) { sync->cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return sync->done; }); }
                 }
+                if (!sync->done) { sync->cancelled = true; }
+                uploadOk = sync->done && sync->ok;
+                if (uploadOk) { impl->sharedWhite = std::move(sync->whiteTex); }
             }
-            if (!sync->done || !sync->ok) {
+            if (!uploadOk) {
                 return fail("Shared white texture GPU upload failed");
             }
         }
+        impl->sharedWhiteView.reset(wgpuTextureCreateView(impl->sharedWhite.get(), nullptr));
+        if (!impl->sharedWhiteView) { return fail("Failed to create shared white texture view"); }
         return std::make_unique<LiveRenderSession>(std::move(impl));
     } catch (const std::exception& e) {
         return fail(e.what());
@@ -1337,9 +1366,11 @@ bool LiveRenderSession::preparePlan(const Plan& plan,
                                     bool synced,
                                     Diagnostic* error) {
     m_impl->stagedPlan.reset();
+    m_impl->candidatePlanSlotIds.clear();
     Diagnostic diag;
     auto built = m_impl->buildPlan(plan, registry, controlStates, synced, diag);
     if (!built) {
+        m_impl->candidatePlanSlotIds.clear();
         if (error) { *error = std::move(diag); }
         return false;
     }
@@ -1358,6 +1389,7 @@ void LiveRenderSession::commitPreparedPlan() {
         m_impl->linkedRetained.store(0, std::memory_order_relaxed);
     }
     m_impl->activePlanSlotIds.clear();
+    m_impl->candidatePlanSlotIds.clear();
     for (std::size_t i = 0; i < built->slotIds.size(); ++i) {
         m_impl->activePlanSlotIds.insert(built->slotIds[i]);
         const auto domIdx = built->domainSlotIndices[i];
@@ -1371,6 +1403,7 @@ void LiveRenderSession::commitPreparedPlan() {
 
 void LiveRenderSession::discardPreparedPlan() {
     m_impl->stagedPlan.reset();
+    m_impl->candidatePlanSlotIds.clear();
 }
 
 bool LiveRenderSession::prepareAndPublishPlan(const Plan& plan,
@@ -1415,7 +1448,7 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
                                                    const std::shared_ptr<RenderLoop>& loop,
                                                    std::uint64_t* outVersion,
                                                    std::string* error,
-                                                   SubmitGate* hostGate) {
+                                                   const std::shared_ptr<SubmitGate>& hostGate) {
     const auto expected = static_cast<std::size_t>(width) * height * 4;
     if (width == 0 || height == 0 || premulRgba.size() != expected) {
         if (error) { *error = "Uploaded texture dimensions do not match pixel byte count"; }
@@ -1444,7 +1477,8 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
         return false;
     }
     // Shared with the queued SubmitGate + wgpuQueueOnSubmittedWorkDone unit so
-    // the texture stays alive until GPU upload work finishes (A4/S11, RT-9.2).
+    // the texture AND its budget reservation stay alive until GPU upload work
+    // finishes (AC3/AC4/SC3, A4/S11, RT-9.2).
     auto texHandle = std::shared_ptr<void>(raw, [](void* p) {
         if (p) {
             auto* t = static_cast<WGPUTexture>(p);
@@ -1455,48 +1489,62 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
 
     auto pixels = std::make_shared<std::vector<std::uint8_t>>(premulRgba.begin(), premulRgba.end());
 
-    // A4/S11 & A5 (§9.2 rules 1-3): upload through SubmitGate, submit an empty
-    // command buffer, await wgpuQueueOnSubmittedWorkDone, and call batchDone()
-    // ONLY inside the work-done callback before publishing the slot.
+    // AC3/AC4/SC3 & A4/S11 (§9.2 rules 1-3): upload through SubmitGate, submit an
+    // empty command buffer, await wgpuQueueOnSubmittedWorkDone, hold weak gate
+    // refs (never raw SubmitGate*), retain TextureBudgetReservation alongside
+    // keepTex, and synchronize started/cancelled/done/ran under one mutex.
     struct UploadSync {
         std::mutex mutex;
         std::condition_variable cv;
-        std::atomic<bool> cancelled{false};
+        bool started = false;
+        bool cancelled = false;
         bool done = false;
         bool ran = false;
         std::shared_ptr<void> keepTex;
+        TextureBudgetReservation keepReservation;
         std::shared_ptr<std::vector<std::uint8_t>> keepPixels;
         std::weak_ptr<RenderLoop> weakLoop;
-        SubmitGate* hostGate = nullptr;
+        std::weak_ptr<SubmitGate> hostGate;
         std::shared_ptr<UploadSync> inFlightSelf;
     };
     auto sync = std::make_shared<UploadSync>();
-    sync->keepTex = texHandle;
+    sync->keepTex = std::move(texHandle);
+    sync->keepReservation = std::move(reservation);
     sync->keepPixels = std::move(pixels);
     sync->weakLoop = loop;
-    sync->hostGate = loop ? nullptr : hostGate;
+    if (!loop && hostGate) { sync->hostGate = hostGate; }
 
     auto submitUnit = [device = m_impl->device, queue = m_impl->queue, width, height, sync]() {
-        auto lockedLoop = sync->weakLoop.lock();
-        SubmitGate* activeGate = lockedLoop ? &lockedLoop->submitGate() : sync->hostGate;
-        const bool wasCancelled = sync->cancelled.load(std::memory_order_acquire);
-        if (wasCancelled) {
-            if (activeGate) { activeGate->batchDone(); }
-            {
-                const std::lock_guard lock(sync->mutex);
+        WGPUTexture rawTex = nullptr;
+        std::shared_ptr<std::vector<std::uint8_t>> keepPx;
+        {
+            const std::lock_guard lock(sync->mutex);
+            if (sync->cancelled) {
                 sync->ran = false;
                 sync->done = true;
+            } else {
+                sync->started = true;
+                sync->inFlightSelf = sync;
+                rawTex = static_cast<WGPUTexture>(sync->keepTex.get());
+                keepPx = sync->keepPixels;
+            }
+        }
+        if (!rawTex) {
+            if (auto ll = sync->weakLoop.lock()) {
+                ll->submitGate().batchDone();
+            } else if (auto hg = sync->hostGate.lock()) {
+                hg->batchDone();
             }
             sync->cv.notify_all();
             return;
         }
         WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-        dst.texture = static_cast<WGPUTexture>(sync->keepTex.get());
+        dst.texture = rawTex;
         WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
         lay.bytesPerRow = width * 4;
         lay.rowsPerImage = height;
         WGPUExtent3D ext{width, height, 1};
-        wgpuQueueWriteTexture(queue, &dst, sync->keepPixels->data(), sync->keepPixels->size(), &lay, &ext);
+        wgpuQueueWriteTexture(queue, &dst, keepPx->data(), keepPx->size(), &lay, &ext);
         WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
         Encoder enc(wgpuDeviceCreateCommandEncoder(device, &ced));
         WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
@@ -1505,17 +1553,13 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
             const auto rawCmd = cmd.get();
             wgpuQueueSubmit(queue, 1, &rawCmd);
         }
-        {
-            const std::lock_guard lock(sync->mutex);
-            sync->inFlightSelf = sync;
-        }
         WGPUQueueWorkDoneCallbackInfo cb{
             nullptr,
             WGPUCallbackMode_AllowProcessEvents,
             [](WGPUQueueWorkDoneStatus status, WGPUStringView, void* ud1, void*) {
                 std::shared_ptr<UploadSync> self;
                 std::weak_ptr<RenderLoop> weakLoop;
-                SubmitGate* hostGatePtr = nullptr;
+                std::weak_ptr<SubmitGate> weakHostGate;
                 try {
                     auto* raw = static_cast<UploadSync*>(ud1);
                     if (!raw) { return; }
@@ -1523,15 +1567,14 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
                         const std::lock_guard lock(raw->mutex);
                         self = std::move(raw->inFlightSelf);
                         weakLoop = raw->weakLoop;
-                        hostGatePtr = raw->hostGate;
-                        raw->ran = (status == WGPUQueueWorkDoneStatus_Success) &&
-                                   !raw->cancelled.load(std::memory_order_acquire);
+                        weakHostGate = raw->hostGate;
+                        raw->ran = (status == WGPUQueueWorkDoneStatus_Success) && !raw->cancelled;
                         raw->done = true;
                     }
                     if (auto ll = weakLoop.lock()) {
                         ll->submitGate().batchDone();
-                    } else if (hostGatePtr) {
-                        hostGatePtr->batchDone();
+                    } else if (auto hg = weakHostGate.lock()) {
+                        hg->batchDone();
                     }
                     raw->cv.notify_all();
                 } catch (...) {
@@ -1551,57 +1594,61 @@ bool LiveRenderSession::publishUploadedTextureSlot(const std::string& slotId,
             if (error) { *error = "SubmitGate rejected texture upload for slot " + slotId; }
             return false;
         }
-        std::unique_lock lock(sync->mutex);
-        sync->cv.wait_for(lock, std::chrono::seconds(5), [&] { return sync->done; });
     } else if (hostGate) {
         if (!hostGate->submitBatch(std::move(submitUnit))) {
             if (error) { *error = "Host SubmitGate rejected texture upload for slot " + slotId; }
             return false;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        std::unique_lock lock(sync->mutex);
-        while (!sync->done && std::chrono::steady_clock::now() < deadline) {
-            if (!hasExternalPoll) {
-                lock.unlock();
-                wgpuDevicePoll(m_impl->device, false, nullptr);
-                wgpuInstanceProcessEvents(m_impl->instance);
-                lock.lock();
-                if (!sync->done) { sync->cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return sync->done; }); }
-            } else {
-                sync->cv.wait_for(lock, std::chrono::milliseconds(5), [&] { return sync->done; });
-            }
-        }
     } else {
         submitUnit();
+    }
+
+    bool uploadRan = false;
+    std::shared_ptr<void> finishedTex;
+    TextureBudgetReservation finishedReservation;
+    {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         std::unique_lock lock(sync->mutex);
-        while (!sync->done && std::chrono::steady_clock::now() < deadline) {
-            if (!hasExternalPoll) {
-                lock.unlock();
-                wgpuDevicePoll(m_impl->device, false, nullptr);
-                wgpuInstanceProcessEvents(m_impl->instance);
-                lock.lock();
-                if (!sync->done) { sync->cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return sync->done; }); }
-            } else {
-                sync->cv.wait_for(lock, std::chrono::milliseconds(5), [&] { return sync->done; });
+        if (loop) {
+            sync->cv.wait_for(lock, std::chrono::seconds(5), [&] { return sync->done; });
+        } else {
+            while (!sync->done && std::chrono::steady_clock::now() < deadline) {
+                if (!hasExternalPoll) {
+                    lock.unlock();
+                    wgpuDevicePoll(m_impl->device, false, nullptr);
+                    wgpuInstanceProcessEvents(m_impl->instance);
+                    lock.lock();
+                    if (!sync->done) { sync->cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return sync->done; }); }
+                } else {
+                    sync->cv.wait_for(lock, std::chrono::milliseconds(5), [&] { return sync->done; });
+                }
             }
+        }
+        if (!sync->done) {
+            sync->cancelled = true;
+            if (error) { *error = "Timed out waiting for GPU texture upload for slot " + slotId; }
+            return false;
+        }
+        uploadRan = sync->ran;
+        if (uploadRan) {
+            finishedTex = std::move(sync->keepTex);
+            finishedReservation = std::move(sync->keepReservation);
         }
     }
 
-    if (!sync->ran) {
-        sync->cancelled.store(true, std::memory_order_release);
-        if (error) { *error = "Timed out or failed waiting for GPU texture upload for slot " + slotId; }
+    if (!uploadRan) {
+        if (error) { *error = "Failed waiting for GPU texture upload for slot " + slotId; }
         return false;
     }
 
     LiveGpuTextureHandle handle;
-    handle.texture = std::move(texHandle);
+    handle.texture = std::move(finishedTex);
     handle.width = width;
     handle.height = height;
     handle.format = static_cast<std::uint32_t>(WGPUTextureFormat_RGBA8Unorm);
     handle.bytes = bytes;
     handle.straightAlpha = false;
-    auto val = m_impl->makeTextureSlotValue(slotId, std::move(handle), error, &reservation);
+    auto val = m_impl->makeTextureSlotValue(slotId, std::move(handle), error, &finishedReservation);
     if (!val) { return false; }
     const auto version = val->version;
     (void)m_impl->domain.publishSlot(idx, std::move(val));

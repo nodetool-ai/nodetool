@@ -85,10 +85,10 @@ public:
   // reports errors of the live session's own work on the shared device.
   virtual void attachBatchGate(std::shared_ptr<BatchGate>) {}
   virtual void detachBatchGate() {}
-  // Owner-scoped batch gate attachment (A6/S9): prevents a second concurrent
-  // live session on the shared process-wide WGPUDevice from overwriting or
-  // detaching the first session's gate. Returns false if another owner holds
-  // the gate; detachBatchGateFor(ownerId) only detaches if ownerId matches.
+  // Owner-scoped batch gate attachment (A6/S9, AC1/SC6): prevents a second
+  // concurrent live session (even from a different GraphRunner sharing this
+  // Device) from overwriting or detaching the first session's gate.
+  virtual uint64_t allocateBatchGateOwnerId() { return 1; }
   virtual bool tryAttachBatchGate(uint64_t /*ownerId*/, std::shared_ptr<BatchGate> gate) {
     attachBatchGate(std::move(gate));
     return true;

@@ -258,6 +258,10 @@ public:
     discardUncaptured();
   }
 
+  uint64_t allocateBatchGateOwnerId() override {
+    return nextBatchGateOwner_.fetch_add(1, std::memory_order_relaxed);
+  }
+
   bool tryAttachBatchGate(uint64_t ownerId, std::shared_ptr<BatchGate> gate) override {
     std::lock_guard lock(mutex_);
     {
@@ -1970,6 +1974,7 @@ private:
   // first one's encoding or submission.
   std::mutex gatedMutex_;
   mutable std::mutex gateMutex_;
+  std::atomic<uint64_t> nextBatchGateOwner_{1};
   uint64_t batchGateOwner_ = 0;
   std::shared_ptr<BatchGate> batchGate_;
   mutable std::mutex errorMutex_;

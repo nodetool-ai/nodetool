@@ -277,7 +277,12 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             result->snapshot.push_back(value.is_boolean() ? (value.get<bool>() ? 1.0f : 0.0f) : value.get<float>());
         }
         for (const auto& slotId : result->audio->bufferSlots()) {
-            result->domainSlotIndices.push_back(slotIndexFor(slotId));
+            const auto idx = slotIndexFor(slotId);
+            if (idx >= config.maxSlots) {
+                error = {"$plan", "slot_limit", "The plan exceeds the live session audio slot limit"};
+                return {};
+            }
+            result->domainSlotIndices.push_back(idx);
             result->boundSlotVersions.push_back(0);
         }
         const auto& sinks = plan["audio"]["sinks"];
@@ -457,8 +462,12 @@ struct LiveSession::Impl {
     // Device callback raises it after an underrun, the audio thread reads it.
     std::atomic<std::int64_t> lead{0};
     std::int64_t maxLead = 0;
-    // Set by the device notification thread, taken by the device callback.
+    // Set by the device notification thread, taken by the device callback (full ring flush).
     std::atomic<bool> flushRequested{false};
+    // Explicit ring-coordinate flush boundary set by the audio render thread on
+    // pause-resume or reset (AC8/SC10): callback discards only frames strictly
+    // before this ring position, never discarding newly rendered resumed audio.
+    std::atomic<std::int64_t> flushThroughFrame{-1};
     std::atomic<std::uint64_t> deviceChanges{0};
     // The GUI thread sets it once `device` is assigned and clears it before
     // the device closes. The notification thread reads `device` and follows
@@ -491,9 +500,10 @@ struct LiveSession::Impl {
     // far, revision 1 once a plan named the slot.
     std::vector<ParamValue> planValues;
     // Prepare thread only: stable slot ID -> live::Domain slot index mapping
-    // plus active-slot reference tracking for index recycling (A16/S16).
+    // plus active/candidate slot reference tracking for index recycling (AC7/SC7, A16/S16).
     std::unordered_map<std::string, std::size_t> slotIndices;
     std::unordered_set<std::string> activePlanSlotIds;
+    std::unordered_set<std::string> candidatePlanSlotIds;
     std::vector<std::uint64_t> slotLastUsedPlanRev;
     std::uint64_t nextSlotVersion = 1;
     // Prepare thread only (A8/S6): staged plan awaiting cross-domain commit.
@@ -566,6 +576,25 @@ struct LiveSession::Impl {
             primed = false;
             ++callback.clockGeneration;
             clockGeneration.store(callback.clockGeneration, std::memory_order_release);
+        } else {
+            const auto boundary = flushThroughFrame.load(std::memory_order_acquire);
+            if (boundary >= 0) {
+                const auto floor = ring->readFloor();
+                const auto end = ring->readableEnd();
+                const auto target = std::min(boundary, end);
+                if (target > floor) {
+                    callback.flushedFrames += static_cast<std::uint64_t>(target - floor);
+                    ring->release(target);
+                }
+                if (target >= boundary) {
+                    auto expected = boundary;
+                    if (flushThroughFrame.compare_exchange_strong(expected, -1, std::memory_order_acq_rel)) {
+                        primed = false;
+                        ++callback.clockGeneration;
+                        clockGeneration.store(callback.clockGeneration, std::memory_order_release);
+                    }
+                }
+            }
         }
         const auto begin = ring->readFloor();
         const auto fill = ring->readableEnd() - begin;
@@ -709,9 +738,11 @@ struct LiveSession::Impl {
                 seenReset = currentReset;
                 stats.streamFrame = 0;
                 continuity.beginPlan();
-                // A10/S15: re-anchor transport offset & bump clock generation on reset.
-                streamRingOffset.store(ring->writeEnd(), std::memory_order_release);
-                flushRequested.store(true, std::memory_order_release);
+                // A10/S15 & AC8/SC10: re-anchor transport offset & publish explicit
+                // ring-coordinate flush boundary BEFORE rendering reset audio.
+                const auto boundary = ring->writeEnd();
+                streamRingOffset.store(boundary, std::memory_order_release);
+                flushThroughFrame.store(boundary, std::memory_order_release);
                 if (auto* plan = audio.plan()) {
                     plan->audio->reset();
                     plan->control->reset();
@@ -748,11 +779,12 @@ struct LiveSession::Impl {
             if (quantumStart) { quantumStart(hooks.user, stats.streamFrame); }
             const bool isPlaying = playingFlag.load(std::memory_order_acquire);
             if (!wasPlaying && isPlaying) {
-                // A10/S15: resuming from pause flushes queued pause silence and
-                // re-anchors ring->stream offset + clock generation cleanly.
-                streamRingOffset.store(ring->writeEnd() - static_cast<std::int64_t>(stats.streamFrame),
+                // A10/S15 & AC8/SC10: resuming from pause discards only pause silence
+                // strictly before `boundary`, preserving newly rendered resumed audio.
+                const auto boundary = ring->writeEnd();
+                streamRingOffset.store(boundary - static_cast<std::int64_t>(stats.streamFrame),
                                        std::memory_order_release);
-                flushRequested.store(true, std::memory_order_release);
+                flushThroughFrame.store(boundary, std::memory_order_release);
             }
             wasPlaying = isPlaying;
             const auto generation = clockGeneration.load(std::memory_order_acquire);
@@ -821,11 +853,11 @@ struct LiveSession::Impl {
     // ---- prepare thread ----
     void recycleUnusedSlotsLocked() {
         // Retire unreferenced slot payloads/indices once the audio thread has
-        // moved past the last revision that referenced them (A16/S16).
+        // moved past the last revision that referenced them (AC7/SC7, A16/S16).
         const auto activeRev = audioStats.load().planRevision;
         std::vector<std::string> toErase;
         for (const auto& [id, idx] : slotIndices) {
-            if (activePlanSlotIds.contains(id)) { continue; }
+            if (activePlanSlotIds.contains(id) || candidatePlanSlotIds.contains(id)) { continue; }
             if (idx < slotLastUsedPlanRev.size() && activeRev > slotLastUsedPlanRev[idx]) {
                 auto empty = std::make_shared<live::SlotValue>();
                 empty->id = id;
@@ -837,7 +869,8 @@ struct LiveSession::Impl {
         for (const auto& id : toErase) { slotIndices.erase(id); }
     }
 
-    std::size_t slotIndexFor(const std::string& id) {
+    std::size_t slotIndexFor(const std::string& id, bool trackCandidate = false) {
+        if (trackCandidate) { candidatePlanSlotIds.insert(id); }
         const auto found = slotIndices.find(id);
         if (found != slotIndices.end()) { return found->second; }
         if (slotIndices.size() >= config.maxSlots) {
@@ -900,9 +933,12 @@ struct LiveSession::Impl {
     bool stagePlan(const std::string& json, Diagnostic& error) {
         stagedPlan.reset();
         stagedPlanSlotIds.clear();
+        candidatePlanSlotIds.clear();
         auto plan = buildAudioPlan(json, registry, config, states, controlStates,
-                                   [this](const std::string& id) { return slotIndexFor(id); }, error);
+                                   [this](const std::string& id) { return slotIndexFor(id, /*trackCandidate=*/true); },
+                                   error);
         if (!plan) {
+            candidatePlanSlotIds.clear();
             states.discard();
             controlStates.collect();
             return false;
@@ -914,7 +950,7 @@ struct LiveSession::Impl {
         return true;
     }
 
-    void commitStagedPlan() {
+    void commitStagedPlan(const std::function<void()>& beforePublish = {}) {
         if (!stagedPlan) { return; }
         auto plan = std::move(stagedPlan);
         const auto rev = plan->revision;
@@ -929,7 +965,11 @@ struct LiveSession::Impl {
             params.writeIfChanged(value.slot, std::span<const double>(value.lanes.data(), value.width));
             previous = {1, value.lanes, value.width};
         }
+        // SC12: apply caller host param overrides atomically AFTER plan defaults
+        // and BEFORE publishing the new plan to the audio thread.
+        if (beforePublish) { beforePublish(); }
         activePlanSlotIds.clear();
+        candidatePlanSlotIds.clear();
         for (const auto& sid : stagedPlanSlotIds) {
             activePlanSlotIds.insert(sid);
             const auto it = slotIndices.find(sid);
@@ -949,6 +989,7 @@ struct LiveSession::Impl {
     void discardStagedPlan(std::optional<Diagnostic> error) {
         stagedPlan.reset();
         stagedPlanSlotIds.clear();
+        candidatePlanSlotIds.clear();
         states.discard();
         controlStates.collect();
         if (error) {
@@ -1096,6 +1137,19 @@ void LiveSession::publishBufferSlot(std::string slotId, unsigned channels, std::
     });
 }
 
+void LiveSession::publishStreamSlotOnPrepareThread(const std::string& slotId, std::shared_ptr<AudioStreamRing> stream) {
+    const auto idx = m_impl->slotIndexFor(slotId);
+    if (idx >= m_impl->config.maxSlots) { return; }
+    auto val = std::make_shared<live::SlotValue>();
+    val->id = slotId;
+    val->version = m_impl->nextSlotVersion;
+    val->sampleRate = m_impl->config.sampleRate;
+    val->channels = stream ? stream->channels() : 2;
+    val->payload = std::move(stream);
+    (void)m_impl->audio.publishSlot(idx, std::move(val));
+    ++m_impl->nextSlotVersion;
+}
+
 void LiveSession::publishStreamSlot(std::string slotId, std::shared_ptr<AudioStreamRing> stream) {
     std::weak_ptr<Impl> weak = m_impl;
     postPrepareWork([weak, id = std::move(slotId), stream = std::move(stream)]() mutable {
@@ -1123,7 +1177,9 @@ bool LiveSession::preparePlanOnPrepareThread(const std::string& planJson, Diagno
     return true;
 }
 
-void LiveSession::commitPreparedPlanOnPrepareThread() { m_impl->commitStagedPlan(); }
+void LiveSession::commitPreparedPlanOnPrepareThread(std::function<void()> beforePublish) {
+    m_impl->commitStagedPlan(beforePublish);
+}
 
 void LiveSession::discardPreparedPlanOnPrepareThread(std::optional<Diagnostic> rejectionError) {
     m_impl->discardStagedPlan(std::move(rejectionError));

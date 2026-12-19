@@ -155,10 +155,14 @@ public:
     void postPrepareWork(std::function<void()> task);
     // Prepare-thread only (A8/S6 cross-domain atomic commit): stages an audio
     // plan without mutating ParamTable or publishing, then commits or discards
-    // atomically alongside the render domain.
+    // atomically alongside the render domain. Optional `beforePublish` runs on
+    // the prepare thread AFTER plan defaults enter ParamTable and BEFORE
+    // publishing the plan to the audio thread (SC12).
     bool preparePlanOnPrepareThread(const std::string& planJson, Diagnostic* error = nullptr);
-    void commitPreparedPlanOnPrepareThread();
+    void commitPreparedPlanOnPrepareThread(std::function<void()> beforePublish = {});
     void discardPreparedPlanOnPrepareThread(std::optional<Diagnostic> rejectionError = std::nullopt);
+    // Prepare-thread only: publishes a stream ring immediately without re-queueing (SC11).
+    void publishStreamSlotOnPrepareThread(const std::string& slotId, std::shared_ptr<AudioStreamRing> stream);
     // Registers a prepare-thread hook called on each prepare cycle (for draining
     // render retire queues) and a shutdown hook called after audio+render threads
     // stop, right before the prepare thread exits.

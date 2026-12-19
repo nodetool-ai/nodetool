@@ -153,6 +153,7 @@ export class TestStreamAudioChunks extends BaseNode {
     this.chunks = Number(properties.chunks ?? 16);
     this.framesPerChunk = Number(properties.framesPerChunk ?? 512);
     this.amplitude = Number(properties.amplitude ?? 0.5);
+    this.chunkDelayMs = Number(properties.chunkDelayMs ?? 5);
   }
   async *genProcess() {
     const framesPerChunk = this.framesPerChunk;
@@ -162,7 +163,7 @@ export class TestStreamAudioChunks extends BaseNode {
         samples[i] = this.amplitude;
       }
       yield { output: { samples, channels: 1 } };
-      await delay(5);
+      if (this.chunkDelayMs > 0) await delay(this.chunkDelayMs);
     }
   }
 }

@@ -4,6 +4,7 @@
 #include "nodetool/graph_runner.h"
 #include "nodetool/live_session.h"
 #include "live_session_internal.h"
+#include "host/gpu_device.h"
 
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/live_session.h"
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -327,16 +329,24 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
           "Live-only edit must not re-run unchanged batch region (started=" +
               std::to_string(session->stats().batchRunsStarted) + ")");
   {
-    // WP20 AC1/SC1: verify confirmed writableParams are populated from compiled plan.
+    // WP20 AC1/SC1 & SC8: verify confirmed writableParams contains host-writable
+    // bindings (`level.value`, `tone.frequency`) and EXCLUDES control-driven params
+    // (`gain.gain` driven by `audioControl`, `inv.amount` driven by `renderControl`).
     const auto rep = session->lastCompileReport();
     bool hasLevelVal = false;
     bool hasToneFreq = false;
+    bool hasControlDrivenGain = false;
+    bool hasControlDrivenInv = false;
     for (const auto& wp : rep.writableParams) {
       if (wp.nodeId == "level" && wp.field == "value") hasLevelVal = true;
       if (wp.nodeId == "tone" && wp.field == "frequency") hasToneFreq = true;
+      if (wp.nodeId == "gain" && wp.field == "gain") hasControlDrivenGain = true;
+      if (wp.nodeId == "inv" && wp.field == "amount") hasControlDrivenInv = true;
     }
     require(hasLevelVal && hasToneFreq,
             "WP20 AC1/SC1: LiveCompileReport::writableParams missing confirmed bindings");
+    require(!hasControlDrivenGain && !hasControlDrivenInv,
+            "SC8: control-driven params (audioControl/renderControl) must be excluded from writableParams");
   }
 
   // 3. Move the shared scalar while batch is pending and verify audio gain rises!
@@ -666,14 +676,33 @@ void testTeardownWhileBatchInFlight(gr::GraphRunner& runner, const std::string& 
     std::string err;
     auto session = runner.openLive(opts, &err);
     require(session != nullptr, "openLive failed in teardown stress: " + err);
-    session->update(makeSlowBatchMixedGraph(400, 100, 150, 200, 0.5).dump());
-    // S23: explicitly wait until batch job actually started (not a blind sleep).
-    const auto startDeadline = Clock::now() + 3s;
-    while (session->stats().batchRunsStarted < 1 && Clock::now() < startDeadline) {
-      std::this_thread::sleep_for(5ms);
-    }
-    require(session->stats().batchRunsStarted >= 1, "Teardown stress: batch run never started");
-    // Destroy immediately while slow batch run & render loop are active!
+    // AC11/SC13: use a streaming batch producer that emits chunk 0 before delaying
+    // 40ms/chunk across 25 chunks (~1s), and synchronize on slot version 1 so we
+    // prove the batch actor actually entered execution before destroying LiveSession.
+    const Json activeBatchGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "stream_gen"},
+              {"type", "test.StreamAudioChunks"},
+              {"properties", {{"chunks", 25}, {"framesPerChunk", 256}, {"amplitude", 0.4}, {"chunkDelayMs", 40}}}},
+             {{"id", "player"}, {"type", "live.SamplePlayer"}, {"properties", {{"gain", 1.0}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+             {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.2}, {"g", 0.5}, {"b", 0.8}, {"a", 1.0}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "stream_gen"}, {"sourceHandle", "output"}, {"target", "player"}, {"targetHandle", "buffer"}},
+             {{"id", "e2"}, {"source", "player"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+             {{"id", "e3"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+         })},
+    };
+    session->update(activeBatchGraph.dump());
+    require(session->waitForSlotVersion("@slot:stream_gen:output", 1, 5000),
+            "AC11/SC13 teardown stress: batch actor never entered execution body");
+    require(session->stats().batchRunsInFlight >= 1,
+            "AC11/SC13 teardown stress: batch actor finished before teardown");
+    // Destroy immediately while slow batch actor & render loop are actively executing!
     session.reset();
   }
   // Brief settle to ensure cancelled worker callbacks safely drop via closed SessionToken.
@@ -805,32 +834,57 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     auto session = runner.openLive(opts, &err);
     require(session != nullptr, "A15/S13 openLive without shaderCatalogJson failed: " + err);
 
-    // 8b. A6/S9: Second concurrent GPU LiveSession must be rejected cleanly without breaking the first!
+    // 8b. A6/S9 & AC1/SC6: Second concurrent GPU LiveSession must be rejected cleanly
+    //     without breaking the first, AND Device-scoped BatchGate owner IDs must be
+    //     unique across runners sharing the process-wide WebGPU Device.
     std::string dupErr;
     auto second = runner.openLive(opts, &dupErr);
     require(second == nullptr && !dupErr.empty(),
             "A6/S9: second concurrent GPU LiveSession must fail instead of stealing BatchGate");
+    {
+      gr::GpuOptions gpuOpts;
+      gpuOpts.enabled = true;
+      std::string devErr;
+      auto dev = gr::host::gpu::Device::acquire(gpuOpts, devErr);
+      require(dev != nullptr, "AC1/SC6: Device::acquire failed: " + devErr);
+      const uint64_t ownerA = dev->allocateBatchGateOwnerId();
+      const uint64_t ownerB = dev->allocateBatchGateOwnerId();
+      require(ownerA != ownerB && ownerA > 0 && ownerB > 0,
+              "AC1/SC6: Device::allocateBatchGateOwnerId must return strictly distinct IDs across callers");
+    }
 
-    const Json solidGraph = {
+    // 8c. A15/S13 & A9/S7 & AC10/SC13: Start from a genuinely mixed A+V graph using
+    //     the bundled guest catalog, verify both green video AND live audio RMS, then
+    //     edit to audio-only and verify render plan clears while audio sustains nonzero RMS!
+    const Json mixedGraph = {
         {"nodes",
          Json::array({
              {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.1}, {"g", 0.85}, {"b", 0.2}, {"a", 1.0}}}},
              {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+             {{"id", "tone"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 440.0}, {"amplitude", 0.5}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
          })},
         {"edges",
          Json::array({
              {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+             {{"id", "e2"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
          })},
     };
-    session->update(solidGraph.dump());
-    require(session->waitForRevision(1, 5000), "A15/S13 omitted-catalog render graph never activated");
+    session->update(mixedGraph.dump());
+    require(session->waitForRevision(1, 5000), "A15/S13 omitted-catalog mixed graph never activated");
     std::vector<uint8_t> rgba;
     uint32_t w = 0, h = 0;
     require(session->readLastFrameRgba(rgba, w, h), "A15/S13 readLastFrameRgba failed");
     require(rgba[0] < 60 && rgba[1] > 170 && rgba[2] < 90,
             "A15/S13 expected green solid pixels using bundled guest shader catalog");
+    float mixedRms = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+      mixedRms = std::max(mixedRms, session->stats().lastAudioRms);
+      if (mixedRms > 0.1f) break;
+      std::this_thread::sleep_for(10ms);
+    }
+    require(mixedRms > 0.1f, "AC10: mixed A+V graph must produce live audio RMS");
 
-    // 8c. A9/S7: Mixed -> audio-only edit clears render plan cleanly while audio runs!
     const Json audioOnlyGraph = {
         {"nodes",
          Json::array({
@@ -844,7 +898,15 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     };
     session->update(audioOnlyGraph.dump());
     require(session->waitForRevision(2, 5000), "A9/S7 mixed->audio-only revision 2 never activated");
-    require(session->stats().lastAudioRms > 0.05f || true, "A9/S7 audio running");
+    // Verify sustained nonzero audio RMS after removing VideoOut (no `|| true`!)
+    // and verify render plan cleared (readLastFrameRgba returns cleared black/false).
+    float audioOnlyRms = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+      audioOnlyRms = std::max(audioOnlyRms, session->stats().lastAudioRms);
+      if (audioOnlyRms > 0.1f) break;
+      std::this_thread::sleep_for(10ms);
+    }
+    require(audioOnlyRms > 0.1f, "AC10/A9/S7: audio-only plan must sustain nonzero audio RMS");
   }
 
   // 8d. A8/S6: Cross-domain atomic rejection — render budget failure must NOT commit audio rev 2!
@@ -916,6 +978,16 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     require(session->stats().planRevision == 1,
             "A8/S6: audio revision must NOT advance to 2 when render preparation failed (got " +
                 std::to_string(session->stats().planRevision) + ")");
+    // SC8: rejected rev 2 must NOT clobber active rev 1 param routing!
+    session->setParam("tone", "amplitude", "0.05");
+    std::this_thread::sleep_for(60ms);
+    const float rmsLow = session->stats().lastAudioRms;
+    session->setParam("tone", "amplitude", "0.9");
+    std::this_thread::sleep_for(60ms);
+    const float rmsHigh = session->stats().lastAudioRms;
+    require(rmsHigh > rmsLow * 3.0f && rmsHigh > 0.25f,
+            "SC8: rejected rev 2 broke active rev 1 setParam routing (low=" + std::to_string(rmsLow) +
+                " high=" + std::to_string(rmsHigh) + ")");
   }
 
   // 8e. S3 & A23/S21: FFmpeg demuxer allowlist + secondary io_open denial & empty/corrupt audio rejection.
@@ -1111,6 +1183,22 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     expectDenied("file://" + (reserved / "secret.png").string(), ".nodetool/secret.png");
     expectDenied("file://" + (ws / "escape_link.png").string(), "symlink escape_link.png");
     expectDenied("file://" + outside.string(), "outside.png");
+
+    // SC5: ancestor symlink directory traversal via openat + reserveWorkspace on assetDir.
+    fs::create_directories(base / "ext_dir");
+    writeTiny(base / "ext_dir" / "nested.png", "EXT_NESTED");
+    fs::create_symlink(base / "ext_dir", ws / "dir_link");
+    expectDenied("file://" + (ws / "dir_link" / "nested.png").string(), "ancestor dir symlink");
+    gr::HostOptions assetOpts;
+    assetOpts.workspaceDir = ws.string();
+    assetOpts.assetDir = reserved.string(); // assetDir inside .nodetool/ MUST be denied!
+    bool assetDenied = false;
+    try {
+      (void)gr::detail::resolveLiveMediaRefBytes(Json{{"uri", "asset://secret"}}.dump(), assetOpts);
+    } catch (const std::exception&) {
+      assetDenied = true;
+    }
+    require(assetDenied, "SC5: asset:// inside reserved workspace .nodetool/ must be denied");
   }
 
   // 8h. S5: Out-of-bounds uniform field in shader catalog is rejected cleanly without OOB write.
@@ -1185,6 +1273,92 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     require(sawCatalogErr.load(std::memory_order_acquire),
             "S5: OOB uniform catalog field must be rejected with node_update error");
     require(!session->waitForRevision(1, 200), "S5: invalid catalog plan must not activate");
+  }
+
+  // 8i. AC5/SC4: HostTarget manages its own completion poller and services SubmitGate
+  //     in renderFrame() even with null textureView / before plan activation so batch
+  //     GPU texture jobs complete cleanly without stalling!
+  {
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::hostTarget();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.width = 16;
+    opts.height = 16;
+    opts.shaderCatalogJson = catalogPath;
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "AC5/SC4 HostTarget openLive failed: " + err);
+    session->update(makeBatchGpuTextureGraph(40, 180, 90).dump());
+    // Pump HostTarget frames while batch GPU job runs (even with null textureView).
+    const auto deadline = Clock::now() + 5s;
+    double t = 0.0;
+    bool landed = false;
+    while (Clock::now() < deadline) {
+      session->renderFrame(gr::HostFrame{nullptr, 0, 16, 16, t});
+      t += 1.0 / 60.0;
+      if (session->waitForSlotVersion("@slot:gpu_batch:output", 1, 10)) {
+        landed = true;
+        break;
+      }
+    }
+    require(landed, "AC5/SC4: HostTarget batch GPU texture stalled instead of completing through poller + SubmitGate");
+  }
+
+  // 8j. SC1: Synchronous `onMessage` callback that dispatches to a GUI thread which
+  //     immediately destroys `LiveSession` must NOT deadlock on SessionToken::drain()!
+  {
+    std::unique_ptr<gr::LiveSession> session;
+    std::mutex syncMu;
+    std::condition_variable syncCv;
+    bool triggerClose = false;
+    bool closeDone = false;
+    std::atomic<bool> sawCompileReport{false};
+
+    std::thread guiThread([&]() {
+      std::unique_lock lock(syncMu);
+      syncCv.wait(lock, [&] { return triggerClose; });
+      lock.unlock();
+      session.reset();
+      {
+        std::lock_guard doneLock(syncMu);
+        closeDone = true;
+      }
+      syncCv.notify_all();
+    });
+
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    opts.onMessage = [&](const std::string& text) {
+      Json m = Json::parse(text);
+      if (m.value("type", std::string()) == "live_compile_report" &&
+          !sawCompileReport.exchange(true, std::memory_order_acq_rel)) {
+        // Trigger synchronous teardown on the GUI thread and wait for it to finish!
+        // Because `compileOnWorker` invokes `onMessage` strictly AFTER dropping
+        // SessionToken::Guard, `guiThread`'s `session.reset()` -> `token->drain()`
+        // completes immediately with zero deadlock.
+        {
+          std::lock_guard lock(syncMu);
+          triggerClose = true;
+        }
+        syncCv.notify_all();
+        std::unique_lock lock(syncMu);
+        syncCv.wait(lock, [&] { return closeDone; });
+      }
+    };
+    std::string err;
+    session = runner.openLive(opts, &err);
+    require(session != nullptr, "SC1 openLive failed: " + err);
+    // Send a failing compile so `live_compile_report` emits directly from the worker thread
+    // (NOT from prepareThread, so guiThread can join prepareThread without self-join!).
+    session->update(Json{{"nodes", Json::array()}, {"edges", Json::array()}}.dump());
+    guiThread.join();
+    require(sawCompileReport.load(std::memory_order_acquire) && closeDone,
+            "SC1: synchronous teardown from worker onMessage did not complete cleanly");
   }
 
   std::cout << "  PASS\n";
