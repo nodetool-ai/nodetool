@@ -215,6 +215,9 @@ struct MessageDispatcher : std::enable_shared_from_this<MessageDispatcher> {
   bool accepting = true;
   bool started = false;
   uint64_t lastEmittedReportRev = 0; // guarded by mutex (AC3_4)
+  // Shared with GraphRunner::Impl::retiredThreads so reapRetiredThreads() can
+  // join already-exited delivery threads on subsequent opens (AC4_1/SC4_1).
+  std::shared_ptr<std::atomic<bool>> finished = std::make_shared<std::atomic<bool>>(false);
   std::jthread worker;
 
   void start(std::function<void(const std::string&)> cb) {
@@ -251,8 +254,11 @@ struct MessageDispatcher : std::enable_shared_from_this<MessageDispatcher> {
         logLine("WARN", kLog, "live message handler threw an unknown exception");
       }
     }
-    std::lock_guard lock(mutex);
-    onMessage = nullptr;
+    {
+      std::lock_guard lock(mutex);
+      onMessage = nullptr;
+    }
+    finished->store(true, std::memory_order_release);
   }
 
   void emit(std::string text) {
@@ -307,7 +313,7 @@ struct MessageDispatcher : std::enable_shared_from_this<MessageDispatcher> {
       toJoin.join();
     } else if (toRetire.joinable()) {
       if (host) {
-        host->retireFinishedThread(std::move(toRetire));
+        host->retireFinishedThread(std::move(toRetire), finished);
       } else {
         toRetire.detach();
       }
@@ -699,14 +705,18 @@ struct LiveSession::Impl {
   // so an older successful compile finishing late never overwrites a newer failure report.
   uint64_t latestReportRevision = 0;
   uint64_t nextParamWriteSeq = 1;
-  // AC3_3/SC3_4: separate working allocation (advanced monotonically across
-  // pipelined in-flight candidates to prevent slot collisions) from committed
-  // allocation so rejected-only slots are reclaimed when inFlightCompiles hits 0.
-  Json paramAllocation = Json::object();
-  bool hasAllocation = false;
+  // AC3_3/SC4_3: serialize compile -> prepare so each candidate snapshots only
+  // `committedParamAllocation` (never an unvalidated candidate's working slots).
+  // Rejected edits leave `committedParamAllocation` untouched and reclaim their
+  // transient slot IDs immediately for any subsequent or pipelined edit.
+  struct PendingCompile {
+    uint64_t revision = 0;
+    std::string graphJson;
+  };
   Json committedParamAllocation = Json::object();
   bool hasCommittedAllocation = false;
-  size_t inFlightCompiles = 0;
+  bool compileInFlight = false;
+  std::deque<PendingCompile> pendingCompiles;
   std::unordered_map<std::string, uint32_t> paramSlotMap;
   std::unordered_map<std::string, PendingHostParam> pendingHostParams;
   std::unordered_map<uint32_t, uint64_t> lastAppliedSlotSeq;
@@ -1368,20 +1378,78 @@ struct LiveSession::Impl {
     });
   }
 
+  // Section 5.5 rule 1 (RT-F45): schedule compiler call on worker Loop between
+  // actor steps rather than queuing behind finite batch jobs.
+  void scheduleCompileOnWorker(uint64_t rev, std::string graphJson) {
+    auto tok = token;
+    host.scheduleWorkerTask(
+        [tok = std::move(tok), rev, graph = std::move(graphJson)](js::Engine& engine, Guest& guest) {
+          PendingMessages pending;
+          {
+            auto guard = tok->tryAcquire(tok);
+            if (!guard) return;
+            pending.dispatcher = guard->dispatcher;
+            guard->compileOnWorker(engine, guest, rev, graph, pending);
+          }
+          pending.flush();
+        });
+  }
+
+  // AC3_3/SC4_3: advance the serialized compile -> prepare pipeline once the
+  // active candidate has committed or been discarded.
+  void finishCompileAndDispatchNext() {
+    uint64_t nextRev = 0;
+    std::string nextGraph;
+    bool dispatchNext = false;
+    {
+      std::lock_guard lock(stateMutex);
+      if (token->closed.load(std::memory_order_acquire) || pendingCompiles.empty()) {
+        compileInFlight = false;
+        pendingCompiles.clear();
+        return;
+      }
+      nextRev = pendingCompiles.front().revision;
+      nextGraph = std::move(pendingCompiles.front().graphJson);
+      pendingCompiles.pop_front();
+      dispatchNext = true;
+    }
+    if (dispatchNext) {
+      scheduleCompileOnWorker(nextRev, std::move(nextGraph));
+    }
+  }
+
   // Executes WP16's TypeScript compiler on the worker Loop between actor steps (RT-F45).
   void compileOnWorker(js::Engine& engine,
                        Guest& guest,
                        uint64_t revision,
                        const std::string& graphJson,
                        PendingMessages& pendingOut) {
-    if (token->closed.load(std::memory_order_acquire)) return;
+    bool handedToPrepare = false;
+    try {
+      handedToPrepare = compileOnWorkerInner(engine, guest, revision, graphJson, pendingOut);
+    } catch (const std::exception& e) {
+      pendingOut.push(makeNodeErrorJson("$compiler", std::string("Realtime plan parse failed: ") + e.what()));
+    } catch (...) {
+      pendingOut.push(makeNodeErrorJson("$compiler", "Realtime plan parse threw an unknown exception"));
+    }
+    if (!handedToPrepare) {
+      finishCompileAndDispatchNext();
+    }
+  }
+
+  bool compileOnWorkerInner(js::Engine& engine,
+                            Guest& guest,
+                            uint64_t revision,
+                            const std::string& graphJson,
+                            PendingMessages& pendingOut) {
+    if (token->closed.load(std::memory_order_acquire)) return false;
 
     Json graph;
     try {
       graph = Json::parse(graphJson);
     } catch (const std::exception& e) {
       pendingOut.push(makeNodeErrorJson("$graph", std::string("Invalid graph JSON: ") + e.what()));
-      return;
+      return false;
     }
 
     Json req = Json::object();
@@ -1397,7 +1465,7 @@ struct LiveSession::Impl {
     };
     {
       std::lock_guard lock(stateMutex);
-      if (hasAllocation) req["allocation"] = paramAllocation;
+      if (hasCommittedAllocation) req["allocation"] = committedParamAllocation;
     }
     if (!options.extraDescriptorsJson.empty()) {
       Json extra = Json::parse(options.extraDescriptorsJson, nullptr, false);
@@ -1409,16 +1477,16 @@ struct LiveSession::Impl {
       js::Value fn = guest.api("compileRealtime");
       if (!engine.isFunction(fn)) {
         pendingOut.push(makeNodeErrorJson("$compiler", "Guest bundle does not define __nodetool.compileRealtime"));
-        return;
+        return false;
       }
       js::Value out = engine.call(fn, engine.undefined(), {engine.string(req.dump())});
       result = Json::parse(engine.toString(out));
     } catch (const std::exception& e) {
       pendingOut.push(makeNodeErrorJson("$compiler", std::string("Realtime compiler threw: ") + e.what()));
-      return;
+      return false;
     }
 
-    if (token->closed.load(std::memory_order_acquire)) return;
+    if (token->closed.load(std::memory_order_acquire)) return false;
 
     LiveCompileReport report;
     report.revision = revision;
@@ -1447,7 +1515,7 @@ struct LiveSession::Impl {
       }
       stateCv.notify_all();
       if (emitReport) pendingOut.pushCompileReport(report.revision, makeCompileReportJson(report));
-      return;
+      return false;
     }
 
     // Parse compiler report (WP16 contract #8/#9).
@@ -1510,17 +1578,6 @@ struct LiveSession::Impl {
     if (result.contains("allocation") && result["allocation"].is_object()) {
       cand->hasAllocation = true;
       cand->allocation = result["allocation"];
-      // SC2_1 & AC3_3/SC3_4: advance the working slot-ID ledger on the worker
-      // thread while tracking `inFlightCompiles` so pipelined candidates never
-      // collide AND rejected-only slots roll back to `committedParamAllocation`
-      // once no candidates remain in flight.
-      std::lock_guard lock(stateMutex);
-      paramAllocation = cand->allocation;
-      hasAllocation = true;
-      if (audioSession) ++inFlightCompiles;
-    } else if (audioSession) {
-      std::lock_guard lock(stateMutex);
-      ++inFlightCompiles;
     }
     for (const auto& p : plan.at("params")) {
       const auto slot = p.at("slot").get<uint32_t>();
@@ -1567,41 +1624,41 @@ struct LiveSession::Impl {
 
     // Hand candidate to the single prepare thread for atomic cross-domain
     // validation, commit of routing/batch state, and param replay (A8/S6, SC8, SC12).
-    if (audioSession) {
-      auto tok = token;
-      audioSession->postPrepareWork([tok = std::move(tok), cand = std::move(cand)]() {
-        PendingMessages pending;
-        do {
-          auto guard = tok->tryAcquire(tok);
-          if (!guard || !guard->audioSession) break;
-          pending.dispatcher = guard->dispatcher;
+    if (!audioSession) return false;
+    auto tok = token;
+    audioSession->postPrepareWork([tok = std::move(tok), cand = std::move(cand)]() {
+      PendingMessages pending;
+      {
+        auto guard = tok->tryAcquire(tok);
+        if (guard) {
+          do {
+            if (!guard->audioSession) break;
+            pending.dispatcher = guard->dispatcher;
 
-          auto failCandidate = [&](const std::string& nodeId, const std::string& reason, const std::string& detail) {
-            pending.push(guard->makeNodeErrorJson(nodeId, reason + ": " + detail));
-            LiveCompileReport failedReport;
-            failedReport.revision = cand->revision;
-            failedReport.ok = false;
-            failedReport.diagnostics.push_back({nodeId, reason, detail});
-            bool emitReport = false;
-            {
-              // SC8, AC2_4/SC2_5 & AC3_3/SC3_4: surface candidate error only if
-              // revision >= latestReportRevision, leave active routing intact,
-              // and roll back working paramAllocation once no compiles remain in flight.
-              std::lock_guard lock(guard->stateMutex);
-              if (guard->inFlightCompiles > 0) --guard->inFlightCompiles;
-              if (guard->inFlightCompiles == 0) {
-                guard->paramAllocation = guard->committedParamAllocation;
-                guard->hasAllocation = guard->hasCommittedAllocation;
+            auto failCandidate = [&](const std::string& nodeId, const std::string& reason,
+                                     const std::string& detail) {
+              pending.push(guard->makeNodeErrorJson(nodeId, reason + ": " + detail));
+              LiveCompileReport failedReport;
+              failedReport.revision = cand->revision;
+              failedReport.ok = false;
+              failedReport.diagnostics.push_back({nodeId, reason, detail});
+              bool emitReport = false;
+              {
+                // SC8, AC2_4/SC2_5 & AC3_3/SC4_3: surface candidate error only if
+                // revision >= latestReportRevision and leave committedParamAllocation
+                // and active routing untouched.
+                std::lock_guard lock(guard->stateMutex);
+                if (failedReport.revision >= guard->latestReportRevision) {
+                  guard->latestReportRevision = failedReport.revision;
+                  guard->lastReport = failedReport;
+                  emitReport = true;
+                }
               }
-              if (failedReport.revision >= guard->latestReportRevision) {
-                guard->latestReportRevision = failedReport.revision;
-                guard->lastReport = failedReport;
-                emitReport = true;
+              guard->stateCv.notify_all();
+              if (emitReport) {
+                pending.pushCompileReport(failedReport.revision, guard->makeCompileReportJson(failedReport));
               }
-            }
-            guard->stateCv.notify_all();
-            if (emitReport) pending.pushCompileReport(failedReport.revision, guard->makeCompileReportJson(failedReport));
-          };
+            };
 
           // Step A: Stage & validate audio plan without mutating ParamTable or publishing.
           nt::realtime::Diagnostic audioDiag;
@@ -1656,7 +1713,6 @@ struct LiveSession::Impl {
           bool emitAcceptedReport = false;
           guard->audioSession->commitPreparedPlanOnPrepareThread([&]() {
             std::lock_guard lock(guard->stateMutex);
-            if (guard->inFlightCompiles > 0) --guard->inFlightCompiles;
             if (cand->hasAllocation) {
               guard->committedParamAllocation = cand->allocation;
               guard->hasCommittedAllocation = true;
@@ -1734,10 +1790,15 @@ struct LiveSession::Impl {
           for (auto& [regionId, regionGraphJson] : dirtyRegions) {
             guard->submitBatchRegion(regionId, std::move(regionGraphJson));
           }
-        } while (false);
-        pending.flush();
-      });
-    }
+          } while (false);
+          // AC3_3/SC4_3: active candidate has either committed or failed;
+          // dispatch the next queued update (if any) outside stateMutex.
+          guard->finishCompileAndDispatchNext();
+        }
+      }
+      pending.flush();
+    });
+    return true;
   }
 
   void submitBatchRegion(const std::string& regionId, std::string regionGraphJson) {
@@ -1852,10 +1913,12 @@ struct LiveSession::Impl {
     // Step 1: Prevent new callbacks from entering Impl.
     token->beginClose();
 
-    // Step 2: Mark & cancel all in-flight batch jobs on GraphRunner.
+    // Step 2: Mark & cancel all in-flight batch jobs on GraphRunner and drop pending compiles.
     std::vector<std::string> jobsToCancel;
     {
       std::lock_guard lock(stateMutex);
+      compileInFlight = false;
+      pendingCompiles.clear();
       for (auto& [_, flag] : batchJobCancelled) {
         if (flag) flag->store(true, std::memory_order_release);
       }
@@ -1946,23 +2009,22 @@ LiveSession::~LiveSession() {
 void LiveSession::update(std::string graphJson) {
   if (!m_impl || m_impl->token->closed.load(std::memory_order_acquire)) return;
   uint64_t rev = 0;
+  std::string toDispatch;
+  bool dispatchNow = false;
   {
     std::lock_guard lock(m_impl->stateMutex);
     rev = m_impl->nextRevision++;
-  }
-  auto tok = m_impl->token;
-  // Section 5.5 rule 1 (RT-F45): schedule compiler call on worker Loop between
-  // actor steps rather than queuing behind finite batch jobs.
-  m_impl->host.scheduleWorkerTask([tok, rev, graph = std::move(graphJson)](js::Engine& engine, Guest& guest) {
-    PendingMessages pending;
-    {
-      auto guard = tok->tryAcquire(tok);
-      if (!guard) return;
-      pending.dispatcher = guard->dispatcher;
-      guard->compileOnWorker(engine, guest, rev, graph, pending);
+    if (!m_impl->compileInFlight) {
+      m_impl->compileInFlight = true;
+      toDispatch = std::move(graphJson);
+      dispatchNow = true;
+    } else {
+      m_impl->pendingCompiles.push_back({rev, std::move(graphJson)});
     }
-    pending.flush();
-  });
+  }
+  if (dispatchNow) {
+    m_impl->scheduleCompileOnWorker(rev, std::move(toDispatch));
+  }
 }
 
 void LiveSession::setParam(std::string nodeId, std::string field, std::string valueJson) {
@@ -2173,6 +2235,16 @@ bool LiveSession::readLastFrameRgba(std::vector<uint8_t>& outRgba,
 }
 
 namespace detail {
+
+std::optional<uint32_t> LiveSessionTestAccess::paramSlot(const LiveSession& session,
+                                                         const std::string& nodeId,
+                                                         const std::string& field) {
+  if (!session.m_impl) return std::nullopt;
+  std::lock_guard lock(session.m_impl->stateMutex);
+  const auto it = session.m_impl->paramSlotMap.find(makeParamKey(nodeId, field));
+  if (it == session.m_impl->paramSlotMap.end()) return std::nullopt;
+  return it->second;
+}
 
 std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions options, std::string* error) {
   const auto fail = [error](const std::string& msg) {

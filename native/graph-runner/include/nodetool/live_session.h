@@ -13,6 +13,10 @@
 
 namespace gr {
 
+namespace detail {
+struct LiveSessionTestAccess;
+}  // namespace detail
+
 // Native window surface kinds matching webgpu.h / nt::realtime::SurfaceKind.
 // Non-owning handles: the host owns the window and MUST call detachSurface()
 // before destroying the window (design section 7).
@@ -157,10 +161,19 @@ struct LiveOptions {
   // Optional ProcessingMessage handler (same JSON wire format as GraphRunner::submit):
   // receives job_update (status: "running", terminal "completed"), node_update
   // (per-node errors), live_compile_report, and live_stats at <= 4 Hz.
-  // Threading contract: invoked serially on a dedicated delivery thread joined
-  // by ~LiveSession() (no callbacks fire after ~LiveSession() returns). Hosts
-  // MUST NOT block synchronously inside onMessage waiting on the thread that
-  // destroys LiveSession (e.g., Qt hosts marshal via Qt::QueuedConnection).
+  // Threading and lifetime contract:
+  // - Invoked serially on a dedicated delivery thread.
+  // - On normal external teardown (~LiveSession() called off the delivery thread),
+  //   ~LiveSession() drains queued messages including terminal "completed" and
+  //   joins the delivery thread before returning (zero callbacks fire afterwards).
+  // - On reentrant teardown (~LiveSession() called from inside onMessage), pending
+  //   non-terminal messages are dropped and terminal "completed" is delivered
+  //   immediately after the current callback returns; captures held by onMessage
+  //   must remain valid through that terminal "completed" callback.
+  // - Hosts MUST NOT block synchronously inside onMessage waiting on the thread
+  //   that destroys LiveSession (e.g., Qt hosts marshal via Qt::QueuedConnection),
+  //   and MUST NEVER destroy GraphRunner from inside onMessage (consistent with
+  //   GraphRunner::worker_).
   std::function<void(const std::string& message)> onMessage;
 };
 
@@ -232,7 +245,9 @@ struct LiveStats {
 };
 
 // Owned by the host via std::unique_ptr<LiveSession>.
-// GraphRunner MUST outlive every LiveSession it opens (design section 7, RT-F50).
+// GraphRunner MUST outlive every LiveSession it opens and must be destroyed on
+// its owner thread, never from inside LiveOptions::onMessage (design section 7,
+// RT-F50).
 //
 // Thread affinity:
 // - Host GUI thread: update(), setParam(), play(), pause(), reset(),
@@ -280,6 +295,7 @@ public:
                          int timeoutMs = 3000) const;
 
 private:
+  friend struct detail::LiveSessionTestAccess;
   // Shared with SessionToken / worker / prepare callbacks via weak_ptr (native rule 12).
   // ~LiveSession() closes the token, cancels batch runs, stops audio, joins
   // audio, render and prepare threads in order before releasing m_impl.

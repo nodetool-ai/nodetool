@@ -7,9 +7,11 @@
 #include "kernel/guest.h"
 #include "nodetool/graph_runner.h"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -52,8 +54,17 @@ public:
   virtual void registerLiveSession() = 0;
   virtual void unregisterLiveSession() = 0;
   // Joins a finished/exiting reentrant LiveSession delivery thread on runner
-  // teardown so no thread is ever detached (SC3_3, native rule #10).
-  virtual void retireFinishedThread(std::jthread thread) = 0;
+  // teardown (and reaps already-exited threads on subsequent opens) so no
+  // thread is ever detached or leaked (SC3_3, AC4_1/SC4_1, native rule #10).
+  virtual void retireFinishedThread(std::jthread thread,
+                                    std::shared_ptr<std::atomic<bool>> finished) = 0;
+};
+
+// Internal test-only inspection seam for LiveSession unit tests (SC4_4).
+struct LiveSessionTestAccess {
+  static std::optional<uint32_t> paramSlot(const LiveSession& session,
+                                           const std::string& nodeId,
+                                           const std::string& field);
 };
 
 std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host,

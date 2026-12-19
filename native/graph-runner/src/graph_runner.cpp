@@ -365,12 +365,38 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   }
   bool cancelBatchJob(const std::string& jobId) override { return cancelJobById(jobId); }
   uint64_t nextLiveSessionSeq() override { return nextLiveSessionId.fetch_add(1, std::memory_order_relaxed); }
-  void registerLiveSession() override { activeLiveSessions.fetch_add(1, std::memory_order_acq_rel); }
+  void registerLiveSession() override {
+    reapRetiredThreads();
+    activeLiveSessions.fetch_add(1, std::memory_order_acq_rel);
+  }
   void unregisterLiveSession() override { activeLiveSessions.fetch_sub(1, std::memory_order_acq_rel); }
-  void retireFinishedThread(std::jthread thread) override {
+  void retireFinishedThread(std::jthread thread,
+                            std::shared_ptr<std::atomic<bool>> finished) override {
+    reapRetiredThreads();
     if (!thread.joinable()) return;
     std::lock_guard lock(retiredThreadsMutex);
-    retiredThreads.push_back(std::move(thread));
+    retiredThreads.push_back({std::move(thread), std::move(finished)});
+  }
+  // AC4_1/SC4_1: reap already-finished retired delivery threads non-blockingly
+  // on subsequent opens/retirements so long-lived runners do not accumulate them.
+  void reapRetiredThreads() {
+    std::vector<std::jthread> ready;
+    {
+      std::lock_guard lock(retiredThreadsMutex);
+      const auto selfId = std::this_thread::get_id();
+      for (auto it = retiredThreads.begin(); it != retiredThreads.end();) {
+        if (it->finished && it->finished->load(std::memory_order_acquire) &&
+            it->thread.get_id() != selfId) {
+          ready.push_back(std::move(it->thread));
+          it = retiredThreads.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    }
+    for (auto& t : ready) {
+      if (t.joinable()) t.join();
+    }
   }
 
   const std::string bundlePath;
@@ -402,8 +428,14 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   std::atomic<bool> priorityWorkPending{false};
   std::atomic<size_t> activeLiveSessions{0};
   std::atomic<uint64_t> nextLiveSessionId{1};
+  struct RetiredThread {
+    std::jthread thread;
+    // Shared with MessageDispatcher::runLoop() so reapRetiredThreads() only
+    // joins threads that have already completed without blocking.
+    std::shared_ptr<std::atomic<bool>> finished;
+  };
   std::mutex retiredThreadsMutex;
-  std::vector<std::jthread> retiredThreads;
+  std::vector<RetiredThread> retiredThreads;
   bool stopping = false;
   bool loadFinished = false;
   bool isReady = false;
@@ -1239,13 +1271,22 @@ GraphRunner::~GraphRunner() {
   }
   impl_->changed.notify_all();
   impl_->worker.join();
-  std::vector<std::jthread> retired;
+  std::vector<Impl::RetiredThread> retired;
   {
     std::lock_guard lock(impl_->retiredThreadsMutex);
     retired.swap(impl_->retiredThreads);
   }
-  for (auto& t : retired) {
-    if (t.joinable()) t.join();
+  const auto selfId = std::this_thread::get_id();
+  for (auto& entry : retired) {
+    if (!entry.thread.joinable()) continue;
+    if (entry.thread.get_id() == selfId) {
+      // AC4_1/SC4_1: caller violated the precondition by destroying GraphRunner
+      // from inside a retired LiveSession delivery thread; avoid self-join abort.
+      logLine("ERROR", kLog, "GraphRunner destroyed on a retired LiveSession delivery thread");
+      entry.thread.detach();
+      continue;
+    }
+    entry.thread.join();
   }
 }
 

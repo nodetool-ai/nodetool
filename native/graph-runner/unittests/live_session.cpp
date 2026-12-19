@@ -948,6 +948,15 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     };
     session->update(rev1Mixed.dump());
     require(session->waitForRevision(1, 5000), "A8/S6 rev 1 failed to activate");
+    uint32_t maxRev1Slot = 0;
+    for (const auto& [nid, fld] : std::vector<std::pair<std::string, std::string>>{
+             {"solid", "r"}, {"solid", "g"}, {"solid", "b"}, {"solid", "a"}, {"tone", "frequency"},
+             {"tone", "amplitude"}}) {
+      const auto slotOpt = gr::detail::LiveSessionTestAccess::paramSlot(*session, nid, fld);
+      if (slotOpt && *slotOpt > maxRev1Slot) maxRev1Slot = *slotOpt;
+    }
+    const auto rev1ToneAmp = gr::detail::LiveSessionTestAccess::paramSlot(*session, "tone", "amplitude");
+    require(rev1ToneAmp.has_value(), "SC4_4: expected tone.amplitude slot in rev 1");
 
     // Rev 2 adds two more passes (needs > 2560 B) AND renames `tone` -> `tone_alt` (AC2_7).
     // Because render preparation fails budget, NEITHER audio NOR render may advance to revision 2,
@@ -1007,11 +1016,34 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       require(sawRenderBudgetErr.load(std::memory_order_acquire),
               "AC3_3/SC3_4: expected budget rejection on fresh-param iter " + std::to_string(i));
     }
-    // After 12 rejected fresh-node edits, rev 1 is still active and a valid rev 15
-    // edit succeeds cleanly without slot exhaustion.
+    // After 12 sequential rejected fresh-node edits (revs 3..14), ALSO pipeline
+    // one rejected edit (`tone_rej_pipe`, rev 15) immediately followed WITHOUT
+    // waiting by a valid edit introducing a brand-new oscillator `tone_fresh`
+    // (rev 16). Serialized compile->prepare must reclaim ALL rejected-only slots
+    // (28+ slots across rev2TooBig, tone_rej_0..11, and pipelined tone_rej_pipe)
+    // so `tone_fresh` lands immediately after rev 1's slots (SC4_3/SC4_4).
     require(session->stats().planRevision == 1, "AC3_3/SC3_4: rejected edits must keep rev 1 active");
-    session->update(rev1Mixed.dump());
-    require(session->waitForRevision(15, 5000), "AC3_3/SC3_4: valid recovery edit after rejections failed");
+    Json rejPipelined = rev2TooBig;
+    rejPipelined["nodes"][4]["id"] = "tone_rej_pipe";
+    rejPipelined["edges"][3]["source"] = "tone_rej_pipe";
+    Json revFreshValid = rev1Mixed;
+    revFreshValid["nodes"][2]["id"] = "tone_fresh";
+    revFreshValid["edges"][1]["source"] = "tone_fresh";
+    session->update(rejPipelined.dump());
+    session->update(revFreshValid.dump());
+    require(session->waitForRevision(16, 5000),
+            "AC3_3/SC4_3/SC4_4: valid tone_fresh edit after sequential + pipelined rejections failed");
+    const auto freshFreqSlot = gr::detail::LiveSessionTestAccess::paramSlot(*session, "tone_fresh", "frequency");
+    const auto freshAmpSlot = gr::detail::LiveSessionTestAccess::paramSlot(*session, "tone_fresh", "amplitude");
+    require(freshFreqSlot.has_value() && freshAmpSlot.has_value(),
+            "SC4_4: tone_fresh frequency/amplitude slots missing after rev 16 commit");
+    const uint32_t freshFreq = freshFreqSlot.value_or(UINT32_MAX);
+    const uint32_t freshAmp = freshAmpSlot.value_or(UINT32_MAX);
+    const uint32_t maxAllowedSlot = maxRev1Slot + 2u;
+    require(freshFreq <= maxAllowedSlot && freshAmp <= maxAllowedSlot,
+            "SC4_4: rejected-only param slots leaked instead of being reclaimed (maxRev1=" +
+                std::to_string(maxRev1Slot) + " freshFreq=" + std::to_string(freshFreq) +
+                " freshAmp=" + std::to_string(freshAmp) + ")");
   }
 
   // 8e. S3 & A23/S21: FFmpeg demuxer allowlist + secondary io_open denial & empty/corrupt audio rejection.
@@ -1353,15 +1385,43 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     require(sentinel.use_count() == 1,
             "AC3_2/SC3_2: failed openLive() leaked onMessage callback capture / MessageDispatcher thread");
 
-    // Part 1 (SC3_3): Direct reentrant teardown from a SUCCESSFUL `live_compile_report`
-    // callback still delivers terminal `completed` right after the callback returns!
+    // Part 1 (SC3_3, SC4_5): Direct reentrant teardown from a SUCCESSFUL
+    // `live_compile_report` callback still delivers terminal `completed` right
+    // after the callback returns!
     struct ReentrantState {
+      std::mutex sessionMu;
       std::unique_ptr<gr::LiveSession> session;
       std::atomic<bool> sawOkReport{false};
       std::atomic<bool> reentrantClosed{false};
       std::atomic<bool> sawTerminal{false};
+
+      void resetSession() {
+        std::unique_ptr<gr::LiveSession> toClose;
+        {
+          std::lock_guard lock(sessionMu);
+          toClose = std::move(session);
+        }
+        toClose.reset();
+      }
     };
     auto rState = std::make_shared<ReentrantState>();
+    // SC4_5: RAII scope guard breaks any ReentrantState <-> LiveSession cycle
+    // on scope exit even if an assertion or timeout fires before callback runs.
+    struct ReentrantCleanup {
+      std::shared_ptr<ReentrantState> state;
+      explicit ReentrantCleanup(std::shared_ptr<ReentrantState> s) : state(std::move(s)) {}
+      ReentrantCleanup(const ReentrantCleanup&) = delete;
+      ReentrantCleanup& operator=(const ReentrantCleanup&) = delete;
+      ReentrantCleanup(ReentrantCleanup&&) = delete;
+      ReentrantCleanup& operator=(ReentrantCleanup&&) = delete;
+      ~ReentrantCleanup() {
+        try {
+          if (state) state->resetSession();
+        } catch (...) {
+          std::fputs("WARN | live-session-test | ReentrantCleanup threw\n", stderr);
+        }
+      }
+    } rCleanup(rState);
     gr::LiveOptions opts;
     opts.target = gr::PresentTarget::texture();
     opts.sampleRate = 48000;
@@ -1371,15 +1431,19 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       Json m = Json::parse(text);
       if (m.value("type", std::string()) == "live_compile_report" && m.value("ok", false) &&
           !rState->sawOkReport.exchange(true, std::memory_order_acq_rel)) {
-        rState->session.reset();
+        rState->resetSession();
         rState->reentrantClosed.store(true, std::memory_order_release);
       } else if (m.value("type", std::string()) == "job_update" && m.value("status", std::string()) == "completed") {
         rState->sawTerminal.store(true, std::memory_order_release);
       }
     };
     std::string err;
-    rState->session = runner.openLive(opts, &err);
-    require(rState->session != nullptr, "SC1/AC2_2 part 1 openLive failed: " + err);
+    auto opened = runner.openLive(opts, &err);
+    require(opened != nullptr, "SC1/AC2_2 part 1 openLive failed: " + err);
+    {
+      std::lock_guard lock(rState->sessionMu);
+      rState->session = std::move(opened);
+    }
     const Json okAudioGraph = {
         {"nodes",
          Json::array({
@@ -1391,7 +1455,10 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
              {{"id", "e1"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
          })},
     };
-    rState->session->update(okAudioGraph.dump());
+    {
+      std::lock_guard lock(rState->sessionMu);
+      if (rState->session) rState->session->update(okAudioGraph.dump());
+    }
     const auto dl1 = Clock::now() + 5s;
     while (!(rState->reentrantClosed.load(std::memory_order_acquire) &&
              rState->sawTerminal.load(std::memory_order_acquire)) &&
