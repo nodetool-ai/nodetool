@@ -146,10 +146,9 @@ table on `/pricing`, models on `/models`, the node canvas on
 
 Two rules produced that order:
 
-**Show the backward edit.** The hero reel shows the forward pass, sentence in,
-film out, which every hosted platform can also show. The second block shows
-what they cannot: one note sends one shot back, and the cut keeps every other
-shot.
+**Show the revision.** The English hero reel shows how one note changes
+shot 03 of *Midnight Laundry*. The woman stays seated and the washer door
+opens on its own. The rest of the cut stays in place.
 
 **Keep the homepage useful on its own.** The overview cards summarize what
 people can do. The download note explains provider accounts and local models.
@@ -329,9 +328,7 @@ gap, in order of value:
    run. `scripts/recipe-samples.manifest.json` records which models ran but
    neither what they cost nor how long they took, so neither number can be
    printed yet.
-2. The hero reel ending on the backward edit: one shot re-rolled, one line
-   re-voiced, the cut updating. Today it shows only the forward pass, sentence
-   in, film out, which every hosted platform can also show.
+2. A voice edit that shows how changing one line updates the cut.
 3. A recorded run of the trailer recipe on the editable-sequence variant, so
    the flagship example ends where the hero claim says it does.
 4. More named user quotes about time saved or control regained. The first

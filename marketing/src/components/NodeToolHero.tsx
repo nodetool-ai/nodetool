@@ -108,12 +108,11 @@ export default function NodeToolHero() {
         <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-2 shadow-2xl shadow-black/70">
           <HeroDemoPlayer
             mediaBase="/hero-flow"
-            alt="NodeTool: one sentence becomes a beat sheet, entities, a storyboard of stills and clips, and a finished cut"
+            alt="NodeTool replaces one storyboard shot so the washer opens on its own, then plays the finished film."
           />
         </div>
         <p className="mt-4 text-pretty text-center text-sm text-slate-400">
-          One brief becomes a beat sheet, reusable cast references, a storyboard
-          of stills and clips, and a multi-track cut you can keep editing.
+          In Midnight Laundry, the washer door opens on its own. Only shot 03 needed a new take.
         </p>
       </div>
 
