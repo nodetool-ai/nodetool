@@ -65,7 +65,6 @@ target_compile_definitions(nodetool_realtime_live PRIVATE NT_LIVE_GPU=1)
 target_link_libraries(nodetool_realtime_live PRIVATE nt_realtime_wgpu)
 add_library(nodetool_realtime_surface_presenter INTERFACE)
 target_link_libraries(nodetool_realtime_surface_presenter INTERFACE nodetool_realtime_live)
-if(NT_REALTIME_BUILD_TESTS)
 FetchContent_Declare(rt_stb
   URL https://github.com/nothings/stb/archive/d14d46f6b44456eb88beac58cba833a4135d4c89.tar.gz
   URL_HASH SHA256=1b59a668a789a28a8fd4e01ff1413eec7eaeb28688bafdc66ec7068f4e7095e1
@@ -76,6 +75,7 @@ target_include_directories(nodetool_realtime_offline SYSTEM PRIVATE ${rt_stb_SOU
 target_compile_definitions(nodetool_realtime_offline PRIVATE NT_OFFLINE_GPU=1 NT_GPU_CATALOG="${NT_GPU_CATALOG}")
 target_link_libraries(nodetool_realtime_offline PRIVATE nodetool_realtime_offline_gpu)
 add_dependencies(nodetool-realtime realtime-gpu-catalog)
+if(NT_REALTIME_BUILD_TESTS)
 add_executable(realtime-offline-render-test tests/offline_render_test.cpp)
 target_link_libraries(realtime-offline-render-test PRIVATE nodetool_realtime_offline)
 target_include_directories(realtime-offline-render-test SYSTEM PRIVATE ${rt_stb_SOURCE_DIR})

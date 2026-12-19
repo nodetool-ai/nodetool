@@ -27,6 +27,9 @@ std::vector<float> decodeAudioToPlanarFloat32(const uint8_t* data,
 // Decodes standard or URL-safe base64 (ignoring whitespace). Returns empty on error.
 std::vector<uint8_t> decodeBase64(const std::string& input);
 
+// Resolves a JSON-serialized media ref (data / uri / asset_id) under HostOptions read confinement.
+std::vector<uint8_t> resolveLiveMediaRefBytes(const std::string& refJson, const HostOptions& hostOpts);
+
 // Internal host interface exposed by GraphRunner::Impl to LiveSession.
 // Lifetime: GraphRunner MUST outlive every LiveSession it opens (design section 7, RT-F50).
 class LiveRunnerHost {
@@ -44,6 +47,7 @@ public:
                               SlotWriteHandler slotWriteHandler,
                               GraphRunner::MessageHandler onMessage) = 0;
   virtual bool cancelBatchJob(const std::string& jobId) = 0;
+  virtual uint64_t nextLiveSessionSeq() = 0;
   virtual void registerLiveSession() = 0;
   virtual void unregisterLiveSession() = 0;
 };

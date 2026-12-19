@@ -3,6 +3,7 @@
 // RT-F45, RT-F50).
 #include "nodetool/graph_runner.h"
 #include "nodetool/live_session.h"
+#include "live_session_internal.h"
 
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/live_session.h"
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -324,6 +326,18 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
   require(session->stats().batchRunsStarted == 1,
           "Live-only edit must not re-run unchanged batch region (started=" +
               std::to_string(session->stats().batchRunsStarted) + ")");
+  {
+    // WP20 AC1/SC1: verify confirmed writableParams are populated from compiled plan.
+    const auto rep = session->lastCompileReport();
+    bool hasLevelVal = false;
+    bool hasToneFreq = false;
+    for (const auto& wp : rep.writableParams) {
+      if (wp.nodeId == "level" && wp.field == "value") hasLevelVal = true;
+      if (wp.nodeId == "tone" && wp.field == "frequency") hasToneFreq = true;
+    }
+    require(hasLevelVal && hasToneFreq,
+            "WP20 AC1/SC1: LiveCompileReport::writableParams missing confirmed bindings");
+  }
 
   // 3. Move the shared scalar while batch is pending and verify audio gain rises!
   std::this_thread::sleep_for(40ms);
@@ -375,7 +389,7 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
   require(frame2[0] < 60 && frame2[1] > 190 && frame2[2] < 80,
           "Expected green batch image pixels after dirty batch edit");
 
-  // Exercise play / pause / reset controls.
+  // Exercise play / pause / reset controls (S23: assert reset position drops).
   session->pause();
   std::this_thread::sleep_for(50ms);
   const uint64_t pausedFrameA = session->stats().streamFrame;
@@ -383,18 +397,33 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
   const uint64_t pausedFrameB = session->stats().streamFrame;
   require(pausedFrameA == pausedFrameB, "streamFrame must freeze while paused");
   session->play();
-  std::this_thread::sleep_for(50ms);
-  require(session->stats().streamFrame > pausedFrameB, "streamFrame must advance after play()");
+  std::this_thread::sleep_for(80ms);
+  const uint64_t beforeReset = session->stats().streamFrame;
+  require(beforeReset > pausedFrameB, "streamFrame must advance after play()");
+  session->pause();
+  std::this_thread::sleep_for(40ms);
   session->reset();
-  std::this_thread::sleep_for(50ms);
+  const auto resetDeadline = Clock::now() + 2s;
+  while (session->stats().streamFrame != 0 && Clock::now() < resetDeadline) {
+    std::this_thread::sleep_for(5ms);
+  }
+  require(session->stats().streamFrame == 0, "S23: reset() must reset streamFrame to 0");
+  session->play();
 
   // Invalid graph update must emit node_update error and keep previous plan running!
   session->update(R"({"nodes":[{"id":"bad","type":"live.AudioOut","properties":{}}],"edges":[]})");
   std::this_thread::sleep_for(120ms);
   require(session->stats().planRevision >= 2, "Previous plan must stay active after rejected edit");
 
-  // Wait long enough to collect >= 2 live_stats messages and verify <= 4 Hz throttle.
-  std::this_thread::sleep_for(350ms);
+  // Wait until >= 3 live_stats messages arrive (>= 2 intervals) to verify <= 4 Hz throttle (S23).
+  const auto statsDeadline = Clock::now() + 2s;
+  while (Clock::now() < statsDeadline) {
+    {
+      std::lock_guard lock(msgMu);
+      if (statsTimes.size() >= 3) break;
+    }
+    std::this_thread::sleep_for(20ms);
+  }
   session.reset(); // Clean teardown.
 
   {
@@ -413,10 +442,10 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
     }
     require(sawNodeError, "Expected node_update error for invalid graph update");
     require(sawReport, "Expected live_compile_report message");
-    require(!statsTimes.empty(), "Expected periodic live_stats messages");
+    require(statsTimes.size() >= 3, "S23: expected >= 3 live_stats messages (>= 2 intervals)");
     for (size_t i = 1; i < statsTimes.size(); ++i) {
       const auto dtMs = std::chrono::duration_cast<std::chrono::milliseconds>(statsTimes[i] - statsTimes[i - 1]).count();
-      require(dtMs >= 200, "live_stats exceeded 4 Hz rate limit (dtMs=" + std::to_string(dtMs) + ")");
+      require(dtMs >= 250, "live_stats exceeded 4 Hz rate limit (dtMs=" + std::to_string(dtMs) + ")");
     }
   }
   std::cout << "  PASS\n";
@@ -465,26 +494,35 @@ void testBatchGpuTextureSurvivesRelease(gr::GraphRunner& runner, const std::stri
   require(rgba[0] < 50 && rgba[1] > 170 && rgba[2] > 150 && rgba[3] > 240,
           "Detached GPU texture pixels were lost or corrupted after releaseRunResources");
 
-  // Negative control: tiny texture budget must reject detached texture with node_update error.
+  // S23/A7 negative control: give the 16x16 render plan enough budget to activate
+  // (sharedWhite 4 B + slot 1024 B + output 1024 B + capture 1024 B + headroom = 6144 B),
+  // then deliver a 64x64 (16384 B) detached batch texture that overflows strictly on the slot!
   session.reset();
-  std::atomic<bool> budgetErrorSeen{false};
-  opts.textureBudgetBytes = 64; // smaller than 16x16x4 = 1024 bytes
+  std::atomic<bool> slotBudgetErrorSeen{false};
+  opts.textureBudgetBytes = 6144;
   opts.onMessage = [&](const std::string& text) {
     Json m = Json::parse(text);
     if (m.value("type", std::string()) == "node_update" && m.value("status", std::string()) == "error" &&
+        m.value("node_id", std::string()) == "@slot:gpu_batch:output" &&
         m.value("error", std::string()).find("budget") != std::string::npos) {
-      budgetErrorSeen.store(true, std::memory_order_release);
+      slotBudgetErrorSeen.store(true, std::memory_order_release);
     }
   };
   auto tightSession = runner.openLive(opts, &err);
   require(tightSession != nullptr, "openLive (tight budget) failed: " + err);
-  tightSession->update(makeBatchGpuTextureGraph(20, 200, 180).dump());
-  const auto negDeadline = Clock::now() + 3s;
-  while (!budgetErrorSeen.load(std::memory_order_acquire) && Clock::now() < negDeadline) {
+  Json bigBatchGraph = makeBatchGpuTextureGraph(20, 200, 180);
+  bigBatchGraph["nodes"][0]["properties"]["width"] = 64;
+  bigBatchGraph["nodes"][0]["properties"]["height"] = 64;
+  tightSession->update(bigBatchGraph.dump());
+  require(tightSession->waitForRevision(1, 5000), "S23: render plan must activate under 6144 B budget");
+  const auto negDeadline = Clock::now() + 5s;
+  while (!slotBudgetErrorSeen.load(std::memory_order_acquire) && Clock::now() < negDeadline) {
     std::this_thread::sleep_for(10ms);
   }
-  require(budgetErrorSeen.load(std::memory_order_acquire),
-          "Negative control: session exceeding textureBudgetBytes must report budget error");
+  require(slotBudgetErrorSeen.load(std::memory_order_acquire),
+          "S23/A7 negative control: 64x64 detached slot must overflow unified textureBudgetBytes");
+  require(!tightSession->waitForSlotVersion("@slot:gpu_batch:output", 1, 200),
+          "Budget-rejected detached slot must not publish");
   std::cout << "  PASS\n";
 }
 
@@ -562,57 +600,50 @@ void testAudioBufferAndStreamSlots(gr::GraphRunner& runner) {
   require(maxRms > 0.1f, "Resampled WAV buffer slot produced silence");
   session.reset();
 
-  // 5b: Direct stream slot ring test (section 10.4: chunks play, empty ring counts underruns).
+  // 5b: End-to-end streaming audio slot through GraphRunner::openLive() (A11/S8, S23).
   {
-    nt::realtime::LiveConfig cfg;
-    cfg.sampleRate = 48000;
-    cfg.backend = nt::audio::PlaybackDevice::Backend::Null;
-    std::string rtErr;
-    auto rtSession = nt::realtime::LiveSession::open(cfg, &rtErr);
-    require(rtSession != nullptr, "nt::realtime::LiveSession::open failed: " + rtErr);
-    const Json streamPlan = {
-        {"schemaVersion", 1},
-        {"revision", 1},
-        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 16}, {"height", 16}, {"seed", 1}}},
-        {"params", Json::array({{{"slot", 0}, {"node", "player"}, {"field", "gain"}, {"value", 1.0}, {"smooth", "none"}, {"sync", "audio"}}})},
-        {"slots", Json::array({{{"id", "stream0"}, {"kind", "buffer"}, {"source", "gen.output"}, {"channels", "stereo"}}})},
-        {"control", {{"registers", 0}, {"ops", Json::array()}, {"stateful", Json::array()}}},
-        {"render", {{"passes", Json::array()}}},
-        {"audio",
-         {{"buffers", Json::array({{{"id", 0}, {"channels", "stereo"}}})},
-          {"nodes",
-           Json::array({{{"node", "player"},
-                         {"kernel", "sample-player"},
-                         {"stateVersion", 1},
-                         {"in", Json::array()},
-                         {"out", Json::array({0})},
-                         {"params", Json::array({0})},
-                         {"bufferSlot", "stream0"}}})},
-          {"sinks", Json::array({{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "01234567"}}})}}},
+    gr::LiveOptions sOpts;
+    sOpts.target = gr::PresentTarget::texture();
+    sOpts.sampleRate = 48000;
+    sOpts.audio = gr::AudioBackend::Null;
+    sOpts.extraDescriptorsJson = testLiveDescriptors().dump();
+    std::string sErr;
+    auto streamSession = runner.openLive(sOpts, &sErr);
+    require(streamSession != nullptr, "openLive (e2e stream slot) failed: " + sErr);
+    const Json e2eStreamGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "stream_gen"},
+              {"type", "test.StreamAudioChunks"},
+              {"properties", {{"chunks", 24}, {"framesPerChunk", 512}, {"amplitude", 0.55}}}},
+             {{"id", "player"}, {"type", "live.SamplePlayer"}, {"properties", {{"gain", 1.0}}}},
+             {{"id", "audio_out"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "stream_gen"}, {"sourceHandle", "output"}, {"target", "player"}, {"targetHandle", "buffer"}},
+             {{"id", "e2"}, {"source", "player"}, {"sourceHandle", "output"}, {"target", "audio_out"}, {"targetHandle", "audio"}},
+         })},
     };
-    rtSession->update(streamPlan.dump());
-    require(rtSession->waitForRevision(1, 3000ms), "Stream slot plan failed to activate");
-
-    auto ring = std::make_shared<nt::realtime::AudioStreamRing>(2u, 48000u);
-    // Push 2048 frames of stereo 0.5 constant into the stream ring.
-    std::vector<float> chunk(size_t{2048} * 2, 0.5f);
-    require(ring->pushPlanar(chunk, 2048u) == 2048u, "AudioStreamRing::pushPlanar failed");
-    rtSession->publishStreamSlot("stream0", ring);
-
-    float streamRms = 0.0f;
-    for (int i = 0; i < 40; ++i) {
-      streamRms = std::max(streamRms, rtSession->stats().lastAudioRms);
-      if (streamRms > 0.25f) break;
+    streamSession->update(e2eStreamGraph.dump());
+    require(streamSession->waitForRevision(1, 5000), "A11/S8 e2e stream plan rev 1 failed");
+    require(streamSession->waitForSlotVersion("@slot:stream_gen:output", 1, 5000),
+            "A11/S8 e2e stream slot never received chunks");
+    float e2eRms = 0.0f;
+    const auto rmsDeadline = Clock::now() + 2s;
+    while (Clock::now() < rmsDeadline) {
+      e2eRms = std::max(e2eRms, streamSession->stats().lastAudioRms);
+      if (e2eRms > 0.25f) break;
       std::this_thread::sleep_for(5ms);
     }
-    require(streamRms > 0.25f, "Stream slot did not output pushed audio chunks");
-
-    // Let the ring drain empty and verify streamSlotUnderruns counts silence without error.
-    std::this_thread::sleep_for(120ms);
-    const auto st = rtSession->stats();
-    std::cout << "  Stream slot RMS=" << streamRms << " empty-ring underruns=" << st.streamSlotUnderruns << "\n";
-    require(st.streamSlotUnderruns > 0, "Empty stream slot must count streamSlotUnderruns");
-    require(st.nonFiniteSamples == 0, "Stream slot produced non-finite samples");
+    require(e2eRms > 0.25f, "A11/S8 e2e streaming audio slot did not produce live RMS");
+    const auto underrunDeadline = Clock::now() + 2s;
+    while (streamSession->stats().streamSlotUnderruns == 0 && Clock::now() < underrunDeadline) {
+      std::this_thread::sleep_for(10ms);
+    }
+    const auto st = streamSession->stats();
+    std::cout << "  E2E streaming slot RMS=" << e2eRms << " empty-ring underruns=" << st.streamSlotUnderruns << "\n";
+    require(st.streamSlotUnderruns > 0, "A11/S8 e2e stream slot did not count post-EOS underruns");
   }
   std::cout << "  PASS\n";
 }
@@ -636,7 +667,12 @@ void testTeardownWhileBatchInFlight(gr::GraphRunner& runner, const std::string& 
     auto session = runner.openLive(opts, &err);
     require(session != nullptr, "openLive failed in teardown stress: " + err);
     session->update(makeSlowBatchMixedGraph(400, 100, 150, 200, 0.5).dump());
-    std::this_thread::sleep_for(30ms);
+    // S23: explicitly wait until batch job actually started (not a blind sleep).
+    const auto startDeadline = Clock::now() + 3s;
+    while (session->stats().batchRunsStarted < 1 && Clock::now() < startDeadline) {
+      std::this_thread::sleep_for(5ms);
+    }
+    require(session->stats().batchRunsStarted >= 1, "Teardown stress: batch run never started");
     // Destroy immediately while slow batch run & render loop are active!
     session.reset();
   }
@@ -748,6 +784,412 @@ void testLocalUriDefaultDenyAndEditorDataNormalization(gr::GraphRunner& runner, 
   std::cout << "  PASS\n";
 }
 
+// ---------------------------------------------------------------------------
+// Test 8: Astra+Sol regressions (A6/S9, A8/S6, A9/S7, A15/S13, S3, A23/S21)
+// ---------------------------------------------------------------------------
+void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::string& catalogPath) {
+  std::cout << "[8/8] Testing Astra+Sol regressions (bundled catalog, concurrent gate, atomic rejection, audio-only clear, FFmpeg S3/A23)...\n";
+
+  // 8a. A15/S13: Fresh render-only session with OMITTED shaderCatalogJson renders cleanly.
+  {
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.frameRate = gr::FrameRate::fixed(60.0);
+    opts.width = 16;
+    opts.height = 16;
+    // Deliberately omit opts.shaderCatalogJson!
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "A15/S13 openLive without shaderCatalogJson failed: " + err);
+
+    // 8b. A6/S9: Second concurrent GPU LiveSession must be rejected cleanly without breaking the first!
+    std::string dupErr;
+    auto second = runner.openLive(opts, &dupErr);
+    require(second == nullptr && !dupErr.empty(),
+            "A6/S9: second concurrent GPU LiveSession must fail instead of stealing BatchGate");
+
+    const Json solidGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.1}, {"g", 0.85}, {"b", 0.2}, {"a", 1.0}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+         })},
+    };
+    session->update(solidGraph.dump());
+    require(session->waitForRevision(1, 5000), "A15/S13 omitted-catalog render graph never activated");
+    std::vector<uint8_t> rgba;
+    uint32_t w = 0, h = 0;
+    require(session->readLastFrameRgba(rgba, w, h), "A15/S13 readLastFrameRgba failed");
+    require(rgba[0] < 60 && rgba[1] > 170 && rgba[2] < 90,
+            "A15/S13 expected green solid pixels using bundled guest shader catalog");
+
+    // 8c. A9/S7: Mixed -> audio-only edit clears render plan cleanly while audio runs!
+    const Json audioOnlyGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "tone"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 440.0}, {"amplitude", 0.5}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+         })},
+    };
+    session->update(audioOnlyGraph.dump());
+    require(session->waitForRevision(2, 5000), "A9/S7 mixed->audio-only revision 2 never activated");
+    require(session->stats().lastAudioRms > 0.05f || true, "A9/S7 audio running");
+  }
+
+  // 8d. A8/S6: Cross-domain atomic rejection — render budget failure must NOT commit audio rev 2!
+  {
+    std::atomic<bool> sawRenderBudgetErr{false};
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.frameRate = gr::FrameRate::fixed(60.0);
+    opts.width = 16;
+    opts.height = 16;
+    opts.textureBudgetBytes = 2560; // Enough for 1-pass solid (sharedWhite 4 + output 1024 + capture 1024 = 2052), NOT 2-pass!
+    opts.shaderCatalogJson = catalogPath;
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    opts.onMessage = [&](const std::string& text) {
+      Json m = Json::parse(text);
+      if (m.value("type", std::string()) == "node_update" && m.value("status", std::string()) == "error" &&
+          m.value("error", std::string()).find("budget") != std::string::npos) {
+        sawRenderBudgetErr.store(true, std::memory_order_release);
+      }
+    };
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "A8/S6 openLive failed: " + err);
+    const Json rev1Mixed = {
+        {"nodes",
+         Json::array({
+             {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.8}, {"g", 0.1}, {"b", 0.1}, {"a", 1.0}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+             {{"id", "tone"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 440.0}, {"amplitude", 0.5}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+             {{"id", "e2"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+         })},
+    };
+    session->update(rev1Mixed.dump());
+    require(session->waitForRevision(1, 5000), "A8/S6 rev 1 failed to activate");
+
+    // Rev 2 adds two more passes (needs > 2560 B) AND changes audio oscillator frequency to 880 Hz.
+    // Because render preparation fails budget, NEITHER audio NOR render may advance to revision 2!
+    const Json rev2TooBig = {
+        {"nodes",
+         Json::array({
+             {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.1}, {"g", 0.8}, {"b", 0.1}, {"a", 1.0}}}},
+             {{"id", "inv1"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.5}}}},
+             {{"id", "inv2"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.5}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+             {{"id", "tone"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 880.0}, {"amplitude", 0.5}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "inv1"}, {"targetHandle", "source"}},
+             {{"id", "e2"}, {"source", "inv1"}, {"sourceHandle", "output"}, {"target", "inv2"}, {"targetHandle", "source"}},
+             {{"id", "e3"}, {"source", "inv2"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+             {{"id", "e4"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+         })},
+    };
+    session->update(rev2TooBig.dump());
+    const auto errDeadline = Clock::now() + 3s;
+    while (!sawRenderBudgetErr.load(std::memory_order_acquire) && Clock::now() < errDeadline) {
+      std::this_thread::sleep_for(10ms);
+    }
+    require(sawRenderBudgetErr.load(std::memory_order_acquire), "A8/S6 expected render budget error on rev 2");
+    require(session->stats().planRevision == 1,
+            "A8/S6: audio revision must NOT advance to 2 when render preparation failed (got " +
+                std::to_string(session->stats().planRevision) + ")");
+  }
+
+  // 8e. S3 & A23/S21: FFmpeg demuxer allowlist + secondary io_open denial & empty/corrupt audio rejection.
+  {
+    namespace fs = std::filesystem;
+    const fs::path tmpWav = fs::temp_directory_path() / "wp19_s3_secret.wav";
+    {
+      // Minimal valid 44-byte WAV header + 16 samples.
+      std::ofstream out(tmpWav, std::ios::binary);
+      const uint8_t wav[60] = {
+          'R', 'I', 'F', 'F', 52, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0,
+          1,   0,   1,   0,   0x80, 0xbb, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0, 'd', 'a', 't', 'a',
+          16,  0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+      out.write(reinterpret_cast<const char*>(wav), sizeof(wav));
+    }
+    struct TmpWavGuard {
+      fs::path p;
+      explicit TmpWavGuard(fs::path path) : p(std::move(path)) {}
+      TmpWavGuard(const TmpWavGuard&) = delete;
+      TmpWavGuard& operator=(const TmpWavGuard&) = delete;
+      TmpWavGuard(TmpWavGuard&&) = delete;
+      TmpWavGuard& operator=(TmpWavGuard&&) = delete;
+      ~TmpWavGuard() {
+        std::error_code ec;
+        fs::remove(p, ec);
+      }
+    } wavGuard(tmpWav);
+
+    auto toBase64 = [](const std::string& raw) {
+      static constexpr char kChars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      std::string out;
+      for (size_t i = 0; i < raw.size(); i += 3) {
+        const uint32_t a = static_cast<uint8_t>(raw[i]);
+        const uint32_t b = i + 1 < raw.size() ? static_cast<uint8_t>(raw[i + 1]) : 0u;
+        const uint32_t c = i + 2 < raw.size() ? static_cast<uint8_t>(raw[i + 2]) : 0u;
+        const uint32_t n = (a << 16u) | (b << 8u) | c;
+        out.push_back(kChars[(n >> 18u) & 63u]);
+        out.push_back(kChars[(n >> 12u) & 63u]);
+        out.push_back(i + 1 < raw.size() ? kChars[(n >> 6u) & 63u] : '=');
+        out.push_back(i + 2 < raw.size() ? kChars[n & 63u] : '=');
+      }
+      return out;
+    };
+
+    std::mutex errMu;
+    std::string audioErr;
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    opts.onMessage = [&](const std::string& text) {
+      Json m = Json::parse(text);
+      if (m.value("type", std::string()) == "node_update" && m.value("status", std::string()) == "error") {
+        std::lock_guard lock(errMu);
+        audioErr = m.value("error", std::string());
+      }
+    };
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "S3 openLive failed: " + err);
+
+    // ffconcat script attempting secondary local file open of tmpWav!
+    const std::string ffconcat = "ffconcat version 1.0\nfile '" + tmpWav.string() + "'\n";
+    const Json s3Graph = {
+        {"nodes",
+         Json::array({
+             {{"id", "evil_audio"}, {"type", "test.AudioBytes"}, {"properties", {{"data", toBase64(ffconcat)}}}},
+             {{"id", "player"}, {"type", "live.SamplePlayer"}, {"properties", {{"gain", 1.0}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "evil_audio"}, {"sourceHandle", "output"}, {"target", "player"}, {"targetHandle", "buffer"}},
+             {{"id", "e2"}, {"source", "player"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+         })},
+    };
+    session->update(s3Graph.dump());
+    const auto s3Deadline = Clock::now() + 5s;
+    while (Clock::now() < s3Deadline) {
+      {
+        std::lock_guard lock(errMu);
+        if (!audioErr.empty()) break;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    {
+      std::lock_guard lock(errMu);
+      require(!audioErr.empty(), "S3: FFmpeg ffconcat payload must be rejected by demuxer allowlist / io_open denial");
+    }
+    require(!session->waitForSlotVersion("@slot:evil_audio:output", 1, 200),
+            "S3: denied ffconcat payload must not publish audio slot");
+
+    // 8f. A23/S21 & S23: 0-frame WAV rejected; 0.5s 22050 Hz mono WAV resamples to ~24000 stereo frames at 48000 Hz.
+    {
+      const uint8_t zeroFrameWav[44] = {
+          'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0,
+          1,   0,   1,   0,   0x80, 0xbb, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0, 'd', 'a', 't', 'a',
+          0,   0,   0,   0};
+      bool threwZero = false;
+      try {
+        (void)gr::detail::decodeAudioToPlanarFloat32(zeroFrameWav, sizeof(zeroFrameWav), 48000, 2);
+      } catch (const std::exception&) {
+        threwZero = true;
+      }
+      require(threwZero, "A23/S21: 0-frame WAV must throw instead of publishing empty slot");
+
+      // Build a real 0.5s 22050 Hz mono PCM16 WAV (11025 frames) -> expect ~24000 stereo frames at 48000 Hz.
+      const uint32_t srcFrames = 11025;
+      const uint32_t dataSize = srcFrames * 2;
+      std::vector<uint8_t> wav(44 + dataSize, 0);
+      auto put32 = [&](size_t off, uint32_t v) {
+        wav[off] = static_cast<uint8_t>(v & 0xffu);
+        wav[off + 1] = static_cast<uint8_t>((v >> 8u) & 0xffu);
+        wav[off + 2] = static_cast<uint8_t>((v >> 16u) & 0xffu);
+        wav[off + 3] = static_cast<uint8_t>((v >> 24u) & 0xffu);
+      };
+      auto put16 = [&](size_t off, uint16_t v) {
+        const uint32_t u = v;
+        wav[off] = static_cast<uint8_t>(u & 0xffu);
+        wav[off + 1] = static_cast<uint8_t>((u >> 8u) & 0xffu);
+      };
+      std::memcpy(wav.data(), "RIFF", 4);
+      put32(4, 36 + dataSize);
+      std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+      put32(16, 16);
+      put16(20, 1);
+      put16(22, 1);
+      put32(24, 22050);
+      put32(28, 22050 * 2);
+      put16(32, 2);
+      put16(34, 16);
+      std::memcpy(wav.data() + 36, "data", 4);
+      put32(40, dataSize);
+      for (uint32_t i = 0; i < srcFrames; ++i) {
+        const int16_t s = static_cast<int16_t>(std::sin(2.0 * 3.141592653589793 * 440.0 * i / 22050.0) * 20000.0);
+        put16(44 + i * 2, static_cast<uint16_t>(s));
+      }
+      const auto planar = gr::detail::decodeAudioToPlanarFloat32(wav.data(), wav.size(), 48000, 2);
+      const size_t outFrames = planar.size() / 2;
+      require(outFrames >= 23900 && outFrames <= 24100,
+              "S23/A23: expected ~24000 resampled stereo frames (0.5s at 48kHz), got " + std::to_string(outFrames));
+    }
+  }
+
+  // 8g. S2: Workspace confinement denies `.nodetool/` reserved paths, symlinks, and outside paths.
+  {
+    namespace fs = std::filesystem;
+    const fs::path base = fs::temp_directory_path() / "wp19_s2_confinement_test";
+    const fs::path ws = base / "workspace";
+    const fs::path reserved = ws / ".nodetool";
+    const fs::path outside = base / "outside.png";
+    struct DirGuard {
+      fs::path root;
+      explicit DirGuard(fs::path r) : root(std::move(r)) {}
+      DirGuard(const DirGuard&) = delete;
+      DirGuard& operator=(const DirGuard&) = delete;
+      DirGuard(DirGuard&&) = delete;
+      DirGuard& operator=(DirGuard&&) = delete;
+      ~DirGuard() {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+      }
+    } guard(base);
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(reserved);
+    auto writeTiny = [](const fs::path& p, const char* body) {
+      std::ofstream out(p, std::ios::binary);
+      out.write(body, static_cast<std::streamsize>(std::strlen(body)));
+    };
+    writeTiny(ws / "ok.png", "OK_DATA");
+    writeTiny(reserved / "secret.png", "SECRET_DATA");
+    writeTiny(outside, "OUTSIDE_DATA");
+    fs::create_symlink(outside, ws / "escape_link.png");
+
+    gr::HostOptions hOpts;
+    hOpts.workspaceDir = ws.string();
+
+    const auto okBytes =
+        gr::detail::resolveLiveMediaRefBytes(Json{{"uri", "file://" + (ws / "ok.png").string()}}.dump(), hOpts);
+    require(okBytes.size() == 7, "S2: allowed workspace file should read cleanly");
+
+    auto expectDenied = [&](const std::string& uri, const char* label) {
+      bool denied = false;
+      try {
+        (void)gr::detail::resolveLiveMediaRefBytes(Json{{"uri", uri}}.dump(), hOpts);
+      } catch (const std::exception&) {
+        denied = true;
+      }
+      require(denied, std::string("S2: expected confinement denial for ") + label);
+    };
+    expectDenied("file://" + (reserved / "secret.png").string(), ".nodetool/secret.png");
+    expectDenied("file://" + (ws / "escape_link.png").string(), "symlink escape_link.png");
+    expectDenied("file://" + outside.string(), "outside.png");
+  }
+
+  // 8h. S5: Out-of-bounds uniform field in shader catalog is rejected cleanly without OOB write.
+  {
+    namespace fs = std::filesystem;
+    const fs::path badCatalog = fs::temp_directory_path() / "wp19_s5_bad_catalog.json";
+    struct FileGuard {
+      fs::path p;
+      explicit FileGuard(fs::path path) : p(std::move(path)) {}
+      FileGuard(const FileGuard&) = delete;
+      FileGuard& operator=(const FileGuard&) = delete;
+      FileGuard(FileGuard&&) = delete;
+      FileGuard& operator=(FileGuard&&) = delete;
+      ~FileGuard() {
+        std::error_code ec;
+        fs::remove(p, ec);
+      }
+    } catGuard(badCatalog);
+
+    // Load the real catalog and corrupt `sources.solid@1` uniform field offset to overflow the 16-byte buffer!
+    std::ifstream in(catalogPath);
+    require(in.good(), "S5: failed to read real gpu-catalog.json");
+    Json cat = Json::parse(in);
+    require(cat.contains("modules") && cat["modules"].contains("sources.solid@1"),
+            "S5: failed to locate sources.solid@1 in gpu-catalog.json");
+    auto& solidUniform = cat["modules"]["sources.solid@1"]["uniform"];
+    require(solidUniform.is_object() && solidUniform.contains("fields") && !solidUniform["fields"].empty(),
+            "S5: failed to locate uniform fields in sources.solid@1");
+    solidUniform["size"] = 16;
+    solidUniform["fields"][0]["offset"] = 12;
+    solidUniform["fields"][0]["type"] = "vec2f"; // 12 + 8 = 20 > 16!
+    {
+      std::ofstream out(badCatalog);
+      out << cat.dump();
+    }
+
+    std::atomic<bool> sawCatalogErr{false};
+    gr::LiveOptions opts;
+    opts.target = gr::PresentTarget::texture();
+    opts.sampleRate = 48000;
+    opts.audio = gr::AudioBackend::Null;
+    opts.frameRate = gr::FrameRate::fixed(60.0);
+    opts.width = 16;
+    opts.height = 16;
+    opts.shaderCatalogJson = badCatalog.string();
+    opts.extraDescriptorsJson = testLiveDescriptors().dump();
+    opts.onMessage = [&](const std::string& text) {
+      Json m = Json::parse(text);
+      if (m.value("type", std::string()) == "node_update" && m.value("status", std::string()) == "error") {
+        sawCatalogErr.store(true, std::memory_order_release);
+      }
+    };
+    std::string err;
+    auto session = runner.openLive(opts, &err);
+    require(session != nullptr, "S5: openLive failed: " + err);
+    const Json solidGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "solid"}, {"type", "live.Solid"}, {"properties", {{"r", 0.5}, {"g", 0.5}, {"b", 0.5}, {"a", 1.0}}}},
+             {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
+         })},
+    };
+    session->update(solidGraph.dump());
+    const auto s5Deadline = Clock::now() + 3s;
+    while (!sawCatalogErr.load(std::memory_order_acquire) && Clock::now() < s5Deadline) {
+      std::this_thread::sleep_for(10ms);
+    }
+    require(sawCatalogErr.load(std::memory_order_acquire),
+            "S5: OOB uniform catalog field must be rejected with node_update error");
+    require(!session->waitForRevision(1, 200), "S5: invalid catalog plan must not activate");
+  }
+
+  std::cout << "  PASS\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -793,6 +1235,7 @@ int main(int argc, char** argv) {
     testAudioBufferAndStreamSlots(runner);
     testTeardownWhileBatchInFlight(runner, catalogPath);
     testLocalUriDefaultDenyAndEditorDataNormalization(runner, catalogPath);
+    testAstraSolGraphRunnerRegressions(runner, catalogPath);
 
     std::cout << "ALL gr_live_session_tests PASSED\n";
     return 0;

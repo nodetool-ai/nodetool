@@ -56,6 +56,9 @@ struct LiveRenderConfig {
     std::size_t maxSlots = 16;
     std::size_t textureBudgetBytes = std::size_t{512} * 1024 * 1024;
     std::size_t maxBindGroups = 4096;
+    // Optional SubmitGate used to serialize initial texture upload (sharedWhite)
+    // when a render loop is already active on the shared device (A5 / RT-9.2).
+    SubmitGate* initGate = nullptr;
 };
 
 struct LiveRenderStats {
@@ -92,15 +95,30 @@ public:
     LiveRenderSession& operator=(const LiveRenderSession&) = delete;
 
     // ---- Prepare thread only ----
-    // Compiles/prepares the render domain of `plan` (pipelines, uniform buffer,
-    // retained/pool textures, bind groups, render ControlExecutor) and publishes
-    // it to the staged render domain. `synced` is true when the revision also
-    // carries an audio plan so dual-plan staging (D7g) applies.
+    // Cross-domain atomic prepare/commit/discard (A8/S6): `preparePlan` builds
+    // and validates the render plan (including pipelines, uniform bounds, param
+    // slots, and unified SessionTextureAccount budget) into staging without
+    // modifying the running render domain; `commitPreparedPlan` publishes it;
+    // `discardPreparedPlan` refunds all staged texture bytes immediately.
+    bool preparePlan(const Plan& plan,
+                     const Registry& registry,
+                     ControlStateStore& controlStates,
+                     bool synced,
+                     Diagnostic* error = nullptr);
+    void commitPreparedPlan();
+    void discardPreparedPlan();
+
+    // Convenience single-domain wrapper calling preparePlan + commit/discard.
     bool prepareAndPublishPlan(const Plan& plan,
                                const Registry& registry,
                                ControlStateStore& controlStates,
                                bool synced,
                                Diagnostic* error = nullptr);
+
+    // Notifies LiveRenderSession whether an external RenderLoop poll thread is
+    // actively polling `wgpuDevicePoll` / `wgpuInstanceProcessEvents` on this
+    // device (so prepare-thread async WebGPU waits do not double-poll).
+    void setExternalPollerActive(bool active) noexcept;
 
     // Publishes an already-on-device GPU texture (detached from ContextGpu before
     // releaseRunResources, design 5.5 rule 2) into `slotId`. Charges the session
@@ -111,17 +129,18 @@ public:
                                     std::string* error = nullptr);
 
     // Uploads premultiplied RGBA8 pixels to a new WGPUTexture on the shared
-    // device through `loop`'s SubmitGate (if non-null, design 5.5 rule 3 &
-    // section 9.2) and publishes it into `slotId`. Charges the session texture
-    // account. Uses weak_ptr<RenderLoop> inside the queued unit so timeouts or
-    // shutdown never dangle SubmitGate or extend RenderLoop lifetime.
+    // device through `loop`'s SubmitGate (or `hostGate` for HostTarget, A5 /
+    // section 9.2 rules 1-3), submits + awaits `wgpuQueueOnSubmittedWorkDone`
+    // before calling `batchDone()` and publishing into `slotId`. Reserves
+    // SessionTextureAccount bytes BEFORE creating the GPU texture (A7/S10).
     bool publishUploadedTextureSlot(const std::string& slotId,
                                     std::span<const std::uint8_t> premulRgba,
                                     std::uint32_t width,
                                     std::uint32_t height,
                                     const std::shared_ptr<RenderLoop>& loop,
                                     std::uint64_t* outVersion = nullptr,
-                                    std::string* error = nullptr);
+                                    std::string* error = nullptr,
+                                    SubmitGate* hostGate = nullptr);
 
     // Drains the render retire queue and frees reclaimed retained GPU textures.
     std::size_t drainRetired();

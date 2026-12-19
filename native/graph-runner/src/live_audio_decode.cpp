@@ -24,6 +24,23 @@ namespace gr::detail {
 namespace {
 
 constexpr size_t kMaxDecodedAudioFrames = size_t{48000} * size_t{600}; // 10 minutes cap at 48 kHz
+constexpr const char* kAllowedAudioDemuxers =
+    "wav,mp3,flac,ogg,aac,aiff,matroska,webm,mov,mp4,m4a,3gp,caf,opus";
+
+// Deny all secondary file/network opens from FFmpeg demuxers (S3 / DEVELOPMENT_STANDARDS §16).
+int denySecondaryIoOpen(AVFormatContext*, AVIOContext**, const char*, int, AVDictionary**) {
+  return AVERROR(EPERM);
+}
+
+int denySecondaryIoClose(AVFormatContext*, AVIOContext*) {
+  return 0;
+}
+
+struct DictDeleter {
+  void operator()(AVDictionary* d) const noexcept {
+    if (d) av_dict_free(&d);
+  }
+};
 
 struct AvioMem {
   const uint8_t* data = nullptr;
@@ -155,8 +172,23 @@ std::vector<float> decodeAudioToPlanarFloat32(const uint8_t* data,
   if (!rawFmt) throw std::runtime_error("avformat_alloc_context failed");
   rawFmt->pb = avio.get();
   rawFmt->flags = static_cast<int>(static_cast<unsigned>(rawFmt->flags) | static_cast<unsigned>(AVFMT_FLAG_CUSTOM_IO));
+  rawFmt->io_open = &denySecondaryIoOpen;
+  rawFmt->io_close2 = &denySecondaryIoClose;
+  rawFmt->format_whitelist = av_strdup(kAllowedAudioDemuxers);
+  rawFmt->protocol_whitelist = av_strdup("");
+  if (!rawFmt->format_whitelist || !rawFmt->protocol_whitelist) {
+    avformat_free_context(rawFmt);
+    throw std::runtime_error("av_strdup failed for FFmpeg demuxer allowlist");
+  }
 
-  int rc = avformat_open_input(&rawFmt, nullptr, nullptr, nullptr);
+  AVDictionary* rawOpts = nullptr;
+  av_dict_set(&rawOpts, "format_whitelist", kAllowedAudioDemuxers, 0);
+  av_dict_set(&rawOpts, "protocol_whitelist", "", 0);
+  std::unique_ptr<AVDictionary, DictDeleter> opts(rawOpts);
+  AVDictionary* openOpts = opts.release();
+
+  int rc = avformat_open_input(&rawFmt, nullptr, nullptr, &openOpts);
+  opts.reset(openOpts);
   if (rc < 0) {
     throw std::runtime_error("avformat_open_input failed: " + ffError(rc));
   }
@@ -210,7 +242,7 @@ std::vector<float> decodeAudioToPlanarFloat32(const uint8_t* data,
   if (!packet || !frame) throw std::runtime_error("Failed to allocate AVPacket/AVFrame");
 
   std::array<std::vector<float>, 2> planes;
-  auto drainSwr = [&](const uint8_t* const* inData, int inSamples) {
+  auto drainSwr = [&](const uint8_t** inData, int inSamples) -> int {
     const int outCap = std::max<int>(
         256, static_cast<int>(av_rescale_rnd(swr_get_delay(swr.get(), codec->sample_rate) + inSamples,
                                              targetSampleRate, std::max(codec->sample_rate, 1), AV_ROUND_UP)));
@@ -222,7 +254,7 @@ std::vector<float> decodeAudioToPlanarFloat32(const uint8_t* data,
     }
     const int converted = swr_convert(swr.get(), dstPtrs, outCap, inData, inSamples);
     if (converted < 0) throw std::runtime_error("swr_convert failed: " + ffError(converted));
-    if (converted == 0) return;
+    if (converted == 0) return 0;
     if (planes[0].size() + static_cast<size_t>(converted) > kMaxDecodedAudioFrames) {
       throw std::runtime_error("Decoded audio exceeds session duration limit");
     }
@@ -234,6 +266,7 @@ std::vector<float> decodeAudioToPlanarFloat32(const uint8_t* data,
         planes[c][prev + static_cast<size_t>(i)] = std::isfinite(s) ? s : 0.0f;
       }
     }
+    return converted;
   };
 
   auto receiveFrames = [&] {
@@ -241,28 +274,51 @@ std::vector<float> decodeAudioToPlanarFloat32(const uint8_t* data,
       const int r = avcodec_receive_frame(codec.get(), frame.get());
       if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) break;
       if (r < 0) throw std::runtime_error("avcodec_receive_frame failed: " + ffError(r));
-      drainSwr(const_cast<const uint8_t* const*>(frame->extended_data), frame->nb_samples);
+      const int nbPlanes = av_sample_fmt_is_planar(codec->sample_fmt) ? std::max(frame->ch_layout.nb_channels, 1) : 1;
+      std::vector<const uint8_t*> inPlanes(static_cast<size_t>(nbPlanes), nullptr);
+      for (int p = 0; p < nbPlanes; ++p) {
+        inPlanes[static_cast<size_t>(p)] = frame->extended_data[p];
+      }
+      (void)drainSwr(inPlanes.data(), frame->nb_samples);
       av_frame_unref(frame.get());
     }
   };
 
-  while (av_read_frame(fmt.get(), packet.get()) >= 0) {
+  for (;;) {
+    rc = av_read_frame(fmt.get(), packet.get());
+    if (rc == AVERROR_EOF) break;
+    if (rc < 0) throw std::runtime_error("av_read_frame failed: " + ffError(rc));
     if (packet->stream_index == streamIdx) {
-      rc = avcodec_send_packet(codec.get(), packet.get());
-      if (rc >= 0) receiveFrames();
+      for (;;) {
+        rc = avcodec_send_packet(codec.get(), packet.get());
+        if (rc == AVERROR(EAGAIN)) {
+          receiveFrames();
+          continue;
+        }
+        if (rc < 0) {
+          av_packet_unref(packet.get());
+          throw std::runtime_error("avcodec_send_packet failed: " + ffError(rc));
+        }
+        receiveFrames();
+        break;
+      }
     }
     av_packet_unref(packet.get());
   }
-  (void)avcodec_send_packet(codec.get(), nullptr);
+  rc = avcodec_send_packet(codec.get(), nullptr);
+  if (rc < 0 && rc != AVERROR_EOF) {
+    throw std::runtime_error("avcodec_send_packet flush failed: " + ffError(rc));
+  }
   receiveFrames();
-  drainSwr(nullptr, 0);
+  while (drainSwr(nullptr, 0) > 0) {}
 
   const size_t totalFrames = planes[0].size();
+  if (totalFrames == 0) {
+    throw std::runtime_error("Decoded audio produced zero frames");
+  }
   std::vector<float> planar(totalFrames * targetChannels);
   for (unsigned c = 0; c < targetChannels; ++c) {
-    if (totalFrames > 0) {
-      std::memcpy(planar.data() + c * totalFrames, planes[c].data(), totalFrames * sizeof(float));
-    }
+    std::memcpy(planar.data() + c * totalFrames, planes[c].data(), totalFrames * sizeof(float));
   }
   return planar;
 }

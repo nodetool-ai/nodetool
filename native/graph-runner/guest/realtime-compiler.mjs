@@ -1,6 +1,12 @@
 // Guest bridge for @nodetool-ai/realtime-compiler (design sections 5.5, 6.2).
 // Runs synchronously on the runner worker thread between actor steps (RT-F45).
+import { hasStreamingOutput } from "@nodetool-ai/node-sdk";
 import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
+import bundledGpuCatalogJson from "nodetool:gpu-catalog";
+
+export function gpuCatalogJson() {
+  return typeof bundledGpuCatalogJson === "string" ? bundledGpuCatalogJson : "";
+}
 
 function isPlainObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -100,6 +106,41 @@ export function compileRealtime(requestJson, classes, lazyNodes = null) {
     allocation: request.allocation,
     allowPendingBoundaries: true
   });
+
+  // A11/S8: propagate streaming audio producer metadata into rewritten SlotWrite
+  // nodes (`kind: "stream"`) so streaming batch producers run through SlotWrite's
+  // streaming path end-to-end without editing packages/realtime-compiler.
+  if (result && result.status === "ok" && Array.isArray(result.batchRegions)) {
+    const nodeById = new Map();
+    for (const n of graph.nodes ?? []) {
+      if (isPlainObject(n) && typeof n.id === "string") {
+        nodeById.set(n.id, n);
+      }
+    }
+    const isStreamingProducer = (nodeId) => {
+      const node = nodeById.get(nodeId);
+      if (!node) return false;
+      if (node.is_streaming_output === true) return true;
+      const cls = classes.get(node.type);
+      if (cls && (hasStreamingOutput(cls) || cls.isStreamingOutput === true)) return true;
+      const snapFlag = lazyNodes?.snapshot?.flags?.[node.type]?.is_streaming_output;
+      return snapFlag === true;
+    };
+    for (const region of result.batchRegions) {
+      if (!isPlainObject(region?.graph) || !Array.isArray(region.graph.nodes)) continue;
+      for (const n of region.graph.nodes) {
+        if (!isPlainObject(n) || n.type !== "nodetool.realtime.SlotWrite") continue;
+        const props = isPlainObject(n.properties) ? n.properties : null;
+        if (!props || props.kind !== "buffer") continue;
+        const srcId = typeof props.sourceNode === "string" ? props.sourceNode : props.source_node;
+        if (typeof srcId === "string" && isStreamingProducer(srcId)) {
+          props.kind = "stream";
+          n.is_streaming_input = true;
+          n.input_mode = "streaming";
+        }
+      }
+    }
+  }
 
   return JSON.stringify(result);
 }

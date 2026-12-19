@@ -13,7 +13,14 @@
 #include "nodetool/realtime/live_render.h"
 #include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/render_loop.h"
+#include "nodetool/realtime/submit_gate.h"
 #include "nodetool/realtime/wgpu_surface_presenter.h"
+
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -39,9 +46,7 @@ using namespace std::chrono_literals;
 
 constexpr const char* kLog = "live-session";
 constexpr const char* kGpuTextureMime = "image/x-gpu-texture";
-constexpr auto kStatsEmitInterval = std::chrono::milliseconds(250); // <= 4 Hz (design 14.1)
-
-std::atomic<uint64_t> gNextSessionSeq{1};
+constexpr auto kStatsEmitInterval = std::chrono::milliseconds(255); // <= 4 Hz (design 14.1, strictly >= 250 ms)
 
 std::string makeParamKey(const std::string& nodeId, const std::string& field) {
   std::string key;
@@ -73,12 +78,12 @@ nt::realtime::SurfaceDescriptor toRealtimeSurface(const LiveSurfaceDescriptor& d
   return out;
 }
 
-// Bridges gr::host::gpu::Device's BatchGate to a LiveSession's RenderLoop SubmitGate
-// (design 9.2 rules 1-5). Thread-safe; stops accepting before RenderLoop detaches.
+// Bridges gr::host::gpu::Device's BatchGate to either a RenderLoop SubmitGate
+// or a HostTarget SubmitGate (A5, design 9.2 rules 1-5).
 class BatchGateAdapter final : public host::gpu::BatchGate {
 public:
-  // Shared with gr::host::gpu::Device (which stores std::shared_ptr<BatchGate>).
   explicit BatchGateAdapter(std::weak_ptr<nt::realtime::RenderLoop> loop) : loop_(std::move(loop)) {}
+  explicit BatchGateAdapter(std::weak_ptr<nt::realtime::SubmitGate> gate) : directGate_(std::move(gate)) {}
 
   void stopAccepting() noexcept { accepting_.store(false, std::memory_order_release); }
 
@@ -86,78 +91,189 @@ public:
 
   bool submitBatch(std::function<void()> unit) override {
     if (!accepting()) return false;
-    auto loop = loop_.lock();
-    if (!loop) return false;
-    return loop->submitBatch(std::move(unit));
+    if (auto loop = loop_.lock()) {
+      return loop->submitBatch(std::move(unit));
+    }
+    if (auto gate = directGate_.lock()) {
+      return gate->submitBatch(std::move(unit));
+    }
+    return false;
   }
 
   void batchDone() override {
     if (auto loop = loop_.lock()) {
       loop->batchDone();
+      return;
+    }
+    if (auto gate = directGate_.lock()) {
+      gate->batchDone();
     }
   }
 
 private:
   std::weak_ptr<nt::realtime::RenderLoop> loop_;
+  std::weak_ptr<nt::realtime::SubmitGate> directGate_;
   std::atomic<bool> accepting_{true};
 };
 
-// Shared between LiveSession and its in-flight batch runs / scheduled worker
-// tasks (design section 7, RT-F50). Required because a batch run or worker task
-// on the runner Loop can outlive a cancellation request until Loop drains it.
-//
-// Thread affinity: thread-safe. `mutex` guards `weakImpl`; `closed` atomic
-// allows fast-path checks on worker/batch callbacks.
+// Shared between LiveSession and its in-flight batch runs / scheduled worker /
+// prepare / render callbacks (design section 7, RT-F50, A1/S1). Tracks active
+// callbacks via RAII Guard so shutdown() closes admission and drains all
+// already-admitted callbacks before tearing down subsystems or delivering
+// terminal job_update.
 struct SessionToken {
+  struct Guard {
+    std::shared_ptr<SessionToken> token;
+    std::shared_ptr<LiveSession::Impl> impl;
+
+    Guard() = default;
+    Guard(std::shared_ptr<SessionToken> t, std::shared_ptr<LiveSession::Impl> i) noexcept
+        : token(std::move(t)), impl(std::move(i)) {}
+    Guard(const Guard&) = delete;
+    Guard& operator=(const Guard&) = delete;
+    Guard(Guard&& other) noexcept : token(std::move(other.token)), impl(std::move(other.impl)) {}
+    Guard& operator=(Guard&& other) noexcept {
+      if (this != &other) {
+        release();
+        token = std::move(other.token);
+        impl = std::move(other.impl);
+      }
+      return *this;
+    }
+    ~Guard() { release(); }
+
+    explicit operator bool() const noexcept { return static_cast<bool>(impl); }
+    LiveSession::Impl* operator->() const noexcept { return impl.get(); }
+    LiveSession::Impl& operator*() const noexcept { return *impl; }
+
+  private:
+    void release() noexcept {
+      impl.reset();
+      if (token) {
+        auto t = std::move(token);
+        t->releaseOne();
+      }
+    }
+  };
+
   std::atomic<bool> closed{false};
   mutable std::mutex mutex;
+  mutable std::condition_variable cv;
   std::weak_ptr<LiveSession::Impl> weakImpl;
+  size_t inFlight = 0;
 
-  void close() {
-    closed.store(true, std::memory_order_release);
+  void beginClose() {
     std::lock_guard lock(mutex);
+    closed.store(true, std::memory_order_release);
     weakImpl.reset();
   }
 
-  std::shared_ptr<LiveSession::Impl> lock() const {
+  void drain() {
+    std::unique_lock lock(mutex);
+    closed.store(true, std::memory_order_release);
+    weakImpl.reset();
+    cv.wait(lock, [this] { return inFlight == 0; });
+  }
+
+  Guard tryAcquire(const std::shared_ptr<SessionToken>& selfToken) {
     if (closed.load(std::memory_order_acquire)) return {};
-    std::lock_guard guard(mutex);
+    std::lock_guard lock(mutex);
     if (closed.load(std::memory_order_acquire)) return {};
-    return weakImpl.lock();
+    auto impl = weakImpl.lock();
+    if (!impl) return {};
+    ++inFlight;
+    return Guard(selfToken, std::move(impl));
+  }
+
+  void releaseOne() noexcept {
+    bool notify = false;
+    try {
+      std::lock_guard lock(mutex);
+      if (inFlight > 0) --inFlight;
+      notify = (inFlight == 0 && closed.load(std::memory_order_acquire));
+    } catch (...) {
+      return;
+    }
+    if (notify) cv.notify_all();
   }
 };
 
-// Reads a local file under allowed HostOptions roots (workspace, readRoots, assetDir).
-std::vector<uint8_t> readFileBytes(const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary | std::ios::ate);
-  if (!in) throw std::runtime_error("Cannot open media file: " + path.string());
+// Reads a confined file with O_NOFOLLOW on POSIX (S2, matching host/fs.cpp).
+std::vector<uint8_t> readConfinedFileBytes(const std::string& realPath) {
+  constexpr uint64_t kMaxMediaBytes = 256ull * 1024 * 1024;
+#if !defined(_WIN32)
+  struct FdGuard {
+    int fd = -1;
+    explicit FdGuard(int f) noexcept : fd(f) {}
+    FdGuard(const FdGuard&) = delete;
+    FdGuard& operator=(const FdGuard&) = delete;
+    FdGuard(FdGuard&&) = delete;
+    FdGuard& operator=(FdGuard&&) = delete;
+    ~FdGuard() {
+      if (fd >= 0) ::close(fd);
+    }
+  };
+  const int rawFd = ::open(realPath.c_str(), O_RDONLY | O_NOFOLLOW);
+  if (rawFd < 0) {
+    throw std::runtime_error("Cannot open confined media file (refused or missing): " + realPath);
+  }
+  FdGuard fd(rawFd);
+  struct stat st{};
+  if (::fstat(fd.fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+      static_cast<uint64_t>(st.st_size) > kMaxMediaBytes) {
+    throw std::runtime_error("Invalid media file type or size: " + realPath);
+  }
+  std::vector<uint8_t> bytes(static_cast<size_t>(st.st_size));
+  size_t total = 0;
+  while (total < bytes.size()) {
+    const ssize_t n = ::read(fd.fd, bytes.data() + total, bytes.size() - total);
+    if (n <= 0) throw std::runtime_error("Failed reading media file: " + realPath);
+    total += static_cast<size_t>(n);
+  }
+  return bytes;
+#else
+  std::ifstream in(realPath, std::ios::binary | std::ios::ate);
+  if (!in) throw std::runtime_error("Cannot open media file: " + realPath);
   const auto sz = in.tellg();
-  if (sz <= 0 || static_cast<uint64_t>(sz) > 256ull * 1024 * 1024) {
-    throw std::runtime_error("Invalid media file size: " + path.string());
+  if (sz <= 0 || static_cast<uint64_t>(sz) > kMaxMediaBytes) {
+    throw std::runtime_error("Invalid media file size: " + realPath);
   }
   std::vector<uint8_t> bytes(static_cast<size_t>(sz));
   in.seekg(0);
   in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-  if (!in) throw std::runtime_error("Failed reading media file: " + path.string());
+  if (!in) throw std::runtime_error("Failed reading media file: " + realPath);
   return bytes;
+#endif
 }
 
-std::optional<std::filesystem::path> resolveAssetFile(const std::string& assetDir, const std::string& assetId) {
+std::optional<std::string> resolveConfinedAssetFile(const std::string& assetDir, const std::string& assetId) {
   if (assetDir.empty() || assetId.empty()) return std::nullopt;
   if (assetId.find("..") != std::string::npos || assetId.find('/') != std::string::npos ||
       assetId.find('\\') != std::string::npos) {
     return std::nullopt;
   }
-  const std::filesystem::path dir(assetDir);
+  const auto assetRoots = host::canonicalRoots({{assetDir, false}});
+  if (assetRoots.empty()) return std::nullopt;
+  const std::filesystem::path dir(assetRoots.front().dir);
+  auto tryConfine = [&](const std::string& candidate) -> std::optional<std::string> {
+    try {
+      const auto resolved = host::confine(assetRoots, assetRoots.front().dir, candidate, host::Access::Read, "open",
+                                          /*noSymlinks=*/true);
+      if (resolved.exists) return resolved.real;
+    } catch (const host::FsError&) {
+      return std::nullopt;
+    }
+    return std::nullopt;
+  };
+  if (auto exact = tryConfine((dir / assetId).string())) return exact;
   std::error_code ec;
-  if (!std::filesystem::is_directory(dir, ec)) return std::nullopt;
-  const std::filesystem::path direct = dir / assetId;
-  if (std::filesystem::is_regular_file(direct, ec)) return direct;
   const std::string prefix = assetId + ".";
   for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-    if (!entry.is_regular_file(ec)) continue;
+    if (ec) break;
     const std::string name = entry.path().filename().string();
-    if (name.rfind(prefix, 0) == 0) return entry.path();
+    if (name.rfind(prefix, 0) == 0) {
+      if (auto matched = tryConfine(entry.path().string())) return matched;
+    }
   }
   return std::nullopt;
 }
@@ -201,54 +317,61 @@ std::vector<uint8_t> resolveMediaRefBytes(const Json& ref, const HostOptions& ho
       }
       if (uri.rfind("asset://", 0) == 0) {
         const std::string id = uri.substr(8);
-        if (auto p = resolveAssetFile(hostOpts.assetDir, id)) return readFileBytes(*p);
-        throw std::runtime_error("Asset not found in assetDir: " + uri);
+        if (auto p = resolveConfinedAssetFile(hostOpts.assetDir, id)) return readConfinedFileBytes(*p);
+        throw std::runtime_error("Asset not found or denied in assetDir: " + uri);
       }
       std::string pathStr = uri;
       if (pathStr.rfind("file://", 0) == 0) {
         pathStr = pathStr.substr(7);
       }
-      // Default-deny local file confinement (graph_runner.h HostOptions contract):
-      // when no workspace, assetDir, or readRoots are configured, refuse local URIs.
-      std::vector<std::filesystem::path> allowedRoots;
-      if (!hostOpts.workspaceDir.empty()) allowedRoots.emplace_back(hostOpts.workspaceDir);
-      if (!hostOpts.assetDir.empty()) allowedRoots.emplace_back(hostOpts.assetDir);
+      // S2: route local URI confinement through host/paths.h (default-deny,
+      // symlink refusal, and `.nodetool/` workspace exclusion).
+      std::vector<std::pair<std::string, bool>> dirSpecs;
+      if (!hostOpts.workspaceDir.empty()) dirSpecs.emplace_back(hostOpts.workspaceDir, false);
+      if (!hostOpts.assetDir.empty()) dirSpecs.emplace_back(hostOpts.assetDir, false);
       for (const auto& r : hostOpts.readRoots) {
-        if (!r.empty()) allowedRoots.emplace_back(r);
+        if (!r.empty()) dirSpecs.emplace_back(r, false);
       }
-      if (allowedRoots.empty()) {
+      if (dirSpecs.empty()) {
         throw std::runtime_error("Local media URI read denied: no allowed read roots configured");
       }
-      std::filesystem::path target(pathStr);
-      std::error_code ec;
-      const auto canon = std::filesystem::weakly_canonical(target, ec);
-      if (ec) {
-        throw std::runtime_error("Invalid media URI path: " + uri);
+      auto roots = host::canonicalRoots(dirSpecs);
+      if (!hostOpts.workspaceDir.empty()) {
+        host::reserveWorkspace(roots, hostOpts.workspaceDir);
       }
-      bool ok = false;
-      for (const auto& root : allowedRoots) {
-        ec.clear();
-        const auto canonRoot = std::filesystem::weakly_canonical(root, ec);
-        if (ec) continue;
-        ec.clear();
-        const auto rel = std::filesystem::relative(canon, canonRoot, ec);
-        if (!ec && !rel.empty() && *rel.begin() != "..") {
-          ok = true;
-          break;
-        }
+      if (roots.empty()) {
+        throw std::runtime_error("Local media URI read denied: no valid read roots configured");
       }
-      if (!ok) throw std::runtime_error("Media URI is outside allowed read roots: " + uri);
-      return readFileBytes(canon);
+      const std::string cwd = roots.front().dir;
+      try {
+        const auto resolved =
+            host::confine(roots, cwd, pathStr, host::Access::Read, "open", /*noSymlinks=*/true);
+        return readConfinedFileBytes(resolved.real);
+      } catch (const host::FsError& e) {
+        throw std::runtime_error(std::string("Local media URI read denied: ") + e.what());
+      }
     }
   }
   // 3. asset_id field.
   if (ref.contains("asset_id") && ref["asset_id"].is_string()) {
     const std::string& id = ref["asset_id"].get_ref<const std::string&>();
-    if (auto p = resolveAssetFile(hostOpts.assetDir, id)) return readFileBytes(*p);
-    throw std::runtime_error("Asset not found in assetDir: " + id);
+    if (auto p = resolveConfinedAssetFile(hostOpts.assetDir, id)) return readConfinedFileBytes(*p);
+    throw std::runtime_error("Asset not found or denied in assetDir: " + id);
   }
   throw std::runtime_error("Media ref has no data, uri, or asset_id");
 }
+
+}  // namespace
+
+namespace detail {
+
+std::vector<uint8_t> resolveLiveMediaRefBytes(const std::string& refJson, const HostOptions& hostOpts) {
+  return resolveMediaRefBytes(Json::parse(refJson), hostOpts);
+}
+
+}  // namespace detail
+
+namespace {
 
 bool parseParamValueJson(const std::string& valueJson, std::vector<double>& lanes) {
   Json parsed = Json::parse(valueJson, nullptr, false);
@@ -283,6 +406,7 @@ bool parseParamValueJson(const std::string& valueJson, std::vector<double>& lane
 struct LiveSession::Impl {
   detail::LiveRunnerHost& host;
   LiveOptions options;
+  uint64_t sessionSeqId = 0;
   std::string sessionId;
   std::string workflowId;
   // Shared with in-flight batch runs & scheduled worker tasks (RT-F50).
@@ -310,24 +434,31 @@ struct LiveSession::Impl {
   }
 #endif
 
-  // Guarded by renderLoopMutex: RenderLoop + BatchGateAdapter.
+  // Guarded by renderLoopMutex: RenderLoop + HostTarget SubmitGate + BatchGateAdapter.
   // Shared ownership with BatchGateAdapter via weak_ptr only; cleared on detachSurface().
   mutable std::mutex renderLoopMutex;
   std::shared_ptr<nt::realtime::RenderLoop> renderLoop;
+  std::shared_ptr<nt::realtime::SubmitGate> hostSubmitGate;
   std::shared_ptr<BatchGateAdapter> batchGateAdapter;
   std::atomic<bool> surfaceAttached{false};
   std::atomic<bool> gpuDeviceLost{false};
 
   // Protected by stateMutex: compiler state, param slot lookup, batch tracking,
   // slot versions, and message emission serialization.
+  struct PendingHostParam {
+    uint64_t seq = 0;
+    std::vector<double> lanes;
+  };
   mutable std::mutex stateMutex;
   mutable std::condition_variable stateCv;
   uint64_t nextRevision = 1;
   uint64_t activeCompileRevision = 0;
+  uint64_t nextParamWriteSeq = 1;
   Json paramAllocation = Json::object();
   bool hasAllocation = false;
   std::unordered_map<std::string, uint32_t> paramSlotMap;
-  std::unordered_map<std::string, std::vector<double>> pendingHostParams;
+  std::unordered_map<std::string, PendingHostParam> pendingHostParams;
+  std::unordered_map<uint32_t, uint64_t> lastAppliedSlotSeq;
   std::unordered_map<std::string, std::string> lastBatchRegionHashes;
   std::unordered_map<std::string, std::string> inFlightBatchJobByRegion;
   std::unordered_set<std::string> allActiveBatchJobs;
@@ -363,9 +494,8 @@ struct LiveSession::Impl {
   Impl(detail::LiveRunnerHost& h, LiveOptions opts)
       : host(h),
         options(std::move(opts)),
-        sessionId(options.sessionId.empty()
-                      ? ("live-" + std::to_string(gNextSessionSeq.fetch_add(1, std::memory_order_relaxed)))
-                      : options.sessionId),
+        sessionSeqId(h.nextLiveSessionSeq()),
+        sessionId(options.sessionId.empty() ? ("live-" + std::to_string(sessionSeqId)) : options.sessionId),
         workflowId(options.workflowId),
         onMessage(options.onMessage) {}
 
@@ -517,7 +647,8 @@ struct LiveSession::Impl {
     loopCfg.modePeriodSeconds =
         (!options.frameRate.display && options.frameRate.fps > 0.0) ? (1.0 / options.frameRate.fps) : (1.0 / 60.0);
     loopCfg.adaptiveScale.enabled = options.adaptiveQuality;
-    loopCfg.startPlaying = options.startPlaying;
+    // WP20 SC6: preserve current live transport state across attachSurface() restarts.
+    loopCfg.startPlaying = audioSession ? audioSession->playing() : options.startPlaying;
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
     const auto* lr = liveRender();
     loopCfg.hasVolatilePass = lr ? lr->hasVolatilePass() : false;
@@ -527,17 +658,17 @@ struct LiveSession::Impl {
     auto weakToken = std::weak_ptr<SessionToken>(token);
     loopCfg.predictAudioSeconds = [weakToken](double presentationSeconds) -> double {
       if (auto tok = weakToken.lock()) {
-        if (auto self = tok->lock()) {
-          if (self->audioSession) return self->audioSession->predictAudioSeconds(presentationSeconds);
+        if (auto guard = tok->tryAcquire(tok)) {
+          if (guard->audioSession) return guard->audioSession->predictAudioSeconds(presentationSeconds);
         }
       }
       return 0.0;
     };
     loopCfg.onDeviceLost = [weakToken](const std::string& reason) {
       if (auto tok = weakToken.lock()) {
-        if (auto self = tok->lock()) {
-          self->gpuDeviceLost.store(true, std::memory_order_release);
-          self->emitNodeError("$gpu", reason);
+        if (auto guard = tok->tryAcquire(tok)) {
+          guard->gpuDeviceLost.store(true, std::memory_order_release);
+          guard->emitNodeError("$gpu", reason);
         }
       }
     };
@@ -546,8 +677,8 @@ struct LiveSession::Impl {
     // synced param updates keep RenderLoop ticking until their audible frame.
     loopCfg.hasPendingWork = [weakToken]() -> bool {
       if (auto tok = weakToken.lock()) {
-        if (auto self = tok->lock()) {
-          if (const auto* lr = self->liveRender()) return lr->hasPendingSync();
+        if (auto guard = tok->tryAcquire(tok)) {
+          if (const auto* lr = guard->liveRender()) return lr->hasPendingSync();
         }
       }
       return false;
@@ -559,14 +690,20 @@ struct LiveSession::Impl {
 
     std::shared_ptr<nt::realtime::RenderLoop> sharedLoop(std::move(loop));
     auto adapter = std::make_shared<BatchGateAdapter>(sharedLoop);
+    if (gpuDevice && !gpuDevice->tryAttachBatchGate(sessionSeqId, adapter)) {
+      adapter->stopAccepting();
+      sharedLoop->detachSurface();
+      if (error) *error = "Another live GPU session is already active on this WebGPU device";
+      return false;
+    }
     {
       std::lock_guard lock(renderLoopMutex);
       renderLoop = std::move(sharedLoop);
-      batchGateAdapter = adapter;
+      batchGateAdapter = std::move(adapter);
     }
-    if (gpuDevice) {
-      gpuDevice->attachBatchGate(std::move(adapter));
-    }
+#ifdef NODETOOL_GRAPH_RUNNER_GPU
+    if (auto* lr = liveRender()) lr->setExternalPollerActive(true);
+#endif
     surfaceAttached.store(isNativeSurface, std::memory_order_release);
     return true;
   }
@@ -580,7 +717,10 @@ struct LiveSession::Impl {
       oldLoop = std::move(renderLoop);
     }
     if (oldAdapter) oldAdapter->stopAccepting();
-    if (gpuDevice) gpuDevice->detachBatchGate();
+    if (gpuDevice) gpuDevice->detachBatchGateFor(sessionSeqId);
+#ifdef NODETOOL_GRAPH_RUNNER_GPU
+    if (auto* lr = liveRender()) lr->setExternalPollerActive(false);
+#endif
     if (oldLoop) {
       // Design section 7: detachSurface unconfigures the swapchain and joins
       // the render & poll threads before returning.
@@ -591,18 +731,33 @@ struct LiveSession::Impl {
   }
 
   // Ensures LiveRenderSession is initialized once we have a shader catalog JSON.
-  void ensureRenderSessionOnPrepare(const std::string& maybeCatalog) {
+  // Returns false and populates `errorOut` on failure (A15/S13).
+  bool ensureRenderSessionOnPrepare(const std::string& maybeCatalog, std::string* errorOut = nullptr) {
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-    if (liveRender() || !gpuDevice || !audioSession) return;
+    if (liveRender()) return true;
+    if (!gpuDevice || !audioSession) {
+      if (errorOut) *errorOut = "GPU device or audio session is unavailable for live render";
+      return false;
+    }
     std::lock_guard initLock(renderInitMutex);
-    if (liveRenderStorage) return;
+    if (liveRenderStorage) return true;
     const std::string& cat = !catalogJson.empty() ? catalogJson : maybeCatalog;
-    if (cat.empty()) return;
+    if (cat.empty()) {
+      if (errorOut) *errorOut = "No GPU shader catalog available for live render session";
+      return false;
+    }
+    std::string catErr;
+    if (!nt::realtime::populateRegistryFromShaderCatalog(cat, registry, &catErr)) {
+      if (errorOut) *errorOut = "Invalid shader catalog: " + catErr;
+      return false;
+    }
     catalogJson = cat;
-    (void)nt::realtime::populateRegistryFromShaderCatalog(catalogJson, registry);
 
     const auto nativeCtx = gpuDevice->nativeContext();
-    if (!nativeCtx.valid()) return;
+    if (!nativeCtx.valid()) {
+      if (errorOut) *errorOut = "Shared WebGPU native context is unavailable";
+      return false;
+    }
     nt::realtime::LiveRenderConfig rcfg;
     rcfg.sharedDevice.instance = nativeCtx.instance;
     rcfg.sharedDevice.adapter = nativeCtx.adapter;
@@ -612,27 +767,45 @@ struct LiveSession::Impl {
     rcfg.maxSlots = 32;
     rcfg.textureBudgetBytes = options.textureBudgetBytes;
 
+    // A5: if RenderLoop already owns a SubmitGate, route sharedWhite init through it.
+    // (For HostTarget, liveRenderPtr is not published until create() returns, so
+    // renderFrame(HostFrame) cannot execute concurrently with sharedWhite init.)
+    std::shared_ptr<nt::realtime::RenderLoop> loopRef;
+    {
+      std::lock_guard lock(renderLoopMutex);
+      loopRef = renderLoop;
+    }
+    if (loopRef) {
+      rcfg.initGate = &loopRef->submitGate();
+    }
+
     auto weakToken = std::weak_ptr<SessionToken>(token);
     std::string err;
     auto created = nt::realtime::LiveRenderSession::create(
         rcfg, audioSession->params(), audioSession->audioApplied(),
         [weakToken](double presentationSeconds) -> nt::realtime::RenderClockView {
           if (auto tok = weakToken.lock()) {
-            if (auto self = tok->lock()) {
-              if (self->audioSession) return self->audioSession->renderClockView(presentationSeconds);
+            if (auto guard = tok->tryAcquire(tok)) {
+              if (guard->audioSession) return guard->audioSession->renderClockView(presentationSeconds);
             }
           }
           return {};
         },
         &err);
     if (!created) {
-      if (!err.empty()) emitNodeError("$render", err);
-      return;
+      if (errorOut) *errorOut = err.empty() ? "Failed to initialize LiveRenderSession" : err;
+      return false;
+    }
+    if (loopRef) {
+      created->setExternalPollerActive(true);
     }
     liveRenderStorage = std::move(created);
     liveRenderPtr.store(liveRenderStorage.get(), std::memory_order_release);
+    return true;
 #else
     (void)maybeCatalog;
+    if (errorOut) *errorOut = "GPU support is disabled in this build";
+    return false;
 #endif
   }
 
@@ -662,11 +835,15 @@ struct LiveSession::Impl {
       auto slotCopy = slotId;
       audioSession->postPrepareWork(
           [tok = std::move(tok), slotId = std::move(slotCopy), det = std::move(*detached), cat = std::move(cat)]() mutable {
-            auto self = tok->lock();
-            if (!self) return;
+            auto guard = tok->tryAcquire(tok);
+            if (!guard) return;
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-            self->ensureRenderSessionOnPrepare(cat);
-            auto* lr = self->liveRender();
+            std::string initErr;
+            if (!guard->ensureRenderSessionOnPrepare(cat, &initErr)) {
+              guard->emitNodeError(slotId, initErr);
+              return;
+            }
+            auto* lr = guard->liveRender();
             if (!lr) return;
             nt::realtime::LiveGpuTextureHandle handle;
             handle.texture = std::move(det.texture);
@@ -678,10 +855,10 @@ struct LiveSession::Impl {
             uint64_t ver = 0;
             std::string err;
             if (!lr->publishDetachedTextureSlot(slotId, std::move(handle), &ver, &err)) {
-              self->emitNodeError(slotId, err);
+              guard->emitNodeError(slotId, err);
               return;
             }
-            self->recordSlotPublished(slotId, ver);
+            guard->recordSlotPublished(slotId, ver);
 #else
             (void)slotId; (void)det; (void)cat;
 #endif
@@ -699,31 +876,38 @@ struct LiveSession::Impl {
       audioSession->postPrepareWork([tok = std::move(tok), slotId = std::move(slotCopy), refPtr = std::move(refPtr),
                                      cat = std::move(cat)]() {
         const Json& ref = *refPtr;
-        auto self = tok->lock();
-        if (!self) return;
+        auto guard = tok->tryAcquire(tok);
+        if (!guard) return;
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-        self->ensureRenderSessionOnPrepare(cat);
-        auto* lr = self->liveRender();
+        std::string initErr;
+        if (!guard->ensureRenderSessionOnPrepare(cat, &initErr)) {
+          guard->emitNodeError(slotId, initErr);
+          return;
+        }
+        auto* lr = guard->liveRender();
         if (!lr) return;
         try {
-          const auto bytes = resolveMediaRefBytes(ref, self->host.hostOptions());
+          const auto bytes = resolveMediaRefBytes(ref, guard->host.hostOptions());
           auto img = host::decodeImage(bytes.data(), bytes.size());
           host::gpu::premultiply(img.pixels.data(), size_t(img.width) * img.height);
 
           std::shared_ptr<nt::realtime::RenderLoop> loopRef;
+          std::shared_ptr<nt::realtime::SubmitGate> hostGateRef;
           {
-            std::lock_guard lock(self->renderLoopMutex);
-            loopRef = self->renderLoop;
+            std::lock_guard lock(guard->renderLoopMutex);
+            loopRef = guard->renderLoop;
+            hostGateRef = guard->hostSubmitGate;
           }
           uint64_t ver = 0;
           std::string err;
-          if (!lr->publishUploadedTextureSlot(slotId, img.pixels, img.width, img.height, loopRef, &ver, &err)) {
-            self->emitNodeError(slotId, err);
+          if (!lr->publishUploadedTextureSlot(slotId, img.pixels, img.width, img.height, loopRef, &ver, &err,
+                                              hostGateRef.get())) {
+            guard->emitNodeError(slotId, err);
             return;
           }
-          self->recordSlotPublished(slotId, ver);
+          guard->recordSlotPublished(slotId, ver);
         } catch (const std::exception& e) {
-          self->emitNodeError(slotId, std::string("Image slot prepare failed: ") + e.what());
+          guard->emitNodeError(slotId, std::string("Image slot prepare failed: ") + e.what());
         }
 #else
         (void)slotId; (void)ref; (void)cat;
@@ -732,7 +916,8 @@ struct LiveSession::Impl {
       return;
     }
 
-    // 3. Stream slot (design 10.4): chunked audio pushed into SPSC AudioStreamRing.
+    // 3. Stream slot (design 10.4): chunked audio pushed into SPSC AudioStreamRing
+    //    with bounded backpressure + discontinuity accounting (A12/S19).
     if (kind == "stream" || isStreamChunk) {
       auto tok = token;
       auto slotCopy = slotId;
@@ -740,26 +925,29 @@ struct LiveSession::Impl {
       audioSession->postPrepareWork([tok = std::move(tok), slotId = std::move(slotCopy),
                                      chunkPtr = std::move(chunkPtr), eos]() {
         const Json& chunk = *chunkPtr;
-        auto self = tok->lock();
-        if (!self || !self->audioSession) return;
+        auto guard = tok->tryAcquire(tok);
+        if (!guard || !guard->audioSession) return;
         std::shared_ptr<nt::realtime::AudioStreamRing> ring;
         bool created = false;
         {
-          std::lock_guard lock(self->stateMutex);
-          auto& entry = self->streamSlots[slotId];
+          std::lock_guard lock(guard->stateMutex);
+          auto& entry = guard->streamSlots[slotId];
           if (!entry) {
             // 2 seconds of stereo buffer capacity in the stream ring.
-            entry = std::make_shared<nt::realtime::AudioStreamRing>(2u, static_cast<size_t>(self->options.sampleRate) * 2u);
+            entry = std::make_shared<nt::realtime::AudioStreamRing>(
+                2u, static_cast<size_t>(guard->options.sampleRate) * 2u);
             created = true;
           }
           ring = entry;
         }
         if (created) {
-          self->audioSession->publishStreamSlot(slotId, ring);
+          guard->audioSession->publishStreamSlot(slotId, ring);
         }
         if (eos && chunk.is_null()) {
-          ring->markEos();
-          self->recordSlotPublished(slotId, 1);
+          if (ring->droppedFrames() == 0) {
+            ring->markEos();
+          }
+          guard->recordSlotPublished(slotId, 1);
           return;
         }
         try {
@@ -776,18 +964,50 @@ struct LiveSession::Impl {
               planar[frames + f] = std::isfinite(r) ? r : 0.0f;
             }
           } else {
-            const auto bytes = resolveMediaRefBytes(chunk, self->host.hostOptions());
+            const auto bytes = resolveMediaRefBytes(chunk, guard->host.hostOptions());
             planar = detail::decodeAudioToPlanarFloat32(bytes.data(), bytes.size(),
-                                                        static_cast<unsigned>(self->options.sampleRate), 2u);
+                                                        static_cast<unsigned>(guard->options.sampleRate), 2u);
           }
-          const size_t frames = planar.size() / 2u;
-          if (frames > 0) {
-            (void)ring->pushPlanar(planar, frames);
+          const size_t totalFrames = planar.size() / 2u;
+          bool lostFrames = false;
+          if (totalFrames > 0) {
+            // A12/S19: bounded backpressure retry with cancellation check.
+            size_t written = 0;
+            std::vector<float> sliceBuf;
+            const auto deadline = Clock::now() + 2s;
+            while (written < totalFrames && !tok->closed.load(std::memory_order_acquire)) {
+              const size_t remaining = totalFrames - written;
+              size_t pushed = 0;
+              if (written == 0) {
+                pushed = ring->pushPlanar(planar, remaining);
+              } else {
+                sliceBuf.resize(remaining * 2u);
+                std::memcpy(sliceBuf.data(), planar.data() + written, remaining * sizeof(float));
+                std::memcpy(sliceBuf.data() + remaining, planar.data() + totalFrames + written,
+                            remaining * sizeof(float));
+                pushed = ring->pushPlanar(sliceBuf, remaining);
+              }
+              written += pushed;
+              if (written >= totalFrames) break;
+              if (Clock::now() >= deadline) {
+                const size_t dropped = totalFrames - written;
+                ring->recordDropped(dropped);
+                lostFrames = true;
+                guard->emitNodeError(slotId, "Stream slot ring overflow: dropped " + std::to_string(dropped) +
+                                                 " audio frames");
+                break;
+              }
+              std::this_thread::sleep_for(1ms);
+            }
+            if (written < totalFrames && !lostFrames) {
+              ring->recordDropped(totalFrames - written);
+              lostFrames = true;
+            }
           }
-          if (eos) ring->markEos();
-          self->recordSlotPublished(slotId, 1);
+          if (eos && !lostFrames && ring->droppedFrames() == 0) ring->markEos();
+          guard->recordSlotPublished(slotId, 1);
         } catch (const std::exception& e) {
-          self->emitNodeError(slotId, std::string("Stream slot chunk decode failed: ") + e.what());
+          guard->emitNodeError(slotId, std::string("Stream slot chunk decode failed: ") + e.what());
         }
       });
       return;
@@ -801,14 +1021,17 @@ struct LiveSession::Impl {
     audioSession->postPrepareWork([tok = std::move(tok), slotId = std::move(slotCopy),
                                    refPtr = std::move(refPtr)]() {
       const Json& ref = *refPtr;
-      auto self = tok->lock();
-      if (!self || !self->audioSession) return;
+      auto guard = tok->tryAcquire(tok);
+      if (!guard || !guard->audioSession) return;
       try {
         std::vector<float> planar;
         if (ref.is_object() && ref.contains("samples") && ref["samples"].is_array()) {
           const auto& arr = ref["samples"];
           const unsigned srcCh = ref.value("channels", 1u);
           const size_t frames = srcCh > 0 ? arr.size() / srcCh : 0;
+          if (frames == 0) {
+            throw std::runtime_error("Audio buffer slot produced zero frames");
+          }
           planar.resize(frames * 2u, 0.0f);
           for (size_t f = 0; f < frames; ++f) {
             const float l = arr[f * srcCh].get<float>();
@@ -817,14 +1040,17 @@ struct LiveSession::Impl {
             planar[frames + f] = std::isfinite(r) ? r : 0.0f;
           }
         } else {
-          const auto bytes = resolveMediaRefBytes(ref, self->host.hostOptions());
+          const auto bytes = resolveMediaRefBytes(ref, guard->host.hostOptions());
           planar = detail::decodeAudioToPlanarFloat32(bytes.data(), bytes.size(),
-                                                      static_cast<unsigned>(self->options.sampleRate), 2u);
+                                                      static_cast<unsigned>(guard->options.sampleRate), 2u);
         }
-        self->audioSession->publishBufferSlot(slotId, 2u, std::move(planar));
-        self->recordSlotPublished(slotId, 1);
+        if (planar.empty()) {
+          throw std::runtime_error("Decoded audio buffer is empty");
+        }
+        guard->audioSession->publishBufferSlot(slotId, 2u, std::move(planar));
+        guard->recordSlotPublished(slotId, 1);
       } catch (const std::exception& e) {
-        self->emitNodeError(slotId, std::string("Audio slot decode failed: ") + e.what());
+        guard->emitNodeError(slotId, std::string("Audio slot decode failed: ") + e.what());
       }
     });
   }
@@ -937,20 +1163,31 @@ struct LiveSession::Impl {
     const Json& plan = result.at("plan");
     std::vector<std::pair<std::string, Json>> dirtyRegions;
     std::vector<std::string> jobsToCancel;
-    std::vector<std::pair<uint32_t, std::vector<double>>> paramsToReplay;
+    struct ParamReplay {
+      uint32_t slot = 0;
+      uint64_t seq = 0;
+      std::vector<double> lanes;
+    };
+    std::vector<ParamReplay> paramsToReplay;
     {
       std::lock_guard lock(stateMutex);
       if (result.contains("allocation") && result["allocation"].is_object()) {
         paramAllocation = result["allocation"];
         hasAllocation = true;
       }
+      paramSlotMap.clear();
       for (const auto& p : plan.at("params")) {
         const auto slot = p.at("slot").get<uint32_t>();
-        const std::string key = makeParamKey(p.at("node").get<std::string>(), p.at("field").get<std::string>());
+        const std::string nodeId = p.at("node").get<std::string>();
+        const std::string field = p.at("field").get<std::string>();
+        const std::string key = makeParamKey(nodeId, field);
         paramSlotMap[key] = slot;
+        if (!nodeId.empty() && !field.empty()) {
+          report.writableParams.push_back({nodeId, field});
+        }
         auto pend = pendingHostParams.find(key);
         if (pend != pendingHostParams.end()) {
-          paramsToReplay.emplace_back(slot, pend->second);
+          paramsToReplay.push_back({slot, pend->second.seq, pend->second.lanes});
         }
       }
       if (result.contains("batchRegions") && result["batchRegions"].is_array()) {
@@ -987,68 +1224,122 @@ struct LiveSession::Impl {
     }
     emitCompileReport(report);
 
-    // 1. Hand compiled plan to the prepare thread (audio + render on the SAME prepare thread).
+    // 1. Hand compiled plan to the single prepare thread for atomic audio+render
+    //    validation and publication (A8/S6, A9/S7, A15/S13, A22/S20).
     const std::string planText = plan.dump();
     const bool hasRender = plan.contains("render") && plan["render"].contains("present");
     const bool hasAudio = plan.contains("audio") && !plan["audio"]["nodes"].empty();
     const bool syncedDualPlan = hasRender && hasAudio;
-    const std::string catFromEngine = host::gpuCatalogJson(engine);
+    // A15/S13: fetch bundled shader catalog directly from guest independent of gpu.init.
+    std::string catFromGuest = host::gpuCatalogJson(engine);
+    if (catFromGuest.empty() && catalogJson.empty()) {
+      try {
+        js::Value catFn = guest.api("gpuCatalogJson");
+        if (engine.isFunction(catFn)) {
+          js::Value catVal = engine.call(catFn, engine.undefined(), {});
+          if (engine.isString(catVal)) catFromGuest = engine.toString(catVal);
+        }
+      } catch (...) {
+        catFromGuest.clear();
+      }
+    }
 
     if (audioSession) {
-      if (hasRender) {
-        expectedRenderRevision.store(revision, std::memory_order_release);
-      }
-      const uint64_t rejectedBefore = audioSession->stats().rejectedPlans;
-      audioSession->update(planText);
-      compiledRevision.store(revision, std::memory_order_release);
-      // Replay any host setParam calls that arrived before slot mapping existed.
-      for (const auto& [slot, lanes] : paramsToReplay) {
-        (void)audioSession->setParam(slot, lanes);
-      }
-      if (hasRender) {
-        auto tok = token;
-        auto planPtr = std::make_shared<Json>(plan);
-        std::string catCopy = catFromEngine;
-        audioSession->postPrepareWork([tok = std::move(tok), planPtr = std::move(planPtr), syncedDualPlan,
-                                       catFromEngine = std::move(catCopy), revision, rejectedBefore]() {
-          const Json& plan = *planPtr;
-          auto self = tok->lock();
-          if (!self || !self->audioSession) return;
-          if (self->audioSession->stats().rejectedPlans > rejectedBefore) {
-            if (auto rej = self->audioSession->lastRejection()) {
-              self->emitNodeError(rej->node, rej->reason + ": " + rej->detail);
-            }
-          }
+      auto tok = token;
+      auto planPtr = std::make_shared<Json>(plan);
+      auto replaysPtr = std::make_shared<std::vector<ParamReplay>>(std::move(paramsToReplay));
+      std::string planTextCopy = planText;
+      std::string catCopy = std::move(catFromGuest);
+      audioSession->postPrepareWork([tok = std::move(tok), planPtr = std::move(planPtr),
+                                     planText = std::move(planTextCopy), replaysPtr = std::move(replaysPtr), hasRender,
+                                     syncedDualPlan, catFromGuest = std::move(catCopy), revision]() {
+        const Json& plan = *planPtr;
+        auto guard = tok->tryAcquire(tok);
+        if (!guard || !guard->audioSession) return;
+
+        // Step A: Prepare & validate audio plan without mutating ParamTable or publishing.
+        nt::realtime::Diagnostic audioDiag;
+        if (!guard->audioSession->preparePlanOnPrepareThread(planText, &audioDiag)) {
+          guard->audioSession->discardPreparedPlanOnPrepareThread(audioDiag);
+          guard->emitNodeError(audioDiag.node, audioDiag.reason + ": " + audioDiag.detail);
+          return;
+        }
+
+        // Step B: Prepare & validate render plan (including empty no-op plan when
+        //         render.present was removed on mixed -> audio-only edit, A9/S7).
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-          self->ensureRenderSessionOnPrepare(catFromEngine);
-          auto* lr = self->liveRender();
-          if (!lr) return;
-          nt::realtime::Diagnostic diag;
-          if (!lr->prepareAndPublishPlan(plan, self->registry, self->audioSession->controlStateStore(),
-                                         syncedDualPlan, &diag)) {
-            self->emitNodeError(diag.node, diag.reason + ": " + diag.detail);
+        nt::realtime::LiveRenderSession* lr = guard->liveRender();
+        if (hasRender && !lr) {
+          std::string initErr;
+          if (!guard->ensureRenderSessionOnPrepare(catFromGuest, &initErr)) {
+            guard->audioSession->discardPreparedPlanOnPrepareThread(
+                nt::realtime::Diagnostic{"$render", "init", initErr});
+            guard->emitNodeError("$render", initErr);
             return;
           }
-          self->renderPlanActive.store(true, std::memory_order_release);
-          self->latestPublishedRevision.store(revision, std::memory_order_release);
+          lr = guard->liveRender();
+        }
+        bool renderPrepared = false;
+        if (lr) {
+          nt::realtime::Diagnostic renderDiag;
+          if (!lr->preparePlan(plan, guard->registry, guard->audioSession->controlStateStore(), syncedDualPlan,
+                               &renderDiag)) {
+            lr->discardPreparedPlan();
+            guard->audioSession->discardPreparedPlanOnPrepareThread(renderDiag);
+            guard->emitNodeError(renderDiag.node, renderDiag.reason + ": " + renderDiag.detail);
+            return;
+          }
+          renderPrepared = true;
+        } else if (hasRender) {
+          const std::string err = "Live render session is unavailable";
+          guard->audioSession->discardPreparedPlanOnPrepareThread(
+              nt::realtime::Diagnostic{"$render", "init", err});
+          guard->emitNodeError("$render", err);
+          return;
+        }
+#else
+        (void)plan;
+        (void)syncedDualPlan;
+        (void)catFromGuest;
+#endif
+
+        // Step C: Both domains validated! Commit atomically, then replay only
+        //         host param writes newer than the last applied sequence (A22/S20).
+        if (hasRender) {
+          guard->expectedRenderRevision.store(revision, std::memory_order_release);
+        }
+        guard->audioSession->commitPreparedPlanOnPrepareThread();
+        for (const auto& replay : *replaysPtr) {
+          bool shouldApply = false;
           {
-            std::lock_guard lock(self->renderLoopMutex);
-            if (self->renderLoop) {
-              self->renderLoop->setHasVolatilePass(lr->hasVolatilePass());
-              self->renderLoop->markDirty();
+            std::lock_guard lock(guard->stateMutex);
+            auto& lastSeq = guard->lastAppliedSlotSeq[replay.slot];
+            if (replay.seq > lastSeq) {
+              lastSeq = replay.seq;
+              shouldApply = true;
             }
           }
-          self->stateCv.notify_all();
-#else
-          (void)plan; (void)syncedDualPlan; (void)catFromEngine;
-          self->latestPublishedRevision.store(revision, std::memory_order_release);
-          self->stateCv.notify_all();
+          if (shouldApply) {
+            (void)guard->audioSession->setParam(replay.slot, replay.lanes);
+          }
+        }
+        guard->compiledRevision.store(revision, std::memory_order_release);
+#ifdef NODETOOL_GRAPH_RUNNER_GPU
+        if (renderPrepared && lr) {
+          lr->commitPreparedPlan();
+          guard->renderPlanActive.store(hasRender, std::memory_order_release);
+          {
+            std::lock_guard lock(guard->renderLoopMutex);
+            if (guard->renderLoop) {
+              guard->renderLoop->setHasVolatilePass(lr->hasVolatilePass());
+              guard->renderLoop->markDirty();
+            }
+          }
+        }
 #endif
-        });
-      } else {
-        latestPublishedRevision.store(revision, std::memory_order_release);
-        stateCv.notify_all();
-      }
+        guard->latestPublishedRevision.store(revision, std::memory_order_release);
+        guard->stateCv.notify_all();
+      });
     }
 
     // 2. Cancel superseded batch jobs and submit newly dirtied batch subgraphs.
@@ -1075,45 +1366,45 @@ struct LiveSession::Impl {
     auto tok = token;
     SlotWriteHandler swHandler = [tok](js::Engine& activeEngine, const std::string& slotId, const std::string& kind,
                                        const Json& value, bool isStreamChunk, bool eos) {
-      auto self = tok->lock();
-      if (!self) return;
-      self->handleSlotWriteOnWorker(activeEngine, slotId, kind, value, isStreamChunk, eos);
+      auto guard = tok->tryAcquire(tok);
+      if (!guard) return;
+      guard->handleSlotWriteOnWorker(activeEngine, slotId, kind, value, isStreamChunk, eos);
     };
 
     auto regionCopy = regionId;
     auto jobCopy = jobId;
     GraphRunner::MessageHandler msgHandler = [tok = std::move(tok), regionId = std::move(regionCopy),
                                               jobId = std::move(jobCopy)](const std::string& msgStr, bool last) {
-      auto self = tok->lock();
-      if (!self) return;
+      auto guard = tok->tryAcquire(tok);
+      if (!guard) return;
       Json msg = Json::parse(msgStr, nullptr, false);
       if (msg.is_object()) {
         const std::string type = msg.value("type", std::string());
         if (type == "node_update" && msg.value("status", std::string()) == "error") {
-          self->emitNodeError(msg.value("node_id", std::string("$batch")),
-                              msg.value("error", std::string("Batch node failed")));
+          guard->emitNodeError(msg.value("node_id", std::string("$batch")),
+                               msg.value("error", std::string("Batch node failed")));
         } else if (type == "job_update") {
           const std::string status = msg.value("status", std::string());
           if (status == "failed") {
-            self->emitNodeError("$batch:" + regionId, msg.value("error", std::string("Batch region failed")));
+            guard->emitNodeError("$batch:" + regionId, msg.value("error", std::string("Batch region failed")));
           }
         }
       }
       if (last) {
         const std::string status = msg.is_object() ? msg.value("status", std::string()) : std::string();
-        if (status == "completed") self->batchRunsCompleted.fetch_add(1, std::memory_order_relaxed);
-        else if (status == "failed") self->batchRunsFailed.fetch_add(1, std::memory_order_relaxed);
-        const auto prev = self->batchRunsInFlight.fetch_sub(1, std::memory_order_relaxed);
-        if (prev == 0) self->batchRunsInFlight.store(0, std::memory_order_relaxed);
+        if (status == "completed") guard->batchRunsCompleted.fetch_add(1, std::memory_order_relaxed);
+        else if (status == "failed") guard->batchRunsFailed.fetch_add(1, std::memory_order_relaxed);
+        const auto prev = guard->batchRunsInFlight.fetch_sub(1, std::memory_order_relaxed);
+        if (prev == 0) guard->batchRunsInFlight.store(0, std::memory_order_relaxed);
         {
-          std::lock_guard lock(self->stateMutex);
-          self->allActiveBatchJobs.erase(jobId);
-          auto it = self->inFlightBatchJobByRegion.find(regionId);
-          if (it != self->inFlightBatchJobByRegion.end() && it->second == jobId) {
-            self->inFlightBatchJobByRegion.erase(it);
+          std::lock_guard lock(guard->stateMutex);
+          guard->allActiveBatchJobs.erase(jobId);
+          auto it = guard->inFlightBatchJobByRegion.find(regionId);
+          if (it != guard->inFlightBatchJobByRegion.end() && it->second == jobId) {
+            guard->inFlightBatchJobByRegion.erase(it);
           }
         }
-        self->stateCv.notify_all();
+        guard->stateCv.notify_all();
       }
     };
 
@@ -1130,6 +1421,10 @@ struct LiveSession::Impl {
     for (const auto& d : report.diagnostics) {
       diags.push_back({{"node_id", d.nodeId}, {"reason", d.reason}, {"detail", d.detail}});
     }
+    Json writable = Json::array();
+    for (const auto& w : report.writableParams) {
+      writable.push_back({{"node_id", w.nodeId}, {"field", w.field}});
+    }
     emitMessage(Json{
         {"type", "live_compile_report"},
         {"job_id", sessionId},
@@ -1140,19 +1435,21 @@ struct LiveSession::Impl {
         {"stopped_nodes", std::move(stopped)},
         {"diagnostics", std::move(diags)},
         {"batch_regions", report.batchRegionIds},
+        {"writable_params", std::move(writable)},
     });
   }
 
-  // Section 7 clean teardown order:
-  // 1. Mark SessionToken closed (in-flight worker/batch callbacks drop results).
+  // Section 7 clean teardown order (A1/S1, RT-F50):
+  // 1. Close SessionToken admission (no new worker/batch/prepare/render callbacks enter).
   // 2. Cancel in-flight batch runs on GraphRunner.
   // 3. Stop audio device & join audio render thread.
   // 4. Stop & join render thread (detachSurface unconfigures swapchain + detaches BatchGate).
-  // 5. Stop & join prepare thread (drains retire queues, reclaims audio & render plans/state).
-  // 6. Destroy render session and unregister from GraphRunner.
+  // 5. Drain all already-admitted SessionToken callbacks before destroying subsystems.
+  // 6. Stop & join prepare thread (reclaims audio & render plans/state), destroy render
+  //    session, emit terminal job_update, and unregister from GraphRunner.
   void shutdown() {
-    // Step 1: Close SessionToken first so no worker/batch callback touches Impl from here on.
-    token->close();
+    // Step 1: Prevent new callbacks from entering Impl.
+    token->beginClose();
 
     // Step 2: Cancel all in-flight batch jobs on GraphRunner.
     std::vector<std::string> jobsToCancel;
@@ -1171,14 +1468,29 @@ struct LiveSession::Impl {
       audioSession->stopAudio();
     }
 
-    // Step 4: Detach BatchGate and join render + poll threads (section 7).
+    // Step 4: Detach BatchGate (RenderLoop or HostTarget) and join render + poll threads.
     stopRenderLoop();
+    {
+      std::shared_ptr<nt::realtime::SubmitGate> oldHostGate;
+      {
+        std::lock_guard lock(renderLoopMutex);
+        oldHostGate = std::move(hostSubmitGate);
+      }
+      if (oldHostGate) {
+        oldHostGate->close();
+        (void)oldHostGate->discardQueued();
+      }
+    }
 
-    // Step 5: Stop and join prepare thread; onPrepareShutdown reclaims liveRender
+    // Step 5 (A1/S1): Drain all already-admitted worker/prepare/render callbacks
+    // before tearing down audioSession/liveRender or emitting terminal job_update.
+    token->drain();
+
+    // Step 6: Stop and join prepare thread; onPrepareShutdown reclaims liveRender
     // before audioSession reclaims its plans & ControlStateStore.
     audioSession.reset();
 
-    // Step 6: Destroy render session & emit terminal job_update.
+    // Step 7: Destroy render session & emit terminal job_update.
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
     liveRenderPtr.store(nullptr, std::memory_order_release);
     liveRenderStorage.reset();
@@ -1229,9 +1541,9 @@ void LiveSession::update(std::string graphJson) {
   // Section 5.5 rule 1 (RT-F45): schedule compiler call on worker Loop between
   // actor steps rather than queuing behind finite batch jobs.
   m_impl->host.scheduleWorkerTask([tok, rev, graph = std::move(graphJson)](js::Engine& engine, Guest& guest) {
-    auto self = tok->lock();
-    if (!self) return;
-    self->compileOnWorker(engine, guest, rev, graph);
+    auto guard = tok->tryAcquire(tok);
+    if (!guard) return;
+    guard->compileOnWorker(engine, guest, rev, graph);
   });
 }
 
@@ -1243,9 +1555,13 @@ void LiveSession::setParam(std::string nodeId, std::string field, std::string va
   std::optional<uint32_t> slot;
   {
     std::lock_guard lock(m_impl->stateMutex);
-    m_impl->pendingHostParams[key] = lanes;
+    const uint64_t seq = m_impl->nextParamWriteSeq++;
+    m_impl->pendingHostParams[key] = {seq, lanes};
     auto it = m_impl->paramSlotMap.find(key);
-    if (it != m_impl->paramSlotMap.end()) slot = it->second;
+    if (it != m_impl->paramSlotMap.end()) {
+      slot = it->second;
+      m_impl->lastAppliedSlotSeq[*slot] = seq;
+    }
   }
   if (slot && m_impl->audioSession) {
     (void)m_impl->audioSession->setParam(*slot, lanes);
@@ -1299,8 +1615,8 @@ bool LiveSession::attachSurface(LiveSurfaceDescriptor surface, std::string* erro
   nt::realtime::WgpuFrameDrawCallback drawCb =
       [weakToken](void* dev, void* queue, void* view, uint32_t fmt, const nt::realtime::RenderFrameContext& ctx) {
         if (auto tok = weakToken.lock()) {
-          if (auto self = tok->lock()) {
-            if (auto* lr = self->liveRender()) return lr->renderFrame(dev, queue, view, fmt, ctx);
+          if (auto guard = tok->tryAcquire(tok)) {
+            if (auto* lr = guard->liveRender()) return lr->renderFrame(dev, queue, view, fmt, ctx);
           }
         }
         return true;
@@ -1346,8 +1662,21 @@ void LiveSession::renderFrame(HostFrame frame) {
   ctx.scaledHeight = ctx.surfaceHeight;
   ctx.running = m_impl->audioSession ? m_impl->audioSession->playing() : true;
   ctx.surfaceChanged = false;
-  const uint32_t fmt = frame.surfaceFormat != 0 ? frame.surfaceFormat : 23u; // WGPUTextureFormat_RGBA8Unorm
-  (void)lr->renderFrame(nativeCtx.device, nativeCtx.queue, frame.textureView, fmt, ctx);
+  // A18/S14: pass surfaceFormat verbatim (0 resolves inside LiveRenderSession
+  // to the named WGPUTextureFormat_RGBA8Unorm constant).
+  const uint32_t fmt = frame.surfaceFormat;
+  std::shared_ptr<nt::realtime::SubmitGate> gate;
+  {
+    std::lock_guard lock(m_impl->renderLoopMutex);
+    gate = m_impl->hostSubmitGate;
+  }
+  // A5: serialize HostTarget frames and batch/media uploads through SubmitGate.
+  if (gate) {
+    gate->submitFrame([&]() { (void)lr->renderFrame(nativeCtx.device, nativeCtx.queue, frame.textureView, fmt, ctx); });
+    (void)gate->afterFrame();
+  } else {
+    (void)lr->renderFrame(nativeCtx.device, nativeCtx.queue, frame.textureView, fmt, ctx);
+  }
 #else
   (void)frame;
 #endif
@@ -1498,8 +1827,8 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
           rcfg, impl->audioSession->params(), impl->audioSession->audioApplied(),
           [weakToken](double presentationSeconds) -> nt::realtime::RenderClockView {
             if (auto tok = weakToken.lock()) {
-              if (auto self = tok->lock()) {
-                if (self->audioSession) return self->audioSession->renderClockView(presentationSeconds);
+              if (auto guard = tok->tryAcquire(tok)) {
+                if (guard->audioSession) return guard->audioSession->renderClockView(presentationSeconds);
               }
             }
             return {};
@@ -1523,11 +1852,11 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
   impl->audioSession->setPrepareHooks(
       [weakToken]() {
         if (auto tok = weakToken.lock()) {
-          if (auto self = tok->lock()) {
+          if (auto guard = tok->tryAcquire(tok)) {
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-            if (auto* lr = self->liveRender()) (void)lr->drainRetired();
+            if (auto* lr = guard->liveRender()) (void)lr->drainRetired();
 #endif
-            self->emitStatsIfDue();
+            guard->emitStatsIfDue();
           }
         }
       },
@@ -1540,8 +1869,20 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
       });
 
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-  // Open RenderLoop for Surface or Texture target (HostTarget drives renderFrame externally).
-  if (impl->gpuDevice && impl->options.target.kind != PresentTargetKind::HostTarget) {
+  // Open RenderLoop for Surface/Texture target, or attach HostTarget SubmitGate (A5, A6/S9).
+  if (impl->gpuDevice && impl->options.target.kind == PresentTargetKind::HostTarget) {
+    auto gate = std::make_shared<nt::realtime::SubmitGate>(64u);
+    auto adapter = std::make_shared<BatchGateAdapter>(gate);
+    if (!impl->gpuDevice->tryAttachBatchGate(impl->sessionSeqId, adapter)) {
+      gate->close();
+      (void)gate->discardQueued();
+      impl->audioSession.reset();
+      return fail("Another live GPU session is already active on this WebGPU device");
+    }
+    std::lock_guard lock(impl->renderLoopMutex);
+    impl->hostSubmitGate = std::move(gate);
+    impl->batchGateAdapter = std::move(adapter);
+  } else if (impl->gpuDevice && impl->options.target.kind != PresentTargetKind::HostTarget) {
     const auto nativeCtx = impl->gpuDevice->nativeContext();
     if (nativeCtx.valid()) {
       nt::realtime::WgpuSharedDeviceContext sharedCtx;
@@ -1553,8 +1894,8 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
       nt::realtime::WgpuFrameDrawCallback drawCb =
           [weakToken](void* dev, void* queue, void* view, uint32_t fmt, const nt::realtime::RenderFrameContext& ctx) {
             if (auto tok = weakToken.lock()) {
-              if (auto self = tok->lock()) {
-                if (auto* lr = self->liveRender()) return lr->renderFrame(dev, queue, view, fmt, ctx);
+              if (auto guard = tok->tryAcquire(tok)) {
+                if (auto* lr = guard->liveRender()) return lr->renderFrame(dev, queue, view, fmt, ctx);
               }
             }
             return true;
@@ -1581,9 +1922,14 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
         backend = nt::realtime::WgpuHeadlessBackend::open(
             sharedCtx, static_cast<uint32_t>(impl->options.width), static_cast<uint32_t>(impl->options.height), period,
             std::move(drawCb), &backendErr);
-        if (backend) {
-          (void)impl->startRenderLoop(std::move(backend), static_cast<uint32_t>(impl->options.width),
-                                      static_cast<uint32_t>(impl->options.height), false, &backendErr);
+        if (!backend) {
+          impl->audioSession.reset();
+          return fail("Failed to open WgpuHeadlessBackend: " + backendErr);
+        }
+        if (!impl->startRenderLoop(std::move(backend), static_cast<uint32_t>(impl->options.width),
+                                   static_cast<uint32_t>(impl->options.height), false, &backendErr)) {
+          impl->audioSession.reset();
+          return fail("Failed to open RenderLoop: " + backendErr);
         }
       }
     }

@@ -58,6 +58,10 @@ AudioParamReader::AudioParamReader(const ParamTable& table, AudioAppliedTable& a
 void AudioParamReader::beginQuantum(std::span<const ParamRead> reads, std::uint64_t streamFrame,
                                     std::uint64_t clockGeneration) noexcept {
     for (const auto& read : reads) {
+        if (read.slot >= m_values.size()) {
+            ++m_failed;
+            continue;
+        }
         ParamValue next;
         if (!m_table.tryLoad(read.slot, next)) {
             ++m_failed;
@@ -80,6 +84,10 @@ std::size_t RenderParamApplier::beginFrame(std::span<const ParamRead> reads, con
     std::size_t changed = 0;
     m_pendingSynced = false;
     for (const auto& read : reads) {
+        if (read.slot >= m_values.size()) {
+            ++m_failed;
+            continue;
+        }
         auto& current = m_values[read.slot];
         if (read.policy == SyncPolicy::immediate) {
             ParamValue next;

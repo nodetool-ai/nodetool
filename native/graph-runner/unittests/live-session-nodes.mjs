@@ -148,23 +148,41 @@ export class TestStreamAudioChunks extends BaseNode {
   static nodeType = "test.StreamAudioChunks";
   static metadataOutputTypes = { output: "audio" };
   static outputTypes = { output: "audio" };
-  static isStreamingOutput = true;
   constructor(properties = {}) {
     super(properties);
-    this.chunks = Number(properties.chunks ?? 4);
+    this.chunks = Number(properties.chunks ?? 16);
+    this.framesPerChunk = Number(properties.framesPerChunk ?? 512);
     this.amplitude = Number(properties.amplitude ?? 0.5);
   }
-  async run(_inputs, outputs) {
-    const framesPerChunk = 256;
+  async *genProcess() {
+    const framesPerChunk = this.framesPerChunk;
     for (let c = 0; c < this.chunks; ++c) {
       const samples = new Array(framesPerChunk);
       for (let i = 0; i < framesPerChunk; ++i) {
         samples[i] = this.amplitude;
       }
-      await outputs.emit("output", { samples, channels: 1 });
+      yield { output: { samples, channels: 1 } };
       await delay(5);
     }
-    outputs.complete("output");
+  }
+}
+
+export class TestAudioBytes extends BaseNode {
+  static nodeType = "test.AudioBytes";
+  static metadataOutputTypes = { output: "audio" };
+  static outputTypes = { output: "audio" };
+  constructor(properties = {}) {
+    super(properties);
+    this.data = String(properties.data ?? "");
+  }
+  async process() {
+    return {
+      output: {
+        type: "audio",
+        mimeType: "audio/wav",
+        data: this.data
+      }
+    };
   }
 }
 

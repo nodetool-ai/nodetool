@@ -153,6 +153,12 @@ public:
     // Runs `task` on this session's prepare thread (design section 7: one prepare
     // thread per session). Thread-safe.
     void postPrepareWork(std::function<void()> task);
+    // Prepare-thread only (A8/S6 cross-domain atomic commit): stages an audio
+    // plan without mutating ParamTable or publishing, then commits or discards
+    // atomically alongside the render domain.
+    bool preparePlanOnPrepareThread(const std::string& planJson, Diagnostic* error = nullptr);
+    void commitPreparedPlanOnPrepareThread();
+    void discardPreparedPlanOnPrepareThread(std::optional<Diagnostic> rejectionError = std::nullopt);
     // Registers a prepare-thread hook called on each prepare cycle (for draining
     // render retire queues) and a shutdown hook called after audio+render threads
     // stop, right before the prepare thread exits.

@@ -244,16 +244,52 @@ public:
     flushBatch(false);
     discardUncaptured();
     std::lock_guard gateLock(gateMutex_);
+    batchGateOwner_ = 0;
     batchGate_ = std::move(gate);
   }
 
   void detachBatchGate() override {
     {
       std::lock_guard lock(gateMutex_);
+      batchGateOwner_ = 0;
       batchGate_.reset();
     }
     // An error left by gated work must not fail the next ungated scope.
     discardUncaptured();
+  }
+
+  bool tryAttachBatchGate(uint64_t ownerId, std::shared_ptr<BatchGate> gate) override {
+    std::lock_guard lock(mutex_);
+    {
+      std::lock_guard gateLock(gateMutex_);
+      if (batchGate_ && batchGateOwner_ != ownerId) {
+        return false;
+      }
+    }
+    flushBatch(false);
+    discardUncaptured();
+    std::lock_guard gateLock(gateMutex_);
+    if (batchGate_ && batchGateOwner_ != ownerId) {
+      return false;
+    }
+    batchGateOwner_ = ownerId;
+    batchGate_ = std::move(gate);
+    return true;
+  }
+
+  void detachBatchGateFor(uint64_t ownerId) override {
+    bool detached = false;
+    {
+      std::lock_guard lock(gateMutex_);
+      if (batchGate_ && batchGateOwner_ == ownerId) {
+        batchGateOwner_ = 0;
+        batchGate_.reset();
+        detached = true;
+      }
+    }
+    if (detached) {
+      discardUncaptured();
+    }
   }
 
   void pollEvents() override {
@@ -1934,6 +1970,7 @@ private:
   // first one's encoding or submission.
   std::mutex gatedMutex_;
   mutable std::mutex gateMutex_;
+  uint64_t batchGateOwner_ = 0;
   std::shared_ptr<BatchGate> batchGate_;
   mutable std::mutex errorMutex_;
   std::mutex inFlightMutex_;

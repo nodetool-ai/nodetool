@@ -364,6 +364,7 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
     changed.notify_all();
   }
   bool cancelBatchJob(const std::string& jobId) override { return cancelJobById(jobId); }
+  uint64_t nextLiveSessionSeq() override { return nextLiveSessionId.fetch_add(1, std::memory_order_relaxed); }
   void registerLiveSession() override { activeLiveSessions.fetch_add(1, std::memory_order_acq_rel); }
   void unregisterLiveSession() override { activeLiveSessions.fetch_sub(1, std::memory_order_acq_rel); }
 
@@ -395,6 +396,7 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   std::deque<std::function<void(js::Engine&, Guest&)>> priorityWork;
   std::atomic<bool> priorityWorkPending{false};
   std::atomic<size_t> activeLiveSessions{0};
+  std::atomic<uint64_t> nextLiveSessionId{1};
   bool stopping = false;
   bool loadFinished = false;
   bool isReady = false;

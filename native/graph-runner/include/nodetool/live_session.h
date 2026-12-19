@@ -166,6 +166,11 @@ struct LiveStoppedNode {
   std::string detail;
 };
 
+struct LiveParamBinding {
+  std::string nodeId;
+  std::string field;
+};
+
 struct LiveCompileReport {
   uint64_t revision = 0;
   bool ok = false;
@@ -173,6 +178,9 @@ struct LiveCompileReport {
   std::vector<LiveStoppedNode> stoppedNodes;
   std::vector<LiveStoppedNode> diagnostics;
   std::vector<std::string> batchRegionIds;
+  // Confirmed host-writable (nodeId, field) parameter bindings from the
+  // compiled plan's `params` table. Only listed pairs accept live setParam().
+  std::vector<LiveParamBinding> writableParams;
 };
 
 // Thread-safe snapshot of session counters (audio, render, batch, slots).

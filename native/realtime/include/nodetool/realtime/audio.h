@@ -41,6 +41,11 @@ public:
     // Producer thread: marks end-of-stream (optional diagnostic flag).
     void markEos() noexcept { m_eos.store(true, std::memory_order_release); }
     bool eos() const noexcept { return m_eos.load(std::memory_order_acquire); }
+    // Producer thread: records frames dropped due to overflow/cancellation discontinuity (A12/S19).
+    void recordDropped(std::size_t frames) noexcept {
+        m_droppedFrames.fetch_add(static_cast<std::uint64_t>(frames), std::memory_order_relaxed);
+    }
+    std::uint64_t droppedFrames() const noexcept { return m_droppedFrames.load(std::memory_order_relaxed); }
     // Consumer thread: number of quanta that observed fewer frames than requested.
     std::uint64_t underruns() const noexcept { return m_underruns.load(std::memory_order_relaxed); }
     // Any thread: frames currently readable.
@@ -53,6 +58,7 @@ private:
     std::atomic<std::uint64_t> m_write{0};
     std::atomic<std::uint64_t> m_read{0};
     std::atomic<std::uint64_t> m_underruns{0};
+    std::atomic<std::uint64_t> m_droppedFrames{0};
     std::atomic<bool> m_eos{false};
 };
 // Caller supplies a stable, bounded snapshot. A failed read uses valid=false.

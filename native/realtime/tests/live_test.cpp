@@ -697,6 +697,208 @@ void wp19AudioThreadZeroAllocations() {
             "WP19 live audio thread allocated: " + std::to_string(probe.allocations.load()));
 }
 
+// WP19 Astra+Sol regressions (A2/S4, A10/S15, A13/S18, A14, A16/S16, A21):
+// 1. Out-of-range RenderParamApplier slot bounds check (A2/S4).
+// 2. Pause & reset clock coherence + clockGeneration bump (A10/S15, A21).
+// 3. Stream slot fan-out to 2 sample-players shares identical frames (A13/S18).
+// 4. Paused buffer slot replacement + plan swap preserves cursor=0 reset (A14).
+// 5. Audio slot index recycling across > maxSlots distinct slot IDs (A16/S16).
+void wp19AstraSolRegressions() {
+    // 1. A2/S4: RenderParamApplier bounds check on out-of-range slot.
+    {
+        ParamTable table(4);
+        AudioAppliedTable applied(4);
+        RenderParamApplier applier(table, applied);
+        const std::array<ParamRead, 1> oob{{{9999u, SyncPolicy::immediate}}};
+        const RenderClockView clk{0, 0, true};
+        require(applier.beginFrame(oob, clk) == 0, "OOB slot must not report change");
+        require(applier.failedReads() == 1, "OOB slot must count failed read");
+        require(applier.value(9999u).revision == 0, "OOB value() must return empty ParamValue");
+    }
+
+    // 2. A13/S18: Fan-out stream slot consumed by 2 sample-players pops ONCE per quantum.
+    {
+        nlohmann::json fanoutPlan = {
+            {"schemaVersion", 1}, {"revision", 1},
+            {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+            {"params", nlohmann::json::array({
+                {{"slot", 0}, {"node", "p1"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 1.0}},
+                {{"slot", 1}, {"node", "p2"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 1.0}},
+            })},
+            {"slots", nlohmann::json::array({
+                {{"id", "s0"}, {"kind", "buffer"}, {"source", "batch"}, {"channels", "stereo"}},
+            })},
+            {"control", {{"registers", 0}, {"ops", nlohmann::json::array()}, {"stateful", nlohmann::json::array()}}},
+            {"render", {{"passes", nlohmann::json::array()}}},
+            {"audio", {
+                {"buffers", nlohmann::json::array({
+                    {{"id", 0}, {"channels", "stereo"}},
+                    {{"id", 1}, {"channels", "stereo"}},
+                })},
+                {"nodes", nlohmann::json::array({
+                    {{"node", "p1"}, {"kernel", "sample-player"}, {"stateVersion", 1}, {"bufferSlot", "s0"},
+                     {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {0}}},
+                    {{"node", "p2"}, {"kernel", "sample-player"}, {"stateVersion", 1}, {"bufferSlot", "s0"},
+                     {"in", nlohmann::json::array()}, {"out", {1}}, {"params", {1}}},
+                })},
+                {"sinks", nlohmann::json::array({
+                    {{"node", "out1"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000011"}},
+                    {{"node", "out2"}, {"buffer", 1}, {"kind", "device"}, {"subgraphHash", "00000012"}},
+                })},
+            }},
+        };
+        Registry reg;
+        registerControlOperations(reg);
+        registerAudioKernels(reg);
+        const auto loaded = loadPlan(fanoutPlan.dump(), reg);
+        require(loaded.plan != nullptr, "A13 fan-out plan failed to load");
+        AudioPrepareOptions opts;
+        opts.allowPendingSlots = true;
+        auto prepared = AudioExecutor::prepare(*loaded.plan, {}, opts);
+        require(prepared.executor != nullptr, "A13 AudioExecutor::prepare failed");
+
+        AudioStreamRing ring(2, 512);
+        std::vector<float> q1(2 * 128);
+        std::vector<float> q2(2 * 128);
+        for (std::size_t i = 0; i < 128; ++i) {
+            q1[i] = 0.25f;
+            q1[128 + i] = 0.25f;
+            q2[i] = 0.75f;
+            q2[128 + i] = 0.75f;
+        }
+        require(ring.pushPlanar(q1, 128) == 128 && ring.pushPlanar(q2, 128) == 128, "A13 pushPlanar failed");
+        prepared.executor->bindStreamSlot(0, &ring);
+        require(prepared.executor->process().accepted, "A13 quantum 1 failed");
+        for (std::size_t i = 0; i < 256; ++i) {
+            require(std::abs(prepared.executor->sink(0)[i] - 0.25f) < 1e-5f, "A13 sink 0 mismatch on q1");
+            require(std::abs(prepared.executor->sink(1)[i] - 0.25f) < 1e-5f, "A13 sink 1 mismatch on q1 (double pop!)");
+        }
+        require(prepared.executor->process().accepted, "A13 quantum 2 failed");
+        for (std::size_t i = 0; i < 256; ++i) {
+            require(std::abs(prepared.executor->sink(0)[i] - 0.75f) < 1e-5f, "A13 sink 0 mismatch on q2");
+            require(std::abs(prepared.executor->sink(1)[i] - 0.75f) < 1e-5f, "A13 sink 1 mismatch on q2 (double pop!)");
+        }
+    }
+
+    // 3. A14: Paused buffer slot replace followed by plan swap preserves cursor=0 reset on resume.
+    {
+        auto makeRampPlan = [](std::uint64_t rev, double gain) {
+            nlohmann::json plan = {
+                {"schemaVersion", 1}, {"revision", rev},
+                {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+                {"params", nlohmann::json::array({
+                    {{"slot", 0}, {"node", "player"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", gain}},
+                })},
+                {"slots", nlohmann::json::array({
+                    {{"id", "buf0"}, {"kind", "buffer"}, {"source", "batch"}, {"channels", "stereo"}},
+                })},
+                {"control", {{"registers", 0}, {"ops", nlohmann::json::array()}, {"stateful", nlohmann::json::array()}}},
+                {"render", {{"passes", nlohmann::json::array()}}},
+                {"audio", {
+                    {"buffers", nlohmann::json::array({{{"id", 0}, {"channels", "stereo"}}})},
+                    {"nodes", nlohmann::json::array({
+                        {{"node", "player"}, {"kernel", "sample-player"}, {"stateVersion", 1}, {"bufferSlot", "buf0"},
+                         {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {0}}},
+                    })},
+                    {"sinks", nlohmann::json::array({
+                        {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000020"}},
+                    })},
+                }},
+            };
+            return plan.dump();
+        };
+        LiveConfig cfg;
+        cfg.sampleRate = 48000;
+        cfg.requestRealtimeClass = false;
+        std::string err;
+        auto session = LiveSession::open(cfg, &err);
+        require(session != nullptr, "A14 session open failed: " + err);
+        session->update(makeRampPlan(1, 1.0));
+        require(session->waitForRevision(1, 5s), "A14 rev 1 never activated");
+
+        // Publish a short 4800-frame (100ms) buffer (0.5 constant) and play it past its end so cursor sits at 4800 (silence).
+        std::vector<float> bufA(2 * 4800, 0.5f);
+        session->publishBufferSlot("buf0", 2, std::move(bufA));
+        require(waitUntil([&] { return session->stats().lastAudioRms > 0.1f; }, 2s), "A14 bufA never played");
+        require(waitUntil([&] { return session->stats().lastAudioRms < 0.01f; }, 2s),
+                "A14 bufA never reached end-of-buffer silence");
+
+        // Pause, publish a NEW 24000-frame buffer (0.6 constant), THEN swap to plan rev 2 while paused!
+        session->pause();
+        require(waitUntil([&] { return !session->stats().playing; }, 2s), "A14 pause never observed");
+        std::vector<float> bufB(2 * 24000, 0.6f);
+        session->publishBufferSlot("buf0", 2, std::move(bufB));
+        std::this_thread::sleep_for(30ms);
+        session->update(makeRampPlan(2, 1.0));
+        require(session->waitForRevision(2, 5s), "A14 rev 2 swap while paused never activated");
+
+        // A10/S15: verify audible clock stays frozen while paused, then resets cleanly on reset().
+        const double pausedSecA = session->predictAudioSeconds(steadySeconds());
+        std::this_thread::sleep_for(40ms);
+        const double pausedSecB = session->predictAudioSeconds(steadySeconds());
+        require(std::abs(pausedSecB - pausedSecA) < 0.005, "A10/S15: audible clock advanced while paused");
+
+        // Resume -> bufB MUST start from cursor 0 (producing ~0.6 RMS, NOT stuck at cursor 512!).
+        session->play();
+        require(waitUntil([&] { return session->stats().lastAudioRms > 0.3f; }, 2s),
+                "A14: cursor reset was lost across paused buffer replace + plan swap");
+
+        // A10/S15: reset() zeroes streamFrame & audible clock and bumps clockGeneration.
+        const auto genBeforeReset = session->stats().clockGeneration;
+        const auto frameBeforeReset = session->stats().streamFrame;
+        require(frameBeforeReset > 0, "A10/S15: expected streamFrame > 0 before reset");
+        session->reset();
+        require(waitUntil([&] { return session->stats().clockGeneration > genBeforeReset; }, 2s),
+                "A10/S15: reset() did not bump clockGeneration");
+        const auto clkAfterReset = session->renderClockView(steadySeconds());
+        require(clkAfterReset.clockGeneration > genBeforeReset, "A21/A10: renderClockView missed reset generation");
+    }
+
+    // 4. A16/S16: Slot index recycling across > maxSlots distinct slot IDs.
+    {
+        LiveConfig cfg;
+        cfg.sampleRate = 48000;
+        cfg.maxSlots = 4;
+        cfg.requestRealtimeClass = false;
+        std::string err;
+        auto session = LiveSession::open(cfg, &err);
+        require(session != nullptr, "A16 session open failed: " + err);
+        for (std::uint64_t rev = 1; rev <= 8; ++rev) {
+            const std::string sid = "slot_" + std::to_string(rev);
+            nlohmann::json plan = {
+                {"schemaVersion", 1}, {"revision", rev},
+                {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+                {"params", nlohmann::json::array({
+                    {{"slot", 0}, {"node", "player"}, {"field", "gain"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 1.0}},
+                })},
+                {"slots", nlohmann::json::array({
+                    {{"id", sid}, {"kind", "buffer"}, {"source", "batch"}, {"channels", "stereo"}},
+                })},
+                {"control", {{"registers", 0}, {"ops", nlohmann::json::array()}, {"stateful", nlohmann::json::array()}}},
+                {"render", {{"passes", nlohmann::json::array()}}},
+                {"audio", {
+                    {"buffers", nlohmann::json::array({{{"id", 0}, {"channels", "stereo"}}})},
+                    {"nodes", nlohmann::json::array({
+                        {{"node", "player"}, {"kernel", "sample-player"}, {"stateVersion", 1}, {"bufferSlot", sid},
+                         {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {0}}},
+                    })},
+                    {"sinks", nlohmann::json::array({
+                        {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000030"}},
+                    })},
+                }},
+            };
+            session->update(plan.dump());
+            require(session->waitForRevision(rev, 5s), "A16 rev never activated: " + std::to_string(rev));
+            std::vector<float> pcm(2 * 24000, 0.5f);
+            session->publishBufferSlot(sid, 2, std::move(pcm));
+            if (rev == 8) {
+                require(waitUntil([&] { return session->stats().lastAudioRms > 0.2f; }, 2s),
+                        "A16: recycled slot 8 never played audio (slots exhausted at maxSlots=4)");
+            }
+        }
+    }
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -712,6 +914,7 @@ int main() {
         sessionRerouteReadsTheNewLatency();
         sessionFollowsADeviceThatStops();
         wp19AudioThreadZeroAllocations();
+        wp19AstraSolRegressions();
         std::cout << "realtime-live: all checks passed\n";
         return 0;
     } catch (const std::exception& failure) {

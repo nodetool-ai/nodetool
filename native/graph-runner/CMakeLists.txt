@@ -151,16 +151,25 @@ if(GR_HTTP_ENABLED)
 endif()
 target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
+option(NODETOOL_GRAPH_RUNNER_REALTIME "Enable provisional offline realtime plan exports" OFF)
 # Realtime engine (native/realtime): LiveSession runner API (WP19).
 if(NOT TARGET nodetool_realtime_live)
   set(NT_REALTIME_BUILD_SPIKES OFF CACHE BOOL "" FORCE)
-  set(NT_REALTIME_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  if(PROJECT_IS_TOP_LEVEL AND NODETOOL_GRAPH_RUNNER_REALTIME)
+    set(NT_REALTIME_BUILD_TESTS ON CACHE BOOL "" FORCE)
+  else()
+    set(NT_REALTIME_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  endif()
   if(NODETOOL_GRAPH_RUNNER_GPU)
     set(NT_REALTIME_OFFLINE_GPU ON CACHE BOOL "" FORCE)
   else()
     set(NT_REALTIME_OFFLINE_GPU OFF CACHE BOOL "" FORCE)
   endif()
-  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../realtime ${CMAKE_CURRENT_BINARY_DIR}/realtime EXCLUDE_FROM_ALL)
+  if(PROJECT_IS_TOP_LEVEL AND NODETOOL_GRAPH_RUNNER_REALTIME)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../realtime ${CMAKE_CURRENT_BINARY_DIR}/realtime)
+  else()
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../realtime ${CMAKE_CURRENT_BINARY_DIR}/realtime EXCLUDE_FROM_ALL)
+  endif()
 endif()
 
 # The library hosts link: one worker thread with a loaded guest. Its public
@@ -178,7 +187,6 @@ endif()
 
 # The CLI and the tests build only when this is the top-level project.
 if(PROJECT_IS_TOP_LEVEL)
-  option(NODETOOL_GRAPH_RUNNER_REALTIME "Enable provisional offline realtime plan exports" OFF)
   add_executable(nodetool-graph-runner src/main.cpp)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
@@ -602,7 +610,8 @@ if(PROJECT_IS_TOP_LEVEL)
   add_test(NAME gr_gpu_tests COMMAND gr_gpu_tests "${NODETOOL_GPU_CATALOG}" "${GR_RENDER_TEST}")
   # Realtime LiveSession runner API, slots and SlotWrite node integration suite (WP19 #7410).
   add_executable(gr_live_session_tests unittests/live_session.cpp)
-  target_link_libraries(gr_live_session_tests PRIVATE nodetool_graph_runner nodetool_realtime_live
+  target_include_directories(gr_live_session_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(gr_live_session_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_realtime_live
                         nlohmann_json::nlohmann_json Threads::Threads)
   add_dependencies(gr_live_session_tests gr_gpu_catalog)
   if(GR_ESBUILD)
