@@ -14,6 +14,15 @@ namespace {
 constexpr int kHandoverAttempts = 64;
 constexpr std::uint64_t kMaxAudioHandoverCatchup = 64;
 
+// Shared +1 ULP quantum boundary rounding used by both tick() and reposition()
+// so exact quantum timestamps (e.g. 3456/48000 = quantum 27) agree identically (AC3_2).
+std::uint64_t quantumStepForSeconds(double seconds, double sampleRate, double quantum) noexcept {
+    const double steps = seconds * sampleRate / quantum;
+    if (!std::isfinite(steps) || steps <= 0.0 || steps >= 0x1p53) { return 0; }
+    const double rounded = std::bit_cast<double>(std::bit_cast<std::uint64_t>(steps) + 1);
+    return static_cast<std::uint64_t>(rounded);
+}
+
 // Self-contained single-writer seqlock using atomic words so nodetool_realtime
 // stays free of audio-io dependencies and TSan-clean during cross-domain
 // stateful control hand-overs (section 11.3, RT-F47).
@@ -411,10 +420,7 @@ void ControlExecutor::continueAt(std::uint64_t streamFrame) noexcept {
 void ControlExecutor::reposition(double seconds) noexcept {
     auto& data = *storage_;
     if (!std::isfinite(seconds) || seconds < 0.0) { seconds = 0.0; }
-    const double steps = seconds * data.sampleRate / data.quantum;
-    const auto completed = (std::isfinite(steps) && steps >= 0.0 && steps < 0x1p53)
-        ? static_cast<std::uint64_t>(steps)
-        : 0;
+    const auto completed = quantumStepForSeconds(seconds, data.sampleRate, data.quantum);
     // AC2_4/SC2_4: reset stateful block completion, accumulated state, cached
     // output, and registers coherently with the repositioned quantum clock so
     // stateful ops (e.g. integrator/oscillator) step cleanly instead of freezing
@@ -495,9 +501,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context,
     if (!std::isfinite(steps) || steps < 0 || steps >= 0x1p53 || context.seconds < data.lastSeconds ||
         !std::isfinite(context.beats) || !std::isfinite(context.beatsPerSecond) ||
         !std::isfinite(context.dt) || context.dt < 0 || context.width == 0 || context.height == 0) { return {}; }
-    // A single ULP tolerates round-off at an exact quantum boundary.
-    const double rounded = std::bit_cast<double>(std::bit_cast<std::uint64_t>(steps == 0 ? 0.0 : steps) + 1);
-    const auto target = static_cast<std::uint64_t>(rounded);
+    const auto target = quantumStepForSeconds(context.seconds, data.sampleRate, data.quantum);
     std::uint64_t lateReads = 0;
     std::uint64_t staleReads = 0;
     if (!data.hasState) {

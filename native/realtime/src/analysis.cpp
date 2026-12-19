@@ -1048,8 +1048,17 @@ struct AnalysisThread::Impl {
     }
 };
 
-AnalysisThread::AnalysisThread(std::chrono::microseconds idleSleep, std::size_t activationCapacity)
+AnalysisThread::AnalysisThread(std::chrono::microseconds idleSleep,
+                               std::size_t activationCapacity,
+                               bool startWorker)
     : m_impl(std::make_shared<Impl>(idleSleep, activationCapacity)) {
+    if (startWorker) {
+        start();
+    }
+}
+
+void AnalysisThread::start() {
+    if (m_impl->worker.joinable()) { return; }
     const std::weak_ptr<Impl> weak = m_impl;
     m_impl->worker = std::jthread([weak](const std::stop_token& stop) {
         if (const auto self = weak.lock()) { self->loop(stop); }

@@ -1916,6 +1916,14 @@ void testRepositionResetsStatefulIntegratorAC2_4() {
     const double afterStep = ex.executor->registers()[1].lanes[0];
     require(afterStep > 0.03 && afterStep < 0.08,
             "AC2_4/SC2_4: reposition froze integrator block.completed instead of stepping from 0.1 to 0.15");
+
+    // AC3_2: Exact quantum boundary 3456.0 / 48000.0 (quantum 27, where 0.072*48000/128 rounds
+    // down to 26.999999999999996 without +1 ULP) must execute 0 steps and 0 accumulated state at anchor.
+    constexpr double kBoundary27 = 3456.0 / 48000.0;
+    ex.executor->reposition(kBoundary27);
+    const auto boundaryRes = ex.executor->tick({kBoundary27, kBoundary27 * 2.0, 0.016, 2.0, 8, 4, 4});
+    require(boundaryRes.accepted && boundaryRes.steps == 0 && ex.executor->registers()[1].lanes[0] == 0.0,
+            "AC3_2: reposition() truncated 3456/48000 below +1 ULP boundary and executed an extra integrator step");
 }
 
 // AC2_6/SC2_5 & SC2_7: minFrame must stay enforced after hasRead, and reset() must not suppress pulses.
@@ -2016,12 +2024,10 @@ void testAudioConstantWidthMismatchAC2_7() {
 // AC2_3/SC2_3 (single authoritative clockGeneration), AC2_5/SC2_6 (concurrent wrap pulse scan),
 // and AC2_8 (activeSignals visible before token/revision release).
 void testRound3QueueCancelWrapAndVisibility() {
-    // 1. AC2_1/SC2_1: ActivationQueue capacity check & saturation deferral.
+    // 1. AC2_1/SC2_1 & SC3_1: Deterministic ActivationQueue saturation & recovery
+    //    (worker constructed paused via startWorker=false; zero sleep races).
     {
-        // Use a long idleSleep (80ms) and small queue capacity (2) so the producer can
-        // deterministically saturate the queue before the worker wakes, then verify recovery.
-        AnalysisThread thread(80ms, 2);
-        std::this_thread::sleep_for(5ms); // let worker enter idleSleep
+        AnalysisThread thread(200us, 2, /*startWorker=*/false);
         AnalysisSpec spec;
         spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0; spec.kind = AnalysisKind::Level;
         spec.windowSize = 128; spec.hopSize = 128;
@@ -2039,16 +2045,17 @@ void testRound3QueueCancelWrapAndVisibility() {
         require(thread.activateToken(t2), "AC2_1: push 2 should succeed");
         require(!thread.canActivate(), "AC2_1: full queue (cap 2) must report canActivate()==false");
         require(!thread.activateToken(t3), "AC2_1: push 3 on full queue must fail");
-        // Wait for worker to drain t1 & t2, then push deferred t3.
+        // Now start worker -> drains t1 & t2 deterministically, then push deferred t3.
+        thread.start();
         const auto dl1 = std::chrono::steady_clock::now() + 1000ms;
         while (std::chrono::steady_clock::now() < dl1 && !thread.canActivate()) {
-            std::this_thread::sleep_for(5ms);
+            std::this_thread::sleep_for(2ms);
         }
         require(thread.canActivate(), "AC2_1: queue never recovered room");
         require(thread.activateToken(t3), "AC2_1: deferred push 3 failed after drain");
         const auto dl2 = std::chrono::steady_clock::now() + 1000ms;
         while (std::chrono::steady_clock::now() < dl2 && thread.activeToken() != t3) {
-            std::this_thread::sleep_for(5ms);
+            std::this_thread::sleep_for(2ms);
         }
         require(thread.activeToken() == t3 && thread.activeRevision() == 3,
                 "AC2_1/SC2_1: deferred token t3 never activated cleanly");
@@ -2091,32 +2098,44 @@ void testRound3QueueCancelWrapAndVisibility() {
                 "AC2_3/SC2_3: clockGeneration diverged from AudioAppliedTable after flush");
     }
 
-    // 4. AC2_5/SC2_6: Concurrent circular-buffer wrap stress on Pulse SignalHistory must never
-    //    double-deliver an onset or fail TSan/snapshot consistency.
+    // 4. AC2_5/SC2_6 & AC3_3: Concurrent circular-buffer wrap stress on Pulse SignalHistory
+    //    must never double-deliver an onset across strictly advancing audible frames.
     {
+        constexpr std::uint64_t kTotalQuanta = 4000;
+        constexpr std::uint64_t kOnsetStride = 50;
+        constexpr std::uint64_t kMaxTrueOnsets = kTotalQuanta / kOnsetStride;
         SignalHistory pulse(128, 128, 1, 8, SignalMode::Pulse); // tiny ring (8 slots) forces rapid wrap
+        std::atomic<bool> readerReady{false};
         std::atomic<bool> done{false};
         std::thread writer([&]() {
-            for (std::uint64_t q = 1; q <= 4000; ++q) {
-                pulse.writeScalar(q * 128, (q % 50 == 0) ? 1.0 : 0.0);
+            while (!readerReady.load(std::memory_order_acquire)) { std::this_thread::yield(); }
+            for (std::uint64_t q = 1; q <= kTotalQuanta; ++q) {
+                pulse.writeScalar(q * 128, (q % kOnsetStride == 0) ? 1.0 : 0.0);
+                if (q % 16 == 0) { std::this_thread::yield(); }
             }
             done.store(true, std::memory_order_release);
         });
         SignalReadState st{};
         std::uint64_t lastFrame = 0;
         std::uint64_t ones = 0;
-        while (!done.load(std::memory_order_acquire)) {
+        std::uint64_t readsPerformed = 0;
+        readerReady.store(true, std::memory_order_release);
+        while (!done.load(std::memory_order_acquire) || lastFrame < kTotalQuanta * 128) {
             const std::uint64_t curWrites = pulse.stats().writes;
-            if (curWrites > 0) {
-                const std::uint64_t target = std::max(lastFrame, curWrites * 128);
+            const std::uint64_t target = curWrites * 128;
+            if (target > lastFrame) {
                 lastFrame = target;
                 const auto r = pulse.readAt(target, 48000, st, true);
+                ++readsPerformed;
                 if (r.hasValue && r.lanes[0] > 0.5) { ++ones; }
+            } else {
+                std::this_thread::yield();
             }
         }
         writer.join();
-        // Total true onsets written is 4000 / 50 = 80; coherent scans can never exceed 80!
-        require(ones <= 80, "AC2_5/SC2_6: concurrent wrap double-delivered onset pulses");
+        require(readsPerformed > 0, "AC3_3: concurrent wrap stress performed zero advancing reads");
+        require(ones <= kMaxTrueOnsets,
+                "AC2_5/SC2_6: concurrent wrap double-delivered onset pulses across advancing audible frames");
     }
 
     // 5. AC2_8: Observing activeToken() == tokN must already see bankN in activeSignals().

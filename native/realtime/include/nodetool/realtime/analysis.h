@@ -256,10 +256,15 @@ public:
     static constexpr std::size_t kDefaultActivationQueueCapacity = 1024;
 
     explicit AnalysisThread(std::chrono::microseconds idleSleep = std::chrono::microseconds(500),
-                            std::size_t activationCapacity = kDefaultActivationQueueCapacity);
+                            std::size_t activationCapacity = kDefaultActivationQueueCapacity,
+                            bool startWorker = true);
     ~AnalysisThread();
     AnalysisThread(const AnalysisThread&) = delete;
     AnalysisThread& operator=(const AnalysisThread&) = delete;
+
+    // Host/prepare thread: starts the worker if constructed with startWorker=false
+    // (deterministic saturation testing, SC3_1). No-op if already running.
+    void start();
 
     // Prepare/host thread: immediate activation (standalone usage & tests).
     // Retired bundles are always destroyed outside the lock.

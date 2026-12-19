@@ -704,11 +704,16 @@ struct LiveSession::Impl {
         if (hooks.loopEnter) { hooks.loopEnter(hooks.user); }
         const auto quantumStart = hooks.quantumStart;
         std::uint64_t analysisDeferredTakes = 0;
-        const auto takePlan = [this, &stats, &analysisDeferredTakes](std::uint64_t generation) {
-            // AC2_1/SC2_1: check AnalysisThread activation queue room BEFORE taking
-            // the pending audio plan so audio and analysis never diverge on saturation.
-            if (audio.hasPendingPlan() && analysisThread && !analysisThread->canActivate()) {
-                ++analysisDeferredTakes;
+        const auto takePlan = [this, &stats, &analysisDeferredTakes](std::uint64_t generation, bool& deferred) {
+            deferred = false;
+            // AC3_1: check AnalysisThread activation queue room UNCONDITIONALLY
+            // before calling audio.takePending() so a plan published between
+            // hasPendingPlan() and takePending() can never be taken while full.
+            if (analysisThread && !analysisThread->canActivate()) {
+                if (audio.hasPendingPlan()) {
+                    ++analysisDeferredTakes;
+                    deferred = true;
+                }
                 return false;
             }
             if (!audio.takePending()) { return false; }
@@ -741,13 +746,14 @@ struct LiveSession::Impl {
                     // reach the applied state, which the render thread takes
                     // at once while no device runs (D7g).
                     const auto generation = applied.clockGeneration();
-                    const bool swapped = takePlan(generation);
+                    bool deferred = false;
+                    const bool swapped = takePlan(generation, deferred);
                     const auto appliedBefore = reader.syncedApplied();
                     if (auto* plan = audio.plan()) {
                         reader.beginQuantum(plan->reads, stats.streamFrame, generation);
                         stats.planRevision = plan->revision;
                     }
-                    if (swapped || reader.syncedApplied() != appliedBefore) {
+                    if (swapped || deferred || reader.syncedApplied() != appliedBefore) {
                         stats.paramReadFailures = reader.failedReads();
                         stats.syncedParamsApplied = reader.syncedApplied();
                         stats.deferredTakes = audio.deferredTakes() + analysisDeferredTakes;
@@ -759,7 +765,8 @@ struct LiveSession::Impl {
             }
             if (quantumStart) { quantumStart(hooks.user, stats.streamFrame); }
             const auto generation = applied.clockGeneration();
-            takePlan(generation);
+            bool unusedDeferred = false;
+            takePlan(generation, unusedDeferred);
             if (auto* plan = audio.plan()) {
                 const auto started = std::chrono::steady_clock::now();
                 reader.beginQuantum(plan->reads, stats.streamFrame, generation);
