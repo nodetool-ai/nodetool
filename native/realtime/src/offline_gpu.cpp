@@ -1,4 +1,5 @@
 #include "nodetool/realtime/offline_gpu.h"
+#include "nodetool/realtime/custom_shader.h"
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
 #include <algorithm>
@@ -37,18 +38,31 @@ using ComputePass = Handle<WGPUComputePassEncoder, wgpuComputePassEncoderRelease
 WGPUStringView view(std::string_view value) { return {value.data(), value.size()}; }
 std::string text(WGPUStringView value) { return value.data ? std::string(value.data, value.length == WGPU_STRLEN ? std::strlen(value.data) : value.length) : std::string{}; }
 void require(bool condition, const char* reason) { if (!condition) { throw std::runtime_error(reason); } }
+// Prepare-thread-only carrier for custom WGSL compilation failures with mapped source lines.
+struct CustomShaderFailure : std::runtime_error {
+    Diagnostic diagnostic;
+    CustomShaderFailure(std::string node, std::string detail)
+        : std::runtime_error(detail), diagnostic{std::move(node), "custom_shader", std::move(detail)} {}
+};
 // Prepare-thread callback record remains alive until the scope callback finishes.
-void popErrors(WGPUInstance instance, WGPUDevice device) {
+std::string popErrorMessage(WGPUInstance instance, WGPUDevice device) {
     struct Scope { std::string error; std::atomic<bool> done{false}; } scope;
     WGPUPopErrorScopeCallbackInfo cb = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT; cb.mode = WGPUCallbackMode_AllowProcessEvents; cb.userdata1 = &scope;
     cb.callback = [](WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message, void* user, void*) {
         auto& state = *static_cast<Scope*>(user);
-        if (status != WGPUPopErrorScopeStatus_Success || type != WGPUErrorType_NoError) { state.error = "GPU preparation validation: " + text(message); }
+        if (status != WGPUPopErrorScopeStatus_Success || type != WGPUErrorType_NoError) {
+            state.error = text(message);
+            if (state.error.empty()) { state.error = "WebGPU validation error"; }
+        }
         state.done.store(true, std::memory_order_release);
     };
     wgpuDevicePopErrorScope(device, cb);
     while (!scope.done.load(std::memory_order_acquire)) { wgpuDevicePoll(device, false, nullptr); wgpuInstanceProcessEvents(instance); std::this_thread::yield(); }
-    if (!scope.error.empty()) { throw std::runtime_error(scope.error); }
+    return scope.error;
+}
+void popErrors(WGPUInstance instance, WGPUDevice device) {
+    const auto error = popErrorMessage(instance, device);
+    if (!error.empty()) { throw std::runtime_error("GPU preparation validation: " + error); }
 }
 WGPUTextureFormat format(RenderFormat value) { return value == RenderFormat::rgba16float ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_RGBA8Unorm; }
 // Private-device callbacks can arrive from the driver. Only atomics cross threads.
@@ -144,6 +158,19 @@ struct OfflineGpu::Storage {
 OfflineGpu::OfflineGpu(std::unique_ptr<Storage> storage) : storage_(std::move(storage)) {}
 OfflineGpu::~OfflineGpu() = default;
 bool OfflineGpu::healthy() const noexcept { return !storage_->status.failed.load(std::memory_order_acquire); }
+void OfflineGpu::simulateDeviceLostForTest() noexcept {
+    auto& data = *storage_;
+    if (data.device) {
+        wgpuDeviceDestroy(data.device.get());
+#ifndef __EMSCRIPTEN__
+        wgpuDevicePoll(data.device.get(), false, nullptr);
+#endif
+    }
+    if (data.instance) {
+        wgpuInstanceProcessEvents(data.instance.get());
+    }
+    data.status.failed.store(true, std::memory_order_release);
+}
 std::size_t OfflineGpu::readbackBytes() const noexcept { return static_cast<std::size_t>(storage_->width) * storage_->height * 4; }
 std::span<const RenderSlotSpec> OfflineGpu::slots() const noexcept { return storage_->schedule->slots(); }
 bool OfflineGpu::poll() noexcept {
@@ -333,6 +360,11 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         WGPUTexelCopyTextureInfo whiteTarget = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; whiteTarget.texture = data->white.get();
         WGPUTexelCopyBufferLayout whiteLayout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; whiteLayout.bytesPerRow = 4; whiteLayout.rowsPerImage = 1;
         WGPUExtent3D whiteExtent{1, 1, 1}; wgpuQueueWriteTexture(data->queue.get(), &whiteTarget, white.data(), white.size(), &whiteLayout, &whiteExtent); checkpoint();
+        std::unordered_map<std::string, ModuleDefinition> customModules;
+        std::unordered_map<std::string, CustomShaderDefinition> customDefs;
+        if (const auto customErr = extractCustomShaders(plan, registry, customModules, &customDefs)) {
+            return {nullptr, customErr};
+        }
         // Unreachable slots do not delay a pruned present chain.
         data->uploaded.resize(data->schedule->slots().size(), true);
         data->passes.resize(data->schedule->passes().size());
@@ -340,20 +372,32 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         for (unsigned i = 0; i < data->passes.size(); ++i) {
             if (data->schedule->outputCandidates(i).empty()) { continue; }
             const auto& spec = data->schedule->passes()[i]; current = spec.node;
-            const auto& module = catalog.at("modules").at(spec.module); auto& pass = data->passes[i]; pass.output = spec.output;
-            require(module.at("kind") == "fragment" || module.at("kind") == "compute", "Recipes must be lowered to shader passes");
-            require((module.at("io").at("output").value("alpha", "premultiplied") == "premultiplied") == spec.premultiplied, "Catalog output alpha differs from IR");
-            if (module.contains("uniform") && module["uniform"].is_object()) {
-                pass.size = module["uniform"].at("size"); require(pass.size > 0 && pass.size <= limits.maxUniformBufferBindingSize && pass.size % 4 == 0, "Invalid uniform block size");
-                std::vector<bool> occupied(pass.size / 4);
-                for (const auto& field : module["uniform"].at("fields")) {
-                    const auto type = field.at("type").get<std::string>();
-                    require(type == "f32" || type == "i32" || type == "u32" || type == "vec2f" || type == "vec3f" || type == "vec4f", "Unsupported uniform field type");
-                    const unsigned width = type == "vec2f" ? 2 : type == "vec3f" ? 3 : type == "vec4f" ? 4 : 1;
-                    const unsigned offset = field.at("offset");
-                    require(offset % 4 == 0 && offset <= pass.size && width * 4 <= pass.size - offset, "Uniform field exceeds block");
-                    for (unsigned lane = 0; lane < width; ++lane) { require(!occupied[offset / 4 + lane], "Overlapping uniform fields"); occupied[offset / 4 + lane] = true; }
-                    pass.fields.push_back({offset, width, type == "i32" || type == "u32" ? 1u : 0u});
+            auto& pass = data->passes[i]; pass.output = spec.output;
+            if (const auto customIt = customDefs.find(spec.module); customIt != customDefs.end()) {
+                const auto& custom = customIt->second;
+                pass.size = custom.uniformSize;
+                if (pass.size > 0) {
+                    require(pass.size <= limits.maxUniformBufferBindingSize && pass.size % 4 == 0, "Invalid custom uniform block size");
+                }
+                for (const auto& field : custom.uniforms) {
+                    pass.fields.push_back({field.offset, field.width, field.integer ? 1u : 0u});
+                }
+            } else {
+                const auto& module = catalog.at("modules").at(spec.module);
+                require(module.at("kind") == "fragment" || module.at("kind") == "compute", "Recipes must be lowered to shader passes");
+                require((module.at("io").at("output").value("alpha", "premultiplied") == "premultiplied") == spec.premultiplied, "Catalog output alpha differs from IR");
+                if (module.contains("uniform") && module["uniform"].is_object()) {
+                    pass.size = module["uniform"].at("size"); require(pass.size > 0 && pass.size <= limits.maxUniformBufferBindingSize && pass.size % 4 == 0, "Invalid uniform block size");
+                    std::vector<bool> occupied(pass.size / 4);
+                    for (const auto& field : module["uniform"].at("fields")) {
+                        const auto type = field.at("type").get<std::string>();
+                        require(type == "f32" || type == "i32" || type == "u32" || type == "vec2f" || type == "vec3f" || type == "vec4f", "Unsupported uniform field type");
+                        const unsigned width = type == "vec2f" ? 2 : type == "vec3f" ? 3 : type == "vec4f" ? 4 : 1;
+                        const unsigned offset = field.at("offset");
+                        require(offset % 4 == 0 && offset <= pass.size && width * 4 <= pass.size - offset, "Uniform field exceeds block");
+                        for (unsigned lane = 0; lane < width; ++lane) { require(!occupied[offset / 4 + lane], "Overlapping uniform fields"); occupied[offset / 4 + lane] = true; }
+                        pass.fields.push_back({offset, width, type == "i32" || type == "u32" ? 1u : 0u});
+                    }
                 }
             }
             require(pass.fields.size() == spec.uniformCount, "IR uniforms must follow expanded catalog field order");
@@ -369,6 +413,129 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         for (unsigned i = 0; i < data->passes.size(); ++i) {
             if (data->schedule->outputCandidates(i).empty()) { continue; }
             const auto& spec = data->schedule->passes()[i]; current = spec.node; auto& pass = data->passes[i];
+            if (const auto customIt = customDefs.find(spec.module); customIt != customDefs.end()) {
+                const auto& custom = customIt->second;
+                std::map<std::string, const CustomShaderInputBinding*> customContracts;
+                for (const auto& inp : custom.inputs) { customContracts.emplace(inp.name, &inp); }
+                for (const auto& inp : custom.inputs) {
+                    const bool bound = std::find(spec.inputs.begin(), spec.inputs.end(), inp.name) != spec.inputs.end();
+                    require(bound || inp.optional, "Missing required custom shader input");
+                }
+                for (const auto& name : spec.inputs) {
+                    const auto contract = customContracts.find(name);
+                    require(contract != customContracts.end(), "IR input absent from custom shader");
+                    const auto sourceId = plan["render"]["passes"][i]["inputs"][name].get<std::string>();
+                    const bool premultiplied = slotIds.contains(sourceId) ? data->schedule->slots()[slotIds.at(sourceId)].premultiplied
+                                                                          : data->schedule->passes()[passIds.at(sourceId)].premultiplied;
+                    if (slotIds.contains(sourceId)) { data->uploaded[slotIds.at(sourceId)] = false; }
+                    require(premultiplied == (contract->second->alpha != "straight"), "Custom shader input requires explicit alpha conversion");
+                }
+                std::vector<WGPUBindGroupLayoutEntry> entries;
+                if (pass.size > 0) {
+                    WGPUBindGroupLayoutEntry u = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                    u.binding = 0; u.visibility = WGPUShaderStage_Fragment;
+                    u.buffer.type = WGPUBufferBindingType_Uniform;
+                    u.buffer.minBindingSize = pass.size;
+                    u.buffer.hasDynamicOffset = true;
+                    entries.push_back(u);
+                }
+                {
+                    WGPUBindGroupLayoutEntry s = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                    s.binding = 1; s.visibility = WGPUShaderStage_Fragment;
+                    s.sampler.type = WGPUSamplerBindingType_Filtering;
+                    entries.push_back(s);
+                }
+                for (std::size_t k = 0; k < custom.inputs.size(); ++k) {
+                    WGPUBindGroupLayoutEntry t = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                    t.binding = static_cast<std::uint32_t>(k + 2);
+                    t.visibility = WGPUShaderStage_Fragment;
+                    t.texture.sampleType = WGPUTextureSampleType_Float;
+                    t.texture.viewDimension = WGPUTextureViewDimension_2D;
+                    entries.push_back(t);
+                }
+                WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+                ld.entryCount = entries.size(); ld.entries = entries.data();
+                pass.layout.reset(wgpuDeviceCreateBindGroupLayout(data->device.get(), &ld));
+                checkpoint();
+                auto compiled = shader(data->device.get(), custom.wgsl);
+                if (const auto shaderErr = popErrorMessage(data->instance.get(), data->device.get()); !shaderErr.empty() || !compiled) {
+                    const auto mapped = mapCustomShaderError(spec.node, shaderErr.empty() ? "Shader module creation failed" : shaderErr,
+                        custom.sourceLineOffset, custom.sourceLineCount);
+                    throw CustomShaderFailure(spec.node, mapped.message);
+                }
+                wgpuDevicePushErrorScope(data->device.get(), WGPUErrorFilter_Validation);
+                WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+                const auto rawLayout = pass.layout.get();
+                pld.bindGroupLayoutCount = 1; pld.bindGroupLayouts = &rawLayout;
+                PipelineLayout pl(wgpuDeviceCreatePipelineLayout(data->device.get(), &pld));
+                checkpoint();
+                WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT; color.format = format(spec.output.format);
+                WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
+                fs.module = compiled.get(); fs.entryPoint = view(custom.entryPoint); fs.targetCount = 1; fs.targets = &color;
+                WGPURenderPipelineDescriptor rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+                rpd.layout = pl.get(); rpd.vertex.module = compiled.get(); rpd.vertex.entryPoint = view(custom.vertexEntryPoint); rpd.fragment = &fs;
+                pass.render.reset(wgpuDeviceCreateRenderPipeline(data->device.get(), &rpd));
+                if (const auto pipeErr = popErrorMessage(data->instance.get(), data->device.get()); !pipeErr.empty() || !pass.render) {
+                    const auto mapped = mapCustomShaderError(spec.node, pipeErr.empty() ? "Render pipeline creation failed" : pipeErr,
+                        custom.sourceLineOffset, custom.sourceLineCount);
+                    throw CustomShaderFailure(spec.node, mapped.message);
+                }
+                wgpuDevicePushErrorScope(data->device.get(), WGPUErrorFilter_Validation);
+                WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+                sd.addressModeU = WGPUAddressMode_ClampToEdge;
+                sd.addressModeV = WGPUAddressMode_ClampToEdge;
+                sd.addressModeW = WGPUAddressMode_ClampToEdge;
+                sd.magFilter = WGPUFilterMode_Linear;
+                sd.minFilter = WGPUFilterMode_Linear;
+                sd.mipmapFilter = WGPUMipmapFilterMode_Linear;
+                pass.samplers.emplace_back(wgpuDeviceCreateSampler(data->device.get(), &sd));
+                checkpoint();
+                std::vector<std::vector<unsigned>> candidates;
+                for (const auto& name : spec.inputs) {
+                    const auto sourceId = plan["render"]["passes"][i]["inputs"][name].get<std::string>();
+                    if (slotIds.contains(sourceId)) { candidates.push_back({slotIds.at(sourceId)}); }
+                    else { const auto possible = data->schedule->outputCandidates(passIds.at(sourceId)); candidates.emplace_back(possible.begin(), possible.end()); }
+                }
+                const auto possible = data->schedule->outputCandidates(i); candidates.emplace_back(possible.begin(), possible.end());
+                std::size_t combinations = 1;
+                for (const auto& set : candidates) { require(!set.empty() && combinations <= options.maxBindGroups / set.size(), "Prepared bind-group combinations exceed limit"); combinations *= set.size(); }
+                require(combinations <= options.maxBindGroups - groupCount, "Prepared bind-group cache exceeds limit");
+                for (std::size_t variant = 0; variant < combinations; ++variant) {
+                    Variant cached; cached.textures.resize(candidates.size()); auto remainder = variant;
+                    for (std::size_t axis = candidates.size(); axis-- > 0;) { cached.textures[axis] = candidates[axis][remainder % candidates[axis].size()]; remainder /= candidates[axis].size(); }
+                    if (std::find(cached.textures.begin(), cached.textures.end() - 1, cached.textures.back()) != cached.textures.end() - 1) { continue; }
+                    std::vector<WGPUBindGroupEntry> bound;
+                    if (pass.size > 0) {
+                        WGPUBindGroupEntry u = WGPU_BIND_GROUP_ENTRY_INIT;
+                        u.binding = 0; u.buffer = data->uniforms.get(); u.offset = 0; u.size = pass.size;
+                        bound.push_back(u);
+                    }
+                    {
+                        WGPUBindGroupEntry s = WGPU_BIND_GROUP_ENTRY_INIT;
+                        s.binding = 1; s.sampler = pass.samplers[0].get();
+                        bound.push_back(s);
+                    }
+                    for (std::size_t k = 0; k < custom.inputs.size(); ++k) {
+                        WGPUBindGroupEntry t = WGPU_BIND_GROUP_ENTRY_INIT;
+                        t.binding = static_cast<std::uint32_t>(k + 2);
+                        const auto found = std::find(spec.inputs.begin(), spec.inputs.end(), custom.inputs[k].name);
+                        if (found == spec.inputs.end()) {
+                            require(custom.inputs[k].optional, "Missing declared custom shader texture input");
+                            t.textureView = data->whiteView.get();
+                        } else {
+                            t.textureView = data->views[cached.textures[found - spec.inputs.begin()]].get();
+                        }
+                        bound.push_back(t);
+                    }
+                    WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+                    bd.layout = pass.layout.get(); bd.entryCount = bound.size(); bd.entries = bound.data();
+                    cached.group.reset(wgpuDeviceCreateBindGroup(data->device.get(), &bd));
+                    require(bool(cached.group), "Bind-group creation failed");
+                    checkpoint();
+                    pass.variants.push_back(std::move(cached)); ++groupCount;
+                }
+                continue;
+            }
             const auto& module = catalog["modules"][spec.module];
             // A compute pass with a float output runs the module's float storage specialization.
             const bool floatStorage = module.at("kind") == "compute" && spec.output.format == RenderFormat::rgba16float;
@@ -529,6 +696,7 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
         popErrors(data->instance.get(), data->device.get());
         require(!data->status.failed.load(), "Device failed during preparation");
         return {std::make_unique<OfflineGpu>(std::move(data)), std::nullopt};
-    } catch (const std::exception& error) { return {nullptr, Diagnostic{current, "offline_gpu", error.what()}}; }
+    } catch (const CustomShaderFailure& error) { return {nullptr, error.diagnostic}; }
+    catch (const std::exception& error) { return {nullptr, Diagnostic{current, "offline_gpu", error.what()}}; }
 }
 }

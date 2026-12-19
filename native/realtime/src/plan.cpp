@@ -1,4 +1,6 @@
 #include "nodetool/realtime/plan.h"
+#include "nodetool/realtime/control.h"
+#include "nodetool/realtime/custom_shader.h"
 #include "plan_schema.h"
 #include <algorithm>
 #include <cmath>
@@ -223,23 +225,62 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         if (textures.contains(name) || nonTextures.contains(name) || !passIndices.emplace(name, i).second) { reject(name, "duplicate_node", name); }
         textures.emplace(name, &passes[i]["output"]); passNames.push_back(name);
     }
+    std::unordered_map<std::string, ModuleDefinition> customModules;
+    std::unordered_map<std::string, CustomShaderDefinition> customDefs;
+    if (const auto customErr = extractCustomShaders(plan, registry, customModules, &customDefs)) {
+        reject(customErr->node, customErr->reason, customErr->detail);
+    }
+
+    // Validate render-domain control arity, constant widths, scalar-only ops,
+    // and vector broadcasting via ControlExecutor when custom shaders are
+    // present, using its prepared register widths as the single source of truth (AC2/SC1).
+    std::unique_ptr<ControlExecutor> validatedRenderControl;
+    if (!customDefs.empty()) {
+        auto prepared = ControlExecutor::prepare(plan, ControlDomain::render);
+        if (!prepared.executor) {
+            const auto err = prepared.error.value_or(Diagnostic{"$control", "control_width", "Invalid render control graph"});
+            reject(err.node, err.reason, err.detail);
+        }
+        validatedRenderControl = std::move(prepared.executor);
+    }
     std::vector<std::vector<std::size_t>> renderEdges(passes.size());
     for (std::size_t i = 0; i < passes.size(); ++i) {
         const auto& pass = passes[i]; const auto& name = passNames[i];
-        const auto module = registry.modules.find(pass["module"].get<std::string>());
-        if (module == registry.modules.end()) { reject(name, "unknown_module", pass["module"]); }
-        if (pass["output"]["alpha"] != module->second.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
-        if (pass["output"]["format"] == "rgba16float" && !module->second.floatOutput) { reject(name, "format", "Module has no float output"); }
-        for (const auto& [input, contract] : module->second.inputs) {
+        const auto moduleName = pass["module"].get<std::string>();
+        const auto builtin = registry.modules.find(moduleName);
+        const auto custom = builtin == registry.modules.end() ? customModules.find(moduleName) : customModules.end();
+        if (builtin == registry.modules.end() && custom == customModules.end()) { reject(name, "unknown_module", pass["module"]); }
+        const auto& modDef = builtin != registry.modules.end() ? builtin->second : custom->second;
+        const CustomShaderDefinition* customDef = nullptr;
+        if (custom != customModules.end()) {
+            customDef = &customDefs.at(moduleName);
+            if (customDef->node != name) {
+                reject(name, "custom_shader", "Custom shader pass node differs from its definition node: " + customDef->node);
+            }
+        }
+        if (pass["output"]["alpha"] != modDef.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
+        if (pass["output"]["format"] == "rgba16float" && !modDef.floatOutput) { reject(name, "format", "Module has no float output"); }
+        for (const auto& [input, contract] : modDef.inputs) {
             if (!contract.optional && !pass["inputs"].contains(input)) { reject(name, "port", "Missing required module input: " + input); }
         }
-        if (pass["uniforms"].size() != module->second.uniforms) { reject(name, "uniform", "Module uniform count differs"); }
-        for (const auto& reg : pass["uniforms"]) {
-            if (!registers.contains("render:" + std::to_string(reg.get<unsigned>()))) { reject(name, "register", "Uniform has no render-domain producer"); }
+        if (pass["uniforms"].size() != modDef.uniforms) { reject(name, "uniform", "Module uniform count differs"); }
+        for (std::size_t u = 0; u < pass["uniforms"].size(); ++u) {
+            const auto reg = pass["uniforms"][u].get<unsigned>();
+            if (!registers.contains("render:" + std::to_string(reg))) { reject(name, "register", "Uniform has no render-domain producer"); }
+            if (customDef != nullptr) {
+                const auto regs = validatedRenderControl->registers();
+                const unsigned actualWidth = reg < regs.size() ? regs[reg].width : 0u;
+                const auto& field = customDef->uniforms[u];
+                if (actualWidth != field.width) {
+                    reject(name, "uniform_width",
+                           "Custom shader uniform '" + field.name + "' expects width " + std::to_string(field.width) +
+                               ", got " + std::to_string(actualWidth));
+                }
+            }
         }
         for (auto input = pass["inputs"].begin(); input != pass["inputs"].end(); ++input) {
-            const auto contract = module->second.inputs.find(input.key());
-            if (contract == module->second.inputs.end()) { reject(name, "port", input.key()); }
+            const auto contract = modDef.inputs.find(input.key());
+            if (contract == modDef.inputs.end()) { reject(name, "port", input.key()); }
             const auto source = input.value().get<std::string>();
             const auto texture = textures.find(source);
             if (texture == textures.end()) { reject(name, nonTextures.contains(source) ? "kind" : "missing_source", source); }
@@ -248,7 +289,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
             if (contract->second.format && output["format"] != *contract->second.format) { reject(name, "format", source); }
             if (output["colorSpace"] != contract->second.colorSpace) { warnings.push_back({name, "color_space", source}); }
             const auto producer = passIndices.find(source);
-            if (producer != passIndices.end() && !module->second.delayedInputs) { renderEdges[producer->second].push_back(i); }
+            if (producer != passIndices.end() && !modDef.delayedInputs) { renderEdges[producer->second].push_back(i); }
         }
         const auto& size = pass["output"]["size"];
         if (size["kind"] == "input" && !pass["inputs"].contains(size["input"].get<std::string>())) { reject(name, "size", "Size rule names an unknown input"); }
@@ -353,7 +394,7 @@ LoadResult loadPlan(std::string_view source, const Registry& registry, const Pla
     try {
         if (source.size() > 64 * 1024 * 1024) { reject("$plan", "size", "Plan exceeds 64 MiB"); }
         auto document = Json::parse(source);
-        const auto schema = Json::parse(planSchema);
+        static const Json schema = Json::parse(planSchema);
         shape(document, schema, "$plan", "");
         semantics(document, registry, previous, result.warnings);
         result.plan = std::make_unique<const Plan>(std::move(document));

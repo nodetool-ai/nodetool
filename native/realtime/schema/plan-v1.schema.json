@@ -595,6 +595,140 @@
           },
           "maxItems": 100000
         },
+        "customShaders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "type": "string",
+                "minLength": 1
+              },
+              "node": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 262144
+              },
+              "wgsl": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 524288
+              },
+              "vertexEntryPoint": {
+                "type": "string",
+                "minLength": 1
+              },
+              "entryPoint": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sourceLineOffset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "sourceLineCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "colorSpace": {
+                      "enum": [
+                        "linear",
+                        "srgb",
+                        "encoded-sdr",
+                        "data"
+                      ]
+                    },
+                    "alpha": {
+                      "enum": [
+                        "premultiplied",
+                        "straight"
+                      ]
+                    },
+                    "optional": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "colorSpace",
+                    "alpha"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 16
+              },
+              "uniforms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "enum": [
+                        "f32",
+                        "i32",
+                        "u32",
+                        "vec2f",
+                        "vec3f",
+                        "vec4f"
+                      ]
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 65536
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type",
+                    "offset"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 64
+              },
+              "uniformSize": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65536
+              }
+            },
+            "required": [
+              "module",
+              "node",
+              "source",
+              "wgsl",
+              "vertexEntryPoint",
+              "entryPoint",
+              "sourceLineOffset",
+              "sourceLineCount",
+              "inputs",
+              "uniforms",
+              "uniformSize"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 1024
+        },
         "present": {
           "type": "object",
           "properties": {

@@ -3,6 +3,10 @@
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/continuity.h"
 #include "nodetool/realtime/control.h"
+#include "nodetool/realtime/custom_shader.h"
+#ifdef NT_LIVE_GPU
+#include "nodetool/realtime/custom_shader_gpu.h"
+#endif
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/params.h"
 
@@ -16,6 +20,10 @@
 #include <cmath>
 #include <condition_variable>
 #include <deque>
+#ifdef NT_LIVE_GPU
+#include <filesystem>
+#include <fstream>
+#endif
 #include <limits>
 #include <mutex>
 #include <span>
@@ -173,18 +181,56 @@ public:
     }
 };
 
+// Register built-in shader catalog and alpha conversion modules for live plan
+// validation so mixed custom + catalog render graphs validate cleanly (AC1).
+bool registerLiveCatalogModules(Registry& registry) {
+    bool hasCatalog = !registry.modules.empty();
+#ifdef NT_LIVE_GPU
+    if (!hasCatalog) {
+        std::error_code ec;
+        const std::filesystem::path source(NT_GPU_CATALOG);
+        if (std::filesystem::exists(source, ec) && !ec) {
+            const auto size = std::filesystem::file_size(source, ec);
+            if (!ec && size <= 64ull * 1024 * 1024) {
+                std::ifstream stream(source, std::ios::binary);
+                std::string text(static_cast<std::size_t>(size), '\0');
+                stream.read(text.data(), static_cast<std::streamsize>(text.size()));
+                if (stream && stream.peek() == std::char_traits<char>::eof()) {
+                    hasCatalog = registerShaderCatalogJson(text, registry);
+                }
+            }
+        }
+    }
+#endif
+    if (!registry.modules.contains("alpha.straightToPremul@1")) {
+        ModuleDefinition toPremul{{{"source", {"linear", "straight", std::nullopt, false}}}, 0, false};
+        toPremul.outputAlpha = "premultiplied";
+        registry.modules.emplace("alpha.straightToPremul@1", std::move(toPremul));
+    }
+    if (!registry.modules.contains("alpha.premulToStraight@1")) {
+        ModuleDefinition toStraight{{{"source", {"linear", "premultiplied", std::nullopt, false}}}, 0, false};
+        toStraight.outputAlpha = "straight";
+        registry.modules.emplace("alpha.premulToStraight@1", std::move(toStraight));
+    }
+    return hasCatalog;
+}
+
 // Prepare thread. Loads, validates and lowers a plan for the audio domain.
 // `states` and `controlStates` are the session's state stores, which link
 // nodes whose state key is equal to a block of an earlier plan (section 11.3).
-std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
+std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry, bool hasShaderCatalog,
                                           const LiveConfig& config, AudioStateStore& states,
                                           ControlStateStore& controlStates,
                                           const std::function<std::size_t(const std::string&)>& slotIndexFor,
+#ifdef NT_LIVE_GPU
+                                          std::unique_ptr<CustomShaderCompiler>& customShaderCompiler,
+#endif
                                           Diagnostic& error) {
     try {
         std::string audioJsonStorage;
         std::string_view toLoad = json;
-        if (registry.modules.empty() && json.find("\"module\"") != std::string_view::npos) {
+        if (!hasShaderCatalog && json.find("\"customShaders\"") == std::string_view::npos &&
+            json.find("\"module\"") != std::string_view::npos) {
             // Audio-only registry: project render passes out so mixed plans load
             // on the audio domain while the render domain validates render passes
             // against the GPU shader catalog.
@@ -202,10 +248,61 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             return {};
         }
         const auto& plan = *loaded.plan;
+        // RT-F44 / section 9.6: compile and validate custom WGSL fragment shaders
+        // on the prepare thread before activating any mixed/live revision so a
+        // broken shader reports its mapped line error on the node and keeps the
+        // previous active plan running.
+        if (plan["render"].contains("customShaders") && !plan["render"]["customShaders"].empty()) {
+#ifdef NT_LIVE_GPU
+            if (!customShaderCompiler || !customShaderCompiler->healthy()) {
+                customShaderCompiler.reset();
+                std::string openErr;
+                customShaderCompiler = CustomShaderCompiler::open({true, true}, &openErr);
+                if (!customShaderCompiler) {
+                    error = {"$gpu", "custom_shader", openErr.empty() ? "Cannot initialize custom shader compiler" : openErr};
+                    return {};
+                }
+            }
+            const auto compiled = customShaderCompiler->validatePlan(plan, registry);
+            if (!compiled.ok) {
+                if (compiled.error.has_value()) {
+                    error = {compiled.error->node, "custom_shader", compiled.error->message};
+                } else {
+                    error = {"$gpu", "custom_shader", "Custom shader compilation failed"};
+                }
+                return {};
+            }
+#else
+            const std::string node = plan["render"]["customShaders"][0].value("node", std::string("$render"));
+            error = {node, "unsupported", "Live custom shaders require NT_REALTIME_OFFLINE_GPU=ON"};
+            return {};
+#endif
+        }
         const auto& session = plan["session"];
         if (session["sampleRate"].get<unsigned>() != config.sampleRate || session["quantum"].get<unsigned>() != kQuantum) {
             error = {"$session", "session", "The plan's sample rate or quantum does not match the live session"};
             return {};
+        }
+        // AC2/SC1: validate render-domain controls before mutating state stores
+        // or publishing so invalid render controls never activate in LiveSession.
+        bool hasRenderControls = !plan["render"]["passes"].empty();
+        if (!hasRenderControls) {
+            for (const auto* list : {"ops", "stateful"}) {
+                for (const auto& op : plan["control"][list]) {
+                    if (op["domain"] == "render") {
+                        hasRenderControls = true;
+                        break;
+                    }
+                }
+                if (hasRenderControls) { break; }
+            }
+        }
+        if (hasRenderControls) {
+            auto renderControl = ControlExecutor::prepare(plan, ControlDomain::render);
+            if (!renderControl.executor) {
+                error = renderControl.error.value_or(Diagnostic{"$control", "control_width", "Rejected render control graph"});
+                return {};
+            }
         }
         auto result = std::make_unique<AudioPlan>();
         result->revision = plan["revision"].get<std::uint64_t>();
@@ -509,6 +606,7 @@ struct LiveSession::Impl {
     // Prepare thread only (A8/S6): staged plan awaiting cross-domain commit.
     std::unique_ptr<AudioPlan> stagedPlan;
     std::vector<std::string> stagedPlanSlotIds;
+    bool hasShaderCatalog = false;
 
     std::atomic<bool> playingFlag{true};
     std::atomic<std::uint64_t> resetEpoch{0};
@@ -521,6 +619,11 @@ struct LiveSession::Impl {
     mutable std::atomic<std::uint64_t> lastClockFrame{0};
     mutable std::atomic<std::uint64_t> lastClockGen{0};
     mutable std::atomic<bool> lastClockRunning{false};
+#ifdef NT_LIVE_GPU
+    // Prepare thread only: private-device custom WGSL compiler (RT-F44).
+    // Created lazily on first custom shader plan and destroyed at prepareLoop exit.
+    std::unique_ptr<CustomShaderCompiler> customShaderCompiler;
+#endif
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -939,6 +1042,9 @@ struct LiveSession::Impl {
         audio.reclaim();
         states.collect();
         controlStates.collect();
+#ifdef NT_LIVE_GPU
+        customShaderCompiler.reset();
+#endif
         stateBlocks.store(states.size(), std::memory_order_relaxed);
         controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
@@ -947,8 +1053,11 @@ struct LiveSession::Impl {
         stagedPlan.reset();
         stagedPlanSlotIds.clear();
         candidatePlanSlotIds.clear();
-        auto plan = buildAudioPlan(json, registry, config, states, controlStates,
+        auto plan = buildAudioPlan(json, registry, hasShaderCatalog, config, states, controlStates,
                                    [this](const std::string& id) { return slotIndexFor(id, /*trackCandidate=*/true); },
+#ifdef NT_LIVE_GPU
+                                   customShaderCompiler,
+#endif
                                    error);
         if (!plan) {
             candidatePlanSlotIds.clear();
@@ -1042,6 +1151,7 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
     if (config.registry) { impl->registry = *config.registry; }
     registerControlOperations(impl->registry);
     registerAudioKernels(impl->registry);
+    impl->hasShaderCatalog = registerLiveCatalogModules(impl->registry);
     const std::int64_t lead = std::max<std::int64_t>(std::int64_t{2} * config.periodFrames,
                                                      std::int64_t{config.minLeadQuanta} * kQuantumFrames);
     impl->maxLead = std::max<std::int64_t>(lead, std::int64_t{config.maxLeadQuanta} * kQuantumFrames);
@@ -1300,7 +1410,7 @@ LiveStats LiveSession::stats() const {
     result.clockGeneration = callback.clockGeneration;
     result.leadFrames = callback.leadFrames;
     result.publishedPlans = m_impl->publishedPlans.load(std::memory_order_relaxed);
-    result.rejectedPlans = m_impl->rejectedPlans.load(std::memory_order_relaxed);
+    result.rejectedPlans = m_impl->rejectedPlans.load(std::memory_order_acquire);
     result.unconsumedPlans = m_impl->unconsumedPlans.load(std::memory_order_relaxed);
     result.retiredObjects = m_impl->retiredObjects.load(std::memory_order_relaxed);
     result.deviceChanges = m_impl->deviceChanges.load(std::memory_order_relaxed);

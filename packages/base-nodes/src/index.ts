@@ -639,8 +639,10 @@ export { LIVE_CONTROL_NODES, registerLiveCoreNodes } from "@nodetool-ai/core-nod
 export {
   LIVE_SHADER_CATALOG_NODES,
   LIVE_VIDEO_OUTPUT_NODES,
+  LIVE_CUSTOM_SHADER_NODES,
   ALL_LIVE_IMAGE_NODES,
   VideoOutNode,
+  CustomShaderNode,
   registerLiveImageNodes
 } from "@nodetool-ai/image-nodes";
 export { LIVE_AUDIO_DSP_NODES, registerLiveAudioNodes } from "@nodetool-ai/audio-nodes";

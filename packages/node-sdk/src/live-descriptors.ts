@@ -112,6 +112,17 @@ export interface LiveShaderDescriptor {
   readonly retention: "retained" | "volatile";
 }
 
+export interface LiveCustomShaderDescriptor {
+  readonly kind: "custom-shader";
+  readonly sourceProperty: string;
+  readonly defaultSource?: string;
+  readonly output: string;
+  readonly textureInputs: Readonly<Record<string, LiveTextureInput>>;
+  readonly uniforms: readonly (LiveValueBinding | LiveExpressionBinding)[];
+  readonly texture: LiveTextureContract;
+  readonly retention: "retained" | "volatile";
+}
+
 export interface LiveRenderOutputDescriptor {
   readonly kind: "render-output";
   readonly input: string;
@@ -173,6 +184,7 @@ export interface LiveAudioOutputDescriptor {
 export type LiveDescriptor =
   | LiveControlDescriptor
   | LiveShaderDescriptor
+  | LiveCustomShaderDescriptor
   | LiveRenderOutputDescriptor
   | LiveDspDescriptor
   | LiveAudioOutputDescriptor;

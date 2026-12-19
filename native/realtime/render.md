@@ -215,3 +215,89 @@ Driver allocation checks and live preparation remain pending.
 Live/shared-device support still requires
 supported asynchronous compilation/error reporting outside the offline
 exception. See [verification details and M0 gaps](M1_STATUS.md).
+
+## Custom shaders and device-lost recovery (WP21, RT-F44, RT-R7)
+
+Custom fragment shaders enter the plan IR through the optional
+`render.customShaders` array. Each entry pairs a unique `custom:` module key
+with the user's WGSL fragment snippet (`fn fragment(uv: vec2f) -> vec4f`), the
+generated wrapped WGSL (fullscreen `vs_main` vertex shader, `CustomUniforms`
+block with `time`, `dt`, `resolution`, `beats`, `frame` plus descriptor
+uniforms, `linearSampler`, declared `texture_2d<f32>` inputs, and `fs_main`),
+and deterministic `sourceLineOffset` and `sourceLineCount` metadata.
+
+### Prepare-thread compilation under pinned `wgpu-native` `v29.0.1.1` (RT-F44)
+
+Because pinned `wgpu-native` `v29.0.1.1` stubs
+`wgpuShaderModuleGetCompilationInfo` and `wgpuDeviceCreateRenderPipelineAsync`
+with `unimplemented!()`, `CustomShaderCompiler` (`custom_shader_gpu.h`) never
+calls those entry points. Instead, it owns a dedicated private prepare-thread
+`WGPUInstance`/`WGPUDevice` and validates each custom shader module and render
+pipeline inside `OutOfMemory` and `Validation` error scopes on that private
+device (pinned `wgpu-native` `v29.0.1.1` panics on `WGPUErrorFilter_Internal`,
+so internal or uncaptured errors latch through `uncapturedErrorCallbackInfo`
+and fail `healthy()`). No error scope is ever pushed concurrently on a shared
+live device. Both `LiveSession`'s prepare thread and `OfflineGpu::prepare`
+validate custom shaders before publishing or activating a candidate plan, and
+`loadPlan` verifies canonical wrapped WGSL, entry points, line offsets, the
+mandatory standard uniform prefix (`time`, `dt`, `resolution`, `beats`,
+`frame`), `ControlExecutor` arity and register widths, node ownership, and the
+SHA-256 module digest at load time.
+
+### Live-session validation vs. WP19 live-presenter handoff boundary (RT-F44)
+
+`LiveSession::open` registers the format-1 GPU shader catalog (plus built-in
+alpha conversion modules) so mixed plans combining `CustomShader` passes with
+catalog passes (such as `color.invert@1`) validate and activate cleanly on the
+prepare thread. Under `NT_REALTIME_OFFLINE_GPU=ON`, `LiveSession`'s prepare
+thread validates render-domain controls and compiles custom WGSL modules on its
+private `CustomShaderCompiler` device before mutating state stores or
+publishing a candidate plan revision; under `NT_REALTIME_OFFLINE_GPU=OFF`,
+live custom shaders reject cleanly with `reason: "unsupported"`.
+
+Live shared-device GPU execution and presentation of custom shader passes live
+at the WP19 live-presenter integration boundary: once WP19 connects the live
+render loop/presenter to `LiveSession` and upstream WebGPU exposes non-stubbed
+asynchronous compilation (`wgpuShaderModuleGetCompilationInfo` and
+`wgpuDeviceCreateRenderPipelineAsync`), shared-device compilation replaces the
+private prepare-thread compiler without changing the plan IR, line-mapping
+contract, or `DeviceLostSignal` recovery interface.
+
+When WGSL parsing, type checking, or pipeline creation fails,
+`mapCustomShaderError` parses Naga's wrapped line and column numbers, subtracts
+`sourceLineOffset`, and returns a node diagnostic (`reason: "custom_shader"`)
+pointing to the user's source line and column (or the wrapper preamble/epilogue
+when `fn fragment` is missing). Failed compilation rejects the candidate plan
+before activation so the previous active plan continues running without
+interruption.
+
+### Device-lost recovery path (RT-R7)
+
+A custom WGSL fragment shader with an unbounded or long loop can stall the GPU.
+WebGPU has no shader cancellation API, so device loss is the only defense.
+
+1. The device owner attaches `DeviceLostSignal::attach` to
+   `WGPUDeviceDescriptor` and exposes `DeviceLostSignal::reasonSource` through
+   `WgpuSharedDeviceContext::lostReason`.
+2. When the GPU resets (or a test simulates device loss through
+   `DeviceLostSignal::mark`), `WgpuSurfacePresenter::deviceLost` and
+   `WgpuHeadlessBackend::deviceLost` immediately report lost. `RenderLoop`
+   stops encoding and submitting work, publishes `stats().deviceLost == true`,
+   and invokes `onDeviceLost(reason)` once.
+3. The audio session (`LiveSession`) runs independently of the GPU and keeps
+   rendering quanta without underruns.
+4. To recover, the host calls `RenderLoop::detachSurface()`, destroys the dead
+   render loop and dead `WGPUDevice` (pinned `wgpu-native` `v29.0.1.1` does not
+   invoke `deviceLostCallbackInfo` on `wgpuDeviceDestroy` and aborts if a
+   concurrent `wgpuQueueSubmit` hits a destroyed device, so the loop must stop
+   before calling `wgpuDeviceDestroy`), creates a fresh `WGPUDevice`,
+   `DeviceLostSignal`, backend, and `RenderLoop`, and re-prepares the active
+   plan on the new device.
+
+`realtime-custom-shader` tests plan validation, line-number mapping, and state
+invalidation on edit. `realtime-custom-shader-gpu` verifies real-GPU custom
+shader frame goldens (plus pixel-mutation and shader-mutation negative
+controls), mapped line-number rejection on syntax/type/epilogue errors while
+keeping the previous plan running, and full device-lost isolation and recovery
+on both `OfflineGpu` and live `RenderLoop` + `WgpuHeadlessBackend` +
+`LiveSession`.

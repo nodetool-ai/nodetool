@@ -403,7 +403,7 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
         for (const auto& description : descriptions) {
             current = description["node"].get<std::string>();
             const auto module = description["module"].get<std::string>();
-            if (registry.modules.at(module).delayedInputs) { return failure("feedback", "Feedback passes require WP23"); }
+            if (const auto mod = registry.modules.find(module); mod != registry.modules.end() && mod->second.delayedInputs) { return failure("feedback", "Feedback passes require WP23"); }
             const auto index = static_cast<unsigned>(data->passes.size());
             Pass pass; pass.lastUse = index;
             pass.inputsHash = 14695981039346656037ull;
