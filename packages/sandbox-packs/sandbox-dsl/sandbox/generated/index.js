@@ -72,6 +72,8 @@ import * as openaiAgents from "./openai.agents.js";
 import * as openaiAudio from "./openai.audio.js";
 import * as openaiImage from "./openai.image.js";
 import * as openaiText from "./openai.text.js";
+import * as pixeldojoImage from "./pixeldojo.image.js";
+import * as pixeldojoVideo from "./pixeldojo.video.js";
 import * as vector from "./vector.js";
 import * as vertexAudio from "./vertex.audio.js";
 import * as vertexImage from "./vertex.image.js";
@@ -143,6 +145,8 @@ export {
   openaiImage,
   openaiText,
   output,
+  pixeldojoImage,
+  pixeldojoVideo,
   script,
   sketch,
   storyboard,

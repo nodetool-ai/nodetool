@@ -2852,6 +2852,9 @@
     "openai.text.Embedding": "llm",
     "openai.text.Moderation": "llm",
     "openai.text.WebSearch": "llm",
+    "pixeldojo.image.Generate": "integration",
+    "pixeldojo.video.Edit": "integration",
+    "pixeldojo.video.Generate": "integration",
     "replicate.audio.enhance.AudioSuperResolution": "replicate",
     "replicate.audio.generate.Lyria_2": "replicate",
     "replicate.audio.generate.Lyria_3": "replicate",
@@ -4158,7 +4161,7 @@
       "id": "integration",
       "installBytes": 0,
       "kind": "node-pack",
-      "nodeCount": 18,
+      "nodeCount": 21,
       "npm": {
         "integrity": "",
         "name": "@nodetool-ai/integration-nodes",
@@ -4177,6 +4180,7 @@
         "GOOGLE_APP_PASSWORD",
         "GOOGLE_MAIL_USER",
         "KIE_API_KEY",
+        "PIXELDOJO_API_KEY",
         "TELEGRAM_BOT_TOKEN"
       ]
     },

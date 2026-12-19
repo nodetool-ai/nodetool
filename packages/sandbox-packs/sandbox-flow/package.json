@@ -378,6 +378,16 @@
         "file": "sandbox/generated/openai.text.js"
       },
       {
+        "name": "pixeldojo.image",
+        "kind": "js",
+        "file": "sandbox/generated/pixeldojo.image.js"
+      },
+      {
+        "name": "pixeldojo.video",
+        "kind": "js",
+        "file": "sandbox/generated/pixeldojo.video.js"
+      },
+      {
         "name": "vector",
         "kind": "js",
         "file": "sandbox/generated/vector.js"

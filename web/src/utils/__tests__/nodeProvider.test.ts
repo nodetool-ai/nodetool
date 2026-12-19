@@ -27,6 +27,12 @@ describe("nodeProvider", () => {
       expect(getRequiredSecretKeyForNamespace("fal")).toBe("FAL_API_KEY");
     });
 
+    it("identifies PixelDojo media nodes as paid API nodes", () => {
+      expect(getRequiredSecretKeyForNamespace("pixeldojo.image")).toBe("PIXELDOJO_API_KEY");
+      expect(getProviderKindForNamespace("pixeldojo.video")).toBe("api");
+      expect(getSecretDisplayName("PIXELDOJO_API_KEY")).toBe("PixelDojo API Key");
+    });
+
     it("works with dotted namespaces", () => {
       expect(getRequiredSecretKeyForNamespace("openai.chat.completions")).toBe(
         "OPENAI_API_KEY"

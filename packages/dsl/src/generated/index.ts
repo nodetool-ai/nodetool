@@ -73,6 +73,8 @@ export * as openaiAgents from "./openai.agents.js";
 export * as openaiAudio from "./openai.audio.js";
 export * as openaiImage from "./openai.image.js";
 export * as openaiText from "./openai.text.js";
+export * as pixeldojoImage from "./pixeldojo.image.js";
+export * as pixeldojoVideo from "./pixeldojo.video.js";
 export * as vector from "./vector.js";
 export * as vertexAudio from "./vertex.audio.js";
 export * as vertexImage from "./vertex.image.js";

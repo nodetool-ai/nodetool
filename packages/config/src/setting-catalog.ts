@@ -874,6 +874,7 @@ sec(
   "Observability",
   "Traceloop API key for OpenLLMetry trace export. Get yours at https://app.traceloop.com/"
 );
+sec("PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for image and video generation. Get a key at https://pixeldojo.ai/api-platform");
 sec("KIE_API_KEY", "KIE", "KIE API key for accessing kie.ai. Get yours at https://kie.ai/");
 s(
   "KIE_TIMEOUT_SECONDS",

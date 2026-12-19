@@ -54814,6 +54814,368 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
+    title: 'PixelDojo Image',
+    description: 'Generate an image or upload a reference to edit it. Uses credits.',
+    namespace: 'pixeldojo.image',
+    node_type: 'pixeldojo.image.Generate',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'Optional reference',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            '16:9',
+            '9:16',
+            '1:1',
+            '4:3',
+            '3:4',
+            '3:2',
+            '2:3'
+          ]
+        },
+        required: false,
+        title: undefined,
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: [
+          '16:9',
+          '9:16',
+          '1:1',
+          '4:3',
+          '3:4',
+          '3:2',
+          '2:3'
+        ],
+        json_schema_extra: undefined,
+        default: '1:1'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'image',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: undefined,
+    input_fields: undefined,
+    required_settings: [
+      'PIXELDOJO_API_KEY'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'PixelDojo Video',
+    description: 'Generate video from text or upload a starting frame. Uses credits.',
+    namespace: 'pixeldojo.video',
+    node_type: 'pixeldojo.video.Generate',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'Optional first frame',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            '16:9',
+            '9:16',
+            '1:1',
+            '4:3',
+            '3:4',
+            '3:2',
+            '2:3'
+          ]
+        },
+        required: false,
+        title: undefined,
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: [
+          '16:9',
+          '9:16',
+          '1:1',
+          '4:3',
+          '3:4',
+          '3:2',
+          '2:3'
+        ],
+        json_schema_extra: undefined,
+        default: '16:9'
+      },
+      {
+        name: 'duration',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Seconds',
+        description: undefined,
+        min: 1,
+        max: 20,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 5
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'video',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: undefined,
+    input_fields: undefined,
+    required_settings: [
+      'PIXELDOJO_API_KEY'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'PixelDojo Clip',
+    description: 'Upload a clip to edit, extend or upscale it. Uses credits.',
+    namespace: 'pixeldojo.video',
+    node_type: 'pixeldojo.video.Edit',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'video',
+        type: {
+          type: 'video',
+          type_args: []
+        },
+        required: true,
+        title: 'Source clip',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined
+      },
+      {
+        name: 'action',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            'edit',
+            'extend',
+            '1080p',
+            '4k'
+          ]
+        },
+        required: false,
+        title: undefined,
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: [
+          'edit',
+          'extend',
+          '1080p',
+          '4k'
+        ],
+        json_schema_extra: undefined,
+        default: 'edit'
+      },
+      {
+        name: 'seconds',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Extension seconds',
+        description: undefined,
+        min: 2,
+        max: 10,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 5
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'video',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: undefined,
+    input_fields: undefined,
+    required_settings: [
+      'PIXELDOJO_API_KEY'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
     title: 'Call MCP Tool',
     description: 'Call a tool on an external MCP server you configured in Settings.\n' +
       '    mcp, tool, n8n, home assistant, obsidian, integration, server\n' +

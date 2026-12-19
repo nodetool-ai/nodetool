@@ -500,6 +500,9 @@
     "lib.mail.MoveToArchive",
     "lib.mail.SendEmail",
     "lib.mail.EmailTrigger",
+    "pixeldojo.image.Generate",
+    "pixeldojo.video.Generate",
+    "pixeldojo.video.Edit",
     "lib.mcp.CallMcpTool"
   ]
 }

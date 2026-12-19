@@ -19566,6 +19566,130 @@
       "markdown_url": "https://docs.nodetool.ai/nodes/openai/text/websearch.md"
     },
     {
+      "type": "pixeldojo.image.Generate",
+      "title": "PixelDojo Image",
+      "namespace": "pixeldojo.image",
+      "description": "Generate an image or upload a reference to edit it. Uses credits.",
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "image",
+          "type": "image",
+          "description": "",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "aspect_ratio",
+          "type": "str",
+          "description": "",
+          "required": false,
+          "default": "1:1"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "image"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/pixeldojo/image/pixeldojoimage",
+      "markdown_url": "https://docs.nodetool.ai/nodes/pixeldojo/image/pixeldojoimage.md"
+    },
+    {
+      "type": "pixeldojo.video.Edit",
+      "title": "PixelDojo Clip",
+      "namespace": "pixeldojo.video",
+      "description": "Upload a clip to edit, extend or upscale it. Uses credits.",
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "video",
+          "type": "video",
+          "description": "",
+          "required": true
+        },
+        {
+          "name": "action",
+          "type": "str",
+          "description": "",
+          "required": false,
+          "default": "edit"
+        },
+        {
+          "name": "seconds",
+          "type": "int",
+          "description": "",
+          "required": false,
+          "default": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "video"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/pixeldojo/video/pixeldojoclip",
+      "markdown_url": "https://docs.nodetool.ai/nodes/pixeldojo/video/pixeldojoclip.md"
+    },
+    {
+      "type": "pixeldojo.video.Generate",
+      "title": "PixelDojo Video",
+      "namespace": "pixeldojo.video",
+      "description": "Generate video from text or upload a starting frame. Uses credits.",
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "image",
+          "type": "image",
+          "description": "",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "aspect_ratio",
+          "type": "str",
+          "description": "",
+          "required": false,
+          "default": "16:9"
+        },
+        {
+          "name": "duration",
+          "type": "int",
+          "description": "",
+          "required": false,
+          "default": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "video"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/pixeldojo/video/pixeldojovideo",
+      "markdown_url": "https://docs.nodetool.ai/nodes/pixeldojo/video/pixeldojovideo.md"
+    },
+    {
       "type": "reve.CreateImage",
       "title": "Create Image",
       "namespace": "reve",
