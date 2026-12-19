@@ -169,6 +169,7 @@ public:
     // the prepare thread AFTER plan defaults enter ParamTable and BEFORE
     // publishing the plan to the audio thread (SC12).
     bool preparePlanOnPrepareThread(const std::string& planJson, Diagnostic* error = nullptr);
+    std::shared_ptr<SignalHistoryBank> stagedSignalsOnPrepareThread() const noexcept;
     void commitPreparedPlanOnPrepareThread(std::function<void()> beforePublish = {});
     void discardPreparedPlanOnPrepareThread(std::optional<Diagnostic> rejectionError = std::nullopt);
     // Prepare-thread only: publishes a stream ring immediately without re-queueing (SC11).

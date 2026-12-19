@@ -16,6 +16,7 @@
 #include "plan.h"
 #include "render.h"
 #include "render_loop.h"
+#include "signal_history.h"
 #include "wgpu_surface_presenter.h"
 
 #include <chrono>
@@ -107,7 +108,8 @@ public:
                      const Registry& registry,
                      ControlStateStore& controlStates,
                      bool synced,
-                     Diagnostic* error = nullptr);
+                     Diagnostic* error = nullptr,
+                     std::shared_ptr<SignalHistoryBank> signals = nullptr);
     void commitPreparedPlan();
     void discardPreparedPlan();
 
@@ -116,7 +118,8 @@ public:
                                const Registry& registry,
                                ControlStateStore& controlStates,
                                bool synced,
-                               Diagnostic* error = nullptr);
+                               Diagnostic* error = nullptr,
+                               std::shared_ptr<SignalHistoryBank> signals = nullptr);
 
     // Notifies LiveRenderSession whether an external RenderLoop poll thread is
     // actively polling `wgpuDevicePoll` / `wgpuInstanceProcessEvents` on this

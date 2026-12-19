@@ -290,7 +290,6 @@ public:
     }
     bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     std::size_t stagedPlans() const noexcept { return m_staged; }
-    bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     Plan* plan() noexcept { return m_activePlan.get(); }
     const SlotRef* slot(std::size_t index) const noexcept { return m_active[index].get(); }
     // Takes skipped for lack of retire room. Zero when section 11.4 holds.

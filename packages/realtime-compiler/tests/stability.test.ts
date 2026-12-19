@@ -276,8 +276,10 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
     expect(slotMap(backToRender)["damp.target"]).toBe(targetSlot);
     expect(slotMap(backToRender)["damp.tau"]).toBe(tauSlot);
 
-    // Connecting damp to both render and audio simultaneously rejects with stateful_domain (WP22).
-    const bothDomains = compileRealtimeGraph({
+    // WP22: connecting damp to both render and audio simultaneously runs damp once in audio,
+    // publishes it via SignalHistory (`analysis` kind="control"), reads it via `signal.read`
+    // in render, preserves stateKey + param slots, and promotes its feeding params to `synced`.
+    const bothDomains = success({
       ...base,
       revision: 4,
       allocation: backToRender.allocation,
@@ -289,7 +291,18 @@ describe("revision-to-revision stability (section 6.2, 11.3)", () => {
         ]
       }
     });
-    expect(bothDomains).toMatchObject({ status: "error", diagnostics: [{ node: "damp", reason: "stateful_domain" }] });
+    expect(stateKeyMap(bothDomains)["control:damp"]).toBe(renderKey);
+    expect(bothDomains.plan.control.stateful.filter((op) => op.node === "damp").map((op) => op.domain)).toEqual(["audio"]);
+    expect(bothDomains.plan.analysis).toContainEqual(expect.objectContaining({ node: "damp", kind: "control" }));
+    expect(bothDomains.plan.control.ops.some((op) => op.node === "damp" && op.op === "signal.read" && op.domain === "render")).toBe(true);
+    expect(bothDomains.plan.params.find((param) => param.node === "damp" && param.field === "target")).toMatchObject({
+      slot: targetSlot,
+      sync: "synced"
+    });
+    expect(bothDomains.plan.params.find((param) => param.node === "damp" && param.field === "tau")).toMatchObject({
+      slot: tauSlot,
+      sync: "synced"
+    });
   });
 
   it("changes only the affected node's state key on structural edits and preserves live plan identity on batch-only edits", () => {

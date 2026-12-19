@@ -458,6 +458,7 @@ public:
     unsigned height = 1;
     std::unique_ptr<RenderSchedule> schedule;
     std::unique_ptr<ControlExecutor> control;
+    std::shared_ptr<SignalHistoryBank> signals;
 
     // Texture table parallel to schedule->textures(): either owned locally or
     // shared with persistentTextures for retained outputs across plan swaps.
@@ -590,6 +591,9 @@ struct LiveRenderSession::Impl {
     RenderParamApplier paramApplier;
     LiveRenderStats renderLocalStats;
     std::uint64_t frameCounter = 0;
+    std::uint64_t lastClockGeneration = 0;
+    double lastStreamSeconds = 0.0;
+    bool hasLastClock = false;
     std::vector<PendingBlit> scratchBlits;
     std::vector<std::uint64_t> scratchCandidateVersions;
 
@@ -1372,16 +1376,20 @@ bool LiveRenderSession::preparePlan(const Plan& plan,
                                     const Registry& registry,
                                     ControlStateStore& controlStates,
                                     bool synced,
-                                    Diagnostic* error) {
+                                    Diagnostic* error,
+                                    std::shared_ptr<SignalHistoryBank> signals) {
     m_impl->stagedPlan.reset();
+    m_impl->renderStates.discard();
     m_impl->candidatePlanSlotIds.clear();
     Diagnostic diag;
     auto built = m_impl->buildPlan(plan, registry, controlStates, synced, diag);
     if (!built) {
+        m_impl->renderStates.discard();
         m_impl->candidatePlanSlotIds.clear();
         if (error) { *error = std::move(diag); }
         return false;
     }
+    built->signals = std::move(signals);
     m_impl->stagedPlan = std::move(built);
     return true;
 }
@@ -1390,6 +1398,7 @@ void LiveRenderSession::commitPreparedPlan() {
     if (!m_impl->stagedPlan) { return; }
     auto built = std::move(m_impl->stagedPlan);
     const auto rev = built->revision;
+    m_impl->renderStates.commit();
     m_impl->hasVolatile.store(built->hasVolatilePass, std::memory_order_release);
     if (built->schedule) {
         m_impl->linkedRetained.store(built->schedule->linkedRetainedOutputs(), std::memory_order_relaxed);
@@ -1411,6 +1420,7 @@ void LiveRenderSession::commitPreparedPlan() {
 
 void LiveRenderSession::discardPreparedPlan() {
     m_impl->stagedPlan.reset();
+    m_impl->renderStates.discard();
     m_impl->candidatePlanSlotIds.clear();
 }
 
@@ -1418,8 +1428,9 @@ bool LiveRenderSession::prepareAndPublishPlan(const Plan& plan,
                                               const Registry& registry,
                                               ControlStateStore& controlStates,
                                               bool synced,
-                                              Diagnostic* error) {
-    if (!preparePlan(plan, registry, controlStates, synced, error)) {
+                                              Diagnostic* error,
+                                              std::shared_ptr<SignalHistoryBank> signals) {
+    if (!preparePlan(plan, registry, controlStates, synced, error, std::move(signals))) {
         discardPreparedPlan();
         return false;
     }
@@ -1749,17 +1760,25 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
         }
     }
 
-    // 3. Tick render control executor with the frame's visual clock.
+    // 3. Tick render control executor with the frame's visual clock and revision-matched SignalHistory.
+    const double clampedStreamSeconds = std::max(0.0, frame.streamSeconds);
+    if (impl.hasLastClock &&
+        (clockView.clockGeneration != impl.lastClockGeneration || clampedStreamSeconds + 1e-6 < impl.lastStreamSeconds)) {
+        plan->control->reposition(clampedStreamSeconds);
+    }
+    impl.lastClockGeneration = clockView.clockGeneration;
+    impl.lastStreamSeconds = clampedStreamSeconds;
+    impl.hasLastClock = true;
     const TickContext tickCtx{
-        std::max(0.0, frame.streamSeconds),
-        std::max(0.0, frame.streamSeconds) * 2.0,
+        clampedStreamSeconds,
+        clampedStreamSeconds * 2.0,
         std::max(0.0, frame.dtSeconds),
         2.0,
         ++impl.frameCounter,
         plan->width,
         plan->height,
     };
-    (void)plan->control->tick(tickCtx);
+    (void)plan->control->tick(tickCtx, plan->signals.get(), /*recordSignalStats=*/true, /*autoCommitSignals=*/false);
 
     // 4. Detect newly arrived texture slots into preallocated scratch sized from
     //    maxSlots (A17/S17). Candidate versions are passed to schedule->beginFrame
@@ -2033,6 +2052,7 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     }
 
     plan->schedule->completeFrame(true);
+    plan->control->commitSignalReads();
     impl.renderLocalStats.activeRevision = plan->revision;
     ++impl.renderLocalStats.framesDrawn;
     impl.renderLocalStats.linkedRetainedOutputs = impl.linkedRetained.load(std::memory_order_relaxed);

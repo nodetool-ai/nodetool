@@ -10,6 +10,7 @@
 #include "kernel/json.h"
 
 #include "nodetool/realtime/audio.h"
+#include "nodetool/realtime/feedback.h"
 #include "nodetool/realtime/live_render.h"
 #include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/render_loop.h"
@@ -1030,6 +1031,7 @@ struct LiveSession::Impl {
       if (errorOut) *errorOut = "Invalid shader catalog: " + catErr;
       return false;
     }
+    nt::realtime::registerFeedbackModules(registry);
     resolvedCatalogJson = cat;
 
     const auto nativeCtx = gpuDevice->nativeContext();
@@ -1637,7 +1639,9 @@ struct LiveSession::Impl {
     }
     cand->report = std::move(report);
     cand->hasRender = plan.contains("render") && plan["render"].contains("present");
-    const bool hasAudio = plan.contains("audio") && !plan["audio"]["nodes"].empty();
+    const bool hasAudio =
+        (plan.contains("audio") && !plan["audio"]["nodes"].empty()) ||
+        (plan.contains("analysis") && !plan["analysis"].empty());
     cand->syncedDualPlan = cand->hasRender && hasAudio;
 
     // A15/S13 & AC6/SC9: fetch bundled shader catalog directly from guest
@@ -1720,7 +1724,8 @@ struct LiveSession::Impl {
           if (lr) {
             nt::realtime::Diagnostic renderDiag;
             if (!lr->preparePlan(cand->plan, guard->registry, guard->audioSession->controlStateStore(),
-                                 cand->syncedDualPlan, &renderDiag)) {
+                                 cand->syncedDualPlan, &renderDiag,
+                                 guard->audioSession->stagedSignalsOnPrepareThread())) {
               lr->discardPreparedPlan();
               guard->audioSession->discardPreparedPlanOnPrepareThread(renderDiag);
               failCandidate(renderDiag.node, renderDiag.reason, renderDiag.detail);
@@ -2315,6 +2320,7 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
     if (!nt::realtime::populateRegistryFromShaderCatalog(impl->configuredCatalogJson, impl->registry, &catErr)) {
       return fail("Invalid shader catalog: " + catErr);
     }
+    nt::realtime::registerFeedbackModules(impl->registry);
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
     impl->resolvedCatalogJson = impl->configuredCatalogJson;
 #endif

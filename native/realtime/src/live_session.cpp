@@ -1461,6 +1461,10 @@ bool LiveSession::preparePlanOnPrepareThread(const std::string& planJson, Diagno
     return true;
 }
 
+std::shared_ptr<SignalHistoryBank> LiveSession::stagedSignalsOnPrepareThread() const noexcept {
+    return m_impl->stagedAnalysisBundle ? m_impl->stagedAnalysisBundle->signals : nullptr;
+}
+
 void LiveSession::commitPreparedPlanOnPrepareThread(std::function<void()> beforePublish) {
     m_impl->commitStagedPlan(beforePublish);
 }
