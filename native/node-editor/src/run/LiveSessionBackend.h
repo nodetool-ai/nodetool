@@ -4,8 +4,14 @@
 // from platform GPU/audio hardware while binding 1:1 to gr::GraphRunner::openLive
 // when WP19's <nodetool/live_session.h> is present.
 //
-// Thread affinity: LiveSessionHandle methods are called on the UI thread unless
-// noted otherwise; onMessage may arrive on a worker thread.
+// Thread affinity: LiveSessionHandle methods are called on the UI thread except:
+// - `onMessage` may arrive on a worker thread.
+// - `readLastFrameRgba()` may be called on LiveSessionController's single
+//   background readback worker thread (never concurrently with itself or with
+//   `~LiveSessionHandle()`, because LiveSessionController joins its readback
+//   worker before destroying the handle).
+// - `stats()`, `lastCompileReport()`, `waitForRevision()`, and
+//   `waitForSlotVersion()` are safe to call from any thread while alive.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -123,7 +129,10 @@ struct LiveSessionStatsSnapshot {
 };
 
 // Abstract handle to one open live session.
-// Owned uniquely by LiveSessionController; destroyed BEFORE GraphRunner (RT-F50).
+// Owned by LiveSessionController (shared briefly with its single offscreen
+// ReadbackWorker during an active readLastFrameRgba() call; the worker is
+// joined in close() before releasing the handle so destruction always occurs on
+// the UI thread and BEFORE GraphRunner, RT-F50).
 class LiveSessionHandle {
 public:
     virtual ~LiveSessionHandle() = default;
@@ -139,8 +148,10 @@ public:
     virtual LiveCompileReportSnapshot lastCompileReport() const = 0;
     virtual bool waitForRevision(std::uint64_t revision, int timeoutMs) const = 0;
     virtual bool waitForSlotVersion(const std::string &slotId, std::uint64_t minVersion, int timeoutMs) const = 0;
+    // Safe to call from LiveSessionController's single background readback thread.
+    // `timeoutMs` bounds blocking wait so teardown does not stall the GUI thread.
     virtual bool readLastFrameRgba(std::vector<std::uint8_t> &outRgba, std::uint32_t &outWidth,
-                                   std::uint32_t &outHeight) const = 0;
+                                   std::uint32_t &outHeight, int timeoutMs = 200) const = 0;
 };
 
 using LiveSessionFactory = std::function<std::unique_ptr<LiveSessionHandle>(

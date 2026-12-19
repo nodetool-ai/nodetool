@@ -14,13 +14,17 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>    // json-boundary: live asset reference scan
 #include <QJsonDocument> // json-boundary: run backend JSON wire codec
+#include <QJsonObject>   // json-boundary: live asset reference scan
 #include <QMetaObject>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <atomic>
+#include <filesystem>
 #include <string_view>
 #include <utility>
 namespace nodetool::node_editor {
@@ -346,6 +350,125 @@ bool RunController::admitsLocally(const QByteArray &workflowJson, const QString 
   request.projectId = project.toStdString();
   request.graph = nodetool::runs::bytesOf(workflowJson.toStdString());
   return m_local->admits(request);
+}
+
+namespace {
+void collectLiveAssetIds(const QJsonValue &value, QSet<QString> &ids) { // json-boundary: recursive live asset ref scan
+  if (value.isString()) {
+    const QString text = value.toString();
+    if (!text.startsWith(QLatin1String("asset://"))) {
+      return;
+    }
+    QString id = text.mid(8);
+    for (qsizetype i = 0; i < id.size(); ++i) {
+      const QChar ch = id.at(i);
+      if (ch == QLatin1Char('/') || ch == QLatin1Char('?') || ch == QLatin1Char('#')) {
+        id = id.left(i);
+        break;
+      }
+    }
+    const qsizetype dot = id.indexOf(QLatin1Char('.'));
+    if (dot >= 0) {
+      id = id.left(dot);
+    }
+    if (!id.isEmpty()) {
+      ids.insert(id);
+    }
+  } else if (value.isArray()) {
+    const auto arr = value.toArray();
+    for (const auto &item : arr) {
+      collectLiveAssetIds(item, ids);
+    }
+  } else if (value.isObject()) {
+    const auto obj = value.toObject();
+    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+      if (it.key() == QLatin1String("asset_id") && it.value().isString() && !it.value().toString().isEmpty()) {
+        ids.insert(it.value().toString());
+      } else {
+        collectLiveAssetIds(it.value(), ids);
+      }
+    }
+  }
+}
+
+bool liveAssetExistsInDir(const std::filesystem::path &root, const std::string &id) {
+  for (const auto &dir : {root / "1", root}) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(dir / id, ec)) {
+      return true;
+    }
+    ec.clear();
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+      const auto name = it->path().filename().string();
+      if (name.size() > id.size() && name.starts_with(id) && name[id.size()] == '.') {
+        std::error_code fileEc;
+        if (std::filesystem::is_regular_file(it->path(), fileEc)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+} // namespace
+
+bool RunController::liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir) {
+  if (assetDir.isEmpty()) {
+    return true;
+  }
+  QSet<QString> ids;
+  for (const auto &nodeBox : graph.nodes) {
+    const auto &node = nodeBox.get();
+    if (node.ui_properties.has_value() && node.ui_properties->value.has_value()) {
+      const auto &ui = node.ui_properties->value->get();
+      if (ui.bypassedOr(false) || ui.extras.value(QLatin1String("disabled")).toBool(false)) {
+        continue;
+      }
+    }
+    if (node.data.has_value()) {
+      collectLiveAssetIds(*node.data, ids);
+    }
+    if (const auto &dyn = node.dynamic_properties(); dyn.has_value()) {
+      collectLiveAssetIds(*dyn, ids);
+    }
+    if (const QJsonValue props = node.extras.value(QStringLiteral("properties")); props.isObject()) {
+      collectLiveAssetIds(props, ids);
+    }
+  }
+  if (ids.isEmpty()) {
+    return true;
+  }
+  const auto root = pathOf(assetDir);
+  for (const auto &id : ids) {
+    if (!liveAssetExistsInDir(root, id.toStdString())) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool RunController::admitsLiveLocally(const schema::Graph &graph, const QString &project, QString *reason) const {
+  if (!localReady() || !m_runner) {
+    if (reason) {
+      *reason = tr("Local live runner is unavailable.");
+    }
+    return false;
+  }
+  if (!allowsProjectLocally(project)) {
+    if (reason) {
+      *reason = tr("Live sessions require Personal or a local project folder.");
+    }
+    return false;
+  }
+  // In daemon mode (m_allowAnyProject), daemon assets.localPath resolves both
+  // asset store and project-folder assets; otherwise verify local asset store.
+  if (!m_allowAnyProject && !liveAssetsAreLocal(graph, localAssetDir())) {
+    if (reason) {
+      *reason = tr("This live workflow uses assets that are not available locally.");
+    }
+    return false;
+  }
+  return true;
 }
 
 nodetool::runs::ReconnectPolicy RunController::policy() {

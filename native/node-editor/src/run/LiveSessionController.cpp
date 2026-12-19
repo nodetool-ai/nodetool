@@ -180,6 +180,13 @@ public:
         for (const auto &d : r.diagnostics) {
             out.diagnostics.push_back({d.nodeId, d.reason, d.detail});
         }
+        // AC1 / SC1: Copy confirmed host-writable parameter bindings when exposed by WP19.
+        if constexpr (requires { r.writableParams; }) {
+            out.writableParams.reserve(r.writableParams.size());
+            for (const auto &p : r.writableParams) {
+                out.writableParams.push_back({p.nodeId, p.field});
+            }
+        }
         return out;
     }
 
@@ -190,8 +197,13 @@ public:
         return session_->waitForSlotVersion(slotId, minVersion, timeoutMs);
     }
     bool readLastFrameRgba(std::vector<std::uint8_t> &outRgba, std::uint32_t &outWidth,
-                           std::uint32_t &outHeight) const override {
-        return session_->readLastFrameRgba(outRgba, outWidth, outHeight);
+                           std::uint32_t &outHeight, int timeoutMs) const override {
+        if constexpr (requires { session_->readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs); }) {
+            return session_->readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs);
+        } else {
+            Q_UNUSED(timeoutMs);
+            return session_->readLastFrameRgba(outRgba, outWidth, outHeight);
+        }
     }
 
 private:
@@ -247,15 +259,30 @@ std::unique_ptr<LiveSessionHandle> openGraphRunnerLiveSession(
 #endif
 }
 
+// Single background worker for offscreen frame readback (S12, AC7, SC7).
+//
+// Thread affinity & ownership (native/AGENTS.md Rules #1, #9, #10, #12):
+// - Public methods (trigger, stopAndJoin) are called strictly on the UI thread.
+// - All shared worker state lives in `ReadbackState` held by std::shared_ptr so
+//   the background std::thread never captures raw `this`.
+// - `stopAndJoin()` sets `cancelled` + `stop`, wakes the worker, and joins it
+//   before LiveSessionController releases `session_` or `runner_`.
 struct LiveSessionController::ReadbackWorker final {
-    std::mutex mutex;
-    std::condition_variable cv;
-    bool stop = false;
-    bool requested = false;
-    std::shared_ptr<LiveSessionHandle> session;
-    std::weak_ptr<MessageBridge> bridge;
-    std::atomic<bool> inFlight{false};
-    std::thread thread;
+    static constexpr int kReadbackTimeoutMs = 200;
+
+    struct State {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool stop = false;                           // guarded by mutex
+        bool requested = false;                      // guarded by mutex
+        std::shared_ptr<LiveSessionHandle> session;  // guarded by mutex
+        std::weak_ptr<MessageBridge> bridge;         // guarded by mutex
+        std::atomic<bool> inFlight{false};
+        std::atomic<bool> cancelled{false};
+    };
+
+    std::shared_ptr<State> state = std::make_shared<State>();
+    std::thread thread; // owned and joined on UI thread
 
     ReadbackWorker() = default;
     ReadbackWorker(const ReadbackWorker &) = delete;
@@ -272,60 +299,66 @@ struct LiveSessionController::ReadbackWorker final {
     }
 
     bool trigger(std::shared_ptr<LiveSessionHandle> sess, std::weak_ptr<MessageBridge> br) {
-        if (!sess || inFlight.exchange(true, std::memory_order_acq_rel)) {
+        if (!sess || state->inFlight.exchange(true, std::memory_order_acq_rel)) {
             return false;
         }
+        state->cancelled.store(false, std::memory_order_release);
         if (!thread.joinable()) {
-            stop = false;
-            thread = std::thread([this]() { run(); });
+            {
+                std::lock_guard lock(state->mutex);
+                state->stop = false;
+            }
+            thread = std::thread([st = state]() { run(st); });
         }
         {
-            std::lock_guard lock(mutex);
-            session = std::move(sess);
-            bridge = std::move(br);
-            requested = true;
+            std::lock_guard lock(state->mutex);
+            state->session = std::move(sess);
+            state->bridge = std::move(br);
+            state->requested = true;
         }
-        cv.notify_one();
+        state->cv.notify_one();
         return true;
     }
 
     void stopAndJoin() {
+        state->cancelled.store(true, std::memory_order_release);
         {
-            std::lock_guard lock(mutex);
-            stop = true;
-            requested = false;
-            session.reset();
-            bridge.reset();
+            std::lock_guard lock(state->mutex);
+            state->stop = true;
+            state->requested = false;
+            state->session.reset();
+            state->bridge.reset();
         }
-        cv.notify_one();
+        state->cv.notify_one();
         if (thread.joinable()) {
             thread.join();
         }
-        inFlight.store(false, std::memory_order_release);
+        state->inFlight.store(false, std::memory_order_release);
     }
 
 private:
-    void run() {
+    static void run(const std::shared_ptr<State> &st) {
         for (;;) {
             std::shared_ptr<LiveSessionHandle> localSession;
             std::weak_ptr<MessageBridge> localBridge;
             {
-                std::unique_lock lock(mutex);
-                cv.wait(lock, [this]() { return stop || requested; });
-                if (stop) {
+                std::unique_lock lock(st->mutex);
+                st->cv.wait(lock, [&st]() { return st->stop || st->requested; });
+                if (st->stop) {
                     return;
                 }
-                requested = false;
-                localSession = std::move(session);
-                localBridge = std::move(bridge);
+                st->requested = false;
+                localSession = std::move(st->session);
+                localBridge = std::move(st->bridge);
             }
-            if (localSession) {
+            if (localSession && !st->cancelled.load(std::memory_order_acquire)) {
                 try {
                     std::vector<std::uint8_t> rgba;
                     std::uint32_t w = 0;
                     std::uint32_t h = 0;
-                    if (localSession->readLastFrameRgba(rgba, w, h) && w > 0 && h > 0
-                        && w <= 16384u && h <= 16384u
+                    if (localSession->readLastFrameRgba(rgba, w, h, kReadbackTimeoutMs)
+                        && !st->cancelled.load(std::memory_order_acquire)
+                        && w > 0 && h > 0 && w <= 16384u && h <= 16384u
                         && rgba.size() >= static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u) {
                         const auto stride = static_cast<qsizetype>(w) * 4;
                         const QImage view(rgba.data(), static_cast<int>(w), static_cast<int>(h),
@@ -351,7 +384,7 @@ private:
                 }
             }
             localSession.reset();
-            inFlight.store(false, std::memory_order_release);
+            st->inFlight.store(false, std::memory_order_release);
         }
     }
 };
@@ -468,6 +501,19 @@ void LiveSessionController::setPreferences(const LiveSessionPreferences &prefere
     preferences_ = preferences;
 }
 
+LiveAudioMode LiveSessionController::resolveAudioMode(bool hasAudio) const {
+    if (preferences_.audioMode.has_value()) {
+        return *preferences_.audioMode;
+    }
+    const bool offscreen = preferences_.suppressSystemAudioOffscreen
+                           && QGuiApplication::platformName() == QLatin1String("offscreen");
+    const bool nullAudioEnv = qEnvironmentVariable("NODETOOL_LIVE_NULL_AUDIO") == QLatin1String("1");
+    if (!hasAudio || offscreen || nullAudioEnv) {
+        return LiveAudioMode::Null;
+    }
+    return LiveAudioMode::System;
+}
+
 bool LiveSessionController::open(const schema::Graph &graph, const QString &workflowId, LivePicturePanel *panel,
                                  std::shared_ptr<gr::GraphRunner> runner, QString *error) {
     close();
@@ -485,6 +531,7 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     }
 
     panel_ = panel;
+    activeWorkflowId_ = workflowId;
     sessionSize_ = preferences_.pictureSize.value_or(sessionPictureSize(graph));
     sampleRate_ = preferences_.sampleRate.value_or(44100);
 
@@ -500,17 +547,10 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     const bool hasVideo = hasVideoOutput(graph);
     const bool hasAudio = hasAudioOutput(graph);
     needsVideoSurface_ = hasVideo;
-
-    const bool offscreen = QGuiApplication::platformName() == QLatin1String("offscreen");
-    const bool nullAudioEnv = qEnvironmentVariable("NODETOOL_LIVE_NULL_AUDIO") == QLatin1String("1");
-    if (preferences_.audioMode.has_value()) {
-        opts.audio = *preferences_.audioMode;
-    } else if (!hasAudio || offscreen || nullAudioEnv) {
-        // S11: Video-only graphs and headless runs use the null audio backend.
-        opts.audio = LiveAudioMode::Null;
-    } else {
-        opts.audio = LiveAudioMode::System;
-    }
+    activeHasVideoOutput_ = hasVideo;
+    pendingHasVideoOutput_ = hasVideo;
+    opts.audio = resolveAudioMode(hasAudio);
+    activeAudioMode_ = opts.audio;
     if (const QString audioDeviceEnv = qEnvironmentVariable("NODETOOL_LIVE_AUDIO_DEVICE").trimmed();
         !audioDeviceEnv.isEmpty()) {
         opts.audioDeviceName = audioDeviceEnv.toStdString();
@@ -644,21 +684,28 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
         return;
     }
 
-    const bool nextNeedsVideo = hasVideoOutput(graph);
-    if (nextNeedsVideo != needsVideoSurface_) {
-        needsVideoSurface_ = nextNeedsVideo;
-        if (!needsVideoSurface_) {
-            if (panel_) {
-                panel_->detachSurfaceNow();
-            }
-            detachSurface();
-        } else {
-            reattachSurface();
-        }
+    // AC6: If adding or removing AudioOutput changes the required audio backend
+    // (e.g. video-only Null -> System audio when AudioOutput is added), reopen
+    // the session cleanly preserving transport playing state and host bindings.
+    const LiveAudioMode desiredAudio = resolveAudioMode(hasAudioOutput(graph));
+    if (desiredAudio != activeAudioMode_) {
+        const bool wasPlaying = playing_;
+        auto *savedPanel = panel_.data();
+        auto savedRunner = runner_;
+        const QString savedWorkflowId = activeWorkflowId_;
+        const bool prevStartPlaying = preferences_.startPlaying;
+        preferences_.startPlaying = wasPlaying;
+        (void)open(graph, savedWorkflowId, savedPanel, std::move(savedRunner));
+        preferences_.startPlaying = prevStartPlaying;
+        return;
     }
 
+    // SC4: Defer video presenter detach/attach until the candidate compile
+    // actually succeeds so a rejected candidate never tears down the active picture.
+    pendingHasVideoOutput_ = hasVideoOutput(graph);
+
     const bool topoChanged = topologyChanged(graph);
-    if (!topoChanged && !activeWritableParams_.isEmpty()) {
+    if (!topoChanged && lastReportOk_ && !activeWritableParams_.isEmpty()) {
         // A3: Only confirmed writable parameter bindings take the setParam() fast
         // path; structural or unknown numeric edits (e.g. Delay.delay_frames or
         // VideoOut.width) flow through update() so the compiler recompiles.
@@ -857,11 +904,8 @@ void LiveSessionController::close() {
     if (bridge_) {
         bridge_->owner = nullptr;
     }
-    // Join any offscreen readback worker BEFORE tearing down session_ / runner_.
-    if (readbackWorker_) {
-        readbackWorker_->stopAndJoin();
-    }
-    // Always detach the surface BEFORE destroying the session or window (design section 7).
+    // SC7: Detach surface BEFORE joining the readback worker so any active
+    // render-loop capture wakes promptly instead of stalling close().
     if (panel_) {
         panel_->detachSurfaceNow();
         panel_->disconnect(this);
@@ -869,13 +913,21 @@ void LiveSessionController::close() {
         panel_->clearOffscreenFrame();
     }
     detachSurface();
+    // Join any offscreen readback worker BEFORE destroying session_ / runner_ (AC7, RT-F50).
+    if (readbackWorker_) {
+        readbackWorker_->stopAndJoin();
+    }
     const bool wasActive = session_ != nullptr;
     session_.reset();
     runner_.reset();
     panel_.clear();
     playing_ = false;
     needsVideoSurface_ = false;
+    activeHasVideoOutput_ = false;
+    pendingHasVideoOutput_ = false;
     pollingSuspended_ = false;
+    activeAudioMode_ = LiveAudioMode::Null;
+    activeWorkflowId_.clear();
     lastError_.clear();
     lastReportRevision_ = 0;
     lastReportOk_ = true;
@@ -903,10 +955,14 @@ void LiveSessionController::syncNow() {
         return;
     }
     const auto report = session_->lastCompileReport();
-    if (report.revision != lastReportRevision_
-        || report.ok != lastReportOk_
-        || report.diagnostics.size() != lastReportDiagCount_
-        || (report.revision == 0 && (!report.liveNodeIds.empty() || !report.diagnostics.empty()))) {
+    // AC10: WP19 initializes lastReport as {revision: 0, ok: false, diagnostics: {}}
+    // before the first async compile finishes. Treat that as pending, not an error.
+    const bool pendingInitialReport = (report.revision == 0 && !report.ok && report.diagnostics.empty());
+    if (!pendingInitialReport
+        && (report.revision != lastReportRevision_
+            || report.ok != lastReportOk_
+            || report.diagnostics.size() != lastReportDiagCount_
+            || (report.revision == 0 && (!report.liveNodeIds.empty() || !report.diagnostics.empty())))) {
         lastReportRevision_ = report.revision;
         lastReportOk_ = report.ok;
         lastReportDiagCount_ = report.diagnostics.size();
@@ -1016,9 +1072,14 @@ void LiveSessionController::handleSessionMessage(const QByteArray &messageJson) 
 }
 
 void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &report) {
-    // A4 / S8: A failed candidate compile leaves the previous plan running.
-    // Surface candidate diagnostics without wiping active live-node badges or
-    // active writable parameter bindings.
+    // AC10: Pending initial compile before first async report completes.
+    if (report.revision == 0 && !report.ok && report.diagnostics.empty()) {
+        return;
+    }
+
+    // A4 / S8 / SC4: A failed candidate compile leaves the previous plan running.
+    // Surface candidate diagnostics without wiping active live-node badges,
+    // active writable parameter bindings, or the active video presenter surface.
     if (!report.ok) {
         QString errMsg;
         if (!report.diagnostics.empty()) {
@@ -1038,10 +1099,32 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
 
     QSet<QString> nextLive;
     QStringList liveLabels;
+    bool confirmedHasVideo = false;
     for (const auto &idStd : report.liveNodeIds) {
         const QString id = QString::fromStdString(idStd);
         nextLive.insert(id);
         liveLabels.append(nodeDisplayLabel(id));
+        if (const auto it = trackedNodes_.constFind(id);
+            it != trackedNodes_.constEnd() && it->type == QLatin1String("nodetool.live.VideoOut")) {
+            confirmedHasVideo = true;
+        }
+    }
+    if (report.liveNodeIds.empty()) {
+        confirmedHasVideo = pendingHasVideoOutput_;
+    }
+
+    // SC4: Transition the presentation surface only once the new plan compiles cleanly.
+    if (confirmedHasVideo != activeHasVideoOutput_) {
+        activeHasVideoOutput_ = confirmedHasVideo;
+        needsVideoSurface_ = confirmedHasVideo;
+        if (!confirmedHasVideo) {
+            if (panel_) {
+                panel_->detachSurfaceNow();
+            }
+            detachSurface();
+        } else {
+            reattachSurface();
+        }
     }
 
     QStringList stoppedLines;

@@ -250,24 +250,9 @@ LiveSurfaceTarget LivePicturePanel::ensureNativeSurface() {
         }
     }
 #endif
-#if QT_CONFIG(wayland)
-    if (auto *wlApp = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr) {
-        if (auto *wlWin = surfaceWindow_->nativeInterface<QNativeInterface::QWaylandWindow>()) {
-            if (wlApp->display() && wlWin->surface()) {
-                target.kind = LiveSurfaceKind::WaylandSurface;
-                target.handleA = wlApp->display();
-                target.handleB = wlWin->surface();
-                target.width = static_cast<std::uint32_t>(phys.width());
-                target.height = static_cast<std::uint32_t>(phys.height());
-                target.backingScale = backingScale_;
-                target.isFirstSurface = true;
-                surfaceAttached_ = true;
-                pictureStack_->setCurrentWidget(container_);
-                return target;
-            }
-        }
-    }
-#endif
+    // Note: Qt 6 exposes QWaylandWindow only via private headers (qplatformwindow_p.h),
+    // so non-X11 Linux platforms without a custom SurfaceProvider return LiveSurfaceKind::None
+    // and LiveSessionController::open() surfaces an explicit native-surface error.
     return target;
 #else
     return target;

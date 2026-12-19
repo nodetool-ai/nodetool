@@ -22,6 +22,8 @@
 #include "interfaces/WorkflowHeader.h"
 #include "run/LiveSessionBackend.h"
 #include "run/LiveSessionController.h"
+#include "run/RunController.h"
+#include "server/WorkflowSession.h"
 #include "ui/CanvasSurface.h"
 #include "ui/EditorWindow.h"
 #include "ui/LivePicturePanel.h"
@@ -29,6 +31,7 @@
 #include <QApplication>
 #include <QColor>
 #include <QDockWidget>
+#include <QFile>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -38,7 +41,9 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QWindow>
 #include <QtTest>
@@ -100,6 +105,7 @@ struct FakeSessionTracker {
     std::atomic<int> concurrentReadbacks{0};
     std::atomic<int> maxConcurrentReadbacks{0};
     std::atomic<bool> nextCompileFails{false};
+    std::atomic<bool> delayInitialCompile{false};
     std::thread::id guiThreadId = std::this_thread::get_id();
     bool failNextOpen = false;
     bool startBatchPending = true;
@@ -115,6 +121,7 @@ struct FakeSessionTracker {
     std::vector<std::tuple<std::string, std::string, std::string>> paramWrites;
     double sharedScalar = 0.35;
     double audioGain = 0.35;
+    double toneFrequency = 220.0;
     double shaderAmount = 0.35;
     bool batchImageArrived = false;
     std::uint64_t slotVersion = 0;
@@ -173,6 +180,12 @@ public:
     void update(std::string graphJson) override {
         tracker_->updateCalls.fetch_add(1);
         tracker_->record("update");
+        if (tracker_->delayInitialCompile.exchange(false)) {
+            // Simulate WP19 initial async state before first compile completes:
+            // revision == 0, ok == false, diagnostics empty.
+            report_ = LiveCompileReportSnapshot{};
+            return;
+        }
         const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(graphJson));
         const auto nodes = doc.object().value(QStringLiteral("nodes")).toArray();
 
@@ -254,6 +267,9 @@ public:
                 tracker_->shaderAmount = parsed;
                 stats_.lastAudioPeak = parsed * 0.8;
                 stats_.lastAudioRms = parsed * 0.5;
+                ++stats_.syncedParamsApplied;
+            } else if (nodeId == "tone" && field == "frequency") {
+                tracker_->toneFrequency = parsed;
                 ++stats_.syncedParamsApplied;
             }
         }
@@ -347,7 +363,7 @@ public:
     }
 
     bool readLastFrameRgba(std::vector<std::uint8_t> &outRgba, std::uint32_t &outWidth,
-                           std::uint32_t &outHeight) const override {
+                           std::uint32_t &outHeight, int timeoutMs = 200) const override {
         tracker_->readbackCalls.fetch_add(1);
         if (std::this_thread::get_id() == tracker_->guiThreadId) {
             tracker_->readbackOnGuiThreadCalls.fetch_add(1);
@@ -355,12 +371,19 @@ public:
         const int active = tracker_->concurrentReadbacks.fetch_add(1) + 1;
         int prevMax = tracker_->maxConcurrentReadbacks.load();
         while (active > prevMax && !tracker_->maxConcurrentReadbacks.compare_exchange_weak(prevMax, active)) {}
+        const auto decGuard = qScopeGuard([this]() { tracker_->concurrentReadbacks.fetch_sub(1); });
 
         {
             std::unique_lock lock(tracker_->readbackGateMutex);
             tracker_->readbackEntered = true;
             tracker_->readbackGateCv.notify_all();
-            tracker_->readbackGateCv.wait(lock, [this]() { return !tracker_->blockReadback; });
+            // AC9 / SC7: bounded wait so test assertions or close() never deadlock/stall.
+            const bool unblocked = tracker_->readbackGateCv.wait_for(
+                lock, std::chrono::milliseconds(std::max(10, timeoutMs)),
+                [this]() { return !tracker_->blockReadback; });
+            if (!unblocked) {
+                return false;
+            }
         }
 
         outWidth = 160;
@@ -385,7 +408,6 @@ public:
                 outRgba[idx + 3] = 255u;
             }
         }
-        tracker_->concurrentReadbacks.fetch_sub(1);
         return true;
     }
 
@@ -893,7 +915,7 @@ private slots:
 
         auto *model = window.findChild<WorkflowGraphModel *>();
         QVERIFY(model);
-        QtNodes::NodeId ctrlNodeId = QtNodes::InvalidNodeId;
+        QtNodes::NodeId toneNodeId = QtNodes::InvalidNodeId;
         bool shaderMarkedLive = false;
         bool batchMarkedLive = false;
         for (const auto nodeId : model->allNodeIds()) {
@@ -902,68 +924,54 @@ private slots:
                 shaderMarkedLive = model->isLiveNode(nodeId);
             } else if (resId == QLatin1String("img")) {
                 batchMarkedLive = model->isLiveNode(nodeId);
-            } else if (resId == QLatin1String("ctrl")) {
-                ctrlNodeId = nodeId;
+            } else if (resId == QLatin1String("tone")) {
+                toneNodeId = nodeId;
             }
         }
         QVERIFY(shaderMarkedLive);
         QVERIFY(!batchMarkedLive);
-        QVERIFY(ctrlNodeId != QtNodes::InvalidNodeId);
+        QVERIFY(toneNodeId != QtNodes::InvalidNodeId);
 
-        // A10 / S7 & A5 / S4: Drive a live slider draft through CanvasInteraction,
-        // then cancel via Escape (sliderDraftCancelled) and verify committed value
-        // (0.35) is restored to the live session without mutating committed state.
+        // AC8 / SC8 & A10 / S7: Require the real unconnected interactive Freq knob row
+        // on the Tone VCO card (no fallback signal emission) and drive pointer drag +
+        // Escape through the canvas viewport, verifying committed 220.0 Hz is restored!
         QVERIFY(window.scene() != nullptr);
         {
-            const auto &layout = model->layout(ctrlNodeId);
-            const NodeRow *sliderRow = nullptr;
+            const auto &layout = model->layout(toneNodeId);
+            const NodeRow *knobRow = nullptr;
             for (const auto &row : layout.rows) {
-                if (row.kind == NodeRowKind::Slider && row.propertyName == QLatin1String("value")) {
-                    sliderRow = &row;
+                if ((row.kind == NodeRowKind::Knob || row.kind == NodeRowKind::Slider)
+                    && row.propertyName == QLatin1String("frequency")) {
+                    knobRow = &row;
                     break;
                 }
             }
-            if (sliderRow) {
-                window.fit();
-                QCoreApplication::processEvents();
-                auto &surface = window.canvas();
-                const QRectF track = sliderTrack(*sliderRow);
-                const QPointF startScene = surface.mapFromNode(ctrlNodeId, QPointF(track.left() + track.width() * 0.35, track.center().y()));
-                const QPointF dragScene = surface.mapFromNode(ctrlNodeId, QPointF(track.left() + track.width() * 0.85, track.center().y()));
-                const QPoint startVp = surface.mapFromScene(startScene);
-                const QPoint dragVp = surface.mapFromScene(dragScene);
-                QTest::mousePress(&surface.viewportWidget(), Qt::LeftButton, Qt::NoModifier, startVp);
-                QMouseEvent moveEvt(QEvent::MouseMove, QPointF(dragVp),
-                                    QPointF(surface.viewportWidget().mapToGlobal(dragVp)),
-                                    Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
-                QApplication::sendEvent(&surface.viewportWidget(), &moveEvt);
-                QCoreApplication::processEvents();
-                // Draft pushed to live session.
-                {
-                    std::lock_guard lock(tracker->mutex);
-                    QVERIFY(tracker->sharedScalar > 0.5);
-                }
-                // Escape cancels the slider drag and restores committed 0.35!
-                QVERIFY(window.scene()->interaction().keyPress(Qt::Key_Escape));
-                QCoreApplication::processEvents();
-                {
-                    std::lock_guard lock(tracker->mutex);
-                    QCOMPARE(tracker->sharedScalar, 0.35);
-                    QCOMPARE(tracker->audioGain, 0.35);
-                    QCOMPARE(tracker->shaderAmount, 0.35);
-                }
-            } else {
-                // Fallback direct signal check if card body layout doesn't emit a slider row.
-                emit window.scene()->interaction().sliderDraftChanged(ctrlNodeId, QStringLiteral("value"), 0.85);
-                {
-                    std::lock_guard lock(tracker->mutex);
-                    QCOMPARE(tracker->sharedScalar, 0.85);
-                }
-                emit window.scene()->interaction().sliderDraftCancelled(ctrlNodeId, QStringLiteral("value"));
-                {
-                    std::lock_guard lock(tracker->mutex);
-                    QCOMPARE(tracker->sharedScalar, 0.35);
-                }
+            QVERIFY2(knobRow != nullptr, "AC8/SC8: Expected real Freq knob row on Tone card");
+            window.fit();
+            QCoreApplication::processEvents();
+            auto &surface = window.canvas();
+            const QPointF startScene = surface.mapFromNode(toneNodeId, knobRow->rect.center());
+            const QPointF dragScene = startScene - QPointF(0.0, 60.0);
+            const QPoint startVp = surface.mapFromScene(startScene);
+            const QPoint dragVp = surface.mapFromScene(dragScene);
+            QTest::mousePress(&surface.viewportWidget(), Qt::LeftButton, Qt::NoModifier, startVp);
+            QMouseEvent moveEvt(QEvent::MouseMove, QPointF(dragVp),
+                                QPointF(surface.viewportWidget().mapToGlobal(dragVp)),
+                                Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&surface.viewportWidget(), &moveEvt);
+            QCoreApplication::processEvents();
+            // Live knob drag pushed draft to setParam("tone", "frequency", ...).
+            {
+                std::lock_guard lock(tracker->mutex);
+                QVERIFY2(std::abs(tracker->toneFrequency - 220.0) > 1.0,
+                         "Expected real canvas knob drag to push a live frequency draft");
+            }
+            // Escape cancels the knob drag and restores committed 220.0 Hz!
+            QVERIFY(window.scene()->interaction().keyPress(Qt::Key_Escape));
+            QCoreApplication::processEvents();
+            {
+                std::lock_guard lock(tracker->mutex);
+                QCOMPARE(tracker->toneFrequency, 220.0);
             }
         }
 
@@ -1312,11 +1320,14 @@ private slots:
             controller.close();
         }
 
-        // S12 + A13: Offscreen frame readback runs OFF the GUI thread with at most 1
-        // in flight, and hiding the panel suspends the 250ms poll timer until shown.
+        // S12 + A13 + AC9: Offscreen frame readback runs OFF the GUI thread with at
+        // most 1 in flight, bounded wait + RAII unblock guard prevent deadlock on failure,
+        // and hiding the panel suspends the 250ms poll timer until shown.
         {
             auto tracker = std::make_shared<FakeSessionTracker>();
             tracker->blockReadback = true;
+            // AC9: Always unblock worker before ~LiveSessionController() joins it.
+            const auto unblockGuard = qScopeGuard([tracker]() { tracker->unblockReadback(); });
             FakeLiveSession *rawFake = nullptr;
 
             QQmlEngine qmlEngine;
@@ -1429,6 +1440,203 @@ private slots:
         QCOMPARE(tracker->setParamCalls.load(), before);
         controller.close();
         QCOMPARE(tracker->liveInstances.load(), 0);
+    }
+
+    void pendingInitialCompileAudioReopenAndAdmissionGuards() {
+        // AC10: WP19 initial pending report (revision == 0, ok == false, diagnostics empty)
+        // must NOT show a false compile error; completing compile rev 1 populates badges cleanly.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            tracker->delayInitialCompile.store(true);
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+            if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
+                QFAIL("Mixed fixture missing graph");
+                return;
+            }
+            QSignalSpy errSpy(&controller, &LiveSessionController::errorOccurred);
+            QString err;
+            QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac10"), nullptr, nullptr, &err));
+            QVERIFY2(state.errorText().isEmpty(), "AC10: pending initial report must not surface false error");
+            QCOMPARE(errSpy.count(), 0);
+            // Subsequent real compile completes cleanly.
+            controller.onGraphEdited(mixedDoc.graph->value->get());
+            controller.syncNow();
+            QVERIFY(state.errorText().isEmpty());
+            QVERIFY(state.liveNodesSummary().contains(QStringLiteral("Video Out")));
+            controller.close();
+        }
+
+        // SC4: Failed candidate removing VideoOut keeps active presenter attached;
+        // subsequent succeeding audio-only compile detaches it cleanly.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            int sentinel = 7;
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            LivePicturePanel panel(&qmlEngine, &state);
+            panel.setSurfaceProvider([&sentinel](QWindow *) {
+                LiveSurfaceTarget t;
+                t.kind = LiveSurfaceKind::MetalLayer;
+                t.handleA = &sentinel;
+                t.width = 640;
+                t.height = 360;
+                return t;
+            });
+            const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+            const auto audioDoc = schema::WorkflowResponse::fromJson(audioOnlyWorkflow());
+            if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()
+                || !audioDoc.graph.has_value() || !audioDoc.graph->value.has_value()) {
+                QFAIL("Missing fixture graph");
+                return;
+            }
+            QString err;
+            QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-sc4"), &panel, nullptr, &err));
+            QCOMPARE(tracker->detachCalls.load(), 0);
+            tracker->nextCompileFails.store(true);
+            controller.onGraphEdited(audioDoc.graph->value->get());
+            controller.syncNow();
+            QCOMPARE(tracker->detachCalls.load(), 0);
+            QVERIFY2(panel.isSurfaceAttached(), "SC4: failed candidate edit must not detach active presenter");
+
+            // Now compile succeeds with audio-only -> detaches cleanly.
+            controller.onGraphEdited(audioDoc.graph->value->get());
+            controller.syncNow();
+            QCOMPARE(tracker->detachCalls.load(), 1);
+            QVERIFY(!panel.isSurfaceAttached());
+            controller.close();
+        }
+
+        // AC6: Video-only session starts with Null audio and reopens with System audio
+        // when AudioOutput is added while active (preserving paused transport state).
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            LiveSessionPreferences prefs;
+            prefs.suppressSystemAudioOffscreen = false;
+            controller.setPreferences(prefs);
+            controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            const auto videoDoc = schema::WorkflowResponse::fromJson(videoOnlyWorkflow());
+            const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+            if (!videoDoc.graph.has_value() || !videoDoc.graph->value.has_value()
+                || !mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
+                QFAIL("Missing fixture graph");
+                return;
+            }
+            QString err;
+            QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-ac6"), nullptr, nullptr, &err));
+            QCOMPARE(tracker->totalOpened.load(), 1);
+            {
+                std::lock_guard lock(tracker->mutex);
+                QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::Null);
+            }
+            controller.pause();
+            QVERIFY(!controller.isPlaying());
+
+            // Adding AudioOutput transitions Null -> System and preserves paused state.
+            controller.onGraphEdited(mixedDoc.graph->value->get());
+            QCOMPARE(tracker->totalOpened.load(), 2);
+            QCOMPARE(tracker->liveInstances.load(), 1);
+            {
+                std::lock_guard lock(tracker->mutex);
+                QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::System);
+                QCOMPARE(tracker->lastOpenOptions.startPlaying, false);
+            }
+            QVERIFY(!controller.isPlaying());
+            controller.close();
+        }
+
+        // AC2: Live admission checks local assets for graphs containing nodetool.live.VideoOut
+        // without falsely rejecting live-domain nodes via finite GraphRunner::canRun().
+        {
+            QTemporaryDir assetRoot;
+            QVERIFY(assetRoot.isValid());
+            auto wf = videoOnlyWorkflow();
+            auto g = wf.value(QStringLiteral("graph")).toObject();
+            auto nodes = g.value(QStringLiteral("nodes")).toArray();
+            nodes.append(QJsonObject{
+                {"id", "src"},
+                {"type", "nodetool.image.Load"},
+                {"data", QJsonObject{{"image", QJsonObject{{"uri", "asset://liveimg01"}}}}},
+            });
+            g.insert(QStringLiteral("nodes"), nodes);
+            wf.insert(QStringLiteral("graph"), g);
+            const auto doc = schema::WorkflowResponse::fromJson(wf);
+            if (!doc.graph.has_value() || !doc.graph->value.has_value()) {
+                QFAIL("Missing asset graph");
+                return;
+            }
+            // Asset missing locally -> rejected.
+            QVERIFY(!RunController::liveAssetsAreLocal(doc.graph->value->get(), assetRoot.path()));
+            // Asset present locally -> admitted even with nodetool.live.VideoOut!
+            QFile f(assetRoot.filePath(QStringLiteral("liveimg01.png")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("png");
+            f.close();
+            QVERIFY(RunController::liveAssetsAreLocal(doc.graph->value->get(), assetRoot.path()));
+        }
+
+        // AC5 & SC3: Rejected rerun closes prior active session (no background leak),
+        // and finishOpenLiveSession() re-admits the current snapshot before opening.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            EditorWindow window(nullptr, {.cloudAccount = false});
+            window.resize(1280, 860);
+            window.setCatalog(fixtureCatalog());
+            QVERIFY(window.document()->load(mixedFixtureWorkflow()).ok);
+            window.setLiveSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                   const LiveSessionOpenOptions &opts,
+                                                   std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            window.show();
+            QCoreApplication::processEvents();
+
+            window.action(QStringLiteral("Run"));
+            QTRY_VERIFY(window.liveSessionActive());
+            QCOMPARE(tracker->liveInstances.load(), 1);
+            auto *dock = window.findChild<QDockWidget *>(QStringLiteral("live-picture-dock"));
+            QVERIFY(dock && dock->isVisible());
+
+            // AC5: Switch session project to remote without replacing document -> rejected rerun
+            // MUST close the still-running prior session instead of leaving it orphaned!
+            window.session()->setOpenProject(QStringLiteral("proj-remote-cloud"));
+            QString err;
+            QVERIFY(!window.openLiveSession(&err));
+            QVERIFY(!err.isEmpty());
+            QCOMPARE(tracker->liveInstances.load(), 0);
+            QVERIFY(!window.liveSessionActive());
+            QVERIFY(!dock->isVisible());
+
+            // SC3: Reset to Personal, start queued openLiveSession(), then switch to remote
+            // project BEFORE queued finishOpenLiveSession() runs -> re-admission must reject!
+            window.session()->setOpenProject(QString{});
+            QVERIFY(window.openLiveSession(&err));
+            QVERIFY(window.liveOpenPending());
+            window.session()->setOpenProject(QStringLiteral("proj-remote-cloud"));
+            QCoreApplication::processEvents();
+            QTRY_VERIFY(!window.liveOpenPending());
+            QCOMPARE(tracker->liveInstances.load(), 0);
+            QVERIFY(!window.liveSessionActive());
+            QVERIFY(!dock->isVisible());
+        }
     }
 };
 

@@ -3277,11 +3277,28 @@ QDockWidget *EditorWindow::ensureOutputDock() {
     return outputDock_;
 }
 namespace {
-// native-rules #14: UI-thread-only active live presenter slot matching the
-// process-wide GPU batch gate until multi-presenter arbitration exists (S10).
-QPointer<EditorWindow> &activeLiveEditor() {
-    static QPointer<EditorWindow> owner;
-    return owner;
+// UI-thread-only application-owned coordinator enforcing a single active
+// presenting live session across editor tabs/windows (S10, AC4/SC5: owned by
+// QCoreApplication with zero function-static mutable state).
+class LivePresenterCoordinator final : public QObject {
+public:
+    explicit LivePresenterCoordinator(QObject *parent) : QObject(parent) {
+        setObjectName(QStringLiteral("nodetool-live-presenter-coordinator"));
+    }
+    QPointer<EditorWindow> activeOwner;
+};
+
+LivePresenterCoordinator *livePresenterCoordinator() {
+    auto *app = QCoreApplication::instance();
+    if (!app) {
+        return nullptr;
+    }
+    for (QObject *child : app->children()) {
+        if (auto *coord = dynamic_cast<LivePresenterCoordinator *>(child)) {
+            return coord;
+        }
+    }
+    return new LivePresenterCoordinator(app); // NOLINT(cppcoreguidelines-owning-memory): parented to QCoreApplication
 }
 } // namespace
 
@@ -3359,25 +3376,31 @@ bool EditorWindow::liveOpenPending() const {
 }
 bool EditorWindow::openLiveSession(QString *error) {
     if (!tabOwner_) { return activeEditor_ && activeEditor_->openLiveSession(error); }
-    const auto &graph = document_.typedGraph();
+    const auto snapshot = document_.typedSnapshot();
+    const node_editor::schema::Graph emptyGraph;
+    const auto &graph = (snapshot.graph.has_value() && snapshot.graph->value.has_value())
+                            ? snapshot.graph->value->get()
+                            : emptyGraph;
     if (!node_editor::LiveSessionController::hasLiveOutput(graph)) {
+        // AC5: Close any still-running prior session before reporting inactive/error.
+        closeLiveSession();
         const QString msg = tr("Graph has no active live output node.");
         if (error) { *error = msg; }
         liveSessionState_.setSessionState(false, false, tr("Error"), msg);
         return false;
     }
 
-    // S3 / A9: Check project/workspace admission (and full runner/asset admission
+    // S3 / A9 / AC2: Check project/workspace admission (and live runner/asset admission
     // on the real local-runner path) BEFORE showing the dock or opening a session.
     QString admitErr;
-    const auto snapshot = document_.typedSnapshot();
     const bool admitted = liveCustomFactory_ ? session_.allowsProjectLocally(snapshot, &admitErr)
                                              : session_.admitsLiveLocally(snapshot, &admitErr);
     if (!admitted) {
+        // AC5: Close any still-running prior session before marking inactive & hiding dock.
+        closeLiveSession();
         const QString msg = admitErr.isEmpty() ? tr("Local live runner is unavailable.") : admitErr;
         if (error) { *error = msg; }
         liveSessionState_.setSessionState(false, false, tr("Error"), msg);
-        if (liveDock_) { liveDock_->hide(); }
         return false;
     }
 
@@ -3390,8 +3413,8 @@ bool EditorWindow::openLiveSession(QString *error) {
     }
 
     // S10: Enforce one active presenting live session across tabs/windows.
-    if (auto *prior = activeLiveEditor().data(); prior && prior != this) {
-        prior->closeLiveSession();
+    if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner && coord->activeOwner != this) {
+        coord->activeOwner->closeLiveSession();
     }
     // A7: Close any prior session on this tab BEFORE showing the dock so its
     // activeChanged(false) does not hide the replacement session's dock.
@@ -3428,13 +3451,37 @@ void EditorWindow::finishOpenLiveSession(std::uint64_t requestId) {
         schedulePanelChanged();
         return;
     }
-    if (auto *prior = activeLiveEditor().data(); prior && prior != this) {
-        prior->closeLiveSession();
+
+    // SC3: Capture and re-admit the current workflow snapshot right before open()
+    // so edits arriving between openLiveSession() and this continuation are enforced,
+    // and pass that exact admitted snapshot to liveController_->open().
+    const auto snapshot = document_.typedSnapshot();
+    const node_editor::schema::Graph emptyGraph;
+    const auto &graph = (snapshot.graph.has_value() && snapshot.graph->value.has_value())
+                            ? snapshot.graph->value->get()
+                            : emptyGraph;
+    QString admitErr;
+    const bool hasLive = node_editor::LiveSessionController::hasLiveOutput(graph);
+    const bool admitted = hasLive && (liveCustomFactory_ ? session_.allowsProjectLocally(snapshot, &admitErr)
+                                                         : session_.admitsLiveLocally(snapshot, &admitErr));
+    if (!admitted) {
+        const QString msg = !hasLive ? tr("Graph has no active live output node.")
+                                     : (admitErr.isEmpty() ? tr("Local live runner is unavailable.") : admitErr);
+        if (liveDock_) { liveDock_->hide(); }
+        liveSessionState_.setSessionState(false, false, tr("Error"), msg);
+        message_ = msg;
+        notify(QStringLiteral("error"), msg);
+        syncRuns();
+        schedulePanelChanged();
+        return;
+    }
+
+    if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner && coord->activeOwner != this) {
+        coord->activeOwner->closeLiveSession();
     }
 
     QString err;
-    const bool ok = liveController_->open(document_.typedGraph(), document_.workflowId(),
-                                          livePanel_.data(), session_.localGraphRunner(), &err);
+    const bool ok = liveController_->open(graph, snapshot.id, livePanel_.data(), session_.localGraphRunner(), &err);
     if (!ok) {
         // A8: Hide the dock when open fails so a NoDockWidgetFeatures dock is
         // never stranded visible on screen.
@@ -3447,7 +3494,9 @@ void EditorWindow::finishOpenLiveSession(std::uint64_t requestId) {
         schedulePanelChanged();
         return;
     }
-    activeLiveEditor() = this;
+    if (auto *coord = livePresenterCoordinator()) {
+        coord->activeOwner = this;
+    }
     if (liveDock_) { liveDock_->show(); }
     message_ = tr("Live session running");
     syncRuns();
@@ -3465,8 +3514,8 @@ void EditorWindow::closeLiveSession() {
     // Cancel any queued openLiveSession continuation immediately (A2 / S2).
     ++liveOpenRequestId_;
     liveOpenPending_ = false;
-    if (activeLiveEditor() == this) {
-        activeLiveEditor().clear();
+    if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+        coord->activeOwner.clear();
     }
     if (livePanel_) {
         livePanel_->detachSurfaceNow();

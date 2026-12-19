@@ -146,26 +146,10 @@ bool WorkflowSession::allowsProjectLocally(const schema::WorkflowResponse &snaps
   return false;
 }
 bool WorkflowSession::admitsLiveLocally(const schema::WorkflowResponse &snapshot, QString *reason) const {
-  if (!m_runs.localReady() || !m_runs.runner()) {
-    if (reason) {
-      *reason = tr("Local live runner is unavailable.");
-    }
-    return false;
-  }
-  if (!allowsProjectLocally(snapshot, reason)) {
-    return false;
-  }
-  const QString project = runProjectTyped(snapshot);
-  const auto workflowJson = QJsonDocument(snapshot.toJson()).toJson(QJsonDocument::Compact); // json-boundary: live admission check
-  if (!m_runs.admitsLocally(workflowJson, project)) {
-    if (reason) {
-      *reason = !m_runs.runnerSupports(workflowJson)
-                    ? tr("Local live runner does not support all nodes in this graph.")
-                    : tr("This live workflow uses assets that are not available locally.");
-    }
-    return false;
-  }
-  return true;
+  const schema::Graph emptyGraph;
+  const schema::Graph &graph =
+      (snapshot.graph.has_value() && snapshot.graph->value.has_value()) ? snapshot.graph->value->get() : emptyGraph;
+  return m_runs.admitsLiveLocally(graph, runProjectTyped(snapshot), reason);
 }
 QString WorkflowSession::runProjectTyped(const schema::WorkflowResponse &snapshot) const {
   const auto id = snapshot.project_id().value_or(QString{});

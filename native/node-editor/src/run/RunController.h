@@ -1,6 +1,7 @@
 #pragma once
 #include <nodetool/core/lane.h>
 #include <nodetool/runs/reconnect_policy.h>
+#include "model/generated/NodeEditorSchema.h"
 #include <nodetool/runs/runs.h>
 #include <QHash>
 #include <QJsonObject> // json-boundary: run messages arrive as JSON from both run backends
@@ -72,6 +73,11 @@ public:
   bool allowsProjectLocally(const QString &project) const {
     return m_allowAnyProject || isPersonalProject(project);
   }
+  // Checks whether every asset reference in active nodes of `graph` exists under `assetDir`.
+  static bool liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir);
+  // Live-session admission: checks runner readiness, project locality, and local
+  // asset presence without rejecting live-domain nodes via finite GraphRunner::canRun().
+  bool admitsLiveLocally(const schema::Graph &graph, const QString &project, QString *reason = nullptr) const;
   // runs::local::finishHostJobs: gives native host jobs of local runs until
   // `deadline`. Returns how many lane threads still run a job. While any
   // does, the caller ends the process with std::quick_exit.

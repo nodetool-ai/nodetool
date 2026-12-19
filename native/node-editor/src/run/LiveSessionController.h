@@ -42,6 +42,9 @@ struct LiveSessionPreferences {
     bool forceTextureTarget = false;
     bool startPlaying = true;
     bool adaptiveQuality = true;
+    // Keeps offscreen QPA runs on Null audio by default (never touches speakers);
+    // tests using a fake backend may disable this to exercise audio-mode transitions.
+    bool suppressSystemAudioOffscreen = true;
 };
 
 class LiveSessionController final : public QObject {
@@ -131,6 +134,7 @@ private:
     };
     struct ReadbackWorker;
 
+    LiveAudioMode resolveAudioMode(bool hasAudio) const;
     void snapshotGraph(const schema::Graph &graph);
     bool topologyChanged(const schema::Graph &graph) const;
     void handleSessionMessage(const QByteArray &messageJson);
@@ -162,7 +166,11 @@ private:
     bool playing_ = false;
     bool surfaceAttached_ = false;
     bool needsVideoSurface_ = false;
+    bool activeHasVideoOutput_ = false;
+    bool pendingHasVideoOutput_ = false;
     bool pollingSuspended_ = false;
+    LiveAudioMode activeAudioMode_ = LiveAudioMode::Null;
+    QString activeWorkflowId_;
     QString lastError_;
     std::uint64_t lastReportRevision_ = 0;
     bool lastReportOk_ = true;
