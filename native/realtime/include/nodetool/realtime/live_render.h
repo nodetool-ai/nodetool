@@ -59,6 +59,9 @@ struct LiveRenderConfig {
     // Optional SubmitGate used to serialize initial texture upload (sharedWhite)
     // when a render loop or HostTarget is active on the shared device (AC2/SC2, A5).
     std::weak_ptr<SubmitGate> initGate;
+    // Set when an external completion poller thread (RenderLoop or HostTarget)
+    // is already polling wgpuDevicePoll on this shared device during create().
+    bool externalPollerActive = false;
 };
 
 struct LiveRenderStats {

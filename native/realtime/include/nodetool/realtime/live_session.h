@@ -105,6 +105,7 @@ struct LiveAudioThreadHooks {
     void (*loopEnter)(void* user) = nullptr;
     void (*loopExit)(void* user) = nullptr;
     void (*quantumStart)(void* user, std::uint64_t streamFrame) = nullptr;
+    void (*deviceCallbackSamples)(void* user, const float* interleaved, std::uint32_t frames) = nullptr;
     void* user = nullptr;
 };
 

@@ -935,26 +935,52 @@ void wp19AstraSolRegressions() {
             };
             return plan.dump();
         };
-        // Rev 1 occupies both slots (a, b), Rev 2 switches to a single new slot (c) after rev 1 retired,
-        // wait no: Rev 1 uses (a, b), Rev 2 uses (a) so (b) is retired once rev 2 activates, then
-        // Rev 3 introduces TWO brand-new slots (c, d) -> must reject cleanly (active a + candidate c,d = 3 > maxSlots=2)
-        // and must NOT recycle c while allocating d!
-        session->update(makeMultiSlotPlan(1, {"a", "b"}));
+        // AC2_5: Rev 1 occupies ONLY slot `a` (leaving 1 slot free out of maxSlots=2).
+        // Rev 2 introduces TWO brand-new slots (`c`, `d`): `c` takes the free slot, and
+        // `d` must fail `slot_limit` without recycling `c`, keeping Rev 1 active!
+        session->update(makeMultiSlotPlan(1, {"a"}));
         require(session->waitForRevision(1, 5s), "AC7 rev 1 failed");
         session->update(makeMultiSlotPlan(2, {"c", "d"}));
         require(waitUntil([&] { return session->stats().rejectedPlans >= 1; }, 2s),
-                "AC7: candidate requiring 2 new slots while 2 active slots live must reject instead of aliasing");
-        require(session->stats().planRevision == 1, "AC7: rejected candidate must keep rev 1 active");
+                "AC2_5/AC7: candidate requiring 2 new slots with only 1 free must reject instead of recycling c");
+        const auto rej = session->lastRejection();
+        require(rej.has_value() && rej->reason == "slot_limit",
+                "AC2_5/AC7: expected slot_limit diagnostic on slot exhaustion");
+        require(session->stats().planRevision == 1, "AC2_5/AC7: rejected candidate must keep rev 1 active");
     }
 
-    // 6. AC8/SC10: Reset/resume flush boundary must NOT discard the initial impulse rendered
-    //    immediately after reset().
+    // 6. AC8/SC10 & AC2_6/SC2_8: Capture actual null-device callback output samples
+    //    and verify the initial impulse survives BOTH reset() and pause()->play()
+    //    without being discarded by flushThroughFrame.
     {
+        struct CaptureCtx {
+            std::atomic<bool> arm{false};
+            std::atomic<std::uint64_t> impulseSamples{0};
+            std::atomic<float> maxAbs{0.0f};
+        } cap;
+        LiveAudioThreadHooks hooks;
+        hooks.user = &cap;
+        hooks.deviceCallbackSamples = [](void* u, const float* interleaved, std::uint32_t frames) {
+            auto* c = static_cast<CaptureCtx*>(u);
+            if (!c->arm.load(std::memory_order_acquire)) { return; }
+            std::uint64_t hits = 0;
+            float peak = 0.0f;
+            for (std::uint32_t i = 0; i < frames * 2; ++i) {
+                const float a = std::abs(interleaved[i]);
+                if (a > peak) { peak = a; }
+                if (a > 0.5f) { ++hits; }
+            }
+            if (hits > 0) {
+                c->impulseSamples.fetch_add(hits, std::memory_order_relaxed);
+                float prev = c->maxAbs.load(std::memory_order_relaxed);
+                while (peak > prev && !c->maxAbs.compare_exchange_weak(prev, peak, std::memory_order_relaxed)) {}
+            }
+        };
         LiveConfig cfg;
         cfg.sampleRate = 48000;
         cfg.requestRealtimeClass = false;
         std::string err;
-        auto session = LiveSession::open(cfg, &err);
+        auto session = LiveSession::open(cfg, &err, hooks);
         require(session != nullptr, "AC8 session open failed: " + err);
         nlohmann::json plan = {
             {"schemaVersion", 1}, {"revision", 1},
@@ -980,23 +1006,49 @@ void wp19AstraSolRegressions() {
         };
         session->update(plan.dump());
         require(session->waitForRevision(1, 5s), "AC8 rev 1 failed");
-        // Buffer with 2048-frame initial impulse (0.8) followed by silence; play past end,
-        // then pause + reset + play and verify the callback does NOT flush past the boundary
-        // (flushedFrames remains bounded and audible clock advances cleanly from 0).
-        std::vector<float> buf(2 * 4800, 0.0f);
-        for (std::size_t i = 0; i < 2048; ++i) {
-            buf[i] = 0.8f;
-            buf[4800 + i] = 0.8f;
-        }
-        session->publishBufferSlot("imp", 2, std::move(buf));
-        require(waitUntil([&] { return session->stats().lastAudioRms > 0.3f; }, 2s), "AC8 initial play failed");
-        require(waitUntil([&] { return session->stats().lastAudioRms < 0.01f; }, 2s), "AC8 tail silence not reached");
-        const auto genBefore = session->stats().clockGeneration;
+        // Buffer with a 128-frame (single-quantum!) initial impulse at 0.8 followed by
+        // silence; play past end, then test BOTH reset() and pause()->replace->play()
+        // by verifying the device callback actually receives the 128-frame impulse!
+        auto makeImpulseBuf = []() {
+            std::vector<float> buf(2 * 4800, 0.0f);
+            for (std::size_t i = 0; i < 128; ++i) {
+                buf[i] = 0.8f;
+                buf[4800 + i] = 0.8f;
+            }
+            return buf;
+        };
+        session->publishBufferSlot("imp", 2, makeImpulseBuf());
+        require(waitUntil([&] { return session->stats().streamFrame >= 9600; }, 2s), "AC8 initial run did not advance");
+
+        // Part A: reset() must deliver the 128-frame impulse to the device callback.
+        cap.impulseSamples.store(0, std::memory_order_relaxed);
+        cap.maxAbs.store(0.0f, std::memory_order_relaxed);
+        cap.arm.store(true, std::memory_order_release);
+        const auto genBeforeReset = session->stats().clockGeneration;
         session->reset();
-        require(waitUntil([&] { return session->stats().clockGeneration > genBefore; }, 2s),
-                "AC8 reset did not advance clockGeneration");
-        require(waitUntil([&] { return session->stats().lastAudioRms > 0.3f; }, 2s),
-                "AC8 initial impulse after reset was lost");
+        require(waitUntil([&] { return session->stats().clockGeneration > genBeforeReset; }, 2s),
+                "AC2_6/AC8 reset did not advance clockGeneration");
+        require(waitUntil([&] { return cap.impulseSamples.load(std::memory_order_relaxed) >= 128; }, 2s),
+                "AC2_6/SC2_8: device callback lost initial 128-frame impulse after reset()");
+        require(cap.maxAbs.load(std::memory_order_relaxed) > 0.7f, "AC2_6: impulse amplitude corrupted after reset");
+
+        // Part B: pause() -> replace buffer (resets cursor to 0) -> play() must deliver
+        //         the 128-frame impulse to the device callback without discarding it.
+        cap.arm.store(false, std::memory_order_release);
+        session->pause();
+        require(waitUntil([&] { return !session->stats().playing; }, 2s), "AC2_6 pause never observed");
+        session->publishBufferSlot("imp", 2, makeImpulseBuf());
+        std::this_thread::sleep_for(30ms);
+        cap.impulseSamples.store(0, std::memory_order_relaxed);
+        cap.maxAbs.store(0.0f, std::memory_order_relaxed);
+        cap.arm.store(true, std::memory_order_release);
+        const auto genBeforeResume = session->stats().clockGeneration;
+        session->play();
+        require(waitUntil([&] { return session->stats().clockGeneration > genBeforeResume; }, 2s),
+                "AC2_6/AC8 resume did not advance clockGeneration");
+        require(waitUntil([&] { return cap.impulseSamples.load(std::memory_order_relaxed) >= 128; }, 2s),
+                "AC2_6/SC2_8: device callback lost initial 128-frame impulse after pause()->play()");
+        require(cap.maxAbs.load(std::memory_order_relaxed) > 0.7f, "AC2_6: impulse amplitude corrupted after resume");
     }
 }
 

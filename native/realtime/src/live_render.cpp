@@ -883,7 +883,10 @@ struct LiveRenderSession::Impl {
                 const auto& sid = inst->schedule->slots()[i].id;
                 slotIds.emplace(sid, i);
                 const auto domIdx = slotIndexFor(sid, /*trackCandidate=*/true);
-                requireCond(domIdx < config.maxSlots, "Render slot limit exceeded");
+                if (domIdx >= config.maxSlots) {
+                    error = {current, "slot_limit", "Render slot limit exceeded"};
+                    return {};
+                }
                 inst->domainSlotIndices.push_back(domIdx);
                 inst->slotVersions.push_back(0);
                 inst->slotIds.push_back(sid);
@@ -1219,7 +1222,8 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
         auto blitShader = createShader(impl->device, kSlotBlitWgsl);
         if (!blitShader) { return fail("Failed to create slot blit shader"); }
         const auto lockedInitGate = config.initGate.lock();
-        const bool hasExtPoller = (lockedInitGate != nullptr);
+        const bool hasExtPoller = (lockedInitGate != nullptr) || config.externalPollerActive;
+        impl->externalPoller.store(hasExtPoller, std::memory_order_release);
         std::string pipeErr;
         impl->slotBlitPremul8 = createRenderPipelineChecked(
             impl->instance, impl->device, impl->slotBlitLayout.get(), blitShader.get(), "vs", "fs_premul",
@@ -1338,11 +1342,15 @@ std::unique_ptr<LiveRenderSession> LiveRenderSession::create(const LiveRenderCon
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
                 std::unique_lock lock(sync->mutex);
                 while (!sync->done && std::chrono::steady_clock::now() < deadline) {
-                    lock.unlock();
-                    wgpuDevicePoll(impl->device, false, nullptr);
-                    wgpuInstanceProcessEvents(impl->instance);
-                    lock.lock();
-                    if (!sync->done) { sync->cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return sync->done; }); }
+                    if (!hasExtPoller) {
+                        lock.unlock();
+                        wgpuDevicePoll(impl->device, false, nullptr);
+                        wgpuInstanceProcessEvents(impl->instance);
+                        lock.lock();
+                        if (!sync->done) { sync->cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return sync->done; }); }
+                    } else {
+                        sync->cv.wait_for(lock, std::chrono::milliseconds(5), [&] { return sync->done; });
+                    }
                 }
                 if (!sync->done) { sync->cancelled = true; }
                 uploadOk = sync->done && sync->ok;

@@ -198,34 +198,96 @@ struct SessionToken {
   }
 };
 
-// Decouples user `onMessage` delivery from SessionToken::Guard (SC1), so a host
-// callback that synchronously tears down `LiveSession` cannot deadlock waiting on
-// `SessionToken::drain()`.
-struct MessageDispatcher {
+// Dedicated single-thread serialized delivery queue for user `onMessage`
+// callbacks (AC2_2/AC2_3/SC2_2, SC1):
+// - Background threads (worker, prepare, render) only enqueue non-blockingly
+//   and never invoke user callbacks while holding SessionToken::Guard or on
+//   threads joined by ~LiveSession().
+// - `closeAndDrain()` stops admitting new messages, appends the terminal
+//   `completed` message last, and joins the delivery thread (unless called
+//   reentrantly from the delivery thread itself) so ZERO callbacks can run
+//   after ~LiveSession() returns.
+struct MessageDispatcher : std::enable_shared_from_this<MessageDispatcher> {
   std::mutex mutex;
+  std::condition_variable cv;
+  std::deque<std::string> queue;
   std::function<void(const std::string&)> onMessage;
-  bool enabled = true;
+  bool accepting = true;
+  bool started = false;
+  std::jthread worker;
 
-  void emit(const std::string& text) {
-    std::function<void(const std::string&)> cb;
-    {
-      std::lock_guard lock(mutex);
-      if (!enabled || !onMessage) return;
-      cb = onMessage;
-    }
-    try {
-      cb(text);
-    } catch (const std::exception& e) {
-      logLine("WARN", kLog, std::string("live message handler threw: ") + e.what());
-    } catch (...) {
-      logLine("WARN", kLog, "live message handler threw an unknown exception");
-    }
+  void start(std::function<void(const std::string&)> cb) {
+    if (!cb) return;
+    std::lock_guard lock(mutex);
+    onMessage = std::move(cb);
+    started = true;
+    auto self = shared_from_this();
+    worker = std::jthread([self = std::move(self)]() { self->runLoop(); });
   }
 
-  void close() {
+  void runLoop() {
+    for (;;) {
+      std::string next;
+      std::function<void(const std::string&)> cb;
+      {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [this] { return !queue.empty() || !accepting; });
+        if (queue.empty()) {
+          if (!accepting) break;
+          continue;
+        }
+        next = std::move(queue.front());
+        queue.pop_front();
+        cb = onMessage;
+      }
+      if (!cb) continue;
+      try {
+        cb(next);
+      } catch (const std::exception& e) {
+        logLine("WARN", kLog, std::string("live message handler threw: ") + e.what());
+      } catch (...) {
+        logLine("WARN", kLog, "live message handler threw an unknown exception");
+      }
+    }
     std::lock_guard lock(mutex);
-    enabled = false;
     onMessage = nullptr;
+  }
+
+  void emit(std::string text) {
+    {
+      std::lock_guard lock(mutex);
+      if (!accepting || !started) return;
+      queue.push_back(std::move(text));
+    }
+    cv.notify_one();
+  }
+
+  void closeAndDrain(std::optional<std::string> terminalMsg) {
+    bool joinWorker = false;
+    {
+      std::lock_guard lock(mutex);
+      if (!accepting) return;
+      accepting = false;
+      const bool isSelf = worker.joinable() && (std::this_thread::get_id() == worker.get_id());
+      if (isSelf) {
+        // Reentrant teardown from inside user `onMessage`: drop queued messages
+        // and handler immediately so the detached thread exits without invoking
+        // any further callbacks after ~LiveSession() returns.
+        queue.clear();
+        onMessage = nullptr;
+      } else {
+        if (started && terminalMsg) {
+          queue.push_back(std::move(*terminalMsg));
+        }
+        joinWorker = worker.joinable();
+      }
+    }
+    cv.notify_all();
+    if (joinWorker) {
+      worker.join();
+    } else if (worker.joinable()) {
+      worker.detach();
+    }
   }
 };
 
@@ -239,8 +301,8 @@ struct PendingMessages {
 
   void flush() {
     if (!dispatcher) return;
-    for (const auto& text : items) {
-      dispatcher->emit(text);
+    for (auto& text : items) {
+      dispatcher->emit(std::move(text));
     }
     items.clear();
   }
@@ -392,9 +454,17 @@ std::optional<ConfinedFileMatch> resolveConfinedAssetFile(const std::string& ass
 std::string findMatchingRootDir(const std::vector<host::Root>& roots, const std::string& realPath) {
   std::string best;
   for (const auto& r : roots) {
-    if (realPath.rfind(r.dir, 0) == 0 &&
-        (realPath.size() == r.dir.size() || realPath[r.dir.size()] == '/' || realPath[r.dir.size()] == '\\')) {
-      if (r.dir.size() > best.size()) best = r.dir;
+    if (r.dir.empty()) continue;
+    // SC2_7: handle filesystem root `/` (or Windows drive root `C:/`) that already
+    // ends with a path separator.
+    const bool endsWithSep = (r.dir.back() == '/' || r.dir.back() == '\\');
+    const bool matches =
+        endsWithSep ? (realPath.rfind(r.dir, 0) == 0)
+                    : (realPath.rfind(r.dir, 0) == 0 &&
+                       (realPath.size() == r.dir.size() || realPath[r.dir.size()] == '/' ||
+                        realPath[r.dir.size()] == '\\'));
+    if (matches && r.dir.size() > best.size()) {
+      best = r.dir;
     }
   }
   return best;
@@ -596,6 +666,9 @@ struct LiveSession::Impl {
   mutable std::condition_variable stateCv;
   uint64_t nextRevision = 1;
   uint64_t activeCompileRevision = 0;
+  // AC2_4/SC2_5: tracks newest report revision separately from activeCompileRevision
+  // so an older successful compile finishing late never overwrites a newer failure report.
+  uint64_t latestReportRevision = 0;
   uint64_t nextParamWriteSeq = 1;
   Json paramAllocation = Json::object();
   bool hasAllocation = false;
@@ -637,7 +710,9 @@ struct LiveSession::Impl {
         sessionSeqId(h.nextLiveSessionSeq()),
         sessionId(options.sessionId.empty() ? ("live-" + std::to_string(sessionSeqId)) : options.sessionId),
         workflowId(options.workflowId) {
-    dispatcher->onMessage = options.onMessage;
+    if (options.onMessage) {
+      dispatcher->start(options.onMessage);
+    }
   }
 
   Json makeNodeErrorJson(const std::string& nodeId, const std::string& detail) const {
@@ -1326,12 +1401,17 @@ struct LiveSession::Impl {
           report.diagnostics.push_back(std::move(diag));
         }
       }
+      bool emitReport = false;
       {
         std::lock_guard lock(stateMutex);
-        lastReport = report;
+        if (report.revision >= latestReportRevision) {
+          latestReportRevision = report.revision;
+          lastReport = report;
+          emitReport = true;
+        }
       }
       stateCv.notify_all();
-      pendingOut.push(makeCompileReportJson(report));
+      if (emitReport) pendingOut.push(makeCompileReportJson(report));
       return;
     }
 
@@ -1395,6 +1475,13 @@ struct LiveSession::Impl {
     if (result.contains("allocation") && result["allocation"].is_object()) {
       cand->hasAllocation = true;
       cand->allocation = result["allocation"];
+      // SC2_1: advance the monotonic slot-ID ledger immediately on the single
+      // worker thread so pipelined edits queued before prepare finishes never
+      // allocate the same next slot ID to two distinct parameter identities.
+      // Active paramSlotMap / batch routing remain untouched until prepare commits.
+      std::lock_guard lock(stateMutex);
+      paramAllocation = cand->allocation;
+      hasAllocation = true;
     }
     for (const auto& p : plan.at("params")) {
       const auto slot = p.at("slot").get<uint32_t>();
@@ -1456,14 +1543,20 @@ struct LiveSession::Impl {
             failedReport.revision = cand->revision;
             failedReport.ok = false;
             failedReport.diagnostics.push_back({nodeId, reason, detail});
+            bool emitReport = false;
             {
-              // SC8: surface candidate error in lastReport WITHOUT clobbering
-              // active paramSlotMap, paramAllocation, or batch region hashes.
+              // SC8 & AC2_4/SC2_5: surface candidate error in lastReport only if
+              // revision >= latestReportRevision, WITHOUT clobbering active
+              // paramSlotMap or batch region hashes.
               std::lock_guard lock(guard->stateMutex);
-              guard->lastReport = failedReport;
+              if (failedReport.revision >= guard->latestReportRevision) {
+                guard->latestReportRevision = failedReport.revision;
+                guard->lastReport = failedReport;
+                emitReport = true;
+              }
             }
             guard->stateCv.notify_all();
-            pending.push(guard->makeCompileReportJson(failedReport));
+            if (emitReport) pending.push(guard->makeCompileReportJson(failedReport));
           };
 
           // Step A: Stage & validate audio plan without mutating ParamTable or publishing.
@@ -1516,12 +1609,9 @@ struct LiveSession::Impl {
           if (cand->hasRender) {
             guard->expectedRenderRevision.store(cand->revision, std::memory_order_release);
           }
+          bool emitAcceptedReport = false;
           guard->audioSession->commitPreparedPlanOnPrepareThread([&]() {
             std::lock_guard lock(guard->stateMutex);
-            if (cand->hasAllocation) {
-              guard->paramAllocation = cand->allocation;
-              guard->hasAllocation = true;
-            }
             guard->paramSlotMap = cand->paramSlotMap;
             for (const auto& [key, slot] : guard->paramSlotMap) {
               auto pend = guard->pendingHostParams.find(key);
@@ -1563,7 +1653,11 @@ struct LiveSession::Impl {
               }
             }
             guard->activeCompileRevision = cand->revision;
-            guard->lastReport = cand->report;
+            if (cand->revision >= guard->latestReportRevision) {
+              guard->latestReportRevision = cand->revision;
+              guard->lastReport = cand->report;
+              emitAcceptedReport = true;
+            }
           });
           guard->compiledRevision.store(cand->revision, std::memory_order_release);
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
@@ -1581,7 +1675,7 @@ struct LiveSession::Impl {
 #endif
           guard->latestPublishedRevision.store(cand->revision, std::memory_order_release);
           guard->stateCv.notify_all();
-          pending.push(guard->makeCompileReportJson(cand->report));
+          if (emitAcceptedReport) pending.push(guard->makeCompileReportJson(cand->report));
 
           // Cancel superseded batch jobs and submit newly dirtied batch subgraphs
           // only after the plan has committed (SC8).
@@ -1662,19 +1756,30 @@ struct LiveSession::Impl {
             std::lock_guard lock(guard->stateMutex);
             guard->allActiveBatchJobs.erase(jobId);
             guard->batchJobCancelled.erase(jobId);
-            const std::string suffix = "\n" + jobId;
-            for (auto sIt = guard->streamSlotByJob.begin(); sIt != guard->streamSlotByJob.end();) {
-              if (sIt->first.size() >= suffix.size() &&
-                  sIt->first.compare(sIt->first.size() - suffix.size(), suffix.size(), suffix) == 0) {
-                sIt = guard->streamSlotByJob.erase(sIt);
-              } else {
-                ++sIt;
-              }
-            }
             auto it = guard->inFlightBatchJobByRegion.find(regionId);
             if (it != guard->inFlightBatchJobByRegion.end() && it->second == jobId) {
               guard->inFlightBatchJobByRegion.erase(it);
             }
+          }
+          // AC2_1/SC2_3: enqueue producer stream ring cleanup onto the prepare
+          // queue strictly BEHIND all already-queued chunk/EOS tasks for this job.
+          if (guard->audioSession) {
+            auto cleanupTok = tok;
+            std::string suffix = "\n" + jobId;
+            guard->audioSession->postPrepareWork(
+                [cleanupTok = std::move(cleanupTok), suffix = std::move(suffix)]() {
+                  auto g = cleanupTok->tryAcquire(cleanupTok);
+                  if (!g) return;
+                  std::lock_guard lock(g->stateMutex);
+                  for (auto sIt = g->streamSlotByJob.begin(); sIt != g->streamSlotByJob.end();) {
+                    if (sIt->first.size() >= suffix.size() &&
+                        sIt->first.compare(sIt->first.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                      sIt = g->streamSlotByJob.erase(sIt);
+                    } else {
+                      ++sIt;
+                    }
+                  }
+                });
           }
           guard->stateCv.notify_all();
         }
@@ -1720,7 +1825,10 @@ struct LiveSession::Impl {
       audioSession->stopAudio();
     }
 
-    // Step 4: Detach BatchGate (RenderLoop or HostTarget) and join render + poll threads.
+    // Step 4: Detach BatchGate (RenderLoop or HostTarget) and stop queued gate work.
+    // SC2_4: for HostTarget, close + discardQueued on hostSubmitGate first, while
+    // keeping `hostPollThread` running through token->drain() and audioSession.reset()
+    // so already-submitted GPU uploads receive their work-done callbacks immediately.
     stopRenderLoop();
     {
       std::shared_ptr<nt::realtime::SubmitGate> oldHostGate;
@@ -1732,10 +1840,6 @@ struct LiveSession::Impl {
         oldHostGate->close();
         (void)oldHostGate->discardQueued();
       }
-      if (hostPollThread.joinable()) {
-        hostPollThread.request_stop();
-        hostPollThread.join();
-      }
     }
 
     // Step 5 (A1/S1): Drain all already-admitted worker/prepare/render callbacks
@@ -1746,7 +1850,15 @@ struct LiveSession::Impl {
     // before audioSession reclaims its plans & ControlStateStore.
     audioSession.reset();
 
-    // Step 7: Destroy render session & emit terminal job_update outside any Guard.
+    // Step 6b (SC2_4): Now that no GPU uploads or prepare tasks remain, join the
+    // HostTarget completion poller thread cleanly before destroying liveRender.
+    if (hostPollThread.joinable()) {
+      hostPollThread.request_stop();
+      hostPollThread.join();
+    }
+
+    // Step 7: Destroy render session & sequence terminal job_update through the
+    // dedicated MessageDispatcher, joining it so ZERO callbacks fire after return (AC2_2/SC2_2).
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
     liveRenderPtr.store(nullptr, std::memory_order_release);
     liveRenderStorage.reset();
@@ -1757,8 +1869,7 @@ struct LiveSession::Impl {
         {"job_id", sessionId},
         {"workflow_id", workflowId},
     };
-    dispatcher->emit(terminalMsg.dump(-1, ' ', false, Json::error_handler_t::replace));
-    dispatcher->close();
+    dispatcher->closeAndDrain(terminalMsg.dump(-1, ' ', false, Json::error_handler_t::replace));
     if (registered) {
       registered = false;
       host.unregisterLiveSession();
@@ -2091,48 +2202,8 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
 
   auto weakToken = std::weak_ptr<SessionToken>(impl->token);
 
-#ifdef NODETOOL_GRAPH_RUNNER_GPU
-  // Create LiveRenderSession BEFORE registering prepare hooks or starting the
-  // HostTarget/RenderLoop threads so sharedWhite initializes ungated before any
-  // concurrent rendering begins.
-  if (impl->gpuDevice && !impl->configuredCatalogJson.empty()) {
-    const auto nativeCtx = impl->gpuDevice->nativeContext();
-    if (nativeCtx.valid()) {
-      nt::realtime::LiveRenderConfig rcfg;
-      rcfg.sharedDevice.instance = nativeCtx.instance;
-      rcfg.sharedDevice.adapter = nativeCtx.adapter;
-      rcfg.sharedDevice.device = nativeCtx.device;
-      rcfg.sharedDevice.queue = nativeCtx.queue;
-      rcfg.catalogJson = impl->configuredCatalogJson;
-      rcfg.maxSlots = 32;
-      rcfg.textureBudgetBytes = impl->options.textureBudgetBytes;
-
-      std::string rerr;
-      auto created = nt::realtime::LiveRenderSession::create(
-          rcfg, impl->audioSession->params(), impl->audioSession->audioApplied(),
-          [weakToken](double presentationSeconds) -> nt::realtime::RenderClockView {
-            if (auto tok = weakToken.lock()) {
-              if (auto guard = tok->tryAcquire(tok)) {
-                if (guard->audioSession) return guard->audioSession->renderClockView(presentationSeconds);
-              }
-            }
-            return {};
-          },
-          &rerr);
-      if (!created && impl->options.target.kind == PresentTargetKind::Surface) {
-        impl->audioSession.reset();
-        return fail("Failed to initialize live render session: " + rerr);
-      }
-      if (created) {
-        impl->liveRenderStorage = std::move(created);
-        impl->liveRenderPtr.store(impl->liveRenderStorage.get(), std::memory_order_release);
-      }
-    }
-  }
-#endif
-
   // Register prepare-thread cycle hook (retire queue drain + <= 4 Hz stats emission
-  // strictly outside SessionToken::Guard, SC1) and shutdown hook.
+  // via serialized MessageDispatcher, AC2_2/SC2_2) and shutdown hook.
   std::weak_ptr<LiveSession::Impl> weakImpl = impl;
   impl->audioSession->setPrepareHooks(
       [weakToken]() {
@@ -2159,15 +2230,39 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
       });
 
 #ifdef NODETOOL_GRAPH_RUNNER_GPU
-  // Open RenderLoop for Surface/Texture target, or attach HostTarget SubmitGate
-  // + managed completion poller thread (AC5/SC4, AC1/SC6, A5, A6/S9).
+  auto cleanupFailedOpen = [&]() {
+    impl->stopRenderLoop();
+    {
+      std::shared_ptr<nt::realtime::SubmitGate> oldGate;
+      {
+        std::lock_guard lock(impl->renderLoopMutex);
+        oldGate = std::move(impl->hostSubmitGate);
+      }
+      if (oldGate) {
+        oldGate->close();
+        (void)oldGate->discardQueued();
+      }
+    }
+    impl->audioSession.reset();
+    if (impl->hostPollThread.joinable()) {
+      impl->hostPollThread.request_stop();
+      impl->hostPollThread.join();
+    }
+    impl->liveRenderPtr.store(nullptr, std::memory_order_release);
+    impl->liveRenderStorage.reset();
+    impl->dispatcher->closeAndDrain(std::nullopt);
+  };
+
+  // SC2_4: attach BatchGate (RenderLoop or HostTarget SubmitGate + managed poller)
+  // BEFORE creating LiveRenderSession so duplicate sessions are rejected before
+  // touching WebGPU queues and sharedWhite upload is serialized on the gate.
   if (impl->gpuDevice && impl->options.target.kind == PresentTargetKind::HostTarget) {
     auto gate = std::make_shared<nt::realtime::SubmitGate>(64u);
     auto adapter = std::make_shared<BatchGateAdapter>(gate);
     if (!impl->gpuDevice->tryAttachBatchGate(impl->gpuGateOwnerId, adapter)) {
       gate->close();
       (void)gate->discardQueued();
-      impl->audioSession.reset();
+      cleanupFailedOpen();
       return fail("Another live GPU session is already active on this WebGPU device");
     }
     {
@@ -2175,11 +2270,6 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
       impl->hostSubmitGate = std::move(gate);
       impl->batchGateAdapter = std::move(adapter);
     }
-    if (auto* lr = impl->liveRender()) {
-      lr->setExternalPollerActive(true);
-    }
-    // AC5/SC4: poll device completions while HostTarget's BatchGate is attached
-    // so gated batch/upload work never stalls waiting for work-done callbacks.
     std::weak_ptr<host::gpu::Device> weakDev = impl->gpuDevice;
     impl->hostPollThread = std::jthread([weakDev](const std::stop_token& stop) {
       while (!stop.stop_requested()) {
@@ -2216,12 +2306,12 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
         const auto rtDesc = toRealtimeSurface(impl->options.target.surface);
         backend = nt::realtime::WgpuSurfacePresenter::open(sharedCtx, rtDesc, std::move(drawCb), &backendErr);
         if (!backend) {
-          impl->audioSession.reset();
+          cleanupFailedOpen();
           return fail("Failed to open WgpuSurfacePresenter: " + backendErr);
         }
         if (!impl->startRenderLoop(std::move(backend), impl->options.target.surface.width,
                                    impl->options.target.surface.height, true, &backendErr)) {
-          impl->audioSession.reset();
+          cleanupFailedOpen();
           return fail("Failed to open RenderLoop: " + backendErr);
         }
       } else {
@@ -2232,14 +2322,75 @@ std::unique_ptr<LiveSession> openLiveSession(LiveRunnerHost& host, LiveOptions o
             sharedCtx, static_cast<uint32_t>(impl->options.width), static_cast<uint32_t>(impl->options.height), period,
             std::move(drawCb), &backendErr);
         if (!backend) {
-          impl->audioSession.reset();
+          cleanupFailedOpen();
           return fail("Failed to open WgpuHeadlessBackend: " + backendErr);
         }
         if (!impl->startRenderLoop(std::move(backend), static_cast<uint32_t>(impl->options.width),
                                    static_cast<uint32_t>(impl->options.height), false, &backendErr)) {
-          impl->audioSession.reset();
+          cleanupFailedOpen();
           return fail("Failed to open RenderLoop: " + backendErr);
         }
+      }
+    }
+  }
+
+  // Create LiveRenderSession if a shader catalog was provided up front,
+  // serializing sharedWhite initialization through the already-attached gate.
+  if (impl->gpuDevice && !impl->configuredCatalogJson.empty()) {
+    const auto nativeCtx = impl->gpuDevice->nativeContext();
+    if (nativeCtx.valid()) {
+      nt::realtime::LiveRenderConfig rcfg;
+      rcfg.sharedDevice.instance = nativeCtx.instance;
+      rcfg.sharedDevice.adapter = nativeCtx.adapter;
+      rcfg.sharedDevice.device = nativeCtx.device;
+      rcfg.sharedDevice.queue = nativeCtx.queue;
+      rcfg.catalogJson = impl->configuredCatalogJson;
+      rcfg.maxSlots = 32;
+      rcfg.textureBudgetBytes = impl->options.textureBudgetBytes;
+
+      std::shared_ptr<nt::realtime::RenderLoop> loopRef;
+      std::shared_ptr<nt::realtime::SubmitGate> hostGateRef;
+      {
+        std::lock_guard lock(impl->renderLoopMutex);
+        loopRef = impl->renderLoop;
+        hostGateRef = impl->hostSubmitGate;
+      }
+      std::shared_ptr<nt::realtime::SubmitGate> initGateKeepAlive;
+      if (loopRef) {
+        initGateKeepAlive = std::shared_ptr<nt::realtime::SubmitGate>(loopRef, &loopRef->submitGate());
+        rcfg.initGate = initGateKeepAlive;
+        rcfg.externalPollerActive = true;
+      } else if (hostGateRef) {
+        rcfg.externalPollerActive = true;
+      }
+
+      std::string rerr;
+      std::unique_ptr<nt::realtime::LiveRenderSession> created;
+      auto doCreate = [&]() {
+        created = nt::realtime::LiveRenderSession::create(
+            rcfg, impl->audioSession->params(), impl->audioSession->audioApplied(),
+            [weakToken](double presentationSeconds) -> nt::realtime::RenderClockView {
+              if (auto tok = weakToken.lock()) {
+                if (auto guard = tok->tryAcquire(tok)) {
+                  if (guard->audioSession) return guard->audioSession->renderClockView(presentationSeconds);
+                }
+              }
+              return {};
+            },
+            &rerr);
+      };
+      if (hostGateRef) {
+        hostGateRef->submitFrame(doCreate);
+      } else {
+        doCreate();
+      }
+      if (!created && impl->options.target.kind == PresentTargetKind::Surface) {
+        cleanupFailedOpen();
+        return fail("Failed to initialize live render session: " + rerr);
+      }
+      if (created) {
+        impl->liveRenderStorage = std::move(created);
+        impl->liveRenderPtr.store(impl->liveRenderStorage.get(), std::memory_order_release);
       }
     }
   }

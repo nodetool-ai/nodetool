@@ -949,8 +949,9 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     session->update(rev1Mixed.dump());
     require(session->waitForRevision(1, 5000), "A8/S6 rev 1 failed to activate");
 
-    // Rev 2 adds two more passes (needs > 2560 B) AND changes audio oscillator frequency to 880 Hz.
-    // Because render preparation fails budget, NEITHER audio NOR render may advance to revision 2!
+    // Rev 2 adds two more passes (needs > 2560 B) AND renames `tone` -> `tone_alt` (AC2_7).
+    // Because render preparation fails budget, NEITHER audio NOR render may advance to revision 2,
+    // AND active rev 1's `tone.amplitude` routing must NOT be overwritten by `tone_alt`!
     const Json rev2TooBig = {
         {"nodes",
          Json::array({
@@ -958,7 +959,7 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
              {{"id", "inv1"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.5}}}},
              {{"id", "inv2"}, {"type", "live.Invert"}, {"properties", {{"amount", 0.5}}}},
              {{"id", "vout"}, {"type", "live.VideoOut"}, {"properties", Json::object()}},
-             {{"id", "tone"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 880.0}, {"amplitude", 0.5}}}},
+             {{"id", "tone_alt"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 880.0}, {"amplitude", 0.5}}}},
              {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
          })},
         {"edges",
@@ -966,7 +967,7 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
              {{"id", "e1"}, {"source", "solid"}, {"sourceHandle", "output"}, {"target", "inv1"}, {"targetHandle", "source"}},
              {{"id", "e2"}, {"source", "inv1"}, {"sourceHandle", "output"}, {"target", "inv2"}, {"targetHandle", "source"}},
              {{"id", "e3"}, {"source", "inv2"}, {"sourceHandle", "output"}, {"target", "vout"}, {"targetHandle", "image"}},
-             {{"id", "e4"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+             {{"id", "e4"}, {"source", "tone_alt"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
          })},
     };
     session->update(rev2TooBig.dump());
@@ -1306,28 +1307,16 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     require(landed, "AC5/SC4: HostTarget batch GPU texture stalled instead of completing through poller + SubmitGate");
   }
 
-  // 8j. SC1: Synchronous `onMessage` callback that dispatches to a GUI thread which
-  //     immediately destroys `LiveSession` must NOT deadlock on SessionToken::drain()!
+  // 8j. SC1 & AC2_2/AC2_3/SC2_2: Dedicated serialized MessageDispatcher guarantees:
+  //     (1) Reentrant teardown directly inside a SUCCESSFUL `live_compile_report`
+  //         callback (produced on prepareThread) never deadlocks joining prepareThread;
+  //     (2) External GUI-thread teardown sequences terminal `completed` and guarantees
+  //         ZERO user callbacks fire after `session.reset()` returns.
   {
+    // Part 1: Direct reentrant teardown from a SUCCESSFUL `live_compile_report` callback.
     std::unique_ptr<gr::LiveSession> session;
-    std::mutex syncMu;
-    std::condition_variable syncCv;
-    bool triggerClose = false;
-    bool closeDone = false;
-    std::atomic<bool> sawCompileReport{false};
-
-    std::thread guiThread([&]() {
-      std::unique_lock lock(syncMu);
-      syncCv.wait(lock, [&] { return triggerClose; });
-      lock.unlock();
-      session.reset();
-      {
-        std::lock_guard doneLock(syncMu);
-        closeDone = true;
-      }
-      syncCv.notify_all();
-    });
-
+    std::atomic<bool> sawOkReport{false};
+    std::atomic<bool> reentrantClosed{false};
     gr::LiveOptions opts;
     opts.target = gr::PresentTarget::texture();
     opts.sampleRate = 48000;
@@ -1335,30 +1324,71 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     opts.extraDescriptorsJson = testLiveDescriptors().dump();
     opts.onMessage = [&](const std::string& text) {
       Json m = Json::parse(text);
-      if (m.value("type", std::string()) == "live_compile_report" &&
-          !sawCompileReport.exchange(true, std::memory_order_acq_rel)) {
-        // Trigger synchronous teardown on the GUI thread and wait for it to finish!
-        // Because `compileOnWorker` invokes `onMessage` strictly AFTER dropping
-        // SessionToken::Guard, `guiThread`'s `session.reset()` -> `token->drain()`
-        // completes immediately with zero deadlock.
-        {
-          std::lock_guard lock(syncMu);
-          triggerClose = true;
-        }
-        syncCv.notify_all();
-        std::unique_lock lock(syncMu);
-        syncCv.wait(lock, [&] { return closeDone; });
+      if (m.value("type", std::string()) == "live_compile_report" && m.value("ok", false) &&
+          !sawOkReport.exchange(true, std::memory_order_acq_rel)) {
+        session.reset();
+        reentrantClosed.store(true, std::memory_order_release);
       }
     };
     std::string err;
     session = runner.openLive(opts, &err);
-    require(session != nullptr, "SC1 openLive failed: " + err);
-    // Send a failing compile so `live_compile_report` emits directly from the worker thread
-    // (NOT from prepareThread, so guiThread can join prepareThread without self-join!).
-    session->update(Json{{"nodes", Json::array()}, {"edges", Json::array()}}.dump());
-    guiThread.join();
-    require(sawCompileReport.load(std::memory_order_acquire) && closeDone,
-            "SC1: synchronous teardown from worker onMessage did not complete cleanly");
+    require(session != nullptr, "SC1/AC2_2 part 1 openLive failed: " + err);
+    const Json okAudioGraph = {
+        {"nodes",
+         Json::array({
+             {{"id", "tone"}, {"type", "live.Oscillator"}, {"properties", {{"frequency", 440.0}, {"amplitude", 0.3}}}},
+             {{"id", "aout"}, {"type", "live.AudioOut"}, {"properties", Json::object()}},
+         })},
+        {"edges",
+         Json::array({
+             {{"id", "e1"}, {"source", "tone"}, {"sourceHandle", "output"}, {"target", "aout"}, {"targetHandle", "audio"}},
+         })},
+    };
+    session->update(okAudioGraph.dump());
+    const auto dl1 = Clock::now() + 5s;
+    while (!reentrantClosed.load(std::memory_order_acquire) && Clock::now() < dl1) {
+      std::this_thread::sleep_for(5ms);
+    }
+    require(reentrantClosed.load(std::memory_order_acquire),
+            "AC2_2/SC2_2: reentrant teardown from successful live_compile_report deadlocked or did not fire");
+
+    // Part 2: GUI-thread teardown sequences terminal `completed` and guarantees
+    //         ZERO callbacks arrive after `session.reset()` returns.
+    std::atomic<bool> sawReport2{false};
+    std::atomic<bool> sawTerminal{false};
+    std::atomic<bool> afterClose{false};
+    std::atomic<int> postCloseCallbacks{0};
+    gr::LiveOptions opts2;
+    opts2.target = gr::PresentTarget::texture();
+    opts2.sampleRate = 48000;
+    opts2.audio = gr::AudioBackend::Null;
+    opts2.extraDescriptorsJson = testLiveDescriptors().dump();
+    opts2.onMessage = [&](const std::string& text) {
+      if (afterClose.load(std::memory_order_acquire)) {
+        postCloseCallbacks.fetch_add(1, std::memory_order_relaxed);
+      }
+      Json m = Json::parse(text);
+      if (m.value("type", std::string()) == "live_compile_report" && m.value("ok", false)) {
+        sawReport2.store(true, std::memory_order_release);
+      } else if (m.value("type", std::string()) == "job_update" && m.value("status", std::string()) == "completed") {
+        sawTerminal.store(true, std::memory_order_release);
+      }
+    };
+    auto session2 = runner.openLive(opts2, &err);
+    require(session2 != nullptr, "SC2_2 part 2 openLive failed: " + err);
+    session2->update(okAudioGraph.dump());
+    const auto dl2 = Clock::now() + 5s;
+    while (!sawReport2.load(std::memory_order_acquire) && Clock::now() < dl2) {
+      std::this_thread::sleep_for(5ms);
+    }
+    require(sawReport2.load(std::memory_order_acquire), "SC2_2 part 2 never received ok compile report");
+    session2.reset();
+    afterClose.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(40ms);
+    require(sawTerminal.load(std::memory_order_acquire),
+            "AC2_3/SC2_2: terminal completed job_update was not delivered before ~LiveSession() returned");
+    require(postCloseCallbacks.load(std::memory_order_relaxed) == 0,
+            "AC2_3/SC2_2: user onMessage callback fired AFTER ~LiveSession() returned");
   }
 
   std::cout << "  PASS\n";

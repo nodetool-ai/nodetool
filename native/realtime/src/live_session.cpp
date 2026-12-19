@@ -569,10 +569,17 @@ struct LiveSession::Impl {
         const double callbackSeconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (flushRequested.exchange(false, std::memory_order_acq_rel)) {
-            // Section 17: a device change flushes the ring and starts a new clock anchor.
+            // Section 17 & SC2_6: a device change flushes the ring and starts a
+            // new clock anchor; consume any pending transport boundary <= end in
+            // the same transition so clockGeneration bumps once (preserving any
+            // strictly newer boundary > end).
             const auto end = ring->readableEnd();
             callback.flushedFrames += static_cast<std::uint64_t>(end - ring->readFloor());
             ring->release(end);
+            auto pendingBoundary = flushThroughFrame.load(std::memory_order_acquire);
+            if (pendingBoundary >= 0 && pendingBoundary <= end) {
+                (void)flushThroughFrame.compare_exchange_strong(pendingBoundary, -1, std::memory_order_acq_rel);
+            }
             primed = false;
             ++callback.clockGeneration;
             clockGeneration.store(callback.clockGeneration, std::memory_order_release);
@@ -631,6 +638,9 @@ struct LiveSession::Impl {
         callback.clockStreamSeconds = static_cast<double>(streamPos) / static_cast<double>(config.sampleRate);
         callback.hasClockAnchor = true;
         callbackStats.store(callback);
+        if (hooks.deviceCallbackSamples) {
+            hooks.deviceCallbackSamples(hooks.user, out.data(), static_cast<std::uint32_t>(frames));
+        }
     }
     // ---- device notification thread ----
     static void notify(void* user, audio::PlaybackDevice::Notification notification) {
