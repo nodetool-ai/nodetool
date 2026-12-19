@@ -1,0 +1,3078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Disableton Live 98 - Rondo alla Torture (Hardstyle Remix) FINAL_Final2.als</title>
+  <!-- Served inside the full-screen frame at /disableton, which owns the
+       page's title, description and share image. -->
+  <meta name="robots" content="noindex" />
+  <link rel="canonical" href="https://nodetool.ai/disableton" />
+  <style>
+    /* ============================================================
+       WINDOWS 98 CLASSIC CHROME DESIGN SYSTEM
+       ============================================================ */
+    :root {
+      --win-bg: #c0c0c0;
+      --win-light: #ffffff;
+      --win-mid: #dfdfdf;
+      --win-shadow: #808080;
+      --win-dark: #404040;
+      --win-black: #000000;
+      --win-navy: #000080;
+      --win-blue: #1084d0;
+      --lcd-bg: #101610;
+      --lcd-amber: #ffaa22;
+      --lcd-green: #33ff44;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #008080;
+      font-family: "Tahoma", "MS Sans Serif", "Segoe UI", Arial, sans-serif;
+      font-size: 11px;
+      color: #000;
+    }
+
+    /* Classic 3D Bevels */
+    .win-raised {
+      background: var(--win-bg);
+      border-top: 2px solid var(--win-light);
+      border-left: 2px solid var(--win-light);
+      border-right: 2px solid var(--win-dark);
+      border-bottom: 2px solid var(--win-dark);
+      box-shadow: inset -1px -1px 0 var(--win-shadow), inset 1px 1px 0 var(--win-mid);
+    }
+
+    .win-sunken {
+      background: var(--win-bg);
+      border-top: 2px solid var(--win-shadow);
+      border-left: 2px solid var(--win-shadow);
+      border-right: 2px solid var(--win-light);
+      border-bottom: 2px solid var(--win-light);
+      box-shadow: inset 1px 1px 0 var(--win-dark);
+    }
+
+    .win-sunken-thin {
+      border-top: 1px solid var(--win-shadow);
+      border-left: 1px solid var(--win-shadow);
+      border-right: 1px solid var(--win-light);
+      border-bottom: 1px solid var(--win-light);
+    }
+
+    .win-btn {
+      background: var(--win-bg);
+      border-top: 2px solid var(--win-light);
+      border-left: 2px solid var(--win-light);
+      border-right: 2px solid var(--win-dark);
+      border-bottom: 2px solid var(--win-dark);
+      box-shadow: inset -1px -1px 0 var(--win-shadow);
+      font-family: inherit;
+      font-size: 11px;
+      color: #000;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 6px;
+      outline: none;
+      white-space: nowrap;
+    }
+
+    .win-btn:hover {
+      background: #cccccc;
+    }
+
+    .win-btn:active, .win-btn.active {
+      border-top: 2px solid var(--win-dark);
+      border-left: 2px solid var(--win-dark);
+      border-right: 2px solid var(--win-light);
+      border-bottom: 2px solid var(--win-light);
+      box-shadow: inset 1px 1px 0 var(--win-shadow);
+      padding-top: 3px;
+      padding-left: 7px;
+      padding-bottom: 1px;
+      padding-right: 5px;
+    }
+
+    /* Main Window */
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    #app-window {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--win-bg);
+      border: 2px solid var(--win-dark);
+      border-top-color: var(--win-light);
+      border-left-color: var(--win-light);
+      transition: transform 0.05s;
+    }
+
+    @keyframes win-shake {
+      0% { transform: translate(0, 0); }
+      25% { transform: translate(-3px, 2px); }
+      50% { transform: translate(3px, -2px); }
+      75% { transform: translate(-2px, -2px); }
+      100% { transform: translate(0, 0); }
+    }
+
+    .shaking {
+      animation: win-shake 0.14s ease-in-out 2;
+    }
+
+    /* Title Bar */
+    .title-bar {
+      background: linear-gradient(90deg, var(--win-navy) 0%, var(--win-blue) 100%);
+      color: #fff;
+      font-weight: bold;
+      padding: 2px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .title-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .title-bar-controls {
+      display: flex;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .title-btn {
+      width: 16px;
+      height: 14px;
+      font-size: 9px;
+      font-weight: bold;
+      padding: 0;
+      line-height: 1;
+    }
+
+    /* Menu Bar */
+    .menu-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1px 4px;
+      border-bottom: 1px solid var(--win-shadow);
+      height: 20px;
+      flex-shrink: 0;
+    }
+
+    .menu-items {
+      display: flex;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+
+    .menu-item {
+      padding: 1px 6px;
+      cursor: pointer;
+    }
+
+    .menu-item:hover {
+      background: var(--win-navy);
+      color: #fff;
+    }
+
+    /* Transport Bar */
+    .transport-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 6px;
+      border-bottom: 2px solid var(--win-shadow);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .logo-badge {
+      background: linear-gradient(180deg, #1b5ec7 0%, #0d3a8a 100%);
+      color: #fff;
+      font-weight: 900;
+      font-style: italic;
+      font-size: 14px;
+      padding: 3px 8px;
+      border: 2px outset #5599ff;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .logo-badge .num98 {
+      color: #ffdd33;
+      font-style: normal;
+    }
+
+    .transport-group {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .transport-btn {
+      width: 28px;
+      height: 26px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .transport-btn.playing {
+      background: #98f098;
+      color: #004400;
+    }
+
+    .transport-btn.loop-on {
+      background: #b0d4ff;
+      color: #000080;
+    }
+
+    /* Dark LCD Readout */
+    .lcd-display {
+      background: var(--lcd-bg);
+      color: var(--lcd-amber);
+      font-family: "Courier New", Consolas, monospace;
+      padding: 2px 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 28px;
+    }
+
+    .lcd-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1.05;
+    }
+
+    .lcd-val {
+      font-size: 13px;
+      font-weight: bold;
+      letter-spacing: 0.8px;
+      text-shadow: 0 0 4px rgba(255, 170, 34, 0.45);
+    }
+
+    .lcd-lbl {
+      font-size: 8.5px;
+      color: #88aa77;
+    }
+
+    .bpm-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      border-left: 1px solid #333;
+      padding-left: 8px;
+    }
+
+    .bpm-mini-btn {
+      width: 14px;
+      height: 14px;
+      font-size: 9px;
+      padding: 0;
+      line-height: 1;
+    }
+
+    /* CPU Meter Bar */
+    .cpu-box {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 6px;
+      background: #141414;
+      color: #ddd;
+      font-family: "Courier New", monospace;
+      font-size: 10px;
+      height: 28px;
+    }
+
+    .cpu-bar-bg {
+      width: 52px;
+      height: 10px;
+      background: #2b2b2b;
+      border: 1px solid #555;
+      overflow: hidden;
+    }
+
+    .cpu-bar-fill {
+      height: 100%;
+      width: 35%;
+      background: linear-gradient(90deg, #22dd22 0%, #eeee22 65%, #ff2222 100%);
+      transition: width 0.2s;
+    }
+
+    .panic-btn {
+      background: linear-gradient(180deg, #ff3333 0%, #aa0000 100%);
+      color: #fff;
+      font-weight: 900;
+      font-size: 11.5px;
+      padding: 3px 9px;
+      height: 26px;
+      border-top: 2px solid #ff9999;
+      border-left: 2px solid #ff9999;
+      border-right: 2px solid #550000;
+      border-bottom: 2px solid #550000;
+      text-shadow: 1px 1px 0 #000;
+      cursor: pointer;
+    }
+
+    .panic-btn:active {
+      border-top: 2px solid #550000;
+      border-left: 2px solid #550000;
+      border-right: 2px solid #ff9999;
+      border-bottom: 2px solid #ff9999;
+    }
+
+    /* ============================================================
+       ARRANGEMENT VIEW (8-BAR SEQUENCER)
+       ============================================================ */
+    .arrangement-panel {
+      flex: 1;
+      min-height: 185px;
+      display: flex;
+      flex-direction: column;
+      margin: 3px;
+      overflow: hidden;
+    }
+
+    .sub-header {
+      background: linear-gradient(90deg, var(--win-navy) 0%, var(--win-blue) 100%);
+      color: #fff;
+      font-weight: bold;
+      padding: 2px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .arr-ruler-row {
+      display: flex;
+      height: 22px;
+      background: var(--win-bg);
+      border-bottom: 1px solid var(--win-shadow);
+      flex-shrink: 0;
+    }
+
+    .arr-corner {
+      width: 168px;
+      min-width: 168px;
+      border-right: 2px solid var(--win-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 5px;
+      font-weight: bold;
+      font-size: 10px;
+      color: #333;
+    }
+
+    .timeline-ruler {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      background: #d4d0c8;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .ruler-bar {
+      border-right: 1px solid #808080;
+      padding: 2px 4px;
+      font-weight: bold;
+      font-size: 10px;
+      color: #111;
+      position: relative;
+    }
+
+    .ruler-bar::after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: 25%;
+      width: 50%;
+      height: 4px;
+      border-left: 1px solid #888;
+      border-right: 1px solid #888;
+    }
+
+    .arr-body {
+      flex: 1;
+      display: flex;
+      overflow-y: auto;
+      overflow-x: hidden;
+      background: #1d2128;
+      position: relative;
+    }
+
+    .track-headers {
+      width: 168px;
+      min-width: 168px;
+      background: var(--win-bg);
+      border-right: 2px solid var(--win-shadow);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .track-header-row {
+      flex: 1;
+      min-height: 26px;
+      display: flex;
+      align-items: center;
+      padding: 0 4px;
+      border-bottom: 1px solid #808080;
+      background: #d4d0c8;
+      gap: 4px;
+    }
+
+    .track-num {
+      font-family: "Courier New", monospace;
+      font-weight: bold;
+      font-size: 9.5px;
+      background: #111;
+      color: #33ff44;
+      padding: 1px 3px;
+    }
+
+    .track-name {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: bold;
+      font-size: 10.5px;
+    }
+
+    .timeline-lanes {
+      flex: 1;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.14) 1px, transparent 1px),
+        linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px);
+      background-size: 12.5% 100%, 3.125% 100%;
+    }
+
+    .track-lane {
+      flex: 1;
+      min-height: 26px;
+      position: relative;
+      border-bottom: 1px solid #303742;
+    }
+
+    .clip {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      border-top: 1px solid rgba(255,255,255,0.75);
+      border-left: 1px solid rgba(255,255,255,0.75);
+      border-right: 1px solid rgba(0,0,0,0.6);
+      border-bottom: 1px solid rgba(0,0,0,0.6);
+      padding: 1px 4px;
+      cursor: pointer;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .clip:hover {
+      filter: brightness(1.1);
+    }
+
+    .roll-open-btn { height: 15px; font-size: 10px; padding: 0 5px; }
+
+    .win-modal.roll-window { width: 1120px; max-width: 97vw; }
+    .roll-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--win-shadow);
+    }
+    .roll-toolbar .win-btn { height: 22px; }
+    .roll-info {
+      flex: 1;
+      min-width: 180px;
+      padding: 2px 6px;
+      font-size: 10.5px;
+      background: #ffffe1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .roll-scroll {
+      margin: 6px;
+      overflow: auto;
+      max-height: 62vh;
+      background: #1d2128;
+    }
+    #roll-canvas { display: block; cursor: crosshair; touch-action: none; }
+    .roll-footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 8px 8px 8px;
+      font-size: 10.5px;
+      color: #333;
+    }
+    .roll-footer .win-btn { margin-left: auto; }
+
+    .sub-header > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .sub-header { gap: 8px; }
+    .hint-short { display: none; }
+
+    .clip { touch-action: none; cursor: grab; }
+    .clip.dragging { cursor: grabbing; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+    .clip.selected { outline: 2px dotted #fff; outline-offset: -3px; }
+
+    .clip-handle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 8px;
+      cursor: ew-resize;
+      background: linear-gradient(90deg, transparent 0, transparent 3px, rgba(0,0,0,0.35) 3px, rgba(0,0,0,0.35) 4px, transparent 4px, transparent 6px, rgba(0,0,0,0.35) 6px);
+      z-index: 3;
+    }
+
+    .clip.disabled {
+      opacity: 0.22;
+      filter: grayscale(0.9);
+    }
+
+    .clip-title {
+      font-size: 9.5px;
+      font-weight: bold;
+      color: #000;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 1px 0 rgba(255,255,255,0.45);
+      z-index: 2;
+    }
+
+    .clip-wave {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 1px;
+      height: 10px;
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    #playhead, #ruler-playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #ff2222;
+      box-shadow: 0 0 6px #ff0000;
+      left: 0%;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* ============================================================
+       BOTTOM 3-PANEL DOCK
+       ============================================================ */
+    .bottom-dock {
+      height: 224px;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: 1.25fr 1.15fr 0.92fr;
+      gap: 4px;
+      padding: 0 3px 3px 3px;
+    }
+
+    .dock-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* 1. Mixer */
+    .mixer-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 2px;
+      padding: 4px;
+      background: #b0b0b0;
+      overflow: hidden;
+    }
+
+    .mixer-strip {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: var(--win-bg);
+      padding: 3px 2px;
+      gap: 3px;
+    }
+
+    .strip-label {
+      width: 100%;
+      text-align: center;
+      font-size: 8.5px;
+      font-weight: bold;
+      color: #000;
+      padding: 1px 0;
+      border: 1px solid #404040;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .strip-ms {
+      display: flex;
+      gap: 2px;
+      width: 100%;
+      justify-content: center;
+    }
+
+    .ms-btn {
+      width: 17px;
+      height: 15px;
+      font-size: 8.5px;
+      font-weight: bold;
+      padding: 0;
+    }
+
+    .ms-btn.muted {
+      background: #ff3b3b;
+      color: #fff;
+    }
+
+    .ms-btn.soloed {
+      background: #ffdd33;
+      color: #000;
+    }
+
+    .strip-controls {
+      flex: 1;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 2px;
+      width: 100%;
+      min-height: 0;
+    }
+
+    .strip-vu {
+      width: 8px;
+      background: #111;
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 1px;
+      padding: 1px;
+    }
+
+    .strip-vu-seg {
+      flex: 1;
+      background: #252525;
+    }
+
+    .fader-wrap {
+      width: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    input[type="range"].win-fader {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 96px;
+      height: 14px;
+      background: transparent;
+      transform: rotate(-90deg);
+      cursor: pointer;
+    }
+
+    input[type="range"].win-fader::-webkit-slider-runnable-track {
+      height: 4px;
+      background: #404040;
+      border: 1px inset #fff;
+    }
+
+    input[type="range"].win-fader::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px;
+      height: 16px;
+      background: #c0c0c0;
+      border-top: 2px solid #fff;
+      border-left: 2px solid #fff;
+      border-right: 2px solid #404040;
+      border-bottom: 2px solid #404040;
+      margin-top: -6px;
+    }
+
+    /* 2. Shitway & Sons Piano */
+    .piano-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #2b1d12;
+      padding: 5px;
+      gap: 5px;
+    }
+
+    .piano-wood-header {
+      background: linear-gradient(180deg, #5a3418 0%, #3a1f0b 55%, #241205 100%);
+      border: 2px ridge #b8860b;
+      padding: 3px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #f0d080;
+    }
+
+    .piano-brand {
+      font-family: "Georgia", serif;
+      font-style: italic;
+      font-weight: bold;
+      font-size: 15px;
+      text-shadow: 1px 1px 2px #000;
+    }
+
+    .piano-patch-lcd {
+      background: #101910;
+      color: #44ff55;
+      font-family: "Courier New", monospace;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 3px 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .keyboard-wrap {
+      flex: 1;
+      position: relative;
+      display: flex;
+      background: #111;
+      padding: 2px;
+      border: 2px inset #404040;
+      min-height: 76px;
+    }
+
+    .white-key {
+      flex: 1;
+      background: linear-gradient(180deg, #fafafa 0%, #e5e5e5 90%, #cccccc 100%);
+      border: 1px solid #333;
+      border-radius: 0 0 3px 3px;
+      position: relative;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 3px;
+      font-size: 8px;
+      color: #555;
+      z-index: 1;
+    }
+
+    .white-key:hover {
+      background: #eef6ff;
+    }
+
+    .white-key.active {
+      background: linear-gradient(180deg, #66ddff 0%, #1188ee 100%);
+      color: #000;
+      font-weight: bold;
+    }
+
+    .black-key {
+      position: absolute;
+      top: 2px;
+      width: 4.5%;
+      height: 58%;
+      background: linear-gradient(180deg, #333 0%, #000 100%);
+      border: 1px solid #000;
+      border-radius: 0 0 2px 2px;
+      z-index: 3;
+      cursor: pointer;
+    }
+
+    .black-key:hover {
+      background: #444;
+    }
+
+    .black-key.active {
+      background: linear-gradient(180deg, #ff6666 0%, #cc0000 100%);
+    }
+
+    /* 3. Mastering Assistant PRO */
+    .mastering-body {
+      flex: 1;
+      background: #2b2e35;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .analog-meters {
+      display: flex;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .vu-dial {
+      flex: 1;
+      height: 70px;
+      background: linear-gradient(180deg, #fff6d6 0%, #ebd89c 100%);
+      border: 2px inset #555;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .vu-dial svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .make-worse-btn {
+      width: 100%;
+      padding: 9px 6px;
+      font-family: "Impact", "Arial Black", sans-serif;
+      font-size: 16px;
+      letter-spacing: 1px;
+      color: #fff;
+      background: linear-gradient(180deg, #ff6060 0%, #dd0000 50%, #900000 100%);
+      border-top: 3px solid #ffaaaa;
+      border-left: 3px solid #ffaaaa;
+      border-right: 3px solid #550000;
+      border-bottom: 3px solid #550000;
+      border-radius: 4px;
+      text-shadow: 1px 2px 0 #000;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+    }
+
+    .make-worse-btn:hover {
+      filter: brightness(1.12);
+    }
+
+    .make-worse-btn:active {
+      transform: translateY(1px);
+      border-top: 3px solid #550000;
+      border-left: 3px solid #550000;
+      border-right: 3px solid #ffaaaa;
+      border-bottom: 3px solid #ffaaaa;
+    }
+
+    .worse-readout {
+      width: 100%;
+      background: #111;
+      color: #ffcc00;
+      font-family: "Courier New", monospace;
+      font-weight: bold;
+      font-size: 11px;
+      text-align: center;
+      padding: 3px 4px;
+      border: 1px inset #666;
+    }
+
+    /* ============================================================
+       BOTTOM STATUS BAR
+       ============================================================ */
+    .status-bar {
+      height: 22px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 3px;
+      background: var(--win-bg);
+      border-top: 1px solid var(--win-light);
+    }
+
+    .status-seg {
+      padding: 1px 6px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      font-size: 10.5px;
+      white-space: nowrap;
+    }
+
+    .status-main {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .audio-status-on {
+      color: #006600;
+      font-weight: bold;
+    }
+
+    /* ============================================================
+       MODALS (WINDOWS SECURITY, INFO)
+       ============================================================ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.25);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .win-modal {
+      width: 370px;
+      max-width: 92vw;
+      background: var(--win-bg);
+      box-shadow: 4px 4px 14px rgba(0,0,0,0.55);
+    }
+
+    .modal-content {
+      padding: 14px 16px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+
+    .modal-icon {
+      font-size: 32px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 14px 14px 14px;
+    }
+
+    .modal-actions .win-btn {
+      min-width: 82px;
+      padding: 4px 10px;
+    }
+
+    /* ============================================================
+       BSOD EASTER EGG
+       ============================================================ */
+    #bsod-overlay {
+      position: fixed;
+      inset: 0;
+      background: #0000aa;
+      color: #ffffff;
+      font-family: "Courier New", Consolas, monospace;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 24px;
+      cursor: pointer;
+    }
+
+    #bsod-overlay.active {
+      display: flex;
+    }
+
+    .bsod-box {
+      max-width: 640px;
+      width: 100%;
+      font-size: 16px;
+      line-height: 1.75;
+    }
+
+    .bsod-center {
+      text-align: center;
+    }
+
+    .bsod-badge {
+      background: #c0c0c0;
+      color: #0000aa;
+      font-weight: bold;
+      padding: 2px 12px;
+      display: inline-block;
+      margin-bottom: 24px;
+    }
+
+    .blink-cursor {
+      animation: blink 0.8s steps(2, start) infinite;
+    }
+
+    @keyframes blink {
+      to { visibility: hidden; }
+    }
+
+    /* Muted and soloed-out tracks fade in the arrangement */
+    .track-lane.silent, .track-header-row.silent { opacity: 0.4; }
+
+    /* Menu items are buttons so the keyboard can reach them */
+    button.menu-item {
+      background: none;
+      border: 0;
+      font: inherit;
+      color: inherit;
+    }
+    button.menu-item:focus-visible, .start-item:focus-visible {
+      outline: 1px dotted #000;
+      outline-offset: -2px;
+    }
+
+    /* ============================================================
+       TASKBAR + START MENU
+       ============================================================ */
+    #taskbar {
+      height: 30px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 3px;
+      background: var(--win-bg);
+      border-top: 2px solid var(--win-light);
+      position: relative;
+      z-index: 50;
+    }
+
+    .start-btn {
+      height: 24px;
+      font-weight: bold;
+      font-size: 12px;
+      gap: 4px;
+      padding: 0 6px;
+    }
+
+    .start-btn .flag {
+      display: grid;
+      grid-template-columns: 7px 7px;
+      gap: 1px;
+      transform: skewY(-6deg);
+    }
+    .start-btn .flag i { display: block; width: 7px; height: 6px; }
+
+    .task-tab {
+      height: 24px;
+      max-width: 240px;
+      min-width: 0;
+      flex: 0 1 240px;
+      justify-content: flex-start;
+      gap: 5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: bold;
+    }
+    .task-tab span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+    .tray {
+      margin-left: auto;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 8px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    #start-menu {
+      position: absolute;
+      left: 2px;
+      bottom: 30px;
+      width: 300px;
+      max-width: calc(100vw - 8px);
+      display: none;
+      z-index: 60;
+      box-shadow: 3px 3px 10px rgba(0,0,0,0.45);
+    }
+    #start-menu.open { display: flex; }
+
+    .start-side {
+      width: 26px;
+      background: linear-gradient(0deg, #000080 0%, #1084d0 100%);
+      color: #fff;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      font-weight: 900;
+      font-size: 15px;
+      padding: 8px 0;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+    .start-side .num98 { color: #ffdd33; }
+
+    .start-list { flex: 1; padding: 2px; display: flex; flex-direction: column; }
+
+    .start-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      color: #000;
+      text-decoration: none;
+      font-size: 11.5px;
+      cursor: pointer;
+      background: none;
+      border: 0;
+      font-family: inherit;
+      text-align: left;
+      width: 100%;
+    }
+    .start-item:hover, .start-item:focus-visible { background: var(--win-navy); color: #fff; }
+    .start-item .ico { font-size: 20px; width: 24px; text-align: center; }
+    .start-item small { display: block; font-size: 10px; opacity: 0.75; }
+    .start-sep { height: 0; margin: 3px 2px; border-top: 1px solid var(--win-shadow); border-bottom: 1px solid var(--win-light); }
+
+    /* ============================================================
+       EXPORT PROGRESS
+       ============================================================ */
+    .progress {
+      height: 18px;
+      margin-top: 10px;
+      padding: 2px;
+      display: flex;
+      gap: 2px;
+      background: #fff;
+      overflow: hidden;
+    }
+    .progress i { display: block; width: 9px; flex-shrink: 0; background: var(--win-navy); }
+
+    @media (max-width: 860px) {
+      #app-window { overflow-y: auto; }
+      .arrangement-panel { flex: none; height: 330px; }
+      .bottom-dock { grid-template-columns: 1fr; height: auto; }
+      .dock-panel { min-height: 200px; }
+      .arr-corner, .track-headers { width: 112px; min-width: 112px; }
+      .task-tab { display: none; }
+      .hint-long { display: none; }
+      .hint-short { display: inline; }
+      .status-seg#audio-status { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================
+       MAIN APPLICATION WINDOW
+       ============================================================ -->
+  <div id="app-window">
+
+    <!-- Title Bar -->
+    <div class="title-bar">
+      <div class="title-bar-left">
+        <span>🎹</span>
+        <span>Disableton Live 98 - Rondo alla Torture (Hardstyle Remix) FINAL_Final2.als</span>
+      </div>
+      <div class="title-bar-controls">
+        <button class="win-btn title-btn" onclick="setStatus('Minimize disabled in Trial Version.')">_</button>
+        <button class="win-btn title-btn" onclick="setStatus('Already running at maximum chaos.')">□</button>
+        <button class="win-btn title-btn" onclick="triggerBSOD()">×</button>
+      </div>
+    </div>
+
+    <!-- Menu Bar -->
+    <div class="menu-bar">
+      <div class="menu-items">
+        <button type="button" class="menu-item" onclick="openInfoModal('File', 'Auto-save failed successfully. Your masterpiece exists only in volatile RAM.')"><u>F</u>ile</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('Edit', 'Undo is not available. You must live with your musical decisions.')"><u>E</u>dit</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('View', 'Display locked to 16-bit Windows 98 CRT mode for analog warmth.')"><u>V</u>iew</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('Track', 'All 8 tracks are permanently armed for maximum clipping. To edit the melody, open 🎼 Piano Roll in the piano panel.')"><u>T</u>rack</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('Master', 'Use the giant red MAKE IT WORSE button in the bottom right.')"><u>M</u>aster</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('Plugins', 'Loaded: Shitway & Sons Model D-, SPERM 2 Pro, Mastering Assistant PRO (Cracked).')"><u>P</u>lugins</button>
+        <button type="button" class="menu-item" onclick="openInfoModal('Regret', 'Mozart has been notified of your location.', '🎻')"><u>R</u>egret</button>
+        <button type="button" class="menu-item" onclick="openAbout()"><u>H</u>elp</button>
+      </div>
+    </div>
+
+    <!-- Transport Toolbar -->
+    <div class="transport-bar">
+      <div class="logo-badge">
+        <svg width="20" height="14" viewBox="0 0 22 16" fill="none">
+          <rect x="0" y="1" width="2" height="14" fill="#fff"/>
+          <rect x="4" y="1" width="2" height="14" fill="#fff"/>
+          <rect x="8" y="1" width="2" height="14" fill="#fff"/>
+          <rect x="12" y="1" width="10" height="2" fill="#ffdd33"/>
+          <rect x="12" y="5" width="10" height="2" fill="#ffdd33"/>
+          <rect x="12" y="9" width="10" height="2" fill="#ffdd33"/>
+          <rect x="12" y="13" width="10" height="2" fill="#ffdd33"/>
+        </svg>
+        Disableton Live <span class="num98">98</span>
+      </div>
+
+      <!-- Transport Buttons -->
+      <div class="transport-group">
+        <button class="win-btn transport-btn" id="btn-rewind" title="Rewind">|◀</button>
+        <button class="win-btn transport-btn" id="btn-play" title="Play / Pause (Space)">▶</button>
+        <button class="win-btn transport-btn" id="btn-stop" title="Stop">■</button>
+        <button class="win-btn transport-btn loop-on" id="btn-loop" title="Loop Toggle">↻</button>
+      </div>
+
+      <!-- LCD Readout -->
+      <div class="lcd-display win-sunken">
+        <div class="lcd-block">
+          <div class="lcd-val" id="lcd-pos">001:01:00</div>
+          <div class="lcd-lbl">BAR:BEAT:TICK</div>
+        </div>
+        <div class="bpm-ctrl">
+          <button class="win-btn bpm-mini-btn" id="bpm-down" title="Decrease BPM">-</button>
+          <div class="lcd-block">
+            <div class="lcd-val" id="lcd-bpm">142</div>
+            <div class="lcd-lbl">BPM</div>
+          </div>
+          <button class="win-btn bpm-mini-btn" id="bpm-up" title="Increase BPM">+</button>
+        </div>
+        <div class="lcd-block" style="border-left:1px solid #333; padding-left:8px;">
+          <div class="lcd-val">4/4</div>
+          <div class="lcd-lbl">SIG</div>
+        </div>
+      </div>
+
+      <!-- CPU Meter -->
+      <div class="cpu-box win-sunken">
+        <span id="cpu-text">CPU 38%</span>
+        <div class="cpu-bar-bg">
+          <div class="cpu-bar-fill" id="cpu-bar-fill"></div>
+        </div>
+      </div>
+
+      <!-- Test, Panic, Export -->
+      <div class="transport-group">
+        <button class="win-btn" id="btn-test" style="height:26px; font-weight:bold;" title="Play an instant test sound">🔊 Test</button>
+        <button class="panic-btn" id="btn-panic" title="Stop all sound & reset">PANIC!</button>
+        <button class="win-btn" id="btn-export" style="height:26px; font-weight:bold;">💾 Export WAV</button>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ARRANGEMENT VIEW (8-BAR SEQUENCER)
+         ============================================================ -->
+    <div class="arrangement-panel win-raised">
+      <div class="sub-header">
+        <span>🎼 Arrangement View</span>
+        <span class="hint-long">Click: on/off &nbsp;|&nbsp; Drag: move &nbsp;|&nbsp; Edge: resize &nbsp;|&nbsp; Double-click: add &nbsp;|&nbsp; Del: remove</span>
+        <span class="hint-short">Drag · resize · double-tap: add · hold: delete</span>
+      </div>
+
+      <div class="arr-ruler-row">
+        <div class="arr-corner">
+          <span>TRACKS (8)</span>
+          <span>CH</span>
+        </div>
+        <div class="timeline-ruler" id="timeline-ruler" title="Click to seek">
+          <div class="ruler-bar">1</div>
+          <div class="ruler-bar">2</div>
+          <div class="ruler-bar">3</div>
+          <div class="ruler-bar">4</div>
+          <div class="ruler-bar">5</div>
+          <div class="ruler-bar">6</div>
+          <div class="ruler-bar">7</div>
+          <div class="ruler-bar">8</div>
+          <div id="ruler-playhead"></div>
+        </div>
+      </div>
+
+      <div class="arr-body">
+        <div class="track-headers" id="track-headers"></div>
+        <div class="timeline-lanes" id="timeline-lanes">
+          <div id="playhead"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         BOTTOM 3-PANEL DOCK (MIXER | PIANO | MASTERING)
+         ============================================================ -->
+    <div class="bottom-dock">
+
+      <!-- 1. Mixer -->
+      <div class="dock-panel win-raised">
+        <div class="sub-header">
+          <span>🎚️ Mixer</span>
+          <span>M = Mute | S = Solo</span>
+        </div>
+        <div class="mixer-grid" id="mixer-grid"></div>
+      </div>
+
+      <!-- 2. Shitway & Sons Model D- -->
+      <div class="dock-panel win-raised">
+        <div class="sub-header">
+          <span>🎹 Shitway &amp; Sons Model D-</span>
+          <button type="button" class="win-btn roll-open-btn" id="btn-roll" title="Edit the melody note by note">🎼 Piano Roll</button>
+        </div>
+        <div class="piano-body">
+          <div class="piano-wood-header">
+            <div class="piano-brand">Shitway &amp; Sons</div>
+            <div style="font-size:9px; color:#d8b868; font-weight:bold;">MODEL D-</div>
+          </div>
+          <div class="piano-patch-lcd win-sunken">
+            <span>06 Pain (Adhesived)</span>
+            <span style="color:#88aa88; font-size:9.5px;">POLY: 16</span>
+          </div>
+          <div class="keyboard-wrap" id="piano-keyboard"></div>
+        </div>
+      </div>
+
+      <!-- 3. Mastering Assistant (PRO) -->
+      <div class="dock-panel win-raised">
+        <div class="sub-header">
+          <span>🔥 Mastering Assistant</span>
+          <span style="color:#ffdd33;">PRO</span>
+        </div>
+        <div class="mastering-body">
+          <div class="analog-meters">
+            <div class="vu-dial">
+              <svg viewBox="0 0 120 75">
+                <path d="M 15 62 A 48 48 0 0 1 82 22" fill="none" stroke="#222" stroke-width="3"/>
+                <path d="M 82 22 A 48 48 0 0 1 105 62" fill="none" stroke="#dd0000" stroke-width="4"/>
+                <text x="14" y="20" font-size="9" font-weight="bold" fill="#222">VU</text>
+                <text x="102" y="20" font-size="9" font-weight="bold" fill="#222">L</text>
+                <text x="86" y="42" font-size="8" font-weight="bold" fill="#dd0000">+3dB</text>
+                <line id="needle-l" x1="60" y1="68" x2="22" y2="30" stroke="#111" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="60" cy="68" r="5" fill="#222"/>
+              </svg>
+            </div>
+            <div class="vu-dial">
+              <svg viewBox="0 0 120 75">
+                <path d="M 15 62 A 48 48 0 0 1 82 22" fill="none" stroke="#222" stroke-width="3"/>
+                <path d="M 82 22 A 48 48 0 0 1 105 62" fill="none" stroke="#dd0000" stroke-width="4"/>
+                <text x="14" y="20" font-size="9" font-weight="bold" fill="#222">VU</text>
+                <text x="102" y="20" font-size="9" font-weight="bold" fill="#222">R</text>
+                <text x="86" y="42" font-size="8" font-weight="bold" fill="#dd0000">+3dB</text>
+                <line id="needle-r" x1="60" y1="68" x2="22" y2="30" stroke="#111" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="60" cy="68" r="5" fill="#222"/>
+              </svg>
+            </div>
+          </div>
+
+          <button class="make-worse-btn" id="btn-make-worse">MAKE IT WORSE</button>
+          <div class="worse-readout" id="worse-readout">0% • BYPASSED</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ============================================================
+         BOTTOM STATUS BAR
+         ============================================================ -->
+    <div class="status-bar">
+      <div class="status-seg win-sunken-thin status-main" id="status-text">Ready. Click ▶ Play, 🔊 Test, or press any piano key.</div>
+      <div class="status-seg win-sunken-thin" id="audio-status">Audio: Click ▶ Play or press any piano key</div>
+    </div>
+
+  </div>
+
+  <!-- ============================================================
+       TASKBAR + START MENU
+       ============================================================ -->
+  <div id="taskbar">
+    <button type="button" class="win-btn start-btn" id="btn-start" aria-haspopup="menu" aria-expanded="false">
+      <span class="flag" aria-hidden="true"><i style="background:#ff3b1f"></i><i style="background:#21b14b"></i><i style="background:#1d6ff2"></i><i style="background:#ffc90e"></i></span>
+      Start
+    </button>
+    <button type="button" class="win-btn task-tab active" onclick="setStatus('You are already looking at it. That is the problem.')">
+      <span aria-hidden="true">🎹</span><span>Disableton Live 98</span>
+    </button>
+    <div class="tray win-sunken-thin">
+      <span title="Volume: yes" aria-hidden="true">🔊</span>
+      <span id="status-clock">12:00 PM</span>
+    </div>
+
+    <div id="start-menu" class="win-raised" role="menu" aria-label="Start">
+      <div class="start-side" aria-hidden="true">NodeTool <span class="num98">98</span></div>
+      <div class="start-list">
+        <a class="start-item" role="menuitem" href="/download" target="_top"><span class="ico" aria-hidden="true">💿</span><span>Download NodeTool<small>The real studio. Free and open source.</small></span></a>
+        <a class="start-item" role="menuitem" href="/demo" target="_top"><span class="ico" aria-hidden="true">🖥️</span><span>Try the live demo<small>A timeline editor that does not crash.</small></span></a>
+        <a class="start-item" role="menuitem" href="https://github.com/nodetool-ai/nodetool" target="_blank" rel="noopener"><span class="ico" aria-hidden="true">⭐</span><span>Star NodeTool on GitHub</span></a>
+        <a class="start-item" role="menuitem" href="https://discord.gg/WmQTWZRcYE" target="_blank" rel="noopener"><span class="ico" aria-hidden="true">💬</span><span>Join the Discord<small>Post your worst mix.</small></span></a>
+        <div class="start-sep" role="separator"></div>
+        <button type="button" class="start-item" role="menuitem" onclick="closeStartMenu(); openAbout()"><span class="ico" aria-hidden="true">❓</span><span>About Disableton Live 98</span></button>
+        <a class="start-item" role="menuitem" href="/" target="_top"><span class="ico" aria-hidden="true">🔌</span><span>Shut Down...<small>Back to nodetool.ai</small></span></a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       WINDOWS SECURITY MODAL (SNARE.EXE)
+       ============================================================ -->
+  <div class="modal-backdrop" id="security-modal">
+    <div class="win-modal win-raised">
+      <div class="title-bar">
+        <div class="title-bar-left"><span>🛡️</span><span>Windows Security</span></div>
+        <div class="title-bar-controls">
+          <button class="win-btn title-btn" onclick="resolveSecurity('deny')">×</button>
+        </div>
+      </div>
+      <div class="modal-content">
+        <div class="modal-icon">⚠️</div>
+        <div style="font-size:11.5px; line-height:1.45;">
+          <div style="font-weight:bold; margin-bottom:6px;">Snare.exe is trying to access the mix.</div>
+          <div style="margin-bottom:8px;">Do you want to allow this snare drum?</div>
+          <div style="color:#444; font-size:10.5px;">Publisher: <strong>Unknown</strong><br/>Path: C:\LimeWire\Snare.exe</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="win-btn" onclick="resolveSecurity('once')">Allow Once</button>
+        <button class="win-btn" onclick="resolveSecurity('all')">Allow All</button>
+        <button class="win-btn" onclick="resolveSecurity('deny')">Deny</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       PIANO ROLL LITE (TRIAL)
+       ============================================================ -->
+  <div class="modal-backdrop" id="roll-modal">
+    <div class="win-modal win-raised roll-window" role="dialog" aria-label="Piano Roll Lite">
+      <div class="title-bar">
+        <div class="title-bar-left"><span>🎼</span><span>Piano Roll Lite 98 (Trial) - 01 Shitway &amp; Sons</span></div>
+        <div class="title-bar-controls">
+          <button class="win-btn title-btn" onclick="closePianoRoll()" aria-label="Close piano roll">×</button>
+        </div>
+      </div>
+      <div class="roll-toolbar">
+        <button type="button" class="win-btn" id="roll-play">▶ Play</button>
+        <button type="button" class="win-btn" id="roll-ai" title="Generative AI. Generates notes.">🤖 AI Compose</button>
+        <button type="button" class="win-btn" id="roll-quantize" title="Industry-standard quantize">Quantize</button>
+        <button type="button" class="win-btn" id="roll-clear">Clear</button>
+        <button type="button" class="win-btn" id="roll-reset" title="Put Mozart back">Restore Mozart</button>
+        <span class="roll-info win-sunken-thin" id="roll-info">Click: add or remove a note. Drag: paint. One note per step (polyphony is a Pro feature).</span>
+      </div>
+      <div class="roll-scroll win-sunken">
+        <canvas id="roll-canvas" aria-label="Piano roll grid, 8 bars by 16 steps"></canvas>
+      </div>
+      <div class="roll-footer">
+        <span id="roll-count">0 notes</span>
+        <span>Trial: 30 days left (since 1998)</span>
+        <button type="button" class="win-btn" onclick="closePianoRoll()" style="min-width:82px; padding:4px 10px;">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       GENERIC INFO / EXPORT MODAL
+       ============================================================ -->
+  <div class="modal-backdrop" id="info-modal">
+    <div class="win-modal win-raised">
+      <div class="title-bar">
+        <div class="title-bar-left"><span id="info-modal-title">Disableton Live 98</span></div>
+        <div class="title-bar-controls">
+          <button class="win-btn title-btn" onclick="closeInfoModal()">×</button>
+        </div>
+      </div>
+      <div class="modal-content">
+        <div class="modal-icon" id="info-modal-icon">ℹ️</div>
+        <div id="info-modal-body" style="font-size:11.5px; line-height:1.45;"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="win-btn" onclick="closeInfoModal()">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       BSOD EASTER EGG
+       ============================================================ -->
+  <div id="bsod-overlay">
+    <div class="bsod-box">
+      <div class="bsod-center">
+        <div class="bsod-badge">Disableton Live 98</div>
+      </div>
+      <p>A fatal exception 0E has occurred in MOZART.DLL.</p>
+      <p>The composer has requested that you stop.</p>
+      <p style="margin-top:28px;">Press any key to disregard his wishes <span class="blink-cursor">_</span></p>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       TRACK & ARRANGEMENT DATA (8 TRACKS, 8 BARS)
+       ============================================================ */
+    const TRACKS = [
+      {
+        id: 0, num: '01', name: 'Shitway & Sons', short: 'PIANO', color: '#42c8ff',
+        vol: 0.85, muted: false, solo: false,
+        clips: [
+          { start: 0, len: 2, title: 'Turkish March', active: true },
+          { start: 2, len: 2, title: 'Breakdown', active: true },
+          { start: 4, len: 2, title: 'Alla Turka...', active: true },
+          { start: 6, len: 2, title: 'End of Death', active: true }
+        ]
+      },
+      {
+        id: 1, num: '02', name: 'Kick (Clipped)', short: 'KICK', color: '#ff5c42',
+        vol: 0.92, muted: false, solo: false,
+        clips: [
+          { start: 1, len: 3, title: 'Hardstyle Kick', active: true },
+          { start: 4, len: 4, title: 'Hardstyle Kick', active: true }
+        ]
+      },
+      {
+        id: 2, num: '03', name: 'Snare.exe', short: 'SNARE', color: '#ffe042',
+        vol: 0.80, muted: false, solo: false,
+        clips: [
+          { start: 2, len: 2, title: 'Snare.exe', active: true },
+          { start: 4, len: 4, title: 'Snare.exe', active: true }
+        ]
+      },
+      {
+        id: 3, num: '04', name: 'Hi-Hats', short: 'HATS', color: '#c8b842',
+        vol: 0.68, muted: false, solo: false,
+        clips: [
+          { start: 1, len: 3, title: 'Hi-Hats', active: true },
+          { start: 4, len: 4, title: 'Hi-Hats', active: true }
+        ]
+      },
+      {
+        id: 4, num: '05', name: 'SPERM 2 Pro', short: 'BASS', color: '#9c7aff',
+        vol: 0.85, muted: false, solo: false,
+        clips: [
+          { start: 2, len: 2, title: 'Bass boosted', active: true },
+          { start: 4, len: 4, title: 'Bass boosted', active: true }
+        ]
+      },
+      {
+        id: 5, num: '06', name: 'Recorder', short: 'FLUTE', color: '#58e068',
+        vol: 0.62, muted: false, solo: false,
+        clips: [
+          { start: 5, len: 1, title: 'Solo FINAL', active: true },
+          { start: 6, len: 1, title: 'Solo FINAL 2', active: true }
+        ]
+      },
+      {
+        id: 6, num: '07', name: 'Air Horn', short: 'HORN', color: '#ff6ec7',
+        vol: 0.72, muted: false, solo: false,
+        clips: [
+          { start: 1, len: 1, title: 'Airhorn.mp3', active: true },
+          { start: 3, len: 1, title: 'Airhorn.mp3', active: true },
+          { start: 6, len: 1, title: 'Airhorn.mp3', active: true }
+        ]
+      },
+      {
+        id: 7, num: '08', name: '56k Modem', short: '56K', color: '#42f0e8',
+        vol: 0.50, muted: false, solo: false,
+        clips: [
+          { start: 0, len: 1, title: '56k.wav', active: true },
+          { start: 7, len: 1, title: 'Goodbye.wav', active: true }
+        ]
+      }
+    ];
+
+    /* Rondo Alla Turca (Turkish March) in A minor — 8 bars x 16 sixteenth notes */
+    const TURKISH_MARCH = [
+      // Bar 1
+      { 0:71, 1:69, 2:68, 3:69, 4:72, 8:74, 9:72, 10:71, 11:72, 12:76 },
+      // Bar 2
+      { 0:77, 1:76, 2:75, 3:76, 4:83, 5:81, 6:80, 7:81, 8:83, 9:81, 10:80, 11:81, 12:84 },
+      // Bar 3
+      { 0:81, 2:84, 4:83, 6:81, 8:79, 10:81, 12:83, 14:81 },
+      // Bar 4
+      { 0:79, 2:78, 4:76, 8:71, 10:72, 12:74, 14:76 },
+      // Bar 5
+      { 0:71, 1:69, 2:68, 3:69, 4:72, 6:72, 8:74, 9:72, 10:71, 11:72, 12:76, 14:76 },
+      // Bar 6
+      { 0:77, 1:76, 2:75, 3:76, 4:83, 5:81, 6:80, 7:81, 8:83, 9:81, 10:80, 11:81, 12:84, 14:81 },
+      // Bar 7
+      { 0:76, 2:76, 4:77, 6:76, 8:74, 10:72, 12:71, 14:69 },
+      // Bar 8
+      { 0:69, 2:72, 4:76, 6:81, 8:76, 10:74, 12:72, 14:69 }
+    ];
+
+    const BASS_ROOTS = [45, 45, 48, 48, 50, 50, 52, 45]; // A2, C3, D3, E3
+
+    /* ============================================================
+       AUDIO ENGINE STATE (GUARANTEED-AUDIBLE ARCHITECTURE)
+       ============================================================ */
+    let ctx = null;
+    let masterInput = null;
+    let masterShaper = null;
+    let masterEQ = null;
+    let masterCompressor = null;
+    let masterGain = null;
+    let masterAnalyser = null;
+    let analyserData = null;
+    let trackGains = [];
+
+    let trackLevels = new Array(8).fill(0);
+    let dialL = 0;
+    let dialR = 0;
+
+    let isPlaying = false;
+    let isLooping = true;
+    let bpm = 142;
+    let currentStep = 0; // 0..127
+    let nextNoteTime = 0;
+    let schedulerId = null;
+
+    let worseLevel = 0;
+    const WORSE_MODES = [
+      { label: '0% • BYPASSED', drive: 0, eqGain: 0, cpuBase: 38, msg: 'Mastering bypassed.' },
+      { label: '25% • CRUNCHY', drive: 35, eqGain: 5, cpuBase: 62, msg: 'Added subtle 90s crunch.' },
+      { label: '50% • DEEP FRIED', drive: 110, eqGain: 10, cpuBase: 88, msg: 'Audio headroom eliminated.' },
+      { label: '75% • EAR BLEED', drive: 260, eqGain: 15, cpuBase: 114, msg: 'Optimized for LimeWire.' },
+      { label: '100% • JAIL TIME', drive: 550, eqGain: 20, cpuBase: 142, msg: 'Illegal loudness achieved.' }
+    ];
+
+    let snareAllowed = false;
+    let exporting = false;
+    let securityModalOpen = false;
+    let bsodActive = false;
+    let bsodBuzzOsc = null;
+    let bsodBuzzGain = null;
+
+    /* ============================================================
+       WAVE SHAPER CURVES (VALID LINEAR IDENTITY AT 0% DRIVE)
+       ============================================================ */
+    function makeLinearCurve() {
+      const n = 1024;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        curve[i] = (i * 2) / (n - 1) - 1;
+      }
+      return curve;
+    }
+
+    function makeDistortionCurve(amount) {
+      if (!amount || amount <= 0) return makeLinearCurve();
+      const n = 1024;
+      const curve = new Float32Array(n);
+      const deg = Math.PI / 180;
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / (n - 1) - 1;
+        curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+      }
+      return curve;
+    }
+
+    /* ============================================================
+       SYNCHRONOUS USER-GESTURE AUDIO INITIALIZER
+       ============================================================ */
+    // Master Chain:
+    // trackGain -> masterInput -> masterShaper -> masterEQ -> masterCompressor -> masterGain -> masterAnalyser -> ctx.destination
+    // Built on the live context, and again on an OfflineAudioContext for Export WAV.
+    function buildMasterChain() {
+      masterInput = ctx.createGain();
+      masterInput.gain.value = 1.0;
+
+      masterShaper = ctx.createWaveShaper();
+      masterShaper.curve = makeLinearCurve();
+      masterShaper.oversample = '2x';
+
+      masterEQ = ctx.createBiquadFilter();
+      masterEQ.type = 'peaking';
+      masterEQ.frequency.value = 2600;
+      masterEQ.Q.value = 1.5;
+      masterEQ.gain.value = 0;
+
+      masterCompressor = ctx.createDynamicsCompressor();
+      masterCompressor.threshold.value = -4;
+      masterCompressor.knee.value = 4;
+      masterCompressor.ratio.value = 16;
+      masterCompressor.attack.value = 0.002;
+      masterCompressor.release.value = 0.08;
+
+      masterGain = ctx.createGain();
+      masterGain.gain.value = 0.85;
+
+      masterAnalyser = ctx.createAnalyser();
+      masterAnalyser.fftSize = 256;
+      analyserData = new Uint8Array(masterAnalyser.frequencyBinCount);
+
+      masterInput.connect(masterShaper);
+      masterShaper.connect(masterEQ);
+      masterEQ.connect(masterCompressor);
+      masterCompressor.connect(masterGain);
+      masterGain.connect(masterAnalyser);
+      masterAnalyser.connect(ctx.destination);
+
+      trackGains = TRACKS.map(t => {
+        const g = ctx.createGain();
+        g.gain.value = t.vol;
+        g.connect(masterInput);
+        return g;
+      });
+    }
+
+    function ensureAudio() {
+      if (!ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        ctx = new AudioCtx();
+        buildMasterChain();
+        applyWorseDSP();
+      }
+
+      // Synchronously resume inside user gesture
+      if (ctx.state === 'suspended') {
+        ctx.resume();
+      }
+      updateAudioStatusUI();
+      return ctx;
+    }
+
+    function updateAudioStatusUI() {
+      const el = document.getElementById('audio-status');
+      if (!ctx) return;
+      if (ctx.state === 'running') {
+        const khz = (ctx.sampleRate / 1000).toFixed(1);
+        el.textContent = `Audio: RUNNING ${khz} kHz`;
+        el.classList.add('audio-status-on');
+      } else {
+        el.textContent = `Audio: ${ctx.state.toUpperCase()} (Click ▶ Play)`;
+      }
+    }
+
+    function midiToFreq(m) {
+      return 440 * Math.pow(2, (m - 69) / 12);
+    }
+
+    function isTrackAudible(idx, bar) {
+      const t = TRACKS[idx];
+      const anySolo = TRACKS.some(tr => tr.solo);
+      if (anySolo && !t.solo) return false;
+      if (t.muted) return false;
+      return t.clips.some(c => c.active && bar >= c.start && bar < c.start + c.len);
+    }
+
+    /* ============================================================
+       SYNTHESIZERS (NEVER PASS 0 TO exponentialRampToValueAtTime!)
+       ============================================================ */
+    function playPianoNote(midi, time, dur = 0.22) {
+      try {
+        const c = exporting ? ctx : ensureAudio();
+        const t0 = Math.max(time, c.currentTime);
+        const freq = midiToFreq(midi);
+
+        const osc1 = c.createOscillator();
+        const osc2 = c.createOscillator();
+        const env = c.createGain();
+        const g2 = c.createGain();
+
+        osc1.type = 'triangle';
+        osc2.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(freq, t0);
+        osc2.frequency.setValueAtTime(freq, t0);
+        osc2.detune.setValueAtTime(10, t0);
+
+        g2.gain.setValueAtTime(0.32, t0);
+
+        env.gain.setValueAtTime(0.0001, t0);
+        env.gain.linearRampToValueAtTime(0.36, t0 + 0.008);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+        osc1.connect(env);
+        osc2.connect(g2);
+        g2.connect(env);
+        env.connect(trackGains[0]);
+
+        osc1.start(t0);
+        osc2.start(t0);
+        osc1.stop(t0 + dur + 0.02);
+        osc2.stop(t0 + dur + 0.02);
+
+        if (exporting) return;
+        trackLevels[0] = Math.min(1, trackLevels[0] + 0.8);
+        highlightPianoKey(midi, dur * 1000);
+      } catch (e) {
+        console.error('Piano synth error:', e);
+      }
+    }
+
+    function playKick(time) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const osc = ctx.createOscillator();
+        const shaper = ctx.createWaveShaper();
+        const env = ctx.createGain();
+
+        shaper.curve = makeDistortionCurve(90);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(180, t0);
+        osc.frequency.exponentialRampToValueAtTime(42, t0 + 0.10);
+        osc.frequency.exponentialRampToValueAtTime(32, t0 + 0.24);
+
+        env.gain.setValueAtTime(0.95, t0);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+
+        osc.connect(shaper);
+        shaper.connect(env);
+        env.connect(trackGains[1]);
+
+        osc.start(t0);
+        osc.stop(t0 + 0.28);
+        trackLevels[1] = 1.0;
+      } catch (e) {}
+    }
+
+    function playSnare(time) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const len = Math.floor(ctx.sampleRate * 0.16);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+        const noise = ctx.createBufferSource();
+        noise.buffer = buf;
+
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(1000, t0);
+
+        const nEnv = ctx.createGain();
+        nEnv.gain.setValueAtTime(0.7, t0);
+        nEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+
+        noise.connect(hp);
+        hp.connect(nEnv);
+        nEnv.connect(trackGains[2]);
+        noise.start(t0);
+
+        const osc = ctx.createOscillator();
+        const oEnv = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(220, t0);
+        osc.frequency.exponentialRampToValueAtTime(90, t0 + 0.08);
+        oEnv.gain.setValueAtTime(0.55, t0);
+        oEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+
+        osc.connect(oEnv);
+        oEnv.connect(trackGains[2]);
+        osc.start(t0);
+        osc.stop(t0 + 0.10);
+
+        trackLevels[2] = 0.95;
+      } catch (e) {}
+    }
+
+    function playHiHat(time, open = false) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const dur = open ? 0.13 : 0.045;
+        const len = Math.floor(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+        const noise = ctx.createBufferSource();
+        noise.buffer = buf;
+
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(7000, t0);
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(open ? 0.34 : 0.22, t0);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+        noise.connect(hp);
+        hp.connect(env);
+        env.connect(trackGains[3]);
+        noise.start(t0);
+
+        trackLevels[3] = Math.min(1, trackLevels[3] + (open ? 0.7 : 0.45));
+      } catch (e) {}
+    }
+
+    function playBass(midi, time) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const freq = midiToFreq(midi);
+
+        const saw = ctx.createOscillator();
+        const sub = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const env = ctx.createGain();
+
+        saw.type = 'sawtooth';
+        sub.type = 'sine';
+        saw.frequency.setValueAtTime(freq, t0);
+        sub.frequency.setValueAtTime(freq * 0.5, t0);
+
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(800, t0);
+        lp.frequency.exponentialRampToValueAtTime(160, t0 + 0.17);
+
+        env.gain.setValueAtTime(0.6, t0);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
+
+        saw.connect(lp);
+        sub.connect(lp);
+        lp.connect(env);
+        env.connect(trackGains[4]);
+
+        saw.start(t0);
+        sub.start(t0);
+        saw.stop(t0 + 0.21);
+        sub.stop(t0 + 0.21);
+
+        trackLevels[4] = 0.9;
+      } catch (e) {}
+    }
+
+    function playRecorder(midi, time) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+
+        osc.type = 'sine';
+        // Hilariously slightly sharp recorder
+        osc.frequency.setValueAtTime(midiToFreq(midi + 12) * 1.022, t0);
+
+        env.gain.setValueAtTime(0.0001, t0);
+        env.gain.linearRampToValueAtTime(0.22, t0 + 0.02);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.17);
+
+        osc.connect(env);
+        env.connect(trackGains[5]);
+        osc.start(t0);
+        osc.stop(t0 + 0.19);
+
+        trackLevels[5] = 0.75;
+      } catch (e) {}
+    }
+
+    function playAirhorn(time) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const freqs = [392, 493.88, 587.33, 783.99];
+        freqs.forEach(f => {
+          const osc = ctx.createOscillator();
+          const env = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f * 0.92, t0);
+          osc.frequency.linearRampToValueAtTime(f, t0 + 0.045);
+
+          env.gain.setValueAtTime(0.15, t0);
+          env.gain.setValueAtTime(0.15, t0 + 0.26);
+          env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.36);
+
+          osc.connect(env);
+          env.connect(trackGains[6]);
+          osc.start(t0);
+          osc.stop(t0 + 0.38);
+        });
+        trackLevels[6] = 1.0;
+      } catch (e) {}
+    }
+
+    function playModem(time) {
+      try {
+        const t0 = Math.max(time, ctx.currentTime);
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'square';
+        const f1 = 1100 + Math.random() * 1400;
+        const f2 = 650 + Math.random() * 1800;
+        osc.frequency.setValueAtTime(f1, t0);
+        osc.frequency.setValueAtTime(f2, t0 + 0.04);
+        osc.frequency.setValueAtTime(f1 * 0.82, t0 + 0.08);
+
+        env.gain.setValueAtTime(0.14, t0);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+
+        osc.connect(env);
+        env.connect(trackGains[7]);
+        osc.start(t0);
+        osc.stop(t0 + 0.12);
+        trackLevels[7] = 0.72;
+      } catch (e) {}
+    }
+
+    function playWin98Ding() {
+      try {
+        const c = ensureAudio();
+        const t0 = c.currentTime;
+        [880, 1174.66].forEach((freq, i) => {
+          const osc = c.createOscillator();
+          const env = c.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0 + i * 0.07);
+          env.gain.setValueAtTime(0.22, t0 + i * 0.07);
+          env.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.07 + 0.28);
+          osc.connect(env);
+          env.connect(masterGain);
+          osc.start(t0 + i * 0.07);
+          osc.stop(t0 + i * 0.07 + 0.3);
+        });
+      } catch (e) {}
+    }
+
+    function playTestSound() {
+      const c = ensureAudio();
+      const t0 = c.currentTime;
+      // Play a crisp A-minor chord + kick so user immediately hears audio
+      [69, 72, 76, 81].forEach((m, i) => playPianoNote(m, t0 + i * 0.035, 0.35));
+      playKick(t0);
+      setStatus('Test sound played! Audio engine is active.');
+    }
+
+    /* ============================================================
+       SEQUENCER SCHEDULER (8 BARS @ 142 BPM)
+       ============================================================ */
+    function scheduleStep(step, time) {
+      try {
+        const bar = Math.floor(step / 16); // 0..7
+        const sub = step % 16;             // 0..15
+
+        // 01 Shitway & Sons (Turkish March)
+        if (isTrackAudible(0, bar)) {
+          const note = TURKISH_MARCH[bar][sub];
+          if (note) playPianoNote(note, time, 0.20);
+        }
+
+        // 02 Kick (Clipped) — 4-on-the-floor
+        if (isTrackAudible(1, bar) && sub % 4 === 0) {
+          playKick(time);
+        }
+
+        // 03 Snare.exe — beats 2 & 4
+        if (isTrackAudible(2, bar) && (sub === 4 || sub === 12)) {
+          // Trigger Windows Security popup at Bar 3 (bar index 2) if not yet allowed
+          if (bar === 2 && !snareAllowed && !securityModalOpen && !exporting) {
+            securityModalOpen = true;
+            setTimeout(openSecurityModal, 20);
+          } else {
+            playSnare(time);
+          }
+        }
+
+        // 04 Hi-Hats
+        if (isTrackAudible(3, bar)) {
+          if (sub % 4 === 2) playHiHat(time, true);
+          else if (sub % 2 === 0 || bar >= 4) playHiHat(time, false);
+        }
+
+        // 05 SPERM 2 Pro — offbeat hardstyle bass
+        if (isTrackAudible(4, bar) && sub % 4 === 2) {
+          playBass(BASS_ROOTS[bar], time);
+        }
+
+        // 06 Recorder — chaotic melody in bars 6-7 (bar indices 5, 6)
+        if (isTrackAudible(5, bar)) {
+          const note = TURKISH_MARCH[bar][sub];
+          if (note && sub % 2 === 0) playRecorder(note, time);
+        }
+
+        // 07 Air Horn — bars 2, 4, 7 (indices 1, 3, 6)
+        if (isTrackAudible(6, bar) && (sub === 0 || sub === 6 || sub === 10)) {
+          playAirhorn(time);
+        }
+
+        // 08 56k Modem
+        if (isTrackAudible(7, bar) && sub % 2 === 0) {
+          playModem(time);
+        }
+      } catch (e) {
+        console.error('Schedule error:', e);
+      }
+    }
+
+    function scheduler() {
+      if (!ctx || !isPlaying) return;
+      const stepDur = 60 / bpm / 4; // 16th note
+      while (nextNoteTime < ctx.currentTime + 0.1) {
+        scheduleStep(currentStep, nextNoteTime);
+        nextNoteTime += stepDur;
+        currentStep++;
+        if (currentStep >= 128) {
+          if (isLooping) {
+            currentStep = 0;
+          } else {
+            stopPlayback();
+            break;
+          }
+        }
+      }
+    }
+
+    function togglePlay() {
+      ensureAudio();
+      if (isPlaying) {
+        pausePlayback();
+      } else {
+        startPlayback();
+      }
+    }
+
+    function startPlayback() {
+      const c = ensureAudio();
+      if (isPlaying) return;
+      isPlaying = true;
+      nextNoteTime = c.currentTime + 0.03;
+      schedulerId = setInterval(scheduler, 25);
+      const btn = document.getElementById('btn-play');
+      btn.textContent = '❚❚';
+      btn.classList.add('playing');
+      document.getElementById('roll-play').textContent = '❚❚ Pause';
+      setStatus('Playing: Rondo alla Torture (Hardstyle Remix) FINAL_Final2.als');
+    }
+
+    function pausePlayback() {
+      isPlaying = false;
+      clearInterval(schedulerId);
+      const btn = document.getElementById('btn-play');
+      btn.textContent = '▶';
+      btn.classList.remove('playing');
+      document.getElementById('roll-play').textContent = '▶ Play';
+      setStatus('Paused.');
+    }
+
+    function stopPlayback() {
+      pausePlayback();
+      currentStep = 0;
+      updatePlayheadUI(0);
+      setStatus('Stopped.');
+    }
+
+    function panicReset() {
+      stopPlayback();
+      dismissBSOD();
+      worseLevel = 0;
+      applyWorseDSP();
+      setStatus('PANIC! All audio stopped and distortion reset.');
+    }
+
+    /* ============================================================
+       MAKE IT WORSE & BSOD EASTER EGG
+       ============================================================ */
+    function handleMakeItWorse() {
+      ensureAudio();
+      worseLevel++;
+      // Subtle window shake
+      const win = document.getElementById('app-window');
+      win.classList.remove('shaking');
+      void win.offsetWidth;
+      win.classList.add('shaking');
+
+      if (worseLevel >= WORSE_MODES.length) {
+        triggerBSOD();
+        return;
+      }
+      applyWorseDSP();
+    }
+
+    function applyWorseDSP() {
+      const mode = WORSE_MODES[Math.min(worseLevel, WORSE_MODES.length - 1)];
+      document.getElementById('worse-readout').textContent = mode.label;
+      setStatus(mode.msg);
+
+      if (masterShaper && masterEQ) {
+        masterShaper.curve = makeDistortionCurve(mode.drive);
+        masterEQ.gain.setValueAtTime(mode.eqGain, ctx.currentTime);
+      }
+    }
+
+    function triggerBSOD() {
+      pausePlayback();
+      bsodActive = true;
+      document.getElementById('bsod-overlay').classList.add('active');
+
+      // Glitchy frozen-buffer buzz tone for ~1.5s
+      try {
+        const c = ensureAudio();
+        stopBSODBuzz();
+        const t0 = c.currentTime;
+        bsodBuzzOsc = c.createOscillator();
+        bsodBuzzGain = c.createGain();
+        bsodBuzzOsc.type = 'sawtooth';
+        bsodBuzzOsc.frequency.setValueAtTime(110, t0);
+        bsodBuzzOsc.frequency.setValueAtTime(114, t0 + 0.35);
+        bsodBuzzOsc.frequency.setValueAtTime(98, t0 + 0.75);
+
+        bsodBuzzGain.gain.setValueAtTime(0.22, t0);
+        bsodBuzzGain.gain.setValueAtTime(0.22, t0 + 1.35);
+        bsodBuzzGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.55);
+
+        bsodBuzzOsc.connect(bsodBuzzGain);
+        bsodBuzzGain.connect(c.destination);
+        bsodBuzzOsc.start(t0);
+        bsodBuzzOsc.stop(t0 + 1.6);
+      } catch (e) {}
+    }
+
+    function stopBSODBuzz() {
+      try {
+        if (bsodBuzzOsc) {
+          bsodBuzzOsc.stop();
+          bsodBuzzOsc.disconnect();
+          bsodBuzzOsc = null;
+        }
+      } catch (e) {}
+    }
+
+    function dismissBSOD() {
+      if (!bsodActive) return;
+      bsodActive = false;
+      stopBSODBuzz();
+      document.getElementById('bsod-overlay').classList.remove('active');
+      worseLevel = 0;
+      applyWorseDSP();
+      setStatus('Recovered from MOZART.DLL crash. Distortion reset to 0%.');
+    }
+
+    /* ============================================================
+       MODALS
+       ============================================================ */
+    function openSecurityModal() {
+      playWin98Ding();
+      document.getElementById('security-modal').classList.add('open');
+    }
+
+    function resolveSecurity(choice) {
+      securityModalOpen = false;
+      document.getElementById('security-modal').classList.remove('open');
+      if (choice === 'deny') {
+        TRACKS[2].muted = true;
+        updateMuteSoloButtons(2);
+        setStatus('Windows Security blocked Snare.exe.');
+      } else {
+        if (choice === 'all') snareAllowed = true;
+        TRACKS[2].muted = false;
+        updateMuteSoloButtons(2);
+        setStatus('Snare.exe allowed into the mix.');
+      }
+    }
+
+    function openInfoModal(title, body, icon = 'ℹ️') {
+      document.getElementById('info-modal-title').textContent = title;
+      document.getElementById('info-modal-body').innerHTML = body;
+      document.getElementById('info-modal-icon').textContent = icon;
+      document.getElementById('info-modal').classList.add('open');
+    }
+
+    function closeInfoModal() {
+      document.getElementById('info-modal').classList.remove('open');
+    }
+
+    function openAbout() {
+      openInfoModal(
+        'About Disableton Live 98',
+        `<strong>Disableton Live 98</strong><br/>Version 98.0.1 (Trial). Licensed to: nobody.<br/><br/>
+         Press ▶ Play or Spacebar. Play the piano with your mouse or keys A to K.
+         Allow Snare.exe when Windows asks. Drag clips to move them, drag their right edge to resize,
+         double-click an empty bar to add one, and press Delete, right-click or long-press to remove one.
+         Open 🎼 Piano Roll (or double-click a piano clip) to rewrite Mozart note by note.
+         Then press MAKE IT WORSE until it is.<br/><br/>
+         Made by the people behind <a href="/" target="_top">NodeTool</a>, the open-source AI studio
+         that does not crash on bar 3.<br/><br/>
+         <span style="color:#444; font-size:10.5px;">A joke. Not affiliated with Ableton, Steinway &amp; Sons,
+         Xfer Records or Microsoft. The music is Mozart's, who is not affiliated with any of this.</span>`,
+        '🎹'
+      );
+    }
+
+    function toggleStartMenu(force) {
+      const menu = document.getElementById('start-menu');
+      const btn = document.getElementById('btn-start');
+      const open = typeof force === 'boolean' ? force : !menu.classList.contains('open');
+      menu.classList.toggle('open', open);
+      btn.classList.toggle('active', open);
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) {
+        playWin98Ding();
+        const first = menu.querySelector('.start-item');
+        if (first) first.focus();
+      }
+    }
+
+    function closeStartMenu() {
+      toggleStartMenu(false);
+    }
+
+    /* ============================================================
+       EXPORT WAV (REALLY RENDERS THE LOOP, IN GENUINE POTATO QUALITY)
+       ============================================================ */
+    const EXPORT_NAME = 'Rondo_alla_Torture_FINAL_Final2.wav';
+    const EXPORT_RATE = 22050;
+
+    async function renderLoop() {
+      const stepDur = 60 / bpm / 4;
+      const seconds = 128 * stepDur + 0.6;
+      const off = new OfflineAudioContext(1, Math.ceil(seconds * EXPORT_RATE), EXPORT_RATE);
+
+      // Point the synths at the offline context, schedule all 128 steps,
+      // then hand the live engine back before rendering starts.
+      const live = { ctx, masterInput, masterShaper, masterEQ, masterCompressor, masterGain, masterAnalyser, analyserData, trackGains };
+      exporting = true;
+      try {
+        ctx = off;
+        buildMasterChain();
+        masterShaper.curve = makeDistortionCurve(WORSE_MODES[Math.min(worseLevel, WORSE_MODES.length - 1)].drive);
+        masterEQ.gain.value = WORSE_MODES[Math.min(worseLevel, WORSE_MODES.length - 1)].eqGain;
+        for (let step = 0; step < 128; step++) scheduleStep(step, 0.02 + step * stepDur);
+      } finally {
+        exporting = false;
+        ({ ctx, masterInput, masterShaper, masterEQ, masterCompressor, masterGain, masterAnalyser, analyserData, trackGains } = live);
+      }
+      return off.startRendering();
+    }
+
+    // 8-bit unsigned mono PCM, as the export dialog promised.
+    function encodeWav8(buffer) {
+      const samples = buffer.getChannelData(0);
+      const out = new DataView(new ArrayBuffer(44 + samples.length));
+      const text = (o, str) => { for (let i = 0; i < str.length; i++) out.setUint8(o + i, str.charCodeAt(i)); };
+      text(0, 'RIFF'); out.setUint32(4, 36 + samples.length, true); text(8, 'WAVE');
+      text(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+      out.setUint32(24, buffer.sampleRate, true); out.setUint32(28, buffer.sampleRate, true);
+      out.setUint16(32, 1, true); out.setUint16(34, 8, true);
+      text(36, 'data'); out.setUint32(40, samples.length, true);
+      for (let i = 0; i < samples.length; i++) {
+        const v = Math.max(-1, Math.min(1, samples[i]));
+        out.setUint8(44 + i, Math.round((v + 1) * 127.5));
+      }
+      return new Blob([out], { type: 'audio/wav' });
+    }
+
+    function formatSize(bytes) {
+      return bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    }
+
+    const COUNTDOWN = ['3 days, 14 hours', '2 days, 6 hours', '9 hours', '47 minutes', '12 seconds', '-3 seconds'];
+
+    async function exportWav() {
+      if (isPlaying) pausePlayback();
+      openInfoModal(
+        'Export WAV',
+        `<strong>Rendering:</strong> ${EXPORT_NAME}<br/><br/>
+         Format: 8-bit Mono, 22 kHz (Potato Quality)<br/>
+         Estimated file size: <strong>4.20 GB</strong><br/>
+         Time remaining: <strong id="export-eta">${COUNTDOWN[0]}</strong>
+         <div class="progress win-sunken" id="export-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>`,
+        '💾'
+      );
+      setStatus('Exporting. Please do not breathe on the computer.');
+
+      const rendering = renderLoop();
+      const bar = document.getElementById('export-progress');
+      const eta = document.getElementById('export-eta');
+      const blocks = Math.max(1, Math.floor((bar.clientWidth - 4) / 11));
+      for (let i = 1; i <= blocks; i++) {
+        await new Promise(r => setTimeout(r, i === blocks - 1 ? 700 : 1800 / blocks));
+        if (!document.getElementById('info-modal').classList.contains('open')) {
+          setStatus('Export cancelled. The world is safe for now.');
+          return;
+        }
+        bar.appendChild(document.createElement('i'));
+        bar.setAttribute('aria-valuenow', String(Math.round((i / blocks) * 100)));
+        eta.textContent = COUNTDOWN[Math.min(COUNTDOWN.length - 1, Math.floor((i / blocks) * COUNTDOWN.length))];
+      }
+
+      try {
+        const wav = encodeWav8(await rendering);
+        const url = URL.createObjectURL(wav);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = EXPORT_NAME;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        document.getElementById('info-modal-body').innerHTML =
+          `<strong>Export complete.</strong><br/><br/>
+           Saved ${EXPORT_NAME}<br/>
+           Actual file size: <strong>${formatSize(wav.size)}</strong>. We rounded up.<br/><br/>
+           Send it to someone you no longer wish to know.`;
+        setStatus(`Exported ${EXPORT_NAME} (${formatSize(wav.size)}).`);
+      } catch (e) {
+        console.error('Export failed:', e);
+        document.getElementById('info-modal-body').textContent =
+          'Export failed successfully. Your browser refused to render this. Respect.';
+      }
+    }
+
+    function setStatus(msg) {
+      document.getElementById('status-text').textContent = msg;
+    }
+
+    /* ============================================================
+       UI BUILDERS
+       ============================================================ */
+    /* ============================================================
+       PIANO ROLL LITE: one note per 16th step, C4 to C6, drawn on a
+       canvas. Edits TURKISH_MARCH, which the piano and the recorder
+       play and Export WAV renders.
+       ============================================================ */
+    const MOZART = TURKISH_MARCH.map(bar => ({ ...bar }));
+    const ROLL_LOW = 60;
+    const ROLL_HIGH = 86;
+    const ROLL_ROWS = ROLL_HIGH - ROLL_LOW + 1;
+    const ROLL_KEYS_W = 34;
+    const ROLL_ROW_H = 13;
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const A_MINOR = [57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86];
+    let rollOpen = false;
+    let rollCellW = 8;
+
+    function rollNoteAt(step) {
+      return TURKISH_MARCH[Math.floor(step / 16)][step % 16];
+    }
+
+    function setRollNote(step, midi) {
+      const bar = TURKISH_MARCH[Math.floor(step / 16)];
+      if (midi == null) delete bar[step % 16];
+      else bar[step % 16] = midi;
+    }
+
+    function drawPianoRoll() {
+      const canvas = document.getElementById('roll-canvas');
+      const scroll = canvas.parentElement;
+      rollCellW = Math.max(8, (scroll.clientWidth - ROLL_KEYS_W) / 128);
+      const w = Math.ceil(ROLL_KEYS_W + rollCellW * 128);
+      const h = ROLL_ROW_H * ROLL_ROWS;
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
+      const g = canvas.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Rows: black-key rows darker, a line under every C.
+      for (let r = 0; r < ROLL_ROWS; r++) {
+        const midi = ROLL_HIGH - r;
+        const black = NOTE_NAMES[midi % 12].length > 1;
+        g.fillStyle = black ? '#191c22' : '#232832';
+        g.fillRect(ROLL_KEYS_W, r * ROLL_ROW_H, rollCellW * 128, ROLL_ROW_H);
+        g.fillStyle = black ? '#222' : '#f4f4f4';
+        g.fillRect(0, r * ROLL_ROW_H, ROLL_KEYS_W, ROLL_ROW_H);
+        g.fillStyle = '#808080';
+        g.fillRect(0, r * ROLL_ROW_H + ROLL_ROW_H - 1, ROLL_KEYS_W, 1);
+        if (midi % 12 === 0) {
+          g.fillStyle = '#000';
+          g.font = 'bold 9px Tahoma, Arial, sans-serif';
+          g.fillText(`C${Math.floor(midi / 12) - 1}`, 3, r * ROLL_ROW_H + 10);
+          g.fillStyle = '#3a4250';
+          g.fillRect(ROLL_KEYS_W, r * ROLL_ROW_H + ROLL_ROW_H - 1, rollCellW * 128, 1);
+        }
+      }
+      // Columns: bars bright, beats dimmer, steps faint.
+      for (let st = 0; st <= 128; st++) {
+        g.fillStyle = st % 16 === 0 ? 'rgba(255,255,255,0.35)' : st % 4 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)';
+        g.fillRect(ROLL_KEYS_W + st * rollCellW, 0, 1, h);
+      }
+      // Notes, dimmed in bars where every piano clip is off.
+      let count = 0;
+      for (let st = 0; st < 128; st++) {
+        const midi = rollNoteAt(st);
+        if (midi == null) continue;
+        count++;
+        const audible = isTrackAudible(0, Math.floor(st / 16));
+        const y = (ROLL_HIGH - Math.min(ROLL_HIGH, Math.max(ROLL_LOW, midi))) * ROLL_ROW_H;
+        const x = ROLL_KEYS_W + st * rollCellW;
+        g.fillStyle = audible ? TRACKS[0].color : '#3d5f70';
+        g.fillRect(x + 1, y + 1, rollCellW - 1, ROLL_ROW_H - 2);
+        g.fillStyle = 'rgba(255,255,255,0.7)';
+        g.fillRect(x + 1, y + 1, rollCellW - 1, 1);
+      }
+      // Playhead
+      const px = ROLL_KEYS_W + (currentStep / 128) * rollCellW * 128;
+      g.fillStyle = '#ff2222';
+      g.fillRect(px, 0, 2, h);
+      document.getElementById('roll-count').textContent = `${count} notes`;
+    }
+
+    function rollCellFromEvent(e) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left - ROLL_KEYS_W;
+      const y = e.clientY - rect.top;
+      if (x < 0) return { step: -1, midi: ROLL_HIGH - Math.floor(y / ROLL_ROW_H) };
+      return {
+        step: Math.min(127, Math.floor(x / rollCellW)),
+        midi: ROLL_HIGH - Math.max(0, Math.min(ROLL_ROWS - 1, Math.floor(y / ROLL_ROW_H)))
+      };
+    }
+
+    function previewNote(midi) {
+      const c = ensureAudio();
+      playPianoNote(midi, c.currentTime, 0.25);
+    }
+
+    function setupPianoRoll() {
+      const canvas = document.getElementById('roll-canvas');
+      let paint = null; // 'add' or 'erase' while dragging
+      let lastStep = -1;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const { step, midi } = rollCellFromEvent(e);
+        if (step < 0) {
+          previewNote(midi);
+          return;
+        }
+        paint = rollNoteAt(step) === midi ? 'erase' : 'add';
+        lastStep = step;
+        setRollNote(step, paint === 'add' ? midi : null);
+        if (paint === 'add') previewNote(midi);
+        canvas.setPointerCapture(e.pointerId);
+        drawPianoRoll();
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!paint) return;
+        const { step, midi } = rollCellFromEvent(e);
+        if (step < 0 || step === lastStep) return;
+        lastStep = step;
+        if (paint === 'add') {
+          setRollNote(step, midi);
+          previewNote(midi);
+        } else if (rollNoteAt(step) != null) {
+          setRollNote(step, null);
+        }
+        drawPianoRoll();
+      });
+      const stop = () => { paint = null; };
+      canvas.addEventListener('pointerup', stop);
+      canvas.addEventListener('pointercancel', stop);
+
+      const info = (msg) => { document.getElementById('roll-info').textContent = msg; };
+      document.getElementById('roll-play').onclick = togglePlay;
+      document.getElementById('roll-ai').onclick = () => {
+        for (let st = 0; st < 128; st++) {
+          setRollNote(st, Math.random() < 0.55 ? A_MINOR[Math.floor(Math.random() * A_MINOR.length)] : null);
+        }
+        info('AI Compose: 128 notes picked at random from A minor. Please credit the AI.');
+        drawPianoRoll();
+      };
+      document.getElementById('roll-quantize').onclick = () => {
+        // Moves every note to the nearest 8th, losing a few on the way.
+        let lost = 0;
+        for (let st = 0; st < 128; st++) {
+          const midi = rollNoteAt(st);
+          if (midi == null || st % 2 === 0) continue;
+          setRollNote(st, null);
+          if (rollNoteAt(st - 1) == null) setRollNote(st - 1, midi);
+          else lost++;
+        }
+        info(`Quantized to 1/8. ${lost} notes did not survive.`);
+        drawPianoRoll();
+      };
+      document.getElementById('roll-clear').onclick = () => {
+        for (let st = 0; st < 128; st++) setRollNote(st, null);
+        info('Cleared. John Cage would be proud.');
+        drawPianoRoll();
+      };
+      document.getElementById('roll-reset').onclick = () => {
+        MOZART.forEach((bar, i) => { TURKISH_MARCH[i] = { ...bar }; });
+        info('Mozart restored. He did not ask to be.');
+        drawPianoRoll();
+      };
+      window.addEventListener('resize', () => { if (rollOpen) drawPianoRoll(); });
+    }
+
+    function openPianoRoll() {
+      rollOpen = true;
+      document.getElementById('roll-modal').classList.add('open');
+      drawPianoRoll();
+      setStatus('Piano Roll Lite opened. Thank you for evaluating this software.');
+    }
+
+    function closePianoRoll() {
+      if (!rollOpen) return;
+      rollOpen = false;
+      document.getElementById('roll-modal').classList.remove('open');
+    }
+
+    /* ============================================================
+       CLIP EDITING: click toggles, drag moves, right edge resizes,
+       double-click an empty bar adds, Delete or right-click removes.
+       Clips snap to whole bars and never overlap on a track.
+       ============================================================ */
+    const NEW_CLIP_TITLES = [
+      'Turkish March (copy)', 'Kick (louder)', 'Snare.exe (1)', 'Hats_new_NEW',
+      'Wobble FINAL', 'Recorder_take37', 'Airhorn (2).mp3', 'Dialup.wav'
+    ];
+    let selectedClip = null; // { track, clip }
+
+    function clipFits(track, clip, start, len) {
+      if (start < 0 || len < 1 || start + len > 8) return false;
+      return track.clips.every(o => o === clip || start + len <= o.start || o.start + o.len <= start);
+    }
+
+    function selectClip(track, clip) {
+      selectedClip = clip ? { track, clip } : null;
+      document.querySelectorAll('.clip.selected').forEach(el => el.classList.remove('selected'));
+      if (clip && clip.el) clip.el.classList.add('selected');
+    }
+
+    function deleteClip(track, clip) {
+      track.clips = track.clips.filter(c => c !== clip);
+      if (selectedClip && selectedClip.clip === clip) selectedClip = null;
+      buildArrangement();
+      setStatus(`Deleted "${clip.title}". Undo is not available.`);
+    }
+
+    function addClip(track, idx, bar) {
+      const clip = { start: bar, len: 1, title: NEW_CLIP_TITLES[idx], active: true };
+      if (!clipFits(track, clip, bar, 1)) return;
+      track.clips.push(clip);
+      track.clips.sort((a, b) => a.start - b.start);
+      buildArrangement();
+      selectClip(track, clip);
+      setStatus(`Added "${clip.title}" at bar ${bar + 1}. Nobody asked for this.`);
+    }
+
+    function makeClipEditable(el, track, clip, lane) {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        selectClip(track, clip);
+        const resizing = e.target.classList.contains('clip-handle');
+        const barWidth = lane.clientWidth / 8;
+        const x0 = e.clientX;
+        const origin = { start: clip.start, len: clip.len };
+        let moved = false;
+        let held = false;
+        // Phones have no Delete key or right-click: a long press removes the clip.
+        const hold = e.pointerType === 'touch'
+          ? setTimeout(() => { held = true; deleteClip(track, clip); }, 650)
+          : null;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('dragging');
+
+        const onMove = (ev) => {
+          const bars = Math.round((ev.clientX - x0) / barWidth);
+          if (Math.abs(ev.clientX - x0) > 4) {
+            moved = true;
+            clearTimeout(hold);
+          }
+          const start = resizing ? origin.start : origin.start + bars;
+          const len = resizing ? origin.len + bars : origin.len;
+          if ((start !== clip.start || len !== clip.len) && clipFits(track, clip, start, len)) {
+            clip.start = start;
+            clip.len = len;
+            el.style.left = `${(start / 8) * 100}%`;
+            el.style.width = `${(len / 8) * 100}%`;
+          }
+        };
+        const onUp = () => {
+          el.removeEventListener('pointermove', onMove);
+          el.removeEventListener('pointerup', onUp);
+          el.removeEventListener('pointercancel', onUp);
+          el.classList.remove('dragging');
+          clearTimeout(hold);
+          if (held) return;
+          if (!moved) {
+            clip.active = !clip.active;
+            el.classList.toggle('disabled', !clip.active);
+            setStatus(`Clip "${clip.title}" ${clip.active ? 'enabled' : 'disabled'}.`);
+          } else if (clip.start !== origin.start || clip.len !== origin.len) {
+            setStatus(`"${clip.title}" now bar ${clip.start + 1} to ${clip.start + clip.len}. Bold choice.`);
+          }
+        };
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointercancel', onUp);
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        deleteClip(track, clip);
+      });
+    }
+
+    function buildArrangement() {
+      const headersEl = document.getElementById('track-headers');
+      const lanesEl = document.getElementById('timeline-lanes');
+      const playhead = document.getElementById('playhead');
+      headersEl.innerHTML = '';
+      lanesEl.innerHTML = '';
+      lanesEl.appendChild(playhead);
+
+      TRACKS.forEach((t, idx) => {
+        const h = document.createElement('div');
+        h.className = 'track-header-row';
+        h.innerHTML = `
+          <span class="track-num">${t.num}</span>
+          <span class="track-name" title="${t.name}">${t.name}</span>
+        `;
+        headersEl.appendChild(h);
+
+        const lane = document.createElement('div');
+        lane.className = 'track-lane';
+        lane.addEventListener('dblclick', (e) => {
+          if (e.target !== lane) return;
+          const rect = lane.getBoundingClientRect();
+          addClip(t, idx, Math.min(7, Math.floor(((e.clientX - rect.left) / rect.width) * 8)));
+        });
+
+        t.clips.forEach(c => {
+          const clip = document.createElement('div');
+          clip.className = 'clip' + (c.active ? '' : ' disabled');
+          clip.style.left = `${(c.start / 8) * 100}%`;
+          clip.style.width = `${(c.len / 8) * 100}%`;
+          clip.style.backgroundColor = t.color;
+
+          const barsSvg = Array.from({ length: 16 }, (_, i) => {
+            const ht = 3 + ((i * 7 + idx * 3) % 7);
+            return `<rect x="${i * 6.2}%" y="${10 - ht}" width="4%" height="${ht}" fill="#000"/>`;
+          }).join('');
+
+          clip.innerHTML = `
+            <div class="clip-title"></div>
+            <svg class="clip-wave" preserveAspectRatio="none" viewBox="0 0 100 10">${barsSvg}</svg>
+            <div class="clip-handle" title="Drag to resize"></div>
+          `;
+          clip.querySelector('.clip-title').textContent = c.title;
+          c.el = clip;
+          if (selectedClip && selectedClip.clip === c) clip.classList.add('selected');
+
+          makeClipEditable(clip, t, c, lane);
+          if (idx === 0) {
+            clip.addEventListener('dblclick', () => {
+              // The two clicks already toggled the clip twice, back to where it was.
+              openPianoRoll();
+            });
+          }
+          lane.appendChild(clip);
+        });
+
+        lanesEl.appendChild(lane);
+      });
+      updateMuteSoloButtons(0);
+    }
+
+    function updateMuteSoloButtons(idx) {
+      const mBtn = document.getElementById(`mix-m-${idx}`);
+      const sBtn = document.getElementById(`mix-s-${idx}`);
+      if (mBtn) {
+        mBtn.classList.toggle('muted', TRACKS[idx].muted);
+        mBtn.setAttribute('aria-pressed', String(TRACKS[idx].muted));
+      }
+      if (sBtn) {
+        sBtn.classList.toggle('soloed', TRACKS[idx].solo);
+        sBtn.setAttribute('aria-pressed', String(TRACKS[idx].solo));
+      }
+      // Fade every track that the mute and solo states silence.
+      const anySolo = TRACKS.some(t => t.solo);
+      const lanes = document.querySelectorAll('.track-lane');
+      const headers = document.querySelectorAll('.track-header-row');
+      TRACKS.forEach((t, i) => {
+        const silent = t.muted || (anySolo && !t.solo);
+        if (lanes[i]) lanes[i].classList.toggle('silent', silent);
+        if (headers[i]) headers[i].classList.toggle('silent', silent);
+      });
+    }
+
+    function buildMixer() {
+      const grid = document.getElementById('mixer-grid');
+      grid.innerHTML = '';
+
+      TRACKS.forEach((t, idx) => {
+        const strip = document.createElement('div');
+        strip.className = 'mixer-strip win-sunken-thin';
+
+        let vuSegs = '';
+        for (let s = 0; s < 10; s++) {
+          vuSegs += `<div class="strip-vu-seg" id="svu-${idx}-${s}"></div>`;
+        }
+
+        strip.innerHTML = `
+          <div class="strip-label" style="background:${t.color}">${t.short}</div>
+          <div class="strip-ms">
+            <button class="win-btn ms-btn" id="mix-m-${idx}" title="Mute ${t.name}" aria-label="Mute ${t.name}" aria-pressed="false">M</button>
+            <button class="win-btn ms-btn" id="mix-s-${idx}" title="Solo ${t.name}" aria-label="Solo ${t.name}" aria-pressed="false">S</button>
+          </div>
+          <div class="strip-controls">
+            <div class="strip-vu">${vuSegs}</div>
+            <div class="fader-wrap">
+              <input type="range" class="win-fader" min="0" max="1" step="0.01" value="${t.vol}" id="fader-${idx}" aria-label="${t.name} volume" />
+            </div>
+          </div>
+        `;
+        grid.appendChild(strip);
+
+        document.getElementById(`mix-m-${idx}`).onclick = () => {
+          t.muted = !t.muted;
+          updateMuteSoloButtons(idx);
+          setStatus(`${t.name} ${t.muted ? 'muted' : 'unmuted'}.`);
+        };
+        document.getElementById(`mix-s-${idx}`).onclick = () => {
+          t.solo = !t.solo;
+          updateMuteSoloButtons(idx);
+          setStatus(`${t.name} solo ${t.solo ? 'ON' : 'OFF'}.`);
+        };
+        document.getElementById(`fader-${idx}`).oninput = (e) => {
+          t.vol = parseFloat(e.target.value);
+          if (trackGains[idx] && ctx) trackGains[idx].gain.setValueAtTime(t.vol, ctx.currentTime);
+        };
+      });
+    }
+
+    function buildPiano() {
+      const kb = document.getElementById('piano-keyboard');
+      kb.innerHTML = '';
+
+      const whiteNotes = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83];
+      const names = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+      const blackMap = [
+        { midi: 61, pos: 4.8 }, { midi: 63, pos: 12.0 },
+        { midi: 66, pos: 26.2 }, { midi: 68, pos: 33.4 }, { midi: 70, pos: 40.5 },
+        { midi: 73, pos: 54.8 }, { midi: 75, pos: 62.0 },
+        { midi: 78, pos: 76.2 }, { midi: 80, pos: 83.4 }, { midi: 82, pos: 90.5 }
+      ];
+
+      whiteNotes.forEach((midi, i) => {
+        const key = document.createElement('div');
+        key.className = 'white-key';
+        key.id = `pkey-${midi}`;
+        key.textContent = names[i % 7];
+        key.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          const c = ensureAudio();
+          playPianoNote(midi, c.currentTime, 0.4);
+        });
+        kb.appendChild(key);
+      });
+
+      blackMap.forEach(b => {
+        const key = document.createElement('div');
+        key.className = 'black-key';
+        key.id = `pkey-${b.midi}`;
+        key.style.left = `${b.pos}%`;
+        key.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const c = ensureAudio();
+          playPianoNote(b.midi, c.currentTime, 0.4);
+        });
+        kb.appendChild(key);
+      });
+    }
+
+    function highlightPianoKey(midi, ms) {
+      let m = midi;
+      while (m > 83) m -= 12;
+      while (m < 60) m += 12;
+      const el = document.getElementById(`pkey-${m}`);
+      if (!el) return;
+      el.classList.add('active');
+      setTimeout(() => el.classList.remove('active'), Math.max(85, ms));
+    }
+
+    /* ============================================================
+       ANIMATION LOOP (PLAYHEAD, VU METERS, ANALOG NEEDLES)
+       ============================================================ */
+    function updatePlayheadUI(pct) {
+      document.getElementById('playhead').style.left = `${pct}%`;
+      document.getElementById('ruler-playhead').style.left = `${pct}%`;
+      const bar = Math.floor(currentStep / 16) + 1;
+      const beat = Math.floor((currentStep % 16) / 4) + 1;
+      const tick = (currentStep % 4) * 24;
+      document.getElementById('lcd-pos').textContent =
+        `${String(bar).padStart(3, '0')}:${String(beat).padStart(2, '0')}:${String(tick).padStart(2, '0')}`;
+    }
+
+    function setNeedle(id, level) {
+      const angle = (-48 + Math.min(1.12, level) * 96) * (Math.PI / 180);
+      const len = 48;
+      const x2 = 60 + Math.sin(angle) * len;
+      const y2 = 68 - Math.cos(angle) * len;
+      const el = document.getElementById(id);
+      if (el) {
+        el.setAttribute('x2', x2.toFixed(1));
+        el.setAttribute('y2', y2.toFixed(1));
+      }
+    }
+
+    function animate() {
+      if (isPlaying) {
+        updatePlayheadUI((currentStep / 128) * 100);
+        if (rollOpen) drawPianoRoll();
+      }
+
+      // Per-track LED VU meters
+      let sum = 0;
+      for (let i = 0; i < 8; i++) {
+        trackLevels[i] *= 0.85;
+        const lv = trackLevels[i] * TRACKS[i].vol * (1 + worseLevel * 0.22);
+        sum += lv;
+        const activeSegs = Math.round(Math.min(1, lv) * 10);
+        for (let s = 0; s < 10; s++) {
+          const seg = document.getElementById(`svu-${i}-${s}`);
+          if (!seg) continue;
+          if (s < activeSegs) {
+            seg.style.background = s >= 8 ? '#ff2222' : s >= 6 ? '#eeee22' : '#22ee22';
+          } else {
+            seg.style.background = '#252525';
+          }
+        }
+      }
+
+      // Master analyser RMS for analog dials
+      let rms = 0;
+      if (masterAnalyser && analyserData) {
+        masterAnalyser.getByteTimeDomainData(analyserData);
+        let sq = 0;
+        for (let i = 0; i < analyserData.length; i++) {
+          const v = (analyserData[i] - 128) / 128;
+          sq += v * v;
+        }
+        rms = Math.sqrt(sq / analyserData.length) * 3.2;
+      }
+
+      const targetL = Math.min(1.1, Math.max(rms, sum * 0.28) * (0.92 + Math.random() * 0.16));
+      const targetR = Math.min(1.1, Math.max(rms, sum * 0.28) * (0.92 + Math.random() * 0.16));
+      dialL = dialL * 0.7 + targetL * 0.3;
+      dialR = dialR * 0.7 + targetR * 0.3;
+
+      setNeedle('needle-l', dialL);
+      setNeedle('needle-r', dialR);
+
+      requestAnimationFrame(animate);
+    }
+
+    /* ============================================================
+       EVENTS & BOOT
+       ============================================================ */
+    const KEY_TO_MIDI = {
+      KeyA: 60, KeyW: 61, KeyS: 62, KeyE: 63, KeyD: 64, KeyF: 65,
+      KeyT: 66, KeyG: 67, KeyY: 68, KeyH: 69, KeyU: 70, KeyJ: 71, KeyK: 72
+    };
+
+    window.onload = function () {
+      buildArrangement();
+      buildMixer();
+      buildPiano();
+
+      document.getElementById('btn-play').onclick = togglePlay;
+      document.getElementById('btn-stop').onclick = stopPlayback;
+      document.getElementById('btn-rewind').onclick = () => {
+        currentStep = 0;
+        updatePlayheadUI(0);
+        setStatus('Rewound to Bar 1.');
+      };
+      document.getElementById('btn-loop').onclick = (e) => {
+        isLooping = !isLooping;
+        e.currentTarget.classList.toggle('loop-on', isLooping);
+      };
+
+      document.getElementById('bpm-up').onclick = () => {
+        bpm = Math.min(200, bpm + 4);
+        document.getElementById('lcd-bpm').textContent = bpm;
+      };
+      document.getElementById('bpm-down').onclick = () => {
+        bpm = Math.max(80, bpm - 4);
+        document.getElementById('lcd-bpm').textContent = bpm;
+      };
+
+      document.getElementById('btn-test').onclick = playTestSound;
+      document.getElementById('btn-panic').onclick = panicReset;
+      document.getElementById('btn-make-worse').onclick = handleMakeItWorse;
+
+      document.getElementById('btn-export').onclick = exportWav;
+
+      document.getElementById('timeline-ruler').onclick = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
+        currentStep = Math.floor(pct * 128);
+        updatePlayheadUI(pct * 100);
+      };
+
+      document.getElementById('bsod-overlay').onclick = dismissBSOD;
+
+      setupPianoRoll();
+      document.getElementById('btn-roll').onclick = openPianoRoll;
+
+      document.getElementById('btn-start').onclick = (e) => {
+        e.stopPropagation();
+        toggleStartMenu();
+      };
+      document.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest('#start-menu, #btn-start')) closeStartMenu();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (bsodActive) {
+          e.preventDefault();
+          dismissBSOD();
+          return;
+        }
+        if (e.code === 'Escape') {
+          closeStartMenu();
+          if (document.getElementById('info-modal').classList.contains('open')) closeInfoModal();
+          else closePianoRoll();
+          if (securityModalOpen) resolveSecurity('deny');
+          return;
+        }
+        // Inside a dialog or the Start menu, keys work the buttons, not the piano.
+        // The piano roll keeps Space and the piano keys working.
+        if (e.target.closest && e.target.closest('.modal-backdrop.open:not(#roll-modal), #start-menu')) return;
+        if ((e.code === 'Delete' || e.code === 'Backspace') && selectedClip) {
+          e.preventDefault();
+          deleteClip(selectedClip.track, selectedClip.clip);
+          return;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlay();
+        } else if (KEY_TO_MIDI[e.code] && !e.repeat) {
+          const c = ensureAudio();
+          playPianoNote(KEY_TO_MIDI[e.code], c.currentTime, 0.35);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' && !(e.target.closest && e.target.closest('.modal-backdrop.open:not(#roll-modal), #start-menu'))) e.preventDefault();
+      });
+
+      // Keyboard play works without clicking into the frame first.
+      window.focus();
+
+      // Live CPU & Clock updater
+      setInterval(() => {
+        const mode = WORSE_MODES[Math.min(worseLevel, WORSE_MODES.length - 1)];
+        const base = isPlaying ? mode.cpuBase : Math.max(12, mode.cpuBase - 24);
+        const cpu = base + Math.floor(Math.random() * 10);
+        document.getElementById('cpu-text').textContent = `CPU ${cpu}%`;
+        document.getElementById('cpu-bar-fill').style.width = `${Math.min(100, cpu)}%`;
+        document.getElementById('status-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        updateAudioStatusUI();
+      }, 500);
+
+      animate();
+    };
+  </script>
+</body>
+</html>
