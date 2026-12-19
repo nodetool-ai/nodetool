@@ -1978,6 +1978,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   // In the bar's Beat Sheet, Preview and Text modes that surface takes the grid's place.
   const beatsMode = barMode && view === "beats";
   const textMode = barMode && view === "text";
+  const cutTimelineMode = barMode && previewOpen && !readOnly;
   const previewMode = (barMode && previewOpen) || textMode || beatsMode;
   const boardChips = (
     <>
@@ -1997,14 +1998,22 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         inert={editing ? true : undefined}
       >
         <FlexColumn
-          gap={SPACING.lg}
-          sx={{
-            p: SPACING.xl,
-            "@media (max-width: 600px)": {
-              p: SPACING.md,
-              gap: SPACING.md
-            }
-          }}
+          gap={cutTimelineMode ? 0 : SPACING.lg}
+          sx={
+            cutTimelineMode
+              ? {
+                  height: "100%",
+                  minHeight: 0,
+                  p: 0
+                }
+              : {
+                  p: SPACING.xl,
+                  "@media (max-width: 600px)": {
+                    p: SPACING.md,
+                    gap: SPACING.md
+                  }
+                }
+          }
         >
           {/* The header reads top to bottom as the board, then the work on
               it: the title row carries the tools that act on the whole
@@ -2506,11 +2515,36 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           </Dialog>
 
           {previewOpen && (
-            <React.Suspense
-              fallback={<LoadingSpinner size="small" text={t("screens4_20.storyboardBoard.loadingPreview")} />}
+            <Box
+              sx={
+                cutTimelineMode
+                  ? {
+                      flex: 1,
+                      minHeight: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      overflow: "hidden"
+                    }
+                  : undefined
+              }
             >
-              <LazyStoryboardPreview boardId={boardId} />
-            </React.Suspense>
+              <React.Suspense
+                fallback={
+                  <LoadingSpinner
+                    size="small"
+                    text={t("screens4_20.storyboardBoard.loadingPreview")}
+                  />
+                }
+              >
+                <LazyStoryboardPreview
+                  boardId={boardId}
+                  interactive={cutTimelineMode}
+                  onOpenTimelineTab={
+                    cutTimelineMode ? handleOpenTimeline : undefined
+                  }
+                />
+              </React.Suspense>
+            </Box>
           )}
 
           {beatsMode && (
