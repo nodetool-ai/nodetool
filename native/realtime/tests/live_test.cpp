@@ -604,11 +604,11 @@ void wp19AudioThreadZeroAllocations() {
         require(preparedControl.executor != nullptr, "wp19 ControlExecutor::prepare failed");
 
         AudioStreamRing ring(2, 512);
-        std::vector<float> pushBuf(2 * 128, 0.5f);
-        std::vector<float> popBuf(2 * 128, 0.0f);
+        std::vector<float> pushBuf(std::size_t{2} * 128, 0.5f);
+        std::vector<float> popBuf(std::size_t{2} * 128, 0.0f);
         require(ring.pushPlanar(pushBuf, 128) == 128, "pushPlanar failed");
 
-        std::vector<float> slotPcm(2 * 256, 0.25f);
+        std::vector<float> slotPcm(std::size_t{2} * 256, 0.25f);
         const float* planarPtrs[2] = {slotPcm.data(), slotPcm.data() + 256};
         const float snapVals[1] = {0.75f};
 
@@ -685,7 +685,7 @@ void wp19AudioThreadZeroAllocations() {
 
         // Swap to stream slot ring, push 256 frames, let ring play and drain to underrun.
         auto stream = std::make_shared<AudioStreamRing>(2, 1024);
-        std::vector<float> chunk(2 * 256, 0.4f);
+        std::vector<float> chunk(std::size_t{2} * 256, 0.4f);
         require(stream->pushPlanar(chunk, 256) == 256, "stream pushPlanar failed");
         stream->markEos();
         session->publishStreamSlot("slot0", stream);
@@ -758,8 +758,8 @@ void wp19AstraSolRegressions() {
         require(prepared.executor != nullptr, "A13 AudioExecutor::prepare failed");
 
         AudioStreamRing ring(2, 512);
-        std::vector<float> q1(2 * 128);
-        std::vector<float> q2(2 * 128);
+        std::vector<float> q1(std::size_t{2} * 128);
+        std::vector<float> q2(std::size_t{2} * 128);
         for (std::size_t i = 0; i < 128; ++i) {
             q1[i] = 0.25f;
             q1[128 + i] = 0.25f;
@@ -817,7 +817,7 @@ void wp19AstraSolRegressions() {
         require(session->waitForRevision(1, 5s), "A14 rev 1 never activated");
 
         // Publish a short 4800-frame (100ms) buffer (0.5 constant) and play it past its end so cursor sits at 4800 (silence).
-        std::vector<float> bufA(2 * 4800, 0.5f);
+        std::vector<float> bufA(std::size_t{2} * 4800, 0.5f);
         session->publishBufferSlot("buf0", 2, std::move(bufA));
         require(waitUntil([&] { return session->stats().lastAudioRms > 0.1f; }, 2s), "A14 bufA never played");
         require(waitUntil([&] { return session->stats().lastAudioRms < 0.01f; }, 2s),
@@ -826,7 +826,7 @@ void wp19AstraSolRegressions() {
         // Pause, publish a NEW 24000-frame buffer (0.6 constant), THEN swap to plan rev 2 while paused!
         session->pause();
         require(waitUntil([&] { return !session->stats().playing; }, 2s), "A14 pause never observed");
-        std::vector<float> bufB(2 * 24000, 0.6f);
+        std::vector<float> bufB(std::size_t{2} * 24000, 0.6f);
         session->publishBufferSlot("buf0", 2, std::move(bufB));
         std::this_thread::sleep_for(30ms);
         session->update(makeRampPlan(2, 1.0));
@@ -889,7 +889,7 @@ void wp19AstraSolRegressions() {
             };
             session->update(plan.dump());
             require(session->waitForRevision(rev, 5s), "A16 rev never activated: " + std::to_string(rev));
-            std::vector<float> pcm(2 * 24000, 0.5f);
+            std::vector<float> pcm(std::size_t{2} * 24000, 0.5f);
             session->publishBufferSlot(sid, 2, std::move(pcm));
             if (rev == 8) {
                 require(waitUntil([&] { return session->stats().lastAudioRms > 0.2f; }, 2s),
@@ -966,8 +966,9 @@ void wp19AstraSolRegressions() {
             std::uint64_t stereoHits = 0;
             float peak = 0.0f;
             for (std::uint32_t f = 0; f < frames; ++f) {
-                const float l = std::abs(interleaved[f * 2]);
-                const float r = std::abs(interleaved[f * 2 + 1]);
+                const auto base = static_cast<std::size_t>(f) * 2;
+                const float l = std::abs(interleaved[base]);
+                const float r = std::abs(interleaved[base + 1]);
                 peak = std::max(peak, std::max(l, r));
                 if (l > 0.5f && r > 0.5f) { ++stereoHits; }
             }
@@ -1009,7 +1010,7 @@ void wp19AstraSolRegressions() {
         session->update(plan.dump());
         require(session->waitForRevision(1, 5s), "AC8 rev 1 failed");
         auto makeImpulseBuf = []() {
-            std::vector<float> buf(2 * 4800, 0.0f);
+            std::vector<float> buf(std::size_t{2} * 4800, 0.0f);
             for (std::size_t i = 0; i < 128; ++i) {
                 buf[i] = 0.8f;
                 buf[4800 + i] = 0.8f;

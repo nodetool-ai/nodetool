@@ -78,7 +78,7 @@ std::vector<std::byte> readBack(OfflineGpu& gpu, std::uint64_t expectedFrame) {
 }
 
 void checkRawGolden(const std::vector<std::byte>& pixels, std::array<int, 4> expected) {
-    require(pixels.size() == 4 * 4 * 4, "Unexpected raw readback dimensions");
+    require(pixels.size() == std::size_t{4} * 4 * 4, "Unexpected raw readback dimensions");
     for (unsigned i = 0; i < 16; ++i) {
         for (unsigned c = 0; c < 4; ++c) {
             const int actual = std::to_integer<int>(pixels[i * 4 + c]);
