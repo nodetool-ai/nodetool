@@ -67,8 +67,9 @@ public:
   bool localRunnerReady() const;
   // This tab's configured GraphRunner (with daemon asset/workspace hooks when local).
   std::shared_ptr<gr::GraphRunner> localGraphRunner() const;
-  // Project/workspace admission check for local live sessions.
+  // Project/workspace admission check for local live sessions (in-memory only).
   bool allowsProjectLocally(const schema::WorkflowResponse &snapshot, QString *reason = nullptr) const;
+  bool allowsAnyProjectLocally() const { return m_runs.allowsAnyProjectLocally(); }
   // Full local live-session admission check (runner readiness, project, and local assets).
   bool admitsLiveLocally(const schema::WorkflowResponse &snapshot, QString *reason = nullptr) const;
   // Whether the in-process runner supports this node's type and the open

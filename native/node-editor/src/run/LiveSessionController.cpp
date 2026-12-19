@@ -76,6 +76,30 @@ QJsonObject nodePropertiesObject(const schema::GraphNode &node) {
 }
 
 #if NT_NODE_EDITOR_HAS_LIVE_SESSION_API
+// AC2_1 / SC2_1: Dependent template helpers so C++20 only instantiates the
+// matching branch for both 3-arg and 4-arg readLastFrameRgba() and reports
+// with or without writableParams.
+template <typename ReportT>
+void copyWritableParamsIfPresent(const ReportT &r, LiveCompileReportSnapshot &out) {
+    if constexpr (requires { r.writableParams; }) {
+        out.writableParams.reserve(r.writableParams.size());
+        for (const auto &p : r.writableParams) {
+            out.writableParams.push_back({p.nodeId, p.field});
+        }
+    }
+}
+
+template <typename SessionT>
+bool readSessionFrameRgba(const SessionT &session, std::vector<std::uint8_t> &outRgba,
+                          std::uint32_t &outWidth, std::uint32_t &outHeight, int timeoutMs) {
+    if constexpr (requires { session.readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs); }) {
+        return session.readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs);
+    } else {
+        Q_UNUSED(timeoutMs);
+        return session.readLastFrameRgba(outRgba, outWidth, outHeight);
+    }
+}
+
 gr::LiveSurfaceDescriptor toGrSurface(const LiveSurfaceTarget &surface) {
     gr::LiveSurfaceDescriptor out;
     switch (surface.kind) {
@@ -180,13 +204,7 @@ public:
         for (const auto &d : r.diagnostics) {
             out.diagnostics.push_back({d.nodeId, d.reason, d.detail});
         }
-        // AC1 / SC1: Copy confirmed host-writable parameter bindings when exposed by WP19.
-        if constexpr (requires { r.writableParams; }) {
-            out.writableParams.reserve(r.writableParams.size());
-            for (const auto &p : r.writableParams) {
-                out.writableParams.push_back({p.nodeId, p.field});
-            }
-        }
+        copyWritableParamsIfPresent(r, out);
         return out;
     }
 
@@ -198,12 +216,7 @@ public:
     }
     bool readLastFrameRgba(std::vector<std::uint8_t> &outRgba, std::uint32_t &outWidth,
                            std::uint32_t &outHeight, int timeoutMs) const override {
-        if constexpr (requires { session_->readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs); }) {
-            return session_->readLastFrameRgba(outRgba, outWidth, outHeight, timeoutMs);
-        } else {
-            Q_UNUSED(timeoutMs);
-            return session_->readLastFrameRgba(outRgba, outWidth, outHeight);
-        }
+        return readSessionFrameRgba(*session_, outRgba, outWidth, outHeight, timeoutMs);
     }
 
 private:
@@ -514,9 +527,34 @@ LiveAudioMode LiveSessionController::resolveAudioMode(bool hasAudio) const {
     return LiveAudioMode::System;
 }
 
+LiveSessionController::SubmittedSnapshot LiveSessionController::makeSubmittedSnapshot(const schema::Graph &graph) {
+    SubmittedSnapshot snap;
+    snap.graph = graph;
+    for (const auto &nodeBox : graph.nodes) {
+        const auto &node = nodeBox.get();
+        if (isBypassedNode(node)) {
+            continue;
+        }
+        snap.nodeTypesById.insert(node.id, node.type);
+        if (node.type == QLatin1String("nodetool.live.VideoOut")) {
+            snap.videoOutNodeIds.insert(node.id);
+        }
+    }
+    return snap;
+}
+
 bool LiveSessionController::open(const schema::Graph &graph, const QString &workflowId, LivePicturePanel *panel,
                                  std::shared_ptr<gr::GraphRunner> runner, QString *error) {
-    close();
+    return openInternal(graph, workflowId, panel, std::move(runner), std::nullopt,
+                        preferences_.startPlaying, /*suppressDeactivate=*/false, std::nullopt, error);
+}
+
+bool LiveSessionController::openInternal(const schema::Graph &graph, const QString &workflowId, LivePicturePanel *panel,
+                                         std::shared_ptr<gr::GraphRunner> runner,
+                                         std::optional<LiveAudioMode> forcedAudioMode,
+                                         bool startPlaying, bool suppressDeactivate,
+                                         std::optional<PendingAudioRollback> audioRollback, QString *error) {
+    closeInternal(/*emitDeactivate=*/!suppressDeactivate, /*resetUiState=*/!suppressDeactivate);
 
     if (!hasLiveOutput(graph)) {
         const QString msg = tr("Graph has no active live output node.");
@@ -541,7 +579,7 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     opts.width = std::max(1, sessionSize_.width());
     opts.height = std::max(1, sessionSize_.height());
     opts.sampleRate = sampleRate_;
-    opts.startPlaying = preferences_.startPlaying;
+    opts.startPlaying = startPlaying;
     opts.adaptiveQuality = preferences_.adaptiveQuality;
 
     const bool hasVideo = hasVideoOutput(graph);
@@ -549,7 +587,7 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     needsVideoSurface_ = hasVideo;
     activeHasVideoOutput_ = hasVideo;
     pendingHasVideoOutput_ = hasVideo;
-    opts.audio = resolveAudioMode(hasAudio);
+    opts.audio = forcedAudioMode.value_or(resolveAudioMode(hasAudio));
     activeAudioMode_ = opts.audio;
     if (const QString audioDeviceEnv = qEnvironmentVariable("NODETOOL_LIVE_AUDIO_DEVICE").trimmed();
         !audioDeviceEnv.isEmpty()) {
@@ -618,10 +656,12 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
         if (error) {
             *error = msg;
         }
-        if (state_) {
-            state_->setSessionState(false, false, tr("Error"), msg);
+        if (!suppressDeactivate) {
+            if (state_) {
+                state_->setSessionState(false, false, tr("Error"), msg);
+            }
+            emit errorOccurred(msg);
         }
-        emit errorOccurred(msg);
         return false;
     }
 
@@ -635,6 +675,8 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     lastRequestedReadbackFrame_ = 0;
     activeWritableParams_.clear();
     activeDrafts_.clear();
+    pendingSubmissions_.clear();
+    pendingAudioRollback_ = std::move(audioRollback);
     pollingSuspended_ = panel_ && !panel_->isVisible();
 
     if (panel_) {
@@ -662,6 +704,12 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
     }
 
     snapshotGraph(graph);
+    auto initialSnap = makeSubmittedSnapshot(graph);
+    if (!pendingAudioRollback_.has_value()) {
+        activeAcceptedSnapshot_ = initialSnap;
+        lastAcceptedGraph_ = graph;
+    }
+    pendingSubmissions_.push_back(std::move(initialSnap));
     session_->update(serializeGraphJson(graph));
 
     if (state_) {
@@ -671,7 +719,9 @@ bool LiveSessionController::open(const schema::Graph &graph, const QString &work
         pollTimer_.start();
     }
     syncNow();
-    emit activeChanged(true);
+    if (!suppressDeactivate) {
+        emit activeChanged(true);
+    }
     return true;
 }
 
@@ -684,19 +734,48 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
         return;
     }
 
-    // AC6: If adding or removing AudioOutput changes the required audio backend
-    // (e.g. video-only Null -> System audio when AudioOutput is added), reopen
-    // the session cleanly preserving transport playing state and host bindings.
+    // AC6 / AC2_2 / SC2_2: Transactional audio-mode transition when adding or
+    // removing AudioOutput changes Null <-> System. Preserves dock visibility and
+    // restores the previous working session if reopen or compile fails.
     const LiveAudioMode desiredAudio = resolveAudioMode(hasAudioOutput(graph));
     if (desiredAudio != activeAudioMode_) {
+        const LiveAudioMode prevMode = activeAudioMode_;
         const bool wasPlaying = playing_;
         auto *savedPanel = panel_.data();
         auto savedRunner = runner_;
         const QString savedWorkflowId = activeWorkflowId_;
-        const bool prevStartPlaying = preferences_.startPlaying;
-        preferences_.startPlaying = wasPlaying;
-        (void)open(graph, savedWorkflowId, savedPanel, std::move(savedRunner));
-        preferences_.startPlaying = prevStartPlaying;
+        const std::optional<schema::Graph> savedGraph = lastAcceptedGraph_;
+
+        std::optional<PendingAudioRollback> rollback;
+        if (savedGraph.has_value()) {
+            rollback = PendingAudioRollback{prevMode, *savedGraph, wasPlaying};
+        }
+        QString reopenErr;
+        if (!openInternal(graph, savedWorkflowId, savedPanel, savedRunner, desiredAudio,
+                          wasPlaying, /*suppressDeactivate=*/true, std::move(rollback), &reopenErr)) {
+            // Reopen failed before new handle could be created: restore previous working session.
+            if (savedGraph.has_value()
+                && openInternal(*savedGraph, savedWorkflowId, savedPanel, savedRunner, prevMode,
+                                wasPlaying, /*suppressDeactivate=*/true, std::nullopt, nullptr)) {
+                lastError_ = reopenErr;
+                if (state_) {
+                    state_->setCandidateError(lastError_);
+                }
+                if (!lastError_.isEmpty()) {
+                    emit errorOccurred(lastError_);
+                }
+                return;
+            }
+            // Both new open and rollback failed: deactivate cleanly so dock & coordinator clear.
+            closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/false);
+            lastError_ = reopenErr;
+            if (state_) {
+                state_->setSessionState(false, false, tr("Error"), lastError_);
+            }
+            if (!lastError_.isEmpty()) {
+                emit errorOccurred(lastError_);
+            }
+        }
         return;
     }
 
@@ -764,6 +843,8 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
 
         if (canUseFastParamPath) {
             snapshotGraph(graph);
+            lastAcceptedGraph_ = graph;
+            activeAcceptedSnapshot_.graph = graph;
             for (const auto &edit : scalarEdits) {
                 const QPair<QString, QString> paramKey{edit.nodeId, edit.field};
                 const auto draftIt = activeDrafts_.find(paramKey);
@@ -781,6 +862,10 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
 
     activeDrafts_.clear();
     snapshotGraph(graph);
+    if (pendingSubmissions_.size() >= 32) {
+        pendingSubmissions_.pop_front();
+    }
+    pendingSubmissions_.push_back(makeSubmittedSnapshot(graph));
     session_->update(serializeGraphJson(graph));
 }
 
@@ -900,6 +985,10 @@ void LiveSessionController::setPollingSuspended(bool suspended) {
 }
 
 void LiveSessionController::close() {
+    closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/true);
+}
+
+void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState) {
     pollTimer_.stop();
     if (bridge_) {
         bridge_->owner = nullptr;
@@ -937,15 +1026,20 @@ void LiveSessionController::close() {
     trackedEdges_.clear();
     activeWritableParams_.clear();
     activeDrafts_.clear();
-
-    if (!liveNodeIds_.isEmpty()) {
-        liveNodeIds_.clear();
-        emit liveNodesChanged(liveNodeIds_);
+    pendingSubmissions_.clear();
+    pendingAudioRollback_.reset();
+    if (resetUiState) {
+        activeAcceptedSnapshot_ = {};
+        lastAcceptedGraph_.reset();
+        if (!liveNodeIds_.isEmpty()) {
+            liveNodeIds_.clear();
+            emit liveNodesChanged(liveNodeIds_);
+        }
+        if (state_) {
+            state_->resetState();
+        }
     }
-    if (state_) {
-        state_->resetState();
-    }
-    if (wasActive) {
+    if (emitDeactivate && wasActive) {
         emit activeChanged(false);
     }
 }
@@ -1077,9 +1171,9 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
         return;
     }
 
-    // A4 / S8 / SC4: A failed candidate compile leaves the previous plan running.
-    // Surface candidate diagnostics without wiping active live-node badges,
-    // active writable parameter bindings, or the active video presenter surface.
+    // A4 / S8 / SC4 / AC2_2: A failed candidate compile leaves the previous plan running.
+    // If this compile failed immediately after an audio-mode reopen, roll back to the
+    // previous audio mode + last accepted graph so the working session continues.
     if (!report.ok) {
         QString errMsg;
         if (!report.diagnostics.empty()) {
@@ -1089,6 +1183,30 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
         if (errMsg.isEmpty()) {
             errMsg = tr("Live graph compilation failed; previous plan remains active.");
         }
+        if (pendingAudioRollback_.has_value()) {
+            auto rb = std::move(*pendingAudioRollback_);
+            pendingAudioRollback_.reset();
+            auto *savedPanel = panel_.data();
+            auto savedRunner = runner_;
+            const QString savedWorkflowId = activeWorkflowId_;
+            if (openInternal(rb.previousGraph, savedWorkflowId, savedPanel, savedRunner,
+                             rb.previousMode, rb.previousPlaying, /*suppressDeactivate=*/true,
+                             std::nullopt, nullptr)) {
+                lastError_ = errMsg;
+                if (state_) {
+                    state_->setCandidateError(lastError_);
+                }
+                emit errorOccurred(lastError_);
+                return;
+            }
+            closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/false);
+            lastError_ = errMsg;
+            if (state_) {
+                state_->setSessionState(false, false, tr("Error"), lastError_);
+            }
+            emit errorOccurred(lastError_);
+            return;
+        }
         lastError_ = errMsg;
         if (state_) {
             state_->setCandidateError(lastError_);
@@ -1097,23 +1215,48 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
         return;
     }
 
+    pendingAudioRollback_.reset();
+
+    // AC2_3 / SC2_3: Match report.liveNodeIds against submitted graph snapshots
+    // (rather than overwritten trackedNodes_) so an older accepted report arriving
+    // after a newer rejected edit still resolves its own VideoOut topology accurately.
     QSet<QString> nextLive;
     QStringList liveLabels;
-    bool confirmedHasVideo = false;
     for (const auto &idStd : report.liveNodeIds) {
         const QString id = QString::fromStdString(idStd);
         nextLive.insert(id);
         liveLabels.append(nodeDisplayLabel(id));
-        if (const auto it = trackedNodes_.constFind(id);
-            it != trackedNodes_.constEnd() && it->type == QLatin1String("nodetool.live.VideoOut")) {
-            confirmedHasVideo = true;
-        }
-    }
-    if (report.liveNodeIds.empty()) {
-        confirmedHasVideo = pendingHasVideoOutput_;
     }
 
-    // SC4: Transition the presentation surface only once the new plan compiles cleanly.
+    auto matchesSnapshot = [&](const SubmittedSnapshot &snap) {
+        for (const auto &id : nextLive) {
+            if (!snap.nodeTypesById.contains(id)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (auto it = pendingSubmissions_.begin(); it != pendingSubmissions_.end(); ++it) {
+        if (matchesSnapshot(*it)) {
+            activeAcceptedSnapshot_ = *it;
+            lastAcceptedGraph_ = activeAcceptedSnapshot_.graph;
+            pendingSubmissions_.erase(pendingSubmissions_.begin(), std::next(it));
+            break;
+        }
+    }
+
+    bool confirmedHasVideo = false;
+    for (const auto &id : nextLive) {
+        if (activeAcceptedSnapshot_.videoOutNodeIds.contains(id)) {
+            confirmedHasVideo = true;
+            break;
+        }
+    }
+    if (nextLive.isEmpty()) {
+        confirmedHasVideo = !activeAcceptedSnapshot_.videoOutNodeIds.isEmpty();
+    }
+
+    // SC4 / AC2_3: Transition the presentation surface strictly from the accepted revision's topology.
     if (confirmedHasVideo != activeHasVideoOutput_) {
         activeHasVideoOutput_ = confirmedHasVideo;
         needsVideoSurface_ = confirmedHasVideo;

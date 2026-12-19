@@ -73,7 +73,15 @@ public:
   bool allowsProjectLocally(const QString &project) const {
     return m_allowAnyProject || isPersonalProject(project);
   }
-  // Checks whether every asset reference in active nodes of `graph` exists under `assetDir`.
+  bool allowsAnyProjectLocally() const { return m_allowAnyProject; }
+  // Local asset directory path used for non-daemon local asset checks (pure path lookup).
+  static QString localAssetDirectory();
+  // Pure in-memory scan of effective merged node properties (matching serializeGraphJson)
+  // collecting unique asset IDs referenced by active (non-bypassed) nodes.
+  static QSet<QString> collectGraphLiveAssetIds(const schema::Graph &graph);
+  // Single-pass filesystem verification safe to call on a background worker thread.
+  static bool verifyLiveAssetsExistInDir(const QSet<QString> &ids, const QString &assetDir);
+  // Convenience wrapper for tests combining collectGraphLiveAssetIds + verifyLiveAssetsExistInDir.
   static bool liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir);
   // Live-session admission: checks runner readiness, project locality, and local
   // asset presence without rejecting live-domain nodes via finite GraphRunner::canRun().

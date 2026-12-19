@@ -88,6 +88,7 @@ Q_IMPORT_QML_PLUGIN(NodeTool_ScriptPlugin)
 #include <QStackedWidget>
 #include <QSignalBlocker>
 #include <QSet>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolTip>
 #include <QDesktopServices>
@@ -3320,6 +3321,11 @@ node_editor::LiveSessionController *EditorWindow::ensureLiveController() {
                             liveDock_->hide();
                         }
                     }
+                    if (!active && !liveOpenPending_) {
+                        if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+                            coord->activeOwner.clear();
+                        }
+                    }
                     syncRuns();
                     schedulePanelChanged();
                 });
@@ -3390,15 +3396,20 @@ bool EditorWindow::openLiveSession(QString *error) {
         return false;
     }
 
-    // S3 / A9 / AC2: Check project/workspace admission (and live runner/asset admission
-    // on the real local-runner path) BEFORE showing the dock or opening a session.
+    // S3 / A9 / AC2 / SC2_5: Perform fast in-memory admission checks on the GUI
+    // thread (zero filesystem scans on GUI thread); local asset verification runs
+    // off the GUI thread in scheduleLiveAssetPreflight() when non-daemon assets exist.
     QString admitErr;
-    const bool admitted = liveCustomFactory_ ? session_.allowsProjectLocally(snapshot, &admitErr)
-                                             : session_.admitsLiveLocally(snapshot, &admitErr);
-    if (!admitted) {
-        // AC5: Close any still-running prior session before marking inactive & hiding dock.
+    if (!session_.allowsProjectLocally(snapshot, &admitErr)) {
         closeLiveSession();
-        const QString msg = admitErr.isEmpty() ? tr("Local live runner is unavailable.") : admitErr;
+        const QString msg = admitErr.isEmpty() ? tr("Live sessions require Personal or a local project folder.") : admitErr;
+        if (error) { *error = msg; }
+        liveSessionState_.setSessionState(false, false, tr("Error"), msg);
+        return false;
+    }
+    if (!liveCustomFactory_ && (!session_.localRunnerReady() || !session_.localGraphRunner())) {
+        closeLiveSession();
+        const QString msg = tr("Local live runner is unavailable.");
         if (error) { *error = msg; }
         liveSessionState_.setSessionState(false, false, tr("Error"), msg);
         return false;
@@ -3425,28 +3436,66 @@ bool EditorWindow::openLiveSession(QString *error) {
     if (outputDock_) { outputDock_->hide(); }
     const std::uint64_t requestId = ++liveOpenRequestId_;
     liveOpenPending_ = true;
+    liveOpenBridge_ = std::make_shared<LiveOpenBridge>();
+    liveOpenBridge_->owner = this;
     dock->show();
     syncRuns();
     schedulePanelChanged();
 
-    // A2 / S2: Never pump QCoreApplication::processEvents() synchronously inside
-    // openLiveSession(). Continue on the next event-loop turn guarded by QPointer
-    // and request generation so queued tab closes or Stop cancel safely.
-    const QPointer<EditorWindow> self(this);
-    QTimer::singleShot(0, this, [self, requestId]() {
-        if (self) {
-            self->finishOpenLiveSession(requestId);
-        }
-    });
+    const QSet<QString> assetIds = (liveCustomFactory_ || session_.allowsAnyProjectLocally())
+                                       ? QSet<QString>{}
+                                       : node_editor::RunController::collectGraphLiveAssetIds(graph);
+    if (assetIds.isEmpty()) {
+        // A2 / S2: Never pump QCoreApplication::processEvents() synchronously inside
+        // openLiveSession(). Continue on the next event-loop turn guarded by QPointer
+        // and request generation so queued tab closes or Stop cancel safely.
+        const QPointer<EditorWindow> self(this);
+        QTimer::singleShot(0, this, [self, requestId]() {
+            if (self) {
+                self->finishOpenLiveSession(requestId, /*preflightAssetsOk=*/true, {}, 0);
+            }
+        });
+    } else {
+        scheduleLiveAssetPreflight(requestId, assetIds, 0);
+    }
     return true;
 }
-void EditorWindow::finishOpenLiveSession(std::uint64_t requestId) {
+void EditorWindow::scheduleLiveAssetPreflight(std::uint64_t requestId, const QSet<QString> &assetIds, int retryCount) {
+    // SC2_5 (PERFORMANCE.md rule 1): Verify local asset files on a background
+    // thread in a single directory pass; never capture QPointer or raw `this` on worker.
+    const std::weak_ptr<LiveOpenBridge> weakBridge = liveOpenBridge_;
+    const QString assetDir = node_editor::RunController::localAssetDirectory();
+    QThreadPool::globalInstance()->start([weakBridge, requestId, assetIds, assetDir, retryCount]() {
+        const bool ok = node_editor::RunController::verifyLiveAssetsExistInDir(assetIds, assetDir);
+        auto *app = QCoreApplication::instance();
+        if (!app) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            app,
+            [weakBridge, requestId, ok, assetIds, retryCount]() noexcept {
+                try {
+                    if (const auto locked = weakBridge.lock(); locked && locked->owner) {
+                        locked->owner->finishOpenLiveSession(requestId, ok, assetIds, retryCount);
+                    }
+                } catch (...) {
+                    qWarning("EditorWindow live asset preflight callback caught exception");
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+void EditorWindow::finishOpenLiveSession(std::uint64_t requestId, bool preflightAssetsOk,
+                                         const QSet<QString> &checkedAssetIds, int retryCount) {
     if (requestId != liveOpenRequestId_ || !liveOpenPending_) {
         return;
     }
-    liveOpenPending_ = false;
     if (!liveController_ || !livePanel_) {
+        liveOpenPending_ = false;
         if (liveDock_) { liveDock_->hide(); }
+        if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+            coord->activeOwner.clear();
+        }
         syncRuns();
         schedulePanelChanged();
         return;
@@ -3462,12 +3511,41 @@ void EditorWindow::finishOpenLiveSession(std::uint64_t requestId) {
                             : emptyGraph;
     QString admitErr;
     const bool hasLive = node_editor::LiveSessionController::hasLiveOutput(graph);
-    const bool admitted = hasLive && (liveCustomFactory_ ? session_.allowsProjectLocally(snapshot, &admitErr)
-                                                         : session_.admitsLiveLocally(snapshot, &admitErr));
-    if (!admitted) {
+    const bool projectOk = hasLive && session_.allowsProjectLocally(snapshot, &admitErr);
+    const bool runnerOk = projectOk && (liveCustomFactory_ || (session_.localRunnerReady() && session_.localGraphRunner()));
+    if (!runnerOk) {
+        liveOpenPending_ = false;
         const QString msg = !hasLive ? tr("Graph has no active live output node.")
-                                     : (admitErr.isEmpty() ? tr("Local live runner is unavailable.") : admitErr);
+                                     : (!projectOk ? (admitErr.isEmpty() ? tr("Live sessions require Personal or a local project folder.") : admitErr)
+                                                   : tr("Local live runner is unavailable."));
         if (liveDock_) { liveDock_->hide(); }
+        if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+            coord->activeOwner.clear();
+        }
+        liveSessionState_.setSessionState(false, false, tr("Error"), msg);
+        message_ = msg;
+        notify(QStringLiteral("error"), msg);
+        syncRuns();
+        schedulePanelChanged();
+        return;
+    }
+
+    // SC3 + SC2_5: If local asset references changed while async preflight ran,
+    // re-run off-GUI-thread preflight for the updated set (bounded retries).
+    const QSet<QString> currentAssetIds = (liveCustomFactory_ || session_.allowsAnyProjectLocally())
+                                              ? QSet<QString>{}
+                                              : node_editor::RunController::collectGraphLiveAssetIds(graph);
+    if (!currentAssetIds.isEmpty() && currentAssetIds != checkedAssetIds && retryCount < 2) {
+        scheduleLiveAssetPreflight(requestId, currentAssetIds, retryCount + 1);
+        return;
+    }
+    liveOpenPending_ = false;
+    if (!currentAssetIds.isEmpty() && !preflightAssetsOk) {
+        const QString msg = tr("This live workflow uses assets that are not available locally.");
+        if (liveDock_) { liveDock_->hide(); }
+        if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+            coord->activeOwner.clear();
+        }
         liveSessionState_.setSessionState(false, false, tr("Error"), msg);
         message_ = msg;
         notify(QStringLiteral("error"), msg);
@@ -3483,9 +3561,11 @@ void EditorWindow::finishOpenLiveSession(std::uint64_t requestId) {
     QString err;
     const bool ok = liveController_->open(graph, snapshot.id, livePanel_.data(), session_.localGraphRunner(), &err);
     if (!ok) {
-        // A8: Hide the dock when open fails so a NoDockWidgetFeatures dock is
-        // never stranded visible on screen.
+        // A8 / AC2_2: Hide the dock and clear coordinator ownership when open fails.
         if (liveDock_) { liveDock_->hide(); }
+        if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+            coord->activeOwner.clear();
+        }
         if (!err.isEmpty()) {
             message_ = err;
             notify(QStringLiteral("error"), err);
@@ -3511,9 +3591,12 @@ void EditorWindow::closeLiveSession() {
     }
     const bool hadLiveOrPending = liveOpenPending_ || (liveController_ && liveController_->isActive())
                                   || (liveDock_ && liveDock_->isVisible());
-    // Cancel any queued openLiveSession continuation immediately (A2 / S2).
+    // Cancel any queued openLiveSession or async asset preflight immediately (A2 / S2 / SC2_5).
     ++liveOpenRequestId_;
     liveOpenPending_ = false;
+    if (liveOpenBridge_) {
+        liveOpenBridge_->owner = nullptr;
+    }
     if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
         coord->activeOwner.clear();
     }

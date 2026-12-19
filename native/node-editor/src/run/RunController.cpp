@@ -26,6 +26,7 @@
 #include <atomic>
 #include <filesystem>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 namespace nodetool::node_editor {
 namespace {
@@ -391,31 +392,29 @@ void collectLiveAssetIds(const QJsonValue &value, QSet<QString> &ids) { // json-
   }
 }
 
-bool liveAssetExistsInDir(const std::filesystem::path &root, const std::string &id) {
-  for (const auto &dir : {root / "1", root}) {
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(dir / id, ec)) {
-      return true;
-    }
-    ec.clear();
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-      const auto name = it->path().filename().string();
-      if (name.size() > id.size() && name.starts_with(id) && name[id.size()] == '.') {
-        std::error_code fileEc;
-        if (std::filesystem::is_regular_file(it->path(), fileEc)) {
-          return true;
-        }
-      }
+// Builds effective merged properties matching kernel/normalize.cpp and
+// LiveSessionController::serializeGraphJson(): prefer "properties" over "data",
+// then overlay "dynamic_properties" so overridden keys are never scanned twice.
+QJsonObject effectiveLiveNodeProperties(const schema::GraphNode &node) { // json-boundary: merged node properties
+  QJsonObject props;
+  if (const QJsonValue existing = node.extras.value(QStringLiteral("properties")); existing.isObject()) {
+    props = existing.toObject();
+  } else if (node.data.has_value() && node.data->isObject()) {
+    props = node.data->toObject();
+  }
+  if (const auto &dyn = node.dynamic_properties(); dyn.has_value() && dyn->isObject()) {
+    const QJsonObject dynObj = dyn->toObject();
+    for (auto it = dynObj.constBegin(); it != dynObj.constEnd(); ++it) {
+      props.insert(it.key(), it.value());
     }
   }
-  return false;
+  return props;
 }
 } // namespace
 
-bool RunController::liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir) {
-  if (assetDir.isEmpty()) {
-    return true;
-  }
+QString RunController::localAssetDirectory() { return localAssetDir(); }
+
+QSet<QString> RunController::collectGraphLiveAssetIds(const schema::Graph &graph) {
   QSet<QString> ids;
   for (const auto &nodeBox : graph.nodes) {
     const auto &node = nodeBox.get();
@@ -425,26 +424,46 @@ bool RunController::liveAssetsAreLocal(const schema::Graph &graph, const QString
         continue;
       }
     }
-    if (node.data.has_value()) {
-      collectLiveAssetIds(*node.data, ids);
-    }
-    if (const auto &dyn = node.dynamic_properties(); dyn.has_value()) {
-      collectLiveAssetIds(*dyn, ids);
-    }
-    if (const QJsonValue props = node.extras.value(QStringLiteral("properties")); props.isObject()) {
-      collectLiveAssetIds(props, ids);
-    }
+    const QJsonObject props = effectiveLiveNodeProperties(node);
+    collectLiveAssetIds(props, ids);
   }
-  if (ids.isEmpty()) {
+  return ids;
+}
+
+bool RunController::verifyLiveAssetsExistInDir(const QSet<QString> &ids, const QString &assetDir) {
+  if (ids.isEmpty() || assetDir.isEmpty()) {
     return true;
   }
   const auto root = pathOf(assetDir);
+  // Single-pass scan over {root/"1", root} so cost is O(files + ids) rather than O(files * ids).
+  std::unordered_set<std::string> availableIds;
+  for (const auto &dir : {root / "1", root}) {
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+      std::error_code fileEc;
+      if (!std::filesystem::is_regular_file(it->path(), fileEc)) {
+        continue;
+      }
+      const std::string name = it->path().filename().string();
+      if (name.empty()) {
+        continue;
+      }
+      availableIds.insert(name);
+      if (const std::size_t dot = name.find('.'); dot != std::string::npos && dot > 0) {
+        availableIds.insert(name.substr(0, dot));
+      }
+    }
+  }
   for (const auto &id : ids) {
-    if (!liveAssetExistsInDir(root, id.toStdString())) {
+    if (!availableIds.contains(id.toStdString())) {
       return false;
     }
   }
   return true;
+}
+
+bool RunController::liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir) {
+  return verifyLiveAssetsExistInDir(collectGraphLiveAssetIds(graph), assetDir);
 }
 
 bool RunController::admitsLiveLocally(const schema::Graph &graph, const QString &project, QString *reason) const {

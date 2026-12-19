@@ -524,7 +524,9 @@ private:
   void sendLiveDraft(const QString &node, const QString &name, const QJsonValue &value); // json-boundary: dynamic property value
   // Restores the committed value when a live slider draft is cancelled (Escape / focus loss).
   void cancelLiveDraft(const QString &node, const QString &name);
-  void finishOpenLiveSession(std::uint64_t requestId);
+  void scheduleLiveAssetPreflight(std::uint64_t requestId, const QSet<QString> &assetIds, int retryCount);
+  void finishOpenLiveSession(std::uint64_t requestId, bool preflightAssetsOk, const QSet<QString> &checkedAssetIds,
+                             int retryCount);
   void setScrubbing(bool scrubbing);
   void showDynamicPortDialog(const QString &id, bool output, const QString &name, const QRectF &sceneAnchor);
   void clearDynamicPortDialogs();
@@ -1049,9 +1051,14 @@ private:
   node_editor::ChildSourceLoader childSources_;
     node_editor::DocumentPickerController documentPicker_;
   QDockWidget *outputDock_ = nullptr;
+  struct LiveOpenBridge {
+      // Touched on the UI thread only; nulled in closeLiveSession() and ~EditorWindow().
+      EditorWindow *owner = nullptr;
+  };
   QDockWidget *liveDock_ = nullptr;
   QPointer<node_editor::LivePicturePanel> livePanel_;
   std::unique_ptr<node_editor::LiveSessionController> liveController_;
+  std::shared_ptr<LiveOpenBridge> liveOpenBridge_ = std::make_shared<LiveOpenBridge>();
   bool liveCustomFactory_ = false;
   bool liveOpenPending_ = false;
   std::uint64_t liveOpenRequestId_ = 0;

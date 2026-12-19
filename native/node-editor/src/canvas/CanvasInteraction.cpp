@@ -198,6 +198,18 @@ bool CanvasInteraction::viewportKeyPress(int key, Qt::KeyboardModifiers keyModif
     }
   }
   if (key == Qt::Key_Escape) {
+    if (sliderNode_ != InvalidNodeId) {
+      finishSlider(false);
+      return true;
+    }
+    if (cropNode_ != InvalidNodeId) {
+      finishCrop(false);
+      return true;
+    }
+    if (paintNode_ != InvalidNodeId) {
+      finishPaint(false);
+      return true;
+    }
     if (host.runActive()) { host.action("Stop"); }
     invalidateViewportGesture();
     resetDraftConnection();

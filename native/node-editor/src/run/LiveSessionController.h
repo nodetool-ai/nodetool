@@ -26,6 +26,7 @@
 #include <QSize>
 #include <QString>
 #include <QTimer>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -128,6 +129,17 @@ private:
         bool operator==(const TrackedEdge &) const = default;
     };
 
+    struct SubmittedSnapshot {
+        QHash<QString, QString> nodeTypesById;
+        QSet<QString> videoOutNodeIds;
+        schema::Graph graph;
+    };
+    struct PendingAudioRollback {
+        LiveAudioMode previousMode = LiveAudioMode::Null;
+        schema::Graph previousGraph;
+        bool previousPlaying = true;
+    };
+
     struct MessageBridge {
         // Touched on the UI thread only; nulled in close() / destructor.
         LiveSessionController *owner = nullptr;
@@ -135,6 +147,12 @@ private:
     struct ReadbackWorker;
 
     LiveAudioMode resolveAudioMode(bool hasAudio) const;
+    static SubmittedSnapshot makeSubmittedSnapshot(const schema::Graph &graph);
+    bool openInternal(const schema::Graph &graph, const QString &workflowId, LivePicturePanel *panel,
+                      std::shared_ptr<gr::GraphRunner> runner, std::optional<LiveAudioMode> forcedAudioMode,
+                      bool startPlaying, bool suppressDeactivate,
+                      std::optional<PendingAudioRollback> audioRollback, QString *error);
+    void closeInternal(bool emitDeactivate, bool resetUiState);
     void snapshotGraph(const schema::Graph &graph);
     bool topologyChanged(const schema::Graph &graph) const;
     void handleSessionMessage(const QByteArray &messageJson);
@@ -179,6 +197,10 @@ private:
     QSet<QString> liveNodeIds_;
     QSet<QPair<QString, QString>> activeWritableParams_;
     QHash<QPair<QString, QString>, QJsonValue> activeDrafts_; // json-boundary: uncommitted live preview values
+    std::deque<SubmittedSnapshot> pendingSubmissions_;
+    SubmittedSnapshot activeAcceptedSnapshot_;
+    std::optional<schema::Graph> lastAcceptedGraph_;
+    std::optional<PendingAudioRollback> pendingAudioRollback_;
     QHash<QString, TrackedNode> trackedNodes_;
     QList<TrackedEdge> trackedEdges_;
 };

@@ -106,6 +106,7 @@ struct FakeSessionTracker {
     std::atomic<int> maxConcurrentReadbacks{0};
     std::atomic<bool> nextCompileFails{false};
     std::atomic<bool> delayInitialCompile{false};
+    std::atomic<bool> holdNextCompileReport{false};
     std::thread::id guiThreadId = std::this_thread::get_id();
     bool failNextOpen = false;
     bool startBatchPending = true;
@@ -243,9 +244,23 @@ public:
                 stats_.lastAudioRms = val * 0.5;
             }
         }
+        if (tracker_->holdNextCompileReport.exchange(false)) {
+            heldReport_ = std::move(report);
+            return;
+        }
         report_ = std::move(report);
         if (options_.onMessage) {
             options_.onMessage(R"({"type":"live_compile_report","ok":true})");
+        }
+    }
+
+    void publishHeldReport() {
+        if (heldReport_.has_value()) {
+            report_ = std::move(*heldReport_);
+            heldReport_.reset();
+            if (options_.onMessage) {
+                options_.onMessage(R"({"type":"live_compile_report","ok":true})");
+            }
         }
     }
 
@@ -416,6 +431,7 @@ private:
     LiveSessionOpenOptions options_;
     LiveSessionStatsSnapshot stats_;
     LiveCompileReportSnapshot report_;
+    std::optional<LiveCompileReportSnapshot> heldReport_;
 };
 
 QJsonObject mixedFixtureWorkflow() {
@@ -950,6 +966,7 @@ private slots:
             window.fit();
             QCoreApplication::processEvents();
             auto &surface = window.canvas();
+            surface.setFocus();
             const QPointF startScene = surface.mapFromNode(toneNodeId, knobRow->rect.center());
             const QPointF dragScene = startScene - QPointF(0.0, 60.0);
             const QPoint startVp = surface.mapFromScene(startScene);
@@ -966,9 +983,11 @@ private slots:
                 QVERIFY2(std::abs(tracker->toneFrequency - 220.0) > 1.0,
                          "Expected real canvas knob drag to push a live frequency draft");
             }
-            // Escape cancels the knob drag and restores committed 220.0 Hz!
-            QVERIFY(window.scene()->interaction().keyPress(Qt::Key_Escape));
+            // AC8 / SC8: Escape delivered through the canvas widget keyPressEvent cancels
+            // the knob drag and restores committed 220.0 Hz without stopping the session!
+            QTest::keyClick(&surface.hostWidget(), Qt::Key_Escape);
             QCoreApplication::processEvents();
+            QVERIFY2(window.liveSessionActive(), "Escape during knob drag must cancel drag, not stop live session");
             {
                 std::lock_guard lock(tracker->mutex);
                 QCOMPARE(tracker->toneFrequency, 220.0);
@@ -1320,19 +1339,18 @@ private slots:
             controller.close();
         }
 
-        // S12 + A13 + AC9: Offscreen frame readback runs OFF the GUI thread with at
-        // most 1 in flight, bounded wait + RAII unblock guard prevent deadlock on failure,
-        // and hiding the panel suspends the 250ms poll timer until shown.
+        // S12 + A13 + AC9 + AC2_5/SC2_6: Offscreen frame readback runs OFF the GUI thread
+        // with at most 1 in flight; unblockGuard is declared AFTER controller so on any
+        // unwind it unblocks BEFORE ~LiveSessionController() joins the readback worker.
         {
             auto tracker = std::make_shared<FakeSessionTracker>();
             tracker->blockReadback = true;
-            // AC9: Always unblock worker before ~LiveSessionController() joins it.
-            const auto unblockGuard = qScopeGuard([tracker]() { tracker->unblockReadback(); });
             FakeLiveSession *rawFake = nullptr;
 
             QQmlEngine qmlEngine;
             LiveSessionState state;
             LiveSessionController controller(&state);
+            const auto unblockGuard = qScopeGuard([tracker]() { tracker->unblockReadback(); });
             controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
                                                              const LiveSessionOpenOptions &opts,
                                                              std::string *) -> std::unique_ptr<LiveSessionHandle> {
@@ -1636,6 +1654,216 @@ private slots:
             QCOMPARE(tracker->liveInstances.load(), 0);
             QVERIFY(!window.liveSessionActive());
             QVERIFY(!dock->isVisible());
+        }
+    }
+
+    void round3AudioRollbackDelayedReportAndShadowedAssets() {
+        // AC2_4 / SC2_4: dynamic_properties overriding a shadowed missing data asset
+        // (and bypassed nodes referencing missing assets) must pass local admission.
+        {
+            QTemporaryDir assetRoot;
+            QVERIFY(assetRoot.isValid());
+            QFile f(assetRoot.filePath(QStringLiteral("present_override.png")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("png");
+            f.close();
+
+            const QJsonObject wf{
+                {"id", "wf-shadow"},
+                {"name", "Shadowed Asset"},
+                {"graph", QJsonObject{
+                    {"nodes", QJsonArray{
+                        QJsonObject{
+                            {"id", "src"},
+                            {"type", "nodetool.image.Load"},
+                            {"data", QJsonObject{{"image", QJsonObject{{"uri", "asset://missing_shadowed"}}}}},
+                            {"dynamic_properties", QJsonObject{{"image", QJsonObject{{"uri", "asset://present_override"}}}}},
+                        },
+                        QJsonObject{
+                            {"id", "bypassed_src"},
+                            {"type", "nodetool.image.Load"},
+                            {"data", QJsonObject{{"image", QJsonObject{{"uri", "asset://missing_bypassed"}}}}},
+                            {"ui_properties", QJsonObject{{"bypassed", true}}},
+                        },
+                        QJsonObject{
+                            {"id", "vout"},
+                            {"type", "nodetool.live.VideoOut"},
+                            {"data", QJsonObject{{"width", 640}, {"height", 360}}},
+                        },
+                    }},
+                    {"edges", QJsonArray{}},
+                }},
+            };
+            const auto doc = schema::WorkflowResponse::fromJson(wf);
+            if (!doc.graph.has_value() || !doc.graph->value.has_value()) {
+                QFAIL("missing graph");
+                return;
+            }
+            const auto ids = RunController::collectGraphLiveAssetIds(doc.graph->value->get());
+            QCOMPARE(ids.size(), 1);
+            QVERIFY(ids.contains(QStringLiteral("present_override")));
+            QVERIFY2(RunController::liveAssetsAreLocal(doc.graph->value->get(), assetRoot.path()),
+                     "AC2_4/SC2_4: dynamic_properties override of missing data asset was falsely rejected");
+        }
+
+        // AC2_3 / SC2_3: Delayed valid rev N report arriving AFTER rev N+1 removed VideoOut
+        // and failed compile must NOT detach the active VideoOut presenter.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            FakeLiveSession *rawFake = nullptr;
+            int sentinel = 9;
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
+                                                             const LiveSessionOpenOptions &opts,
+                                                             std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                rawFake = created.get();
+                return created;
+            });
+            LivePicturePanel panel(&qmlEngine, &state);
+            panel.setSurfaceProvider([&sentinel](QWindow *) {
+                LiveSurfaceTarget t;
+                t.kind = LiveSurfaceKind::MetalLayer;
+                t.handleA = &sentinel;
+                t.width = 640;
+                t.height = 360;
+                return t;
+            });
+            const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+            const auto audioDoc = schema::WorkflowResponse::fromJson(audioOnlyWorkflow());
+            if (!mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()
+                || !audioDoc.graph.has_value() || !audioDoc.graph->value.has_value()) {
+                QFAIL("missing graph");
+                return;
+            }
+            QString err;
+            QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac23"), &panel, nullptr, &err));
+            QVERIFY(rawFake != nullptr);
+
+            // Submit edit N (still has VideoOut) with its valid report held back.
+            tracker->holdNextCompileReport.store(true);
+            controller.onGraphEdited(mixedDoc.graph->value->get());
+            // Submit edit N+1 (removes VideoOut, fails compile) — overwrites trackedNodes_!
+            tracker->nextCompileFails.store(true);
+            controller.onGraphEdited(audioDoc.graph->value->get());
+            controller.syncNow();
+            // Now delayed valid rev N report arrives!
+            rawFake->publishHeldReport();
+            controller.syncNow();
+            QCOMPARE(tracker->detachCalls.load(), 0);
+            QVERIFY2(panel.isSurfaceAttached(),
+                     "AC2_3/SC2_3: delayed valid rev N report detached presenter because trackedNodes_ had rev N+1");
+            controller.close();
+        }
+
+        // AC2_2 / SC2_2: Transactional audio-mode transitions in BOTH directions:
+        // (1) Null -> System open failure restores Null session & surfaces error;
+        // (2) System -> Null open failure restores System session & surfaces error;
+        // (3) Null -> System compile rejection rolls back to Null session & surfaces diagnostic.
+        {
+            const auto videoDoc = schema::WorkflowResponse::fromJson(videoOnlyWorkflow());
+            const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+            if (!videoDoc.graph.has_value() || !videoDoc.graph->value.has_value()
+                || !mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()) {
+                QFAIL("missing graph");
+                return;
+            }
+
+            // (1) Null -> System open failure -> restores Null.
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                LiveSessionPreferences prefs;
+                prefs.suppressSystemAudioOffscreen = false;
+                controller.setPreferences(prefs);
+                int openAttempt = 0;
+                controller.setSessionFactory([tracker, &openAttempt](const std::shared_ptr<gr::GraphRunner> &,
+                                                                     const LiveSessionOpenOptions &opts,
+                                                                     std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+                    ++openAttempt;
+                    if (openAttempt == 2) {
+                        if (outErr) { *outErr = "Audio device busy"; }
+                        return nullptr;
+                    }
+                    return std::make_unique<FakeLiveSession>(tracker, opts);
+                });
+                QSignalSpy activeSpy(&controller, &LiveSessionController::activeChanged);
+                QString err;
+                QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-ac22-1"), nullptr, nullptr, &err));
+                controller.onGraphEdited(mixedDoc.graph->value->get());
+                QVERIFY2(controller.isActive(), "AC2_2/SC2_2: failed Null->System reopen destroyed working session");
+                QCOMPARE(tracker->liveInstances.load(), 1);
+                QCOMPARE(state.errorText(), QStringLiteral("Audio device busy"));
+                // Never emitted spurious activeChanged(false) while recovering.
+                QCOMPARE(activeSpy.count(), 1);
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::Null);
+                }
+                controller.close();
+            }
+
+            // (2) System -> Null open failure -> restores System.
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                LiveSessionPreferences prefs;
+                prefs.suppressSystemAudioOffscreen = false;
+                controller.setPreferences(prefs);
+                int openAttempt = 0;
+                controller.setSessionFactory([tracker, &openAttempt](const std::shared_ptr<gr::GraphRunner> &,
+                                                                     const LiveSessionOpenOptions &opts,
+                                                                     std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+                    ++openAttempt;
+                    if (openAttempt == 2) {
+                        if (outErr) { *outErr = "Reopen failed"; }
+                        return nullptr;
+                    }
+                    return std::make_unique<FakeLiveSession>(tracker, opts);
+                });
+                QString err;
+                QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac22-2"), nullptr, nullptr, &err));
+                controller.onGraphEdited(videoDoc.graph->value->get());
+                QVERIFY2(controller.isActive(), "AC2_2/SC2_2: failed System->Null reopen destroyed working session");
+                QCOMPARE(tracker->liveInstances.load(), 1);
+                QCOMPARE(state.errorText(), QStringLiteral("Reopen failed"));
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::System);
+                }
+                controller.close();
+            }
+
+            // (3) Null -> System compile rejection -> rolls back to Null session & surfaces diagnostic.
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                LiveSessionState state;
+                LiveSessionController controller(&state);
+                LiveSessionPreferences prefs;
+                prefs.suppressSystemAudioOffscreen = false;
+                controller.setPreferences(prefs);
+                controller.setSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                       const LiveSessionOpenOptions &opts,
+                                                       std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    return std::make_unique<FakeLiveSession>(tracker, opts);
+                });
+                QString err;
+                QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-ac22-3"), nullptr, nullptr, &err));
+                tracker->nextCompileFails.store(true);
+                controller.onGraphEdited(mixedDoc.graph->value->get());
+                QVERIFY2(controller.isActive(), "AC2_2/SC2_2: compile rejection on audio-mode transition must roll back");
+                QCOMPARE(tracker->liveInstances.load(), 1);
+                QCOMPARE(state.errorText(), QStringLiteral("Compile rejected candidate plan"));
+                {
+                    std::lock_guard lock(tracker->mutex);
+                    QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::Null);
+                }
+                controller.close();
+            }
         }
     }
 };
