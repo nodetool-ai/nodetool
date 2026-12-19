@@ -2107,33 +2107,45 @@ void testRound3QueueCancelWrapAndVisibility() {
         SignalHistory pulse(128, 128, 1, 8, SignalMode::Pulse); // tiny ring (8 slots) forces rapid wrap
         std::atomic<bool> readerReady{false};
         std::atomic<bool> done{false};
+        std::atomic<std::uint64_t> readsDuringWrite{0};
         std::thread writer([&]() {
             while (!readerReady.load(std::memory_order_acquire)) { std::this_thread::yield(); }
             for (std::uint64_t q = 1; q <= kTotalQuanta; ++q) {
                 pulse.writeScalar(q * 128, (q % kOnsetStride == 0) ? 1.0 : 0.0);
-                if (q % 16 == 0) { std::this_thread::yield(); }
+                // Pacing handshake every 500 writes guarantees true concurrent read-during-write overlap.
+                if (q % 500 == 0 && q < kTotalQuanta) {
+                    const std::uint64_t minReads = q / 500;
+                    while (readsDuringWrite.load(std::memory_order_acquire) < minReads) {
+                        std::this_thread::yield();
+                    }
+                } else if (q % 16 == 0) {
+                    std::this_thread::yield();
+                }
             }
             done.store(true, std::memory_order_release);
         });
         SignalReadState st{};
         std::uint64_t lastFrame = 0;
         std::uint64_t ones = 0;
-        std::uint64_t readsPerformed = 0;
         readerReady.store(true, std::memory_order_release);
         while (!done.load(std::memory_order_acquire) || lastFrame < kTotalQuanta * 128) {
             const std::uint64_t curWrites = pulse.stats().writes;
             const std::uint64_t target = curWrites * 128;
             if (target > lastFrame) {
+                const bool writerActive = !done.load(std::memory_order_acquire);
                 lastFrame = target;
                 const auto r = pulse.readAt(target, 48000, st, true);
-                ++readsPerformed;
+                if (writerActive) {
+                    readsDuringWrite.fetch_add(1, std::memory_order_release);
+                }
                 if (r.hasValue && r.lanes[0] > 0.5) { ++ones; }
             } else {
                 std::this_thread::yield();
             }
         }
         writer.join();
-        require(readsPerformed > 0, "AC3_3: concurrent wrap stress performed zero advancing reads");
+        require(readsDuringWrite.load(std::memory_order_acquire) >= 4,
+                "AC3_3: concurrent wrap stress did not observe >= 4 advancing reads during active writes");
         require(ones <= kMaxTrueOnsets,
                 "AC2_5/SC2_6: concurrent wrap double-delivered onset pulses across advancing audible frames");
     }
