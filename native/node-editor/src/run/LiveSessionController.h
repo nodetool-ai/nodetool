@@ -86,8 +86,15 @@ public:
     // when (nodeId, field) is a confirmed writable parameter binding.
     void onParamDraft(const QString &nodeId, const QString &field, const QJsonValue &value); // json-boundary: dynamic scalar draft
 
-    // Restores the committed document value for a cancelled live slider/number draft.
-    void onParamDraftCancelled(const QString &nodeId, const QString &field);
+    // Routes an ordered batch of live scalar updates (e.g. MiniKeyboard note +
+    // frequency + velocity + gate) directly to setParam() in exact order with
+    // zero graph update() recompiles.
+    void onParamDraftBatch(const QString &nodeId, const QVector<QPair<QString, QJsonValue>> &updates); // json-boundary: dynamic scalar draft batch
+
+    // Restores the committed document value (or fallbackValue when unset in data)
+    // for a cancelled live slider/number draft.
+    void onParamDraftCancelled(const QString &nodeId, const QString &field,
+                               const QJsonValue &fallbackValue = {}); // json-boundary: dynamic scalar fallback
 
     void play();
     void pause();

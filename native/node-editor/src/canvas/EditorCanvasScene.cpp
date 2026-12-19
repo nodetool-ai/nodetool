@@ -61,6 +61,13 @@ EditorCanvasScene::EditorCanvasScene(WorkflowGraphModel &model, QQuickItem &laye
   connect(&model_, &WorkflowGraphModel::runtimeChanged, this, &EditorCanvasScene::refreshRuntime);
   connect(&model_, &WorkflowGraphModel::runtimeNodeChanged, this, &EditorCanvasScene::refreshRuntimeNode);
   connect(&model_, &WorkflowGraphModel::runtimeEdgeChanged, this, &EditorCanvasScene::refreshRuntimeEdge);
+  connect(&model_, &WorkflowGraphModel::liveClockChanged, this, [this] {
+    for (auto *item : nodeItems()) {
+      if (model_.layout(item->nodeId()).body == CardBody::StepSequencer) {
+        item->markDirty();
+      }
+    }
+  });
   connect(&model_, &WorkflowGraphModel::projectionAboutToChange, this, &EditorCanvasScene::resetDraftConnection);
   connect(&model_, &WorkflowGraphModel::modelReset, &interaction_, &CanvasInteraction::modelReset);
   connect(&model_, &WorkflowGraphModel::projectionChanged, this, &EditorCanvasScene::projectionChanged);
@@ -240,11 +247,11 @@ void EditorCanvasScene::basePointerEvent(PointerAction action, const CanvasPoint
 }
 
 bool EditorCanvasScene::keyPress(QKeyEvent &event) {
-  if (interaction_.keyPress(event.key())) { return true; }
+  if (interaction_.keyPress(event.key(), event.isAutoRepeat())) { return true; }
   return deliverKey(event);
 }
 
-void EditorCanvasScene::keyRelease(QKeyEvent &event) { interaction_.keyRelease(event.key()); }
+void EditorCanvasScene::keyRelease(QKeyEvent &event) { interaction_.keyRelease(event.key(), event.isAutoRepeat()); }
 
 void EditorCanvasScene::focusOut() { interaction_.focusOut(); }
 

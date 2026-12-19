@@ -54,6 +54,14 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
     state.body.draftProperty = scene.sliderDraftProperty();
     state.body.draftValue = scene.sliderDraftValue();
   }
+  if (scene.miniKeyboardActiveNode() == id) {
+    state.body.activeMidiNote = scene.miniKeyboardActiveNote();
+    state.body.activeGate = scene.miniKeyboardActiveGate();
+  }
+  if (layout.body == CardBody::StepSequencer) {
+    state.body.livePlaying = model.livePlaying() && state.live;
+    state.body.liveStreamSeconds = model.liveStreamSeconds();
+  }
   if (scene.cropDraftNode() == id) { state.body.cropDraft = scene.cropDraft(); }
   if (scene.paintDraftNode() == id) { state.body.paintDraft = scene.paintDraft(); }
   if (scene.brushCursorNode() == id) { state.body.brushCursor = scene.brushCursor(); }

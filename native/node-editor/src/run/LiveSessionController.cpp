@@ -57,6 +57,13 @@ QString labelForNode(const schema::GraphNode &node) {
     return node.id;
 }
 
+// Properties that exist only for editor UI state and are intentionally excluded
+// from live runtime writable_params (e.g. MiniKeyboard octave and latch).
+bool isUiOnlyLiveProperty(const QString &nodeType, const QString &field) {
+    return nodeType == QLatin1String("nodetool.audio.live.MiniKeyboard")
+           && (field == QLatin1String("octave") || field == QLatin1String("latch"));
+}
+
 // Normalize node property map matching kernel/normalize.cpp:
 // prefer "properties" if present, else "data", then merge "dynamic_properties".
 QJsonObject nodePropertiesObject(const schema::GraphNode &node) {
@@ -842,6 +849,9 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
                 if (oldVal == newVal) {
                     continue;
                 }
+                if (isUiOnlyLiveProperty(node.type, key)) {
+                    continue;
+                }
                 if (!activeWritableParams_.contains({node.id, key})) {
                     canUseFastParamPath = false;
                     break;
@@ -863,6 +873,19 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
             if (!scalarEdits.empty() && lastAcceptedBaseline_.has_value()) {
                 lastAcceptedBaseline_->graph = graph;
                 activeAcceptedSnapshot_.graph = graph;
+            }
+            // Order multi-param edits cleanly: send gate-off before pitch/velocity
+            // changes and pitch/velocity before gate-on so synths never glitch.
+            if (scalarEdits.size() > 1) {
+                std::stable_sort(scalarEdits.begin(), scalarEdits.end(), [](const ScalarEdit &a, const ScalarEdit &b) {
+                    auto rank = [](const ScalarEdit &e) -> int {
+                        if (e.field == QLatin1String("gate")) {
+                            return e.value.toDouble(0.0) >= 0.5 ? 2 : 0;
+                        }
+                        return 1;
+                    };
+                    return rank(a) < rank(b);
+                });
             }
             for (const auto &edit : scalarEdits) {
                 const QPair<QString, QString> paramKey{edit.nodeId, edit.field};
@@ -906,7 +929,18 @@ void LiveSessionController::onParamDraft(const QString &nodeId, const QString &f
     session_->setParam(nodeId.toStdString(), field.toStdString(), *encoded);
 }
 
-void LiveSessionController::onParamDraftCancelled(const QString &nodeId, const QString &field) {
+void LiveSessionController::onParamDraftBatch(const QString &nodeId,
+                                              const QVector<QPair<QString, QJsonValue>> &updates) {
+    if (!session_ || nodeId.isEmpty() || updates.isEmpty()) {
+        return;
+    }
+    for (const auto &[field, value] : updates) {
+        onParamDraft(nodeId, field, value);
+    }
+}
+
+void LiveSessionController::onParamDraftCancelled(const QString &nodeId, const QString &field,
+                                                  const QJsonValue &fallbackValue) {
     if (!session_ || nodeId.isEmpty() || field.isEmpty()) {
         return;
     }
@@ -919,7 +953,10 @@ void LiveSessionController::onParamDraftCancelled(const QString &nodeId, const Q
     if (it == trackedNodes_.constEnd()) {
         return;
     }
-    const QJsonValue committed = it->data.value(field);
+    QJsonValue committed = it->data.value(field); // json-boundary: dynamic scalar restore value
+    if (committed.isUndefined() || committed.isNull()) {
+        committed = fallbackValue;
+    }
     const auto encoded = serializeScalarParam(committed);
     if (!encoded.has_value()) {
         return;
@@ -1350,6 +1387,8 @@ void LiveSessionController::applyStats(const LiveSessionStatsSnapshot &s) {
     if (s.renderScale > 0.0 && s.renderScale < 0.99) {
         res += QStringLiteral(" · %1%").arg(qRound(s.renderScale * 100.0));
     }
+    const double streamSeconds =
+        sampleRate_ > 0 ? static_cast<double>(s.streamFrame) / static_cast<double>(sampleRate_) : 0.0;
     const QString timeText = formatStreamTime(s.streamFrame, sampleRate_);
     const QString statusText = s.gpuDeviceLost ? tr("Device lost")
                                : s.playing     ? tr("Playing")
@@ -1362,7 +1401,7 @@ void LiveSessionController::applyStats(const LiveSessionStatsSnapshot &s) {
         state_->setSessionState(true, s.playing, statusText, errText);
         state_->setStats(res, timeText, s.framesRendered, s.planRevision, s.planSwaps,
                          s.underruns, s.linkedStates, static_cast<int>(s.batchRunsInFlight),
-                         s.surfaceAttached, s.gpuDeviceLost);
+                         s.surfaceAttached, s.gpuDeviceLost, streamSeconds);
     }
 }
 

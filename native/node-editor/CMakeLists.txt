@@ -314,6 +314,7 @@ add_library(node_editor_core STATIC
  src/graph/CardBodies.cpp src/graph/CardBodies.h src/graph/CompositorGeometry.h src/graph/ImageSizePresets.h
  src/graph/CardBodyPainter.cpp src/graph/CardBodyPainter.h
  src/graph/CardControls.cpp src/graph/CardControls.h
+ src/graph/LiveMusicWidgets.cpp src/graph/LiveMusicWidgets.h
  src/graph/SynthModules.cpp src/graph/SynthModules.h
  src/canvas/CanvasStyle.cpp src/canvas/CanvasStyle.h
  src/canvas/NodePainter.cpp src/canvas/NodePainter.h
@@ -1087,6 +1088,11 @@ if(BUILD_TESTING)
     nodetool_use_ui_primitives(node_editor_live_session_tests)
     add_test(NAME node_editor_live_session COMMAND node_editor_live_session_tests)
     set_tests_properties(node_editor_live_session PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    qt_add_executable(node_editor_live_music_widgets_tests tests/ui/LiveMusicWidgetsTest.cpp)
+    target_link_libraries(node_editor_live_music_widgets_tests PRIVATE node_editor_core Qt6::Test)
+    nodetool_use_ui_primitives(node_editor_live_music_widgets_tests)
+    add_test(NAME node_editor_live_music_widgets COMMAND node_editor_live_music_widgets_tests)
+    set_tests_properties(node_editor_live_music_widgets PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     qt_add_executable(node_editor_selection_presentation_tests tests/ui/SelectionPresentationTest.cpp)
     target_link_libraries(node_editor_selection_presentation_tests PRIVATE node_editor_core Qt6::Test)
     nodetool_use_ui_primitives(node_editor_selection_presentation_tests)

@@ -61,6 +61,9 @@ public:
   QtNodes::NodeId sliderDraftNode() const { return interaction().sliderDraftNode(); }
   QString sliderDraftProperty() const { return interaction().sliderDraftProperty(); }
   double sliderDraftValue() const { return interaction().sliderDraftValue(); }
+  QtNodes::NodeId miniKeyboardActiveNode() const { return interaction().miniKeyboardActiveNode(); }
+  std::optional<int> miniKeyboardActiveNote() const { return interaction().miniKeyboardActiveNote(); }
+  std::optional<double> miniKeyboardActiveGate() const { return interaction().miniKeyboardActiveGate(); }
   QtNodes::NodeId cropDraftNode() const { return interaction().cropDraftNode(); }
   QtNodes::NodeId brushCursorNode() const { return interaction().brushCursorNode(); }
   QPointF brushCursor() const { return interaction().brushCursor(); }
