@@ -430,16 +430,28 @@ QSet<QString> RunController::collectGraphLiveAssetIds(const schema::Graph &graph
   return ids;
 }
 
-bool RunController::verifyLiveAssetsExistInDir(const QSet<QString> &ids, const QString &assetDir) {
+bool RunController::verifyLiveAssetsExistInDir(const QSet<QString> &ids, const QString &assetDir,
+                                               const std::shared_ptr<std::atomic<bool>> &cancel) {
+  if (cancel && cancel->load(std::memory_order_acquire)) {
+    return false;
+  }
   if (ids.isEmpty() || assetDir.isEmpty()) {
     return true;
   }
   const auto root = pathOf(assetDir);
   // Single-pass scan over {root/"1", root} so cost is O(files + ids) rather than O(files * ids).
+  // Index exact filenames and every dot-prefix so dotted legacy IDs (e.g. "clip.v1" backed by
+  // "clip.v1.wav") match consistently with WP19's live_session asset lookup (SC3_8).
   std::unordered_set<std::string> availableIds;
   for (const auto &dir : {root / "1", root}) {
+    if (cancel && cancel->load(std::memory_order_acquire)) {
+      return false;
+    }
     std::error_code ec;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+      if (cancel && cancel->load(std::memory_order_acquire)) {
+        return false;
+      }
       std::error_code fileEc;
       if (!std::filesystem::is_regular_file(it->path(), fileEc)) {
         continue;
@@ -449,10 +461,15 @@ bool RunController::verifyLiveAssetsExistInDir(const QSet<QString> &ids, const Q
         continue;
       }
       availableIds.insert(name);
-      if (const std::size_t dot = name.find('.'); dot != std::string::npos && dot > 0) {
-        availableIds.insert(name.substr(0, dot));
+      for (std::size_t dot = name.find('.'); dot != std::string::npos; dot = name.find('.', dot + 1)) {
+        if (dot > 0) {
+          availableIds.insert(name.substr(0, dot));
+        }
       }
     }
+  }
+  if (cancel && cancel->load(std::memory_order_acquire)) {
+    return false;
   }
   for (const auto &id : ids) {
     if (!availableIds.contains(id.toStdString())) {

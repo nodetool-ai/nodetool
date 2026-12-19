@@ -3423,12 +3423,10 @@ bool EditorWindow::openLiveSession(QString *error) {
         return false;
     }
 
-    // S10: Enforce one active presenting live session across tabs/windows.
-    if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner && coord->activeOwner != this) {
-        coord->activeOwner->closeLiveSession();
-    }
     // A7: Close any prior session on this tab BEFORE showing the dock so its
     // activeChanged(false) does not hide the replacement session's dock.
+    // SC3_6: Do NOT close another tab's live session until preflight & admission pass
+    // inside finishOpenLiveSession().
     if (controller->isActive()) {
         controller->close();
     }
@@ -3436,13 +3434,17 @@ bool EditorWindow::openLiveSession(QString *error) {
     if (outputDock_) { outputDock_->hide(); }
     const std::uint64_t requestId = ++liveOpenRequestId_;
     liveOpenPending_ = true;
+    if (liveOpenBridge_) {
+        liveOpenBridge_->cancelled.store(true, std::memory_order_release);
+        liveOpenBridge_->owner = nullptr;
+    }
     liveOpenBridge_ = std::make_shared<LiveOpenBridge>();
     liveOpenBridge_->owner = this;
     dock->show();
     syncRuns();
     schedulePanelChanged();
 
-    const QSet<QString> assetIds = (liveCustomFactory_ || session_.allowsAnyProjectLocally())
+    const QSet<QString> assetIds = session_.allowsAnyProjectLocally()
                                        ? QSet<QString>{}
                                        : node_editor::RunController::collectGraphLiveAssetIds(graph);
     if (assetIds.isEmpty()) {
@@ -3461,12 +3463,17 @@ bool EditorWindow::openLiveSession(QString *error) {
     return true;
 }
 void EditorWindow::scheduleLiveAssetPreflight(std::uint64_t requestId, const QSet<QString> &assetIds, int retryCount) {
-    // SC2_5 (PERFORMANCE.md rule 1): Verify local asset files on a background
-    // thread in a single directory pass; never capture QPointer or raw `this` on worker.
+    emit liveAssetPreflightScheduled(retryCount);
+    // SC2_5 / SC3_7 (PERFORMANCE.md rule 1): Verify local asset files on a background
+    // thread in a single cancellable directory pass; never capture QPointer or raw `this`.
     const std::weak_ptr<LiveOpenBridge> weakBridge = liveOpenBridge_;
+    const std::shared_ptr<std::atomic<bool>> cancelFlag(liveOpenBridge_, &liveOpenBridge_->cancelled);
     const QString assetDir = node_editor::RunController::localAssetDirectory();
-    QThreadPool::globalInstance()->start([weakBridge, requestId, assetIds, assetDir, retryCount]() {
-        const bool ok = node_editor::RunController::verifyLiveAssetsExistInDir(assetIds, assetDir);
+    QThreadPool::globalInstance()->start([weakBridge, cancelFlag, requestId, assetIds, assetDir, retryCount]() {
+        const bool ok = node_editor::RunController::verifyLiveAssetsExistInDir(assetIds, assetDir, cancelFlag);
+        if (cancelFlag->load(std::memory_order_acquire)) {
+            return;
+        }
         auto *app = QCoreApplication::instance();
         if (!app) {
             return;
@@ -3530,13 +3537,28 @@ void EditorWindow::finishOpenLiveSession(std::uint64_t requestId, bool preflight
         return;
     }
 
-    // SC3 + SC2_5: If local asset references changed while async preflight ran,
-    // re-run off-GUI-thread preflight for the updated set (bounded retries).
-    const QSet<QString> currentAssetIds = (liveCustomFactory_ || session_.allowsAnyProjectLocally())
+    // SC3 + SC2_5 + AC3_6 / SC3_5: Require currentAssetIds == checkedAssetIds before
+    // opening any local-asset graph; if local asset references changed while async
+    // preflight ran, re-run preflight (up to 2 retries) and fail explicitly on exhaustion.
+    const QSet<QString> currentAssetIds = session_.allowsAnyProjectLocally()
                                               ? QSet<QString>{}
                                               : node_editor::RunController::collectGraphLiveAssetIds(graph);
-    if (!currentAssetIds.isEmpty() && currentAssetIds != checkedAssetIds && retryCount < 2) {
-        scheduleLiveAssetPreflight(requestId, currentAssetIds, retryCount + 1);
+    if (!currentAssetIds.isEmpty() && currentAssetIds != checkedAssetIds) {
+        if (retryCount < 2) {
+            scheduleLiveAssetPreflight(requestId, currentAssetIds, retryCount + 1);
+            return;
+        }
+        liveOpenPending_ = false;
+        const QString msg = tr("Live workflow assets changed during verification; please run again.");
+        if (liveDock_) { liveDock_->hide(); }
+        if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {
+            coord->activeOwner.clear();
+        }
+        liveSessionState_.setSessionState(false, false, tr("Error"), msg);
+        message_ = msg;
+        notify(QStringLiteral("error"), msg);
+        syncRuns();
+        schedulePanelChanged();
         return;
     }
     liveOpenPending_ = false;
@@ -3554,6 +3576,7 @@ void EditorWindow::finishOpenLiveSession(std::uint64_t requestId, bool preflight
         return;
     }
 
+    // SC3_6: Close another tab's live presenter only AFTER this tab passes full admission.
     if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner && coord->activeOwner != this) {
         coord->activeOwner->closeLiveSession();
     }
@@ -3591,10 +3614,11 @@ void EditorWindow::closeLiveSession() {
     }
     const bool hadLiveOrPending = liveOpenPending_ || (liveController_ && liveController_->isActive())
                                   || (liveDock_ && liveDock_->isVisible());
-    // Cancel any queued openLiveSession or async asset preflight immediately (A2 / S2 / SC2_5).
+    // Cancel any queued openLiveSession or async asset preflight immediately (A2 / S2 / SC2_5 / SC3_7).
     ++liveOpenRequestId_;
     liveOpenPending_ = false;
     if (liveOpenBridge_) {
+        liveOpenBridge_->cancelled.store(true, std::memory_order_release);
         liveOpenBridge_->owner = nullptr;
     }
     if (auto *coord = livePresenterCoordinator(); coord && coord->activeOwner == this) {

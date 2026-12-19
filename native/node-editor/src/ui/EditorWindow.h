@@ -64,6 +64,7 @@
 #include "run/PreviewSourceAssets.h"
 #include <QMainWindow>
 #include <QPointer>
+#include <atomic>
 class QTimer;
 class QDialog;
 class QMenu;
@@ -471,6 +472,8 @@ signals:
   void catalogChanged();
   // Tests observe that one selection change syncs the inspector once.
   void inspectorSynced();
+  // Tests observe off-GUI-thread live asset preflight scheduling and retry count.
+  void liveAssetPreflightScheduled(int retryCount);
 
 protected:
   bool eventFilter(QObject *, QEvent *) override;
@@ -1054,6 +1057,8 @@ private:
   struct LiveOpenBridge {
       // Touched on the UI thread only; nulled in closeLiveSession() and ~EditorWindow().
       EditorWindow *owner = nullptr;
+      // Atomic cancel flag read on the preflight worker thread and set on UI thread.
+      std::atomic<bool> cancelled{false};
   };
   QDockWidget *liveDock_ = nullptr;
   QPointer<node_editor::LivePicturePanel> livePanel_;

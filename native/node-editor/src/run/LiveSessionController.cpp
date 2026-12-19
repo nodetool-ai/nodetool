@@ -669,8 +669,10 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
     surfaceAttached_ = opts.surface.valid();
     playing_ = opts.startPlaying;
     lastError_.clear();
+    nextSubmissionRevision_ = 0;
     lastReportRevision_ = 0;
     lastReportOk_ = true;
+    lastCompileAccepted_ = true;
     lastReportDiagCount_ = 0;
     lastRequestedReadbackFrame_ = 0;
     activeWritableParams_.clear();
@@ -707,9 +709,9 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
     auto initialSnap = makeSubmittedSnapshot(graph);
     if (!pendingAudioRollback_.has_value()) {
         activeAcceptedSnapshot_ = initialSnap;
-        lastAcceptedGraph_ = graph;
+        lastAcceptedBaseline_ = AcceptedBaseline{graph, activeAudioMode_};
     }
-    pendingSubmissions_.push_back(std::move(initialSnap));
+    pendingSubmissions_.emplace(++nextSubmissionRevision_, std::move(initialSnap));
     session_->update(serializeGraphJson(graph));
 
     if (state_) {
@@ -719,10 +721,11 @@ bool LiveSessionController::openInternal(const schema::Graph &graph, const QStri
         pollTimer_.start();
     }
     syncNow();
-    if (!suppressDeactivate) {
+    if (!suppressDeactivate && session_) {
+        announcedActive_ = true;
         emit activeChanged(true);
     }
-    return true;
+    return session_ != nullptr;
 }
 
 void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
@@ -734,29 +737,35 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
         return;
     }
 
-    // AC6 / AC2_2 / SC2_2: Transactional audio-mode transition when adding or
-    // removing AudioOutput changes Null <-> System. Preserves dock visibility and
-    // restores the previous working session if reopen or compile fails.
+    // AC6 / AC2_2 / AC3_2 / AC3_3: Transactional audio-mode transition when adding
+    // or removing AudioOutput changes Null <-> System. Always rolls back to the
+    // atomic lastAcceptedBaseline_ (graph + audioMode) so overlapping mode edits
+    // never corrupt the rollback baseline.
     const LiveAudioMode desiredAudio = resolveAudioMode(hasAudioOutput(graph));
     if (desiredAudio != activeAudioMode_) {
-        const LiveAudioMode prevMode = activeAudioMode_;
         const bool wasPlaying = playing_;
         auto *savedPanel = panel_.data();
         auto savedRunner = runner_;
         const QString savedWorkflowId = activeWorkflowId_;
-        const std::optional<schema::Graph> savedGraph = lastAcceptedGraph_;
+        const std::optional<AcceptedBaseline> savedBaseline = lastAcceptedBaseline_;
 
         std::optional<PendingAudioRollback> rollback;
-        if (savedGraph.has_value()) {
-            rollback = PendingAudioRollback{prevMode, *savedGraph, wasPlaying};
+        if (savedBaseline.has_value()) {
+            rollback = PendingAudioRollback{savedBaseline->audioMode, savedBaseline->graph, wasPlaying};
         }
         QString reopenErr;
         if (!openInternal(graph, savedWorkflowId, savedPanel, savedRunner, desiredAudio,
                           wasPlaying, /*suppressDeactivate=*/true, std::move(rollback), &reopenErr)) {
-            // Reopen failed before new handle could be created: restore previous working session.
-            if (savedGraph.has_value()
-                && openInternal(*savedGraph, savedWorkflowId, savedPanel, savedRunner, prevMode,
-                                wasPlaying, /*suppressDeactivate=*/true, std::nullopt, nullptr)) {
+            // If syncNow() inside openInternal() already rolled back and deactivated on terminal
+            // compile rejection + rollback failure, do not retry rollback or overwrite lastError_.
+            if (!announcedActive_) {
+                return;
+            }
+            // Reopen failed before new handle could be created: restore last accepted baseline.
+            if (savedBaseline.has_value()
+                && openInternal(savedBaseline->graph, savedWorkflowId, savedPanel, savedRunner,
+                                savedBaseline->audioMode, wasPlaying, /*suppressDeactivate=*/true,
+                                std::nullopt, nullptr)) {
                 lastError_ = reopenErr;
                 if (state_) {
                     state_->setCandidateError(lastError_);
@@ -766,8 +775,9 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
                 }
                 return;
             }
-            // Both new open and rollback failed: deactivate cleanly so dock & coordinator clear.
-            closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/false);
+            // AC3_2 / SC3_2: Both replacement and rollback failed -> full deactivation so
+            // announcedActive_ emits activeChanged(false), clearing dock, badges, and coordinator.
+            closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/true);
             lastError_ = reopenErr;
             if (state_) {
                 state_->setSessionState(false, false, tr("Error"), lastError_);
@@ -784,7 +794,9 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
     pendingHasVideoOutput_ = hasVideoOutput(graph);
 
     const bool topoChanged = topologyChanged(graph);
-    if (!topoChanged && lastReportOk_ && !activeWritableParams_.isEmpty()) {
+    // AC3_5: Only take the fast scalar path when no structural submission is still
+    // pending and the last compile succeeded, keeping lastAcceptedBaseline_ aligned.
+    if (!topoChanged && lastCompileAccepted_ && pendingSubmissions_.empty() && !activeWritableParams_.isEmpty()) {
         // A3: Only confirmed writable parameter bindings take the setParam() fast
         // path; structural or unknown numeric edits (e.g. Delay.delay_frames or
         // VideoOut.width) flow through update() so the compiler recompiles.
@@ -843,8 +855,10 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
 
         if (canUseFastParamPath) {
             snapshotGraph(graph);
-            lastAcceptedGraph_ = graph;
-            activeAcceptedSnapshot_.graph = graph;
+            if (!scalarEdits.empty() && lastAcceptedBaseline_.has_value()) {
+                lastAcceptedBaseline_->graph = graph;
+                activeAcceptedSnapshot_.graph = graph;
+            }
             for (const auto &edit : scalarEdits) {
                 const QPair<QString, QString> paramKey{edit.nodeId, edit.field};
                 const auto draftIt = activeDrafts_.find(paramKey);
@@ -862,10 +876,10 @@ void LiveSessionController::onGraphEdited(const schema::Graph &graph) {
 
     activeDrafts_.clear();
     snapshotGraph(graph);
-    if (pendingSubmissions_.size() >= 32) {
-        pendingSubmissions_.pop_front();
+    while (pendingSubmissions_.size() >= 64) {
+        pendingSubmissions_.erase(pendingSubmissions_.begin());
     }
-    pendingSubmissions_.push_back(makeSubmittedSnapshot(graph));
+    pendingSubmissions_.emplace(++nextSubmissionRevision_, makeSubmittedSnapshot(graph));
     session_->update(serializeGraphJson(graph));
 }
 
@@ -1006,7 +1020,6 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
     if (readbackWorker_) {
         readbackWorker_->stopAndJoin();
     }
-    const bool wasActive = session_ != nullptr;
     session_.reset();
     runner_.reset();
     panel_.clear();
@@ -1018,8 +1031,10 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
     activeAudioMode_ = LiveAudioMode::Null;
     activeWorkflowId_.clear();
     lastError_.clear();
+    nextSubmissionRevision_ = 0;
     lastReportRevision_ = 0;
     lastReportOk_ = true;
+    lastCompileAccepted_ = true;
     lastReportDiagCount_ = 0;
     lastRequestedReadbackFrame_ = 0;
     trackedNodes_.clear();
@@ -1030,7 +1045,7 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
     pendingAudioRollback_.reset();
     if (resetUiState) {
         activeAcceptedSnapshot_ = {};
-        lastAcceptedGraph_.reset();
+        lastAcceptedBaseline_.reset();
         if (!liveNodeIds_.isEmpty()) {
             liveNodeIds_.clear();
             emit liveNodesChanged(liveNodeIds_);
@@ -1039,7 +1054,10 @@ void LiveSessionController::closeInternal(bool emitDeactivate, bool resetUiState
             state_->resetState();
         }
     }
-    if (emitDeactivate && wasActive) {
+    // AC3_2 / SC3_2: Use announcedActive_ rather than local `session_ != nullptr`
+    // so terminal failure after a suppressed reopen still emits activeChanged(false).
+    if (emitDeactivate && announcedActive_) {
+        announcedActive_ = false;
         emit activeChanged(false);
     }
 }
@@ -1048,7 +1066,8 @@ void LiveSessionController::syncNow() {
     if (!session_) {
         return;
     }
-    const auto report = session_->lastCompileReport();
+    const auto currentSession = session_;
+    const auto report = currentSession->lastCompileReport();
     // AC10: WP19 initializes lastReport as {revision: 0, ok: false, diagnostics: {}}
     // before the first async compile finishes. Treat that as pending, not an error.
     const bool pendingInitialReport = (report.revision == 0 && !report.ok && report.diagnostics.empty());
@@ -1061,6 +1080,10 @@ void LiveSessionController::syncNow() {
         lastReportOk_ = report.ok;
         lastReportDiagCount_ = report.diagnostics.size();
         applyCompileReport(report);
+    }
+    // AC3_1 / SC3_1: applyCompileReport() may have rolled back or closed session_.
+    if (!session_ || session_ != currentSession) {
+        return;
     }
     const auto s = session_->stats();
     applyStats(s);
@@ -1171,10 +1194,14 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
         return;
     }
 
-    // A4 / S8 / SC4 / AC2_2: A failed candidate compile leaves the previous plan running.
-    // If this compile failed immediately after an audio-mode reopen, roll back to the
-    // previous audio mode + last accepted graph so the working session continues.
+    // A4 / S8 / SC4 / AC2_2 / AC3_2 / AC3_4: A failed candidate compile leaves
+    // the previous plan running and retires the rejected revision so no later
+    // report can accidentally match it.
     if (!report.ok) {
+        lastCompileAccepted_ = false;
+        if (report.revision > 0) {
+            pendingSubmissions_.erase(report.revision);
+        }
         QString errMsg;
         if (!report.diagnostics.empty()) {
             const auto &d = report.diagnostics.front();
@@ -1199,7 +1226,8 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
                 emit errorOccurred(lastError_);
                 return;
             }
-            closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/false);
+            // AC3_2 / SC3_2: Rollback factory also failed -> full deactivation.
+            closeInternal(/*emitDeactivate=*/true, /*resetUiState=*/true);
             lastError_ = errMsg;
             if (state_) {
                 state_->setSessionState(false, false, tr("Error"), lastError_);
@@ -1215,34 +1243,28 @@ void LiveSessionController::applyCompileReport(const LiveCompileReportSnapshot &
         return;
     }
 
-    pendingAudioRollback_.reset();
+    // AC2_3 / AC3_4 / SC3_4: Resolve exact revision from pendingSubmissions_ so
+    // delayed valid reports match their own submitted topology and retired or
+    // superseded revisions are ignored completely.
+    if (report.revision > 0) {
+        const auto it = pendingSubmissions_.find(report.revision);
+        if (it == pendingSubmissions_.end()) {
+            return;
+        }
+        activeAcceptedSnapshot_ = it->second;
+        lastAcceptedBaseline_ = AcceptedBaseline{activeAcceptedSnapshot_.graph, activeAudioMode_};
+        pendingSubmissions_.erase(pendingSubmissions_.begin(), std::next(it));
+    }
 
-    // AC2_3 / SC2_3: Match report.liveNodeIds against submitted graph snapshots
-    // (rather than overwritten trackedNodes_) so an older accepted report arriving
-    // after a newer rejected edit still resolves its own VideoOut topology accurately.
+    pendingAudioRollback_.reset();
+    lastCompileAccepted_ = true;
+
     QSet<QString> nextLive;
     QStringList liveLabels;
     for (const auto &idStd : report.liveNodeIds) {
         const QString id = QString::fromStdString(idStd);
         nextLive.insert(id);
         liveLabels.append(nodeDisplayLabel(id));
-    }
-
-    auto matchesSnapshot = [&](const SubmittedSnapshot &snap) {
-        for (const auto &id : nextLive) {
-            if (!snap.nodeTypesById.contains(id)) {
-                return false;
-            }
-        }
-        return true;
-    };
-    for (auto it = pendingSubmissions_.begin(); it != pendingSubmissions_.end(); ++it) {
-        if (matchesSnapshot(*it)) {
-            activeAcceptedSnapshot_ = *it;
-            lastAcceptedGraph_ = activeAcceptedSnapshot_.graph;
-            pendingSubmissions_.erase(pendingSubmissions_.begin(), std::next(it));
-            break;
-        }
     }
 
     bool confirmedHasVideo = false;

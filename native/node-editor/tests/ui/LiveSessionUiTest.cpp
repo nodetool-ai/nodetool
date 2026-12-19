@@ -118,6 +118,7 @@ struct FakeSessionTracker {
 
     std::mutex mutex;
     LiveSessionOpenOptions lastOpenOptions;
+    std::string lastUpdateGraphJson;
     std::vector<std::string> eventLog;
     std::vector<std::tuple<std::string, std::string, std::string>> paramWrites;
     double sharedScalar = 0.35;
@@ -180,7 +181,12 @@ public:
 
     void update(std::string graphJson) override {
         tracker_->updateCalls.fetch_add(1);
+        {
+            std::lock_guard lock(tracker_->mutex);
+            tracker_->lastUpdateGraphJson = graphJson;
+        }
         tracker_->record("update");
+        const std::uint64_t rev = ++nextRevision_;
         if (tracker_->delayInitialCompile.exchange(false)) {
             // Simulate WP19 initial async state before first compile completes:
             // revision == 0, ok == false, diagnostics empty.
@@ -191,7 +197,7 @@ public:
         const auto nodes = doc.object().value(QStringLiteral("nodes")).toArray();
 
         LiveCompileReportSnapshot report;
-        report.revision = ++stats_.planRevision;
+        report.revision = rev;
         if (tracker_->nextCompileFails.exchange(false)) {
             report.ok = false;
             report.diagnostics.push_back({"shader", "cycle", "Compile rejected candidate plan"});
@@ -203,7 +209,8 @@ public:
             return;
         }
         report.ok = true;
-        if (stats_.planRevision > 1) {
+        stats_.planRevision = rev;
+        if (rev > 1) {
             ++stats_.planSwaps;
             // Unchanged live nodes preserve state across swaps.
             stats_.linkedStates = 2;
@@ -211,7 +218,7 @@ public:
         } else {
             stats_.stateBlocks = 2;
         }
-        stats_.publishedPlans = stats_.planRevision;
+        stats_.publishedPlans = rev;
 
         for (const auto &v : nodes) {
             const auto node = v.toObject();
@@ -254,6 +261,8 @@ public:
         }
     }
 
+    bool hasHeldReport() const { return heldReport_.has_value(); }
+
     void publishHeldReport() {
         if (heldReport_.has_value()) {
             report_ = std::move(*heldReport_);
@@ -261,6 +270,15 @@ public:
             if (options_.onMessage) {
                 options_.onMessage(R"({"type":"live_compile_report","ok":true})");
             }
+        }
+    }
+
+    void publishReport(LiveCompileReportSnapshot report) {
+        const bool ok = report.ok;
+        report_ = std::move(report);
+        if (options_.onMessage) {
+            options_.onMessage(ok ? R"({"type":"live_compile_report","ok":true})"
+                                  : R"({"type":"live_compile_report","ok":false})");
         }
     }
 
@@ -429,6 +447,7 @@ public:
 private:
     std::shared_ptr<FakeSessionTracker> tracker_;
     LiveSessionOpenOptions options_;
+    std::uint64_t nextRevision_ = 0;
     LiveSessionStatsSnapshot stats_;
     LiveCompileReportSnapshot report_;
     std::optional<LiveCompileReportSnapshot> heldReport_;
@@ -546,7 +565,8 @@ QJsonArray fixtureCatalog() {
         {"node_type":"nodetool.audio.synth.Oscillator","title":"Tone","properties":[{"name":"frequency","type":{"type":"float"}}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
         {"node_type":"nodetool.audio.synth.VCA","title":"VCA","properties":[{"name":"audio","type":{"type":"chunk"}},{"name":"gain","type":{"type":"float"},"min":0.0,"max":2.0}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
         {"node_type":"nodetool.audio.live.Delay","title":"Delay","properties":[{"name":"chunk","type":{"type":"chunk"}},{"name":"delay_frames","type":{"type":"int"}}],"outputs":[{"name":"chunk","type":{"type":"chunk"}}]},
-        {"node_type":"nodetool.audio.realtime.AudioOutput","title":"Audio Out","properties":[{"name":"chunk","type":{"type":"chunk"}}],"outputs":[]}
+        {"node_type":"nodetool.audio.realtime.AudioOutput","title":"Audio Out","properties":[{"name":"chunk","type":{"type":"chunk"}}],"outputs":[]},
+        {"node_type":"nodetool.image.Load","title":"Load Image","properties":[{"name":"image","type":{"type":"image"}}],"outputs":[{"name":"output","type":{"type":"image"}}]}
     ])").array();
 }
 
@@ -985,6 +1005,8 @@ private slots:
             }
             // AC8 / SC8: Escape delivered through the canvas widget keyPressEvent cancels
             // the knob drag and restores committed 220.0 Hz without stopping the session!
+            surface.setFocus();
+            QCoreApplication::processEvents();
             QTest::keyClick(&surface.hostWidget(), Qt::Key_Escape);
             QCoreApplication::processEvents();
             QVERIFY2(window.liveSessionActive(), "Escape during knob drag must cancel drag, not stop live session");
@@ -1667,6 +1689,10 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write("png");
             f.close();
+            QFile dotted(assetRoot.filePath(QStringLiteral("clip.v1.wav")));
+            QVERIFY(dotted.open(QIODevice::WriteOnly));
+            dotted.write("wav");
+            dotted.close();
 
             const QJsonObject wf{
                 {"id", "wf-shadow"},
@@ -1678,6 +1704,11 @@ private slots:
                             {"type", "nodetool.image.Load"},
                             {"data", QJsonObject{{"image", QJsonObject{{"uri", "asset://missing_shadowed"}}}}},
                             {"dynamic_properties", QJsonObject{{"image", QJsonObject{{"uri", "asset://present_override"}}}}},
+                        },
+                        QJsonObject{
+                            {"id", "audio_src"},
+                            {"type", "nodetool.audio.Load"},
+                            {"data", QJsonObject{{"audio", QJsonObject{{"asset_id", "clip.v1"}}}}},
                         },
                         QJsonObject{
                             {"id", "bypassed_src"},
@@ -1700,10 +1731,11 @@ private slots:
                 return;
             }
             const auto ids = RunController::collectGraphLiveAssetIds(doc.graph->value->get());
-            QCOMPARE(ids.size(), 1);
+            QCOMPARE(ids.size(), 2);
             QVERIFY(ids.contains(QStringLiteral("present_override")));
+            QVERIFY(ids.contains(QStringLiteral("clip.v1")));
             QVERIFY2(RunController::liveAssetsAreLocal(doc.graph->value->get(), assetRoot.path()),
-                     "AC2_4/SC2_4: dynamic_properties override of missing data asset was falsely rejected");
+                     "SC3_8/AC2_4: dynamic_properties override + dotted legacy asset clip.v1 -> clip.v1.wav must pass");
         }
 
         // AC2_3 / SC2_3: Delayed valid rev N report arriving AFTER rev N+1 removed VideoOut
@@ -1742,9 +1774,34 @@ private slots:
             QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac23"), &panel, nullptr, &err));
             QVERIFY(rawFake != nullptr);
 
-            // Submit edit N (still has VideoOut) with its valid report held back.
+            // AC3_7: Submit a genuine structural edit N (mutating VideoOut.width 1280 -> 960,
+            // still retaining VideoOut) so it bypasses the fast scalar path and holds rev N.
+            auto mixedEditedWf = mixedFixtureWorkflow();
+            auto mixedEditedGraph = mixedEditedWf.value(QStringLiteral("graph")).toObject();
+            auto editedNodes = mixedEditedGraph.value(QStringLiteral("nodes")).toArray();
+            for (int i = 0; i < editedNodes.size(); ++i) {
+                auto n = editedNodes[i].toObject();
+                if (n.value(QStringLiteral("id")).toString() == QLatin1String("vout")) {
+                    auto data = n.value(QStringLiteral("data")).toObject();
+                    data.insert(QStringLiteral("width"), 960);
+                    n.insert(QStringLiteral("data"), data);
+                    editedNodes[i] = n;
+                }
+            }
+            mixedEditedGraph.insert(QStringLiteral("nodes"), editedNodes);
+            mixedEditedWf.insert(QStringLiteral("graph"), mixedEditedGraph);
+            const auto mixedEditedDoc = schema::WorkflowResponse::fromJson(mixedEditedWf);
+            if (!mixedEditedDoc.graph.has_value() || !mixedEditedDoc.graph->value.has_value()) {
+                QFAIL("missing edited mixed graph");
+                return;
+            }
+            const int updatesBeforeEditN = tracker->updateCalls.load();
             tracker->holdNextCompileReport.store(true);
-            controller.onGraphEdited(mixedDoc.graph->value->get());
+            controller.onGraphEdited(mixedEditedDoc.graph->value->get());
+            QVERIFY2(tracker->updateCalls.load() > updatesBeforeEditN,
+                     "AC3_7: edit N must be a genuine structural update(), not a fast-path no-op");
+            QVERIFY2(rawFake->hasHeldReport(),
+                     "AC3_7: edit N must actually populate FakeLiveSession::heldReport_");
             // Submit edit N+1 (removes VideoOut, fails compile) — overwrites trackedNodes_!
             tracker->nextCompileFails.store(true);
             controller.onGraphEdited(audioDoc.graph->value->get());
@@ -1863,6 +1920,405 @@ private slots:
                     QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::Null);
                 }
                 controller.close();
+            }
+        }
+    }
+
+    void round4RollbackSafetyRevisionMatchingAndPreflight() {
+        const auto videoDoc = schema::WorkflowResponse::fromJson(videoOnlyWorkflow());
+        const auto mixedDoc = schema::WorkflowResponse::fromJson(mixedFixtureWorkflow());
+        const auto audioDoc = schema::WorkflowResponse::fromJson(audioOnlyWorkflow());
+        if (!videoDoc.graph.has_value() || !videoDoc.graph->value.has_value()
+            || !mixedDoc.graph.has_value() || !mixedDoc.graph->value.has_value()
+            || !audioDoc.graph.has_value() || !audioDoc.graph->value.has_value()) {
+            QFAIL("missing fixture graphs");
+            return;
+        }
+
+        // AC3_1 / SC3_1 + AC3_2 / SC3_2: Compile rejection during audio-mode transition
+        // followed by rollback factory failure MUST NOT crash in syncNow(), MUST emit
+        // activeChanged(false), clear live badges, hide dock, and clear coordinator owner.
+        {
+            // (a) Synchronous compile rejection + rollback failure on LiveSessionController.
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            LiveSessionPreferences prefs;
+            prefs.suppressSystemAudioOffscreen = false;
+            controller.setPreferences(prefs);
+            int openAttempt = 0;
+            controller.setSessionFactory([tracker, &openAttempt](const std::shared_ptr<gr::GraphRunner> &,
+                                                                 const LiveSessionOpenOptions &opts,
+                                                                 std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+                ++openAttempt;
+                if (openAttempt == 3) {
+                    if (outErr) { *outErr = "Rollback audio backend failed"; }
+                    return nullptr;
+                }
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            QSignalSpy activeSpy(&controller, &LiveSessionController::activeChanged);
+            QSignalSpy nodesSpy(&controller, &LiveSessionController::liveNodesChanged);
+            QString err;
+            QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-ac31-sync"), nullptr, nullptr, &err));
+            QCOMPARE(activeSpy.count(), 1);
+            QCOMPARE(activeSpy.at(0).at(0).toBool(), true);
+            QVERIFY(!controller.liveNodeIds().isEmpty());
+
+            tracker->nextCompileFails.store(true);
+            controller.onGraphEdited(mixedDoc.graph->value->get());
+            QVERIFY2(!controller.isActive(), "AC3_1/AC3_2: failed rollback must leave controller inactive");
+            QCOMPARE(openAttempt, 3);
+            QCOMPARE(tracker->liveInstances.load(), 0);
+            QCOMPARE(activeSpy.count(), 2);
+            QCOMPARE(activeSpy.at(1).at(0).toBool(), false);
+            QVERIFY(controller.liveNodeIds().isEmpty());
+            QVERIFY(!state.active());
+            QCOMPARE(state.errorText(), QStringLiteral("Compile rejected candidate plan"));
+            QVERIFY(nodesSpy.count() >= 2);
+        }
+
+        {
+            // (b) Async compile rejection (via syncNow()) + rollback failure inside EditorWindow:
+            // must NOT null-deref in syncNow(), must hide dock, clear badges, and release coordinator.
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            FakeLiveSession *latestFake = nullptr;
+            int openAttempt = 0;
+            EditorWindow win(nullptr, {.cloudAccount = false});
+            win.resize(1280, 860);
+            win.setCatalog(fixtureCatalog());
+            QVERIFY(win.document()->load(videoOnlyWorkflow()).ok);
+            LiveSessionPreferences prefs;
+            prefs.suppressSystemAudioOffscreen = false;
+            win.setLiveSessionPreferences(prefs);
+            win.setLiveSessionFactory([tracker, &latestFake, &openAttempt](
+                                          const std::shared_ptr<gr::GraphRunner> &,
+                                          const LiveSessionOpenOptions &opts,
+                                          std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+                ++openAttempt;
+                if (openAttempt == 3) {
+                    if (outErr) { *outErr = "Rollback factory failed"; }
+                    return nullptr;
+                }
+                auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                latestFake = created.get();
+                return created;
+            });
+            win.show();
+            QCoreApplication::processEvents();
+            QString err;
+            QVERIFY(win.openLiveSession(&err));
+            QTRY_VERIFY(win.liveSessionActive());
+            auto *dock = win.findChild<QDockWidget *>(QStringLiteral("live-picture-dock"));
+            QVERIFY(dock && dock->isVisible());
+
+            // Transition Null -> System with delayed initial compile (pending).
+            tracker->delayInitialCompile.store(true);
+            win.liveSessionController()->onGraphEdited(mixedDoc.graph->value->get());
+            QCOMPARE(openAttempt, 2);
+            QVERIFY(win.liveSessionActive());
+            QVERIFY(latestFake != nullptr);
+
+            // Now async compile rejects -> triggers rollback attempt #3 which returns nullptr!
+            LiveCompileReportSnapshot failReport;
+            failReport.revision = 1;
+            failReport.ok = false;
+            failReport.diagnostics.push_back({"shader", "cycle", "Async compile rejected"});
+            latestFake->publishReport(std::move(failReport));
+            win.liveSessionController()->syncNow();
+            QCoreApplication::processEvents();
+
+            QCOMPARE(openAttempt, 3);
+            QVERIFY2(!win.liveSessionActive(), "AC3_1/AC3_2: async rollback failure must deactivate EditorWindow");
+            QCOMPARE(tracker->liveInstances.load(), 0);
+            QVERIFY2(!dock->isVisible(), "AC3_2/SC3_2: terminal rollback failure must hide live dock");
+            QVERIFY(win.liveSessionController()->liveNodeIds().isEmpty());
+            QCOMPARE(win.liveSessionState()->errorText(), QStringLiteral("Async compile rejected"));
+        }
+
+        // AC3_3 / SC3_3: Overlapping audio-mode edits while the first candidate's compile is
+        // still pending must roll back to the atomic lastAcceptedBaseline_ (graph + audioMode).
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            LiveSessionPreferences prefs;
+            prefs.suppressSystemAudioOffscreen = false;
+            controller.setPreferences(prefs);
+            int openAttempt = 0;
+            controller.setSessionFactory([tracker, &openAttempt](const std::shared_ptr<gr::GraphRunner> &,
+                                                                 const LiveSessionOpenOptions &opts,
+                                                                 std::string *outErr) -> std::unique_ptr<LiveSessionHandle> {
+                ++openAttempt;
+                if (openAttempt == 3) {
+                    if (outErr) { *outErr = "Second mode transition failed"; }
+                    return nullptr;
+                }
+                return std::make_unique<FakeLiveSession>(tracker, opts);
+            });
+            QString err;
+            // Accepted baseline: videoDoc + Null audio.
+            QVERIFY(controller.open(videoDoc.graph->value->get(), QStringLiteral("wf-ac33"), nullptr, nullptr, &err));
+            QCOMPARE(openAttempt, 1);
+
+            // Edit 1: Null -> System with delayed initial compile (not yet accepted).
+            tracker->delayInitialCompile.store(true);
+            controller.onGraphEdited(mixedDoc.graph->value->get());
+            QCOMPARE(openAttempt, 2);
+
+            // Edit 2 (overlapping before Edit 1 compiles): System -> Null, factory fails (#3).
+            // Rollback (#4) MUST restore original accepted baseline (videoDoc + Null), not System!
+            controller.onGraphEdited(videoDoc.graph->value->get());
+            QCOMPARE(openAttempt, 4);
+            QVERIFY(controller.isActive());
+            QCOMPARE(tracker->liveInstances.load(), 1);
+            {
+                std::lock_guard lock(tracker->mutex);
+                QCOMPARE(tracker->lastOpenOptions.audio, LiveAudioMode::Null);
+                QVERIFY(tracker->lastUpdateGraphJson.find("nodetool.live.VideoOut") != std::string::npos);
+                QVERIFY(tracker->lastUpdateGraphJson.find("nodetool.audio.realtime.AudioOutput") == std::string::npos);
+            }
+            controller.close();
+        }
+
+        // AC3_4 / AC3_5 / SC3_4:
+        // (1) Rejected revision is retired from pendingSubmissions_ and cannot match a stale report;
+        // (2) Fast scalar path is disabled while a structural submission is still pending.
+        {
+            auto tracker = std::make_shared<FakeSessionTracker>();
+            FakeLiveSession *rawFake = nullptr;
+            int sentinel = 11;
+            QQmlEngine qmlEngine;
+            LiveSessionState state;
+            LiveSessionController controller(&state);
+            controller.setSessionFactory([tracker, &rawFake](const std::shared_ptr<gr::GraphRunner> &,
+                                                             const LiveSessionOpenOptions &opts,
+                                                             std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                auto created = std::make_unique<FakeLiveSession>(tracker, opts);
+                rawFake = created.get();
+                return created;
+            });
+            LivePicturePanel panel(&qmlEngine, &state);
+            panel.setSurfaceProvider([&sentinel](QWindow *) {
+                LiveSurfaceTarget t;
+                t.kind = LiveSurfaceKind::MetalLayer;
+                t.handleA = &sentinel;
+                t.width = 640;
+                t.height = 360;
+                return t;
+            });
+            QString err;
+            QVERIFY(controller.open(mixedDoc.graph->value->get(), QStringLiteral("wf-ac34"), &panel, nullptr, &err));
+            QVERIFY(rawFake != nullptr);
+
+            // Submit rev 2 (audio-only, removes VideoOut) and reject it.
+            tracker->nextCompileFails.store(true);
+            controller.onGraphEdited(audioDoc.graph->value->get());
+            controller.syncNow();
+            QCOMPARE(tracker->detachCalls.load(), 0);
+            QVERIFY(panel.isSurfaceAttached());
+
+            // Even if a spurious ok report with rev 2 arrives later, rev 2 was retired on rejection,
+            // so activeAcceptedSnapshot_ remains rev 1 (with VideoOut) and presenter stays attached!
+            LiveCompileReportSnapshot spuriousRev2;
+            spuriousRev2.revision = 2;
+            spuriousRev2.ok = true;
+            spuriousRev2.liveNodeIds = {"tone", "vca", "aout"};
+            rawFake->publishReport(std::move(spuriousRev2));
+            controller.syncNow();
+            QCOMPARE(tracker->detachCalls.load(), 0);
+            QVERIFY2(panel.isSurfaceAttached(),
+                     "AC3_4/SC3_4: retired rejected revision 2 must not overwrite activeAcceptedSnapshot_");
+
+            // AC3_5: Submit structural edit rev 3 (vout.width 1280 -> 960) with report held pending,
+            // then tweak writable scalar ctrl.value (0.35 -> 0.80): must go through update(), NOT setParam()!
+            auto structWf = mixedFixtureWorkflow();
+            auto structG = structWf.value(QStringLiteral("graph")).toObject();
+            auto structNodes = structG.value(QStringLiteral("nodes")).toArray();
+            for (int i = 0; i < structNodes.size(); ++i) {
+                auto n = structNodes[i].toObject();
+                if (n.value(QStringLiteral("id")).toString() == QLatin1String("vout")) {
+                    auto data = n.value(QStringLiteral("data")).toObject();
+                    data.insert(QStringLiteral("width"), 960);
+                    n.insert(QStringLiteral("data"), data);
+                    structNodes[i] = n;
+                }
+            }
+            structG.insert(QStringLiteral("nodes"), structNodes);
+            structWf.insert(QStringLiteral("graph"), structG);
+            const auto structDoc = schema::WorkflowResponse::fromJson(structWf);
+            if (!structDoc.graph.has_value() || !structDoc.graph->value.has_value()) {
+                QFAIL("missing structural graph");
+                return;
+            }
+
+            tracker->holdNextCompileReport.store(true);
+            controller.onGraphEdited(structDoc.graph->value->get());
+            QVERIFY(rawFake->hasHeldReport());
+
+            // Now tweak ctrl.value while rev 3 is still pending in pendingSubmissions_.
+            for (int i = 0; i < structNodes.size(); ++i) {
+                auto n = structNodes[i].toObject();
+                if (n.value(QStringLiteral("id")).toString() == QLatin1String("ctrl")) {
+                    auto data = n.value(QStringLiteral("data")).toObject();
+                    data.insert(QStringLiteral("value"), 0.8);
+                    n.insert(QStringLiteral("data"), data);
+                    structNodes[i] = n;
+                }
+            }
+            structG.insert(QStringLiteral("nodes"), structNodes);
+            structWf.insert(QStringLiteral("graph"), structG);
+            const auto structScalarDoc = schema::WorkflowResponse::fromJson(structWf);
+            if (!structScalarDoc.graph.has_value() || !structScalarDoc.graph->value.has_value()) {
+                QFAIL("missing structural scalar graph");
+                return;
+            }
+
+            const int setParamsBefore = tracker->setParamCalls.load();
+            const int updatesBefore = tracker->updateCalls.load();
+            controller.onGraphEdited(structScalarDoc.graph->value->get());
+            QCOMPARE(tracker->setParamCalls.load(), setParamsBefore);
+            QCOMPARE(tracker->updateCalls.load(), updatesBefore + 1);
+            controller.close();
+        }
+
+        // SC3_7: verifyLiveAssetsExistInDir obeys atomic cancellation flag immediately.
+        {
+            QTemporaryDir assetDir;
+            QVERIFY(assetDir.isValid());
+            QFile f(assetDir.filePath(QStringLiteral("present_asset.png")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("png");
+            f.close();
+            const QSet<QString> ids{QStringLiteral("present_asset")};
+            auto cancel = std::make_shared<std::atomic<bool>>(false);
+            QVERIFY(RunController::verifyLiveAssetsExistInDir(ids, assetDir.path(), cancel));
+            cancel->store(true, std::memory_order_release);
+            QVERIFY2(!RunController::verifyLiveAssetsExistInDir(ids, assetDir.path(), cancel),
+                     "SC3_7: cancelled preflight scan must bail out and return false");
+        }
+
+        // AC3_6 / SC3_5 + SC3_6:
+        // (1) Preflight retry exhaustion fails admission explicitly (0 sessions opened, error surfaced);
+        // (2) Tab B failing local-asset preflight or re-admission MUST NOT disturb Tab A's active live session.
+        {
+            QTemporaryDir assetDir;
+            QVERIFY(assetDir.isValid());
+            QFile okFile(assetDir.filePath(QStringLiteral("asset_r0.png")));
+            QVERIFY(okFile.open(QIODevice::WriteOnly));
+            okFile.write("png");
+            okFile.close();
+
+            const QByteArray prevAssetFolder = qgetenv("ASSET_FOLDER");
+            qputenv("ASSET_FOLDER", assetDir.path().toUtf8());
+            auto restoreEnv = qScopeGuard([&prevAssetFolder]() {
+                if (prevAssetFolder.isNull()) {
+                    qunsetenv("ASSET_FOLDER");
+                } else {
+                    qputenv("ASSET_FOLDER", prevAssetFolder);
+                }
+            });
+
+            auto makeAssetLiveWorkflow = [](const QString &assetId) {
+                auto wf = videoOnlyWorkflow();
+                auto g = wf.value(QStringLiteral("graph")).toObject();
+                auto nodes = g.value(QStringLiteral("nodes")).toArray();
+                nodes.append(QJsonObject{
+                    {"id", "src"},
+                    {"type", "nodetool.image.Load"},
+                    {"data", QJsonObject{{"image", QJsonObject{{"uri", QStringLiteral("asset://") + assetId}}}}},
+                });
+                g.insert(QStringLiteral("nodes"), nodes);
+                wf.insert(QStringLiteral("graph"), g);
+                return wf;
+            };
+
+            // (1) AC3_6 / SC3_5: Asset ID mutates on every preflight attempt (retries 0, 1, 2) ->
+            // must fail admission explicitly instead of opening unchecked assets!
+            {
+                auto tracker = std::make_shared<FakeSessionTracker>();
+                EditorWindow win(nullptr, {.cloudAccount = false});
+                win.resize(1280, 860);
+                win.setCatalog(fixtureCatalog());
+                QVERIFY(win.document()->load(makeAssetLiveWorkflow(QStringLiteral("asset_r0"))).ok);
+                win.setLiveSessionFactory([tracker](const std::shared_ptr<gr::GraphRunner> &,
+                                                    const LiveSessionOpenOptions &opts,
+                                                    std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    return std::make_unique<FakeLiveSession>(tracker, opts);
+                });
+                QList<int> retries;
+                auto *activeTab = win.activeEditor();
+                QVERIFY(activeTab != nullptr);
+                QObject::connect(activeTab, &EditorWindow::liveAssetPreflightScheduled, activeTab,
+                                 [&win, &retries](int retryCount) {
+                                     retries.append(retryCount);
+                                     const QString nextUri = QStringLiteral("asset://missing_r%1").arg(retryCount + 1);
+                                     QVERIFY(win.commitFinishedEdit(
+                                         QStringLiteral("src"), QStringLiteral("image"),
+                                         QVariantMap{{QStringLiteral("type"), QStringLiteral("image")},
+                                                     {QStringLiteral("uri"), nextUri}}));
+                                 });
+                win.show();
+                QCoreApplication::processEvents();
+                QString err;
+                QVERIFY(win.openLiveSession(&err));
+                QTRY_VERIFY(!win.liveOpenPending());
+                QCOMPARE(retries, (QList<int>{0, 1, 2}));
+                QCOMPARE(tracker->totalOpened.load(), 0);
+                QVERIFY(!win.liveSessionActive());
+                auto *dock = win.findChild<QDockWidget *>(QStringLiteral("live-picture-dock"));
+                QVERIFY(dock && !dock->isVisible());
+                QVERIFY(win.liveSessionState()->errorText().contains(QStringLiteral("changed during verification")));
+            }
+
+            // (2) SC3_6: Tab A has active live session; Tab B fails local-asset preflight
+            // -> Tab A MUST remain active and undisturbed!
+            {
+                auto trackerA = std::make_shared<FakeSessionTracker>();
+                auto trackerB = std::make_shared<FakeSessionTracker>();
+                EditorWindow tabA(nullptr, {.cloudAccount = false});
+                EditorWindow tabB(nullptr, {.cloudAccount = false});
+                tabA.resize(1024, 720);
+                tabB.resize(1024, 720);
+                tabA.setCatalog(fixtureCatalog());
+                tabB.setCatalog(fixtureCatalog());
+                QVERIFY(tabA.document()->load(mixedFixtureWorkflow()).ok);
+                QVERIFY(tabB.document()->load(makeAssetLiveWorkflow(QStringLiteral("missing_tab_b"))).ok);
+                tabA.setLiveSessionFactory([trackerA](const std::shared_ptr<gr::GraphRunner> &,
+                                                      const LiveSessionOpenOptions &opts,
+                                                      std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    return std::make_unique<FakeLiveSession>(trackerA, opts);
+                });
+                tabB.setLiveSessionFactory([trackerB](const std::shared_ptr<gr::GraphRunner> &,
+                                                      const LiveSessionOpenOptions &opts,
+                                                      std::string *) -> std::unique_ptr<LiveSessionHandle> {
+                    return std::make_unique<FakeLiveSession>(trackerB, opts);
+                });
+                tabA.show();
+                tabB.show();
+                QCoreApplication::processEvents();
+
+                QString err;
+                QVERIFY(tabA.openLiveSession(&err));
+                QTRY_VERIFY(tabA.liveSessionActive());
+                QCOMPARE(trackerA->liveInstances.load(), 1);
+                auto *dockA = tabA.findChild<QDockWidget *>(QStringLiteral("live-picture-dock"));
+                QVERIFY(dockA && dockA->isVisible());
+
+                // Tab B starts async preflight for missing asset -> fails admission!
+                QVERIFY(tabB.openLiveSession(&err));
+                QTRY_VERIFY(!tabB.liveOpenPending());
+                QCOMPARE(trackerB->totalOpened.load(), 0);
+                QVERIFY(!tabB.liveSessionActive());
+
+                // Tab A MUST still be running with its dock visible!
+                QVERIFY2(tabA.liveSessionActive(),
+                         "SC3_6: failed Tab B preflight must not prematurely close Tab A's active live session");
+                QCOMPARE(trackerA->liveInstances.load(), 1);
+                QVERIFY(dockA->isVisible());
+
+                tabA.closeLiveSession();
+                QCOMPARE(trackerA->liveInstances.load(), 0);
             }
         }
     }

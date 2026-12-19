@@ -26,7 +26,7 @@
 #include <QSize>
 #include <QString>
 #include <QTimer>
-#include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -134,6 +134,10 @@ private:
         QSet<QString> videoOutNodeIds;
         schema::Graph graph;
     };
+    struct AcceptedBaseline {
+        schema::Graph graph;
+        LiveAudioMode audioMode = LiveAudioMode::Null;
+    };
     struct PendingAudioRollback {
         LiveAudioMode previousMode = LiveAudioMode::Null;
         schema::Graph previousGraph;
@@ -182,6 +186,7 @@ private:
     QSize sessionSize_{1920, 1080};
     int sampleRate_ = 44100;
     bool playing_ = false;
+    bool announcedActive_ = false;
     bool surfaceAttached_ = false;
     bool needsVideoSurface_ = false;
     bool activeHasVideoOutput_ = false;
@@ -190,16 +195,18 @@ private:
     LiveAudioMode activeAudioMode_ = LiveAudioMode::Null;
     QString activeWorkflowId_;
     QString lastError_;
+    std::uint64_t nextSubmissionRevision_ = 0;
     std::uint64_t lastReportRevision_ = 0;
     bool lastReportOk_ = true;
+    bool lastCompileAccepted_ = true;
     std::size_t lastReportDiagCount_ = 0;
     std::uint64_t lastRequestedReadbackFrame_ = 0;
     QSet<QString> liveNodeIds_;
     QSet<QPair<QString, QString>> activeWritableParams_;
     QHash<QPair<QString, QString>, QJsonValue> activeDrafts_; // json-boundary: uncommitted live preview values
-    std::deque<SubmittedSnapshot> pendingSubmissions_;
+    std::map<std::uint64_t, SubmittedSnapshot> pendingSubmissions_;
     SubmittedSnapshot activeAcceptedSnapshot_;
-    std::optional<schema::Graph> lastAcceptedGraph_;
+    std::optional<AcceptedBaseline> lastAcceptedBaseline_;
     std::optional<PendingAudioRollback> pendingAudioRollback_;
     QHash<QString, TrackedNode> trackedNodes_;
     QList<TrackedEdge> trackedEdges_;

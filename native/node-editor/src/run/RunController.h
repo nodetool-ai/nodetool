@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QString>
 #include <QVariant>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <deque>
@@ -80,7 +81,10 @@ public:
   // collecting unique asset IDs referenced by active (non-bypassed) nodes.
   static QSet<QString> collectGraphLiveAssetIds(const schema::Graph &graph);
   // Single-pass filesystem verification safe to call on a background worker thread.
-  static bool verifyLiveAssetsExistInDir(const QSet<QString> &ids, const QString &assetDir);
+  // Returns false early when `cancel` is signalled.
+  static bool verifyLiveAssetsExistInDir(const QSet<QString> &ids,
+                                         const QString &assetDir,
+                                         const std::shared_ptr<std::atomic<bool>> &cancel = nullptr);
   // Convenience wrapper for tests combining collectGraphLiveAssetIds + verifyLiveAssetsExistInDir.
   static bool liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir);
   // Live-session admission: checks runner readiness, project locality, and local
