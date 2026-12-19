@@ -157,7 +157,10 @@ public:
     // applied table is recorded there, including a slot an earlier plan read
     // with the audio policy. Slots must be in range.
     void beginQuantum(std::span<const ParamRead> reads, std::uint64_t streamFrame, std::uint64_t clockGeneration) noexcept;
-    const ParamValue& value(std::size_t slot) const noexcept { return m_values[slot]; }
+    const ParamValue& value(std::size_t slot) const noexcept {
+        static const ParamValue kEmpty{};
+        return slot < m_values.size() ? m_values[slot] : kEmpty;
+    }
     std::uint64_t failedReads() const noexcept { return m_failed; }
     std::uint64_t syncedApplied() const noexcept { return m_applied; }
 
@@ -181,14 +184,22 @@ public:
     // Reads every listed slot for one frame. Returns the count of values that
     // changed. `audio` slots are ignored, since no render plan reads them.
     std::size_t beginFrame(std::span<const ParamRead> reads, const RenderClockView& now) noexcept;
-    const ParamValue& value(std::size_t slot) const noexcept { return m_values[slot]; }
+    const ParamValue& value(std::size_t slot) const noexcept {
+        static const ParamValue kEmpty{};
+        return slot < m_values.size() ? m_values[slot] : kEmpty;
+    }
+    std::size_t capacity() const noexcept { return m_values.size(); }
     std::uint64_t failedReads() const noexcept { return m_failed; }
+    // True after beginFrame() when at least one synced slot has a newer value
+    // in the param table or applied table that is not yet audible.
+    bool hasPendingSynced() const noexcept { return m_pendingSynced; }
 
 private:
     const ParamTable& m_table;
     const AudioAppliedTable& m_applied;
     std::vector<ParamValue> m_values;
     std::uint64_t m_failed = 0;
+    bool m_pendingSynced = false;
 };
 
 // Events from the host or the runner worker to the audio render thread

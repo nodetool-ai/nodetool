@@ -106,12 +106,19 @@ private:
     std::atomic<std::uint64_t> m_read{0};
 };
 
-// An immutable slot value: planar float32 PCM or texture bytes prepared on the
-// prepare thread. Never changed after publication.
+// An immutable slot value: planar float32 PCM, a stream ring handle, or a
+// GPU texture payload prepared on the prepare thread. Never changed after
+// publication; destroyed only on the prepare thread when retired or reclaimed.
 struct SlotValue {
     std::string id;
     std::uint64_t version = 0;
     std::vector<float> samples;
+    unsigned sampleRate = 0;
+    unsigned channels = 0;
+    // Type-erased immutable payload (for example, AudioStreamRing or a GPU
+    // texture slot object with RAII deleter). Owned by SlotValue and released
+    // only on the prepare thread when all SlotRefs drop (section 11.4).
+    std::shared_ptr<const void> payload;
 };
 
 // One domain's reference to a slot value. Each domain that reads a value gets
@@ -278,6 +285,7 @@ public:
         return swapped;
     }
     std::size_t stagedPlans() const noexcept { return m_staged; }
+    bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     Plan* plan() noexcept { return m_activePlan.get(); }
     const SlotRef* slot(std::size_t index) const noexcept { return m_active[index].get(); }
     // Takes skipped for lack of retire room. Zero when section 11.4 holds.

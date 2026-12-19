@@ -50,6 +50,20 @@ public:
   virtual bool accepting() const { return true; }
 };
 
+// A GPU texture detached from a batch run's per-run table into a LiveSession's
+// texture account before releaseRunResources (design 5.5 rule 2, 9.5, RT-F45).
+struct DetachedTexture {
+  // Owns the WGPUTexture (via custom deleter calling wgpuTextureDestroy +
+  // wgpuTextureRelease, or keeping ShareState alive). Destroyed when the last
+  // consumer drops it on the session's prepare thread.
+  std::shared_ptr<void> texture;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t format = 0;  // WGPUTextureFormat
+  bool straightAlpha = false;
+  uint64_t bytes = 0;
+};
+
 class Device {
 public:
   virtual ~Device() = default;
@@ -71,6 +85,15 @@ public:
   // reports errors of the live session's own work on the shared device.
   virtual void attachBatchGate(std::shared_ptr<BatchGate>) {}
   virtual void detachBatchGate() {}
+  // Owner-scoped batch gate attachment (A6/S9, AC1/SC6): prevents a second
+  // concurrent live session (even from a different GraphRunner sharing this
+  // Device) from overwriting or detaching the first session's gate.
+  virtual uint64_t allocateBatchGateOwnerId() { return 1; }
+  virtual bool tryAttachBatchGate(uint64_t /*ownerId*/, std::shared_ptr<BatchGate> gate) {
+    attachBatchGate(std::move(gate));
+    return true;
+  }
+  virtual void detachBatchGateFor(uint64_t /*ownerId*/) { detachBatchGate(); }
   // Non-blocking poll for the live session's prepare/poll thread (RT-9.2 rule 5).
   // Never takes the batch mutex.
   virtual void pollEvents() {}
@@ -103,6 +126,13 @@ public:
   // Frees every texture of `run`. Returns how many there were.
   virtual size_t releaseRun(const std::string& run) = 0;
   virtual size_t liveTextures() const = 0;
+
+  // Detaches texture `id` from this device's per-run table without destroying
+  // the underlying WGPUTexture, transferring ownership into a DetachedTexture
+  // handle (design 5.5 rule 2, 9.5). Throws if `id` is unknown or released.
+  virtual DetachedTexture detach(uint64_t) {
+    throw std::runtime_error("GPU texture detach is unavailable in this build");
+  }
 
   // Sharing with another GPU runtime (host/gpu_share.h). The defaults are
   // those of a build without GPU support.

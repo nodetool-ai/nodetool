@@ -218,10 +218,20 @@ struct RenderLoop::Impl {
     bool hasWork() const noexcept {
         const bool isPlaying = playing.load(std::memory_order_acquire);
         const bool volatilePass = hasVolatile.load(std::memory_order_acquire);
-        return (isPlaying && volatilePass) ||
-               dirty.load(std::memory_order_acquire) ||
-               exposed.load(std::memory_order_acquire) ||
-               pendingResize.load(std::memory_order_acquire) != 0;
+        if ((isPlaying && volatilePass) ||
+            dirty.load(std::memory_order_acquire) ||
+            exposed.load(std::memory_order_acquire) ||
+            pendingResize.load(std::memory_order_acquire) != 0) {
+            return true;
+        }
+        if (config.hasPendingWork) {
+            try {
+                return config.hasPendingWork();
+            } catch (...) {
+                return false;
+            }
+        }
+        return false;
     }
 
     void publishStats(RenderStats& current, const VisualClock& clock, const AdaptiveScale& scale,

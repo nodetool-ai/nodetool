@@ -208,6 +208,7 @@ struct ControlExecutor::Storage {
     };
 
     std::vector<Instruction> instructions;
+    std::vector<int> constantInstructionForReg;
     std::vector<ControlValue> registers;
     std::vector<StatefulBinding> bindings;
     ControlDomain domain = ControlDomain::render;
@@ -348,6 +349,19 @@ void registerControlOperations(Registry& registry) {
 ControlExecutor::ControlExecutor(std::unique_ptr<Storage> storage) : storage_(std::move(storage)) {}
 ControlExecutor::~ControlExecutor() = default;
 std::span<const ControlValue> ControlExecutor::registers() const noexcept { return storage_->registers; }
+bool ControlExecutor::setConstant(unsigned reg, const ControlValue& value) noexcept {
+    auto& data = *storage_;
+    if (reg >= data.constantInstructionForReg.size()) { return false; }
+    const int idx = data.constantInstructionForReg[reg];
+    if (idx < 0) { return false; }
+    auto& instruction = data.instructions[static_cast<std::size_t>(idx)];
+    if (value.width != instruction.literal.width) { return false; }
+    for (unsigned lane = 0; lane < value.width; ++lane) {
+        if (!std::isfinite(value.lanes[lane])) { return false; }
+    }
+    instruction.literal.lanes = value.lanes;
+    return true;
+}
 void ControlExecutor::continueAt(std::uint64_t streamFrame) noexcept {
     auto& data = *storage_;
     const auto q = static_cast<std::uint64_t>(data.quantum);
@@ -469,6 +483,7 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
         const auto count = control.at("registers").get<unsigned>();
         if (count > 100000) { return failure("register", "Too many registers"); }
         data->registers.resize(count);
+        data->constantInstructionForReg.assign(count, -1);
         std::vector<const Plan*> operations;
         std::vector<Instruction> unsorted;
         std::vector<std::optional<std::size_t>> producers(count);
@@ -553,7 +568,10 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
                 width = std::max(width, inputWidth);
             }
             if (packed) { width = static_cast<unsigned>(operations[i]->at("in").size()); }
-            if (instruction.op == Op::constant) { width = instruction.literal.width; }
+            if (instruction.op == Op::constant) {
+                width = instruction.literal.width;
+                data->constantInstructionForReg[instruction.output] = static_cast<int>(data->instructions.size());
+            }
             instruction.width = width;
             data->registers[instruction.output].width = width;
             data->instructions.push_back(instruction);

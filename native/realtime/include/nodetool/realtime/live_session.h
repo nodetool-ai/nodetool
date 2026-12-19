@@ -3,14 +3,17 @@
 // prepare thread, an audio render thread with the buffered driver, and the
 // playback device. The render thread and its surface are WP14. The param
 // table is WP13, and state follow on swap is WP18.
+#include "control.h"
 #include "params.h"
 #include "plan.h"
 #include "audio/PlaybackDevice.h"
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace nt::realtime {
 
@@ -28,6 +31,10 @@ struct LiveConfig {
     unsigned maxParams = 1024;    // Size of the param table. Every plan slot must be below it.
     unsigned eventCapacity = 256; // Events queued for the audio render thread.
     bool requestRealtimeClass = true;
+    bool startPlaying = true;
+    // Optional pre-populated registry (e.g. with GPU shader modules for mixed plans).
+    // Control ops and audio kernels are always registered automatically.
+    std::optional<Registry> registry;
 };
 
 // A snapshot of the session counters. The audio render thread and the device
@@ -59,6 +66,10 @@ struct LiveStats {
     std::uint64_t longestOverBudgetRun = 0;
     bool realtimeRequested = false;
     bool realtimeGranted = false;
+    bool playing = true;
+    float lastAudioPeak = 0.0f;
+    float lastAudioRms = 0.0f;
+    std::uint64_t streamSlotUnderruns = 0;
     // Device callback.
     std::uint64_t callbackFrames = 0;
     std::uint64_t underruns = 0;
@@ -94,6 +105,7 @@ struct LiveAudioThreadHooks {
     void (*loopEnter)(void* user) = nullptr;
     void (*loopExit)(void* user) = nullptr;
     void (*quantumStart)(void* user, std::uint64_t streamFrame) = nullptr;
+    void (*deviceCallbackSamples)(void* user, const float* interleaved, std::uint32_t frames) = nullptr;
     void* user = nullptr;
 };
 
@@ -127,6 +139,43 @@ public:
     // Queues a plan for the prepare thread, which loads, validates and
     // publishes it. A rejected plan leaves the active plan running.
     void update(std::string planJson);
+    // Transport controls (host GUI thread).
+    void play();
+    void pause();
+    void reset();
+    bool playing() const noexcept;
+    // Publishes an immutable planar float32 PCM buffer slot at session rate/layout
+    // (design 10.4). Queued to the prepare thread; swapped on the audio render
+    // thread at the next quantum boundary; old buffer retired to prepare thread.
+    void publishBufferSlot(std::string slotId, unsigned channels, std::vector<float> planarSamples);
+    // Publishes a stream slot ring (design 10.4). Queued to the prepare thread;
+    // swapped on the audio render thread at the next quantum boundary.
+    void publishStreamSlot(std::string slotId, std::shared_ptr<AudioStreamRing> stream);
+    // Runs `task` on this session's prepare thread (design section 7: one prepare
+    // thread per session). Thread-safe.
+    void postPrepareWork(std::function<void()> task);
+    // Prepare-thread only (A8/S6 cross-domain atomic commit): stages an audio
+    // plan without mutating ParamTable or publishing, then commits or discards
+    // atomically alongside the render domain. Optional `beforePublish` runs on
+    // the prepare thread AFTER plan defaults enter ParamTable and BEFORE
+    // publishing the plan to the audio thread (SC12).
+    bool preparePlanOnPrepareThread(const std::string& planJson, Diagnostic* error = nullptr);
+    void commitPreparedPlanOnPrepareThread(std::function<void()> beforePublish = {});
+    void discardPreparedPlanOnPrepareThread(std::optional<Diagnostic> rejectionError = std::nullopt);
+    // Prepare-thread only: publishes a stream ring immediately without re-queueing (SC11).
+    void publishStreamSlotOnPrepareThread(const std::string& slotId, std::shared_ptr<AudioStreamRing> stream);
+    // Registers a prepare-thread hook called on each prepare cycle (for draining
+    // render retire queues) and a shutdown hook called after audio+render threads
+    // stop, right before the prepare thread exits.
+    void setPrepareHooks(std::function<void()> onCycle, std::function<void()> onShutdown);
+    // Stops the audio device and joins the audio render thread early (idempotent).
+    // Allows a host session (WP19) to enforce section 7 teardown order:
+    // stop audio -> join audio thread -> join render thread -> join prepare thread.
+    void stopAudio();
+    // Prepare thread only: shared ControlStateStore for cross-domain handover (11.3).
+    ControlStateStore& controlStateStore();
+    // Thread-safe: clock view for RenderParamApplier and staged render plan swaps.
+    RenderClockView renderClockView(double presentationSeconds) const;
     LiveStats stats() const;
     std::optional<Diagnostic> lastRejection() const;
     // True once the audio render thread runs a plan with this revision. While

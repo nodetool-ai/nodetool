@@ -102,6 +102,11 @@ public:
     ControlExecutor(const ControlExecutor&) = delete;
     ControlExecutor& operator=(const ControlExecutor&) = delete;
     ControlTickResult tick(const TickContext& context) noexcept;
+    // Owner thread only (realtime-safe, zero allocations): replaces the literal
+    // value of a `constant` instruction writing `reg`, for live param table
+    // propagation (section 11.1, renderConstant / audioConstant). Returns false
+    // if `reg` is not a constant instruction, width differs, or a lane is non-finite.
+    bool setConstant(unsigned reg, const ControlValue& value) noexcept;
     std::span<const ControlValue> registers() const noexcept;
     // Owner thread, before the first tick of a plan that takes over a running
     // stream: positions the executor's quantum clock at `streamFrame` (11.3).
