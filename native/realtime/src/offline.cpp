@@ -1,4 +1,5 @@
 #include "nodetool/realtime/offline.h"
+#include "nodetool/realtime/analysis.h"
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/offline_clock.h"
@@ -54,8 +55,9 @@ private:
     std::ofstream stream_;
 };
 void tick(ControlExecutor& executor, double seconds, double dt, std::uint64_t frame,
-    unsigned width, unsigned height) {
-    const auto result = executor.tick({seconds, seconds * 2, dt, 2, frame, width, height});
+    unsigned width, unsigned height, const SignalHistoryBank* signals = nullptr,
+    bool recordSignalStats = true) {
+    const auto result = executor.tick({seconds, seconds * 2, dt, 2, frame, width, height}, signals, recordSignalStats);
     if (!result.accepted || result.skipped != 0) { throw std::runtime_error("Offline control tick rejected or skipped state"); }
 }
 }
@@ -91,6 +93,19 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         if (!audioControl.executor) { return {audioControl.error, 0, 0}; }
         auto renderControl = ControlExecutor::prepare(plan, ControlDomain::render);
         if (!renderControl.executor) { return {renderControl.error, 0, 0}; }
+        const bool hasAnalysis = plan.contains("analysis") && !plan["analysis"].empty();
+        AnalysisProcessor::Prepared analysis;
+        if (hasAnalysis) {
+            analysis = AnalysisProcessor::prepare(plan);
+            if (!analysis.processor) { return {analysis.error, 0, 0}; }
+            for (const auto& ctrlSig : analysis.controlSignals) {
+                const auto regs = audioControl.executor->registers();
+                if (ctrlSig.controlRegister >= regs.size() || regs[ctrlSig.controlRegister].width != ctrlSig.width) {
+                    return {Diagnostic{"$analysis", "signal_width", "Control signal width does not match audio register width"}, 0, 0};
+                }
+            }
+        }
+        const SignalHistoryBank* signalBank = analysis.signals ? analysis.signals.get() : nullptr;
         std::uint64_t imageFrames = 0;
 #ifdef NT_OFFLINE_GPU
         std::unique_ptr<OfflineGpu> gpu;
@@ -100,7 +115,9 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
             if (!plan["render"].contains("present") || plan["render"]["present"]["colorSpace"] != "srgb") {
                 return failure("presentation", "PNG export requires a present output with srgb color space");
             }
-            auto prepared = OfflineGpu::prepare(plan, registry, catalog);
+            OfflineGpuOptions gpuOptions;
+            gpuOptions.softwareAdapter = options.softwareAdapter;
+            auto prepared = OfflineGpu::prepare(plan, registry, catalog, gpuOptions);
             if (!prepared.gpu) { return {prepared.error, 0, 0}; }
             gpu = std::move(prepared.gpu);
             slotVersions.resize(gpu->slots().size());
@@ -162,6 +179,20 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
             while (quantum < end) {
                 const double seconds = static_cast<double>((quantum + 1) * 128) / rate;
                 tick(*audioControl.executor, seconds, dt, quantum + 1, width, height);
+                if (!analysis.controlSignals.empty()) {
+                    const auto regs = audioControl.executor->registers();
+                    const std::uint64_t endFrame = (quantum + 1) * 128;
+                    for (const auto& ctrlSig : analysis.controlSignals) {
+                        if (!ctrlSig.history) { continue; }
+                        const auto& regVal = regs[ctrlSig.controlRegister];
+                        std::array<double, 4> lanes{};
+                        for (std::uint32_t lane = 0; lane < ctrlSig.width; ++lane) {
+                            const double v = regVal.lanes[lane];
+                            lanes[lane] = std::isfinite(v) ? v : 0.0;
+                        }
+                        ctrlSig.history->write(endFrame, std::span<const double>(lanes.data(), ctrlSig.width));
+                    }
+                }
                 for (const auto& binding : bindings) {
                     const auto value = audioControl.executor->registers()[binding.control].lanes[0];
                     if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
@@ -172,7 +203,14 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
                 const auto result = audio.executor->process({snapshot, true});
                 if (!result.accepted) { throw std::runtime_error("Offline audio quantum rejected"); }
                 sanitized += result.nonFiniteSamples;
-                tick(*renderControl.executor, seconds, seconds - lastRenderTime, frame, width, height);
+                if (analysis.processor) {
+                    const std::uint64_t quantumStart = quantum * 128;
+                    for (const auto tapIndex : analysis.tapSinkIndices) {
+                        analysis.processor->processQuantum(
+                            tapIndex, quantumStart, audio.executor->sink(tapIndex), 128, channels);
+                    }
+                }
+                tick(*renderControl.executor, seconds, seconds - lastRenderTime, frame, width, height, signalBank, false);
                 lastRenderTime = seconds;
                 for (unsigned i = 0; i < waves.size(); ++i) {
                     const auto pcm = sinkCount == 0 ? std::span<const float>(silence).first(channels * 128) : audio.executor->sink(i);
@@ -184,7 +222,7 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         for (std::uint64_t frame = 0; frame < clock->frameCount(); ++frame) {
             const auto time = *clock->frame(frame);
             advance(time.completedQuanta, frame);
-            tick(*renderControl.executor, time.seconds, time.seconds - lastFrameTime, frame, width, height);
+            tick(*renderControl.executor, time.seconds, time.seconds - lastFrameTime, frame, width, height, signalBank);
             lastFrameTime = time.seconds;
             lastRenderTime = time.seconds;
 #ifdef NT_OFFLINE_GPU
@@ -210,10 +248,16 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         }
         advance(clock->quantumCount(), clock->frameCount());
         for (auto& wave : waves) { wave->close(); }
-        const Plan manifest = {{"schemaVersion", 1}, {"mode", imageFrames ? "offline-render" : "offline-audio"},
+        Plan manifest = {{"schemaVersion", 1}, {"mode", imageFrames ? "offline-render" : "offline-audio"},
             {"duration", options.duration}, {"fps", options.fps}, {"sampleRate", rate}, {"channels", channels},
             {"samples", clock->sampleCount()}, {"controlFrames", clock->frameCount()}, {"imageFrames", imageFrames},
             {"quanta", quantum}, {"sanitizedSamples", sanitized}, {"audioFiles", files}};
+        if (signalBank) {
+            const auto sigStats = signalBank->stats();
+            manifest["analysisEntries"] = sigStats.writes;
+            manifest["analysisLateReads"] = sigStats.lateReads;
+            manifest["analysisStaleReads"] = sigStats.staleReads;
+        }
         std::ofstream stream;
         stream.exceptions(std::ios::failbit | std::ios::badbit);
         stream.open(options.output / "manifest.partial.json", std::ios::binary | std::ios::out);

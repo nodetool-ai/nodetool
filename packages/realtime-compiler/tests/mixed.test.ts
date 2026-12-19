@@ -89,8 +89,21 @@ describe("mixed audio/render plans", () => {
     expect(success(renderOnly).plan.control.stateful.map((op) => [op.node, op.domain]).sort())
       .toEqual([["damp", "render"], ["level", "render"]]);
   });
-  it("rejects a stateful control that both domains read, directly or through an analytic control", () => {
-    rejected(mixedFixture("damp"), "stateful_domain", "level");
+  it("lowers a stateful control read by both domains once in audio, publishes via SignalHistory and syncs feeding params (section 5.4)", () => {
+    const direct = success(mixedFixture("damp"));
+    expect(direct.plan.control.stateful.filter((op) => op.node === "level")).toEqual([
+      expect.objectContaining({ node: "level", domain: "audio", op: "damp" })
+    ]);
+    const directSig = direct.plan.analysis?.find((a) => a.node === "level");
+    expect(directSig).toMatchObject({ kind: "control", node: "level", width: 1 });
+    expect(direct.plan.control.ops).toContainEqual(
+      expect.objectContaining({ node: "level", op: "signal.read", domain: "render", values: [directSig?.id] })
+    );
+    expect(direct.plan.render.passes.find((pass) => pass.node === "invert")?.retention).toBe("volatile");
+    for (const param of direct.plan.params.filter((p) => p.node === "level")) {
+      expect(param.sync).toBe("synced");
+    }
+
     const input = mixedFixture(); const descriptors = new Map(input.descriptors);
     descriptors.set("scale", { kind: "control", op: "multiply", output: "value", inputs: [{ property: "left", default: 1 }, { property: "right", default: 1 }] });
     const graph = { nodes: [...input.graph.nodes, { id: "scale", type: "scale" }], edges: [
@@ -99,7 +112,16 @@ describe("mixed audio/render plans", () => {
       { source: "scale", sourceHandle: "value", target: "gain", targetHandle: "gain" },
       { source: "scale", sourceHandle: "value", target: "invert", targetHandle: "amount" }
     ] };
-    rejected({ ...input, descriptors, graph }, "stateful_domain", "damp");
+    const indirect = success({ ...input, descriptors, graph });
+    expect(indirect.plan.control.stateful.filter((op) => op.node === "damp")).toEqual([
+      expect.objectContaining({ node: "damp", domain: "audio", op: "damp" })
+    ]);
+    const indirectSig = indirect.plan.analysis?.find((a) => a.node === "damp");
+    expect(indirectSig).toMatchObject({ kind: "control", node: "damp", width: 1 });
+    expect(indirect.plan.control.ops).toContainEqual(
+      expect.objectContaining({ node: "damp", op: "signal.read", domain: "render", values: [indirectSig?.id] })
+    );
+    expect(indirect.plan.render.passes.find((pass) => pass.node === "invert")?.retention).toBe("volatile");
   });
   it("rejects audio signals in the render region, two render outputs and colliding boundary slots", () => {
     const input = mixedFixture();

@@ -76,7 +76,22 @@ export interface DspDescriptor {
   readonly bufferInput?: string;
 }
 export interface AudioOutputDescriptor { readonly kind: "audio-output"; readonly input: string; readonly sink: "device" | "tap" | "record"; }
-export type LiveDescriptor = ControlDescriptor | ShaderDescriptor | CustomShaderDescriptor | RenderOutputDescriptor | DspDescriptor | AudioOutputDescriptor;
+export type AnalysisKind = "level" | "spectrum" | "onset";
+export type PlanAnalysisKind = AnalysisKind | "control";
+export interface AnalysisDescriptor {
+  readonly kind: "analysis";
+  readonly analysis: AnalysisKind;
+  readonly input: string;
+  readonly output: string;
+  readonly windowSize: ValueBinding;
+  readonly hopSize?: ValueBinding;
+  readonly mode?: { readonly property: string; readonly default: "rms" | "peak" };
+  readonly bandLowHz?: ValueBinding;
+  readonly bandHighHz?: ValueBinding;
+  readonly threshold?: ValueBinding;
+  readonly smoothing?: ValueBinding;
+}
+export type LiveDescriptor = ControlDescriptor | ShaderDescriptor | CustomShaderDescriptor | RenderOutputDescriptor | DspDescriptor | AudioOutputDescriptor | AnalysisDescriptor;
 export interface Session {
   readonly sampleRate: 44100 | 48000;
   readonly quantum: 128;
@@ -174,6 +189,27 @@ export interface CustomShaderSpec {
   readonly uniforms: readonly CustomShaderUniformField[];
   readonly uniformSize: number;
 }
+export type AnalysisNode =
+  | {
+      readonly id: number;
+      readonly node: string;
+      readonly tap: number;
+      readonly kind: AnalysisKind;
+      readonly windowSize: number;
+      readonly hopSize?: number;
+      readonly mode?: "rms" | "peak";
+      readonly bandLowHz?: number;
+      readonly bandHighHz?: number;
+      readonly threshold?: number;
+      readonly smoothing?: number;
+    }
+  | {
+      readonly id: number;
+      readonly node: string;
+      readonly kind: "control";
+      readonly register: number;
+      readonly width?: number;
+    };
 export interface RealtimePlan {
   readonly schemaVersion: 1;
   readonly revision: number;
@@ -194,6 +230,7 @@ export interface RealtimePlan {
     readonly nodes: readonly AudioNode[];
     readonly sinks: readonly { readonly node: string; readonly buffer: number; readonly kind: "device" | "tap" | "record"; readonly subgraphHash: string }[];
   };
+  readonly analysis?: readonly AnalysisNode[];
 }
 export type RenderPlan = RealtimePlan;
 export interface BatchBoundary {

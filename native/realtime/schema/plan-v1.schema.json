@@ -911,6 +911,95 @@
         "sinks"
       ],
       "additionalProperties": false
+    },
+    "analysis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "node": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tap": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "kind": {
+            "enum": [
+              "level",
+              "spectrum",
+              "onset",
+              "control"
+            ]
+          },
+          "windowSize": {
+            "type": "integer",
+            "enum": [
+              128,
+              256,
+              512,
+              1024,
+              2048,
+              4096
+            ]
+          },
+          "hopSize": {
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 4096
+          },
+          "mode": {
+            "enum": [
+              "rms",
+              "peak"
+            ]
+          },
+          "bandLowHz": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 24000
+          },
+          "bandHighHz": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 24000
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "smoothing": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.9999
+          },
+          "register": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          }
+        },
+        "required": [
+          "id",
+          "node",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 10000
     }
   },
   "required": [

@@ -45,7 +45,7 @@ def main():
                   native / "_deps/rt_stb-src")],
                *[str(root / "src" / name) for name in
                  ("plan.cpp", "custom_shader.cpp", "control.cpp", "math.cpp", "audio.cpp", "dsp.cpp", "render.cpp",
-                  "offline_clock.cpp", "offline_slots.cpp", "offline_image.cpp",
+                  "analysis.cpp", "offline_clock.cpp", "offline_slots.cpp", "offline_image.cpp",
                   "offline_cli.cpp", "offline_main.cpp")],
                str(output / "offline_gpu.cpp"), str(output / "offline.cpp"),
                "--preload-file", str(native / "gpu-catalog.json") + "@/gpu-catalog.json",
@@ -54,7 +54,7 @@ def main():
         # Retain the full catalog, matching the TypeScript public catalog bundle.
         (output / "gpu-catalog.json").write_bytes((native / "gpu-catalog.json").read_bytes())
         command = [arg for arg in command if not arg.endswith(".cpp")]
-        command.extend([str(root / "src" / name) for name in ("plan.cpp", "custom_shader.cpp", "control.cpp", "math.cpp", "render.cpp")])
+        command.extend([str(root / "src" / name) for name in ("plan.cpp", "custom_shader.cpp", "control.cpp", "math.cpp", "render.cpp", "analysis.cpp")])
         command.extend([str(output / "offline_gpu.cpp"), str(root / "spike/browser/benchmark.cpp")])
     with (output / "build.log").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, env=dict(os.environ, EM_CONFIG=str(sdk / ".emscripten"), EMSDK_PYTHON=sys.executable),

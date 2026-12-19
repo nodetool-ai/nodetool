@@ -47,7 +47,7 @@ public:
         return std::unique_ptr<T>(m_pending.exchange(nullptr, std::memory_order_acq_rel));
     }
     // Realtime thread: true when an object waits to be taken.
-    bool hasPending() const noexcept { return m_pending.load(std::memory_order_relaxed) != nullptr; }
+    bool hasPending() const noexcept { return m_pending.load(std::memory_order_acquire) != nullptr; }
     // Prepare thread, after the realtime thread stopped.
     std::unique_ptr<T> reclaim() { return std::unique_ptr<T>(m_pending.exchange(nullptr, std::memory_order_acq_rel)); }
 
@@ -192,10 +192,14 @@ public:
     }
     std::uint64_t retiredTotal() const noexcept { return m_retired; }
     // Drains first, as section 11.4 requires before each publish. Returns
-    // true when it replaced a plan the realtime thread never took.
-    bool publishPlan(std::unique_ptr<Plan> plan) {
+    // the plan the realtime thread never took (if any) so the prepare thread
+    // can cancel associated staged sidecars and destroy it off-lock (AC2_2/SC2_2).
+    [[nodiscard]] std::unique_ptr<Plan> publishPlanDisplaced(std::unique_ptr<Plan> plan) {
         drain();
-        return m_plan.publish(std::move(plan)) != nullptr;
+        return m_plan.publish(std::move(plan));
+    }
+    bool publishPlan(std::unique_ptr<Plan> plan) {
+        return publishPlanDisplaced(std::move(plan)) != nullptr;
     }
     bool publishSlot(std::size_t index, std::shared_ptr<const SlotValue> value) {
         drain();
@@ -284,6 +288,7 @@ public:
         takeSlots();
         return swapped;
     }
+    bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     std::size_t stagedPlans() const noexcept { return m_staged; }
     bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     Plan* plan() noexcept { return m_activePlan.get(); }

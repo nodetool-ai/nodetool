@@ -6,6 +6,7 @@
 #include "control.h"
 #include "params.h"
 #include "plan.h"
+#include "signal_history.h"
 #include "audio/PlaybackDevice.h"
 #include <chrono>
 #include <cstdint>
@@ -95,6 +96,14 @@ struct LiveStats {
     // ops of the last published audio plan that linked an earlier block.
     std::uint64_t controlStateBlocks = 0;
     std::uint64_t linkedControlStates = 0;
+    // Audio tap rings and analysis thread (WP22, design 10.4, D7h).
+    std::uint64_t tapQuantaWritten = 0;
+    std::uint64_t tapQuantaDropped = 0;
+    std::uint64_t analysisEntriesWritten = 0;
+    std::uint64_t analysisLateReads = 0;
+    std::uint64_t analysisStaleReads = 0;
+    std::uint64_t analysisStateBlocks = 0;
+    std::uint64_t linkedAnalysisStates = 0;
 };
 
 // Test-only observation of the audio render thread. Every function runs on
@@ -189,9 +198,19 @@ public:
     // Queues an event for the audio render thread (section 10.3). False when
     // the queue is full and the event was dropped.
     bool sendEvent(const AudioEvent& event);
-    // The tables a render thread reads (WP14). Valid while the session lives.
+    // The tables a render thread reads (WP14, WP22). Valid while the session lives.
     const ParamTable& params() const;
     const AudioAppliedTable& audioApplied() const;
+    // Thread-safe lock-free clock generation counter incremented on audio ring flush.
+    std::uint64_t clockGeneration() const noexcept;
+    std::shared_ptr<const SignalHistoryBank> signalHistory() const;
+    // Thread-safe: returns the SignalHistoryBank staged/active for a specific
+    // plan revision or publication token so the render loop can borrow and retain
+    // its revision's bank until render retires that revision (design 11.2, 11.4).
+    std::shared_ptr<const SignalHistoryBank> signalHistoryForRevision(std::uint64_t revision) const;
+    std::shared_ptr<const SignalHistoryBank> signalHistoryForToken(std::uint64_t token) const;
+    std::uint64_t activeAnalysisRevision() const noexcept;
+    std::uint64_t activeAnalysisToken() const noexcept;
     // Tests only: what the device reports on a reroute, with the output
     // latency of the device it rerouted to when one is given.
     void simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds = std::nullopt);

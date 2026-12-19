@@ -23,6 +23,8 @@ EXPORTED_FUNCTIONS = [
     "_nt_rt_audio_quantum",
     "_nt_rt_audio_channels",
     "_nt_rt_audio_sink_count",
+    "_nt_rt_audio_playback_sink_index",
+    "_nt_rt_audio_sink_is_device",
     "_nt_rt_audio_node_count",
     "_nt_rt_audio_param_count",
     "_nt_rt_audio_param_slot_ids",

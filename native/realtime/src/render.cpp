@@ -1,4 +1,5 @@
 #include "nodetool/realtime/render.h"
+#include "plan_analysis.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -371,6 +372,29 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
     const auto failure = [&](std::string reason, std::string detail) -> Prepared { return {nullptr, Diagnostic{current, std::move(reason), std::move(detail)}}; };
     try {
         auto projection = plan;
+        // Audio taps and analysis live outside the render schedule projection.
+        // Run the canonical plan-loader analysis validator fail-closed before
+        // stripping audio/analysis so invalid signal specs cannot be masked (A13/S10/S11/A14).
+        detail::ValidatedAnalysisInfo analysisInfo;
+        if (const auto analysisError = detail::validatePlanAnalysis(projection, nullptr, &analysisInfo)) {
+            return {nullptr, analysisError};
+        }
+        if (projection.contains("analysis")) {
+            if (projection.contains("control") && projection["control"].is_object() &&
+                projection["control"].contains("ops") && projection["control"]["ops"].is_array()) {
+                for (auto& op : projection["control"]["ops"]) {
+                    if (!op.is_object() || op.value("op", std::string()) != "signal.read") { continue; }
+                    std::uint32_t width = 1;
+                    if (op["values"].size() == 2) {
+                        detail::readBoundedUint(op["values"][1], 1, 4, width);
+                    }
+                    op["op"] = "constant";
+                    op["values"] = Plan::array();
+                    for (std::uint32_t lane = 0; lane < width; ++lane) { op["values"].push_back(0.0); }
+                }
+            }
+            projection.erase("analysis");
+        }
         projection["audio"] = {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}};
         Registry renderRegistry = registry; registerControlOperations(renderRegistry);
         const auto loaded = loadPlan(projection.dump(), renderRegistry);

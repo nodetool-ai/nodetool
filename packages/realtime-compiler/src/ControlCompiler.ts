@@ -132,6 +132,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
   const ops: ControlInstruction[] = []; const stateful: Array<ControlInstruction & { stateVersion: number }> = [];
   const registers = new Map<string, { index: number; width: number }>(); let registerCount = 0;
   const registerHashes = new Map<number, string>();
+  const signalVolatile = new Set<number>();
   const loweredNodes = new Set<string>();
   // Property-sourced constant registers. Each becomes a plan param that the session can edit live.
   const constants: { node: string; field: string; index: number; values: number[] }[] = [];
@@ -247,6 +248,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
         const out = registerCount++;
         ops.push({ node: synthetic("expression", node.id, JSON.stringify([field.field, index])), op: expression.op, domain, out, in: inputs, values: [] });
         instructionHash(ops[ops.length - 1]);
+        if (inputs.some((reg) => signalVolatile.has(reg))) { signalVolatile.add(out); }
         lowered.set(expression, { kind: "register", index: out, width });
       }
     }
@@ -275,8 +277,25 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       if (descriptor.stateVersion !== 1) { fail(id, "state_version", "Unsupported built-in control state version"); }
       const operation = { ...instruction, stateVersion: descriptor.stateVersion }; stateful.push(operation); instructionHash(operation);
     } else { ops.push(instruction); instructionHash(instruction); }
+    if (instruction.in.some((reg) => signalVolatile.has(reg))) { signalVolatile.add(output); }
     registers.set(identity(id, descriptor.output), { index: output, width });
     loweredNodes.add(id);
+  }
+  function lowerSignalRead(nodeId: string, outputPort: string, signalId: number, width = 1): void {
+    const out = registerCount++;
+    const instruction: ControlInstruction = {
+      node: nodeId,
+      op: "signal.read",
+      domain,
+      out,
+      in: [],
+      values: width === 1 ? [signalId] : [signalId, width]
+    };
+    ops.push(instruction);
+    instructionHash(instruction);
+    signalVolatile.add(out);
+    registers.set(identity(nodeId, outputPort), { index: out, width });
+    loweredNodes.add(nodeId);
   }
   function inputPorts(descriptor: ControlDescriptor | ShaderDescriptor | CustomShaderDescriptor, node: string): string[] {
     if (descriptor.kind === "control" && !descriptor.output) { fail(node, "descriptor", "Control output must be nonempty"); }
@@ -379,8 +398,12 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     return result[0];
   }
   return {
-    inputPorts, lower, lowerRegion, bind: binding, expressionProperties, initialExpressionScalar,
+    inputPorts, lower, lowerSignalRead, lowerRegion, bind: binding, expressionProperties, initialExpressionScalar,
     dspExpression(node: NodeDescriptor, field: ExpressionBinding): EvaluatedExpression { return evaluateExpression(node, field).result; },
+    isSignalVolatile(index: number): boolean { return signalVolatile.has(index); },
+    outputOf(nodeId: string, outputPort: string): { index: number; width: number } | undefined {
+      return registers.get(identity(nodeId, outputPort));
+    },
     uniform(node: NodeDescriptor, field: ValueBinding | ExpressionBinding) { return "expression" in field ? expressionBinding(node, field) : binding(node, field); },
     hash(index: number): string {
       const result = registerHashes.get(index); if (!result) { return fail("$control", "register", "Missing logical control producer"); } return result;
