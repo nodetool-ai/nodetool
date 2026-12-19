@@ -337,16 +337,17 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
 
   // detail::LiveRunnerHost
   const HostOptions& hostOptions() const override { return options; }
-  void scheduleWorkerTask(std::function<void(js::Engine&, Guest&)> fn) override {
-    if (!fn) return;
+  bool scheduleWorkerTask(std::function<void(js::Engine*, Guest*)> fn) override {
+    if (!fn) return false;
     {
       std::lock_guard lock(mutex);
-      if (stopping) return;
+      if (stopping) return false;
       priorityWork.push_back(std::move(fn));
       priorityWorkPending.store(true, std::memory_order_release);
       if (workerLoop) workerLoop->wake();
     }
     changed.notify_all();
+    return true;
   }
   void submitBatchJob(std::string jobId, std::string workflowId, std::string graphJson,
                       SlotWriteHandler slotWriteHandler, GraphRunner::MessageHandler onMessage) override {
@@ -424,7 +425,7 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   // High-priority worker tasks (e.g. LiveSession WP16 compiler calls, RT-F45)
   // dispatched between actor steps on Loop::run and ahead of queued batch jobs.
   // Guarded by `mutex`.
-  std::deque<std::function<void(js::Engine&, Guest&)>> priorityWork;
+  std::deque<std::function<void(js::Engine*, Guest*)>> priorityWork;
   std::atomic<bool> priorityWorkPending{false};
   std::atomic<size_t> activeLiveSessions{0};
   std::atomic<uint64_t> nextLiveSessionId{1};
@@ -664,7 +665,7 @@ void GraphRunner::Impl::load(bool asSpare) {
 }
 
 void GraphRunner::Impl::dispatchOnePriorityTask() {
-  std::function<void(js::Engine&, Guest&)> task;
+  std::function<void(js::Engine*, Guest*)> task;
   {
     std::lock_guard lock(mutex);
     if (priorityWork.empty()) {
@@ -675,9 +676,11 @@ void GraphRunner::Impl::dispatchOnePriorityTask() {
     priorityWork.pop_front();
     priorityWorkPending.store(!priorityWork.empty(), std::memory_order_release);
   }
-  if (!task || !context || !context->engine || !context->guest) return;
+  if (!task) return;
+  js::Engine* engine = (context && context->engine && context->guest) ? context->engine.get() : nullptr;
+  Guest* guest = engine ? context->guest.get() : nullptr;
   try {
-    task(*context->engine, *context->guest);
+    task(engine, guest);
   } catch (const std::exception& e) {
     logLine("WARN", kLog, std::string("priority worker task threw: ") + e.what());
   } catch (...) {
@@ -693,7 +696,7 @@ void GraphRunner::Impl::work() {
   }
   load();
   for (;;) {
-    std::function<void(js::Engine&, Guest&)> priorityTask;
+    std::function<void(js::Engine*, Guest*)> priorityTask;
     std::unique_ptr<ServiceCall> serviceCall;
     std::shared_ptr<Job> job;
     bool stoppedBeforeStart = false;
@@ -749,14 +752,15 @@ void GraphRunner::Impl::work() {
       }
     }
     if (priorityTask) {
-      if (!stoppedBeforeStart && context && context->engine && context->guest) {
-        try {
-          priorityTask(*context->engine, *context->guest);
-        } catch (const std::exception& e) {
-          logLine("WARN", kLog, std::string("priority worker task threw: ") + e.what());
-        } catch (...) {
-          logLine("WARN", kLog, "priority worker task threw an unknown exception");
-        }
+      js::Engine* engine =
+          (!stoppedBeforeStart && context && context->engine && context->guest) ? context->engine.get() : nullptr;
+      Guest* guest = engine ? context->guest.get() : nullptr;
+      try {
+        priorityTask(engine, guest);
+      } catch (const std::exception& e) {
+        logLine("WARN", kLog, std::string("priority worker task threw: ") + e.what());
+      } catch (...) {
+        logLine("WARN", kLog, "priority worker task threw an unknown exception");
       }
       continue;
     }
@@ -1507,6 +1511,7 @@ bool GraphRunner::cancelCall(uint64_t callId) {
 }
 
 std::unique_ptr<LiveSession> GraphRunner::openLive(LiveOptions options, std::string* error) {
+  impl_->reapRetiredThreads();
   return detail::openLiveSession(*impl_, std::move(options), error);
 }
 

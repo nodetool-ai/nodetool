@@ -41,7 +41,10 @@ public:
   virtual const HostOptions& hostOptions() const = 0;
   // Schedules `fn(engine, guest)` on the worker Loop between actor steps
   // (never queued behind finite jobs, design 5.5 rule 1, RT-F45).
-  virtual void scheduleWorkerTask(std::function<void(js::Engine&, Guest&)> fn) = 0;
+  // Returns false if the runner is stopping and will not run `fn`. When the
+  // worker executes `fn` while no guest context is loaded, `engine` and `guest`
+  // are passed as nullptr so the caller can report failure and release state.
+  virtual bool scheduleWorkerTask(std::function<void(js::Engine*, Guest*)> fn) = 0;
   // Submits a rewritten batch region graph with a SlotWriteHandler bound to
   // the session's SessionToken.
   virtual void submitBatchJob(std::string jobId,

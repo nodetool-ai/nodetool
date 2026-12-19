@@ -1023,6 +1023,7 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     // (28+ slots across rev2TooBig, tone_rej_0..11, and pipelined tone_rej_pipe)
     // so `tone_fresh` lands immediately after rev 1's slots (SC4_3/SC4_4).
     require(session->stats().planRevision == 1, "AC3_3/SC3_4: rejected edits must keep rev 1 active");
+    sawRenderBudgetErr.store(false, std::memory_order_release);
     Json rejPipelined = rev2TooBig;
     rejPipelined["nodes"][4]["id"] = "tone_rej_pipe";
     rejPipelined["edges"][3]["source"] = "tone_rej_pipe";
@@ -1033,6 +1034,12 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     session->update(revFreshValid.dump());
     require(session->waitForRevision(16, 5000),
             "AC3_3/SC4_3/SC4_4: valid tone_fresh edit after sequential + pipelined rejections failed");
+    const auto rejPipeDl = Clock::now() + 2s;
+    while (!sawRenderBudgetErr.load(std::memory_order_acquire) && Clock::now() < rejPipeDl) {
+      std::this_thread::sleep_for(5ms);
+    }
+    require(sawRenderBudgetErr.load(std::memory_order_acquire),
+            "SC4_4: expected pipelined rev 15 rejection error to be observed before rev 16");
     const auto freshFreqSlot = gr::detail::LiveSessionTestAccess::paramSlot(*session, "tone_fresh", "frequency");
     const auto freshAmpSlot = gr::detail::LiveSessionTestAccess::paramSlot(*session, "tone_fresh", "amplitude");
     require(freshFreqSlot.has_value() && freshAmpSlot.has_value(),
@@ -1390,7 +1397,9 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
     // after the callback returns!
     struct ReentrantState {
       std::mutex sessionMu;
+      std::condition_variable sessionCv;
       std::unique_ptr<gr::LiveSession> session;
+      bool destroying = false;
       std::atomic<bool> sawOkReport{false};
       std::atomic<bool> reentrantClosed{false};
       std::atomic<bool> sawTerminal{false};
@@ -1398,10 +1407,20 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
       void resetSession() {
         std::unique_ptr<gr::LiveSession> toClose;
         {
-          std::lock_guard lock(sessionMu);
+          std::unique_lock lock(sessionMu);
+          if (!session) {
+            sessionCv.wait(lock, [this] { return !destroying; });
+            return;
+          }
           toClose = std::move(session);
+          destroying = true;
         }
         toClose.reset();
+        {
+          std::lock_guard lock(sessionMu);
+          destroying = false;
+        }
+        sessionCv.notify_all();
       }
     };
     auto rState = std::make_shared<ReentrantState>();
@@ -1465,6 +1484,8 @@ void testAstraSolGraphRunnerRegressions(gr::GraphRunner& runner, const std::stri
            Clock::now() < dl1) {
       std::this_thread::sleep_for(5ms);
     }
+    // Break any cycle and wait for in-flight teardown BEFORE require() (which calls std::exit(1)).
+    rState->resetSession();
     require(rState->reentrantClosed.load(std::memory_order_acquire),
             "AC2_2/SC2_2: reentrant teardown from successful live_compile_report deadlocked or did not fire");
     require(rState->sawTerminal.load(std::memory_order_acquire),

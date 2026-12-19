@@ -1378,21 +1378,55 @@ struct LiveSession::Impl {
     });
   }
 
+  void failWorkerCompile(uint64_t revision,
+                         const std::string& nodeId,
+                         const std::string& reason,
+                         const std::string& detail,
+                         PendingMessages& pendingOut) {
+    pendingOut.push(makeNodeErrorJson(nodeId, reason + ": " + detail));
+    LiveCompileReport failedReport;
+    failedReport.revision = revision;
+    failedReport.ok = false;
+    failedReport.diagnostics.push_back({nodeId, reason, detail});
+    bool emitReport = false;
+    {
+      std::lock_guard lock(stateMutex);
+      if (failedReport.revision >= latestReportRevision) {
+        latestReportRevision = failedReport.revision;
+        lastReport = failedReport;
+        emitReport = true;
+      }
+    }
+    stateCv.notify_all();
+    if (emitReport) pendingOut.pushCompileReport(failedReport.revision, makeCompileReportJson(failedReport));
+  }
+
   // Section 5.5 rule 1 (RT-F45): schedule compiler call on worker Loop between
   // actor steps rather than queuing behind finite batch jobs.
   void scheduleCompileOnWorker(uint64_t rev, std::string graphJson) {
     auto tok = token;
-    host.scheduleWorkerTask(
-        [tok = std::move(tok), rev, graph = std::move(graphJson)](js::Engine& engine, Guest& guest) {
+    const bool scheduled = host.scheduleWorkerTask(
+        [tok = std::move(tok), rev, graph = std::move(graphJson)](js::Engine* engine, Guest* guest) {
           PendingMessages pending;
           {
             auto guard = tok->tryAcquire(tok);
             if (!guard) return;
             pending.dispatcher = guard->dispatcher;
-            guard->compileOnWorker(engine, guest, rev, graph, pending);
+            if (!engine || !guest) {
+              guard->failWorkerCompile(rev, "$compiler", "runner_unavailable",
+                                       "GraphRunner guest context is unavailable", pending);
+              guard->finishCompileAndDispatchNext();
+            } else {
+              guard->compileOnWorker(*engine, *guest, rev, graph, pending);
+            }
           }
           pending.flush();
         });
+    if (!scheduled) {
+      std::lock_guard lock(stateMutex);
+      compileInFlight = false;
+      pendingCompiles.clear();
+    }
   }
 
   // AC3_3/SC4_3: advance the serialized compile -> prepare pipeline once the
