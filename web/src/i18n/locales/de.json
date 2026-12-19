@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Führt einen festgelegten ComfyUI-Workflow in der Comfy Cloud aus, nur mit ComfyUI-Kernknoten. Ein 5-Sekunden-Take dauert etwa ein bis zwei Minuten. Kamera-Presets lenken den Prompt, sie sind keine geometrische Kamerasteuerung.",
           "open": "ComfyUI-Workflow öffnen"
-        }
+        },
+        "referencesHelp": "Wähle das Standbild der Einstellung oder Referenzbilder aus, um diesen Clip zu steuern. Ohne Auswahl wird der Clip allein aus dem Prompt generiert."
       },
       "takesGallery": {
         "clips": "Clips",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "„{{shot}}“ aus dem Storyboard entfernen. Generierte Standbilder und Clips bleiben in deiner Asset-Bibliothek.",
         "generateStill": "Standbild erzeugen",
         "generateStillTooltip": "Standbild erzeugen und Modell wählen",
-        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}"
+        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}",
+        "stopGeneration": "Generierung stoppen"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Einstellung bearbeiten",
         "play": "Abspielen",
         "uploadStill": "Standbild hochladen",
-        "openAsWorkflow": "Als Workflow öffnen"
+        "openAsWorkflow": "Als Workflow öffnen",
+        "stopGeneration": "Generierung stoppen"
       },
       "shotInsertPoint": {
         "insert": "Einstellung einfügen",
@@ -10595,7 +10598,8 @@
       "editStill": "Standbild bearbeiten",
       "closeEditStill": "Standbildeditor schließen",
       "iterate": "Clip variieren…",
-      "deleteShot": "Einstellung löschen"
+      "deleteShot": "Einstellung löschen",
+      "stopGeneration": "Generierung stoppen"
     },
     "shotEditTable": {
       "camera": {
@@ -11236,7 +11240,24 @@
       "renderStillsCount_one": "{{count}} Standbild rendern",
       "renderStillsCount_other": "{{count}} Standbilder rendern",
       "renderClipsCount_one": "{{count}} Clip rendern",
-      "renderClipsCount_other": "{{count}} Clips rendern"
+      "renderClipsCount_other": "{{count}} Clips rendern",
+      "stopGeneration": "Generierung stoppen",
+      "clearSelection": "Auswahl aufheben",
+      "selectionActions": "Ausgewählte Einstellungen",
+      "selectedShotsCount_one": "Ausgewählte Einstellungen: {{count}}",
+      "selectedShotsCount_other": "Ausgewählte Einstellungen: {{count}}",
+      "renderSelectedStills_one": "Standbilder generieren ({{count}})",
+      "renderSelectedStills_other": "Standbilder generieren ({{count}})",
+      "renderSelectedClips_one": "Clips generieren ({{count}})",
+      "renderSelectedClips_other": "Clips generieren ({{count}})",
+      "renderSelectedStillsTitle_one": "Ausgewählte Standbilder generieren ({{count}})",
+      "renderSelectedStillsTitle_other": "Ausgewählte Standbilder generieren ({{count}})",
+      "renderSelectedClipsTitle_one": "Ausgewählte Clips generieren ({{count}})",
+      "renderSelectedClipsTitle_other": "Ausgewählte Clips generieren ({{count}})",
+      "deleteSelectedTitle_one": "Einstellungen löschen ({{count}})",
+      "deleteSelectedTitle_other": "Einstellungen löschen ({{count}})",
+      "deleteSelectedDescription_one": "Ausgewählte Einstellungen ({{count}}) aus diesem Storyboard entfernen? Du kannst dies rückgängig machen.",
+      "deleteSelectedDescription_other": "Ausgewählte Einstellungen ({{count}}) aus diesem Storyboard entfernen? Du kannst dies rückgängig machen."
     },
     "storyboard": {
       "errors": {

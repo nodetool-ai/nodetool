@@ -3265,7 +3265,8 @@
         "comfyWorkflow": {
           "note": "Ejecuta un flujo de trabajo de ComfyUI fijado en Comfy Cloud con nodos principales de ComfyUI, lo que demora entre uno y dos minutos por toma de 5 segundos. Los ajustes preestablecidos de la cámara guían el mensaje. No son controles de cámara geométricos.",
           "open": "Abra el flujo de trabajo de ComfyUI"
-        }
+        },
+        "referencesHelp": "Elige la imagen fija del plano o las referencias de entidades para guiar este clip. Si desactivas todas, se generará solo a partir del prompt."
       },
       "takesGallery": {
         "clips": "clips",
@@ -8549,7 +8550,8 @@
         "duration_many": "{{countLabel}} segundos",
         "generateStill": "Generar fotograma",
         "generateStillTooltip": "Generar un fotograma y elegir su modelo",
-        "generateStillPricedTooltip": "Generar un fotograma y elegir su modelo · aprox. {{cost}}"
+        "generateStillPricedTooltip": "Generar un fotograma y elegir su modelo · aprox. {{cost}}",
+        "stopGeneration": "Detener generación"
       }
     }
   },
@@ -8602,7 +8604,8 @@
         "editShot": "Editar plano",
         "play": "Reproducir",
         "uploadStill": "Subir fotograma",
-        "openAsWorkflow": "Abrir como flujo de trabajo"
+        "openAsWorkflow": "Abrir como flujo de trabajo",
+        "stopGeneration": "Detener generación"
       },
       "shotInsertPoint": {
         "insert": "Insertar una toma",
@@ -10751,7 +10754,8 @@
       "editStill": "Editar fotograma",
       "closeEditStill": "Cerrar editor de fotograma",
       "iterate": "Iterar sobre el clip…",
-      "deleteShot": "Eliminar plano"
+      "deleteShot": "Eliminar plano",
+      "stopGeneration": "Detener generación"
     },
     "shotEditTable": {
       "camera": {
@@ -11401,7 +11405,31 @@
       "renderStillsCount_other": "Renderizar {{count}} fotogramas",
       "renderClipsCount_one": "Renderizar {{count}} clip",
       "renderClipsCount_many": "Renderizar {{count}} clips",
-      "renderClipsCount_other": "Renderizar {{count}} clips"
+      "renderClipsCount_other": "Renderizar {{count}} clips",
+      "stopGeneration": "Detener generación",
+      "clearSelection": "Borrar selección",
+      "selectionActions": "Planos seleccionados",
+      "selectedShotsCount_one": "Planos seleccionados: {{count}}",
+      "selectedShotsCount_many": "Planos seleccionados: {{count}}",
+      "selectedShotsCount_other": "Planos seleccionados: {{count}}",
+      "renderSelectedStills_one": "Generar imágenes fijas ({{count}})",
+      "renderSelectedStills_many": "Generar imágenes fijas ({{count}})",
+      "renderSelectedStills_other": "Generar imágenes fijas ({{count}})",
+      "renderSelectedClips_one": "Generar clips ({{count}})",
+      "renderSelectedClips_many": "Generar clips ({{count}})",
+      "renderSelectedClips_other": "Generar clips ({{count}})",
+      "renderSelectedStillsTitle_one": "Generar imágenes fijas seleccionadas ({{count}})",
+      "renderSelectedStillsTitle_many": "Generar imágenes fijas seleccionadas ({{count}})",
+      "renderSelectedStillsTitle_other": "Generar imágenes fijas seleccionadas ({{count}})",
+      "renderSelectedClipsTitle_one": "Generar clips seleccionados ({{count}})",
+      "renderSelectedClipsTitle_many": "Generar clips seleccionados ({{count}})",
+      "renderSelectedClipsTitle_other": "Generar clips seleccionados ({{count}})",
+      "deleteSelectedTitle_one": "Eliminar planos ({{count}})",
+      "deleteSelectedTitle_many": "Eliminar planos ({{count}})",
+      "deleteSelectedTitle_other": "Eliminar planos ({{count}})",
+      "deleteSelectedDescription_one": "¿Quitar del storyboard los planos seleccionados ({{count}})? Puedes deshacer esta acción.",
+      "deleteSelectedDescription_many": "¿Quitar del storyboard los planos seleccionados ({{count}})? Puedes deshacer esta acción.",
+      "deleteSelectedDescription_other": "¿Quitar del storyboard los planos seleccionados ({{count}})? Puedes deshacer esta acción."
     },
     "storyboard": {
       "errors": {

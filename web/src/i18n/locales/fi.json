@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Ajaa kiinnitetyn ComfyUI-työnkulun Comfy Cloudissa vain ComfyUI:n ydinsolmuilla. Viiden sekunnin otto kestää noin yhdestä kahteen minuuttia. Kameraesiasetukset ohjaavat kehotetta, ne eivät ole geometristä kameran ohjausta.",
           "open": "Avaa ComfyUI-työnkulku"
-        }
+        },
+        "referencesHelp": "Valitse otoksen stillkuva tai viitekuvat ohjaamaan tätä leikettä. Jos poistat kaikki valinnat, leike luodaan pelkän kehotteen perusteella."
       },
       "takesGallery": {
         "clips": "Leikkeet",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi.",
         "generateStill": "Luo still-kuva",
         "generateStillTooltip": "Luo still-kuva ja valitse sen malli",
-        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}"
+        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}",
+        "stopGeneration": "Pysäytä luonti"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Muokkaa otosta",
         "play": "Toista",
         "uploadStill": "Lataa still-kuva",
-        "openAsWorkflow": "Avaa työnkulkuna"
+        "openAsWorkflow": "Avaa työnkulkuna",
+        "stopGeneration": "Pysäytä luonti"
       },
       "shotInsertPoint": {
         "insert": "Lisää otos",
@@ -10595,7 +10598,8 @@
       "editStill": "Muokkaa still-kuvaa",
       "closeEditStill": "Sulje still-editori",
       "iterate": "Tee versio klipistä…",
-      "deleteShot": "Poista otos"
+      "deleteShot": "Poista otos",
+      "stopGeneration": "Pysäytä luonti"
     },
     "shotEditTable": {
       "camera": {
@@ -11236,7 +11240,24 @@
       "renderStillsCount_one": "Renderöi {{count}} still-kuva",
       "renderStillsCount_other": "Renderöi {{count}} still-kuvaa",
       "renderClipsCount_one": "Renderöi {{count}} klippi",
-      "renderClipsCount_other": "Renderöi {{count}} klippiä"
+      "renderClipsCount_other": "Renderöi {{count}} klippiä",
+      "stopGeneration": "Pysäytä luonti",
+      "clearSelection": "Tyhjennä valinta",
+      "selectionActions": "Valitut otokset",
+      "selectedShotsCount_one": "Valitut otokset: {{count}}",
+      "selectedShotsCount_other": "Valitut otokset: {{count}}",
+      "renderSelectedStills_one": "Luo stillkuvat ({{count}})",
+      "renderSelectedStills_other": "Luo stillkuvat ({{count}})",
+      "renderSelectedClips_one": "Luo leikkeet ({{count}})",
+      "renderSelectedClips_other": "Luo leikkeet ({{count}})",
+      "renderSelectedStillsTitle_one": "Luo valitut stillkuvat ({{count}})",
+      "renderSelectedStillsTitle_other": "Luo valitut stillkuvat ({{count}})",
+      "renderSelectedClipsTitle_one": "Luo valitut leikkeet ({{count}})",
+      "renderSelectedClipsTitle_other": "Luo valitut leikkeet ({{count}})",
+      "deleteSelectedTitle_one": "Poista otokset ({{count}})",
+      "deleteSelectedTitle_other": "Poista otokset ({{count}})",
+      "deleteSelectedDescription_one": "Poistetaanko valitut otokset ({{count}}) kuvakäsikirjoituksesta? Voit kumota tämän.",
+      "deleteSelectedDescription_other": "Poistetaanko valitut otokset ({{count}}) kuvakäsikirjoituksesta? Voit kumota tämän."
     },
     "storyboard": {
       "errors": {

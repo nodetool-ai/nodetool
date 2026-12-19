@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "핵심 ComfyUI 노드를 사용하여 Comfy Cloud에서 고정된 ComfyUI 워크플로를 실행합니다. 이 작업에는 5초당 약 1~2분이 소요됩니다. 카메라 사전 설정이 프롬프트를 안내합니다. 기하학적인 카메라 제어가 아닙니다.",
           "open": "ComfyUI 워크플로 열기"
-        }
+        },
+        "referencesHelp": "이 클립의 생성을 안내할 샷의 스틸 이미지 또는 엔티티 레퍼런스를 선택하세요. 모두 해제하면 프롬프트만으로 생성합니다."
       },
       "takesGallery": {
         "clips": "클립",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다.",
         "generateStill": "스틸 생성",
         "generateStillTooltip": "스틸을 생성하고 모델 선택",
-        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}"
+        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}",
+        "stopGeneration": "생성 중지"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "샷 편집",
         "play": "재생",
         "uploadStill": "스틸 업로드",
-        "openAsWorkflow": "워크플로로 열기"
+        "openAsWorkflow": "워크플로로 열기",
+        "stopGeneration": "생성 중지"
       },
       "shotInsertPoint": {
         "insert": "샷 삽입",
@@ -10595,7 +10598,8 @@
       "editStill": "스틸 편집",
       "closeEditStill": "스틸 편집기 닫기",
       "iterate": "클립 반복 개선…",
-      "deleteShot": "샷 삭제"
+      "deleteShot": "샷 삭제",
+      "stopGeneration": "생성 중지"
     },
     "shotEditTable": {
       "camera": {
@@ -11236,7 +11240,24 @@
       "renderStillsCount_one": "스틸 {{count}}개 렌더링",
       "renderStillsCount_other": "스틸 {{count}}개 렌더링",
       "renderClipsCount_one": "클립 {{count}}개 렌더링",
-      "renderClipsCount_other": "클립 {{count}}개 렌더링"
+      "renderClipsCount_other": "클립 {{count}}개 렌더링",
+      "stopGeneration": "생성 중지",
+      "clearSelection": "선택 해제",
+      "selectionActions": "선택한 샷",
+      "selectedShotsCount_one": "샷 {{count}}개 선택됨",
+      "selectedShotsCount_other": "샷 {{count}}개 선택됨",
+      "renderSelectedStills_one": "스틸 이미지 {{count}}개 생성",
+      "renderSelectedStills_other": "스틸 이미지 {{count}}개 생성",
+      "renderSelectedClips_one": "클립 {{count}}개 생성",
+      "renderSelectedClips_other": "클립 {{count}}개 생성",
+      "renderSelectedStillsTitle_one": "선택한 스틸 이미지 {{count}}개 생성",
+      "renderSelectedStillsTitle_other": "선택한 스틸 이미지 {{count}}개 생성",
+      "renderSelectedClipsTitle_one": "선택한 클립 {{count}}개 생성",
+      "renderSelectedClipsTitle_other": "선택한 클립 {{count}}개 생성",
+      "deleteSelectedTitle_one": "샷 {{count}}개 삭제",
+      "deleteSelectedTitle_other": "샷 {{count}}개 삭제",
+      "deleteSelectedDescription_one": "선택한 샷 {{count}}개를 스토리보드에서 삭제할까요? 실행 취소할 수 있습니다.",
+      "deleteSelectedDescription_other": "선택한 샷 {{count}}개를 스토리보드에서 삭제할까요? 실행 취소할 수 있습니다."
     },
     "storyboard": {
       "errors": {

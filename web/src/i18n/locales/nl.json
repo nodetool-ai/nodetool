@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Voert een vastgezette ComfyUI-workflow uit op Comfy Cloud met kern ComfyUI-nodes, wat ongeveer één tot twee minuten per opname van vijf seconden duurt. Cameravoorinstellingen begeleiden de prompt. Het zijn geen geometrische camerabesturingen.",
           "open": "Open de ComfyUI-workflow"
-        }
+        },
+        "referencesHelp": "Kies het stilstaande beeld van het shot of entiteitsreferenties om deze clip te sturen. Als je alles uitschakelt, wordt de clip alleen op basis van de prompt gegenereerd."
       },
       "takesGallery": {
         "clips": "Klemmen",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek.",
         "generateStill": "Still genereren",
         "generateStillTooltip": "Genereer een still en kies het model",
-        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}"
+        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}",
+        "stopGeneration": "Generatie stoppen"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Shot bewerken",
         "play": "Afspelen",
         "uploadStill": "Still uploaden",
-        "openAsWorkflow": "Openen als workflow"
+        "openAsWorkflow": "Openen als workflow",
+        "stopGeneration": "Generatie stoppen"
       },
       "shotInsertPoint": {
         "insert": "Plaats een schot",
@@ -10595,7 +10598,8 @@
       "editStill": "Still bewerken",
       "closeEditStill": "Stilleditor sluiten",
       "iterate": "Clip verfijnen…",
-      "deleteShot": "Shot verwijderen"
+      "deleteShot": "Shot verwijderen",
+      "stopGeneration": "Generatie stoppen"
     },
     "shotEditTable": {
       "camera": {
@@ -11236,7 +11240,24 @@
       "renderStillsCount_one": "{{count}} still renderen",
       "renderStillsCount_other": "{{count}} stills renderen",
       "renderClipsCount_one": "{{count}} clip renderen",
-      "renderClipsCount_other": "{{count}} clips renderen"
+      "renderClipsCount_other": "{{count}} clips renderen",
+      "stopGeneration": "Generatie stoppen",
+      "clearSelection": "Selectie wissen",
+      "selectionActions": "Geselecteerde shots",
+      "selectedShotsCount_one": "Geselecteerde shots: {{count}}",
+      "selectedShotsCount_other": "Geselecteerde shots: {{count}}",
+      "renderSelectedStills_one": "Stilstaande beelden genereren ({{count}})",
+      "renderSelectedStills_other": "Stilstaande beelden genereren ({{count}})",
+      "renderSelectedClips_one": "Clips genereren ({{count}})",
+      "renderSelectedClips_other": "Clips genereren ({{count}})",
+      "renderSelectedStillsTitle_one": "Geselecteerde stilstaande beelden genereren ({{count}})",
+      "renderSelectedStillsTitle_other": "Geselecteerde stilstaande beelden genereren ({{count}})",
+      "renderSelectedClipsTitle_one": "Geselecteerde clips genereren ({{count}})",
+      "renderSelectedClipsTitle_other": "Geselecteerde clips genereren ({{count}})",
+      "deleteSelectedTitle_one": "Shots verwijderen ({{count}})",
+      "deleteSelectedTitle_other": "Shots verwijderen ({{count}})",
+      "deleteSelectedDescription_one": "De geselecteerde shots ({{count}}) uit dit storyboard verwijderen? Je kunt dit ongedaan maken.",
+      "deleteSelectedDescription_other": "De geselecteerde shots ({{count}}) uit dit storyboard verwijderen? Je kunt dit ongedaan maken."
     },
     "storyboard": {
       "errors": {

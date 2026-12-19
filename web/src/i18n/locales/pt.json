@@ -3265,7 +3265,8 @@
         "comfyWorkflow": {
           "note": "Executa um fluxo de trabalho ComfyUI fixado no Comfy Cloud com nós principais do ComfyUI, o que leva cerca de um a dois minutos a cada tomada de 5 segundos. As predefinições da câmera orientam o prompt. Eles não são controles geométricos de câmera.",
           "open": "Abra o fluxo de trabalho do ComfyUI"
-        }
+        },
+        "referencesHelp": "Escolha a imagem estática do plano ou as referências de entidades para orientar este clipe. Se desmarcar todas, o clipe será gerado apenas com o prompt."
       },
       "takesGallery": {
         "clips": "Clipes",
@@ -8549,7 +8550,8 @@
         "duration_many": "{{countLabel}} segundos",
         "generateStill": "Gerar quadro",
         "generateStillTooltip": "Gerar um quadro e escolher o modelo",
-        "generateStillPricedTooltip": "Gerar um quadro e escolher o modelo · cerca de {{cost}}"
+        "generateStillPricedTooltip": "Gerar um quadro e escolher o modelo · cerca de {{cost}}",
+        "stopGeneration": "Interromper geração"
       }
     }
   },
@@ -8602,7 +8604,8 @@
         "editShot": "Editar cena",
         "play": "Reproduzir",
         "uploadStill": "Enviar quadro",
-        "openAsWorkflow": "Abrir como fluxo de trabalho"
+        "openAsWorkflow": "Abrir como fluxo de trabalho",
+        "stopGeneration": "Interromper geração"
       },
       "shotInsertPoint": {
         "insert": "Insira uma foto",
@@ -10751,7 +10754,8 @@
       "editStill": "Editar quadro",
       "closeEditStill": "Fechar editor de quadro",
       "iterate": "Iterar sobre o clipe…",
-      "deleteShot": "Excluir cena"
+      "deleteShot": "Excluir cena",
+      "stopGeneration": "Interromper geração"
     },
     "shotEditTable": {
       "camera": {
@@ -11401,7 +11405,31 @@
       "renderStillsCount_other": "Renderizar {{count}} quadros",
       "renderClipsCount_one": "Renderizar {{count}} clipe",
       "renderClipsCount_many": "Renderizar {{count}} clipes",
-      "renderClipsCount_other": "Renderizar {{count}} clipes"
+      "renderClipsCount_other": "Renderizar {{count}} clipes",
+      "stopGeneration": "Interromper geração",
+      "clearSelection": "Limpar seleção",
+      "selectionActions": "Planos selecionados",
+      "selectedShotsCount_one": "Planos selecionados: {{count}}",
+      "selectedShotsCount_many": "Planos selecionados: {{count}}",
+      "selectedShotsCount_other": "Planos selecionados: {{count}}",
+      "renderSelectedStills_one": "Gerar imagens estáticas ({{count}})",
+      "renderSelectedStills_many": "Gerar imagens estáticas ({{count}})",
+      "renderSelectedStills_other": "Gerar imagens estáticas ({{count}})",
+      "renderSelectedClips_one": "Gerar clipes ({{count}})",
+      "renderSelectedClips_many": "Gerar clipes ({{count}})",
+      "renderSelectedClips_other": "Gerar clipes ({{count}})",
+      "renderSelectedStillsTitle_one": "Gerar imagens estáticas selecionadas ({{count}})",
+      "renderSelectedStillsTitle_many": "Gerar imagens estáticas selecionadas ({{count}})",
+      "renderSelectedStillsTitle_other": "Gerar imagens estáticas selecionadas ({{count}})",
+      "renderSelectedClipsTitle_one": "Gerar clipes selecionados ({{count}})",
+      "renderSelectedClipsTitle_many": "Gerar clipes selecionados ({{count}})",
+      "renderSelectedClipsTitle_other": "Gerar clipes selecionados ({{count}})",
+      "deleteSelectedTitle_one": "Excluir planos ({{count}})",
+      "deleteSelectedTitle_many": "Excluir planos ({{count}})",
+      "deleteSelectedTitle_other": "Excluir planos ({{count}})",
+      "deleteSelectedDescription_one": "Remover os planos selecionados ({{count}}) deste storyboard? Você pode desfazer esta ação.",
+      "deleteSelectedDescription_many": "Remover os planos selecionados ({{count}}) deste storyboard? Você pode desfazer esta ação.",
+      "deleteSelectedDescription_other": "Remover os planos selecionados ({{count}}) deste storyboard? Você pode desfazer esta ação."
     },
     "storyboard": {
       "errors": {

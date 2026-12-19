@@ -3294,7 +3294,8 @@
         "comfyWorkflow": {
           "note": "Запускает закреплённый ComfyUI-воркфлоу в Comfy Cloud только на базовых узлах ComfyUI. Один 5-секундный дубль занимает около одной-двух минут. Пресеты камеры направляют промпт, это не геометрическое управление камерой.",
           "open": "Открыть воркфлоу ComfyUI"
-        }
+        },
+        "referencesHelp": "Выберите статичное изображение кадра или референсы объектов, чтобы задать параметры клипа. Если снять все отметки, клип будет создан только по запросу."
       },
       "takesGallery": {
         "clips": "Клипы",
@@ -8674,7 +8675,8 @@
         "deleteDescription": "Удалить «{{shot}}» с доски. Созданные кадры и клипы останутся в вашей библиотеке ресурсов.",
         "generateStill": "Создать кадр",
         "generateStillTooltip": "Создать кадр и выбрать модель",
-        "generateStillPricedTooltip": "Создать кадр и выбрать модель · около {{cost}}"
+        "generateStillPricedTooltip": "Создать кадр и выбрать модель · около {{cost}}",
+        "stopGeneration": "Остановить генерацию"
       }
     }
   },
@@ -8727,7 +8729,8 @@
         "editShot": "Редактировать кадр",
         "play": "Воспроизвести",
         "uploadStill": "Загрузить кадр",
-        "openAsWorkflow": "Открыть как процесс"
+        "openAsWorkflow": "Открыть как процесс",
+        "stopGeneration": "Остановить генерацию"
       },
       "shotInsertPoint": {
         "insert": "Вставить план",
@@ -10907,7 +10910,8 @@
       "editStill": "Редактировать кадр",
       "closeEditStill": "Закрыть редактор изображения",
       "iterate": "Доработать клип…",
-      "deleteShot": "Удалить кадр"
+      "deleteShot": "Удалить кадр",
+      "stopGeneration": "Остановить генерацию"
     },
     "shotEditTable": {
       "camera": {
@@ -11566,7 +11570,38 @@
       "renderClipsCount_one": "Отрендерить {{count}} клип",
       "renderClipsCount_few": "Отрендерить {{count}} клипа",
       "renderClipsCount_many": "Отрендерить {{count}} клипов",
-      "renderClipsCount_other": "Отрендерить {{count}} клипа"
+      "renderClipsCount_other": "Отрендерить {{count}} клипа",
+      "stopGeneration": "Остановить генерацию",
+      "clearSelection": "Снять выделение",
+      "selectionActions": "Выбранные кадры",
+      "selectedShotsCount_one": "Выбрано кадров: {{count}}",
+      "selectedShotsCount_few": "Выбрано кадров: {{count}}",
+      "selectedShotsCount_many": "Выбрано кадров: {{count}}",
+      "selectedShotsCount_other": "Выбрано кадров: {{count}}",
+      "renderSelectedStills_one": "Создать изображения ({{count}})",
+      "renderSelectedStills_few": "Создать изображения ({{count}})",
+      "renderSelectedStills_many": "Создать изображения ({{count}})",
+      "renderSelectedStills_other": "Создать изображения ({{count}})",
+      "renderSelectedClips_one": "Создать клипы ({{count}})",
+      "renderSelectedClips_few": "Создать клипы ({{count}})",
+      "renderSelectedClips_many": "Создать клипы ({{count}})",
+      "renderSelectedClips_other": "Создать клипы ({{count}})",
+      "renderSelectedStillsTitle_one": "Создать выбранные изображения ({{count}})",
+      "renderSelectedStillsTitle_few": "Создать выбранные изображения ({{count}})",
+      "renderSelectedStillsTitle_many": "Создать выбранные изображения ({{count}})",
+      "renderSelectedStillsTitle_other": "Создать выбранные изображения ({{count}})",
+      "renderSelectedClipsTitle_one": "Создать выбранные клипы ({{count}})",
+      "renderSelectedClipsTitle_few": "Создать выбранные клипы ({{count}})",
+      "renderSelectedClipsTitle_many": "Создать выбранные клипы ({{count}})",
+      "renderSelectedClipsTitle_other": "Создать выбранные клипы ({{count}})",
+      "deleteSelectedTitle_one": "Удалить кадры ({{count}})",
+      "deleteSelectedTitle_few": "Удалить кадры ({{count}})",
+      "deleteSelectedTitle_many": "Удалить кадры ({{count}})",
+      "deleteSelectedTitle_other": "Удалить кадры ({{count}})",
+      "deleteSelectedDescription_one": "Удалить выбранные кадры ({{count}}) из раскадровки? Это действие можно отменить.",
+      "deleteSelectedDescription_few": "Удалить выбранные кадры ({{count}}) из раскадровки? Это действие можно отменить.",
+      "deleteSelectedDescription_many": "Удалить выбранные кадры ({{count}}) из раскадровки? Это действие можно отменить.",
+      "deleteSelectedDescription_other": "Удалить выбранные кадры ({{count}}) из раскадровки? Это действие можно отменить."
     },
     "storyboard": {
       "errors": {
