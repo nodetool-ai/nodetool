@@ -31,3 +31,36 @@ test("Disableton fills the screen, plays, and exports a real 8-bit WAV", async (
   expect(wav.byteLength).toBeGreaterThan(100_000);
   await expect(frame.locator("#info-modal-body")).toContainText("Export complete");
 });
+
+test("Disableton clips move, resize, add and delete on the bar grid", async ({ page }) => {
+  await page.goto("/disableton/app.html");
+  const lane = page.locator(".track-lane").nth(5);
+  const laneBox = await lane.boundingBox();
+  if (!laneBox) throw new Error("recorder lane is not visible");
+  const bar = laneBox.width / 8;
+  // TRACKS is a top-level const in the page script, so it is read by name.
+  const recorderClips = () =>
+    page.evaluate<string[]>("TRACKS[5].clips.map((c) => c.start + '+' + c.len)");
+  expect(await recorderClips()).toEqual(["5+1", "6+1"]);
+
+  const first = await lane.locator(".clip").first().boundingBox();
+  if (!first) throw new Error("clip is not visible");
+  await page.mouse.move(first.x + 20, first.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 20 - 5 * bar, first.y + 10, { steps: 8 });
+  await page.mouse.up();
+  expect(await recorderClips()).toEqual(["0+1", "6+1"]);
+
+  const moved = await lane.locator(".clip").first().boundingBox();
+  if (!moved) throw new Error("clip is not visible");
+  await page.mouse.move(moved.x + moved.width - 3, moved.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(moved.x + moved.width - 3 + 2 * bar, moved.y + 10, { steps: 8 });
+  await page.mouse.up();
+  expect(await recorderClips()).toEqual(["0+3", "6+1"]);
+
+  await page.mouse.dblclick(laneBox.x + 7.5 * bar, laneBox.y + laneBox.height / 2);
+  expect(await recorderClips()).toEqual(["0+3", "6+1", "7+1"]);
+  await page.keyboard.press("Delete");
+  expect(await recorderClips()).toEqual(["0+3", "6+1"]);
+});

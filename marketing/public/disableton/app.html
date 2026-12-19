@@ -510,6 +510,25 @@
       filter: brightness(1.1);
     }
 
+    .sub-header > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .sub-header { gap: 8px; }
+    .hint-short { display: none; }
+
+    .clip { touch-action: none; cursor: grab; }
+    .clip.dragging { cursor: grabbing; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+    .clip.selected { outline: 2px dotted #fff; outline-offset: -3px; }
+
+    .clip-handle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 8px;
+      cursor: ew-resize;
+      background: linear-gradient(90deg, transparent 0, transparent 3px, rgba(0,0,0,0.35) 3px, rgba(0,0,0,0.35) 4px, transparent 4px, transparent 6px, rgba(0,0,0,0.35) 6px);
+      z-index: 3;
+    }
+
     .clip.disabled {
       opacity: 0.22;
       filter: grayscale(0.9);
@@ -1127,6 +1146,8 @@
       .dock-panel { min-height: 200px; }
       .arr-corner, .track-headers { width: 112px; min-width: 112px; }
       .task-tab { display: none; }
+      .hint-long { display: none; }
+      .hint-short { display: inline; }
       .status-seg#audio-status { display: none; }
     }
   </style>
@@ -1230,7 +1251,8 @@
     <div class="arrangement-panel win-raised">
       <div class="sub-header">
         <span>🎼 Arrangement View</span>
-        <span>8 Bars Loop &nbsp;|&nbsp; Click any clip to toggle</span>
+        <span class="hint-long">Click: on/off &nbsp;|&nbsp; Drag: move &nbsp;|&nbsp; Edge: resize &nbsp;|&nbsp; Double-click: add &nbsp;|&nbsp; Del: remove</span>
+        <span class="hint-short">Drag · resize · double-tap: add · hold: delete</span>
       </div>
 
       <div class="arr-ruler-row">
@@ -2197,7 +2219,9 @@
         'About Disableton Live 98',
         `<strong>Disableton Live 98</strong><br/>Version 98.0.1 (Trial). Licensed to: nobody.<br/><br/>
          Press ▶ Play or Spacebar. Play the piano with your mouse or keys A to K.
-         Allow Snare.exe when Windows asks. Then press MAKE IT WORSE until it is.<br/><br/>
+         Allow Snare.exe when Windows asks. Drag clips to move them, drag their right edge to resize,
+         double-click an empty bar to add one, and press Delete, right-click or long-press to remove one.
+         Then press MAKE IT WORSE until it is.<br/><br/>
          Made by the people behind <a href="/" target="_top">NodeTool</a>, the open-source AI studio
          that does not crash on bar 3.<br/><br/>
          <span style="color:#444; font-size:10.5px;">A joke. Not affiliated with Ableton, Steinway &amp; Sons,
@@ -2333,6 +2357,103 @@
     /* ============================================================
        UI BUILDERS
        ============================================================ */
+    /* ============================================================
+       CLIP EDITING: click toggles, drag moves, right edge resizes,
+       double-click an empty bar adds, Delete or right-click removes.
+       Clips snap to whole bars and never overlap on a track.
+       ============================================================ */
+    const NEW_CLIP_TITLES = [
+      'Turkish March (copy)', 'Kick (louder)', 'Snare.exe (1)', 'Hats_new_NEW',
+      'Wobble FINAL', 'Recorder_take37', 'Airhorn (2).mp3', 'Dialup.wav'
+    ];
+    let selectedClip = null; // { track, clip }
+
+    function clipFits(track, clip, start, len) {
+      if (start < 0 || len < 1 || start + len > 8) return false;
+      return track.clips.every(o => o === clip || start + len <= o.start || o.start + o.len <= start);
+    }
+
+    function selectClip(track, clip) {
+      selectedClip = clip ? { track, clip } : null;
+      document.querySelectorAll('.clip.selected').forEach(el => el.classList.remove('selected'));
+      if (clip && clip.el) clip.el.classList.add('selected');
+    }
+
+    function deleteClip(track, clip) {
+      track.clips = track.clips.filter(c => c !== clip);
+      if (selectedClip && selectedClip.clip === clip) selectedClip = null;
+      buildArrangement();
+      setStatus(`Deleted "${clip.title}". Undo is not available.`);
+    }
+
+    function addClip(track, idx, bar) {
+      const clip = { start: bar, len: 1, title: NEW_CLIP_TITLES[idx], active: true };
+      if (!clipFits(track, clip, bar, 1)) return;
+      track.clips.push(clip);
+      track.clips.sort((a, b) => a.start - b.start);
+      buildArrangement();
+      selectClip(track, clip);
+      setStatus(`Added "${clip.title}" at bar ${bar + 1}. Nobody asked for this.`);
+    }
+
+    function makeClipEditable(el, track, clip, lane) {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        selectClip(track, clip);
+        const resizing = e.target.classList.contains('clip-handle');
+        const barWidth = lane.clientWidth / 8;
+        const x0 = e.clientX;
+        const origin = { start: clip.start, len: clip.len };
+        let moved = false;
+        let held = false;
+        // Phones have no Delete key or right-click: a long press removes the clip.
+        const hold = e.pointerType === 'touch'
+          ? setTimeout(() => { held = true; deleteClip(track, clip); }, 650)
+          : null;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('dragging');
+
+        const onMove = (ev) => {
+          const bars = Math.round((ev.clientX - x0) / barWidth);
+          if (Math.abs(ev.clientX - x0) > 4) {
+            moved = true;
+            clearTimeout(hold);
+          }
+          const start = resizing ? origin.start : origin.start + bars;
+          const len = resizing ? origin.len + bars : origin.len;
+          if ((start !== clip.start || len !== clip.len) && clipFits(track, clip, start, len)) {
+            clip.start = start;
+            clip.len = len;
+            el.style.left = `${(start / 8) * 100}%`;
+            el.style.width = `${(len / 8) * 100}%`;
+          }
+        };
+        const onUp = () => {
+          el.removeEventListener('pointermove', onMove);
+          el.removeEventListener('pointerup', onUp);
+          el.removeEventListener('pointercancel', onUp);
+          el.classList.remove('dragging');
+          clearTimeout(hold);
+          if (held) return;
+          if (!moved) {
+            clip.active = !clip.active;
+            el.classList.toggle('disabled', !clip.active);
+            setStatus(`Clip "${clip.title}" ${clip.active ? 'enabled' : 'disabled'}.`);
+          } else if (clip.start !== origin.start || clip.len !== origin.len) {
+            setStatus(`"${clip.title}" now bar ${clip.start + 1} to ${clip.start + clip.len}. Bold choice.`);
+          }
+        };
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointercancel', onUp);
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        deleteClip(track, clip);
+      });
+    }
+
     function buildArrangement() {
       const headersEl = document.getElementById('track-headers');
       const lanesEl = document.getElementById('timeline-lanes');
@@ -2352,6 +2473,11 @@
 
         const lane = document.createElement('div');
         lane.className = 'track-lane';
+        lane.addEventListener('dblclick', (e) => {
+          if (e.target !== lane) return;
+          const rect = lane.getBoundingClientRect();
+          addClip(t, idx, Math.min(7, Math.floor(((e.clientX - rect.left) / rect.width) * 8)));
+        });
 
         t.clips.forEach(c => {
           const clip = document.createElement('div');
@@ -2366,20 +2492,21 @@
           }).join('');
 
           clip.innerHTML = `
-            <div class="clip-title">${c.title}</div>
+            <div class="clip-title"></div>
             <svg class="clip-wave" preserveAspectRatio="none" viewBox="0 0 100 10">${barsSvg}</svg>
+            <div class="clip-handle" title="Drag to resize"></div>
           `;
+          clip.querySelector('.clip-title').textContent = c.title;
+          c.el = clip;
+          if (selectedClip && selectedClip.clip === c) clip.classList.add('selected');
 
-          clip.onclick = () => {
-            c.active = !c.active;
-            clip.classList.toggle('disabled', !c.active);
-            setStatus(`Clip "${c.title}" ${c.active ? 'enabled' : 'disabled'}.`);
-          };
+          makeClipEditable(clip, t, c, lane);
           lane.appendChild(clip);
         });
 
         lanesEl.appendChild(lane);
       });
+      updateMuteSoloButtons(0);
     }
 
     function updateMuteSoloButtons(idx) {
@@ -2642,6 +2769,11 @@
         }
         // Inside a dialog or the Start menu, keys work the buttons, not the piano.
         if (e.target.closest && e.target.closest('.modal-backdrop.open, #start-menu')) return;
+        if ((e.code === 'Delete' || e.code === 'Backspace') && selectedClip) {
+          e.preventDefault();
+          deleteClip(selectedClip.track, selectedClip.clip);
+          return;
+        }
         if (e.code === 'Space') {
           e.preventDefault();
           togglePlay();
