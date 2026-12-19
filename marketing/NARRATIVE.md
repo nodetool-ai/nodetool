@@ -83,9 +83,10 @@ and Agents builds reusable automation around editable artifacts.
 The homepage subhead leads with the agent turning a brief into a script,
 storyboard, and multi-track timeline where one take can be revised at a time.
 Keep a setup line and a trust line under the homepage CTA. The setup line says
-Studio runs the agent on the ChatGPT or Claude plan you already pay for,
-alongside local text and image models, and that the browser version is in alpha
-for looking around first, with a link to `/cloud`. The hero has two buttons:
+Studio runs on the ChatGPT, Claude, or Google subscription you already pay for
+(including Nano Banana images and video generation via the Chrome extension),
+runs local text and image models on your machine, and offers the browser version
+in alpha, with a link to `/cloud`. The hero has two buttons:
 the download and "Try the live demo". The trust line reads "Free and open
 source (AGPL-3.0) · macOS, Windows, Linux · Provider list prices on your keys".
 It says list prices on your keys, not "zero markup", because Cloud credits
@@ -307,15 +308,16 @@ calculator catalog through `src/data/stageCosts.ts`, so they move with it.
 - **Current and future pricing are different facts.** Current Cloud alpha access
   is free. Future Cloud pricing has not been announced. Do not promise a plan,
   price, or billing model before the deployment owner confirms it.
-- **Subscriptions.** A reader who already pays for ChatGPT, Claude, or Gemini
-  (about $20 a month) can run NodeTool on that plan, which is the cheapest way
-  in. `/pricing` explains it in `SubscriptionSection`. The homepage, `/agents`,
-  and `/studio` state it in one `SpecStrip` line that links there.
-  State the limits with the claim: subscriptions run in Studio, not Cloud.
-  Sign in with ChatGPT runs chat, the agent, and GPT Image with no extension.
-  Gemini needs the NodeTool Chrome extension in the browser where the reader
-  is signed in. Claude plans run chat and the agent only. Video comes from
-  Gemini.
+- **Subscriptions.** A reader who already pays for a ChatGPT, Claude, or Google
+  subscription (about $20 a month) can run NodeTool on that plan, which is the
+  cheapest way in. `/pricing` explains it in `SubscriptionSection`. The
+  homepage, `/agents`, and `/studio` state it in one `SpecStrip` line that links
+  there. State the limits with the claim: subscriptions run in Studio, not
+  Cloud. Sign in with ChatGPT runs chat, the agent, and GPT Image with no
+  extension. Google subscriptions (Gemini and Google Flow) run chat, Nano Banana
+  images, and video generation (Veo and Omni) through the NodeTool Chrome
+  extension in the browser where the reader is signed in. Claude plans run chat
+  and the agent only.
 - **Local models.** True for language and image models, and for a filmmaker
   making video mostly not: open-weight video needs hardware they do not have. On
   the film page, ownership is keys, project file, and source. Local inference is

@@ -134,7 +134,7 @@ test.describe("marketing smoke", () => {
     // The plan sign-in sits by Download. The hero buttons carry no "alpha",
     // and the closing Cloud link is the one label that does (NARRATIVE.md).
     await expect(
-      page.getByText(/Run the agent in Studio on the ChatGPT or Claude plan you already pay for/i)
+      page.getByText(/use the ChatGPT, Claude, or Google subscription you already pay for, including Nano Banana images and video generation/i)
     ).toBeVisible();
     await expect(
       page

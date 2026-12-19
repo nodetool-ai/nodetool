@@ -80,9 +80,11 @@ export default function NodeToolHero() {
             limits). The trust line names list prices on your keys, not "zero
             markup": Cloud credits exist in code and are unpriced
             (NARRATIVE.md § Cost, once). */}
-        <p className="mt-5 max-w-xl text-pretty text-sm leading-relaxed text-slate-300">
-          Run the agent in Studio on the ChatGPT or Claude plan you already pay
-          for, alongside local text and image models. The{" "}
+        <p className="mt-5 max-w-2xl text-pretty text-sm leading-relaxed text-slate-300">
+          In Studio, use the ChatGPT, Claude, or Google subscription you already
+          pay for, including Nano Banana images and video generation via the
+          Chrome extension. Run local text and image models on your machine, or
+          try the{" "}
           <a
             href="/cloud"
             onClick={() => track("Cloud CTA", { placement: "hero" })}
@@ -90,7 +92,7 @@ export default function NodeToolHero() {
           >
             browser version
           </a>{" "}
-          is in alpha if you want to look around first.
+          in alpha.
         </p>
         <p className="mt-2 text-xs text-slate-400">
           Free and open source (AGPL-3.0) · macOS, Windows, Linux · Provider

@@ -25,8 +25,9 @@ edit by hand or revise one take at a time.
 In *Midnight Laundry*, the agent revises shot 03 so the washer door opens on
 its own. The rest of the film stays in place.
 
-Studio is free and open source for macOS, Windows, and Linux. Run the agent in
-Studio on the ChatGPT or Claude plan you already pay for, run supported text
+Studio is free and open source for macOS, Windows, and Linux. In Studio, use the
+ChatGPT, Claude, or Google subscription you already pay for (including Nano
+Banana images and video generation via the Chrome extension), run supported text
 and image models locally, or connect your own provider keys at list price with
 nothing added.
 
@@ -86,19 +87,19 @@ in a text field. See [node-based workflows](https://nodetool.ai/node-based-workf
 ## Plans, keys, and models
 
 Sign in with ChatGPT or Claude in Studio and the agent runs on that $20
-subscription instead of a metered API bill. ChatGPT and Gemini plans also
-generate images, and Gemini generates video. Those runs count against your
-plan's own limits.
+subscription instead of a metered API bill. ChatGPT also generates images, and a
+Google subscription runs Gemini chat, Nano Banana images, and video generation
+(Veo and Google Flow). Those runs count against your plan's own limits.
 
 | Plan | Chat and agent | Images | Video |
 | :--- | :---: | :---: | :---: |
 | ChatGPT | Yes | Yes | No |
 | Claude | Yes | No | No |
-| Gemini | Yes | Yes | Yes |
+| Google / Gemini | Yes | Yes | Yes |
 
-Subscriptions run in Studio, the desktop app, not in Cloud. Gemini also needs
-the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension) in
-the browser where you are signed in.
+Subscriptions run in Studio, the desktop app, not in Cloud. Google subscriptions
+connect through the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension)
+in the browser where you are signed in.
 
 Every other model runs on your own provider key, at the provider's price, with
 no billing unit in between, or locally on your own hardware. Local models have
