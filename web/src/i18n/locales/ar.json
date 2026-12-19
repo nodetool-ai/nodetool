@@ -8118,7 +8118,7 @@
     },
     "idea": {
       "andMore": "و{{count}} أكثر",
-      "attributedHelper": "يتم الاحتفاظ بالكلمات ومكبرات الصوت المستوردة كما هي مكتوبة. ملاحظة هنا لا تغير كيفية إعداد الخطوط.",
+      "attributedHelper": "يُحتفظ بالنص المستورد وأسماء المتحدثين كما وردت في المصدر. لا تؤثر الملاحظة هنا في إعداد أسطر الحوار.",
       "attributedPlaceholder": "اختياري: ملاحظات يجب الاحتفاظ بها مع البرنامج النصي.",
       "broughtFromProject": "جلبت من مشروعك",
       "cueTimingsKept": "تم الحفاظ على توقيتات جديلة",
@@ -8143,13 +8143,13 @@
       "pasteYourScript": "الصق البرنامج النصي الخاص بك",
       "readingFile": "قراءة الملف الخاص بك...",
       "removeThem": "قم بإزالتها",
-      "replaceFinalDraftNote": "يحل النص الملصق محل ملف المسودة النهائية، ولا يتم الاحتفاظ بمكبرات الصوت الخاصة به. إلغاء للاحتفاظ بالملف.",
+      "replaceFinalDraftNote": "سيحل النص الملصق محل ملف Final Draft، ولن تُحفظ أسماء المتحدثين الواردة في الملف. اختر «إلغاء» للاحتفاظ به.",
       "replaceScript": "استبدل البرنامج النصي الخاص بك",
       "replaceSubtitleNote": "يحل النص الملصق محل ملف الترجمة الخاص بك، ولا يتم الاحتفاظ بالتوقيتات الإرشادية الخاصة به. إلغاء للاحتفاظ بالملف.",
       "replaceTheseWords": "استبدل هذه الكلمات",
       "scriptAboutLabel": "ما هو السيناريو حول",
-      "speakers": "مكبرات الصوت: {{names}}",
-      "speakersFoundByWriter": "المتحدثون الذين وجدهم الكاتب",
+      "speakers": "المتحدثون: {{names}}",
+      "speakersFoundByWriter": "المتحدثون الذين حدّدهم الكاتب",
       "startBlank": "ابدأ ببرنامج نصي فارغ",
       "startBlankDescription": "تخطي الأسئلة واكتبها بنفسك",
       "subtitlesDescription": "SRT أو VTT — تصبح كل إشارة خطًا زمنيًا",
@@ -8236,7 +8236,7 @@
       "language": "اللغة",
       "languageDescription": "ما هو مكتوب فيه البرنامج النصي. قم بتغييره، ثم أعد كتابته في خطوة التنسيق لتطبيقه.",
       "loadError": "تعذر تحميل القائمة الصوتية. {{error}}",
-      "noLinesToSample": "هذا المتحدث ليس لديه خطوط حتى الآن، لذلك لا يوجد شيء لأخذ عينات منه.",
+      "noLinesToSample": "لا توجد أسطر حوار لهذا المتحدث بعد، لذا لا يمكن إنشاء عينة صوتية.",
       "noVoiceChosen": "لم يتم اختيار صوت",
       "normal": "عادي",
       "pace": "بيس",
@@ -9071,7 +9071,7 @@
         "openScriptToVoice": "فتح السيناريو لتوليد صوت هذا السطر",
         "revoiceLine": "إعادة الخط الصوتي",
         "voiceLine": "خط صوتي",
-        "assignVoiceFirst": "قم بتعيين صوت لهذا المتحدث أولاً",
+        "assignVoiceFirst": "عيّن صوتًا لهذا المتحدث أولًا",
         "voiceLineAria": "الخط الصوتي: {{text}}",
         "playCurrentTake": "لعب اللقطة الحالية",
         "playTakeAria": "اللعب: {{text}}",
@@ -15294,7 +15294,7 @@
         "draft": "مسودة",
         "revoice": "إعادة الخط الصوتي",
         "voice": "خط صوتي",
-        "assignVoiceFirst": "قم بتعيين صوت لهذا المتحدث أولاً",
+        "assignVoiceFirst": "عيّن صوتًا لهذا المتحدث أولًا",
         "writeLineFirst": "اكتب السطر أولا",
         "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "المزيد من الإجراءات الخطية",
@@ -15412,7 +15412,7 @@
         "exportFormat": "تصدير {{format}}",
         "voiceToExportAudio": "صوت سطر واحد على الأقل لتصدير الصوت",
         "emptyScript": "نص فارغ",
-        "emptyScriptDescription": "أضف سطرًا لبدء الكتابة. أدخل يقسم الخط. قم بتعيين مكبرات الصوت من الحضيض، ثم صوتهم.",
+        "emptyScriptDescription": "أضف سطرًا لبدء الكتابة. يقسم مفتاح Enter السطر. عيّن المتحدثين من الهامش الجانبي، ثم ولّد أصوات حواراتهم.",
         "addFirstLine": "أضف السطر الأول",
         "addSection": "إضافة قسم",
         "voicingSummary_one": "{{stoppedPrefix}} بصوت {{voiced}} من {{total}} سطر.{{failureSummary}}{{continuePrompt}}",
@@ -18987,13 +18987,13 @@
       "linkedEntityMissing": "المرجع المرتبط مفقود",
       "linkedEntity": "مرجع مرتبط",
       "linkedEntityNotFound": "لم يتم العثور على المرجع المرتبط — لقد تمت إزالته. اختر آخر أو قم بمسحه.",
-      "removeSpeaker": "قم بإزالة مكبر الصوت",
-      "speakerDefaultName": "مكبر صوت {{count}}",
+      "removeSpeaker": "إزالة المتحدث",
+      "speakerDefaultName": "المتحدث {{count}}",
       "cast": "يلقي",
       "add": "أضف",
-      "noSpeakers": "لا المتحدثين",
-      "noSpeakersDescription": "أضف مكبر صوت، واختر صوتًا، ثم انقر على اسم الخط لتعيينه.",
-      "addSpeaker": "إضافة مكبر الصوت"
+      "noSpeakers": "لا يوجد متحدثون",
+      "noSpeakersDescription": "أضف متحدثًا واختر له صوتًا، ثم انقر على الاسم بجانب سطر الحوار لتعيينه.",
+      "addSpeaker": "إضافة متحدث"
     },
     "scriptListPanel": {
       "untitledScript": "نص بدون عنوان",
@@ -19008,11 +19008,11 @@
       "scriptName": "اسم البرنامج النصي"
     },
     "scriptSpeakerPicker": {
-      "speakerDefaultName": "مكبر صوت {{count}}",
-      "noSpeaker": "لا يوجد مكبر صوت",
-      "changeSpeaker": "تغيير مكبر الصوت",
-      "addSpeaker": "أضف مكبر صوت",
-      "changeSpeakerAria": "{{name}} تغيير السماعة",
+      "speakerDefaultName": "المتحدث {{count}}",
+      "noSpeaker": "بلا متحدث",
+      "changeSpeaker": "تغيير المتحدث",
+      "addSpeaker": "إضافة متحدث",
+      "changeSpeakerAria": "{{name}}، تغيير المتحدث",
       "assignSpeaker": "تعيين المتحدث"
     },
     "scriptTakeGallery": {
@@ -21040,7 +21040,7 @@
     "scriptVoices": {
       "sampleCostSingle": " · حوالي {{cost}} لكل منهما",
       "sampleCostRange": " · حوالي {{low}} – {{high}} لكل منهما",
-      "noCast": "السيناريو لم يلقي أي ممثل بعد. اكتبه أولاً وسيظهر هنا كل متحدث.",
+      "noCast": "لا توجد شخصيات متحدثة في السيناريو بعد. اكتب السيناريو أولًا، وسيظهر المتحدثون هنا.",
       "tryAgain": "حاول مرة أخرى",
       "connectProvider": "قم بتوصيل مزود"
     }
@@ -23700,7 +23700,7 @@
         "full": "حوالي {{cost}} للصوت {{lines}}. يعد نسخ توقيت الكلمات إضافيًا."
       },
       "writerNoScript": "الكاتب لم يرجع السيناريو.",
-      "unassigned": "اختر مكبر صوت لـ {{lines}}. لا يتم التعبير عن السطر الذي لا يحتوي على مكبر صوت.",
+      "unassigned": "عيّن المتحدث للأسطر التالية: {{lines}}. لن يُولَّد صوت لأي سطر بلا متحدث.",
       "est": {
         "reimport": "قم بإعداد {{lines}} مرة أخرى من عملية الاستيراد الخاصة بك، واستبدال التعديلات التي تم إجراؤها في المراجعة",
         "import": "جهز {{lines}} حافظاً لكلماتك",
