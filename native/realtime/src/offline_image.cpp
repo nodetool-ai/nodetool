@@ -1,4 +1,5 @@
 #include "offline_image.h"
+#include "nodetool/realtime/feedback.h"
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
@@ -28,6 +29,7 @@ std::string loadOfflineCatalog(const std::filesystem::path& path, Registry& regi
         definition.floatOutput = module.at("kind") == "fragment" || (module.contains("working") && module["working"].is_object());
         registry.modules.emplace(name, std::move(definition));
     }
+    registerFeedbackModules(registry);
     return text;
 }
 void writeOfflinePng(const std::filesystem::path& path, std::span<std::byte> pixels,

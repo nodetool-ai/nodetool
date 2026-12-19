@@ -2,6 +2,7 @@
 #include "nodetool/realtime/analysis.h"
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/control.h"
+#include "nodetool/realtime/feedback.h"
 #include "nodetool/realtime/offline_clock.h"
 #include "offline_slots.h"
 #include <algorithm>
@@ -67,7 +68,7 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
     };
     try {
         Registry registry;
-        registerControlOperations(registry); registerAudioKernels(registry);
+        registerControlOperations(registry); registerAudioKernels(registry); registerFeedbackModules(registry);
         if (json.size() > 64ull * 1024 * 1024) { return failure("structure", "Plan exceeds 64 MiB"); }
         const auto description = Plan::parse(json);
         const bool wantsRender = description.contains("render") && description["render"].is_object() &&

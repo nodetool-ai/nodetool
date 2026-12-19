@@ -9,6 +9,7 @@ import {
   registerAudioNodes,
   LIVE_AUDIO_DSP_NODES,
   LIVE_AUDIO_ANALYSIS_NODES,
+  LIVE_FEEDBACK_AUDIO_NODES,
   registerLiveAudioNodes
 } from "@nodetool-ai/audio-nodes";
 import { registerVideoNodes } from "@nodetool-ai/video-nodes";
@@ -645,14 +646,18 @@ export {
   LIVE_SHADER_CATALOG_NODES,
   LIVE_VIDEO_OUTPUT_NODES,
   LIVE_CUSTOM_SHADER_NODES,
+  LIVE_FEEDBACK_IMAGE_NODES,
   ALL_LIVE_IMAGE_NODES,
   VideoOutNode,
   CustomShaderNode,
+  FrameDelayNode,
   registerLiveImageNodes
 } from "@nodetool-ai/image-nodes";
 export {
   LIVE_AUDIO_DSP_NODES,
   LIVE_AUDIO_ANALYSIS_NODES,
+  LIVE_FEEDBACK_AUDIO_NODES,
+  BlockDelayNode,
   registerLiveAudioNodes
 } from "@nodetool-ai/audio-nodes";
 
@@ -660,7 +665,8 @@ export const ALL_LIVE_NODES: readonly NodeClass[] = [
   ...LIVE_CONTROL_NODES,
   ...ALL_LIVE_IMAGE_NODES,
   ...LIVE_AUDIO_DSP_NODES,
-  ...LIVE_AUDIO_ANALYSIS_NODES
+  ...LIVE_AUDIO_ANALYSIS_NODES,
+  ...LIVE_FEEDBACK_AUDIO_NODES
 ];
 
 export function registerLiveNodes(registry: NodeRegistry): void {

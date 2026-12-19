@@ -12,6 +12,7 @@ export {
   mapWrappedWgslLocation,
   wrapCustomFragmentWgsl
 } from "./CustomShader.js";
+export { BLOCK_DELAY_KERNEL, FRAME_DELAY_MODULE } from "./FeedbackSupport.js";
 export { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 export * from "./browser/index.js";
 export type * from "./Types.js";

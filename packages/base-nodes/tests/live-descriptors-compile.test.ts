@@ -10,7 +10,9 @@ import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import {
   ALL_BASE_NODES,
   ALL_LIVE_NODES,
+  BlockDelayNode,
   CustomShaderNode,
+  FrameDelayNode,
   LIVE_SHADER_CATALOG_NODES,
   VideoOutNode
 } from "../src/index.js";
@@ -85,6 +87,7 @@ describe("WP17 live descriptors compile in fixture graphs", () => {
       "biquad.lowshelf",
       "biquad.notch",
       "biquad.peaking",
+      "block-delay",
       "delay",
       "gain",
       "level-meter",
@@ -464,6 +467,60 @@ describe("WP17 live descriptors compile in fixture graphs", () => {
       batchTextures: [batchTexture]
     });
     expect(rawRejected.status).toBe("error");
+  });
+
+  it("compiles live feedback loops with FrameDelayNode and BlockDelayNode", () => {
+    // Render feedback cycle through FrameDelayNode
+    const renderFeedback = compile({
+      graph: {
+        nodes: [
+          node("fb", FrameDelayNode.nodeType),
+          node("inv", "nodetool.shader.color.invert"),
+          node("out", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "fb", "output", "inv", "source"),
+          edge("e2", "inv", "output", "fb", "source"),
+          edge("e3", "inv", "output", "out", "image")
+        ]
+      },
+      outputs: ["out"]
+    });
+    expect(renderFeedback.status, JSON.stringify(renderFeedback)).toBe("ok");
+    if (renderFeedback.status === "ok") {
+      expect(renderFeedback.plan.render.passes.find((p) => p.node === "fb")).toMatchObject({
+        module: "feedback.frameDelay@1",
+        retention: "volatile",
+        output: { format: "rgba16float" }
+      });
+      expect(renderFeedback.plan.render.passes.find((p) => p.node === "inv")?.retention).toBe("volatile");
+    }
+
+    // Audio feedback cycle through BlockDelayNode
+    const audioFeedback = compile({
+      graph: {
+        nodes: [
+          node("osc", "nodetool.audio.synth.Oscillator"),
+          { ...node("bd", BlockDelayNode.nodeType), properties: { delay_frames: 256 } },
+          node("mix", "nodetool.audio.live.Mix"),
+          node("out", "nodetool.audio.realtime.AudioOutput")
+        ],
+        edges: [
+          edge("e1", "osc", "chunk", "mix", "in1"),
+          edge("e2", "bd", "chunk", "mix", "in2"),
+          edge("e3", "mix", "chunk", "bd", "chunk"),
+          edge("e4", "mix", "chunk", "out", "chunk")
+        ]
+      },
+      outputs: ["out"]
+    });
+    expect(audioFeedback.status, JSON.stringify(audioFeedback)).toBe("ok");
+    if (audioFeedback.status === "ok") {
+      expect(audioFeedback.plan.audio.nodes.find((n) => n.node === "bd")).toMatchObject({
+        kernel: "block-delay",
+        delayFrames: 256
+      });
+    }
   });
 
   it("rejects an invalid port wiring in a live fixture graph (negative control)", () => {

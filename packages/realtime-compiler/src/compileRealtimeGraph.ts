@@ -5,8 +5,9 @@ import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
 import { buildCustomShaderSpec, STANDARD_CUSTOM_SHADER_UNIFORMS } from "./CustomShader.js";
+import { isDelayedShader, resolveShaderOutputContract, validateDelayedShaderDescriptor, validateNoInputSizeCycles } from "./FeedbackSupport.js";
 import { compileAudioGraph, compileAudioRegion, type AudioStatefulOutput } from "./compileAudioGraph.js";
-import type { AnalysisNode, BatchBoundary, CompileInput, CompileResult, CompileSuccess, CustomShaderSpec, Diagnostic, LiveDescriptor, ParameterAllocation, PlanParameter, RenderPass, RenderPlan, StateKey, TextureContract } from "./Types.js";
+import type { AnalysisNode, BatchBoundary, CompileInput, CompileResult, CompileSuccess, CustomShaderSpec, Diagnostic, LiveDescriptor, ParameterAllocation, PlanParameter, RenderPass, RenderPlan, ShaderDescriptor, StateKey, TextureContract } from "./Types.js";
 
 interface SharedControlSignal extends AudioStatefulOutput {
   readonly signalId: number;
@@ -261,6 +262,7 @@ function compileRenderRegion(
     if (descriptor.kind === "dsp" || descriptor.kind === "audio-output") {
       fail(id, "unsupported", "Raw audio connections to shader or render inputs are invalid; connect through an analysis node (Level, Spectrum, Onset)");
     }
+    if (descriptor.kind === "shader") { validateDelayedShaderDescriptor(id, descriptor); }
     live.add(id);
     if (descriptor.kind === "analysis" || sharedControlByNode.has(id)) {
       // Analysis nodes and shared audio-domain stateful controls cross into
@@ -280,13 +282,17 @@ function compileRenderRegion(
   for (const id of [...live].sort()) { indegree.set(id, 0); consumers.set(id, []); }
   for (const id of indegree.keys()) {
     const node = nodes.get(id);
-    if ((node && descriptors.get(node.type)?.kind === "analysis") || sharedControlByNode.has(id)) { continue; }
-    for (const edge of incoming.get(id)?.values() ?? []) {
+    const descriptor = node ? descriptors.get(node.type) : undefined;
+    if (descriptor?.kind === "analysis" || sharedControlByNode.has(id)) { continue; }
+    const delayedTexturePorts = isDelayedShader(descriptor) ? new Set(Object.keys(descriptor.textureInputs)) : undefined;
+    for (const [port, edge] of incoming.get(id) ?? []) {
+      if (delayedTexturePorts?.has(port)) { continue; }
       if (live.has(edge.source)) {
         indegree.set(id, (indegree.get(id) ?? 0) + 1); consumers.get(edge.source)?.push(id);
       }
     }
   }
+  for (const targets of consumers.values()) { targets.sort(compareNames); }
   const queue = [...indegree.keys()].filter((id) => indegree.get(id) === 0); const ordered: string[] = [];
   for (let cursor = 0; cursor < queue.length; cursor++) {
     const id = queue[cursor]; ordered.push(id);
@@ -295,7 +301,7 @@ function compileRenderRegion(
       if (count === 0) { queue.push(target); }
     }
   }
-  if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? sink.id, "cycle", "Live graph contains a cycle; delay lowering is deferred"); }
+  if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? sink.id, "cycle", "Live render cycle must pass through a FrameDelay node"); }
   const passes: RenderPass[] = []; const customShaders: CustomShaderSpec[] = []; const slots: Array<RenderPlan["slots"][number]> = [];
   const boundaries: BatchBoundary[] = []; const warnings: Diagnostic[] = [];
   const textures = new Map<string, { id: string; contract: TextureContract; retained: boolean; signalDriven?: boolean }>();
@@ -375,6 +381,7 @@ function compileRenderRegion(
     const result = { id, contract, retained: source.retained, signalDriven: source.signalDriven };
     alphaConversions.set(source.id, result); return result;
   }
+  const deferredDelayedPasses: Array<{ id: string; passIndex: number; descriptor: ShaderDescriptor; output: TextureContract }> = [];
   for (const id of ordered) {
     const node = nodes.get(id); if (!node) { fail(id, "missing_node", id); }
     const descriptor: LiveDescriptor | undefined = descriptors.get(node.type);
@@ -395,7 +402,17 @@ function compileRenderRegion(
       controls.lower(node, descriptor);
     } else if (descriptor.kind === "shader" || descriptor.kind === "custom-shader") {
       if ((descriptor.kind === "shader" && !descriptor.module) || descriptor.texture.alpha !== "premultiplied" || !["retained", "volatile"].includes(descriptor.retention)) { fail(id, "descriptor", "Invalid shader descriptor"); }
-      const output = copyTexture(descriptor.texture, id); const inputs = new Map<string, string>();
+      if (descriptor.kind === "shader" && descriptor.delayedInputs && descriptor.retention !== "volatile") { fail(id, "retention", "Feedback passes must be volatile"); }
+      const output = copyTexture(descriptor.kind === "shader" ? resolveShaderOutputContract(node, descriptor) : descriptor.texture, id);
+      if (descriptor.kind === "shader" && descriptor.delayedInputs) {
+        const uniforms = descriptor.uniforms.map((field) => controls.uniform(node, field).index);
+        const passIndex = passes.length;
+        passes.push({ node: id, module: descriptor.module, inputs: {}, uniforms, retention: descriptor.retention, output });
+        textures.set(identity(id, descriptor.output), { id, contract: output, retained: false });
+        deferredDelayedPasses.push({ id, passIndex, descriptor, output });
+        continue;
+      }
+      const inputs = new Map<string, string>();
       let allInputsRetained = true;
       let inputSignalDriven = false;
       for (const [port, contract] of Object.entries(descriptor.textureInputs).sort(([a], [b]) => compareNames(a, b))) {
@@ -421,7 +438,7 @@ function compileRenderRegion(
           return { binding: field, index: lowered.index, width: lowered.width };
         });
         const uniformIndices = loweredUniforms.map((entry) => entry.index);
-        // Section 9.4: any pass reading a signal history or downstream of a volatile pass is volatile.
+        // Section 9.4: any pass reading a signal history or downstream of a feedback/volatile pass is volatile.
         const signalDriven = inputSignalDriven || uniformIndices.some((reg) => controls.isSignalVolatile(reg));
         const effectiveRetention: "retained" | "volatile" =
           descriptor.retention === "retained" && allInputsRetained && !signalDriven ? "retained" : "volatile";
@@ -432,7 +449,7 @@ function compileRenderRegion(
       } else {
         const uniforms = descriptor.uniforms.map((field) =>
           controls.uniform(node, field).index);
-        // Section 9.4: any pass reading a signal history or downstream of a volatile pass is volatile.
+        // Section 9.4: any pass reading a signal history or downstream of a feedback/volatile pass is volatile.
         const signalDriven = inputSignalDriven || uniforms.some((reg) => controls.isSignalVolatile(reg));
         const effectiveRetention: "retained" | "volatile" =
           descriptor.retention === "retained" && allInputsRetained && !signalDriven ? "retained" : "volatile";
@@ -440,6 +457,24 @@ function compileRenderRegion(
         textures.set(identity(id, descriptor.output), { id, contract: output, retained: effectiveRetention === "retained", signalDriven });
       }
     } else { fail(id, "unsupported", "Raw audio connections to shader or render inputs are invalid; connect through an analysis node (Level, Spectrum, Onset)"); }
+  }
+  // Resolve delayed feedback pass inputs after all regular passes are lowered so cyclic references find their producers.
+  for (const entry of deferredDelayedPasses) {
+    const inputs = new Map<string, string>();
+    for (const [port, contract] of Object.entries(entry.descriptor.textureInputs).sort(([a], [b]) => compareNames(a, b))) {
+      const edge = incoming.get(entry.id)?.get(port);
+      if (!edge) { if (contract.optional) { continue; } return fail(entry.id, "missing_input", port); }
+      let source = texture(edge);
+      if (contract.format && source.contract.format !== contract.format) { fail(entry.id, "format", port); }
+      if (source.contract.alpha !== contract.alpha) { source = convertAlpha(edge, source, contract.alpha); }
+      if (source.contract.colorSpace !== contract.colorSpace) { warnings.push({ node: entry.id, reason: "color_space", detail: port }); }
+      inputs.set(port, source.id);
+    }
+    if (entry.output.size.kind === "input" && !inputs.has(entry.output.size.input)) { fail(entry.id, "size", entry.output.size.input); }
+    passes[entry.passIndex] = { ...passes[entry.passIndex], inputs: Object.fromEntries(inputs) };
+  }
+  if (deferredDelayedPasses.length > 0) {
+    validateNoInputSizeCycles(passes);
   }
   const presented = texture(sinkEdge);
   const renderSection: RenderPlan["render"] = customShaders.length > 0

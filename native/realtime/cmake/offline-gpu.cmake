@@ -91,13 +91,20 @@ target_compile_definitions(realtime-offline-tap-test PRIVATE NT_GPU_CATALOG="${N
 add_dependencies(realtime-offline-tap-test realtime-gpu-catalog)
 add_test(NAME realtime-offline-tap-export COMMAND realtime-offline-tap-test)
 set_tests_properties(realtime-offline-tap-export PROPERTIES TIMEOUT 300)
+add_executable(realtime-offline-feedback-test tests/offline_feedback_test.cpp)
+target_link_libraries(realtime-offline-feedback-test PRIVATE nodetool_realtime_offline nodetool_realtime_offline_gpu)
+target_include_directories(realtime-offline-feedback-test SYSTEM PRIVATE ${rt_stb_SOURCE_DIR})
+target_compile_definitions(realtime-offline-feedback-test PRIVATE NT_GPU_CATALOG="${NT_GPU_CATALOG}" NT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+add_dependencies(realtime-offline-feedback-test realtime-gpu-catalog)
+add_test(NAME realtime-offline-feedback COMMAND realtime-offline-feedback-test)
+set_tests_properties(realtime-offline-feedback PROPERTIES TIMEOUT 300)
 # Track both sides of driver mutex operations. TSan uses serial software
 # rendering without the uninstrumented driver's worker/cache queues. Release
 # and ASan retain normal driver threading; threaded-driver qualification is open.
-set_tests_properties(realtime-offline-gpu realtime-offline-render-export realtime-offline-tap-export PROPERTIES
+set_tests_properties(realtime-offline-gpu realtime-offline-render-export realtime-offline-tap-export realtime-offline-feedback PROPERTIES
   ENVIRONMENT "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1")
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
-  set_property(TEST realtime-offline-gpu realtime-offline-render-export realtime-offline-tap-export APPEND PROPERTY
+  set_property(TEST realtime-offline-gpu realtime-offline-render-export realtime-offline-tap-export realtime-offline-feedback APPEND PROPERTY
     ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
 endif()
 add_executable(realtime-surface-presenter-test tests/wgpu_surface_presenter_test.cpp)
@@ -132,7 +139,7 @@ if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
   set_property(TEST realtime-custom-shader-gpu APPEND PROPERTY
     ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
 endif()
-foreach(target realtime-surface-presenter-test realtime-offline-render-test realtime-offline-tap-test realtime-custom-shader-gpu-test)
+foreach(target realtime-surface-presenter-test realtime-offline-render-test realtime-offline-tap-test realtime-offline-feedback-test realtime-custom-shader-gpu-test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /fp:strict)
   else()

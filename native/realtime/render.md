@@ -53,11 +53,25 @@ An exposed or reconfigured target can request presentation of a retained output
 without rerunning that pass.
 
 An accepted frame with `present == true` must receive `completeFrame` before the
-next `beginFrame`. Successful completion commits output validity. Failed
-encoding/submission invalidates cached outputs and rebuilds the cache lists
-without allocation, so the host can retry. Device loss must still stop the host.
-The backend must not report success after dropping a command or failing to
-present. Returned spans must not be retained into the next frame.
+next `beginFrame`. `RenderFrameOutcome::succeeded` commits output validity and
+advances feedback pairs. `RenderFrameOutcome::failedBeforeSubmit` invalidates
+retained caches and rebuilds LRU lists without allocation while preserving
+committed feedback pair indices because no GPU capture writes ran.
+`RenderFrameOutcome::failedAfterSubmit` (and `completeFrame(false)`) also
+invalidates feedback pairs and latches `needsReset`, causing `beginFrame` to
+reject further running or paused frames until the backend clears or recreates
+feedback textures and calls `acknowledgeFeedbackReset()`. Device loss must still
+stop the host. The backend must not report success after dropping a command or
+failing to present. Returned spans must not be retained into the next frame.
+
+When preparing candidate schedules against a `RenderStateStore`, feedback pair
+linkages are staged atomically without mutating committed active entries until
+the host activates the schedule and calls `RenderStateStore::commit()`.
+Discarding an uncommitted candidate via `RenderStateStore::discard()` (or
+preparing a superseding candidate) preserves the active schedule's feedback
+history while queuing unused candidate resource IDs for reclamation in
+`collect()`. Intervening `collect()` calls preserve pending uncommitted staging
+so a candidate awaiting activation remains committable.
 
 ## Texture budget and retention
 

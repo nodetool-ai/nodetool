@@ -8,6 +8,7 @@
 #ifdef NT_LIVE_GPU
 #include "nodetool/realtime/custom_shader_gpu.h"
 #endif
+#include "nodetool/realtime/feedback.h"
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/params.h"
 
@@ -1308,6 +1309,7 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
     registerControlOperations(impl->registry);
     registerAudioKernels(impl->registry);
     impl->hasShaderCatalog = registerLiveCatalogModules(impl->registry);
+    registerFeedbackModules(impl->registry);
     const std::int64_t lead = std::max<std::int64_t>(std::int64_t{2} * config.periodFrames,
                                                      std::int64_t{config.minLeadQuanta} * kQuantumFrames);
     impl->maxLead = std::max<std::int64_t>(lead, std::int64_t{config.maxLeadQuanta} * kQuantumFrames);

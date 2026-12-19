@@ -110,6 +110,10 @@ export interface LiveShaderDescriptor {
   readonly uniforms: readonly (LiveValueBinding | LiveExpressionBinding)[];
   readonly texture: LiveTextureContract;
   readonly retention: "retained" | "volatile";
+  /** True for FrameDelay feedback nodes whose texture inputs break render cycles (section 5.3, 9.4). */
+  readonly delayedInputs?: boolean;
+  /** Optional structural node property that selects output texture format ("rgba16float" | "rgba8unorm"). */
+  readonly formatProperty?: string;
 }
 
 export interface LiveCustomShaderDescriptor {
@@ -136,6 +140,7 @@ export type LiveDspKernel =
   | "mix"
   | "level-meter"
   | "delay"
+  | "block-delay"
   | "sample-player"
   | "biquad.lowpass"
   | "biquad.highpass"
@@ -173,6 +178,8 @@ export interface LiveDspDescriptor {
   readonly channels?: "mono" | "stereo";
   readonly delayFrames?: LiveValueBinding;
   readonly bufferInput?: string;
+  /** True for BlockDelay feedback kernels whose audio inputs break audio cycles (section 5.3). */
+  readonly delayedInputs?: boolean;
 }
 
 export interface LiveAudioOutputDescriptor {

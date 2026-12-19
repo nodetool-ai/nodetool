@@ -1,5 +1,6 @@
 #include "nodetool/realtime/audio.h"
 #include "nodetool/realtime/control.h"
+#include "nodetool/realtime/feedback.h"
 #include "nodetool/realtime/math.h"
 #include <algorithm>
 #include <array>
@@ -32,6 +33,7 @@ struct Node {
     nt_dsp_meter meter{};
     unsigned eventStart = 0;
     unsigned eventCount = 0;
+    bool delayed = false;
 };
 // Audio thread only, owns a sink's immutable-until-next-quantum output copy.
 struct Sink { unsigned buffer; std::vector<float> pcm; };
@@ -159,7 +161,8 @@ void registerAudioKernels(Registry& registry) {
     for (unsigned i = 0; const auto* name = nt_dsp_builtin_name(i); ++i) {
         const auto& kernel = *nt_dsp_builtin(name);
         registry.kernels.insert_or_assign(name, KernelDefinition{
-            std::vector<std::string>(kernel.inputs, "session"), std::vector<std::string>(kernel.outputs, "session"), false});
+            std::vector<std::string>(kernel.inputs, "session"), std::vector<std::string>(kernel.outputs, "session"),
+            std::strcmp(name, BLOCK_DELAY_KERNEL) == 0});
     }
 }
 AudioExecutor::AudioExecutor(std::unique_ptr<Storage> storage) : storage_(std::move(storage)) {}
@@ -294,10 +297,20 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
             node.sampleFrames = data.quantum;
             node.kernel->init(node.state->data(), &node.config);
         }
-        const nt_dsp_args args{node.inputs.data(), node.outputs.data(), node.begin.data(), node.end.data(),
+        // Delayed kernels (BlockDelay, section 5.3) emit previously captured samples
+        // during topological traversal so cycle partners read the delayed quantum first.
+        const nt_dsp_args args{node.delayed ? nullptr : node.inputs.data(), node.outputs.data(), node.begin.data(), node.end.data(),
             nodeEvents, nodeEventCount, data.quantum, data.streamFrame,
             node.sample.data(), node.sampleFrames, &node.meter, node.parameterFrames.data()};
         node.kernel->process(node.state->data(), &args);
+    }
+    // Capture phase for delayed kernels: all producers have written their outputs for
+    // this quantum and buffer liveness holds them untouched until here (RT-F42).
+    for (auto& node : data.nodes) {
+        if (!node.delayed) { continue; }
+        const nt_dsp_args capture{node.inputs.data(), nullptr, node.begin.data(), node.end.data(),
+            nullptr, 0, data.quantum, data.streamFrame, node.sample.data(), node.sampleFrames, nullptr, node.parameterFrames.data()};
+        node.kernel->process(node.state->data(), &capture);
     }
     for (auto& sink : data.sinks) {
         const auto& source = data.buffers[sink.buffer].pcm;
@@ -402,7 +415,13 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
             if (name == "delay") {
                 if (!description.contains("delayFrames")) { return failure("delay", "Delay requires delayFrames"); }
                 node.config.delay_frames = description["delayFrames"].get<unsigned>();
-            } else if (description.contains("delayFrames")) { return failure("delay", "Only delay accepts delayFrames"); }
+            } else if (name == BLOCK_DELAY_KERNEL) {
+                if (!description.contains("delayFrames")) { return failure("delay", "BlockDelay requires delayFrames"); }
+                const auto frames = description["delayFrames"].get<unsigned>();
+                if (frames < data->quantum) { return failure("delay", "BlockDelay requires delayFrames of at least one quantum"); }
+                node.config.delay_frames = frames;
+                node.delayed = true;
+            } else if (description.contains("delayFrames")) { return failure("delay", "Only delay and block-delay accept delayFrames"); }
             if (name == "sample-player") {
                 if (!description.contains("bufferSlot")) { return failure("buffer_slot", "Sample player requires bufferSlot"); }
                 const auto slotId = description["bufferSlot"].get<std::string>();
