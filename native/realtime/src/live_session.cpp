@@ -116,20 +116,21 @@ public:
                 ++result.nonFinite;
             }
         }
-        // Section 5.4 / 11.1 (AC8/SC6): propagate live ParamTable edits for audioConstant
-        // parameters into the audio-domain ControlExecutor before stepping stateful ops.
+        // Section 5.4 / 11.1 (AC8/SC6, AC2_7): propagate live ParamTable edits for
+        // audioConstant parameters into the audio-domain ControlExecutor before
+        // stepping stateful ops. Preserves prior constant on width mismatch or non-finite.
         for (const auto& cb : constantBindings) {
             const auto& pv = params.value(cb.slot);
-            if (pv.revision == 0) { continue; }
+            if (pv.revision == 0 || pv.width != cb.width) { continue; }
             bool allFinite = true;
-            for (std::uint32_t lane = 0; lane < cb.width; ++lane) {
+            for (std::uint32_t lane = 0; lane < pv.width; ++lane) {
                 if (!std::isfinite(pv.lanes[lane])) {
                     allFinite = false;
                     break;
                 }
             }
             if (allFinite) {
-                (void)control->setConstant(cb.controlRegister, std::span<const double>(pv.lanes.data(), cb.width));
+                (void)control->setConstant(cb.controlRegister, std::span<const double>(pv.lanes.data(), pv.width));
             } else {
                 ++result.nonFinite;
             }
@@ -517,9 +518,6 @@ struct LiveSession::Impl {
     AudioAppliedTable applied;
     // Senders: the host and the runner worker. Consumer: the audio render thread.
     EventQueue events;
-    // The clock generation. The device callback raises it on a reroute, the
-    // audio render thread reads it for the applied state.
-    std::atomic<std::uint64_t> clockGeneration{0};
     // Audio render thread writes, device callback reads.
     std::unique_ptr<nt::audio::PcmRing> ring;
     // Device callback raises it after an underrun, the audio thread reads it.
@@ -606,7 +604,8 @@ struct LiveSession::Impl {
             ring->release(end);
             primed = false;
             ++callback.clockGeneration;
-            clockGeneration.store(callback.clockGeneration, std::memory_order_release);
+            // AC2_3/SC2_3: single authoritative clockGeneration atomic on AudioAppliedTable
+            // shared by device callback, audio producer, RenderLoop, and LiveSession.
             applied.setClockGeneration(callback.clockGeneration);
         }
         const auto begin = ring->readFloor();
@@ -704,7 +703,14 @@ struct LiveSession::Impl {
         audioStats.store(stats);
         if (hooks.loopEnter) { hooks.loopEnter(hooks.user); }
         const auto quantumStart = hooks.quantumStart;
-        const auto takePlan = [this, &stats](std::uint64_t generation) {
+        std::uint64_t analysisDeferredTakes = 0;
+        const auto takePlan = [this, &stats, &analysisDeferredTakes](std::uint64_t generation) {
+            // AC2_1/SC2_1: check AnalysisThread activation queue room BEFORE taking
+            // the pending audio plan so audio and analysis never diverge on saturation.
+            if (audio.hasPendingPlan() && analysisThread && !analysisThread->canActivate()) {
+                ++analysisDeferredTakes;
+                return false;
+            }
             if (!audio.takePending()) { return false; }
             ++stats.planSwaps;
             // Section 11.3: the new plan continues the session's stream on
@@ -721,9 +727,9 @@ struct LiveSession::Impl {
             // D7g: the render thread swaps a synced plan when this quantum is audible.
             applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
             // AC1/AC2/SC1/SC2: push unique monotonic publication token lock-free into
-            // AnalysisThread's ordered activation queue.
+            // AnalysisThread's ordered activation queue (room verified above).
             if (analysisThread) {
-                analysisThread->activateToken(audio.plan()->analysisToken);
+                (void)analysisThread->activateToken(audio.plan()->analysisToken);
             }
             return true;
         };
@@ -734,7 +740,7 @@ struct LiveSession::Impl {
                     // the device starts again. Plans and synced params still
                     // reach the applied state, which the render thread takes
                     // at once while no device runs (D7g).
-                    const auto generation = clockGeneration.load(std::memory_order_acquire);
+                    const auto generation = applied.clockGeneration();
                     const bool swapped = takePlan(generation);
                     const auto appliedBefore = reader.syncedApplied();
                     if (auto* plan = audio.plan()) {
@@ -744,7 +750,7 @@ struct LiveSession::Impl {
                     if (swapped || reader.syncedApplied() != appliedBefore) {
                         stats.paramReadFailures = reader.failedReads();
                         stats.syncedParamsApplied = reader.syncedApplied();
-                        stats.deferredTakes = audio.deferredTakes();
+                        stats.deferredTakes = audio.deferredTakes() + analysisDeferredTakes;
                         audioStats.store(stats);
                     }
                 }
@@ -752,7 +758,7 @@ struct LiveSession::Impl {
                 continue;
             }
             if (quantumStart) { quantumStart(hooks.user, stats.streamFrame); }
-            const auto generation = clockGeneration.load(std::memory_order_acquire);
+            const auto generation = applied.clockGeneration();
             takePlan(generation);
             if (auto* plan = audio.plan()) {
                 const auto started = std::chrono::steady_clock::now();
@@ -775,7 +781,7 @@ struct LiveSession::Impl {
             ring->write(block.data(), kQuantumFrames);
             stats.streamFrame += kQuantum;
             ++stats.quanta;
-            stats.deferredTakes = audio.deferredTakes();
+            stats.deferredTakes = audio.deferredTakes() + analysisDeferredTakes;
             audioStats.store(stats);
         }
         if (hooks.loopExit) { hooks.loopExit(hooks.user); }
@@ -870,7 +876,15 @@ struct LiveSession::Impl {
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
         linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
         linkedAnalysisStates.store(plan->linkedAnalysis, std::memory_order_relaxed);
-        if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
+        // AC2_2/SC2_2: if publishPlan displaced an untaken audio plan, immediately
+        // cancel and destroy its staged AnalysisBundle off-lock so displaced bundles
+        // never accumulate in stagedQueue.
+        if (auto displaced = audio.publishPlanDisplaced(std::move(plan))) {
+            if (analysisThread && displaced->analysisToken != 0) {
+                (void)analysisThread->cancelStagedToken(displaced->analysisToken);
+            }
+            unconsumedPlans.fetch_add(1, std::memory_order_relaxed);
+        }
         publishedPlans.fetch_add(1, std::memory_order_relaxed);
     }
 };
@@ -1090,7 +1104,7 @@ const ParamTable& LiveSession::params() const { return m_impl->params; }
 const AudioAppliedTable& LiveSession::audioApplied() const { return m_impl->applied; }
 
 std::uint64_t LiveSession::clockGeneration() const noexcept {
-    return m_impl->clockGeneration.load(std::memory_order_acquire);
+    return m_impl->applied.clockGeneration();
 }
 
 std::shared_ptr<const SignalHistoryBank> LiveSession::signalHistory() const {

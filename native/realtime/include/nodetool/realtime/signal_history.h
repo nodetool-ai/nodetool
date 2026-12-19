@@ -45,10 +45,12 @@ struct SignalReadState {
     std::uint64_t lastSeq = 0;
     std::uint64_t lastAudibleFrame = 0;
     std::uint64_t minFrame = 0;
+    std::uint64_t historyEpoch = 0;
     std::uint32_t width = 1;
     bool hasValue = false;
     bool hasRead = false;
     bool hasMinFrame = false;
+    bool hasEpoch = false;
 };
 
 struct SignalReadResult {
@@ -197,18 +199,21 @@ public:
     }
 
     void writeEntry(SignalEntry entry) noexcept {
-        const std::uint64_t idx = m_writeCount.load(std::memory_order_relaxed);
+        // SC2_7: monotonic write sequence never resets to 0 across reset(),
+        // so existing reader cursors never suppress post-reset pulses.
+        const std::uint64_t idx = m_writeSeq.load(std::memory_order_relaxed);
         entry.seq = idx + 1;
         m_slots[static_cast<std::size_t>(idx & m_mask)].store(entry);
-        m_writeCount.store(idx + 1, std::memory_order_release);
+        m_writeSeq.store(idx + 1, std::memory_order_release);
     }
 
     // Reader thread: finds the newest entry with entry.streamFrame <= audibleFrame
     // (D7h). Never extrapolates. Missing expected entry counts a late read and
     // holds the previous entry (Sample mode); entry older than 100 ms counts a
     // stale read and holds the entry. For SignalMode::Pulse (onset), scans by
-    // monotonic write sequence so duplicate timestamps are never skipped and
-    // ring overflow / empty fallback never repeats a stale 1.0 trigger.
+    // monotonic write sequence verifying candidate.seq == seq against concurrent
+    // ring reuse (AC2_5/SC2_6), enforces minFrame regardless of hasRead (AC2_6/SC2_5),
+    // and never repeats a stale 1.0 trigger on fallback.
     // Zero allocations, zero locks.
     SignalReadResult readAt(std::uint64_t audibleFrame,
                             std::uint32_t sampleRate,
@@ -226,23 +231,32 @@ public:
         result.width = m_width;
 
         const bool isPulse = (m_mode == SignalMode::Pulse);
+        // SC2_7: re-anchor reader state cleanly whenever history was reset().
+        const std::uint64_t epoch = m_epoch.load(std::memory_order_acquire);
+        if (state.hasEpoch && state.historyEpoch != epoch) {
+            state = SignalReadState{};
+        }
+        state.historyEpoch = epoch;
+        state.hasEpoch = true;
+
         // Rewind safety (S15, AC9/SC8): never leak a future entry or replay ancient
         // pulses when the timeline rewinds.
         if ((state.hasRead && audibleFrame < state.lastAudibleFrame) ||
             (state.hasValue && state.streamFrame > audibleFrame)) {
             if (isPulse) {
                 anchorReader(state, audibleFrame);
+                state.historyEpoch = epoch;
+                state.hasEpoch = true;
             } else {
                 state = SignalReadState{};
+                state.historyEpoch = epoch;
+                state.hasEpoch = true;
             }
         }
 
         const std::uint64_t staleFrames = sampleRate / 10u; // 100 ms (D7h)
         const std::uint64_t firstDue = m_firstDueFrame.load(std::memory_order_acquire);
         const bool armed = (firstDue != kUnarmed);
-
-        const std::uint64_t count = m_writeCount.load(std::memory_order_acquire);
-        const std::uint64_t oldest = count > m_capacity ? count - m_capacity : 0;
 
         bool found = false;
         bool readFailed = false;
@@ -251,26 +265,61 @@ public:
         double pulsePeak = 0.0;
         const bool sameAudiblePulse = isPulse && state.hasRead && audibleFrame == state.lastAudibleFrame;
 
-        for (std::uint64_t i = count; i > oldest; --i) {
-            SignalEntry candidate{};
-            if (!m_slots[static_cast<std::size_t>((i - 1) & m_mask)].tryLoad(candidate, kReadAttempts)) {
-                readFailed = true;
-                break;
+        // AC2_5/SC2_6: bounded consistent-snapshot scan verifying candidate.seq == seq
+        // on every loaded slot so concurrent circular-buffer reuse can never combine
+        // entries from different snapshots or double-fire an onset.
+        constexpr int kScanAttempts = 4;
+        for (int attempt = 0; attempt < kScanAttempts; ++attempt) {
+            found = false;
+            readFailed = false;
+            matched = SignalEntry{};
+            sawNewPulseEntry = false;
+            pulsePeak = 0.0;
+            bool snapshotInvalid = false;
+
+            const std::uint64_t writeEnd = m_writeSeq.load(std::memory_order_acquire);
+            const std::uint64_t validStart = m_validStartSeq.load(std::memory_order_acquire);
+            const std::uint64_t capFloor = writeEnd > m_capacity ? (writeEnd - m_capacity) : 0;
+            const std::uint64_t oldest = std::max(validStart, capFloor);
+
+            for (std::uint64_t seq = writeEnd; seq > oldest; --seq) {
+                SignalEntry candidate{};
+                if (!m_slots[static_cast<std::size_t>((seq - 1) & m_mask)].tryLoad(candidate, kReadAttempts)) {
+                    snapshotInvalid = true;
+                    break;
+                }
+                if (candidate.seq != seq) {
+                    snapshotInvalid = true;
+                    break;
+                }
+                if (candidate.streamFrame <= audibleFrame) {
+                    if (isPulse && state.hasRead && candidate.seq <= state.lastSeq) {
+                        if (!found && (!state.hasMinFrame || candidate.streamFrame >= state.minFrame)) {
+                            matched = candidate;
+                            found = true;
+                        }
+                        break;
+                    }
+                    // AC2_6/SC2_5: enforce minFrame anchor even after hasRead is true
+                    // so a delayed pre-anchor write never fires an onset.
+                    if (isPulse && state.hasMinFrame && candidate.streamFrame < state.minFrame) {
+                        continue;
+                    }
+                    if (!found) {
+                        matched = candidate;
+                        found = true;
+                    }
+                    if (!isPulse) { break; }
+                    sawNewPulseEntry = true;
+                    if (candidate.lanes[0] > pulsePeak) { pulsePeak = candidate.lanes[0]; }
+                }
             }
-            if (candidate.streamFrame <= audibleFrame) {
-                if (!found) {
-                    matched = candidate;
-                    found = true;
-                }
-                if (!isPulse) { break; }
-                if (state.hasRead && candidate.seq <= state.lastSeq) {
-                    break;
-                }
-                if (!state.hasRead && state.hasMinFrame && candidate.streamFrame < state.minFrame) {
-                    break;
-                }
-                sawNewPulseEntry = true;
-                if (candidate.lanes[0] > pulsePeak) { pulsePeak = candidate.lanes[0]; }
+            if (!snapshotInvalid) { break; }
+            if (attempt + 1 == kScanAttempts) {
+                found = false;
+                readFailed = true;
+                sawNewPulseEntry = false;
+                pulsePeak = 0.0;
             }
         }
 
@@ -338,8 +387,10 @@ public:
     }
 
     SignalHistoryStats stats() const noexcept {
+        const std::uint64_t end = m_writeSeq.load(std::memory_order_acquire);
+        const std::uint64_t start = m_validStartSeq.load(std::memory_order_acquire);
         return {
-            m_writeCount.load(std::memory_order_acquire),
+            end >= start ? (end - start) : 0,
             m_reads.load(std::memory_order_relaxed),
             m_lateReads.load(std::memory_order_relaxed),
             m_staleReads.load(std::memory_order_relaxed),
@@ -347,9 +398,13 @@ public:
         };
     }
 
-    // Host/prepare thread while stopped.
+    // Host/prepare thread while stopped. Keeps entry sequence numbers strictly
+    // monotonic across reset() and bumps history epoch so existing reader cursors
+    // re-anchor cleanly instead of suppressing post-reset pulses (SC2_7).
     void reset() noexcept {
-        m_writeCount.store(0, std::memory_order_release);
+        const std::uint64_t cur = m_writeSeq.load(std::memory_order_acquire);
+        m_validStartSeq.store(cur, std::memory_order_release);
+        m_epoch.fetch_add(1, std::memory_order_acq_rel);
         m_firstDueFrame.store(
             m_initiallyArmed ? (m_windowSize > 0 ? m_windowSize : m_hopSize) : kUnarmed,
             std::memory_order_release);
@@ -374,7 +429,9 @@ private:
     std::size_t m_capacity;
     std::size_t m_mask;
     std::unique_ptr<SignalSeqSlot[]> m_slots;
-    std::atomic<std::uint64_t> m_writeCount{0};
+    std::atomic<std::uint64_t> m_writeSeq{0};
+    std::atomic<std::uint64_t> m_validStartSeq{0};
+    std::atomic<std::uint64_t> m_epoch{0};
     std::atomic<std::uint64_t> m_firstDueFrame{0};
     mutable std::atomic<std::uint64_t> m_reads{0};
     mutable std::atomic<std::uint64_t> m_lateReads{0};

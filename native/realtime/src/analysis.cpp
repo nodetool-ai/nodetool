@@ -20,7 +20,6 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr std::uint32_t kQuantumFrames = 128;
 #ifndef __EMSCRIPTEN__
 constexpr std::size_t kMaxQuantaPerTapPerPass = 4;
-constexpr std::size_t kActivationQueueCapacity = 1024;
 constexpr std::uint64_t kRevisionActivationFlag = std::uint64_t{1} << 63u;
 #endif
 
@@ -555,6 +554,27 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan, Analysi
         const auto channels = plan.at("session").at("channels") == "mono" ? 1u : 2u;
         std::vector<AnalysisSpec> specs;
         if (plan.contains("analysis")) {
+            // SC2_8: build register -> (op, stateVersion) lookup once in O(M) instead of
+            // rescanning plan["control"] for every control-kind analysis entry.
+            struct ControlProducerMeta {
+                std::string op;
+                std::uint32_t stateVersion = 0;
+            };
+            std::unordered_map<std::uint32_t, ControlProducerMeta> audioControlProducers;
+            if (plan.contains("control") && plan["control"].is_object()) {
+                for (const auto* list : {"stateful", "ops"}) {
+                    if (!plan["control"].contains(list) || !plan["control"][list].is_array()) { continue; }
+                    for (const auto& op : plan["control"][list]) {
+                        if (op.is_object() && op.value("domain", std::string()) == "audio" &&
+                            op.contains("out") && op["out"].is_number_integer()) {
+                            const auto outReg = op["out"].get<std::uint32_t>();
+                            audioControlProducers.try_emplace(
+                                outReg,
+                                ControlProducerMeta{op.value("op", std::string()), op.value("stateVersion", 0u)});
+                        }
+                    }
+                }
+            }
             const auto& arr = plan.at("analysis");
             specs.reserve(arr.size());
             for (const auto& item : arr) {
@@ -567,19 +587,10 @@ AnalysisProcessor::Prepared AnalysisProcessor::prepare(const Plan& plan, Analysi
                     spec.controlRegister = item.at("register").get<std::uint32_t>();
                     spec.width = item.value("width", 1u);
                     // AC9/SC8c: include producer op + stateVersion in control signal state key.
-                    if (plan.contains("control") && plan["control"].is_object()) {
-                        for (const auto* list : {"stateful", "ops"}) {
-                            if (!plan["control"].contains(list) || !plan["control"][list].is_array()) { continue; }
-                            for (const auto& op : plan["control"][list]) {
-                                if (op.is_object() && op.value("domain", std::string()) == "audio" &&
-                                    op.value("out", 0xffffffffu) == spec.controlRegister) {
-                                    spec.controlOp = op.value("op", std::string());
-                                    spec.controlStateVersion = op.value("stateVersion", 0u);
-                                    break;
-                                }
-                            }
-                            if (!spec.controlOp.empty()) { break; }
-                        }
+                    if (const auto it = audioControlProducers.find(spec.controlRegister);
+                        it != audioControlProducers.end()) {
+                        spec.controlOp = it->second.op;
+                        spec.controlStateVersion = it->second.stateVersion;
                     }
                     specs.push_back(std::move(spec));
                     continue;
@@ -788,14 +799,24 @@ std::uint64_t AnalysisProcessor::processQuantum(std::uint32_t tapSinkIndex,
 
 #ifndef __EMSCRIPTEN__
 // Preallocated lock-free SPSC queue carrying audio-thread activation tokens
-// in exact stream order (AC1/SC1, AC2/SC2). Zero alloc, zero lock on producer.
+// in exact stream order (AC1/SC1, AC2/SC2, AC2_1/SC2_1). Zero alloc, zero lock on producer.
 class ActivationQueue {
 public:
+    explicit ActivationQueue(std::size_t capacity = AnalysisThread::kDefaultActivationQueueCapacity)
+        : m_capacity(nextPowerOfTwo(std::max<std::size_t>(capacity, 2))),
+          m_mask(m_capacity - 1),
+          m_slots(m_capacity, 0) {}
+
+    bool hasRoom() const noexcept {
+        const std::uint64_t head = m_head.load(std::memory_order_relaxed);
+        const std::uint64_t tail = m_tail.load(std::memory_order_acquire);
+        return (head - tail) < m_capacity;
+    }
     bool tryPush(std::uint64_t entry) noexcept {
         const std::uint64_t head = m_head.load(std::memory_order_relaxed);
         const std::uint64_t tail = m_tail.load(std::memory_order_acquire);
-        if (head - tail >= kActivationQueueCapacity) { return false; }
-        m_slots[static_cast<std::size_t>(head & (kActivationQueueCapacity - 1u))] = entry;
+        if (head - tail >= m_capacity) { return false; }
+        m_slots[static_cast<std::size_t>(head & m_mask)] = entry;
         m_head.store(head + 1, std::memory_order_release);
         return true;
     }
@@ -803,7 +824,7 @@ public:
         const std::uint64_t tail = m_tail.load(std::memory_order_relaxed);
         const std::uint64_t head = m_head.load(std::memory_order_acquire);
         if (tail == head) { return false; }
-        out = m_slots[static_cast<std::size_t>(tail & (kActivationQueueCapacity - 1u))];
+        out = m_slots[static_cast<std::size_t>(tail & m_mask)];
         m_tail.store(tail + 1, std::memory_order_release);
         return true;
     }
@@ -812,12 +833,16 @@ public:
     }
 
 private:
-    std::array<std::uint64_t, kActivationQueueCapacity> m_slots{};
+    std::size_t m_capacity;
+    std::size_t m_mask;
+    std::vector<std::uint64_t> m_slots;
     alignas(64) std::atomic<std::uint64_t> m_head{0};
     alignas(64) std::atomic<std::uint64_t> m_tail{0};
 };
 
 struct AnalysisThread::Impl {
+    explicit Impl(std::chrono::microseconds sleep, std::size_t activationCapacity)
+        : idleSleep(sleep), activations(activationCapacity) {}
     struct StagedEntry {
         std::uint64_t token = 0;
         std::uint64_t revision = 0;
@@ -975,9 +1000,12 @@ struct AnalysisThread::Impl {
                 std::unique_ptr<AnalysisBundle> retired = std::move(active);
                 active = std::move(nextBundle);
                 rrCursor = 0;
-                currentToken.store(nextTok, std::memory_order_release);
-                currentRevision.store(nextRev, std::memory_order_release);
+                // AC2_8: publish activeSignalsPtr BEFORE release-storing revision/token
+                // so any caller observing the new token/revision is guaranteed to read
+                // the matching SignalHistoryBank.
                 publishActiveBank(active ? active->signals : nullptr);
+                currentRevision.store(nextRev, std::memory_order_release);
+                currentToken.store(nextTok, std::memory_order_release);
                 planSwaps.fetch_add(1, std::memory_order_relaxed);
                 // Destroy retired bundle completely outside all mutexes (S4).
                 retired.reset();
@@ -1020,9 +1048,8 @@ struct AnalysisThread::Impl {
     }
 };
 
-AnalysisThread::AnalysisThread(std::chrono::microseconds idleSleep)
-    : m_impl(std::make_shared<Impl>()) {
-    m_impl->idleSleep = idleSleep;
+AnalysisThread::AnalysisThread(std::chrono::microseconds idleSleep, std::size_t activationCapacity)
+    : m_impl(std::make_shared<Impl>(idleSleep, activationCapacity)) {
     const std::weak_ptr<Impl> weak = m_impl;
     m_impl->worker = std::jthread([weak](const std::stop_token& stop) {
         if (const auto self = weak.lock()) { self->loop(stop); }
@@ -1075,15 +1102,44 @@ std::uint64_t AnalysisThread::stageBundle(std::uint64_t revision, std::unique_pt
     return tok;
 }
 
-void AnalysisThread::activateToken(std::uint64_t token) noexcept {
-    if (token == 0) { return; }
-    // Audio render thread: lock-free SPSC push, zero allocs.
-    (void)m_impl->activations.tryPush(token);
+bool AnalysisThread::cancelStagedToken(std::uint64_t token) {
+    if (token == 0) { return false; }
+    std::unique_ptr<AnalysisBundle> cancelled;
+    bool removed = false;
+    {
+        const std::lock_guard lock(m_impl->queueMutex);
+        for (auto it = m_impl->stagedQueue.begin(); it != m_impl->stagedQueue.end(); ++it) {
+            if (it->token == token) {
+                cancelled = std::move(it->bundle);
+                m_impl->stagedQueue.erase(it);
+                removed = true;
+                break;
+            }
+        }
+    }
+    // Destroy cancelled bundle strictly outside queueMutex (AC2_2/SC2_2, S4).
+    cancelled.reset();
+    return removed;
 }
 
-void AnalysisThread::activateRevision(std::uint64_t revision) noexcept {
+std::size_t AnalysisThread::stagedCount() const {
+    const std::lock_guard lock(m_impl->queueMutex);
+    return m_impl->stagedQueue.size();
+}
+
+bool AnalysisThread::canActivate() const noexcept {
+    return m_impl->activations.hasRoom();
+}
+
+bool AnalysisThread::activateToken(std::uint64_t token) noexcept {
+    if (token == 0) { return true; }
+    // Audio render thread: lock-free SPSC push, zero allocs.
+    return m_impl->activations.tryPush(token);
+}
+
+bool AnalysisThread::activateRevision(std::uint64_t revision) noexcept {
     // Convenience overload for standalone tests using distinct revision numbers.
-    (void)m_impl->activations.tryPush(kRevisionActivationFlag | (revision & ~kRevisionActivationFlag));
+    return m_impl->activations.tryPush(kRevisionActivationFlag | (revision & ~kRevisionActivationFlag));
 }
 
 std::shared_ptr<const SignalHistoryBank> AnalysisThread::activeSignals() const {

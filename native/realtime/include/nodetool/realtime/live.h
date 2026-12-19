@@ -185,10 +185,14 @@ public:
     }
     std::uint64_t retiredTotal() const noexcept { return m_retired; }
     // Drains first, as section 11.4 requires before each publish. Returns
-    // true when it replaced a plan the realtime thread never took.
-    bool publishPlan(std::unique_ptr<Plan> plan) {
+    // the plan the realtime thread never took (if any) so the prepare thread
+    // can cancel associated staged sidecars and destroy it off-lock (AC2_2/SC2_2).
+    [[nodiscard]] std::unique_ptr<Plan> publishPlanDisplaced(std::unique_ptr<Plan> plan) {
         drain();
-        return m_plan.publish(std::move(plan)) != nullptr;
+        return m_plan.publish(std::move(plan));
+    }
+    bool publishPlan(std::unique_ptr<Plan> plan) {
+        return publishPlanDisplaced(std::move(plan)) != nullptr;
     }
     bool publishSlot(std::size_t index, std::shared_ptr<const SlotValue> value) {
         drain();

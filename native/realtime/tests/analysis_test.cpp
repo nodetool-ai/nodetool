@@ -1877,6 +1877,270 @@ void testStandaloneValidatorsAndEnumsAC11SC10() {
             "SC10: AnalysisProcessor::prepare accepted unknown LevelMode enum (99)");
 }
 
+// AC2_4/SC2_4: ControlExecutor::reposition() must reset stateful blocks so an integrator
+// does not freeze at its stale future value after a backward jump.
+void testRepositionResetsStatefulIntegratorAC2_4() {
+    const Plan integPlan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", Plan::array()}, {"slots", Plan::array()},
+        {"control", {
+            {"registers", 2},
+            {"ops", {
+                {{"node", "one"}, {"op", "constant"}, {"domain", "render"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0}}}
+            }},
+            {"stateful", {
+                {{"node", "acc"}, {"op", "integrator"}, {"domain", "render"}, {"out", 1}, {"in", {0}}, {"values", Plan::array()}, {"stateVersion", 1}}
+            }}
+        }},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}}}
+    };
+    auto ex = ControlExecutor::prepare(integPlan, ControlDomain::render);
+    require(ex.executor != nullptr, "AC2_4: prepare failed");
+    // Advance in 0.1s increments to 0.5s (integrator reaches ~0.5).
+    for (int i = 1; i <= 5; ++i) {
+        const double t = i * 0.1;
+        require(ex.executor->tick({t, t * 2.0, 0.1, 2.0, static_cast<std::uint64_t>(i), 4, 4}).accepted,
+                "AC2_4: forward tick failed");
+    }
+    const double beforeJump = ex.executor->registers()[1].lanes[0];
+    require(beforeJump > 0.45 && beforeJump < 0.55, "AC2_4: integrator did not reach ~0.5");
+
+    // Backward reposition to 0.1s, then advance to 0.15s: must integrate ~0.05, NOT stay frozen at ~0.5!
+    ex.executor->reposition(0.1);
+    require(ex.executor->tick({0.1, 0.2, 0.016, 2.0, 6, 4, 4}).accepted, "AC2_4: repositioned tick at 0.1 failed");
+    const double atAnchor = ex.executor->registers()[1].lanes[0];
+    require(atAnchor < 0.02, "AC2_4/SC2_4: reposition leaked stale future integrator state");
+    require(ex.executor->tick({0.15, 0.3, 0.05, 2.0, 7, 4, 4}).accepted, "AC2_4: tick at 0.15 failed");
+    const double afterStep = ex.executor->registers()[1].lanes[0];
+    require(afterStep > 0.03 && afterStep < 0.08,
+            "AC2_4/SC2_4: reposition froze integrator block.completed instead of stepping from 0.1 to 0.15");
+}
+
+// AC2_6/SC2_5 & SC2_7: minFrame must stay enforced after hasRead, and reset() must not suppress pulses.
+void testSignalHistoryAnchorAndResetAC2_6SC2_7() {
+    // 1. AC2_6/SC2_5: delayed pre-anchor write after an in-range read must NOT fire.
+    {
+        SignalHistory pulse(128, 128, 1, 64, SignalMode::Pulse);
+        SignalReadState st{};
+        SignalHistory::anchorReader(st, 500);
+        pulse.writeScalar(512, 0.0);
+        const auto r1 = pulse.readAt(512, 48000, st, true);
+        require(r1.hasValue && r1.lanes[0] == 0.0, "AC2_6: initial read at 512 failed");
+        // Delayed pre-anchor onset arrives after hasRead became true.
+        pulse.writeScalar(400, 1.0);
+        const auto r2 = pulse.readAt(640, 48000, st, true);
+        require(r2.lanes[0] == 0.0,
+                "AC2_6/SC2_5: delayed pre-anchor onset fired because minFrame was gated by !hasRead");
+    }
+
+    // 2. SC2_7: reset() must not restart seq below existing reader lastSeq and suppress post-reset pulses.
+    {
+        SignalHistory pulse(128, 128, 1, 64, SignalMode::Pulse);
+        SignalReadState st{};
+        for (std::uint64_t q = 1; q <= 10; ++q) {
+            pulse.writeScalar(q * 128, 0.0);
+        }
+        const auto r1 = pulse.readAt(1280, 48000, st, true);
+        require(r1.hasValue && r1.lanes[0] == 0.0, "SC2_7: pre-reset read failed");
+        pulse.reset();
+        require(pulse.stats().writes == 0, "SC2_7: stats().writes should report 0 immediately after reset()");
+        pulse.writeScalar(128, 1.0);
+        const auto r2 = pulse.readAt(128, 48000, st, true);
+        require(r2.hasValue && r2.lanes[0] > 0.5,
+                "SC2_7: SignalHistory::reset() restarted seq at 1 and suppressed post-reset pulse");
+    }
+}
+
+// AC2_7: LiveSession::setParam with mismatched width on an audioConstant slot must preserve prior value.
+void testAudioConstantWidthMismatchAC2_7() {
+    const Plan plan = {
+        {"schemaVersion", 1}, {"revision", 1},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 4}, {"height", 4}, {"seed", 1}}},
+        {"params", {
+            {{"slot", 0}, {"node", "osc"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440.0}},
+            {{"slot", 1}, {"node", "osc"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.1}},
+            {{"slot", 2}, {"node", "shared_damp"}, {"field", "target"}, {"smooth", "none"}, {"sync", "synced"}, {"value", 0.2}, {"audioConstant", 0}},
+            {{"slot", 3}, {"node", "shared_damp"}, {"field", "time"}, {"smooth", "none"}, {"sync", "synced"}, {"value", 0.005}, {"audioConstant", 1}}
+        }},
+        {"slots", Plan::array()},
+        {"control", {
+            {"registers", 3},
+            {"ops", {
+                {{"node", "shared_damp"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Plan::array()}, {"values", {0.2}}},
+                {{"node", "shared_damp"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", Plan::array()}, {"values", {0.005}}}
+            }},
+            {"stateful", {
+                {{"node", "shared_damp"}, {"op", "damp"}, {"domain", "audio"}, {"out", 2}, {"in", {0, 1}}, {"values", Plan::array()}, {"stateVersion", 1}}
+            }}
+        }},
+        {"render", {{"passes", Plan::array()}}},
+        {"audio", {
+            {"buffers", {{{"id", 0}, {"channels", "stereo"}}}},
+            {"nodes", {{{"node", "osc"}, {"kernel", "oscillator"}, {"stateVersion", 1}, {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}}},
+            {"sinks", {{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd1234"}}}}
+        }},
+        {"analysis", {
+            {{"id", 0}, {"node", "shared_damp"}, {"kind", "control"}, {"register", 2}, {"width", 1}}
+        }}
+    };
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.requestRealtimeClass = false;
+    std::string err;
+    auto session = LiveSession::open(cfg, &err);
+    require(session != nullptr, "AC2_7: LiveSession::open failed");
+    session->update(plan.dump());
+    require(session->waitForRevision(1, 2000ms), "AC2_7: rev 1 not applied");
+    const auto dl1 = std::chrono::steady_clock::now() + 1500ms;
+    std::shared_ptr<const SignalHistoryBank> bank;
+    while (std::chrono::steady_clock::now() < dl1) {
+        bank = session->signalHistoryForRevision(1);
+        if (bank && bank->get(0) && bank->get(0)->stats().writes >= 10) { break; }
+        std::this_thread::sleep_for(5ms);
+    }
+    require(bank && bank->get(0) && bank->get(0)->stats().writes >= 10, "AC2_7: no writes");
+
+    // Write a mismatched width-2 vector into scalar audioConstant slot 2 -> MUST be ignored, keeping ~0.2!
+    const std::array<double, 2> badVec{0.95, 0.5};
+    require(session->setParam(2, badVec), "AC2_7: setParam write failed");
+    std::this_thread::sleep_for(80ms);
+    SignalReadState st{};
+    const auto cur = bank->get(0)->readAt(session->stats().streamFrame, 48000, st, false);
+    require(cur.hasValue && cur.lanes[0] < 0.35,
+            "AC2_7: mismatched vector setParam silently truncated into scalar audioConstant register");
+}
+
+// AC2_1/SC2_1 (activation queue saturation), AC2_2/SC2_2 (displaced staged cancellation),
+// AC2_3/SC2_3 (single authoritative clockGeneration), AC2_5/SC2_6 (concurrent wrap pulse scan),
+// and AC2_8 (activeSignals visible before token/revision release).
+void testRound3QueueCancelWrapAndVisibility() {
+    // 1. AC2_1/SC2_1: ActivationQueue capacity check & saturation deferral.
+    {
+        // Use a long idleSleep (80ms) and small queue capacity (2) so the producer can
+        // deterministically saturate the queue before the worker wakes, then verify recovery.
+        AnalysisThread thread(80ms, 2);
+        std::this_thread::sleep_for(5ms); // let worker enter idleSleep
+        AnalysisSpec spec;
+        spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0; spec.kind = AnalysisKind::Level;
+        spec.windowSize = 128; spec.hopSize = 128;
+        auto makeBundle = [&](std::uint64_t rev) {
+            auto prep = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&spec, 1));
+            auto b = std::make_unique<AnalysisBundle>();
+            b->revision = rev; b->processor = std::move(prep.processor); b->signals = prep.signals;
+            return b;
+        };
+        const auto t1 = thread.stageBundle(1, makeBundle(1));
+        const auto t2 = thread.stageBundle(2, makeBundle(2));
+        const auto t3 = thread.stageBundle(3, makeBundle(3));
+        require(thread.canActivate(), "AC2_1: empty queue should have room");
+        require(thread.activateToken(t1), "AC2_1: push 1 should succeed");
+        require(thread.activateToken(t2), "AC2_1: push 2 should succeed");
+        require(!thread.canActivate(), "AC2_1: full queue (cap 2) must report canActivate()==false");
+        require(!thread.activateToken(t3), "AC2_1: push 3 on full queue must fail");
+        // Wait for worker to drain t1 & t2, then push deferred t3.
+        const auto dl1 = std::chrono::steady_clock::now() + 1000ms;
+        while (std::chrono::steady_clock::now() < dl1 && !thread.canActivate()) {
+            std::this_thread::sleep_for(5ms);
+        }
+        require(thread.canActivate(), "AC2_1: queue never recovered room");
+        require(thread.activateToken(t3), "AC2_1: deferred push 3 failed after drain");
+        const auto dl2 = std::chrono::steady_clock::now() + 1000ms;
+        while (std::chrono::steady_clock::now() < dl2 && thread.activeToken() != t3) {
+            std::this_thread::sleep_for(5ms);
+        }
+        require(thread.activeToken() == t3 && thread.activeRevision() == 3,
+                "AC2_1/SC2_1: deferred token t3 never activated cleanly");
+    }
+
+    // 2. AC2_2/SC2_2: Displaced untaken staged bundle is cancelled & destroyed immediately.
+    {
+        AnalysisThread thread(200us);
+        AnalysisSpec spec;
+        spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0; spec.kind = AnalysisKind::Level;
+        spec.windowSize = 128; spec.hopSize = 128;
+        auto prep1 = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&spec, 1));
+        const std::weak_ptr<SignalHistoryBank> weakBank1 = prep1.signals;
+        auto b1 = std::make_unique<AnalysisBundle>();
+        b1->revision = 1; b1->processor = std::move(prep1.processor); b1->signals = std::move(prep1.signals);
+        const auto t1 = thread.stageBundle(1, std::move(b1));
+        require(thread.stagedCount() == 1 && !weakBank1.expired(), "AC2_2: staged bundle should be alive");
+        require(thread.cancelStagedToken(t1), "AC2_2: cancelStagedToken(t1) returned false");
+        require(thread.stagedCount() == 0 && weakBank1.expired(),
+                "AC2_2/SC2_2: cancelled staged bundle was not removed and destroyed immediately");
+    }
+
+    // 3. AC2_3/SC2_3: Single authoritative clockGeneration on AudioAppliedTable matches LiveSession after reroute.
+    {
+        LiveConfig cfg;
+        cfg.sampleRate = 48000;
+        cfg.requestRealtimeClass = false;
+        std::string err;
+        auto session = LiveSession::open(cfg, &err);
+        require(session != nullptr, "AC2_3: LiveSession::open failed");
+        require(session->clockGeneration() == session->audioApplied().clockGeneration(),
+                "AC2_3: initial clockGeneration mismatch");
+        session->simulateDeviceChangeForTest();
+        const auto dl = std::chrono::steady_clock::now() + 1000ms;
+        while (std::chrono::steady_clock::now() < dl && session->clockGeneration() == 0) {
+            std::this_thread::sleep_for(5ms);
+        }
+        require(session->clockGeneration() >= 1 &&
+                session->clockGeneration() == session->audioApplied().clockGeneration(),
+                "AC2_3/SC2_3: clockGeneration diverged from AudioAppliedTable after flush");
+    }
+
+    // 4. AC2_5/SC2_6: Concurrent circular-buffer wrap stress on Pulse SignalHistory must never
+    //    double-deliver an onset or fail TSan/snapshot consistency.
+    {
+        SignalHistory pulse(128, 128, 1, 8, SignalMode::Pulse); // tiny ring (8 slots) forces rapid wrap
+        std::atomic<bool> done{false};
+        std::thread writer([&]() {
+            for (std::uint64_t q = 1; q <= 4000; ++q) {
+                pulse.writeScalar(q * 128, (q % 50 == 0) ? 1.0 : 0.0);
+            }
+            done.store(true, std::memory_order_release);
+        });
+        SignalReadState st{};
+        std::uint64_t lastFrame = 0;
+        std::uint64_t ones = 0;
+        while (!done.load(std::memory_order_acquire)) {
+            const std::uint64_t curWrites = pulse.stats().writes;
+            if (curWrites > 0) {
+                const std::uint64_t target = std::max(lastFrame, curWrites * 128);
+                lastFrame = target;
+                const auto r = pulse.readAt(target, 48000, st, true);
+                if (r.hasValue && r.lanes[0] > 0.5) { ++ones; }
+            }
+        }
+        writer.join();
+        // Total true onsets written is 4000 / 50 = 80; coherent scans can never exceed 80!
+        require(ones <= 80, "AC2_5/SC2_6: concurrent wrap double-delivered onset pulses");
+    }
+
+    // 5. AC2_8: Observing activeToken() == tokN must already see bankN in activeSignals().
+    {
+        AnalysisThread thread(100us);
+        AnalysisSpec spec;
+        spec.id = 0; spec.node = "lvl"; spec.tapSinkIndex = 0; spec.kind = AnalysisKind::Level;
+        spec.windowSize = 128; spec.hopSize = 128;
+        for (std::uint64_t i = 1; i <= 25; ++i) {
+            auto prep = AnalysisProcessor::prepare(48000, 2, std::span<const AnalysisSpec>(&spec, 1));
+            const auto* expectedPtr = prep.signals.get();
+            auto b = std::make_unique<AnalysisBundle>();
+            b->revision = i; b->processor = std::move(prep.processor); b->signals = prep.signals;
+            const auto tok = thread.stageBundle(i, std::move(b));
+            thread.activateToken(tok);
+            const auto dl = std::chrono::steady_clock::now() + 500ms;
+            while (std::chrono::steady_clock::now() < dl && thread.activeToken() != tok) {}
+            require(thread.activeToken() == tok, "AC2_8: token did not activate");
+            require(thread.activeSignals().get() == expectedPtr,
+                    "AC2_8: activeSignals() lagged behind activeToken() release");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1909,6 +2173,10 @@ int main() {
         {"testPulseCursorEdgeCasesAC9", testPulseCursorEdgeCasesAC9},
         {"testRound2EdgeCasesAC1AC3AC5AC10", testRound2EdgeCasesAC1AC3AC5AC10},
         {"testStandaloneValidatorsAndEnumsAC11SC10", testStandaloneValidatorsAndEnumsAC11SC10},
+        {"testRepositionResetsStatefulIntegratorAC2_4", testRepositionResetsStatefulIntegratorAC2_4},
+        {"testSignalHistoryAnchorAndResetAC2_6SC2_7", testSignalHistoryAnchorAndResetAC2_6SC2_7},
+        {"testAudioConstantWidthMismatchAC2_7", testAudioConstantWidthMismatchAC2_7},
+        {"testRound3QueueCancelWrapAndVisibility", testRound3QueueCancelWrapAndVisibility},
     };
     int failed = 0;
     for (const auto& [name, fn] : tests) {

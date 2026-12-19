@@ -253,7 +253,10 @@ class AnalysisThread {
     struct Impl;
 
 public:
-    explicit AnalysisThread(std::chrono::microseconds idleSleep = std::chrono::microseconds(500));
+    static constexpr std::size_t kDefaultActivationQueueCapacity = 1024;
+
+    explicit AnalysisThread(std::chrono::microseconds idleSleep = std::chrono::microseconds(500),
+                            std::size_t activationCapacity = kDefaultActivationQueueCapacity);
     ~AnalysisThread();
     AnalysisThread(const AnalysisThread&) = delete;
     AnalysisThread& operator=(const AnalysisThread&) = delete;
@@ -267,13 +270,22 @@ public:
     // bundle or visible SignalHistoryBank until the audio thread applies the
     // returned unique monotonic publication token (>= 1) at a quantum boundary.
     std::uint64_t stageBundle(std::uint64_t revision, std::unique_ptr<AnalysisBundle> bundle);
+    // Prepare/host thread: cancels a displaced untaken staged bundle immediately
+    // and destroys it outside queueMutex (AC2_2/SC2_2).
+    bool cancelStagedToken(std::uint64_t token);
+    std::size_t stagedCount() const;
 
+    // Audio render thread (lock-free, zero alloc): true when the activation
+    // queue has room for one more plan swap (checked before taking pending plan,
+    // AC2_1/SC2_1).
+    bool canActivate() const noexcept;
     // Audio render thread (lock-free SPSC queue push, zero alloc): signals that
     // the audio thread switched to `token` at a quantum boundary. Intermediate
     // taken tokens are queued in order so prior rings drain before switching.
-    void activateToken(std::uint64_t token) noexcept;
+    // Returns false if the activation queue is full.
+    bool activateToken(std::uint64_t token) noexcept;
     // Convenience overload for tests using distinct revision numbers.
-    void activateRevision(std::uint64_t revision) noexcept;
+    bool activateRevision(std::uint64_t revision) noexcept;
 
     // Thread-safe: returns the SignalHistoryBank of the activated bundle (may be null).
     // Never contends with bundle destruction.

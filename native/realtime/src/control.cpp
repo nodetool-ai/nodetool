@@ -415,6 +415,19 @@ void ControlExecutor::reposition(double seconds) noexcept {
     const auto completed = (std::isfinite(steps) && steps >= 0.0 && steps < 0x1p53)
         ? static_cast<std::uint64_t>(steps)
         : 0;
+    // AC2_4/SC2_4: reset stateful block completion, accumulated state, cached
+    // output, and registers coherently with the repositioned quantum clock so
+    // stateful ops (e.g. integrator/oscillator) step cleanly instead of freezing
+    // at stale future values.
+    for (auto& binding : data.bindings) {
+        auto& impl = *binding.block->m_impl;
+        impl.state = State{};
+        impl.completed = completed;
+        impl.snapshot.store(StateSnapshot{});
+        binding.handoverApplied = true;
+    }
+    data.pendingHandovers = false;
+    for (auto& value : data.registers) { value.lanes.fill(0.0); }
     data.completed = completed;
     data.lastSeconds = seconds;
     const double rawFrame = seconds * data.sampleRate;
