@@ -27,6 +27,7 @@ import {
   strToU8,
   Unzip,
   UnzipInflate,
+  UnzipPassThrough,
   zipSync
 } from "fflate";
 import { mimeTypeForPath } from "@nodetool-ai/protocol";
@@ -298,6 +299,7 @@ function unzipBundleBounded(zipBytes: Uint8Array) {
     };
     file.start();
   });
+  uz.register(UnzipPassThrough);
   uz.register(UnzipInflate);
   uz.push(zipBytes, true);
 

@@ -1420,7 +1420,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     inputSource: "model",
     schemes: ["https"],
     authScope: "none",
-    redirects: "checked-per-hop",
+    redirects: "none",
     dnsRebinding: "resolve-and-check",
     policy: "guarded",
     guardedBy: ["isSafePublicHttpsUrl", "isBlockedIpLiteral"],

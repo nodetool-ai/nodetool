@@ -1,6 +1,6 @@
 // A bounded unzip, apart from the timeline bundle codec so its importers do
 // not construct the timeline schema at module load.
-import { Unzip, UnzipInflate } from "fflate";
+import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
 
 /** Max total decompressed size of a bundle — guards against zip bombs. */
 const MAX_BUNDLE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MB
@@ -81,6 +81,7 @@ export function unzipBounded(
     };
     file.start();
   });
+  uz.register(UnzipPassThrough);
   uz.register(UnzipInflate);
   uz.push(zipBytes, true);
 
