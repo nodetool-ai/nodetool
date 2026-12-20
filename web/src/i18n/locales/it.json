@@ -20894,10 +20894,8 @@
       "downloadLabel": "Scarica {{title}}",
       "retake": "Riprendi con le stesse impostazioni",
       "retakeLabel": "Riprendi {{title}} con le stesse impostazioni",
-      "sendToTimeline": "Invia alla sequenza temporale",
       "sendToTimelineLabel": "Invia {{title}} a una sequenza temporale",
       "openAsWorkflow": "Apri come flusso di lavoro",
-      "openAsWorkflowLabel": "Apri {{title}} come flusso di lavoro",
       "loadFailed": "Impossibile caricare il risultato: {{reason}}",
       "downloaded": "Scaricato {{name}}",
       "downloadFailed": "Impossibile scaricare: {{reason}}",
@@ -20912,7 +20910,6 @@
         "retake": "Cambia questa clip",
         "extend": "Estendi questa clip"
       },
-      "openInSketch": "Apri nello sketch",
       "reusePrompt": "Riusa il prompt",
       "sketchTitle": "Immagine creata",
       "keyRejected": "Il provider ha rifiutato la chiave API. Controllala in Impostazioni → Modelli e provider."

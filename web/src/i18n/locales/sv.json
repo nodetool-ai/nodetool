@@ -20574,10 +20574,8 @@
       "downloadLabel": "Ladda ner {{title}}",
       "retake": "Gör om med samma inställningar",
       "retakeLabel": "Ta om {{title}} med samma inställningar",
-      "sendToTimeline": "Skicka till tidslinjen",
       "sendToTimelineLabel": "Skicka {{title}} till en tidslinje",
       "openAsWorkflow": "Öppna som arbetsflöde",
-      "openAsWorkflowLabel": "Öppna {{title}} som ett arbetsflöde",
       "loadFailed": "Kunde inte ladda resultatet: {{reason}}",
       "downloaded": "Nedladdat {{name}}",
       "downloadFailed": "Kunde inte ladda ner: {{reason}}",
@@ -20592,7 +20590,6 @@
         "retake": "Ändra det här klippet",
         "extend": "Förläng det här klippet"
       },
-      "openInSketch": "Öppna i skiss",
       "reusePrompt": "Återanvänd prompten",
       "sketchTitle": "Skapad bild",
       "keyRejected": "Leverantören avvisade API-nyckeln. Kontrollera den under Inställningar → Modeller och leverantörer."

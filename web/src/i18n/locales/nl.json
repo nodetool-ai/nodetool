@@ -20574,10 +20574,8 @@
       "downloadLabel": "{{title}} downloaden",
       "retake": "Opnieuw met dezelfde instellingen",
       "retakeLabel": "Neem {{title}} opnieuw met dezelfde instellingen",
-      "sendToTimeline": "Verzenden naar tijdlijn",
       "sendToTimelineLabel": "Stuur {{title}} naar een tijdlijn",
       "openAsWorkflow": "Openen als werkstroom",
-      "openAsWorkflowLabel": "Open {{title}} als een workflow",
       "loadFailed": "Kan het resultaat niet laden: {{reason}}",
       "downloaded": "{{name}} gedownload",
       "downloadFailed": "Kon niet downloaden: {{reason}}",
@@ -20592,7 +20590,6 @@
         "retake": "Deze clip wijzigen",
         "extend": "Deze clip verlengen"
       },
-      "openInSketch": "Openen in schets",
       "reusePrompt": "Prompt hergebruiken",
       "sketchTitle": "Gemaakte afbeelding",
       "keyRejected": "De provider heeft de API-sleutel geweigerd. Controleer hem onder Instellingen → Modellen en providers."

@@ -21858,10 +21858,8 @@
       "downloadLabel": "تحميل {{title}}",
       "retake": "أعد المحاولة بنفس الإعدادات",
       "retakeLabel": "أعد التقاط {{title}} بنفس الإعدادات",
-      "sendToTimeline": "إرسال إلى الجدول الزمني",
       "sendToTimelineLabel": "أرسل {{title}} إلى الجدول الزمني",
       "openAsWorkflow": "مفتوح كـ workflow",
-      "openAsWorkflowLabel": "افتح {{title}} كـ workflow",
       "loadFailed": "لا يمكن تحميل النتيجة: {{reason}}",
       "downloaded": "تم تنزيله {{name}}",
       "downloadFailed": "لا يمكن التحميل: {{reason}}",
@@ -21876,7 +21874,6 @@
         "retake": "تغيير هذا المقطع",
         "extend": "تمديد هذا المقطع"
       },
-      "openInSketch": "فتح في رسم",
       "reusePrompt": "إعادة الاستخدام prompt",
       "sketchTitle": "الصورة التي تم إنشاؤها",
       "keyRejected": "رفض الموفر المفتاح API. تحقق من ذلك في الإعدادات → النماذج ومقدمي الخدمات."

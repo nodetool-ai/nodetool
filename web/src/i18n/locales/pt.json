@@ -20894,10 +20894,8 @@
       "downloadLabel": "Baixar {{title}}",
       "retake": "Refaça com as mesmas configurações",
       "retakeLabel": "Refaça {{title}} com as mesmas configurações",
-      "sendToTimeline": "Enviar para a linha do tempo",
       "sendToTimelineLabel": "Envie {{title}} para uma linha do tempo",
       "openAsWorkflow": "Abrir como fluxo de trabalho",
-      "openAsWorkflowLabel": "Abra {{title}} como um fluxo de trabalho",
       "loadFailed": "Não foi possível carregar o resultado: {{reason}}",
       "downloaded": "Baixado {{name}}",
       "downloadFailed": "Não foi possível baixar: {{reason}}",
@@ -20912,7 +20910,6 @@
         "retake": "Alterar este clipe",
         "extend": "Estender este clipe"
       },
-      "openInSketch": "Abrir no esboço",
       "reusePrompt": "Reutilizar prompt",
       "sketchTitle": "Imagem criada",
       "keyRejected": "O provedor recusou a chave de API. Verifique-a em Configurações → Modelos e provedores."

@@ -20574,10 +20574,8 @@
       "downloadLabel": "{{title}} をダウンロード",
       "retake": "同じ設定で撮り直す",
       "retakeLabel": "同じ設定で {{title}} を再取得します",
-      "sendToTimeline": "タイムラインに送信する",
       "sendToTimelineLabel": "{{title}} をタイムラインに送信する",
       "openAsWorkflow": "ワークフローとして開く",
-      "openAsWorkflowLabel": "{{title}} をワークフローとして開きます",
       "loadFailed": "結果をロードできませんでした: {{reason}}",
       "downloaded": "{{name}} をダウンロードしました",
       "downloadFailed": "ダウンロードできませんでした: {{reason}}",
@@ -20592,7 +20590,6 @@
         "retake": "このクリップを変更",
         "extend": "このクリップを延長"
       },
-      "openInSketch": "スケッチで開く",
       "reusePrompt": "プロンプトを再利用",
       "sketchTitle": "作成した画像",
       "keyRejected": "プロバイダーが API キーを拒否しました。設定 → モデルとプロバイダー で確認してください。"

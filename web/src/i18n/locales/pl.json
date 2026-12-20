@@ -21214,10 +21214,8 @@
       "downloadLabel": "Pobierz {{title}}",
       "retake": "Powtórz z tymi samymi ustawieniami",
       "retakeLabel": "Powtórz {{title}} z tymi samymi ustawieniami",
-      "sendToTimeline": "Wyślij na oś czasu",
       "sendToTimelineLabel": "Wyślij {{title}} na oś czasu",
       "openAsWorkflow": "Otwórz jako przepływ pracy",
-      "openAsWorkflowLabel": "Otwórz {{title}} jako przepływ pracy",
       "loadFailed": "Nie można załadować wyniku: {{reason}}",
       "downloaded": "Pobrano {{name}}",
       "downloadFailed": "Nie można pobrać: {{reason}}",
@@ -21232,7 +21230,6 @@
         "retake": "Zmień ten klip",
         "extend": "Wydłuż ten klip"
       },
-      "openInSketch": "Otwórz w szkicu",
       "reusePrompt": "Użyj promptu ponownie",
       "sketchTitle": "Utworzony obraz",
       "keyRejected": "Dostawca odrzucił klucz API. Sprawdź go w Ustawienia → Modele i dostawcy."

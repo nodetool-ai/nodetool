@@ -20574,10 +20574,8 @@
       "downloadLabel": "{{title}} 다운로드",
       "retake": "동일한 설정으로 다시 촬영",
       "retakeLabel": "동일한 설정으로 {{title}}을 다시 촬영하세요.",
-      "sendToTimeline": "타임라인으로 보내기",
       "sendToTimelineLabel": "{{title}}을 타임라인으로 보내기",
       "openAsWorkflow": "워크플로로 열기",
-      "openAsWorkflowLabel": "{{title}}을 워크플로로 엽니다.",
       "loadFailed": "결과를 로드할 수 없습니다: {{reason}}",
       "downloaded": "{{name}}을(를) 다운로드했습니다.",
       "downloadFailed": "다운로드할 수 없습니다: {{reason}}",
@@ -20592,7 +20590,6 @@
         "retake": "이 클립 변경",
         "extend": "이 클립 늘리기"
       },
-      "openInSketch": "스케치에서 열기",
       "reusePrompt": "프롬프트 다시 사용",
       "sketchTitle": "만든 이미지",
       "keyRejected": "제공업체가 API 키를 거부했습니다. 설정 → 모델 및 제공업체에서 확인하세요."
