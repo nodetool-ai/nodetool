@@ -9555,6 +9555,10 @@
           "button": "Verkrijg de Atlara API-sleutel",
           "tooltip": "Ga naar het Atlara-platform om uw API-sleutel op te halen"
         },
+        "BF16_API_KEY": {
+          "button": "Verkrijg de bf16.ai API-sleutel",
+          "tooltip": "Ga naar het bf16.ai-platform om uw API-sleutel op te halen"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API-routesleutel ophalen",
           "tooltip": "Ga naar de pagina API Route API-sleutels"

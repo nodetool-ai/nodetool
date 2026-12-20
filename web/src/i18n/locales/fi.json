@@ -9559,6 +9559,10 @@
           "button": "Hanki Atlara API-avain",
           "tooltip": "Siirry Atlara:n API-avainsivulle"
         },
+        "BF16_API_KEY": {
+          "button": "Hanki bf16.ai API-avain",
+          "tooltip": "Siirry bf16.ai:n API-avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"
