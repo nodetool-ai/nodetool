@@ -87,6 +87,9 @@ jest.mock("../../hooks/storyboard/useExtractScriptFromBoard", () => ({
 jest.mock("../../components/setup/storyboard/EntitiesStep", () => ({
   EntitiesStep: () => null
 }));
+jest.mock("../../components/setup/storyboard/BeatSheetStep", () => ({
+  BeatSheetStep: () => null
+}));
 
 jest.mock("../../hooks/useDocumentUndoShortcuts", () => ({
   useDocumentUndoShortcuts: jest.fn()
@@ -137,7 +140,7 @@ describe("StudioStoryboardPage setup stages", () => {
     renderPage();
     expect(screen.queryByTestId("board")).not.toBeInTheDocument();
     expect(screen.queryByTestId("agent-panel")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Write shots" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Write beat sheet" })).not.toBeInTheDocument();
     expect(screen.getByText(state === "loading" ? "Loading Storyboard" : "Could not load this Storyboard")).toBeInTheDocument();
   });
 
@@ -149,7 +152,8 @@ describe("StudioStoryboardPage setup stages", () => {
   });
 
   it.each([
-    ["idea", "Write shots"],
+    ["idea", "Write beat sheet"],
+    ["beats", "Set up references"],
     ["genre", "Generate screenplay"],
     ["review", "Set up references"],
     ["entities", "Open storyboard"]

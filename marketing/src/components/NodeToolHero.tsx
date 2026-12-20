@@ -14,22 +14,22 @@ import { track } from "../lib/analytics";
  */
 const pillars = [
   {
-    title: "Films",
-    body: "Write the script, storyboard every shot, and cut the clips on a timeline, all in one project.",
+    title: "Every stage in one project",
+    body: "Script, cast references, storyboard stills, voice takes, and the multi-track cut stay together on your disk, alongside sketch, 3D, and game editors.",
     href: "/studio",
-    linkLabel: "About the desktop app",
+    linkLabel: "About Studio",
     icon: Film,
   },
   {
-    title: "The agent",
-    body: "Tell the agent what to change in plain words. It edits the project, and you can take over at any point.",
+    title: "An agent inside the editors",
+    body: 'Give it a brief or a revision note like "Keep her seated." It edits the storyboard, script, workflow, and cut directly, and exposes the same tools to Claude Code and Codex over MCP.',
     href: "/agents",
-    linkLabel: "See how the agent works",
+    linkLabel: "How the agent works",
     icon: Bot,
   },
   {
-    title: "A live timeline",
-    body: "A generated clip stays linked to the workflow that made it. Change a prompt or a reference and only that clip is marked stale. The rest of the cut stays.",
+    title: "Redo one shot, keep the cut",
+    body: "Every timeline clip stays wired to the workflow that made it. Change a prompt, voice line, or reference image and regenerate only the take that changed.",
     href: "/ai-video-editor",
     linkLabel: "About the video editor",
     icon: Layers,
@@ -55,9 +55,9 @@ export default function NodeToolHero() {
         </h1>
 
         <p className="mt-5 max-w-2xl text-pretty text-base leading-relaxed text-slate-300 sm:mt-6 sm:text-xl">
-          Storyboard, generate, and cut video on a timeline where every shot
-          can be redone on its own. Pay providers their list price on your own
-          API keys, or run text and image models locally.
+          Hand the agent a brief. It writes the script, boards every shot, and
+          cuts a multi-track timeline you can edit by hand or revise one take at
+          a time.
         </p>
 
         <div className="mt-7 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
@@ -80,9 +80,11 @@ export default function NodeToolHero() {
             limits). The trust line names list prices on your keys, not "zero
             markup": Cloud credits exist in code and are unpriced
             (NARRATIVE.md § Cost, once). */}
-        <p className="mt-5 max-w-xl text-pretty text-sm leading-relaxed text-slate-300">
-          In the desktop app, the agent can also run on your ChatGPT or Claude
-          plan. The{" "}
+        <p className="mt-5 max-w-2xl text-pretty text-sm leading-relaxed text-slate-300">
+          In Studio, use the ChatGPT, Claude, or Google subscription you already
+          pay for, including Nano Banana images and video generation via the
+          Chrome extension. Run local text and image models on your machine, or
+          try the{" "}
           <a
             href="/cloud"
             onClick={() => track("Cloud CTA", { placement: "hero" })}
@@ -90,11 +92,11 @@ export default function NodeToolHero() {
           >
             browser version
           </a>{" "}
-          is in alpha.
+          in alpha.
         </p>
         <p className="mt-2 text-xs text-slate-400">
-          Open source (AGPL-3.0) · macOS, Windows, Linux · Provider list prices
-          on your keys
+          Free and open source (AGPL-3.0) · macOS, Windows, Linux · Provider
+          list prices on your keys
         </p>
       </div>
 

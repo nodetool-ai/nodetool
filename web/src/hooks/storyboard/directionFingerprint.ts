@@ -20,6 +20,7 @@ import {
   type CreativeContext,
   type ProductionRequirements
 } from "./productionContext";
+import type { StoryboardBeat } from "@nodetool-ai/protocol";
 import { DEFAULT_SETUP_SHOT_COUNT } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { StoryboardBoard } from "../../stores/storyboard/StoryboardStore";
 
@@ -37,6 +38,10 @@ export interface DirectionInputs {
   referenceAssetIds?: readonly string[];
   creativeContext?: CreativeContext;
   production?: readonly ProductionRequirements[];
+  beats?: readonly Pick<
+    StoryboardBeat,
+    "label" | "line" | "duration_seconds" | "entity_ids"
+  >[];
 }
 
 export function directionFingerprint(input: DirectionInputs): string {
@@ -46,7 +51,8 @@ export function directionFingerprint(input: DirectionInputs): string {
     (input.entityIds?.length ?? 0) > 0 ||
     (input.referenceAssetIds?.length ?? 0) > 0 ||
     input.creativeContext !== undefined ||
-    (input.production?.length ?? 0) > 0;
+    (input.production?.length ?? 0) > 0 ||
+    (input.beats?.length ?? 0) > 0;
   if (!hasExtendedInputs) {
     // Preserve fingerprints written by the original Storyboard flow for
     // documents that have none of the additive production inputs.
@@ -58,7 +64,7 @@ export function directionFingerprint(input: DirectionInputs): string {
       input.importKind
     ].join("␟");
   }
-  return deterministicFingerprint({
+  const payload: Record<string, unknown> = {
     kind: "storyboard-direction",
     brief: input.brief.trim(),
     genre: input.genre,
@@ -71,7 +77,16 @@ export function directionFingerprint(input: DirectionInputs): string {
     referenceAssetIds: input.referenceAssetIds ?? [],
     creativeContext: input.creativeContext,
     production: input.production ?? []
-  });
+  };
+  if (input.beats && input.beats.length > 0) {
+    payload.beats = input.beats.map((b) => ({
+      label: b.label,
+      line: b.line,
+      duration_seconds: b.duration_seconds ?? null,
+      entity_ids: b.entity_ids ?? []
+    }));
+  }
+  return deterministicFingerprint(payload);
 }
 
 /** The board fields a Director run answers. */
@@ -82,6 +97,7 @@ export type DirectedBoard = Pick<
   | "style"
   | "aspectRatio"
   | "entityIds"
+  | "beats"
   | "creativeContext"
   | "screenplay"
   | "shots"
@@ -111,7 +127,8 @@ export function boardDirectionFingerprint(
     entityIds: board.entityIds,
     creativeContext:
       board.creativeContext ?? storyboardCreativeContextOf(board.screenplay),
-    production: storyboardProductionOf(board.shots)
+    production: storyboardProductionOf(board.shots),
+    beats: board.beats
   });
 }
 

@@ -58,6 +58,8 @@ import {
 export interface StoryboardBeatSheetViewProps {
   boardId: string;
   readOnly?: boolean;
+  /** Hide the inline "Add N shots to board" action (e.g. inside the setup flow where the step button creates the storyboard). */
+  hideApplyToBoard?: boolean;
   /** Optional callback invoked after applying beats to shots (e.g. switch to Board view). */
   onOpenBoard?: () => void;
 }
@@ -96,6 +98,7 @@ const quietButtonSx = {
 const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
   boardId,
   readOnly = false,
+  hideApplyToBoard = false,
   onOpenBoard
 }) => {
   const { t } = useTranslation();
@@ -275,14 +278,15 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
       if (!shotId) {
         return null;
       }
-      updateShot(boardId, shotId, {
+      const shotPatch: Partial<Shot> = {
         slug: beat.label,
         action: beat.line.trim() || beat.label,
-        duration_seconds: beat.duration_seconds ?? DEFAULT_BEAT_DURATION_SECONDS,
-        ...(beat.entity_ids && beat.entity_ids.length > 0
-          ? { entity_ids: beat.entity_ids }
-          : {})
-      });
+        duration_seconds: beat.duration_seconds ?? DEFAULT_BEAT_DURATION_SECONDS
+      };
+      if (beat.entity_ids && beat.entity_ids.length > 0) {
+        shotPatch.entity_ids = beat.entity_ids;
+      }
+      updateShot(boardId, shotId, shotPatch);
       return shotId;
     },
     [addShot, boardId, updateShot]
@@ -416,7 +420,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 ) : (
                   <Caption color="secondary">{summary}</Caption>
                 )}
-                {!readOnly && unlinkedBeatCount > 0 && (
+                {!readOnly && !hideApplyToBoard && unlinkedBeatCount > 0 && (
                   <EditorButton
                     variant="outlined"
                     size="small"

@@ -16,9 +16,10 @@ The docs share the primary tagline and intro in `BRAND.md`. The homepage and
 README lead with the studio promise instead. The homepage pill above the
 `<h1>` reads "Films · agent · node workflows", the `<h1>` reads "The
 open-source AI studio you actually control.", and the subhead opens
-"Storyboard, generate, and cut video on a timeline where every shot can be
-redone on its own". Under the reel, three linked cards cover films, the agent, and the
-live timeline. Node workflows follow in "Made it once? Run it again."
+"Hand the agent a brief. It writes the script, boards every shot, and cuts a
+multi-track timeline". Under the reel, three linked cards cover the full
+project in Studio, the agent inside the editors, and redoing one shot while
+keeping the cut. Node workflows follow in "Made it once? Run it again."
 [site-editorial.spec.md § Homepage](site-editorial.spec.md#homepage) holds the
 six blocks.
 
@@ -32,7 +33,7 @@ These lines appear on more than one surface. Change them everywhere at once.
 | The intro ("Create images, video, audio, and text with agents…") | Docs home lead, `BRAND.md` |
 | "Films · agent · node workflows" (pill) | Homepage line above the `<h1>`, README title line |
 | "The open-source AI studio you actually control." and its subhead | Homepage `<h1>`, README under the pill |
-| The three cards (films, the agent, the live timeline) and "Made it once? Run it again." | Homepage blocks 1 and 2, README § Films, § The agent, § Node workflows |
+| The three cards (every stage in one project, the agent inside the editors, redo one shot) and "Made it once? Run it again." | Homepage blocks 1 and 2, README § Films, § The agent, § Node workflows |
 | "Give Claude Code a creative harness." | `/agents` `<h1>`, README § MCP, docs home agents block |
 | The plan table (ChatGPT, Claude, Gemini) | `SubscriptionSection` on `/pricing`, README, docs home |
 | The category comparison rows | README § How NodeTool compares, docs `comparisons.md` |
@@ -79,15 +80,17 @@ distinct headlines that answer the reason to choose that route: Studio makes
 and revises production work, Cloud evaluates the workspace without an install,
 and Agents builds reusable automation around editable artifacts.
 
-The homepage subhead says provider list price on your own API keys, and local
-models for text and images only ([Cost, once](#cost-once), local models). Keep
-a setup line and a trust line under the homepage CTA. The setup line says the
-agent can also run on a ChatGPT or Claude plan in the desktop app, and that the
-browser version is in alpha, with a link to `/cloud`. The hero has two buttons:
-the download and "Try the live demo". The trust line reads "Open source (AGPL-3.0) ·
-macOS, Windows, Linux · Provider list prices on your keys". It says list prices
-on your keys, not "zero markup", because Cloud credits exist in code and have
-no announced price ([Cost, once](#cost-once)). The download button reads "Download Studio for
+The homepage subhead leads with the agent turning a brief into a script,
+storyboard, and multi-track timeline where one take can be revised at a time.
+Keep a setup line and a trust line under the homepage CTA. The setup line says
+Studio runs on the ChatGPT, Claude, or Google subscription you already pay for
+(including Nano Banana images and video generation via the Chrome extension),
+runs local text and image models on your machine, and offers the browser version
+in alpha, with a link to `/cloud`. The hero has two buttons:
+the download and "Try the live demo". The trust line reads "Free and open
+source (AGPL-3.0) · macOS, Windows, Linux · Provider list prices on your keys".
+It says list prices on your keys, not "zero markup", because Cloud credits
+exist in code and have no announced price ([Cost, once](#cost-once)). The download button reads "Download Studio for
 <OS>" on every page. The Cloud link reads "Try Cloud (alpha)" on every page,
 and that is the one button label that carries "alpha". "Live demo" names the
 `/demo` editors and never Cloud.
@@ -305,15 +308,16 @@ calculator catalog through `src/data/stageCosts.ts`, so they move with it.
 - **Current and future pricing are different facts.** Current Cloud alpha access
   is free. Future Cloud pricing has not been announced. Do not promise a plan,
   price, or billing model before the deployment owner confirms it.
-- **Subscriptions.** A reader who already pays for ChatGPT, Claude, or Gemini
-  (about $20 a month) can run NodeTool on that plan, which is the cheapest way
-  in. `/pricing` explains it in `SubscriptionSection`. The homepage, `/agents`,
-  and `/studio` state it in one `SpecStrip` line that links there.
-  State the limits with the claim: subscriptions run in Studio, not Cloud.
-  Sign in with ChatGPT runs chat, the agent, and GPT Image with no extension.
-  Gemini needs the NodeTool Chrome extension in the browser where the reader
-  is signed in. Claude plans run chat and the agent only. Video comes from
-  Gemini.
+- **Subscriptions.** A reader who already pays for a ChatGPT, Claude, or Google
+  subscription (about $20 a month) can run NodeTool on that plan, which is the
+  cheapest way in. `/pricing` explains it in `SubscriptionSection`. The
+  homepage, `/agents`, and `/studio` state it in one `SpecStrip` line that links
+  there. State the limits with the claim: subscriptions run in Studio, not
+  Cloud. Sign in with ChatGPT runs chat, the agent, and GPT Image with no
+  extension. Google subscriptions (Gemini and Google Flow) run chat, Nano Banana
+  images, and video generation (Veo and Omni) through the NodeTool Chrome
+  extension in the browser where the reader is signed in. Claude plans run chat
+  and the agent only.
 - **Local models.** True for language and image models, and for a filmmaker
   making video mostly not: open-weight video needs hardware they do not have. On
   the film page, ownership is keys, project file, and source. Local inference is

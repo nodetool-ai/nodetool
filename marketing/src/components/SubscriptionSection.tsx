@@ -4,10 +4,11 @@ import { Check, Minus } from "lucide-react";
 /*
  * What each consumer plan runs in NodeTool, checked against the providers in
  * packages/runtime/src/providers: `codex` (Sign in with ChatGPT: chat and
- * GPT Image, no extension),
- * `claude_agent_sdk` (Sign in with Claude), `chatgpt` (images in the user's
- * chatgpt.com tab) and `gemini_web` (chat, images and video in the user's
- * gemini.google.com tab). The two tab providers run only on local installs,
+ * GPT Image, no extension), `claude_agent_sdk` (Sign in with Claude),
+ * `chatgpt` (images in the user's chatgpt.com tab), `gemini_web` (chat, Nano
+ * Banana images, and Veo video in the user's gemini.google.com tab), and
+ * `google_flow` (Nano Banana images and Veo / Omni video in the user's
+ * flow.google.com tab). The browser-tab providers run only on local installs,
  * through the NodeTool Chrome extension, and Sign in with Claude is local-only
  * too. Change this table when those change.
  */
@@ -19,7 +20,7 @@ const plans: {
 }[] = [
   { name: "ChatGPT", agent: true, images: true, video: false },
   { name: "Claude", agent: true, images: false, video: false },
-  { name: "Gemini", agent: true, images: true, video: true },
+  { name: "Google / Gemini", agent: true, images: true, video: true },
 ];
 
 const columns = [
@@ -64,8 +65,9 @@ export default function SubscriptionSection({
               </h2>
               <p className="mt-4 text-lg leading-relaxed text-slate-300">
                 Sign in with ChatGPT or Claude, and the agent runs on your
-                subscription instead of a metered API bill. Your ChatGPT and
-                Gemini plans also generate images, and Gemini generates video.
+                subscription instead of a metered API bill. ChatGPT also
+                generates images, and a Google subscription runs Gemini chat,
+                Nano Banana images, and video generation (Veo and Google Flow).
                 Those runs count against your plan&apos;s own limits.
               </p>
               <p className="mt-4 leading-relaxed text-slate-400">
@@ -129,8 +131,8 @@ export default function SubscriptionSection({
                 </table>
               </div>
               <p className="mt-4 text-sm leading-relaxed text-slate-400">
-                Subscriptions run in Studio, the desktop app. Gemini also
-                needs the{" "}
+                Subscriptions run in Studio, the desktop app. Google
+                subscriptions connect through the{" "}
                 <a
                   href="https://docs.nodetool.ai/chrome-extension"
                   className="text-blue-300 underline underline-offset-2 hover:text-blue-200 focus-ring"

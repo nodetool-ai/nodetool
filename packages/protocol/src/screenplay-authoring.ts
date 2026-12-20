@@ -11,8 +11,17 @@
  * does not depend on which surface asked for it.
  */
 
-import { cameraPresetIdsSchema } from "./creative.js";
-import type { CameraDirection, Scene, Screenplay, Shot } from "./creative.js";
+import {
+  DEFAULT_BEAT_DURATION_SECONDS,
+  cameraPresetIdsSchema
+} from "./creative.js";
+import type {
+  CameraDirection,
+  Scene,
+  Screenplay,
+  Shot,
+  StoryboardBeat
+} from "./creative.js";
 import {
   isNonBlankString,
   isNumber,
@@ -412,4 +421,161 @@ export function buildDirectorPrompt(
     "Give each shot a concrete visual action and camera direction, and set a style_bible describing the palette, light, lens, and texture applied to all shots."
   ];
   return lines.filter((line) => line.length > 0).join("\n\n");
+}
+
+// ---------------------------------------------------------------------------
+// Beat sheet authoring (Idea -> Beat Sheet -> Storyboard)
+// ---------------------------------------------------------------------------
+
+export const BEAT_SHEET_SYSTEM_PROMPT = [
+  "You are a film director outlining a concise beat sheet from the user's brief.",
+  "Return a short title and exactly the requested number of beats in chronological order.",
+  "Give each beat a 1-2 word structural label (such as Hook, Setup, Turn, Break, Spill, Flood, Climax, Resolution, Loop),",
+  "one concrete visual sentence naming any listed cast, location, prop or style references verbatim,",
+  "and a target duration_seconds.",
+  "Call the beat_sheet tool exactly once with the result."
+].join(" ");
+
+/** The tool a structured beat sheet call is forced into. */
+export const BEAT_SHEET_TOOL_NAME = "beat_sheet";
+export const BEAT_SHEET_TOOL_DESCRIPTION =
+  "Submit the beat sheet with a title and exactly the requested number of beats.";
+
+const FALLBACK_BEAT_LABELS = [
+  "Hook",
+  "Setup",
+  "Turn",
+  "Build",
+  "Climax",
+  "Resolution"
+];
+
+export interface ParsedBeatSheet {
+  title: string;
+  beats: StoryboardBeat[];
+}
+
+export function buildBeatSheetSchema(
+  beatCount: number
+): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["title", "beats"],
+    properties: {
+      title: { type: "string" },
+      beats: {
+        type: "array",
+        minItems: beatCount,
+        maxItems: beatCount,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["label", "line"],
+          properties: {
+            label: { type: "string" },
+            line: { type: "string" },
+            duration_seconds: { type: "number" }
+          }
+        }
+      }
+    }
+  };
+}
+
+export function buildBeatSheetPrompt(
+  brief: string,
+  style: string,
+  beatCount: number,
+  aspectRatio: string,
+  genre?: string
+): string {
+  const lines = [
+    `Brief:\n${brief}`,
+    genre?.trim()
+      ? `Genre:\n${genre.trim()} — let its pacing and structure guide the beats.`
+      : "",
+    style.trim() ? `Style:\n${style}` : "",
+    `Outline exactly ${beatCount} beats for a ${aspectRatio} piece.`,
+    "Keep each beat to one concrete visual sentence and a short structural label (Hook, Setup, Break, Reveal, Loop, etc.)."
+  ];
+  return lines.filter((line) => line.length > 0).join("\n\n");
+}
+
+export function parseBeatSheet(
+  raw: unknown,
+  opts: { beatCount: number; title?: string }
+): ParsedBeatSheet {
+  const obj = coerceObject(raw);
+  const beatCount = Math.max(0, Math.floor(opts.beatCount));
+  const rawBeats = Array.isArray(obj.beats) ? obj.beats : [];
+  const beats: StoryboardBeat[] = [];
+  for (let i = 0; i < Math.min(rawBeats.length, beatCount); i++) {
+    const entry = isRecord(rawBeats[i]) ? rawBeats[i] : {};
+    const line = str(entry.line).trim();
+    if (!line) {
+      continue;
+    }
+    const label =
+      optionalStr(entry.label) ??
+      FALLBACK_BEAT_LABELS[i % FALLBACK_BEAT_LABELS.length];
+    const duration = optionalNumber(entry.duration_seconds);
+    beats.push({
+      id: `beat-${i}`,
+      label,
+      line,
+      duration_seconds:
+        duration !== undefined && duration > 0
+          ? Math.round(duration * 10) / 10
+          : DEFAULT_BEAT_DURATION_SECONDS
+    });
+  }
+  return {
+    title: optionalStr(obj.title) ?? opts.title ?? "Untitled Beat Sheet",
+    beats
+  };
+}
+
+export function fallbackBeatSheet(opts: {
+  brief: string;
+  beatCount: number;
+}): ParsedBeatSheet {
+  const brief = opts.brief.trim() || "Untitled film";
+  const beatCount = Math.max(1, Math.floor(opts.beatCount));
+  const title = brief.length > 60 ? `${brief.slice(0, 60)}…` : brief;
+  const beats: StoryboardBeat[] = Array.from({ length: beatCount }, (_, i) => ({
+    id: `beat-${i}`,
+    label: FALLBACK_BEAT_LABELS[i % FALLBACK_BEAT_LABELS.length],
+    line: `${brief} — beat ${i + 1} of ${beatCount}`,
+    duration_seconds: DEFAULT_BEAT_DURATION_SECONDS
+  }));
+  return { title, beats };
+}
+
+/**
+ * Link beats to generated shots after turning a beat sheet into a storyboard.
+ * Preserves any existing `shot_id` that still exists in `shots`, and pairs the
+ * rest by order so every beat stays connected to its shot on the board.
+ */
+export function linkBeatsToShots(
+  beats: readonly StoryboardBeat[],
+  shots: readonly Pick<Shot, "id">[]
+): StoryboardBeat[] {
+  if (beats.length === 0 || shots.length === 0) {
+    return [...beats];
+  }
+  const shotIds = new Set(shots.map((shot) => shot.id));
+  let changed = false;
+  const next = beats.map((beat, index) => {
+    if (beat.shot_id && shotIds.has(beat.shot_id)) {
+      return beat;
+    }
+    const paired = shots[index]?.id ?? null;
+    if (paired === (beat.shot_id ?? null)) {
+      return beat;
+    }
+    changed = true;
+    return { ...beat, shot_id: paired };
+  });
+  return changed ? next : [...beats];
 }

@@ -583,6 +583,11 @@ interface TimelineEditorProps {
    * then carries the tab title and the View/Edit switch.
    */
   tab?: WorkspaceTab;
+  /**
+   * Hide the top TimelineDocumentBar when embedded inside another surface's
+   * mode shell (such as the Storyboard editor's Cut tab).
+   */
+  embedded?: boolean;
 }
 
 /** Keeps the linked script loaded and reconciled into this timeline. */
@@ -594,7 +599,8 @@ const LinkedScriptSync: React.FC<{ scriptId: string }> = ({ scriptId }) => {
 const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   sequenceId: sequenceIdProp,
   active = true,
-  tab
+  tab,
+  embedded = false
 }) => {
   const { t } = useTranslation();
   const { sequenceId: sequenceIdParam } = useParams<{ sequenceId: string }>();
@@ -1562,7 +1568,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     <TimelineDockContext.Provider value={dock}>
     <TimelineSimpleModeContext.Provider value={simpleMode}>
     <FlexColumn fullWidth fullHeight css={editorStyles(theme)}>
-      {documentBar}
+      {!embedded && documentBar}
       {conflictBanner}
       {linkedScriptId ? <LinkedScriptSync scriptId={linkedScriptId} /> : null}
       {/* The guided video flow's landing strip: progress, retries and next
