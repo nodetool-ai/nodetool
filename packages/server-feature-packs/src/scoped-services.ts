@@ -13,7 +13,7 @@ function isHostBrowserEnabled(): boolean {
 }
 
 interface CdpInterceptClient {
-  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  send(method: string, params?: Record<string, unknown>): Promise<void>;
   on(event: string, listener: (params: Record<string, unknown>) => void): void;
 }
 
@@ -235,10 +235,14 @@ export function isolatedBrowserService<Client>(runtime: {
         const cdp = session.client;
         cdp.on('Fetch.requestPaused', (params) => {
           const requestId = typeof params.requestId === 'string' ? params.requestId : '';
-          const request = typeof params.request === 'object' && params.request !== null
-            ? (params.request as Record<string, unknown>)
-            : null;
-          const requestUrl = request && typeof request.url === 'string' ? request.url : '';
+          const rawRequest = params.request;
+          const requestUrl =
+            typeof rawRequest === 'object' &&
+            rawRequest !== null &&
+            'url' in rawRequest &&
+            typeof rawRequest.url === 'string'
+              ? rawRequest.url
+              : '';
           if (!requestId) { return; }
           void isSafePublicBrowserRequestUrl(requestUrl)
             .then((safe) =>
