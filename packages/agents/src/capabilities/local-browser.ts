@@ -8,8 +8,8 @@
  * loaded, and no browser is required, until a screenshot is actually taken.
  */
 
-import { lookup } from "node:dns/promises";
-import { isBlockedIpLiteral, isSafePublicHttpsUrl } from "@nodetool-ai/runtime";
+import { isSafePublicHttpsUrl } from "@nodetool-ai/runtime";
+import { assertResolvedHostAllowed } from "../network-guard.js";
 
 /** The `chrome-remote-interface` client — its published types are `any`. */
 type CDPClient = any;
@@ -46,21 +46,15 @@ export async function isAllowedScreenshotUrl(rawUrl: string): Promise<boolean> {
   if (!isSafePublicHttpsUrl(rawUrl)) {
     return false;
   }
-  let hostname: string;
+  let parsed: URL;
   try {
-    hostname = new URL(rawUrl).hostname;
+    parsed = new URL(rawUrl);
   } catch {
     return false;
   }
-  if (!hostname) {
-    return false;
-  }
   try {
-    const records = await lookup(hostname, { all: true, verbatim: true });
-    if (records.length === 0) {
-      return false;
-    }
-    return records.every((rec) => !isBlockedIpLiteral(rec.address));
+    await assertResolvedHostAllowed(parsed);
+    return true;
   } catch {
     return false;
   }

@@ -1423,7 +1423,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     redirects: "none",
     dnsRebinding: "resolve-and-check",
     policy: "guarded",
-    guardedBy: ["isSafePublicHttpsUrl", "isBlockedIpLiteral"],
+    guardedBy: ["isSafePublicHttpsUrl", "assertResolvedHostAllowed"],
     note: "Validates initial URL and CDP Fetch.requestPaused requests against public HTTPS and DNS-resolved public IPs when auth is enforced."
   },
   guardedMedia(
