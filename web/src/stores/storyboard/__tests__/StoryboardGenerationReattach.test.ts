@@ -199,7 +199,7 @@ describe("a board closed mid-batch and reopened", () => {
 
     // 2. A fresh session: no rows, only what localStorage rehydrated.
     resetGeneration();
-    const rehydrated = JSON.parse(written as string).state;
+    const rehydrated = JSON.parse(written ?? "").state;
     useStoryboardGenerationStore.setState({
       pendingJobs: rehydrated.pendingJobs,
       durationSamples: rehydrated.durationSamples
@@ -331,7 +331,7 @@ describe("a board reopened after a reload", () => {
         shot: target,
         board
       });
-    const written = localStorage.getItem(STORAGE_KEY) as string;
+    const written = localStorage.getItem(STORAGE_KEY) ?? "";
     resetGeneration();
     const rehydrated = JSON.parse(written).state;
     useStoryboardGenerationStore.setState({
@@ -376,7 +376,7 @@ describe("a board reopened after a reload", () => {
         { shot: target, board }
       );
     }
-    const written = localStorage.getItem(STORAGE_KEY) as string;
+    const written = localStorage.getItem(STORAGE_KEY) ?? "";
     resetGeneration();
     useStoryboardGenerationStore.setState({
       pendingJobs: JSON.parse(written).state.pendingJobs

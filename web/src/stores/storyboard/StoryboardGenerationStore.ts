@@ -960,7 +960,10 @@ export const useStoryboardGenerationStore =
         version: 2,
         storage: createJSONStorage(() => localStorage),
         migrate: (persistedState) => {
-          const state = (persistedState ?? {}) as Partial<StoryboardGenerationStoreState>;
+          // SAFETY: zustand types persisted state as unknown. It is read from
+          // localStorage, so every field is optional and defaulted below.
+          const state = (persistedState ??
+            {}) as Partial<StoryboardGenerationStoreState>;
           return {
             ...state,
             pendingJobs: state.pendingJobs ?? {},
@@ -1323,6 +1326,7 @@ const settleShotAsset = (
       variationIndex: number;
       productionSnapshot: CompiledProductionCandidate["snapshot"];
     } = {
+      // SAFETY: a production candidate is a clip render, so ref is a VideoRef.
       ...(ref as VideoRef),
       candidateId: production.identity.candidateId,
       batchId: production.identity.batchId,
@@ -1414,6 +1418,8 @@ const settleShotAsset = (
     return;
   }
   if (context.kind === "keyframe") {
+    // SAFETY: a keyframe context is rendered by an image model, so ref is an
+    // ImageRef.
     const keyframe: KeyframeVersion = { ...(ref as ImageRef) };
     if (renderInputs) {
       keyframe.render_inputs = renderInputs;
@@ -1439,6 +1445,8 @@ const settleShotAsset = (
     }
     return;
   }
+  // SAFETY: every context left after the keyframe branch renders a clip, so
+  // ref is a VideoRef.
   const clip: ClipVersion = { ...(ref as VideoRef) };
   if (renderInputs) {
     clip.render_inputs = renderInputs;
@@ -1564,11 +1572,13 @@ const handleShotJobMessage = (
   }
 
   if (message.type === "rpc_response") {
+    // SAFETY: WebSocketMessage is an open union keyed by `type`. The
+    // rpc_response branch is the generate_media reply, whose shape is
+    // DirectGenRpcResponse.
     const response = message as DirectGenRpcResponse;
-    const assetIds = Array.isArray(response.result?.asset_ids)
-      ? (response.result!.asset_ids as unknown[]).filter(
-          (v): v is string => typeof v === "string"
-        )
+    const rawAssetIds = response.result?.asset_ids;
+    const assetIds = Array.isArray(rawAssetIds)
+      ? rawAssetIds.filter((v): v is string => typeof v === "string")
       : [];
     settleDirectShotJob(requestId, context, {
       assetIds,

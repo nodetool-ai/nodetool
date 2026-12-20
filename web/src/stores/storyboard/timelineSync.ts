@@ -33,6 +33,8 @@ import {
 export function invalidateTimelineGetQuery(id: string): void {
   queryClient.invalidateQueries({
     predicate: (query) => {
+      // SAFETY: tRPC's React-Query integration keys queries as
+      // [path segments, { input, type }].
       const [path, opts] = query.queryKey as [
         string[] | undefined,
         { input?: unknown } | undefined
@@ -40,6 +42,7 @@ export function invalidateTimelineGetQuery(id: string): void {
       if (!Array.isArray(path) || path[0] !== "timeline" || path[1] !== "get") {
         return false;
       }
+      // SAFETY: the timeline.get input is { id }, per the tRPC router.
       const input = opts?.input as { id?: string } | undefined;
       return input?.id === id;
     }
@@ -68,7 +71,7 @@ export async function syncShotClipToTimeline(
     if (!activeAssetId) return false;
     try {
       const sequence = await trpcClient.timeline.get.query({ id: timelineId });
-      const clips = sequence.clips as TimelineClip[];
+      const clips = sequence.clips;
       const next = retargetShotSourceClips(clips, {
         boardId,
         shotId,

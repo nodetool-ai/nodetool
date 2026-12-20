@@ -677,7 +677,7 @@ const sameShots = (a: readonly Shot[], b: readonly Shot[]): boolean =>
  * their shots while leaving unlinked beats in place.
  */
 const syncBeatsAfterStructural = (
-  beats: readonly StoryboardBeat[] | undefined,
+  beats: StoryboardBeat[] | undefined,
   nextShots: readonly Shot[]
 ): StoryboardBeat[] | undefined => {
   if (!beats || beats.length === 0) {
@@ -714,14 +714,14 @@ const syncBeatsAfterStructural = (
       reordered[pos] = sortedLinked[idx];
     }
   });
-  return changed ? reordered : (beats as StoryboardBeat[]);
+  return changed ? reordered : beats;
 };
 
 /**
  * Propagate editable shot fields back onto any beat linked to `shotId`.
  */
 const syncBeatsAfterShotPatch = (
-  beats: readonly StoryboardBeat[] | undefined,
+  beats: StoryboardBeat[] | undefined,
   shotId: string,
   patch: Partial<Shot>
 ): StoryboardBeat[] | undefined => {
@@ -734,7 +734,7 @@ const syncBeatsAfterShotPatch = (
     patch.duration_seconds === undefined &&
     patch.entity_ids === undefined
   ) {
-    return beats as StoryboardBeat[];
+    return beats;
   }
   let changed = false;
   const next = beats.map((beat) => {
@@ -770,7 +770,7 @@ const syncBeatsAfterShotPatch = (
     }
     return updated;
   });
-  return changed ? next : (beats as StoryboardBeat[]);
+  return changed ? next : beats;
 };
 
 const hasShotRenderedMedia = (shot: Shot): boolean =>
@@ -867,6 +867,8 @@ const patchShot = (
     patch.status !== undefined &&
     patch.status !== "failed" &&
     target.failure_reason !== undefined;
+  // SAFETY: Object.keys types keys as string[]. The keys come from a
+  // Partial<Shot>, so each one names a Shot field.
   const keys = Object.keys(patch) as Array<keyof Shot>;
   const unchanged = keys.every((k) =>
     k === "still_model" || k === "clip_model"
@@ -1866,10 +1868,9 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           return null;
         }
         const remaining = versions.filter((_, i) => i !== versionIndex);
-        const selectedIndex = target.keyframe
-          ? versions.findIndex((v) =>
-              sameMediaRef(v, target.keyframe as ImageRef)
-            )
+        const selectedKeyframe = target.keyframe;
+        const selectedIndex = selectedKeyframe
+          ? versions.findIndex((v) => sameMediaRef(v, selectedKeyframe))
           : -1;
         const removedSelected = selectedIndex === versionIndex;
         let nextKeyframe: ImageRef | null | undefined;
@@ -1944,8 +1945,9 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           return null;
         }
         const remaining = versions.filter((_, i) => i !== versionIndex);
-        const selectedIndex = target.clip
-          ? versions.findIndex((v) => sameMediaRef(v, target.clip as VideoRef))
+        const selectedClip = target.clip;
+        const selectedIndex = selectedClip
+          ? versions.findIndex((v) => sameMediaRef(v, selectedClip))
           : -1;
         const removedSelected = selectedIndex === versionIndex;
         let nextClip: VideoRef | null | undefined;
@@ -2219,6 +2221,8 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           if (!target) {
             return null;
           }
+          // SAFETY: Object.keys types keys as string[]. The keys come from a
+          // ScenePatch, so each one names a ScenePatch field.
           const keys = Object.keys(patch) as Array<keyof ScenePatch>;
           if (keys.every((k) => Object.is(target[k], patch[k]))) {
             return null;
@@ -2356,6 +2360,9 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
 try {
   const legacy = localStorage.getItem("storyboard-boards");
   if (legacy) {
+    // SAFETY: JSON.parse returns any. The blob was written by this store's
+    // earlier persist middleware, and the surrounding try/catch handles a
+    // corrupt or differently shaped one.
     const parsed = JSON.parse(legacy) as {
       state?: { boards?: Record<string, StoryboardBoard> };
     };
