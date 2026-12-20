@@ -50,7 +50,10 @@ const SpeedDisplay: React.FC<SpeedDisplayProps> = ({
         left: 0,
         top: 0,
         backgroundColor: "var(--color-background-paper)",
-        color: theme.vars.palette.text.primary,
+        color:
+          theme.vars?.palette?.text?.primary ??
+          theme.palette?.text?.primary ??
+          "var(--palette-text-primary)",
         padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
         borderRadius: ".5em",
         fontSize: "var(--fontSizeSmall)",
