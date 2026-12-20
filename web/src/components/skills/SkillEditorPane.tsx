@@ -375,17 +375,41 @@ const SkillEditorPane = ({
     void loadMonacoIfNeeded();
   }, [loadMonacoIfNeeded]);
 
+  const initialVersionRef = useRef<number>(1);
+  const maxAlternativeVersionRef = useRef<number>(1);
+
   const updateHistoryState = useCallback(() => {
-    const model = editorRef.current?.getModel();
-    const alt = model?.getAlternativeVersionId() ?? 1;
-    const ver = model?.getVersionId() ?? 1;
-    setCanUndo(alt < ver);
-    setCanRedo(alt > ver);
+    const model = editorRef.current?.getModel() as
+      | (monaco.editor.ITextModel & {
+          canUndo?: () => boolean;
+          canRedo?: () => boolean;
+        })
+      | null
+      | undefined;
+    if (!model) {
+      setCanUndo(false);
+      setCanRedo(false);
+      return;
+    }
+    if (typeof model.canUndo === "function" && typeof model.canRedo === "function") {
+      setCanUndo(model.canUndo());
+      setCanRedo(model.canRedo());
+      return;
+    }
+    const alt = model.getAlternativeVersionId();
+    if (alt > maxAlternativeVersionRef.current) {
+      maxAlternativeVersionRef.current = alt;
+    }
+    setCanUndo(alt > initialVersionRef.current);
+    setCanRedo(alt < maxAlternativeVersionRef.current);
   }, []);
 
   const handleEditorMount = useCallback(
     (editor: monaco.editor.IStandaloneCodeEditor) => {
       editorRef.current = editor;
+      const initialAlt = editor.getModel()?.getAlternativeVersionId() ?? 1;
+      initialVersionRef.current = initialAlt;
+      maxAlternativeVersionRef.current = initialAlt;
       updateHistoryState();
       editor.onDidChangeModelContent(updateHistoryState);
     },

@@ -16,6 +16,7 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
 import { usesStreamInputContract } from "@nodetool-ai/node-sdk/code-body";
 
+import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
   Chip,
@@ -93,9 +94,16 @@ const CaseReport = ({ report }: { report: JsScriptTestCaseReport }) => {
       </Text>
     </FlexRow>
     {report.error && (
-      <AlertBanner severity="error" compact>
+      <ErrorBanner
+        compact
+        report={{
+          source: "operation-failure",
+          summary: `Script test failed: ${report.name}`,
+          errorText: report.error
+        }}
+      >
         {report.error}
-      </AlertBanner>
+      </ErrorBanner>
     )}
     {report.mismatches.map((mismatch, index) => (
       <Mono key={index}>
@@ -269,9 +277,16 @@ const JsScriptRunConsole = ({
                 </Text>
               </FlexRow>
               {lastRun.error && (
-                <AlertBanner severity="error" compact>
+                <ErrorBanner
+                  compact
+                  report={{
+                    source: "operation-failure",
+                    summary: "JS script run failed",
+                    errorText: lastRun.error
+                  }}
+                >
                   {lastRun.error}
-                </AlertBanner>
+                </ErrorBanner>
               )}
               {lastRun.logs.length > 0 && (
                 <>

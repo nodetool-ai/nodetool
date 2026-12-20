@@ -202,12 +202,23 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
     []
   );
 
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
   // Handle stop marker drag using data attribute to avoid creating new functions in map
   const handleStopMarkerMouseDown = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
       const container = event.currentTarget.parentElement;
       const indexStr = event.currentTarget.dataset.stopIndex;
       if (!container || indexStr === undefined) { return; }
+
+      dragCleanupRef.current?.();
 
       const index = parseInt(indexStr, 10);
       setSelectedStopIndex(index);
@@ -219,11 +230,19 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
         handleStopPositionChange(index, position);
       };
 
-      const handleMouseUp = () => {
+      const cleanup = () => {
         document.removeEventListener("mousemove", handleMouseMove);
         document.removeEventListener("mouseup", handleMouseUp);
+        if (dragCleanupRef.current === cleanup) {
+          dragCleanupRef.current = null;
+        }
       };
 
+      const handleMouseUp = () => {
+        cleanup();
+      };
+
+      dragCleanupRef.current = cleanup;
       document.addEventListener("mousemove", handleMouseMove);
       document.addEventListener("mouseup", handleMouseUp);
     },

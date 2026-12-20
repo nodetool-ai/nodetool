@@ -10,8 +10,8 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 
+import ErrorBanner from "../support/ErrorBanner";
 import {
-  AlertBanner,
   Caption,
   DropZone,
   FlexColumn,
@@ -123,9 +123,16 @@ const EffectSourcePicker = ({
         iconVariant="file"
       />
       {error ? (
-        <AlertBanner severity="error" compact>
+        <ErrorBanner
+          compact
+          report={{
+            source: "operation-failure",
+            summary: "Effect source upload failed",
+            errorText: error
+          }}
+        >
           {error}
-        </AlertBanner>
+        </ErrorBanner>
       ) : null}
     </FlexColumn>
   );

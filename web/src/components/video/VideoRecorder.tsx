@@ -11,9 +11,9 @@ import {
   Box,
   BORDER_RADIUS,
   SPACING,
-  getSpacingPx,
-  Z_INDEX
+  getSpacingPx
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import SettingsInputComponentIcon from "@mui/icons-material/SettingsInputComponent";
 import {
   VideoRecorderProps,
@@ -113,7 +113,7 @@ const VideoRecorder = ({
         position: "relative",
         maxWidth: "200px",
         fontSize: theme.fontSizeSmaller,
-        color: theme.vars.palette.grey[200]
+        color: theme.vars.palette.text.secondary
       },
       ".device-select": {
         marginTop: getSpacingPx(SPACING.md),
@@ -122,9 +122,9 @@ const VideoRecorder = ({
         },
         "& .custom-select": {
           backgroundColor: theme.vars.palette.action.selected,
-          color: theme.vars.palette.grey[100],
+          color: theme.vars.palette.text.primary,
           borderRadius: BORDER_RADIUS.sm,
-          border: `1px solid ${theme.vars.palette.grey[600]}`
+          border: `1px solid ${theme.vars.palette.divider}`
         },
         "& .select-header": {
           padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`
@@ -212,7 +212,18 @@ const VideoRecorder = ({
           <SettingsInputComponentIcon className="toggle-off" />
         )}
       </EditorButton>
-      {error && <div className="error">{error}</div>}
+      {error && (
+        <ErrorBanner
+          compact
+          report={{
+            source: "operation-failure",
+            summary: "Video recorder error",
+            errorText: error
+          }}
+        >
+          {error}
+        </ErrorBanner>
+      )}
 
       {isPreviewing && (
         <video
@@ -234,7 +245,7 @@ const VideoRecorder = ({
                 weight={600}
                 sx={{
                   margin: `0 0 ${getSpacingPx(SPACING.md)} 0`,
-                  color: "var(--palette-grey-100)"
+                  color: theme.vars.palette.text.primary
                 }}
               >
                 {t("screen_timeline.video.camera")}
@@ -259,14 +270,10 @@ const VideoRecorder = ({
               size="small"
               sx={{
                 fontSize: "var(--fontSizeSmall)",
-                position: "absolute",
                 backgroundColor: "var(--palette-warning-main)",
-                color: "var(--palette-grey-900)",
+                color: theme.vars.palette.warning.contrastText,
                 padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-                borderRadius: BORDER_RADIUS.xs,
-                zIndex: Z_INDEX.overlay,
-                top: "0.5em",
-                left: "0.5em"
+                borderRadius: BORDER_RADIUS.xs
               }}
             >
               {t("screen_timeline.video.noVideoDevices")}
@@ -280,7 +287,7 @@ const VideoRecorder = ({
                 weight={600}
                 sx={{
                   margin: `${getSpacingPx(SPACING.xl)} 0 ${getSpacingPx(SPACING.md)} 0`,
-                  color: "var(--palette-grey-100)"
+                  color: theme.vars.palette.text.primary
                 }}
               >
                 {t("screen_timeline.video.microphone")}

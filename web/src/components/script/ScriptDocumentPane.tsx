@@ -17,6 +17,7 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import MicNoneIcon from "@mui/icons-material/MicNone";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import ErrorBanner from "../support/ErrorBanner";
 import {
   FlexColumn,
   FlexRow,
@@ -1188,24 +1189,33 @@ const ScriptDocumentPane = ({
       <VoicingStrip scriptId={scriptId} readOnly={readOnly} />
 
       {!readOnly && voiceAllError && (
-        <AlertBanner
-          severity="error"
+        <ErrorBanner
           compact
-          onClose={() => setVoiceAllError(null)}
+          onDismiss={() => setVoiceAllError(null)}
           sx={{ marginX: SPACING.md }}
+          report={{
+            source: "operation-failure",
+            summary: "Voice all failed",
+            errorText: voiceAllError
+          }}
         >
           {voiceAllError}
-        </AlertBanner>
+        </ErrorBanner>
       )}
 
       {!readOnly && assembleError && (
-        <AlertBanner
-          severity="error"
+        <ErrorBanner
           compact
+          onDismiss={() => setAssembleError(null)}
           sx={{ marginX: SPACING.md }}
+          report={{
+            source: "operation-failure",
+            summary: "Assemble failed",
+            errorText: assembleError
+          }}
         >
           {assembleError}
-        </AlertBanner>
+        </ErrorBanner>
       )}
 
       <FlexColumn

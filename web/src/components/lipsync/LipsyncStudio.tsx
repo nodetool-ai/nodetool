@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
 import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
+import ErrorBanner from "../support/ErrorBanner";
 import {
-  AlertBanner,
   Caption,
   Checkbox,
   EditorButton,
@@ -253,9 +253,15 @@ export default function LipsyncStudio() {
             />
           )}
           {state.status === "failed" && (
-            <AlertBanner severity="error">
+            <ErrorBanner
+              report={{
+                source: "operation-failure",
+                summary: "Lipsync render failed",
+                errorText: state.error
+              }}
+            >
               {t("lipsync.failed", { reason: state.error })}
-            </AlertBanner>
+            </ErrorBanner>
           )}
           {state.completedInputs && (
             <OpenGraphAsWorkflow

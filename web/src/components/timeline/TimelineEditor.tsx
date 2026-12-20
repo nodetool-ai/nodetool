@@ -1886,16 +1886,15 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         actions={exportDialogActions}
       >
         {exportError != null ? (
-          <FlexColumn gap={SPACING.md}>
-            <AlertBanner severity="error">{exportError}</AlertBanner>
-            <ReportBugButton
-              context={{
-                source: "operation-failure",
-                summary: t("i18n-next25.timeline.export.timelineFailed"),
-                errorText: exportError
-              }}
-            />
-          </FlexColumn>
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: t("i18n-next25.timeline.export.timelineFailed"),
+              errorText: exportError
+            }}
+          >
+            {exportError}
+          </ErrorBanner>
         ) : (
           <FlexColumn gap={SPACING.xs}>
             <ProgressBar

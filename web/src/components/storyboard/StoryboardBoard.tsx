@@ -2510,7 +2510,15 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Text>
                 {t("screens4_20.storyboardBoard.downloadOlderVersionNotice")}
               </Text>
-              <AlertBanner severity="error">{downloadFallbackError}</AlertBanner>
+              <ErrorBanner
+                report={{
+                  source: "operation-failure",
+                  summary: "Storyboard download fallback error",
+                  errorText: downloadFallbackError ?? undefined
+                }}
+              >
+                {downloadFallbackError}
+              </ErrorBanner>
             </FlexColumn>
           </Dialog>
 

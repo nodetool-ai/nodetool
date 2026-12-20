@@ -21,6 +21,7 @@ import {
 import type { Entity, Shot, ShotModelRef } from "@nodetool-ai/protocol";
 import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 
+import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
   Box,
@@ -151,7 +152,17 @@ const ComfyWorkflowNote: React.FC<{
           )}
         </EditorButton>
       )}
-      {error && <AlertBanner severity="error">{error}</AlertBanner>}
+      {error && (
+        <ErrorBanner
+          report={{
+            source: "operation-failure",
+            summary: "Failed to open ComfyUI workflow",
+            errorText: error
+          }}
+        >
+          {error}
+        </ErrorBanner>
+      )}
     </FlexColumn>
   );
 };
@@ -663,7 +674,12 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
                 </FlexColumn>
               </FormField>
               {tooManyReferences && (
-                <AlertBanner severity="error">
+                <ErrorBanner
+                  report={{
+                    source: "operation-failure",
+                    summary: "Too many reference images selected"
+                  }}
+                >
                   {t("screens4_14.storyboard.sceneClip.blockers.imageLimit", {
                     imageCount: new Intl.NumberFormat(i18n.language).format(
                       selectedReferenceAssets.length
@@ -675,7 +691,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
                       selectedReferenceAssets.length - ONE_TAKE_MAX_IMAGES
                     )
                   })}
-                </AlertBanner>
+                </ErrorBanner>
               )}
             </FormSection>
             <FormField
@@ -747,9 +763,14 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
           </FormField>
         )}
         {isClip && needsStill ? (
-          <AlertBanner severity="error">
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "Still image required before rendering clip"
+            }}
+          >
             {t("i18n-cont-storyboard-04.storyboard.shotRender.stillRequired")}
-          </AlertBanner>
+          </ErrorBanner>
         ) : (
           <RenderCostSummary estimate={estimate} />
         )}
