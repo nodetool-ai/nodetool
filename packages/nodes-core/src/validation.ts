@@ -1,9 +1,10 @@
 import { Graph } from '@nodetool-ai/execution-core';
 import { TypeMetadata } from '@nodetool-ai/protocol';
-import type { CoreNodeDefinition, ValidationIssue } from './index.js';
+import type { CoreNodeDefinition, SavedGraph, ValidationIssue } from './index.js';
+import { isBoolean, isModelReference, isNumber, isText } from './values.js';
 
 /** Validates the saved graph without executing nodes or dropping unavailable data. */
-export function validateCoreGraph(graph: unknown, definitions: ReadonlyMap<string,CoreNodeDefinition>, nodeFeatures: Readonly<Record<string,readonly string[]>> = {}): ValidationIssue[] {
+export function validateCoreGraph(graph: SavedGraph, definitions: ReadonlyMap<string,CoreNodeDefinition>, nodeFeatures: Readonly<Record<string,readonly string[]>> = {}): ValidationIssue[] {
   let parsed: Graph;
   try { parsed = Graph.fromDict(graph,{skipErrors:false,allowUndefinedProperties:true}); }
   catch (error) { return [{code:'INVALID_GRAPH',message:error instanceof Error ? error.message : String(error)}]; }
@@ -45,13 +46,13 @@ export function validateCoreGraph(graph: unknown, definitions: ReadonlyMap<strin
     const definition=definitions.get(node.type);
     for(const property of definition?.required ?? []) {
       const value=node.properties?.[property];
-      const unselectedModel = property === 'model' && typeof value === 'object' && value !== null && (!('id' in value) || typeof value.id !== 'string' || value.id.length === 0);
+      const unselectedModel = property === 'model' && isModelReference(value) && !(isText(value.id) && value.id.length > 0);
       if(!incoming.get(node.id)?.has(property) && (value===undefined || value===null || value==='' || unselectedModel)) { issues.push({nodeId:node.id,code:'MISSING_PROPERTY',message:`Missing required property: ${node.type}.${property}`}); }
     }
     for(const [property,type] of Object.entries(definition?.type.propertyTypes ?? {})) {
       const value=node.properties?.[property];
       if(value===null || value===undefined){continue;}
-      const valid=type==='str' ? typeof value==='string' : type==='bool' ? typeof value==='boolean' : type==='int' ? typeof value==='number' && Number.isInteger(value) : type==='float' ? typeof value==='number' && Number.isFinite(value) : true;
+      const valid=type==='str' ? isText(value) : type==='bool' ? isBoolean(value) : type==='int' ? isNumber(value) && Number.isInteger(value) : type==='float' ? isNumber(value) && Number.isFinite(value) : true;
       if(!valid) { issues.push({nodeId:node.id,code:'INVALID_PROPERTY',message:`Property ${node.type}.${property} must be ${type}`}); }
     }
   }
