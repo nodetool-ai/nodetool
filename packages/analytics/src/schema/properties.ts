@@ -43,6 +43,59 @@ export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 export const VIEWPORT_CLASSES = ["phone", "tablet", "desktop"] as const;
 export type ViewportClass = (typeof VIEWPORT_CLASSES)[number];
 
+/**
+ * The primary subtag of the language the browser or operating system asks
+ * for, such as `de` from `de-AT`. The app's own interface languages are listed,
+ * plus a few more that are common on the web. Any other language is `other`.
+ * Never a region subtag, a script or the full list of preferred languages.
+ */
+export const UI_LANGUAGES = [
+  "ar",
+  "cs",
+  "da",
+  "de",
+  "en",
+  "es",
+  "fi",
+  "fr",
+  "he",
+  "hi",
+  "hu",
+  "id",
+  "it",
+  "ja",
+  "ko",
+  "nb",
+  "nl",
+  "pl",
+  "pt",
+  "ro",
+  "ru",
+  "sv",
+  "th",
+  "tr",
+  "uk",
+  "vi",
+  "zh",
+  "other"
+] as const;
+export type UiLanguage = (typeof UI_LANGUAGES)[number];
+
+/**
+ * The continent of the device's time zone, from the first part of its IANA
+ * name (`Europe/Berlin` is `europe`). Ocean, polar and UTC zones are `other`.
+ * Never a country, a city or the time zone itself.
+ */
+export const TIME_ZONE_REGIONS = [
+  "africa",
+  "americas",
+  "asia",
+  "europe",
+  "oceania",
+  "other"
+] as const;
+export type TimeZoneRegion = (typeof TIME_ZONE_REGIONS)[number];
+
 /** Where product analytics was turned on: the one-time prompt or Settings → Privacy. */
 export const CONSENT_SURFACES = ["prompt", "settings"] as const;
 export type ConsentSurface = (typeof CONSENT_SURFACES)[number];

@@ -9410,6 +9410,7 @@
       "collectedItems": [
         "Welk soort app heeft de gebeurtenis verzonden (cloud, desktop, lokaal internet), de app-versie en de besturingssysteemfamilie.",
         "Dat de app is gestart, een workflow is gemaakt of een workflow is uitgevoerd.",
+        "De taal die uw browser of computer vraagt, zoals Duits, en het werelddeel van uw tijdzone, zoals Europa. Nooit uw land, uw stad of uw exacte tijdzone.",
         "Voor een run: lokaal of in de cloud, telt het knooppunt als een bereik (zoals 6-20), de duur als een bereik en voor een fout een categorie zoals provider of time-out.",
         "Voor een eerste sessie: dat de startkeuzes zijn getoond, welke is gekozen, het soort eerste resultaat (zoals chat of storyboard) met de tijd ernaartoe als bereik, en de schermklasse (telefoon, tablet of desktop).",
         "Welke soorten tabbladen, pagina’s en panelen in een sessie zijn geopend, zoals een tijdlijn, Instellingen of de inspector, elk één keer per sessie geteld. Nooit welk document of project.",

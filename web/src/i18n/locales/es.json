@@ -9548,6 +9548,7 @@
       "collectedItems": [
         "Qué tipo de aplicación envió el evento (nube, escritorio, web local), la versión de la aplicación y la familia del sistema operativo.",
         "Que se inició la aplicación, se creó un flujo de trabajo o se ejecutó un flujo de trabajo.",
+        "El idioma que solicita su navegador o equipo, como alemán, y el continente de su zona horaria, como Europa. Nunca su país, su ciudad ni su zona horaria exacta.",
         "Para una ejecución: local o en la nube, el nodo cuenta como un rango (como 6 a 20), la duración como un rango y, para una falla, una categoría como proveedor o tiempo de espera.",
         "En una primera sesión: que se mostraron las opciones de inicio, cuál se eligió, el tipo del primer resultado (como chat o storyboard) con el tiempo hasta él como rango y la clase de pantalla (teléfono, tableta o escritorio).",
         "Qué tipos de pestañas, páginas y paneles se abrieron en una sesión, como una línea de tiempo, Ajustes o el inspector, cada uno contado una vez por sesión. Nunca qué documento o proyecto.",

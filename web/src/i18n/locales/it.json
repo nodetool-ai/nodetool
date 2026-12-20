@@ -9548,6 +9548,7 @@
       "collectedItems": [
         "Che tipo di app ha inviato l'evento (Cloud, desktop, web locale), la versione dell'app e la famiglia del sistema operativo.",
         "Che l'app è stata avviata, è stato creato un flusso di lavoro o è stato eseguito un flusso di lavoro.",
+        "La lingua richiesta dal tuo browser o computer, ad esempio il tedesco, e il continente del tuo fuso orario, ad esempio l’Europa. Mai il tuo paese, la tua città o il tuo fuso orario esatto.",
         "Per un'esecuzione: locale o cloud, il nodo conta come un intervallo (ad esempio 6–20), la durata come un intervallo e in caso di errore una categoria come provider o timeout.",
         "Per una prima sessione: che le scelte iniziali sono state mostrate, quale è stata scelta, il tipo del primo risultato (come chat o storyboard) con il tempo per arrivarci come intervallo e la classe di schermo (telefono, tablet o desktop).",
         "Quali tipi di schede, pagine e pannelli sono stati aperti in una sessione, come una timeline, le Impostazioni o l’ispettore, ciascuno contato una volta per sessione. Mai quale documento o progetto.",

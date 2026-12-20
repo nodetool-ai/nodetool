@@ -3,8 +3,11 @@ import type {
   DurationBucket,
   ErrorCategory,
   NodeCountBucket,
+  TimeZoneRegion,
+  UiLanguage,
   ViewportClass
 } from "../schema/properties.js";
+import { UI_LANGUAGES } from "../schema/properties.js";
 
 export function bucketNodeCount(count: number): NodeCountBucket {
   if (!Number.isFinite(count) || count <= 0) return "0";
@@ -28,6 +31,58 @@ export function bucketViewport(width: number): ViewportClass {
   if (!Number.isFinite(width) || width < 600) return "phone";
   if (width < 1024) return "tablet";
   return "desktop";
+}
+
+/**
+ * Other tags for a listed language: Norwegian Bokmål's siblings, and the old
+ * codes some browsers still report for Hebrew and Indonesian.
+ */
+const LANGUAGE_ALIASES: Readonly<Record<string, UiLanguage>> = {
+  no: "nb",
+  nn: "nb",
+  iw: "he",
+  in: "id"
+};
+
+/**
+ * Reduce a BCP 47 language tag such as `de-AT` or `zh-Hant-TW` to its primary
+ * subtag, then to a value of `UI_LANGUAGES`. The rest of the tag is dropped
+ * here and never leaves the process.
+ */
+export function bucketLanguage(tag: string | null | undefined): UiLanguage {
+  if (typeof tag !== "string") return "other";
+  const primary = tag.trim().toLowerCase().split(/[-_]/)[0] ?? "";
+  const language = LANGUAGE_ALIASES[primary] ?? primary;
+  return (UI_LANGUAGES as readonly string[]).includes(language)
+    ? (language as UiLanguage)
+    : "other";
+}
+
+const TIME_ZONE_AREAS: Readonly<Record<string, TimeZoneRegion>> = {
+  africa: "africa",
+  america: "americas",
+  brazil: "americas",
+  canada: "americas",
+  chile: "americas",
+  mexico: "americas",
+  us: "americas",
+  asia: "asia",
+  europe: "europe",
+  australia: "oceania",
+  pacific: "oceania"
+};
+
+/**
+ * Reduce an IANA time zone such as `Europe/Berlin` to its continent. Only the
+ * part before the first slash is read, and the zone itself never leaves the
+ * process.
+ */
+export function bucketTimeZoneRegion(
+  timeZone: string | null | undefined
+): TimeZoneRegion {
+  if (typeof timeZone !== "string" || !timeZone.includes("/")) return "other";
+  const area = timeZone.split("/")[0]?.toLowerCase() ?? "";
+  return TIME_ZONE_AREAS[area] ?? "other";
 }
 
 export function bucketCount(count: number): CountBucket {

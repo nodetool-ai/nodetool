@@ -9548,6 +9548,7 @@
       "collectedItems": [
         "Qual tipo de app enviou o evento (nuvem, desktop, web local), a versão do app e a família de sistemas operacionais.",
         "Que o aplicativo foi iniciado, um fluxo de trabalho foi criado ou um fluxo de trabalho foi executado.",
+        "O idioma que seu navegador ou computador solicita, como alemão, e o continente do seu fuso horário, como Europa. Nunca seu país, sua cidade ou seu fuso horário exato.",
         "Para uma execução: local ou nuvem, o nó conta como um intervalo (como 6–20), a duração como um intervalo e, para uma falha, uma categoria como provedor ou tempo limite.",
         "Em uma primeira sessão: que as opções iniciais foram mostradas, qual foi escolhida, o tipo do primeiro resultado (como chat ou storyboard) com o tempo até ele como intervalo e a classe de tela (telefone, tablet ou desktop).",
         "Que tipos de abas, páginas e painéis foram abertos numa sessão, como uma linha do tempo, Configurações ou o inspetor, cada um contado uma vez por sessão. Nunca qual documento ou projeto.",

@@ -9686,6 +9686,7 @@
       "collectedItems": [
         "Jaki rodzaj aplikacji wysłał zdarzenie (chmura, komputer stacjonarny, internet lokalny), wersja aplikacji i rodzina systemów operacyjnych.",
         "Czy aplikacja została uruchomiona, utworzono przepływ pracy lub uruchomiono przepływ pracy.",
+        "Język, którego żąda Twoja przeglądarka lub komputer, na przykład niemiecki, oraz kontynent Twojej strefy czasowej, na przykład Europa. Nigdy Twój kraj, miasto ani dokładna strefa czasowa.",
         "W przypadku uruchomienia: lokalnego lub w chmurze, liczba węzłów jako zakres (np. 6–20), czas trwania jako zakres, a w przypadku awarii jako kategoria, np. dostawca lub limit czasu.",
         "W pierwszej sesji: że pokazano propozycje na start, którą wybrano, rodzaj pierwszego wyniku (na przykład czat lub storyboard) z czasem do niego jako przedziałem oraz klasę ekranu (telefon, tablet lub komputer).",
         "Jakie rodzaje kart, stron i paneli otwarto w sesji, na przykład oś czasu, Ustawienia lub inspektor, każdy liczony raz na sesję. Nigdy który dokument ani projekt.",
