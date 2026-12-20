@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
 import ErrorBanner from "../support/ErrorBanner";
 import {
+  AlertBanner,
   Caption,
   Checkbox,
   EditorButton,
