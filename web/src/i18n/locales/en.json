@@ -1578,7 +1578,7 @@
       "history": "History",
       "code": "Code",
       "storyboard": "Storyboard",
-      "effectControls": "Effect Controls",
+      "effectControls": "Effect controls",
       "motion": "Motion",
       "color": "Color",
       "ai": "AI"
@@ -21219,7 +21219,7 @@
     "editorLabel": "Storyboard as Markdown text",
     "hint": "Type # for an act, ## for a scene, ### for a shot and - **Motion:** for a field. Type @ to mention a reference or an image.",
     "issues": "Lines that need attention: {{lines}}",
-    "loading": "Loading the text…",
+    "loading": "Loading the text",
     "warnings": {
       "media_outside_shot": "An image belongs to a shot. Put it under a ### shot heading.",
       "second_media": "A shot has one selected still and one selected clip. This one is not used.",
@@ -21731,7 +21731,7 @@
     "editFailed": "Step Sequencer edit failed",
     "midiUnavailable": "MIDI input is not available: {{reason}}",
     "pageMenu": {
-      "cut": "Cut Page",
+      "cut": "Cut page",
       "copy": "Copy Page",
       "paste": "Paste Page",
       "clear": "Clear Page"
@@ -22849,7 +22849,7 @@
       "automation": "Automation"
     },
     "inspector": {
-      "effectControls": "Effect Controls",
+      "effectControls": "Effect controls",
       "motion": "Motion",
       "color": "Color",
       "ai": "AI",

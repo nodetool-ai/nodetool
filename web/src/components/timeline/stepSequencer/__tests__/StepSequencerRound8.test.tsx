@@ -217,7 +217,7 @@ describe("Step Sequencer review round 8", () => {
     it("cuts a page: copies it and leaves it empty", async () => {
       const user = userEvent.setup();
       const instance = pageSetup();
-      await pageMenu(user, 0, "Cut Page");
+      await pageMenu(user, 0, "Cut page");
       await waitFor(() => expect(stepsOf(instance).slice(0, 16).some((s) => s?.on)).toBe(false));
       await pageMenu(user, 1, "Paste Page");
       await waitFor(() => expect(stepsOf(instance)[28]?.on).toBe(true));

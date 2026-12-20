@@ -1900,7 +1900,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   {
                     value: "beats",
                     label: t("storyboardBeatSheet.mode", {
-                      defaultValue: "Beat Sheet"
+                      defaultValue: "Beat sheet"
                     }),
                     icon: <ViewAgendaOutlinedIcon />
                   },
@@ -2553,7 +2553,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 <LoadingSpinner
                   size="small"
                   text={t("storyboardBeatSheet.loading", {
-                    defaultValue: "Loading beat sheet..."
+                    defaultValue: "Loading the beat sheet"
                   })}
                 />
               }

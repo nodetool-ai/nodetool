@@ -266,7 +266,7 @@ export const StepSequencerInspector: React.FC<Props> = memo(
               variant={pattern.scaleQuantize ? "contained" : "outlined"}
               aria-label={t("stepSequencer.inspector.scaleQuantize")}
               aria-pressed={pattern.scaleQuantize}
-              title={t("stepSequencer.inspector.scaleQuantize")}
+              tooltip={t("stepSequencer.inspector.scaleQuantize")}
               onClick={() => setPattern({ scaleQuantize: !pattern.scaleQuantize })}
             >
               {t("stepSequencer.inspector.quantizeShort")}

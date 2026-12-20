@@ -103,7 +103,23 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
           <EditorButton
             variant="outlined"
             size="small"
-            disabled={readOnly || rewriting || brief.trim().length === 0}
+            loading={rewriting}
+            disabled={readOnly || brief.trim().length === 0}
+            disabledReason={
+              !readOnly && brief.trim().length === 0
+                ? t("storyboardBeatSheet.rewriteNeedsBrief", {
+                    defaultValue: "Write a brief in step 1 first"
+                  })
+                : undefined
+            }
+            tooltip={
+              beatCount > 0
+                ? t("storyboardBeatSheet.rewriteTooltip", {
+                    defaultValue:
+                      "Write a new beat sheet from the brief. It replaces the beats below."
+                  })
+                : undefined
+            }
             onClick={onRewrite}
           >
             {t("pass3_11.storyboard.review.actions.rewriteFromBrief", {

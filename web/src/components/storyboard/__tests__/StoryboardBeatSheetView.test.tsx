@@ -64,6 +64,7 @@ jest.mock("../../../hooks/useResolvedMediaUri", () => ({
   useResolvedThumbnailUri: () => PIXEL
 }));
 
+import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import StoryboardBeatSheetView from "../StoryboardBeatSheetView";
 import {
@@ -169,7 +170,7 @@ describe("StoryboardBeatSheetView", () => {
 
     renderView();
 
-    expect(screen.getByText("Beat Sheet")).toBeInTheDocument();
+    expect(screen.getByText("Beat sheet")).toBeInTheDocument();
     expect(screen.getByText("0:00")).toBeInTheDocument();
     expect(screen.getByText("0:02")).toBeInTheDocument();
     expect(screen.getByText("Hook")).toBeInTheDocument();
@@ -392,6 +393,51 @@ describe("StoryboardBeatSheetView", () => {
         within(row(1)).getByRole("button", { name: /delete beat/i })
       );
       expect(beatsNow().map((beat) => beat.id)).toEqual(["b2"]);
+
+      const notice = useNotificationStore.getState().notifications.at(-1);
+      expect(notice?.content).toBe("Deleted beat Hook");
+      expect(notice?.action?.label).toBe("Undo");
+      await act(async () => {
+        await notice?.action?.onClick();
+      });
+      expect(beatsNow().map((beat) => beat.id)).toEqual(["b2", "b1"]);
+    });
+
+    it("names the shot a beat delete removes with it", async () => {
+      const user = userEvent.setup();
+      renderView();
+
+      await user.click(
+        within(row(0)).getByRole("button", { name: /add to board/i })
+      );
+      await user.click(
+        within(row(0)).getByRole("button", { name: /delete beat/i })
+      );
+      expect(useStoryboardStore.getState().boards[BOARD_ID].shots).toHaveLength(
+        0
+      );
+      expect(
+        useNotificationStore.getState().notifications.at(-1)?.content
+      ).toBe("Deleted beat Hook and shot 1");
+    });
+
+    it("offers Add reference in the empty references panel", async () => {
+      const user = userEvent.setup();
+      useStoryboardStore.getState().setEntityIds(BOARD_ID, []);
+      renderView();
+
+      expect(screen.getByText("No references yet")).toBeInTheDocument();
+      const addButtons = screen.getAllByRole("button", {
+        name: /add reference/i
+      });
+      expect(addButtons).toHaveLength(1);
+      await user.click(addButtons[0]);
+      await user.click(
+        await screen.findByRole("button", { name: "Pick Chrome Washer" })
+      );
+      expect(useStoryboardStore.getState().boards[BOARD_ID].entityIds).toEqual([
+        "ent-washer"
+      ]);
     });
 
     it("shows a placeholder for a reference without a picture and removes references", async () => {
