@@ -53,7 +53,7 @@ const styles = (theme: Theme) =>
     width: "100%",
     height: "100%",
     backgroundColor: theme.vars.palette.background.default,
-    color: theme.vars.palette.common.white,
+    color: theme.vars.palette.text.primary,
     ".table-host": {
       flex: 1,
       minHeight: 0,

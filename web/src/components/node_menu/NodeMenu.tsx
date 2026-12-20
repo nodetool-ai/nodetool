@@ -308,8 +308,9 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
     const correctedX = Math.min(menuPosition.x, maxX);
     const correctedY = Math.min(menuPosition.y, maxY);
     if (correctedX !== menuPosition.x || correctedY !== menuPosition.y) {
-      // Imperatively move the draggable node to corrected position
-      el.style.transform = `translate(${correctedX}px, ${correctedY}px)`;
+      useNodeMenuStore.setState({
+        menuPosition: { x: correctedX, y: correctedY }
+      });
     }
   }, [isMenuOpen, menuPosition.x, menuPosition.y]);
 
@@ -322,6 +323,7 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
       ref={nodeRef}
       sx={{
         width: menuUserSize?.width ?? 980,
+        maxWidth: "calc(100vw - 20px)",
         minWidth: 0,
         height: menuUserSize?.height,
         maxHeight: menuUserSize ? undefined : menuHeight

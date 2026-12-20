@@ -21,6 +21,7 @@ import {
   SPACING
 } from "../ui_primitives";
 import { useChainEditorStore } from "./useChainEditorStore";
+import ErrorBanner from "../support/ErrorBanner";
 import { ChainNodeCard } from "./ChainNodeCard";
 import { AddNodeButton } from "./AddNodeButton";
 import { NodePickerDialog } from "./NodePickerDialog";
@@ -36,6 +37,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
   const theme = useTheme();
   const { t } = useTranslation();
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const chain = useChainEditorStore((s) => s.chain);
   const workflowName = useChainEditorStore((s) => s.workflowName);
@@ -52,6 +54,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
   const showNodePicker = useChainEditorStore((s) => s.showNodePicker);
   const hideNodePicker = useChainEditorStore((s) => s.hideNodePicker);
   const setWorkflowName = useChainEditorStore((s) => s.setWorkflowName);
+  const setWorkflowId = useChainEditorStore((s) => s.setWorkflowId);
   const workflowId = useChainEditorStore((s) => s.workflowId);
   const toWorkflowGraph = useChainEditorStore((s) => s.toWorkflowGraph);
 
@@ -61,6 +64,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       const graph = toWorkflowGraph();
       if (workflowId) {
@@ -71,16 +75,21 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
           graph: graph as never
         });
       } else {
-        await trpcClient.workflows.create.mutate({
+        const created = await trpcClient.workflows.create.mutate({
           name: workflowName,
           access: "private",
           graph: graph as never
         });
+        if (created?.id) {
+          setWorkflowId(created.id);
+        }
       }
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
-  }, [onSave, toWorkflowGraph, workflowId, workflowName]);
+  }, [onSave, setWorkflowId, toWorkflowGraph, workflowId, workflowName]);
 
   const handleAddNode = useCallback(
     (metadata: NodeMetadata) => {
@@ -126,6 +135,22 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
           sx={{ color: theme.vars.palette.text.secondary }}
         />
       </FlexRow>
+
+      {saveError && (
+        <Box sx={{ px: SPACING.sm, pt: SPACING.sm }}>
+          <ErrorBanner
+            onDismiss={() => setSaveError(null)}
+            onRetry={() => void handleSave()}
+            report={{
+              source: "operation-failure",
+              summary: "Failed to save chain workflow",
+              errorText: saveError
+            }}
+          >
+            {saveError}
+          </ErrorBanner>
+        </Box>
+      )}
 
       <Box
         sx={{

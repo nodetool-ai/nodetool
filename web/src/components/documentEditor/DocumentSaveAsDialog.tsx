@@ -11,8 +11,8 @@ import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 
 import { trpcClient } from "../../trpc/client";
 import { isReservedProjectEntry } from "../workspaces/projectFolderPaths";
+import ErrorBanner from "../support/ErrorBanner";
 import {
-  AlertBanner,
   Caption,
   Card,
   Dialog,
@@ -369,7 +369,15 @@ export const DocumentSaveAsDialog = ({
           </FlexColumn>
         )}
         {submitError && (
-          <AlertBanner severity="error">{submitError}</AlertBanner>
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "Failed to save document",
+              errorText: submitError
+            }}
+          >
+            {submitError}
+          </ErrorBanner>
         )}
       </FlexColumn>
     </Dialog>

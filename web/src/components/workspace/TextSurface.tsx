@@ -6,7 +6,8 @@ import {
   type WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
 import { useAssetById } from "../../serverState/useAssetById";
-import { FlexColumn, LoadingSpinner, Text } from "../ui_primitives";
+import { FlexColumn, LoadingSpinner } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import TextDocumentEditor from "./TextDocumentEditor";
 import TextPreview from "./TextPreview";
 import SpreadsheetDocumentEditor from "./SpreadsheetDocumentEditor";
@@ -43,7 +44,7 @@ interface TextSurfaceProps {
  */
 const TextSurface = ({ refId, mode, active, tab }: TextSurfaceProps) => {
   const { t } = useTranslation();
-  const { data: asset, isLoading, error } = useAssetById(refId);
+  const { data: asset, isLoading, error, refetch } = useAssetById(refId);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
 
   useEffect(() => {
@@ -68,16 +69,24 @@ const TextSurface = ({ refId, mode, active, tab }: TextSurfaceProps) => {
   }
 
   if (error || !asset) {
+    const message = t("i18n-next84.textSurface.loadError");
     return (
       <WithDocumentBar tab={tab}>
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          sx={{ alignItems: "center", justifyContent: "center", p: 2 }}
         >
-          <Text size="normal" weight={600}>
-            {t("i18n-next84.textSurface.loadError")}
-          </Text>
+          <ErrorBanner
+            onRetry={() => void refetch()}
+            report={{
+              source: "operation-failure",
+              summary: message,
+              errorText: error instanceof Error ? error.message : message
+            }}
+          >
+            {message}
+          </ErrorBanner>
         </FlexColumn>
       </WithDocumentBar>
     );

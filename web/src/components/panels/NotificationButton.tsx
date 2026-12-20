@@ -142,8 +142,6 @@ const NotificationButton: React.FC = React.memo(() => {
                     p: 2,
                     mb: 1.5,
                     borderRadius: BORDER_RADIUS.md,
-                    maxHeight: "100px",
-                    overflow: "auto",
                     backgroundColor: theme.vars.palette.background.paper,
                     borderLeft: `3px solid ${
                       notification.type === "error"

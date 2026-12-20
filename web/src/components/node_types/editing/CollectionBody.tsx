@@ -38,6 +38,7 @@ import NodeProgress from "../../node/NodeProgress";
 import { useBespokePropertyWriter } from "../../../hooks/nodes/useBespokePropertyWriter";
 import { useNodeStoreRef, useNodes } from "../../../contexts/NodeContext";
 import { useAssetUpload } from "../../../serverState/useAssetUpload";
+import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useDropZone } from "../../../lib/dragdrop/useDropZone";
@@ -171,15 +172,15 @@ const styles = (theme: Theme) =>
   });
 
 const Thumb: React.FC<{ item: CollectionItem }> = ({ item }) => {
-  const uri = item.uri != null ? item.uri : "";
+  const resolvedUri = useResolvedMediaUri(item);
   const alt = item.name ?? item.type;
-  if (item.type === "image" && uri) {
-    return <img src={uri} alt={alt} draggable={false} />;
+  if (item.type === "image" && resolvedUri) {
+    return <img src={resolvedUri} alt={alt} draggable={false} />;
   }
-  if (item.type === "video" && uri) {
+  if (item.type === "video" && resolvedUri) {
     return (
       <video
-        src={`${uri}#t=0.1`}
+        src={`${resolvedUri}#t=0.1`}
         preload="metadata"
         muted
         playsInline

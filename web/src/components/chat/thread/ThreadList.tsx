@@ -38,13 +38,19 @@ const ThreadList: React.FC<ThreadListProps> = ({
   // animating out. One dialog for the whole list, not one per row.
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animationTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
+  const onDeleteThreadRef = useRef(onDeleteThread);
+  onDeleteThreadRef.current = onDeleteThread;
 
   useEffect(
     () => () => {
-      if (animationTimer.current !== null) {
-        clearTimeout(animationTimer.current);
+      for (const [threadId, timer] of animationTimersRef.current.entries()) {
+        clearTimeout(timer);
+        onDeleteThreadRef.current(threadId);
       }
+      animationTimersRef.current.clear();
     },
     []
   );
@@ -62,13 +68,19 @@ const ThreadList: React.FC<ThreadListProps> = ({
       return;
     }
     const threadId = pendingDeleteId;
+    setPendingDeleteId(null);
     setDeletingId(threadId);
-    animationTimer.current = setTimeout(() => {
-      animationTimer.current = null;
+    const existing = animationTimersRef.current.get(threadId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+    }
+    const timer = setTimeout(() => {
+      animationTimersRef.current.delete(threadId);
       setDeletingId((current) => (current === threadId ? null : current));
-      onDeleteThread(threadId);
+      onDeleteThreadRef.current(threadId);
     }, DELETE_ANIMATION_MS);
-  }, [pendingDeleteId, onDeleteThread]);
+    animationTimersRef.current.set(threadId, timer);
+  }, [pendingDeleteId]);
 
   const pendingLabel = pendingDeleteId
     ? threads?.[pendingDeleteId]?.title || getThreadPreview(pendingDeleteId)

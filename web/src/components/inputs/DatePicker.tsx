@@ -1,5 +1,5 @@
 /** @jsxImportSource @emotion/react */
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
@@ -59,6 +59,10 @@ const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   const [inputValue, setInputValue] = useState<string>(() =>
     toLocalInputValue(value)
   );
+
+  useEffect(() => {
+    setInputValue(toLocalInputValue(value));
+  }, [value]);
 
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {

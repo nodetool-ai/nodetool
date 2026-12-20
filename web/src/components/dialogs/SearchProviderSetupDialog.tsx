@@ -163,7 +163,11 @@ const SearchProviderSetupDialog: React.FC = () => {
               value={credentials[field] ?? ""}
               onChange={handleCredentialChange(field)}
               size="small"
-              onKeyDown={(e: React.KeyboardEvent) => e.stopPropagation()}
+              onKeyDown={(e: React.KeyboardEvent) => {
+                if (e.key !== "Escape") {
+                  e.stopPropagation();
+                }
+              }}
             />
           ))}
 

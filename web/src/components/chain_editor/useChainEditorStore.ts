@@ -59,6 +59,7 @@ interface ChainEditorState {
   loadWorkflow: (workflow: Workflow) => void;
   toWorkflowGraph: () => ReturnType<typeof chainToGraph>;
   newWorkflow: (name?: string) => void;
+  setWorkflowId: (id: string | null) => void;
   setWorkflowName: (name: string) => void;
 }
 
@@ -354,6 +355,10 @@ export const useChainEditorStore = create<ChainEditorState>((set, get) => ({
 
   newWorkflow: (name) => {
     set({ chain: [], connections: [], workflowId: null, workflowName: name ?? "Untitled Workflow" });
+  },
+
+  setWorkflowId: (id) => {
+    set({ workflowId: id });
   },
 
   setWorkflowName: (name) => {

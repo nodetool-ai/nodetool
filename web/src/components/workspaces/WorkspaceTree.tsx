@@ -149,7 +149,7 @@ const treeListStyles = (theme: Theme) =>
       }
     },
     ".tree-row.selected": {
-      backgroundColor: `${theme.vars.palette.primary.main}44`,
+      backgroundColor: theme.vars.palette.action.selected,
       color: theme.vars.palette.primary.light
     },
     ".tree-row.placeholder": {

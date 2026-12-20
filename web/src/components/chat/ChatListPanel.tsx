@@ -92,7 +92,6 @@ export const CreateChatButton = memo(function CreateChatButton({
       <ToolbarIconButton
         ariaLabel={t("i18n-next11.chat.newChat")}
         onClick={() => void handleCreate()}
-        tabIndex={-1}
         icon={<AddIcon />}
       />
     </Tooltip>

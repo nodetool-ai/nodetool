@@ -87,7 +87,7 @@ const JSONProperty = (props: PropertyProps<JSONValue | null>) => {
   const rootCss = useMemo(() => rootStyles(theme), [theme]);
   const inspectorToolbarActionSx = useMemo(
     () => ({
-      color: theme.vars.palette.common.white,
+      color: theme.vars.palette.text.primary,
       "& svg": { fontSize: "var(--fontSizeNormal)" }
     }),
     [theme]

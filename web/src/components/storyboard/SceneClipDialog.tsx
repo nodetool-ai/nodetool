@@ -27,6 +27,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import VideoModelSelect from "../properties/VideoModelSelect";
 import EntityPicker from "../entities/EntityPicker";
 import SceneClipReferenceTile from "./SceneClipReferenceTile";
+import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
   Box,
@@ -676,11 +677,17 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
           </FormSection>
 
           {blockers.length > 0 && (
-            <AlertBanner severity="error">
+            <ErrorBanner
+              report={{
+                source: "operation-failure",
+                summary: "Scene clip render blocked",
+                errorText: blockers.map(translateBlocker).join("\n")
+              }}
+            >
               {blockers.map((blocker) => (
                 <div key={blocker}>{translateBlocker(blocker)}</div>
               ))}
-            </AlertBanner>
+            </ErrorBanner>
           )}
         </FlexColumn>
       </Box>

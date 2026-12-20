@@ -115,8 +115,25 @@ export const datetimeEditor: Editor = (
   editor.style.width = "100%";
   editor.style.boxSizing = "border-box";
 
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) {
+      return;
+    }
+    cleanedUp = true;
+    editor.removeEventListener("focusout", onFocusOut);
+    const entry = datePickerRoots.get(editor);
+    if (entry) {
+      datePickerRoots.delete(editor);
+      queueMicrotask(() => {
+        entry.root.unmount();
+      });
+    }
+  };
+
   const handleDateChange = (date: string) => {
     const parsedDate = parseISO(date);
+    cleanup();
     if (isValid(parsedDate)) {
       success(parsedDate.toISOString());
     } else {
@@ -124,10 +141,20 @@ export const datetimeEditor: Editor = (
     }
   };
 
-  const onBlur = () => cancel(null);
-  editor.addEventListener("blur", onBlur);
+  const onFocusOut = (event: FocusEvent) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && editor.contains(nextTarget)) {
+      return;
+    }
+    cleanup();
+    cancel(null);
+  };
+  editor.addEventListener("focusout", onFocusOut);
 
   onRendered(() => {
+    if (cleanedUp) {
+      return;
+    }
     const root = createRoot(editor);
     datePickerRoots.set(editor, { root });
     root.render(
@@ -136,15 +163,6 @@ export const datetimeEditor: Editor = (
         onChange={handleDateChange}
       />
     );
-
-    return () => {
-      const entry = datePickerRoots.get(editor);
-      if (entry) {
-        entry.root.unmount();
-        datePickerRoots.delete(editor);
-      }
-      editor.removeEventListener("blur", onBlur);
-    };
   });
 
   return editor;

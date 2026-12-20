@@ -12,6 +12,30 @@ import { ToolCallRenderer } from "./ToolCallRenderer";
 import { AgentStatusRenderer } from "./AgentStatusRenderer";
 import { isString } from "../../../utils/typePredicates";
 import { resolveInlineMediaSource } from "../../../utils/resolveMediaUri";
+import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
+
+const VideoChunk: React.FC<{ source: string | undefined; ariaLabel: string }> = ({
+  source,
+  ariaLabel
+}) => {
+  const resolvedSrc = useResolvedMediaUri(source);
+  if (!resolvedSrc) {
+    return null;
+  }
+  return (
+    <video
+      src={resolvedSrc}
+      controls
+      playsInline
+      preload="metadata"
+      // nodrag/nopan stop ReactFlow's drag from capturing the pointer so
+      // the native controls (scrub, volume) get the mouse events.
+      className="nodrag nopan"
+      aria-label={ariaLabel}
+      style={{ width: "100%" }}
+    />
+  );
+};
 
 type Props = {
   chunk: Chunk;
@@ -60,16 +84,9 @@ export const ChunkRenderer: React.FC<Props> = memo(({ chunk }) => {
     }
     case "video":
       return (
-        <video
-          src={chunk.content as string}
-          controls
-          playsInline
-          preload="metadata"
-          // nodrag/nopan stop ReactFlow's drag from capturing the pointer so
-          // the native controls (scrub, volume) get the mouse events.
-          className="nodrag nopan"
-          aria-label={t("i18n-next37.chunkRenderer.videoOutput")}
-          style={{ width: "100%" }}
+        <VideoChunk
+          source={isString(chunk.content) ? chunk.content : undefined}
+          ariaLabel={t("i18n-next37.chunkRenderer.videoOutput")}
         />
       );
     case "document":

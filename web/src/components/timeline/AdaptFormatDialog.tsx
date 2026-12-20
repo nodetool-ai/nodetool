@@ -10,8 +10,8 @@ import {
 } from "@nodetool-ai/timeline";
 
 import { useTimelineStore } from "../../stores/timeline/TimelineStore";
+import ErrorBanner from "../support/ErrorBanner";
 import {
-  AlertBanner,
   Caption,
   Checkbox,
   Dialog,
@@ -227,7 +227,17 @@ const AdaptFormatDialogInternal: React.FC<AdaptFormatDialogProps> = ({
           </FlexRow>
         </FormField>
 
-        {error && <AlertBanner severity="error">{error}</AlertBanner>}
+        {error && (
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "Adapt format failed",
+              errorText: error
+            }}
+          >
+            {error}
+          </ErrorBanner>
+        )}
         <Caption color="muted">
           {t("i18n-next3.timeline.adaptFormat.note")}
         </Caption>
