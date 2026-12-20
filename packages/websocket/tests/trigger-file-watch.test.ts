@@ -71,12 +71,14 @@ describe("file-watch adapter", () => {
   beforeEach(() => {
     initTestDb();
     tmpDir = mkTmpDir();
+    process.env["NODETOOL_LOCAL_FILE_ROOTS"] = os.tmpdir();
     state = createFileWatchState();
   });
 
   afterEach(async () => {
     await stopFileWatch(state);
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env["NODETOOL_LOCAL_FILE_ROOTS"];
     ModelObserver.clear();
     vi.restoreAllMocks();
     vi.useRealTimers();

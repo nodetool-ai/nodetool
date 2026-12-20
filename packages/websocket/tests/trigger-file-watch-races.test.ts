@@ -50,12 +50,14 @@ describe("file-watch listener races", () => {
   beforeEach(() => {
     initTestDb();
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nodetool-fw-race-"));
+    process.env["NODETOOL_LOCAL_FILE_ROOTS"] = os.tmpdir();
     state = createFileWatchState();
   });
 
   afterEach(async () => {
     await stopFileWatch(state);
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env["NODETOOL_LOCAL_FILE_ROOTS"];
     ModelObserver.clear();
     vi.restoreAllMocks();
   });
