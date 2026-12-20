@@ -13,7 +13,6 @@ import { persist } from "zustand/middleware";
 export const MIN_CARD_SIZE = 24;
 /** The widest a card may get, in `ch`: about one card per row on a laptop. */
 export const MAX_CARD_SIZE = 72;
-export const CARD_SIZE_STEP = 4;
 /** The size the grid always had before the slider. */
 export const DEFAULT_CARD_SIZE = 36;
 

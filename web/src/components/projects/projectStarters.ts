@@ -98,13 +98,6 @@ export const toggleStarterInPrompt = (
 };
 
 /**
- * How many starter pills the row shows before the rest fold behind a count.
- * NodeTool ships more skills than fit a glance; the rest are one click away,
- * and every one of them still answers to `/` in the prompt.
- */
-export const VISIBLE_STARTERS = 8;
-
-/**
  * A shipped guide to prompting one model line. The agent loads these mid-run,
  * when `find_model` names one for the model it picked; nobody starts a project
  * from "Veo 3 prompting".
