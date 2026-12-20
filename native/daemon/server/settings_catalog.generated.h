@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum73{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum74{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 170> kCatalog{{
+inline constexpr std::array<Definition, 171> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -189,6 +189,7 @@ inline constexpr std::array<Definition, 170> kCatalog{{
     {"nodetool", "DATA_FOR_SEO_LOGIN", "Search", "DataForSEO login for web search. Sign up at https://app.dataforseo.com/register", {}, false, true},
     {"nodetool", "DATA_FOR_SEO_PASSWORD", "Search", "DataForSEO password for web search. Sign up at https://app.dataforseo.com/register", {}, false, true},
     {"nodetool", "TRACELOOP_API_KEY", "Observability", "Traceloop API key for OpenLLMetry trace export. Get yours at https://app.traceloop.com/", {}, false, true},
+    {"nodetool", "PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for image and video generation. Get a key at https://pixeldojo.ai/api-platform", {}, false, true},
     {"nodetool", "KIE_API_KEY", "KIE", "KIE API key for accessing kie.ai. Get yours at https://kie.ai/", {}, false, true},
     {"nodetool", "KIE_TIMEOUT_SECONDS", "KIE", "Global timeout in seconds for Kie.ai API calls (0 = use default per-model timeout)", {}, false, false},
     {"nodetool", "COMFY_API_KEY", "Comfy Cloud", "Comfy Cloud API key for running ComfyUI workflows on cloud.comfy.org. Get yours at https://platform.comfy.org", {}, false, true},
