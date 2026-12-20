@@ -173,7 +173,9 @@ export const useOAuthConnection = (
   const [baseline, setBaseline] = useState<string | null>(null);
   const onConnected = options?.onConnected;
 
-  const config = provider ? PROVIDER_CONFIG[provider] : null;
+  const config: OAuthProviderConfig | null = provider
+    ? PROVIDER_CONFIG[provider]
+    : null;
   const tokenQueryKey = useMemo(() => ["oauth-token", provider], [provider]);
 
   const { data, isError } = useQuery({
