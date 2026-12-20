@@ -26,6 +26,7 @@ import {
   TimelineSequenceVersion,
   Workflow,
   clearSecretCache,
+  toGenerationRecord,
   entityFromAsset,
   getErrorTrace as findErrorTrace,
   isErrorTraceSource,
@@ -56,68 +57,6 @@ type MemoryRecord = Awaited<
 type SkillRecord = Awaited<
   ReturnType<NonNullable<ProcessingContextModelInterfaces["listSkills"]>>
 >[number];
-type GenerationRecordRow = NonNullable<
-  Awaited<
-    ReturnType<NonNullable<ProcessingContextModelInterfaces["getGeneration"]>>
-  >
->;
-
-function toGenerationRecordRow(
-  row: Prediction,
-  includeParameters = false
-): GenerationRecordRow {
-  const record: GenerationRecordRow = {
-    id: row.id,
-    user_id: row.user_id,
-    provider: row.provider,
-    model: row.model,
-    node_id: row.node_id,
-    capability: row.capability ?? null,
-    workflow_id: row.workflow_id ?? null,
-    project_id: row.project_id ?? null,
-    document_id: row.document_id ?? null,
-    surface: row.surface ?? null,
-    thread_id: row.thread_id ?? null,
-    tool_call_id: row.tool_call_id ?? null,
-    request_id: row.request_id ?? null,
-    job_id: row.job_id ?? null,
-    metadata: row.metadata ?? null,
-    status: row.status,
-    error: row.error ?? null,
-    asset_ids: row.asset_ids ?? null,
-    provider_request_id: row.provider_request_id ?? null,
-    idempotency_key: row.idempotency_key ?? null,
-    input_fingerprint: row.input_fingerprint ?? null,
-    lifecycle_owner: row.lifecycle_owner,
-    submission_status: row.submission_status,
-    provider_status: row.provider_status,
-    output_status: row.output_status,
-    attachment_status: row.attachment_status,
-    accepted_at: row.accepted_at ?? null,
-    lease_owner: row.lease_owner ?? null,
-    lease_expires_at: row.lease_expires_at ?? null,
-    lease_version: row.lease_version,
-    next_check_at: row.next_check_at ?? null,
-    cancel_requested_at: row.cancel_requested_at ?? null,
-    created_at: row.created_at ?? null,
-    completed_at: row.completed_at ?? null,
-    node_type: row.node_type ?? "",
-    cost: row.cost ?? null,
-    currency: row.currency ?? null,
-    billing_unit: row.billing_unit ?? null,
-    quantity: row.quantity ?? null,
-    unit_price: row.unit_price ?? null,
-    duration: row.duration ?? null,
-    started_at: row.started_at ?? null,
-    reconciled_at: row.reconciled_at ?? null,
-    reconcile_attempts: row.reconcile_attempts ?? 0
-  };
-  if (includeParameters) {
-    record.parameters = row.parameters ?? null;
-  }
-  return record;
-}
-
 const JS_SCRIPT_DIFF_FIELDS = [
   { field: "code", tool: "set_code" },
   { field: "inputs", tool: "set_ports" },
@@ -1097,7 +1036,7 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
     },
     getGeneration: async ({ userId, id, includeParameters }) => {
       const row = await Prediction.findForUser(userId, id);
-      return row ? toGenerationRecordRow(row, includeParameters) : null;
+      return row ? toGenerationRecord(row, includeParameters) : null;
     },
     listGenerations: async ({
       userId,
@@ -1121,7 +1060,7 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
         ...(cursor !== undefined && { startKey: cursor })
       });
       return {
-        generations: rows.map((r) => toGenerationRecordRow(r)),
+        generations: rows.map((r) => toGenerationRecord(r)),
         next: next || null
       };
     },
@@ -1135,7 +1074,7 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
         if (!ok) return { ok: false, error: "conflict" };
         const updated = await Prediction.findForUser(userId, id);
         return updated
-          ? { ok: true, row: toGenerationRecordRow(updated) }
+          ? { ok: true, row: toGenerationRecord(updated) }
           : { ok: false, error: "not_found" };
       }
       const row = await Prediction.findForUser(userId, id);
@@ -1145,7 +1084,7 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
       }
       Object.assign(row, set);
       await row.save();
-      return { ok: true, row: toGenerationRecordRow(row) };
+      return { ok: true, row: toGenerationRecord(row) };
     },
     getJsScript: async ({ userId, id }) => {
       const script = await JsScript.findById(id);
