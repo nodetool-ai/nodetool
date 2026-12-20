@@ -22,6 +22,8 @@ import {
 import { syncLineClipToTimeline } from "../../script/timelineSync";
 import { trpcClient } from "../../../trpc/client";
 import { queryClient } from "../../../queryClient";
+import { asMock, stub } from "../../../test-utils/doubles";
+import type { Query } from "@tanstack/react-query";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
@@ -32,8 +34,12 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-const getQuery = trpcClient.timeline.get.query as jest.Mock;
-const updateMutate = trpcClient.timeline.update.mutate as jest.Mock;
+const getQuery = asMock(trpcClient.timeline.get.query);
+const updateMutate = asMock(trpcClient.timeline.update.mutate);
+
+/** The clips of the document the first timeline update wrote. */
+const writtenClips = (): TimelineClip[] =>
+  updateMutate.mock.calls[0][0].document.clips;
 
 const track = makeTrack({ type: "video", name: "Shots", index: 0 });
 
@@ -124,7 +130,7 @@ describe("syncShotClipToTimeline", () => {
       true
     );
     const assets = Object.fromEntries(
-      (updateMutate.mock.calls[0][0].document.clips as TimelineClip[]).map(
+      writtenClips().map(
         (clip) => [clip.id, clip.currentAssetId]
       )
     );
@@ -241,7 +247,7 @@ describe("syncShotClipToTimeline", () => {
     const arg = updateMutate.mock.calls[0][0];
     expect(arg.id).toBe("tl-1");
     expect(arg.baseUpdatedAt).toBe("rev-1");
-    const clips = arg.document.clips as TimelineClip[];
+    const clips: TimelineClip[] = arg.document.clips;
     const patched = clips.find((c) => c.storyboardShotId === "shot-1");
     expect(patched?.currentAssetId).toBe("new-clip");
     expect(patched?.status).toBe("generated");
@@ -317,14 +323,23 @@ describe("syncShotClipToTimeline", () => {
     await syncShotClipToTimeline("board-1", "shot-1", "new-clip");
 
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
-    const predicate = invalidateSpy.mock.calls[0][0]?.predicate as (query: {
-      queryKey: unknown;
-    }) => boolean;
+    const predicate = invalidateSpy.mock.calls[0][0]?.predicate;
+    if (!predicate) {
+      throw new Error("invalidateQueries was called without a predicate");
+    }
     expect(
-      predicate({ queryKey: [["timeline", "get"], { input: { id: "tl-1" } }] })
+      predicate(
+        stub<Query>({
+          queryKey: [["timeline", "get"], { input: { id: "tl-1" } }]
+        })
+      )
     ).toBe(true);
     expect(
-      predicate({ queryKey: [["timeline", "get"], { input: { id: "other" } }] })
+      predicate(
+        stub<Query>({
+          queryKey: [["timeline", "get"], { input: { id: "other" } }]
+        })
+      )
     ).toBe(false);
     invalidateSpy.mockRestore();
   });
@@ -454,8 +469,7 @@ describe("back-sync into a jointly assembled sequence", () => {
     const result = await syncLineClipToTimeline("script-1", "line-1", newTake);
 
     expect(result).toBe(true);
-    const clips = updateMutate.mock.calls[0][0].document
-      .clips as TimelineClip[];
+    const clips = writtenClips();
     const patched = clips.find((c) => c.scriptLineId === "line-1");
     expect(patched?.currentAssetId).toBe("asset-line-1-b");
     expect(patched?.durationMs).toBe(5000);
@@ -477,9 +491,7 @@ describe("back-sync into a jointly assembled sequence", () => {
     await syncLineClipToTimeline("script-1", "line-1", newTake);
 
     const before = sequence.clips.filter((c) => c.mediaType === "video");
-    const after = (
-      updateMutate.mock.calls[0][0].document.clips as TimelineClip[]
-    ).filter((c) => c.mediaType === "video");
+    const after = writtenClips().filter((c) => c.mediaType === "video");
     expect(after).toEqual(before);
   });
 
@@ -495,8 +507,7 @@ describe("back-sync into a jointly assembled sequence", () => {
     );
 
     expect(result).toBe(true);
-    const clips = updateMutate.mock.calls[0][0].document
-      .clips as TimelineClip[];
+    const clips = writtenClips();
     const patched = clips.find(
       (c) => c.mediaType === "video" && c.storyboardShotId === "shot-1"
     );
@@ -516,9 +527,7 @@ describe("back-sync into a jointly assembled sequence", () => {
     await syncShotClipToTimeline("board-1", "shot-1", "clip-1-b");
 
     const before = sequence.clips.filter((c) => c.scriptLineId);
-    const after = (
-      updateMutate.mock.calls[0][0].document.clips as TimelineClip[]
-    ).filter((c) => c.scriptLineId);
+    const after = writtenClips().filter((c) => c.scriptLineId);
     expect(after).toEqual(before);
   });
 
@@ -529,8 +538,7 @@ describe("back-sync into a jointly assembled sequence", () => {
 
     await syncShotClipToTimeline("board-1", "shot-1", "clip-1-b");
 
-    const clips = updateMutate.mock.calls[0][0].document
-      .clips as TimelineClip[];
+    const clips = writtenClips();
     const twin = clips.find(
       (c) =>
         c.mediaType === "audio" &&

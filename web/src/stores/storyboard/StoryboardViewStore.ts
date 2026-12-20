@@ -42,6 +42,8 @@ export const useStoryboardViewStore = create<StoryboardViewState>()(
       name: "storyboard-view",
       version: 1,
       merge: (persisted, current) => {
+        // SAFETY: zustand types persisted state as unknown. It is read from
+        // localStorage, so every field is optional and validated below.
         const saved = persisted as Partial<StoryboardViewState> | undefined;
         return {
           ...current,

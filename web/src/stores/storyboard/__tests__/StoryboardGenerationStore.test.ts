@@ -32,6 +32,7 @@ import {
   __resetStoryboardSubscriptionsForTests,
   type DirectShotJobContext
 } from "../StoryboardGenerationStore";
+import { asMock } from "../../../test-utils/doubles";
 import { globalWebSocketManager } from "../../../lib/websocket/GlobalWebSocketManager";
 import {
   __resetRenderBatchQueueForTests,
@@ -99,7 +100,7 @@ describe("direct generation responses (generate_media rpc)", () => {
       type: "rpc_response",
       request_id: "req-1",
       result: { asset_ids: ["ast-1"] }
-    } as never);
+    });
 
     const shot = useStoryboardStore
       .getState()
@@ -130,7 +131,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-clip",
         result: { asset_ids: ["ast-clip"] }
-      } as never
+      }
     );
 
     const shot = useStoryboardStore
@@ -162,7 +163,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-still-only",
         result: { asset_ids: ["ast-still-only"] }
-      } as never
+      }
     );
 
     expect(syncShotClipToTimeline).not.toHaveBeenCalled();
@@ -194,7 +195,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-regen-preserve",
         result: { asset_ids: ["candidate"] }
-      } as never
+      }
     );
 
     const shot = useStoryboardStore
@@ -221,7 +222,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-2",
         error: { code: "INTERNAL_ERROR", message: "model unavailable" }
-      } as never
+      }
     );
 
     const job =
@@ -252,7 +253,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-3",
         result: {}
-      } as never
+      }
     );
 
     expect(
@@ -320,7 +321,7 @@ describe("production candidate responses", () => {
           type: "rpc_response",
           request_id: production.identity.requestId,
           result: { asset_ids: [assetId] }
-        } as never
+        }
       );
     }
 
@@ -368,7 +369,7 @@ describe("production candidate responses", () => {
           type: "rpc_response",
           request_id: production.identity.requestId,
           result: { asset_ids: [assetId] }
-        } as never
+        }
       );
     };
 
@@ -488,7 +489,7 @@ describe("cancelled renders", () => {
       action: "test shot",
       status: "keyframe_ready",
       keyframe: { type: "image", uri: "asset://still" }
-    } as never);
+    });
     useStoryboardGenerationStore
       .getState()
       .registerJob("s-regen", BOARD, "req-regen", "keyframe");
@@ -513,7 +514,7 @@ describe("cancelled renders", () => {
       action: "test shot",
       status: "clip_generating",
       keyframe: { type: "image", uri: "asset://still" }
-    } as never);
+    });
     useStoryboardGenerationStore
       .getState()
       .registerJob("s-clip-cxl", BOARD, "req-clip-cxl", "clip");
@@ -669,7 +670,7 @@ describe("render record on enqueue and land", () => {
       type: "rpc_response",
       request_id: requestId,
       result: { asset_ids: [`ast-${requestId}`] }
-    } as never);
+    });
   };
 
   it("a still enqueued before a style change reads stale after it lands", () => {
@@ -692,7 +693,7 @@ describe("render record on enqueue and land", () => {
         type: "rpc_response",
         request_id: "req-stale",
         result: { asset_ids: ["ast-stale"] }
-      } as never
+      }
     );
 
     const landed = shotOf("s-stale");
@@ -726,7 +727,7 @@ describe("render record on enqueue and land", () => {
         type: "rpc_response",
         request_id: "req-timing",
         result: { asset_ids: ["ast-timing"] }
-      } as never
+      }
     );
 
     const landed = shotOf("s-timing");
@@ -787,7 +788,7 @@ describe("render record on enqueue and land", () => {
 });
 
 describe("cancelShotGeneration and cancelBoardGenerations", () => {
-  const mockSend = globalWebSocketManager.send as jest.Mock;
+  const mockSend = asMock(globalWebSocketManager.send);
 
   beforeEach(() => {
     __resetRenderBatchQueueForTests();
