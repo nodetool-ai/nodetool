@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 
 import { restFetch } from "../lib/rest-fetch";
 import { isElectron } from "../lib/env";
@@ -23,6 +24,8 @@ interface OAuthProviderConfig {
    * on (Codex), or the `code#state` the provider's own page displays (Claude).
    */
   manualInput: OAuthManualInput;
+  /** Model catalog provider ID whose cached models change on connect/disconnect. */
+  modelProvider?: string;
 }
 
 /** What a manual completion asks the user to paste. */
@@ -35,7 +38,8 @@ const PROVIDER_CONFIG = {
     label: "ChatGPT",
     canDisconnect: true,
     canCompleteManually: true,
-    manualInput: "address"
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.CODEX
   },
   hf: {
     label: "Hugging Face",
@@ -206,6 +210,14 @@ export const useOAuthConnection = (
       setManualPrompt(null);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ["providers"] });
+      if (config.modelProvider) {
+        void queryClient.invalidateQueries({
+          queryKey: ["language-models", config.modelProvider]
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["image-models", config.modelProvider]
+        });
+      }
       addNotification({
         content: t("oauth.connected", { provider: config.label }),
         type: "success",
@@ -455,6 +467,14 @@ export const useOAuthConnection = (
       }
       await queryClient.invalidateQueries({ queryKey: tokenQueryKey });
       await queryClient.invalidateQueries({ queryKey: ["providers"] });
+      if (config.modelProvider) {
+        await queryClient.invalidateQueries({
+          queryKey: ["language-models", config.modelProvider]
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ["image-models", config.modelProvider]
+        });
+      }
       addNotification({
         content: t("oauth.disconnected", { provider: config.label }),
         type: "success",

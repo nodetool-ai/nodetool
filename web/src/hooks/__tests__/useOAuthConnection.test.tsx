@@ -487,5 +487,67 @@ describe("useOAuthConnection", () => {
       expect(result.current.isConnecting).toBe(false);
       expect(onConnected).toHaveBeenCalledTimes(1);
     });
+
+    it("invalidates codex model queries on OpenAI OAuth connect and disconnect", async () => {
+      jest.useFakeTimers();
+      let signedIn = false;
+      mockRestFetch.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/tokens")) {
+          return jsonResponse({ tokens: signedIn ? [{ id: "cred-1" }] : [] });
+        }
+        if (url.endsWith("/start")) {
+          return jsonResponse({ auth_url: "https://example.com/auth" });
+        }
+        if (url.endsWith("/disconnect")) {
+          signedIn = false;
+          return jsonResponse({});
+        }
+        return jsonResponse({});
+      });
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: 0 } }
+      });
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      );
+
+      const { result } = renderHook(() => useOAuthConnection("openai"), {
+        wrapper
+      });
+      await act(async () => {
+        await result.current.connect();
+      });
+      signedIn = true;
+      for (let i = 0; i < 5 && result.current.isConnecting; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(2000);
+        });
+      }
+
+      expect(result.current.isConnected).toBe(true);
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["language-models", "codex"]
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["image-models", "codex"]
+      });
+
+      invalidateSpy.mockClear();
+      await act(async () => {
+        await result.current.disconnect();
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["language-models", "codex"]
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["image-models", "codex"]
+      });
+    });
   });
 });
