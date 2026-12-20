@@ -163,6 +163,54 @@ int main() {
     const float* playerOut = nt_rt_audio_sink_ptr(engine.get(), 0u);
     require(playerOut != nullptr && std::abs(playerOut[0] - 0.375f) < 1e-6f, "sample-player output mismatch");
 
+    // A7/S9: browser AudioWorklet WASM must explicitly reject live analysis plans with unsupported.
+    Plan analysisPlan = makeOscillatorGainPlan(440.0f, 0.5f);
+    analysisPlan["revision"] = 3;
+    analysisPlan["audio"]["sinks"].push_back(
+        {{"node", "lvl"}, {"buffer", 1}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}});
+    analysisPlan["analysis"] = {
+        {{"id", 0}, {"node", "lvl"}, {"tap", 1}, {"kind", "level"}, {"windowSize", 128}, {"hopSize", 128}, {"mode", "rms"}}
+    };
+    const auto analysisText = analysisPlan.dump();
+    require(nt_rt_audio_load_plan(engine.get(), analysisText.data(), static_cast<uint32_t>(analysisText.size())) == 0u,
+        "A7/S9: browser audio WASM must reject unsupported live analysis plans");
+    require(std::string(nt_rt_audio_last_error(engine.get())).find("unsupported") != std::string::npos,
+        "A7/S9: rejection must report unsupported");
+
+    // A8/S8: playback sink selection finds kind=="device" and returns -1 when only tap sinks exist.
+    require(nt_rt_audio_playback_sink_index(engine.get()) == 0,
+        "A8/S8: active device sink plan must report playback sink 0");
+    require(nt_rt_audio_sink_is_device(engine.get(), 0u) == 1u,
+        "A8/S8: sink 0 must be reported as device");
+
+    Plan tapOnlyPlan = makeOscillatorGainPlan(440.0f, 0.5f);
+    tapOnlyPlan["revision"] = 4;
+    tapOnlyPlan["audio"]["sinks"] = {
+        {{"node", "tap0"}, {"buffer", 1}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}}
+    };
+    const auto tapOnlyText = tapOnlyPlan.dump();
+    require(nt_rt_audio_load_plan(engine.get(), tapOnlyText.data(), static_cast<uint32_t>(tapOnlyText.size())) == 1u,
+        nt_rt_audio_last_error(engine.get()));
+    require(nt_rt_audio_playback_sink_index(engine.get()) == -1,
+        "A8/S8: tap-only plan must report playback sink -1 (silence)");
+    require(nt_rt_audio_sink_is_device(engine.get(), 0u) == 0u,
+        "A8/S8: tap sink must not be reported as device");
+
+    Plan tapThenDevicePlan = makeOscillatorGainPlan(440.0f, 0.5f);
+    tapThenDevicePlan["revision"] = 5;
+    tapThenDevicePlan["audio"]["sinks"] = {
+        {{"node", "tap0"}, {"buffer", 1}, {"kind", "tap"}, {"subgraphHash", "1234abcd"}},
+        {{"node", "dev1"}, {"buffer", 1}, {"kind", "device"}, {"subgraphHash", "1234abcd"}}
+    };
+    const auto tapDevText = tapThenDevicePlan.dump();
+    require(nt_rt_audio_load_plan(engine.get(), tapDevText.data(), static_cast<uint32_t>(tapDevText.size())) == 1u,
+        nt_rt_audio_last_error(engine.get()));
+    require(nt_rt_audio_playback_sink_index(engine.get()) == 1,
+        "A8/S8: [tap, device] plan must select sink 1 for playback");
+    require(nt_rt_audio_sink_is_device(engine.get(), 0u) == 0u &&
+            nt_rt_audio_sink_is_device(engine.get(), 1u) == 1u,
+        "A8/S8: sink device flags mismatch");
+
     std::cout << "realtime-wasm-audio-bridge: ok\n";
     return 0;
     } catch (const std::exception& error) {

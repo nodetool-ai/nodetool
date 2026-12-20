@@ -21,6 +21,18 @@ vi.mock("@nodetool-ai/runtime/media", async (importOriginal) =>
 );
 
 const renderComposited = vi.fn();
+const renderBrowser = vi.fn();
+
+vi.mock("../src/nodes/timeline/browserRender.js", async (importOriginal) => {
+  const original = (await importOriginal()) as Record<string, unknown>;
+  return {
+    ...original,
+    renderTimelineInBrowser: (opts: { outPath: string }) => {
+      fsSync.writeFileSync(opts.outPath, Buffer.from("fake:browser"));
+      return renderBrowser(opts);
+    }
+  };
+});
 
 vi.mock("../src/nodes/timeline/compositeRender.js", async (importOriginal) => {
   const original = (await importOriginal()) as Record<string, unknown>;
@@ -87,13 +99,16 @@ function audioClip(overrides: Record<string, unknown> = {}) {
 let posted: Array<Record<string, unknown>> = [];
 const scratchDirs: string[] = [];
 
-function contextFor(seq: unknown) {
+function contextFor(seq: unknown, settings: Record<string, string | null> = {}) {
   const getTimelineSequence = vi.fn().mockResolvedValue(seq);
   let scratch: ReturnType<typeof createLocalWorkspace> | null = null;
   return {
     host: {
       db: { timelineSequences: { get: getTimelineSequence } },
-      secrets: { setting: async (key: string) => process.env[key] ?? null },
+      secrets: {
+        setting: async (key: string) =>
+          key in settings ? settings[key] : (process.env[key] ?? null)
+      },
       io: {
         files: () => {
           if (!scratch) {
@@ -116,14 +131,18 @@ function contextFor(seq: unknown) {
   };
 }
 
-async function render(seq: unknown, props: Record<string, unknown> = {}) {
+async function render(
+  seq: unknown,
+  props: Record<string, unknown> = {},
+  settings: Record<string, string | null> = {}
+) {
   const node = new RenderTimelineNode();
   Object.assign(node, {
     timeline: { type: "timeline", id: "seq-1" },
     __node_id: "node-1",
     ...props
   });
-  return node.process(contextFor(seq) as never);
+  return node.process(contextFor(seq, settings) as never);
 }
 
 /** Log lines the node posted, joined for substring assertions. */
@@ -147,6 +166,19 @@ beforeEach(() => {
     totalFrames: 120,
     skippedClips: [],
     fontsUnavailable: []
+  });
+  renderBrowser.mockReset();
+  renderBrowser.mockResolvedValue({
+    frames: 120,
+    browser: "Chromium",
+    backend: "webgpu",
+    adapter: "Mock GPU",
+    webgpuUnusable: null,
+    encoding: { kind: "video", codec: "avc1", container: "mp4" },
+    transcoded: false,
+    fontsUnavailable: [],
+    convertedSources: 0,
+    degradedBakes: 0
   });
 });
 
@@ -306,6 +338,126 @@ describe("RenderTimeline — composited path", () => {
     };
     await expect(render(seq)).resolves.toBeDefined();
     expect(renderComposited).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes a live 3D-only timeline to browser rendering instead of rejecting before selection (AF15)", async () => {
+    const clip = videoClip({
+      id: "clip-3d-live",
+      mediaType: "model3d",
+      currentAssetId: "asset-3d",
+      model3dStyle: {
+        camera: { mode: "orbit", azimuthDeg: 0, elevationDeg: 0, fovDeg: 40, zoom: 1 },
+        animation: { loop: true, speed: 1 },
+        lighting: "studio",
+        lightIntensity: 1,
+        background: { transparent: true }
+      }
+    });
+    const out = await render(
+      sequence({ clips: [clip] }),
+      {},
+      { NODETOOL_TIMELINE_RENDERER: "browser" }
+    );
+    expect(renderBrowser).toHaveBeenCalledTimes(1);
+    expect(renderComposited).not.toHaveBeenCalled();
+    expect(out.output.metadata).toMatchObject({ render_mode: "browser" });
+  });
+
+  it("routes a stale-bake 3D-only timeline to browser rendering instead of rejecting before selection (AF15)", async () => {
+    const clip = videoClip({
+      id: "clip-3d-stale",
+      mediaType: "model3d",
+      currentAssetId: "asset-3d",
+      model3dStyle: {
+        camera: { mode: "orbit", azimuthDeg: 0, elevationDeg: 0, fovDeg: 40, zoom: 1 },
+        animation: { loop: true, speed: 1 },
+        lighting: "studio",
+        lightIntensity: 1,
+        background: { transparent: true },
+        bake: { assetId: "asset-bake", dependencyHash: "stale-hash" }
+      }
+    });
+    const out = await render(
+      sequence({ clips: [clip] }),
+      {},
+      { NODETOOL_TIMELINE_RENDERER: "browser" }
+    );
+    expect(renderBrowser).toHaveBeenCalledTimes(1);
+    expect(renderComposited).not.toHaveBeenCalled();
+    expect(out.output.metadata).toMatchObject({ render_mode: "browser" });
+  });
+
+  it("surfaces the compositor incomplete-export diagnostic for live 3D-only timelines when browser rendering is off (AF15)", async () => {
+    renderComposited.mockResolvedValueOnce({
+      totalFrames: 120,
+      skippedClips: [],
+      fontsUnavailable: [],
+      complete: false,
+      diagnostics: [
+        {
+          clipId: "clip-3d-live",
+          startMs: 0,
+          endMs: 4000,
+          reason: "unsupported_layer",
+          detail: "Live or stale-bake 3D requires a fresh bake before server export"
+        }
+      ]
+    });
+    const clip = videoClip({
+      id: "clip-3d-live",
+      mediaType: "model3d",
+      currentAssetId: "asset-3d",
+      model3dStyle: {
+        camera: { mode: "orbit", azimuthDeg: 0, elevationDeg: 0, fovDeg: 40, zoom: 1 },
+        animation: { loop: true, speed: 1 },
+        lighting: "studio",
+        lightIntensity: 1,
+        background: { transparent: true }
+      }
+    });
+    await expect(render(sequence({ clips: [clip] }))).rejects.toThrow(
+      /Timeline export is incomplete.*Live or stale-bake 3D/
+    );
+    expect(renderComposited).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a 3D-only timeline whose clip has no source model, draft status, or missing style (AF15)", async () => {
+    const baseStyle = {
+      camera: { mode: "orbit", azimuthDeg: 0, elevationDeg: 0, fovDeg: 40, zoom: 1 },
+      animation: { loop: true, speed: 1 },
+      lighting: "studio",
+      lightIntensity: 1,
+      background: { transparent: true }
+    };
+    const missingAsset = videoClip({
+      id: "clip-3d-empty",
+      mediaType: "model3d",
+      currentAssetId: undefined,
+      model3dStyle: baseStyle
+    });
+    const draftClip = videoClip({
+      id: "clip-3d-draft",
+      mediaType: "model3d",
+      status: "draft",
+      currentAssetId: "asset-3d",
+      model3dStyle: baseStyle
+    });
+    const missingStyle = videoClip({
+      id: "clip-3d-nostyle",
+      mediaType: "model3d",
+      currentAssetId: "asset-3d",
+      model3dStyle: undefined
+    });
+
+    await expect(render(sequence({ clips: [missingAsset] }))).rejects.toThrow(
+      /no renderable clips/
+    );
+    await expect(render(sequence({ clips: [draftClip] }))).rejects.toThrow(
+      /no renderable clips/
+    );
+    await expect(render(sequence({ clips: [missingStyle] }))).rejects.toThrow(
+      /no renderable clips/
+    );
   });
 
   it("rejects a timeline with nothing to render", async () => {

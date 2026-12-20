@@ -6,9 +6,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
 import sharp from "sharp";
 import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
-import { fixture, expressionFixture, alphaFixture } from "./fixtures/RenderGraph.ts";
+import { fixture, expressionFixture, alphaFixture, floatAlphaFixture } from "./fixtures/RenderGraph.ts";
 import { checkAudio } from "./native-audio-check.mjs";
 import { checkAudioControls } from "./native-control-check.mjs";
 import { checkPcmBoundaries } from "./native-pcm-check.mjs";
@@ -67,9 +68,71 @@ try {
   const bypassed = alphaRun(bypass, bypassOutput);
   assert.ifError(bypassed.error); assert.equal(bypassed.status, 1); assert.match(bypassed.stderr, /^invert\/alpha:/m);
   assert.equal(existsSync(bypassOutput), false);
+
+  // Bidirectional rgba16float alpha conversion: load stored IR snapshot directly and verify GPU pixels + negative controls.
+  const floatAlpha = compileRealtimeGraph(floatAlphaFixture());
+  assert.equal(floatAlpha.status, "ok", JSON.stringify(floatAlpha));
+  const floatSnapshotPath = fileURLToPath(new URL("./fixtures/render-float-alpha-plan.json", import.meta.url));
+  assert.deepEqual(JSON.parse(readFileSync(floatSnapshotPath, "utf8")), floatAlpha.plan);
+  const rawFloat = join(root, "straight-f16.rgba"), floatOutput = join(root, "float-alpha");
+  const floatBytes = Buffer.alloc(4 * 4 * 4 * 2);
+  const floatView = new DataView(floatBytes.buffer, floatBytes.byteOffset, floatBytes.byteLength);
+  const floatSamples = [
+    [0.8, 0.4, 0.2, 0.5],
+    [1.0, 0.0, 1.0, 1.0],
+    [1.0, 0.5, 0.25, 0.0]
+  ];
+  for (let pixel = 0; pixel < 16; pixel++) {
+    const rgba = floatSamples[pixel % 3];
+    for (let channel = 0; channel < 4; channel++) {
+      floatView.setFloat16((pixel * 4 + channel) * 2, rgba[channel], true);
+    }
+  }
+  writeFileSync(rawFloat, floatBytes);
+  const floatRun = (file, output) => spawnSync(executable, ["live", file, "--duration", "0.01", "--fps", "60", "--out", output,
+    "--slot", `${floatAlpha.plan.slots[0].id}=${rawFloat}`, "--null-audio"], { encoding: "utf8", timeout: 60000 });
+  const floatResult = floatRun(floatSnapshotPath, floatOutput);
+  assert.ifError(floatResult.error); assert.equal(floatResult.status, 0, floatResult.stderr);
+  const floatPng = await sharp(join(floatOutput, "frame-000000.png")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([floatPng.info.width, floatPng.info.height, floatPng.info.channels], [4, 4, 4]);
+  for (let pixel = 0; pixel < 16; pixel++) {
+    const expected = pixel % 3 === 0 ? [51, 153, 204, 128] : [0, 0, 0, 0];
+    for (let channel = 0; channel < 4; channel++) {
+      const actual = floatPng.data[pixel * 4 + channel];
+      assert.ok(Math.abs(actual - expected[channel]) <= 2,
+        `Float alpha pixel ${pixel} channel ${channel}: got ${actual}, expected ${expected[channel]}`);
+    }
+  }
+  // Negative control 1: bypass float straight->premul conversion.
+  const floatBypassIn = join(root, "float-bypass-in.json"), floatBypassInOut = join(root, "float-bypass-in");
+  writeFileSync(floatBypassIn, JSON.stringify({
+    ...floatAlpha.plan,
+    render: {
+      ...floatAlpha.plan.render,
+      passes: floatAlpha.plan.render.passes.filter((pass) => pass.module !== "alpha.straightToPremul@1")
+        .map((pass) => pass.node === "invert" ? { ...pass, inputs: { ...pass.inputs, source: floatAlpha.plan.slots[0].id } } : pass)
+    }
+  }));
+  const floatRejectIn = floatRun(floatBypassIn, floatBypassInOut);
+  assert.ifError(floatRejectIn.error); assert.equal(floatRejectIn.status, 1); assert.match(floatRejectIn.stderr, /^invert\/alpha:/m);
+  assert.equal(existsSync(floatBypassInOut), false);
+  // Negative control 2: bypass float premul->straight conversion.
+  const floatBypassOut = join(root, "float-bypass-out.json"), floatBypassOutDir = join(root, "float-bypass-out");
+  writeFileSync(floatBypassOut, JSON.stringify({
+    ...floatAlpha.plan,
+    render: {
+      ...floatAlpha.plan.render,
+      passes: floatAlpha.plan.render.passes.filter((pass) => pass.module !== "alpha.premulToStraight@1")
+        .map((pass) => pass.node === "key" ? { ...pass, inputs: { ...pass.inputs, source: "invert" } } : pass)
+    }
+  }));
+  const floatRejectOut = floatRun(floatBypassOut, floatBypassOutDir);
+  assert.ifError(floatRejectOut.error); assert.equal(floatRejectOut.status, 1); assert.match(floatRejectOut.stderr, /^key\/alpha:/m);
+  assert.equal(existsSync(floatBypassOutDir), false);
+
   checkAudio(executable, root);
   checkAudioControls(executable, root);
   checkPcmBoundaries(executable, root);
   checkMixedPlans(executable, root);
-  console.log("Compiled render/audio/control/PCM/mixed fixtures match native references; invalid bindings, slots and buffer reuse reject before output.");
+  console.log("Compiled render/audio/control/PCM/mixed/float-alpha fixtures match native references; invalid bindings, slots and buffer reuse reject before output.");
 } finally { rmSync(root, { recursive: true, force: true }); }

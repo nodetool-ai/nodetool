@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
 import {
+  FLOW_AGENT_CONTRACT,
+  FlowAgentClient,
+  FlowAgentError,
+  type FlowBatchRequest,
+  type PreparedFlowBatch
+} from "../../src/providers/google-flow-agent-client.js";
+import { WebProviderContractError } from "../../src/providers/web-provider-contract.js";
+import {
   flowImageDownloadUrl,
   flowVideoDownloadUrl,
   GoogleFlowProvider,
   resolveAspectRatio,
+  setGoogleFlowBatchCoalesceMs,
   setGoogleFlowMaxConcurrency,
   setGoogleFlowTab,
   setGoogleFlowTabFactory,
@@ -25,6 +34,10 @@ const AVIF = new Uint8Array([
   0, 0, 0, 0
 ]);
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+const makePromptImageBytes = (prompt: string): Uint8Array =>
+  new Uint8Array(Buffer.concat([Buffer.from(JPEG), Buffer.from(`FLOW:${prompt}`)]));
+const promptTagOf = (bytes: Uint8Array): string =>
+  Buffer.from(bytes.subarray(JPEG.length)).toString();
 const IMAGE_BASE = "https://flow.google.com/asb/img-token-new";
 const VIDEO_BASE = "https://flow.google.com/asb/vid-token-new";
 const PRIOR_IMAGE_BASE = "https://flow.google.com/asb/img-token-old";
@@ -898,8 +911,7 @@ describe("GoogleFlowProvider concurrent multi-tab generation", () => {
       };
       trackers.push(tracker);
 
-      const bytesForPrompt = (prompt: string): Uint8Array =>
-        new Uint8Array(Buffer.from(`FLOW:${prompt}`));
+      const bytesForPrompt = (prompt: string): Uint8Array => makePromptImageBytes(prompt);
 
       const tab: ExtensionTab = {
         async release() {
@@ -1085,7 +1097,7 @@ describe("GoogleFlowProvider concurrent multi-tab generation", () => {
     const results = await Promise.all([p1, p2, p3, p4]);
 
     // Exact 1:1 prompt-to-bytes mapping (zero cross-shot swaps).
-    expect(results.map((b) => Buffer.from(b).toString())).toEqual([
+    expect(results.map(promptTagOf)).toEqual([
       "FLOW:shot-1-sunrise",
       "FLOW:shot-2-alley",
       "FLOW:shot-3-ocean",
@@ -1116,7 +1128,7 @@ describe("GoogleFlowProvider concurrent multi-tab generation", () => {
     await vi.runAllTimersAsync();
     const results = await Promise.all(pending);
 
-    expect(results.map((b) => Buffer.from(b).toString())).toEqual(prompts.map((p) => `FLOW:${p}`));
+    expect(results.map(promptTagOf)).toEqual(prompts.map((p) => `FLOW:${p}`));
     expect(rig.trackers).toHaveLength(4);
     expect(rig.getPeakWaits()).toBe(4);
     expect(rig.getPeakSubmits()).toBe(1);
@@ -1149,14 +1161,14 @@ describe("GoogleFlowProvider concurrent multi-tab generation", () => {
     await vi.runAllTimersAsync();
     const outcomes = await settled;
 
-    expect(outcomes[0]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("FLOW:healthy-1")) });
+    expect(outcomes[0]).toEqual({ status: "fulfilled", value: makePromptImageBytes("healthy-1") });
     expect(outcomes[1].status).toBe("rejected");
     expect((outcomes[1] as PromiseRejectedResult).reason.message).toMatch(/Failed: boom-shot/);
     expect(outcomes[2].status).toBe("rejected");
     expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/CAPTCHA verification/i);
     expect(outcomes[3].status).toBe("rejected");
     expect((outcomes[3] as PromiseRejectedResult).reason.message).toMatch(/user cancelled shot/);
-    expect(outcomes[4]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("FLOW:healthy-2")) });
+    expect(outcomes[4]).toEqual({ status: "fulfilled", value: makePromptImageBytes("healthy-2") });
     // Aborted slot was invalidated & closed so it does not leave an abandoned pending tile for later callers.
     expect(rig.trackers.some((t) => t.closed)).toBe(true);
   });
@@ -1188,7 +1200,7 @@ describe("GoogleFlowProvider concurrent multi-tab generation", () => {
         },
         async download(url) {
           const decoded = decodeURIComponent(/\/asb\/job-([^=]+)=s0$/.exec(url)![1]!);
-          return new Uint8Array(Buffer.from(`FLOW:${decoded}`));
+          return makePromptImageBytes(decoded);
         },
         async evaluate(expression) {
           const tag = /^\/\*nt:flow:([^*]+)\*\//.exec(expression)?.[1] ?? "unknown";
@@ -1284,8 +1296,8 @@ describe("GoogleFlowProvider concurrent multi-tab generation", () => {
     await vi.runAllTimersAsync();
     const [r0, r1] = await Promise.all([p0, p1]);
 
-    expect(Buffer.from(r0).toString()).toBe("FLOW:after-stale");
-    expect(Buffer.from(r1).toString()).toBe("FLOW:fast-sibling");
+    expect(promptTagOf(r0)).toBe("FLOW:after-stale");
+    expect(promptTagOf(r1)).toBe("FLOW:fast-sibling");
     expect(submitOrder[0]).toBe("slot-1:fast-sibling");
     expect(seenProjects.size).toBe(2);
 
@@ -2459,5 +2471,3353 @@ describe("GoogleFlowProvider real DOM execution (jsdom)", () => {
     a.cleanup();
     m.cleanup();
     b.cleanup();
+  });
+
+  it("coalesces concurrent imageToImage calls sharing a batchScope into one FlowAgentClient batch with SHA-256 reference deduplication", async () => {
+    const prepareSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req: FlowBatchRequest): Promise<PreparedFlowBatch> => {
+        req.onSubmitted?.();
+        return {
+          request: req,
+          projectId: "proj-1",
+          flowBuildLabel: "boq_test",
+          uploadedReferences: (req.references ?? []).map((r, i) => ({
+            key: r.key,
+            label: r.label ?? r.key,
+            mediaId: `00000000-0000-4000-8000-00000000000${i + 1}`,
+            projectId: "proj-1",
+            workflowId: `wf-${i + 1}`,
+            fileName: `${r.key}.png`
+          })),
+          composed: {
+            batchTag: "NTB_COALESCE",
+            html: "<p></p>",
+            plainText: "",
+            itemMarkers: req.items.map((_, idx) => `[NTB_COALESCE#${idx + 1}/${req.items.length}]`),
+            expectedMentions: []
+          },
+          startCursor: 0,
+          settingsChange: { previousConfirm: "never", changedConfirm: false },
+          submitted: true
+        };
+      });
+    const observeSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementation(async (prepared: PreparedFlowBatch) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: prepared.uploadedReferences,
+        items: prepared.request.items.map((item, idx) => ({
+          itemIndex: idx,
+          itemId: item.id ?? `item-${idx + 1}`,
+          requestedPrompt: item.prompt,
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: `11111111-1111-4111-8111-11111111110${idx + 1}`,
+          workflowId: `wf-out-${idx + 1}`,
+          generatedPrompt: item.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: `https://flow-content.google/image/out-${idx + 1}?Signature=ok`,
+          errorMessage: null,
+          bytes: new Uint8Array([...JPEG.slice(0, 6), idx + 1]),
+          mimeType: "image/jpeg"
+        })),
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+
+    const agentTab: ExtensionTab = {
+      async navigate() {},
+      async download() { return JPEG; },
+      async evaluate(expr) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: "https://flow.google.com/project/proj-1", pathname: "/project/proj-1", signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready") || expr.includes(FLOW_AGENT_CONTRACT.composerRoot)) {
+          return true;
+        }
+        if (expr.includes("nt:flow:check-block")) {
+          return { captcha: false, dialog: null, snackbar: null };
+        }
+        return true;
+      }
+    };
+
+    try {
+      setGoogleFlowTab(agentTab);
+      setGoogleFlowBatchCoalesceMs(50);
+
+      const sharedRef = new Uint8Array(PNG);
+      const uniqueRef = new Uint8Array([...PNG, 0x42]);
+      const provider = new GoogleFlowProvider();
+
+      const p1 = provider.imageToImage([sharedRef], {
+        model: imageModel("nano-banana-3"),
+        prompt: "Shot 1 hero",
+        aspectRatio: "16:9",
+        batchScope: "board-1:batch-1"
+      });
+      const p2 = provider.imageToImage([sharedRef, uniqueRef], {
+        model: imageModel("nano-banana-3"),
+        prompt: "Shot 2 hero + castle",
+        aspectRatio: "16:9",
+        batchScope: "board-1:batch-1"
+      });
+      const p3 = provider.textToImage({
+        model: imageModel("nano-banana-3"),
+        prompt: "Shot 3 establishing",
+        aspectRatio: "16:9",
+        batchScope: "board-1:batch-1"
+      });
+
+      await vi.advanceTimersByTimeAsync(100);
+      const [b1, b2, b3] = await Promise.all([p1, p2, p3]);
+
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(observeSpy).toHaveBeenCalledTimes(1);
+      const batchArg = prepareSpy.mock.calls[0]![0];
+      expect(batchArg.allowResetComposer).toBe(false);
+      expect(batchArg.settings?.allowDisableConfirmation).toBeUndefined();
+      expect(batchArg.items).toHaveLength(3);
+      expect(batchArg.references).toHaveLength(2);
+      expect(batchArg.items[0]!.referenceKeys).toEqual(["ref-1"]);
+      expect(batchArg.items[1]!.referenceKeys).toEqual(["ref-1", "ref-2"]);
+      expect(batchArg.items[2]!.referenceKeys).toEqual([]);
+      expect(b1[6]).toBe(1);
+      expect(b2[6]).toBe(2);
+      expect(b3[6]).toBe(3);
+    } finally {
+      prepareSpy.mockRestore();
+      observeSpy.mockRestore();
+      setGoogleFlowBatchCoalesceMs(null);
+      setGoogleFlowTab(null);
+    }
+  });
+});
+
+describe("GoogleFlowProvider security, isolation, abort, and validation regressions (F1, F2, F4, F5, F8, F9, F14)", () => {
+  function makeAgentTab(opts?: {
+    projectPath?: string;
+    captchaAtPrep?: boolean;
+    dialogAtPrep?: string | null;
+    signedIn?: boolean;
+    projectHrefs?: string[];
+    hasNewProjectButton?: boolean;
+    navigateDelayMs?: number;
+    navigateRedirectPath?: string | null;
+  }): ExtensionTab & { directEvaluateCount: () => number; navigations: string[] } {
+    let pathname = opts?.projectPath ?? "/project/proj-agent-1";
+    let directCalls = 0;
+    const navigations: string[] = [];
+
+    return {
+      navigations,
+      directEvaluateCount: () => directCalls,
+      async navigate(url: string) {
+        navigations.push(url);
+        if (opts?.navigateDelayMs) {
+          await new Promise((r) => setTimeout(r, opts.navigateDelayMs));
+        }
+        pathname = opts?.navigateRedirectPath ?? new URL(url).pathname;
+      },
+      async download() {
+        return JPEG;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:disable-agent") || expr.includes("nt:flow:direct-mode") || expr.includes("nt:flow:type")) {
+          directCalls += 1;
+        }
+        if (expr.includes("nt:flow:status")) {
+          return {
+            href: `https://flow.google.com${pathname}`,
+            pathname,
+            signedIn: opts?.signedIn ?? true,
+            firstProjectHref: opts?.projectHrefs?.[0] ?? null,
+            projectHrefs: opts?.projectHrefs ?? [],
+            hasNewProjectButton: opts?.hasNewProjectButton ?? false
+          };
+        }
+        if (expr.includes("nt:flow:agent-ready")) {
+          return true;
+        }
+        if (expr.includes("nt:flow:check-block")) {
+          return {
+            captcha: Boolean(opts?.captchaAtPrep),
+            dialog: opts?.dialogAtPrep ?? null,
+            snackbar: null
+          };
+        }
+        if (expr.includes("nt:flow:home-ready")) {
+          return false;
+        }
+        if (expr.includes("nt:flow-agent:probe")) {
+          return {
+            href: `https://flow.google.com${pathname}`,
+            hostname: "flow.google.com",
+            pathname,
+            signedIn: opts?.signedIn ?? true,
+            flowBuildLabel: "b1",
+            captchaVisible: Boolean(opts?.captchaAtPrep),
+            blockingDialog: opts?.dialogAtPrep ?? null,
+            snackbar: null,
+            selectors: {
+              composerRoot: true,
+              editor: true,
+              addButton: true,
+              settingsButton: true,
+              submitOrStopButton: true
+            },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        return true;
+      }
+    };
+  }
+
+  function makePreparedStub(req: FlowBatchRequest, projectId = "proj-agent-1"): PreparedFlowBatch {
+    return {
+      request: req,
+      projectId,
+      flowBuildLabel: "boq_test",
+      uploadedReferences: [],
+      composed: {
+        batchTag: "NTB_TEST",
+        html: "<p></p>",
+        plainText: "",
+        itemMarkers: req.items.map((_, idx) => `[NTB_TEST#${idx + 1}/${req.items.length}]`),
+        expectedMentions: []
+      },
+      startCursor: 0,
+      settingsChange: { previousConfirm: "never", changedConfirm: false },
+      submitted: true
+    };
+  }
+
+  // F1: challenge/auth/card at prep, upload, submit, and observe -> 0 direct calls
+  it("never falls back to direct generation on CAPTCHA, dialog, sign-in loss, or stall card at any phase (F1)", async () => {
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+
+    try {
+      // 1. Challenge during project prep (assertNoBlockingChallenge throws typed WebProviderContractError)
+      const prepCaptchaTab = makeAgentTab({ captchaAtPrep: true });
+      setGoogleFlowTab(prepCaptchaTab);
+      try {
+        await provider.generateImageBatch([{ prompt: "Shot 1" }], { modelId: "nano-banana-3", fallbackToDirect: true });
+        expect.unreachable("expected CHALLENGE_DETECTED");
+      } catch (err) {
+        expect(err).toBeInstanceOf(WebProviderContractError);
+        expect((err as WebProviderContractError).code).toBe("CHALLENGE_DETECTED");
+      }
+      expect(directSpy).not.toHaveBeenCalled();
+
+      // 2. Blocking confirmation dialog during project prep
+      const prepDialogTab = makeAgentTab({ dialogAtPrep: "Confirm terms of service" });
+      setGoogleFlowTab(prepDialogTab);
+      try {
+        await provider.generateImageBatch([{ prompt: "Shot 1" }], { modelId: "nano-banana-3", fallbackToDirect: true });
+        expect.unreachable("expected CHALLENGE_DETECTED");
+      } catch (err) {
+        expect(err).toBeInstanceOf(WebProviderContractError);
+        expect((err as WebProviderContractError).code).toBe("CHALLENGE_DETECTED");
+      }
+      expect(directSpy).not.toHaveBeenCalled();
+
+      // 3. Not signed in during project prep
+      const signedOutTab = makeAgentTab({ signedIn: false });
+      setGoogleFlowTab(signedOutTab);
+      try {
+        await provider.generateImageBatch([{ prompt: "Shot 1" }], { modelId: "nano-banana-3", fallbackToDirect: true });
+        expect.unreachable("expected NOT_SIGNED_IN");
+      } catch (err) {
+        expect(err).toBeInstanceOf(WebProviderContractError);
+        expect((err as WebProviderContractError).code).toBe("NOT_SIGNED_IN");
+      }
+      expect(directSpy).not.toHaveBeenCalled();
+
+      // 4. Challenge during upload, submit, observe, and stall card during observe -> 0 direct calls
+      const healthyTab = makeAgentTab();
+      setGoogleFlowTab(healthyTab);
+      for (const err of [
+        new FlowAgentError("FLOW_CHALLENGE_DETECTED", "upload", "CAPTCHA during upload"),
+        new FlowAgentError("FLOW_CHALLENGE_DETECTED", "submit", "CAPTCHA during submit", { submitted: true }),
+        new FlowAgentError("FLOW_CHALLENGE_DETECTED", "observe", "CAPTCHA during observe", { submitted: true }),
+        new FlowAgentError("FLOW_AGENT_STALLED_ON_CARD", "observe", "Permission card", { submitted: true })
+      ]) {
+        const prepSpy = vi
+          .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+          .mockImplementation(async (req) => {
+            if (err.phase === "upload") throw err;
+            req.onSubmitted?.();
+            if (err.phase === "submit") throw err;
+            return makePreparedStub(req);
+          });
+        const obsSpy = vi
+          .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+          .mockImplementation(async () => {
+            throw err;
+          });
+        try {
+          await expect(
+            provider.generateImageBatch([{ prompt: "Shot 1" }], { modelId: "nano-banana-3", fallbackToDirect: true })
+          ).rejects.toBe(err);
+          expect(directSpy).not.toHaveBeenCalled();
+        } finally {
+          prepSpy.mockRestore();
+          obsSpy.mockRestore();
+        }
+      }
+
+      // 5. Safe pre-submission FLOW_DOM_CHANGED(probe) DOES fall back to direct generation!
+      directSpy.mockResolvedValueOnce(JPEG);
+      const domDriftSpy = vi
+        .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+        .mockRejectedValueOnce(new FlowAgentError("FLOW_DOM_CHANGED", "probe", "Missing agent composer"));
+      try {
+        const outcomes = await provider.generateImageBatch([{ prompt: "Shot 1" }], {
+          modelId: "nano-banana-3",
+          fallbackToDirect: true
+        });
+        expect(directSpy).toHaveBeenCalledTimes(1);
+        expect(outcomes[0]).toMatchObject({ ok: true, via: "direct-fallback", bytes: JPEG });
+      } finally {
+        domDriftSpy.mockRestore();
+      }
+    } finally {
+      directSpy.mockRestore();
+    }
+  });
+
+  // F2 & F4: 24 items generated, item 24 download fails -> 23 survive, 0 direct fallback; referenceMismatch/unmatched rejected post-submit without regeneration
+  it("preserves 23 succeeded items on final download failure and rejects referenceMismatch/unmatched without post-submit regeneration (F2, F4)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementationOnce(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: prepared.request.items.map((item, idx) => ({
+          itemIndex: idx,
+          itemId: item.id ?? `item-${idx + 1}`,
+          requestedPrompt: item.prompt,
+          expectedReferenceMediaIds: [],
+          status: idx === 23 ? "failed" : "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: `media-${idx + 1}`,
+          workflowId: `wf-${idx + 1}`,
+          generatedPrompt: item.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: `https://lh3.googleusercontent.com/asb/IMG_${idx + 1}=s0`,
+          errorMessage: idx === 23 ? "Download failed for generated media media-24" : null,
+          bytes: idx === 23 ? undefined : PNG,
+          mimeType: idx === 23 ? undefined : "image/png"
+        })),
+        unexpectedMediaIds: [],
+        warnings: ["Item 24 download failed"]
+      }))
+      .mockImplementationOnce(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: [
+          {
+            itemIndex: 0,
+            itemId: "item-1",
+            requestedPrompt: "Shot 1",
+            expectedReferenceMediaIds: ["ref-1"],
+            status: "succeeded",
+            matchConfidence: "exact-marker",
+            mediaId: "media-mismatch",
+            workflowId: "wf-1",
+            generatedPrompt: "Shot 1",
+            observedReferenceMediaIds: ["ref-1", "ref-extra"],
+            referenceMismatch: true,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/M1=s0",
+            errorMessage: null,
+            bytes: PNG,
+            mimeType: "image/png"
+          },
+          {
+            itemIndex: 1,
+            itemId: "item-2",
+            requestedPrompt: "Shot 2",
+            expectedReferenceMediaIds: [],
+            status: "succeeded",
+            matchConfidence: "unmatched",
+            mediaId: "media-unmatched",
+            workflowId: "wf-2",
+            generatedPrompt: "Shot 2",
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/M2=s0",
+            errorMessage: null,
+            bytes: PNG,
+            mimeType: "image/png"
+          }
+        ],
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+
+    try {
+      const items24 = Array.from({ length: 24 }, (_, i) => ({ id: `shot-${i + 1}`, prompt: `Shot ${i + 1}` }));
+      const outcomes24 = await provider.generateImageBatch(items24, {
+        modelId: "nano-banana-3",
+        fallbackToDirect: true
+      });
+      expect(outcomes24.slice(0, 23).every((o) => o.ok && o.bytes === PNG && o.via === "agent-batch")).toBe(true);
+      expect(outcomes24[23]).toMatchObject({
+        ok: false,
+        mediaId: "media-24",
+        via: "agent-batch"
+      });
+      expect(directSpy).not.toHaveBeenCalled();
+
+      // F4: referenceMismatch and unmatched are NOT accepted as ok:true and do NOT trigger direct fallback
+      const outcomesF4 = await provider.generateImageBatch(
+        [{ prompt: "Shot 1" }, { prompt: "Shot 2" }],
+        { modelId: "nano-banana-3", fallbackToDirect: true }
+      );
+      expect(outcomesF4[0]).toMatchObject({ ok: false, mediaId: "media-mismatch", via: "agent-batch" });
+      expect(outcomesF4[1]).toMatchObject({ ok: false, mediaId: "media-unmatched", via: "agent-batch" });
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      directSpy.mockRestore();
+    }
+  });
+
+  // F5: concurrent identical requests from 2 different batchScopes -> separate submissions; unscoped -> direct
+  it("isolates coalesced Agent batches by batchScope and keeps unscoped calls independent on direct path (F5)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    setGoogleFlowBatchCoalesceMs(50);
+
+    const provider = new GoogleFlowProvider();
+    const submittedBatches: FlowBatchRequest[] = [];
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        submittedBatches.push(req);
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementation(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: prepared.request.items.map((item, idx) => ({
+          itemIndex: idx,
+          itemId: item.id ?? `item-${idx + 1}`,
+          requestedPrompt: item.prompt,
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: `m-${idx + 1}`,
+          workflowId: `w-${idx + 1}`,
+          generatedPrompt: item.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: "https://lh3.googleusercontent.com/asb/OK=s0",
+          errorMessage: null,
+          bytes: makePromptImageBytes(item.prompt),
+          mimeType: "image/jpeg"
+        })),
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+    const directSpy = vi
+      .spyOn(
+        provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+        "runDirectImageGeneration"
+      )
+      .mockImplementation(async (_model, prompt) => makePromptImageBytes(String(prompt)));
+
+    try {
+      const refA = new Uint8Array([...PNG, 0xaa]);
+      const refB = new Uint8Array([...PNG, 0xbb]);
+
+      // Two boards with identical model/aspect/resolution but different batchScope:
+      const a1 = provider.imageToImage([refA], { model: imageModel("nano-banana-3"), prompt: "Board A shot 1", aspectRatio: "16:9", batchScope: "board-A:batch-1" });
+      const a2 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Board A shot 2", aspectRatio: "16:9", batchScope: "board-A:batch-1" });
+      const b1 = provider.imageToImage([refB], { model: imageModel("nano-banana-3"), prompt: "Board B shot 1", aspectRatio: "16:9", batchScope: "board-B:batch-1" });
+      const b2 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Board B shot 2", aspectRatio: "16:9", batchScope: "board-B:batch-1" });
+
+      // Two unscoped concurrent requests (no batchScope) -> MUST run direct, never share an Agent batch!
+      const u1 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Unscoped 1", aspectRatio: "16:9" });
+      const u2 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Unscoped 2", aspectRatio: "16:9" });
+
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all([a1, a2, b1, b2, u1, u2]);
+
+      expect(submittedBatches).toHaveLength(2);
+      expect(submittedBatches[0]!.items.map((i) => i.prompt)).toEqual(["Board A shot 1", "Board A shot 2"]);
+      expect(submittedBatches[0]!.references).toHaveLength(1);
+      expect(submittedBatches[0]!.references![0]!.bytes).toEqual(refA);
+      expect(submittedBatches[1]!.items.map((i) => i.prompt)).toEqual(["Board B shot 1", "Board B shot 2"]);
+      expect(submittedBatches[1]!.references).toHaveLength(1);
+      expect(submittedBatches[1]!.references![0]!.bytes).toEqual(refB);
+      expect(directSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      directSpy.mockRestore();
+      setGoogleFlowBatchCoalesceMs(null);
+    }
+  });
+
+  // F8: cancel 1 item after dispatch while sibling completes -> immediate rejection, sibling continues, no direct retry of cancelled item, and batch abort rethrown in fallback
+  it("immediately rejects a cancelled coalesced item while keeping sibling alive and skipping direct retry of cancelled items (F8)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    setGoogleFlowBatchCoalesceMs(50);
+
+    const provider = new GoogleFlowProvider();
+    let releaseObserve!: () => void;
+    let observeSignalAborted = false;
+
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementation(async (prepared, signal) => {
+        await new Promise<void>((resolve) => {
+          releaseObserve = resolve;
+        });
+        observeSignalAborted = Boolean(signal?.aborted);
+        return {
+          batchTag: prepared.composed.batchTag,
+          projectId: prepared.projectId,
+          flowBuildLabel: prepared.flowBuildLabel,
+          uploadedReferences: [],
+          items: prepared.request.items.map((item, idx) => ({
+            itemIndex: idx,
+            itemId: item.id ?? `item-${idx + 1}`,
+            requestedPrompt: item.prompt,
+            expectedReferenceMediaIds: [],
+            status: "succeeded",
+            matchConfidence: "exact-marker",
+            mediaId: `m-${idx + 1}`,
+            workflowId: `w-${idx + 1}`,
+            generatedPrompt: item.prompt,
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/OK=s0",
+            errorMessage: null,
+            bytes: makePromptImageBytes(item.prompt),
+            mimeType: "image/jpeg"
+          })),
+          unexpectedMediaIds: [],
+          warnings: []
+        };
+      });
+    const directSpy = vi
+      .spyOn(
+        provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+        "runDirectImageGeneration"
+      )
+      .mockImplementation(async (_model, prompt, _images, opts: unknown) => {
+        const sig = (opts as { signal?: AbortSignal } | undefined)?.signal;
+        sig?.throwIfAborted();
+        return makePromptImageBytes(String(prompt));
+      });
+
+    try {
+      const c1 = new AbortController();
+      const c2 = new AbortController();
+      const p1 = provider.textToImage({
+        model: imageModel("nano-banana-3"),
+        prompt: "Cancelled after dispatch",
+        aspectRatio: "16:9",
+        batchScope: "board-f8:b1",
+        signal: c1.signal
+      });
+      const p2 = provider.textToImage({
+        model: imageModel("nano-banana-3"),
+        prompt: "Sibling keeps going",
+        aspectRatio: "16:9",
+        batchScope: "board-f8:b1",
+        signal: c2.signal
+      });
+
+      // Flush bucket so batch is dispatched and waiting in observeAndDownloadBatch.
+      await vi.advanceTimersByTimeAsync(60);
+      expect(prepSpy).toHaveBeenCalledTimes(1);
+
+      // Abort item 1 while observe is still blocked: p1 must reject IMMEDIATELY before releaseObserve()!
+      let p1RejectedBeforeObserveFinished = false;
+      const p1Handled = p1.catch((err: unknown) => {
+        p1RejectedBeforeObserveFinished = true;
+        return err;
+      });
+      c1.abort(new Error("user cancelled shot 1"));
+      const p1Err = await p1Handled;
+      expect(p1RejectedBeforeObserveFinished).toBe(true);
+      expect((p1Err as Error).message).toBe("user cancelled shot 1");
+
+      // Now finish observation: shared batch was NOT aborted and sibling p2 resolves cleanly.
+      releaseObserve();
+      const b2 = await p2;
+      expect(observeSignalAborted).toBe(false);
+      expect(promptTagOf(b2)).toBe("FLOW:Sibling keeps going");
+      expect(directSpy).not.toHaveBeenCalled();
+
+      // Verify cancelled item is NOT retried via direct fallback on pre-submit FLOW_DOM_CHANGED,
+      // and batch AbortSignal abort during fallback rethrows AbortError.
+      const preItemAbort = new AbortController();
+      prepSpy.mockImplementationOnce(async () => {
+        preItemAbort.abort(new Error("item-1 aborted before fallback"));
+        throw new FlowAgentError("FLOW_DOM_CHANGED", "probe", "Missing composer");
+      });
+      const fallbackOutcomes = await provider.generateImageBatch(
+        [
+          { id: "i1", prompt: "Cancelled item", signal: preItemAbort.signal },
+          { id: "i2", prompt: "Active item" }
+        ],
+        { modelId: "nano-banana-3", fallbackToDirect: true }
+      );
+      expect(directSpy).toHaveBeenCalledTimes(1);
+      expect(directSpy.mock.calls[0]![1]).toBe("Active item");
+      expect(fallbackOutcomes[0]!.ok).toBe(false);
+      expect(fallbackOutcomes[1]!.ok).toBe(true);
+
+      // Batch abort during direct fallback must reject with AbortError (not return ok:false).
+      const batchAbort = new AbortController();
+      prepSpy.mockRejectedValueOnce(new FlowAgentError("FLOW_DOM_CHANGED", "probe", "Missing composer"));
+      directSpy.mockImplementationOnce(async () => {
+        const abortErr = new Error("Batch aborted");
+        abortErr.name = "AbortError";
+        batchAbort.abort(abortErr);
+        throw abortErr;
+      });
+      await expect(
+        provider.generateImageBatch([{ prompt: "Shot" }], {
+          modelId: "nano-banana-3",
+          signal: batchAbort.signal,
+          fallbackToDirect: true
+        })
+      ).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      directSpy.mockRestore();
+      setGoogleFlowBatchCoalesceMs(null);
+    }
+  });
+
+  // F9: 2 slots competing for same project + overlapping Agent submit serialization vs parallel observe
+  it("isolates competing Agent slots onto exclusive projects and serializes submit while observing in parallel (F9)", async () => {
+    let activeSubmits = 0;
+    let peakSubmits = 0;
+    let activeObserves = 0;
+    let peakObserves = 0;
+    const createdTabs: Array<ReturnType<typeof makeAgentTab>> = [];
+
+    setGoogleFlowTabFactory((slotIndex) => {
+      const t = makeAgentTab({
+        projectPath: "/project/proj-shared",
+        projectHrefs: [
+          "https://flow.google.com/project/proj-shared",
+          "https://flow.google.com/project/proj-second"
+        ],
+        hasNewProjectButton: false,
+        navigateDelayMs: slotIndex === 1 ? 50 : 0
+      });
+      createdTabs.push(t);
+      return t;
+    });
+
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        activeSubmits += 1;
+        peakSubmits = Math.max(peakSubmits, activeSubmits);
+        await new Promise((r) => setTimeout(r, 40));
+        req.onSubmitted?.();
+        activeSubmits -= 1;
+        return makePreparedStub(req, `proj-${createdTabs.length}`);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementation(async (prepared) => {
+        activeObserves += 1;
+        peakObserves = Math.max(peakObserves, activeObserves);
+        await new Promise((r) => setTimeout(r, 120));
+        activeObserves -= 1;
+        return {
+          batchTag: prepared.composed.batchTag,
+          projectId: prepared.projectId,
+          flowBuildLabel: prepared.flowBuildLabel,
+          uploadedReferences: [],
+          items: prepared.request.items.map((item, idx) => ({
+            itemIndex: idx,
+            itemId: item.id ?? `item-${idx + 1}`,
+            requestedPrompt: item.prompt,
+            expectedReferenceMediaIds: [],
+            status: "succeeded",
+            matchConfidence: "exact-marker",
+            mediaId: `m-${idx + 1}`,
+            workflowId: `w-${idx + 1}`,
+            generatedPrompt: item.prompt,
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/OK=s0",
+            errorMessage: null,
+            bytes: PNG,
+            mimeType: "image/png"
+          })),
+          unexpectedMediaIds: [],
+          warnings: []
+        };
+      });
+
+    try {
+      const provider = new GoogleFlowProvider();
+      const b1 = provider.generateImageBatch([{ prompt: "Batch 1" }], { modelId: "nano-banana-3", fallbackToDirect: false });
+      const b2 = provider.generateImageBatch([{ prompt: "Batch 2" }], { modelId: "nano-banana-3", fallbackToDirect: false });
+
+      await vi.runAllTimersAsync();
+      const [r1, r2] = await Promise.all([b1, b2]);
+      expect(r1[0]!.ok).toBe(true);
+      expect(r2[0]!.ok).toBe(true);
+      expect(peakSubmits).toBe(1);
+      expect(peakObserves).toBe(2);
+      expect(createdTabs).toHaveLength(2);
+      expect(createdTabs[0]!.navigations).toEqual([]);
+      expect(createdTabs[1]!.navigations).toEqual(["https://flow.google.com/project/proj-second"]);
+
+      // When 2 slots compete and NO second project exists, slot 2 MUST fail instead of sharing proj-only!
+      setGoogleFlowTabFactory(() =>
+        makeAgentTab({
+          projectPath: "/project/proj-only",
+          projectHrefs: ["https://flow.google.com/project/proj-only"],
+          hasNewProjectButton: false
+        })
+      );
+      const pA = provider.generateImageBatch([{ prompt: "First slot" }], { modelId: "nano-banana-3", fallbackToDirect: false });
+      const pB = provider.generateImageBatch([{ prompt: "Second slot" }], { modelId: "nano-banana-3", fallbackToDirect: false });
+      const settled = Promise.allSettled([pA, pB]);
+      await vi.runAllTimersAsync();
+      const [sA, sB] = await settled;
+      expect(sA.status).toBe("fulfilled");
+      expect(sB.status).toBe("rejected");
+      expect((sB as PromiseRejectedResult).reason.message).toMatch(/isolated Google Flow project/i);
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+    }
+  });
+
+  // F14: direct image & video downloads unconditionally reject short text, JSON, HTML with leading newlines
+  it("unconditionally validates downloaded image and video bytes on the direct path (F14)", async () => {
+    const provider = new GoogleFlowProvider();
+    const badPayloads = [
+      new TextEncoder().encode("error"),
+      new TextEncoder().encode('{"error":"not found"}'),
+      new TextEncoder().encode("\n\n  <!DOCTYPE html><html><body>Access denied</body></html>")
+    ];
+
+    for (const payload of badPayloads) {
+      installFakeFlowTab({ resultKind: "image", downloadBytes: payload });
+      const p = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "test" });
+      const assertion = expect(p).rejects.toBeInstanceOf(WebProviderContractError);
+      await vi.runAllTimersAsync();
+      await assertion;
+    }
+
+    // Video direct download rejects non-video payloads (short text and PNG bytes).
+    for (const payload of [new TextEncoder().encode("bad"), PNG]) {
+      installFakeFlowTab({ resultKind: "video", downloadBytes: payload });
+      const p = provider.textToVideo({ model: videoModel("veo-3.1-lite"), prompt: "test video" });
+      const assertion = expect(p).rejects.toBeInstanceOf(WebProviderContractError);
+      await vi.runAllTimersAsync();
+      await assertion;
+    }
+  });
+
+  // F2: multi-chunk batch preserves chunk 1's 24 succeeded items when chunk 2 hits a blocker; partial download blocker preserves earlier items
+  it("preserves earlier succeeded chunks and partial download items on terminal blockers without running further chunks or fallback (F2)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+
+    let chunkCall = 0;
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        chunkCall += 1;
+        if (chunkCall === 2) {
+          throw new FlowAgentError("FLOW_CHALLENGE_DETECTED", "probe", "CAPTCHA on chunk 2");
+        }
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementationOnce(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: prepared.request.items.map((item, idx) => ({
+          itemIndex: idx,
+          itemId: item.id ?? `item-${idx + 1}`,
+          requestedPrompt: item.prompt,
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: `c1-media-${idx + 1}`,
+          workflowId: `wf-${idx + 1}`,
+          generatedPrompt: item.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: "https://lh3.googleusercontent.com/asb/C1=s0",
+          errorMessage: null,
+          bytes: PNG,
+          mimeType: "image/png"
+        })),
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+
+    try {
+      // 26 items -> 2 chunks (24 + 2). Chunk 1 succeeds; chunk 2 hits CAPTCHA -> chunk 1's 24 items MUST survive!
+      const items26 = Array.from({ length: 26 }, (_, i) => ({ id: `s-${i + 1}`, prompt: `Shot ${i + 1}` }));
+      const outcomes = await provider.generateImageBatch(items26, {
+        modelId: "nano-banana-3",
+        fallbackToDirect: true
+      });
+      expect(outcomes).toHaveLength(26);
+      expect(outcomes.slice(0, 24).every((o) => o.ok && o.bytes === PNG)).toBe(true);
+      expect(outcomes[24]).toMatchObject({ ok: false, via: "agent-batch" });
+      expect(outcomes[25]).toMatchObject({ ok: false, via: "agent-batch" });
+      expect(outcomes[24]!.errorCause).toBeInstanceOf(FlowAgentError);
+      expect(directSpy).not.toHaveBeenCalled();
+
+      // Partial download challenge inside a single chunk preserves item 1 bytes and item 2 mediaId.
+      chunkCall = 0;
+      prepSpy.mockImplementationOnce(async (req) => {
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+      obsSpy.mockRejectedValueOnce(
+        new FlowAgentError("FLOW_CHALLENGE_DETECTED", "download", "CAPTCHA on download 2", {
+          submitted: true,
+          partialItems: [
+            {
+              itemIndex: 0,
+              itemId: "item-1",
+              requestedPrompt: "Shot 1",
+              expectedReferenceMediaIds: [],
+              status: "succeeded",
+              matchConfidence: "exact-marker",
+              mediaId: "dl-ok-1",
+              workflowId: "wf-1",
+              generatedPrompt: "Shot 1",
+              observedReferenceMediaIds: [],
+              referenceMismatch: false,
+              downloadUrl: "https://lh3.googleusercontent.com/asb/D1=s0",
+              errorMessage: null,
+              bytes: PNG,
+              mimeType: "image/png"
+            },
+            {
+              itemIndex: 1,
+              itemId: "item-2",
+              requestedPrompt: "Shot 2",
+              expectedReferenceMediaIds: [],
+              status: "failed",
+              matchConfidence: "exact-marker",
+              mediaId: "dl-blocked-2",
+              workflowId: "wf-2",
+              generatedPrompt: "Shot 2",
+              observedReferenceMediaIds: [],
+              referenceMismatch: false,
+              downloadUrl: "https://lh3.googleusercontent.com/asb/D2=s0",
+              errorMessage: "CAPTCHA on download 2"
+            }
+          ]
+        })
+      );
+      const partialOutcomes = await provider.generateImageBatch(
+        [{ prompt: "Shot 1" }, { prompt: "Shot 2" }],
+        { modelId: "nano-banana-3", fallbackToDirect: true }
+      );
+      expect(partialOutcomes[0]).toMatchObject({ ok: true, bytes: PNG, mediaId: "dl-ok-1" });
+      expect(partialOutcomes[1]).toMatchObject({ ok: false, mediaId: "dl-blocked-2" });
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      directSpy.mockRestore();
+    }
+  });
+
+  // F6: direct-path closeOverlays must never click generic .cdk-overlay-backdrop or dispatch Escape when an unrelated dialog is visible
+  it("aborts without clicking generic backdrops or dispatching Escape when an unrelated dialog appears in direct mode (F6)", async () => {
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <flow-header-user-icon></flow-header-user-icon>
+        <flow-prompt-box>
+          <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+          <button type="button" class="settings-trigger-button">Settings</button>
+          <button type="button" class="generate-icon-button">Go</button>
+        </flow-prompt-box>
+        <div class="cdk-overlay-container">
+          <div class="cdk-overlay-backdrop"></div>
+          <div role="dialog" class="unrelated-consent-modal">Please accept updated policy</div>
+        </div>
+      </body></html>`,
+      { url: "https://flow.google.com/project/p-f6", runScripts: "outside-only" }
+    );
+    const win = dom.window as unknown as Window & typeof globalThis;
+    const doc = win.document;
+    Object.defineProperty(win.HTMLElement.prototype, "innerText", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.textContent ?? "";
+      }
+    });
+    Object.defineProperty(win.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ x: 10, y: 10, width: 300, height: 200, top: 10, left: 10, right: 310, bottom: 210 })
+    });
+
+    let backdropClicks = 0;
+    let escapeEvents = 0;
+    doc.querySelector(".cdk-overlay-backdrop")!.addEventListener("click", () => {
+      backdropClicks += 1;
+    });
+    doc.addEventListener("keydown", (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") escapeEvents += 1;
+    });
+
+    // Simulate dialog appearing right after assertNoBlockingChallenge, just as closeOverlays runs.
+    let blockChecks = 0;
+    const tab: ExtensionTab = {
+      navigate: async () => undefined,
+      download: async () => JPEG,
+      evaluate: async (expr: string) => {
+        if (expr.includes("nt:flow:check-block")) {
+          blockChecks += 1;
+          return { captcha: false, dialog: null, snackbar: null };
+        }
+        return win.eval(expr);
+      }
+    };
+    setGoogleFlowTab(tab);
+
+    const provider = new GoogleFlowProvider();
+    const p = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Test" });
+    const rejected = expect(p).rejects.toBeInstanceOf(WebProviderContractError);
+    await vi.runAllTimersAsync();
+    await rejected;
+
+    expect(blockChecks).toBeGreaterThanOrEqual(1);
+    expect(backdropClicks).toBe(0);
+    expect(escapeEvents).toBe(0);
+    dom.window.close();
+  });
+
+  // F8: item cancelled while waiting for pool slot / submit lock is excluded before prepareAndSubmitBatch runs
+  it("recomputes active items and references after acquiring the submit lock so items aborted while queued are never uploaded or submitted (F8)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const item1Abort = new AbortController();
+    let seenReq: FlowBatchRequest | null = null;
+
+    // Abort item 1 asynchronously during ensureProjectPageForAgent (after generateImageBatch starts, before prepareAndSubmitBatch).
+    const origEval = tab.evaluate;
+    tab.evaluate = async (expr: string) => {
+      if (expr.includes("nt:flow:agent-ready")) {
+        item1Abort.abort(new Error("aborted while waiting for slot"));
+      }
+      return origEval(expr);
+    };
+
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        seenReq = req;
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementation(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: prepared.request.items.map((item, idx) => ({
+          itemIndex: idx,
+          itemId: item.id ?? `item-${idx + 1}`,
+          requestedPrompt: item.prompt,
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: `m-${idx + 1}`,
+          workflowId: `w-${idx + 1}`,
+          generatedPrompt: item.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: "https://lh3.googleusercontent.com/asb/OK=s0",
+          errorMessage: null,
+          bytes: PNG,
+          mimeType: "image/png"
+        })),
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+
+    try {
+      const ref1 = new Uint8Array([...PNG, 0x01]);
+      const ref2 = new Uint8Array([...PNG, 0x02]);
+      const outcomes = await provider.generateImageBatch(
+        [
+          { id: "cancelled", prompt: "Cancelled shot", images: [ref1], signal: item1Abort.signal },
+          { id: "kept", prompt: "Kept shot", images: [ref2] }
+        ],
+        { modelId: "nano-banana-3", fallbackToDirect: false }
+      );
+      expect(seenReq).not.toBeNull();
+      expect(seenReq!.items.map((i) => i.id)).toEqual(["kept"]);
+      expect(seenReq!.references).toHaveLength(1);
+      expect(seenReq!.references![0]!.bytes).toEqual(ref2);
+      expect(outcomes[0]).toMatchObject({ index: 0, id: "cancelled", ok: false });
+      expect(outcomes[1]).toMatchObject({ index: 1, id: "kept", ok: true, bytes: PNG });
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+    }
+  });
+
+  // F18: opted-in batch restores Always confirmation under the submit-focus lock before a concurrent ordinary batch prepares
+  it("restores temporary confirmation preference under the submit lock before an interleaved ordinary batch prepares (F18)", async () => {
+    // Shared account-level confirmation preference (starts at Always: confirmNever = false).
+    let sharedConfirmNever = false;
+    const timeline: string[] = [];
+
+    const makeStatefulConfirmTab = (slotIndex: number): ExtensionTab => {
+      const projectId = `00000000-0000-4000-8000-00000000000${slotIndex + 1}`;
+      let pathname = `/project/${projectId}`;
+      let seq = 0;
+      const records: { seq: number; kind: string; streamId?: number; url: string; status: number; body: string; ts: number }[] = [];
+      let markers: string[] = [];
+      let lastPastedNormalized = "";
+      let streaming = false;
+
+      return {
+        async navigate(url: string) {
+          pathname = new URL(url).pathname;
+        },
+        async download() {
+          return PNG;
+        },
+        async clickAt(x: number, y: number) {
+          if (x === 940 && y === 448) {
+            timeline.push(`slot-${slotIndex}:set-never`);
+            sharedConfirmNever = true;
+          } else if (x === 746 && y === 448) {
+            timeline.push(`slot-${slotIndex}:restore-always`);
+            sharedConfirmNever = false;
+          } else if (x === 1071 && y === 840) {
+            timeline.push(`slot-${slotIndex}:submit`);
+            streaming = true;
+            seq += 1;
+            const outId = `aaaaaaaa-0000-4000-8000-00000000000${slotIndex + 1}`;
+            const jca = ["turn-1", true, [(() => {
+              const muc: unknown[] = new Array(20).fill(null);
+              muc[0] = outId;
+              muc[1] = 3;
+              muc[2] = 1;
+              muc[13] = `${markers[0] ?? "[M#1/1]"} Batch ${slotIndex}`;
+              const puc: unknown[] = new Array(28).fill(null);
+              puc[0] = `evt-${slotIndex}`;
+              puc[19] = muc;
+              return puc;
+            })()]];
+            const channel = JSON.stringify([[1, [jca]]]);
+            records.push({
+              seq,
+              kind: "stream",
+              streamId: 1,
+              url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
+              status: 200,
+              body: `${channel.length}\n${channel}\n`,
+              ts: Date.now()
+            });
+            seq += 1;
+            const inner = JSON.stringify([outId, projectId, "wf-1", null, null, [null, null, null, null, null, null, null, null, null, null, "https://lh3.googleusercontent.com/asb/F18=s512-rw"]]);
+            records.push({
+              seq,
+              kind: "as29s",
+              url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${FLOW_AGENT_CONTRACT.mediaRpcId}`,
+              status: 200,
+              body: `)]}'\n\n200\n${JSON.stringify([["wrb.fr", "as29s", inner, null, null, null, "generic"]])}\n`,
+              ts: Date.now()
+            });
+          }
+        },
+        async evaluate(expr: string) {
+          if (expr.includes("nt:flow:status")) {
+            return { href: `https://flow.google.com${pathname}`, pathname, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+          }
+          if (expr.includes("nt:flow:agent-ready")) return true;
+          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+          if (expr.includes("nt:flow-agent:probe")) {
+            return {
+              href: `https://flow.google.com${pathname}`,
+              hostname: "flow.google.com",
+              pathname,
+              signedIn: true,
+              flowBuildLabel: "b1",
+              captchaVisible: false,
+              blockingDialog: null,
+              snackbar: null,
+              selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+              editorPlaceholder: "Describe",
+              legacyAgentSwitchPresent: false,
+              isStreaming: streaming,
+              composerText: "",
+              ingredientCount: 0,
+              unexpectedCards: []
+            };
+          }
+          if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq, buildLabel: "b1" };
+          if (expr.includes("nt:flow-agent:release-observer")) return true;
+          if (expr.includes("nt:flow-agent:read-observer")) {
+            const m = /r\.seq > (\d+)/.exec(expr);
+            const since = m ? Number(m[1]) : 0;
+            return { installed: true, buildLabel: "b1", records: records.filter((r) => r.seq > since), activeStreams: 0 };
+          }
+          if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+          if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+          if (expr.includes("nt:flow-agent:close-owned-defaults")) return false;
+          if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+          if (expr.includes("nt:flow-agent:read-popover")) {
+            timeline.push(`slot-${slotIndex}:read-confirm(${sharedConfirmNever ? "never" : "always"})`);
+            return {
+              opened: true,
+              confirmButtons: [
+                { label: "Always info", checked: !sharedConfirmNever, x: 746, y: 448 },
+                { label: "Never info", checked: sharedConfirmNever, x: 940, y: 448 }
+              ],
+              defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+              modeOptions: []
+            };
+          }
+          if (expr.includes("nt:flow-agent:verify-confirm")) {
+            return expr.includes("verify-confirm:always") ? !sharedConfirmNever : sharedConfirmNever;
+          }
+          if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
+            return {
+              opened: true,
+              unexpectedDialog: null,
+              radios: [
+                { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
+                { text: "x1", checked: true, x: 594, y: 574 }
+              ],
+              aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
+              closeBtn: { x: 884, y: 199 }
+            };
+          }
+          if (expr.includes("nt:flow-agent:verify-x1")) return true;
+          if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
+          if (expr.includes("nt:flow-agent:compose-batch")) {
+            const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
+            const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
+            lastPastedNormalized = plainText.replace(/\s+/g, " ").trim();
+            markers = [...new Set(plainText.match(/\[NTB_[A-Z0-9]+#\d+\/\d+\]/g) ?? [])];
+            return { editorFound: true, isStreaming: false, existingTextLength: 0 };
+          }
+          if (expr.includes("nt:flow-agent:verify-compose")) {
+            return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPastedNormalized.length || 100, normalizedText: lastPastedNormalized };
+          }
+          if (expr.includes("nt:flow-agent:submit-rect")) return { x: 1071, y: 840, disabled: false, isStreaming: false };
+          if (expr.includes("nt:flow-agent:start-check")) {
+            return { isStreaming: streaming, captchaVisible: false, blockingDialog: null, snackbar: null };
+          }
+          if (expr.includes("nt:flow-agent:poll-dom")) {
+            streaming = false;
+            return { isStreaming: false, captchaVisible: false, unexpectedCards: [], galleryMediaUrls: {} };
+          }
+          return true;
+        }
+      };
+    };
+
+    setGoogleFlowTabFactory(makeStatefulConfirmTab);
+    const provider = new GoogleFlowProvider();
+
+    // Batch A explicitly opts in; Batch B runs concurrently WITHOUT opt-in.
+    const batchA = provider.generateImageBatch([{ prompt: "Opted-in shot" }], {
+      modelId: "nano-banana-3",
+      allowDisableConfirmation: true,
+      fallbackToDirect: false
+    });
+    const batchB = provider.generateImageBatch([{ prompt: "Ordinary shot" }], {
+      modelId: "nano-banana-3",
+      allowDisableConfirmation: false,
+      fallbackToDirect: false
+    });
+
+    const settled = Promise.allSettled([batchA, batchB]);
+    await vi.runAllTimersAsync();
+    const [resA, resB] = await settled;
+
+    // Batch A succeeds and restores Always BEFORE Batch B reads settings.
+    expect(resA.status).toBe("fulfilled");
+    expect((resA as PromiseFulfilledResult<Awaited<typeof batchA>>).value[0]!.ok).toBe(true);
+    // Batch B MUST observe Always (NOT Never!) and refuse with FLOW_CHALLENGE_DETECTED.
+    expect(resB.status).toBe("rejected");
+    expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+    expect(((resB as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
+    expect(sharedConfirmNever).toBe(false);
+
+    const restoreIdx = timeline.indexOf("slot-0:restore-always");
+    const slot1ReadIdx = timeline.indexOf("slot-1:read-confirm(always)");
+    expect(restoreIdx).toBeGreaterThan(-1);
+    expect(slot1ReadIdx).toBeGreaterThan(restoreIdx);
+  });
+
+  // F2 (Round 3): preserve generated mediaIds from chunk 1 even when 0 downloads succeeded and chunk 2 hits a terminal blocker
+  it("preserves chunk 1 generated mediaIds with zero completed downloads when chunk 2 hits a terminal blocker (F2)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+
+    let chunkCall = 0;
+    const prepSpy = vi
+      .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+      .mockImplementation(async (req) => {
+        chunkCall += 1;
+        if (chunkCall === 2) {
+          throw new FlowAgentError("FLOW_CHALLENGE_DETECTED", "probe", "CAPTCHA before chunk 2");
+        }
+        req.onSubmitted?.();
+        return makePreparedStub(req);
+      });
+    const obsSpy = vi
+      .spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch")
+      .mockImplementationOnce(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: prepared.request.items.map((item, idx) => ({
+          itemIndex: idx,
+          itemId: item.id ?? `item-${idx + 1}`,
+          requestedPrompt: item.prompt,
+          expectedReferenceMediaIds: [],
+          status: "failed",
+          matchConfidence: "exact-marker",
+          mediaId: `c1-undownloaded-${idx + 1}`,
+          workflowId: `wf-${idx + 1}`,
+          generatedPrompt: item.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: `https://lh3.googleusercontent.com/asb/UD_${idx + 1}=s0`,
+          errorMessage: "CDN 503 on download"
+        })),
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+
+    try {
+      const items25 = Array.from({ length: 25 }, (_, i) => ({ id: `s-${i + 1}`, prompt: `Shot ${i + 1}` }));
+      const outcomes = await provider.generateImageBatch(items25, {
+        modelId: "nano-banana-3",
+        fallbackToDirect: true
+      });
+      expect(outcomes).toHaveLength(25);
+      expect(chunkCall).toBe(2);
+      for (let i = 0; i < 24; i += 1) {
+        expect(outcomes[i]).toMatchObject({
+          index: i,
+          ok: false,
+          mediaId: `c1-undownloaded-${i + 1}`,
+          via: "agent-batch"
+        });
+      }
+      expect(outcomes[24]).toMatchObject({ index: 24, ok: false, mediaId: null, via: "agent-batch" });
+      expect(outcomes[24]!.errorCause).toBeInstanceOf(FlowAgentError);
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      directSpy.mockRestore();
+    }
+  });
+
+  // F18 (Round 3): failed locked confirmation restoration quarantines ordinary batches and never performs unlocked restore clicks
+  it("quarantines ordinary submissions without unlocked restore clicks when locked confirmation restoration fails (F18)", async () => {
+    let sharedConfirmNever = false;
+    let restoreBlocked = true;
+    const timeline: string[] = [];
+
+    const makeQuarantineTab = (slotIndex: number): ExtensionTab => {
+      const projectId = `00000000-0000-4000-8000-00000000010${slotIndex + 1}`;
+      let pathname = `/project/${projectId}`;
+      let seq = 0;
+      const records: { seq: number; kind: string; streamId?: number; url: string; status: number; body: string; ts: number }[] = [];
+      let markers: string[] = [];
+      let lastPastedNormalized = "";
+      let streaming = false;
+
+      return {
+        async navigate(url: string) {
+          pathname = new URL(url).pathname;
+        },
+        async download() {
+          timeline.push(`slot-${slotIndex}:download`);
+          return PNG;
+        },
+        async clickAt(x: number, y: number) {
+          if (x === 940 && y === 448) {
+            timeline.push(`slot-${slotIndex}:set-never`);
+            sharedConfirmNever = true;
+          } else if (x === 746 && y === 448) {
+            timeline.push(`slot-${slotIndex}:restore-always-attempt(${restoreBlocked ? "blocked" : "ok"})`);
+            if (!restoreBlocked) {
+              sharedConfirmNever = false;
+            }
+          } else if (x === 1071 && y === 840) {
+            timeline.push(`slot-${slotIndex}:submit`);
+            streaming = true;
+            seq += 1;
+            const outId = `bbbbbbbb-0000-4000-8000-00000000010${slotIndex + 1}`;
+            const jca = ["turn-1", true, [(() => {
+              const muc: unknown[] = new Array(20).fill(null);
+              muc[0] = outId;
+              muc[1] = 3;
+              muc[2] = 1;
+              muc[13] = `${markers[0] ?? "[M#1/1]"} Shot ${slotIndex}`;
+              const puc: unknown[] = new Array(28).fill(null);
+              puc[0] = `evt-${slotIndex}`;
+              puc[19] = muc;
+              return puc;
+            })()]];
+            const channel = JSON.stringify([[1, [jca]]]);
+            records.push({
+              seq,
+              kind: "stream",
+              streamId: 1,
+              url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
+              status: 200,
+              body: `${channel.length}\n${channel}\n`,
+              ts: Date.now()
+            });
+            seq += 1;
+            const inner = JSON.stringify([outId, projectId, "wf-1", null, null, [null, null, null, null, null, null, null, null, null, null, "https://lh3.googleusercontent.com/asb/F18Q=s512-rw"]]);
+            records.push({
+              seq,
+              kind: "as29s",
+              url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${FLOW_AGENT_CONTRACT.mediaRpcId}`,
+              status: 200,
+              body: `)]}'\n\n200\n${JSON.stringify([["wrb.fr", "as29s", inner, null, null, null, "generic"]])}\n`,
+              ts: Date.now()
+            });
+          }
+        },
+        async evaluate(expr: string) {
+          if (expr.includes("nt:flow:status")) {
+            return { href: `https://flow.google.com${pathname}`, pathname, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+          }
+          if (expr.includes("nt:flow:agent-ready")) return true;
+          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+          if (expr.includes("nt:flow-agent:probe")) {
+            return {
+              href: `https://flow.google.com${pathname}`,
+              hostname: "flow.google.com",
+              pathname,
+              signedIn: true,
+              flowBuildLabel: "b1",
+              captchaVisible: false,
+              blockingDialog: null,
+              snackbar: null,
+              selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+              editorPlaceholder: "Describe",
+              legacyAgentSwitchPresent: false,
+              isStreaming: streaming,
+              composerText: "",
+              ingredientCount: 0,
+              unexpectedCards: []
+            };
+          }
+          if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq, buildLabel: "b1" };
+          if (expr.includes("nt:flow-agent:release-observer")) return true;
+          if (expr.includes("nt:flow-agent:read-observer")) {
+            const m = /r\.seq > (\d+)/.exec(expr);
+            const since = m ? Number(m[1]) : 0;
+            return { installed: true, buildLabel: "b1", records: records.filter((r) => r.seq > since), activeStreams: 0 };
+          }
+          if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+          if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+          if (expr.includes("nt:flow-agent:close-owned-defaults")) return false;
+          if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+          if (expr.includes("nt:flow-agent:read-popover")) {
+            return {
+              opened: true,
+              confirmButtons: [
+                { label: "Always info", checked: !sharedConfirmNever, x: 746, y: 448 },
+                { label: "Never info", checked: sharedConfirmNever, x: 940, y: 448 }
+              ],
+              defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+              modeOptions: []
+            };
+          }
+          if (expr.includes("nt:flow-agent:verify-confirm")) {
+            return expr.includes("verify-confirm:always") ? !sharedConfirmNever : sharedConfirmNever;
+          }
+          if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
+            return {
+              opened: true,
+              unexpectedDialog: null,
+              radios: [
+                { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
+                { text: "x1", checked: true, x: 594, y: 574 }
+              ],
+              aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
+              closeBtn: { x: 884, y: 199 }
+            };
+          }
+          if (expr.includes("nt:flow-agent:verify-x1")) return true;
+          if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
+          if (expr.includes("nt:flow-agent:compose-batch")) {
+            const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
+            const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
+            lastPastedNormalized = plainText.replace(/\s+/g, " ").trim();
+            markers = [...new Set(plainText.match(/\[NTB_[A-Z0-9]+#\d+\/\d+\]/g) ?? [])];
+            return { editorFound: true, isStreaming: false, existingTextLength: 0 };
+          }
+          if (expr.includes("nt:flow-agent:verify-compose")) {
+            return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPastedNormalized.length || 100, normalizedText: lastPastedNormalized };
+          }
+          if (expr.includes("nt:flow-agent:submit-rect")) return { x: 1071, y: 840, disabled: false, isStreaming: false };
+          if (expr.includes("nt:flow-agent:start-check")) {
+            return { isStreaming: streaming, captchaVisible: false, blockingDialog: null, snackbar: null };
+          }
+          if (expr.includes("nt:flow-agent:poll-dom")) {
+            streaming = false;
+            return { isStreaming: false, captchaVisible: false, unexpectedCards: [], galleryMediaUrls: {} };
+          }
+          return true;
+        }
+      };
+    };
+
+    setGoogleFlowTabFactory(makeQuarantineTab);
+    const provider = new GoogleFlowProvider();
+
+    // Batch A opts in; restoration fails under lock -> Batch A STILL completes its already-submitted download,
+    // and ZERO unlocked restore clicks occur after download!
+    const batchA = provider.generateImageBatch([{ prompt: "Opted-in shot" }], {
+      modelId: "nano-banana-3",
+      allowDisableConfirmation: true,
+      fallbackToDirect: false
+    });
+    // Batch B runs concurrently WITHOUT opt-in -> MUST be quarantined/blocked while restoreBlocked=true!
+    const batchB = provider.generateImageBatch([{ prompt: "Ordinary shot" }], {
+      modelId: "nano-banana-3",
+      allowDisableConfirmation: false,
+      fallbackToDirect: false
+    });
+    const settledAB = Promise.allSettled([batchA, batchB]);
+    await vi.runAllTimersAsync();
+    const [resA, resB] = await settledAB;
+
+    expect(resA.status).toBe("fulfilled");
+    expect((resA as PromiseFulfilledResult<Awaited<typeof batchA>>).value[0]!.ok).toBe(true);
+    expect(resB.status).toBe("rejected");
+    expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+    expect(((resB as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
+    // Batch B must NEVER have submitted on Never!
+    expect(timeline.includes("slot-1:submit")).toBe(false);
+    // Slot 0 must NOT perform any unlocked restore clicks after its download!
+    const slot0DownloadIdx = timeline.indexOf("slot-0:download");
+    expect(slot0DownloadIdx).toBeGreaterThan(-1);
+    expect(
+      timeline.slice(slot0DownloadIdx + 1).some((ev) => ev.startsWith("slot-0:restore-always"))
+    ).toBe(false);
+
+    // Once UI recovers, the next ordinary batch reconciles Always under lock and restores sharedConfirmNever=false.
+    restoreBlocked = false;
+    const batchC = provider.generateImageBatch([{ prompt: "After recovery" }], {
+      modelId: "nano-banana-3",
+      allowDisableConfirmation: false,
+      fallbackToDirect: false
+    });
+    const settledC = Promise.allSettled([batchC]);
+    await vi.runAllTimersAsync();
+    const [resC] = await settledC;
+    expect(resC.status).toBe("rejected");
+    expect(((resC as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
+    expect(sharedConfirmNever).toBe(false);
+  });
+
+  // F18 (Round 4): malformed confirmation radio state (neither checked) refuses mutation; null previousConfirm still arms quarantine
+  it("refuses to mutate indeterminate confirmation radios and still quarantines when confirmRestorationPending has null previousConfirm (F18)", async () => {
+    let neverClicks = 0;
+    let submitClicks = 0;
+    const projectId = "00000000-0000-4000-8000-000000000201";
+    const malformedTab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt(x: number, y: number) {
+        if (x === 940 && y === 448) neverClicks += 1;
+        if (x === 1071 && y === 840) submitClicks += 1;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: `https://flow.google.com/project/${projectId}`, pathname: `/project/${projectId}`, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          return {
+            href: `https://flow.google.com/project/${projectId}`,
+            hostname: "flow.google.com",
+            pathname: `/project/${projectId}`,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: 0, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+        if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+        if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+        if (expr.includes("nt:flow-agent:read-popover")) {
+          // Neither Always nor Never has aria-checked="true"!
+          return {
+            opened: true,
+            confirmButtons: [
+              { label: "Always info", checked: false, x: 746, y: 448 },
+              { label: "Never info", checked: false, x: 940, y: 448 }
+            ],
+            defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+            modeOptions: []
+          };
+        }
+        return true;
+      }
+    };
+
+    setGoogleFlowTab(malformedTab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+    const p1 = provider.generateImageBatch([{ prompt: "Malformed radio test" }], {
+      modelId: "nano-banana-3",
+      allowDisableConfirmation: true,
+      fallbackToDirect: true
+    });
+    const settled1 = Promise.allSettled([p1]);
+    await vi.runAllTimersAsync();
+    const [r1] = await settled1;
+    expect(r1.status).toBe("rejected");
+    expect((r1 as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+    expect(((r1 as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+    expect(neverClicks).toBe(0);
+    expect(submitClicks).toBe(0);
+    expect(directSpy).not.toHaveBeenCalled();
+    directSpy.mockRestore();
+
+    // Also verify conservative quarantine when confirmRestorationPending=true with previousConfirm=null.
+    const qProjectId = "00000000-0000-4000-8000-000000000202";
+    const tab2 = makeAgentTab({ projectPath: `/project/${qProjectId}` });
+    setGoogleFlowTab(tab2);
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementationOnce(async (req) => {
+      req.onSubmitted?.();
+      return {
+        ...makePreparedStub(req, qProjectId),
+        settingsChange: { previousConfirm: null, changedConfirm: true },
+        confirmRestorationPending: true
+      };
+    });
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockImplementationOnce(async (prepared) => ({
+      batchTag: prepared.composed.batchTag,
+      projectId: prepared.projectId,
+      flowBuildLabel: prepared.flowBuildLabel,
+      uploadedReferences: [],
+      items: prepared.request.items.map((item, idx) => ({
+        itemIndex: idx,
+        itemId: item.id ?? `item-${idx + 1}`,
+        requestedPrompt: item.prompt,
+        expectedReferenceMediaIds: [],
+        status: "succeeded",
+        matchConfidence: "exact-marker",
+        mediaId: `m-q-${idx + 1}`,
+        workflowId: `w-${idx + 1}`,
+        generatedPrompt: item.prompt,
+        observedReferenceMediaIds: [],
+        referenceMismatch: false,
+        downloadUrl: "https://lh3.googleusercontent.com/asb/Q=s0",
+        errorMessage: null,
+        bytes: PNG,
+        mimeType: "image/png"
+      })),
+      unexpectedMediaIds: [],
+      warnings: []
+    }));
+    const restoreSpy = vi.spyOn(FlowAgentClient.prototype, "restoreSettings").mockResolvedValueOnce(false);
+    try {
+      const okRes = await provider.generateImageBatch([{ prompt: "Arms quarantine" }], {
+        modelId: "nano-banana-3",
+        allowDisableConfirmation: true,
+        fallbackToDirect: false
+      });
+      expect(okRes[0]!.ok).toBe(true);
+
+      // Next ordinary batch MUST reconcile under lock and block with FLOW_CHALLENGE_DETECTED when restore returns false!
+      const blocked = provider.generateImageBatch([{ prompt: "Ordinary after null-prev quarantine" }], {
+        modelId: "nano-banana-3",
+        allowDisableConfirmation: false,
+        fallbackToDirect: false
+      });
+      const settledBlocked = Promise.allSettled([blocked]);
+      await vi.runAllTimersAsync();
+      const [rb] = await settledBlocked;
+      expect(rb.status).toBe("rejected");
+      expect((rb as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+      expect(((rb as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
+      expect(restoreSpy).toHaveBeenCalledWith(
+        { previousConfirm: "always", changedConfirm: true },
+        { expectedProjectId: qProjectId }
+      );
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      restoreSpy.mockRestore();
+    }
+  });
+
+  // F23: cancellation mid-upload + stream drift preserves B's mediaId on B and never attributes it to cancelled A
+  it("never attributes sibling B's generated mediaId to cancelled shot A on partial stream drift errors (F23)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const abortA = new AbortController();
+
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementationOnce(async (req) => {
+      // Simulate A cancelling mid-upload (after provider acquired submit lock and passed [A, B]).
+      abortA.abort(new Error("A cancelled mid-upload"));
+      req.onSubmitted?.();
+      return { ...makePreparedStub(req), activeItemIndexMap: [1] };
+    });
+    // Even if a compacted [B]-only partialItems array reaches provider (or expanded [A, B]),
+    // provider itemId validation guarantees B's mediaId lands ONLY on shot-B and NEVER on shot-A!
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockRejectedValueOnce(
+      new FlowAgentError("FLOW_STREAM_CHANGED", "observe", "Stream drift during observation", {
+        submitted: true,
+        partialItems: [
+          {
+            itemIndex: 0,
+            itemId: "shot-B",
+            requestedPrompt: "Shot B",
+            expectedReferenceMediaIds: [],
+            status: "succeeded",
+            matchConfidence: "exact-marker",
+            mediaId: "media-for-B",
+            workflowId: "wf-B",
+            generatedPrompt: "Shot B",
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/B=s0",
+            errorMessage: null
+          }
+        ]
+      })
+    );
+
+    try {
+      const outcomes = await provider.generateImageBatch(
+        [
+          { id: "shot-A", prompt: "Shot A", signal: abortA.signal },
+          { id: "shot-B", prompt: "Shot B" }
+        ],
+        { modelId: "nano-banana-3", fallbackToDirect: true }
+      );
+      expect(outcomes).toHaveLength(2);
+      expect(outcomes[0]).toMatchObject({ index: 0, id: "shot-A", ok: false, mediaId: null });
+      expect(outcomes[1]).toMatchObject({ index: 1, id: "shot-B", ok: false, mediaId: "media-for-B" });
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+    }
+  });
+
+  // F2 (Round 4): transport AbortError during download preserves completed sibling bytes and remaining mediaIds without direct fallback
+  it("preserves completed bytes and remaining mediaIds when a download throws a transport AbortError (F2)", async () => {
+    const tab = makeAgentTab();
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementationOnce(async (req) => {
+      req.onSubmitted?.();
+      return makePreparedStub(req);
+    });
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockRejectedValueOnce(
+      new FlowAgentError("POSTCONDITION_FAILED", "download", "Download transport aborted", {
+        submitted: true,
+        partialItems: [
+          {
+            itemIndex: 0,
+            itemId: "item-1",
+            requestedPrompt: "Shot 1",
+            expectedReferenceMediaIds: [],
+            status: "succeeded",
+            matchConfidence: "exact-marker",
+            mediaId: "ta-media-1",
+            workflowId: "wf-1",
+            generatedPrompt: "Shot 1",
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/TA1=s0",
+            errorMessage: null,
+            bytes: PNG,
+            mimeType: "image/png"
+          },
+          {
+            itemIndex: 1,
+            itemId: "item-2",
+            requestedPrompt: "Shot 2",
+            expectedReferenceMediaIds: [],
+            status: "failed",
+            matchConfidence: "exact-marker",
+            mediaId: "ta-media-2",
+            workflowId: "wf-2",
+            generatedPrompt: "Shot 2",
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/TA2=s0",
+            errorMessage: "Download transport aborted"
+          }
+        ]
+      })
+    );
+    try {
+      const outcomes = await provider.generateImageBatch(
+        [{ prompt: "Shot 1" }, { prompt: "Shot 2" }],
+        { modelId: "nano-banana-3", fallbackToDirect: true }
+      );
+      expect(outcomes[0]).toMatchObject({ ok: true, bytes: PNG, mediaId: "ta-media-1" });
+      expect(outcomes[1]).toMatchObject({ ok: false, mediaId: "ta-media-2" });
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      directSpy.mockRestore();
+    }
+  });
+
+  // F18 (Round 5): missing Never, missing both controls, and both-checked during restore never trigger direct fallback or clear quarantine
+  it("never falls back to direct mode on missing confirmation controls and keeps quarantine when both radios stay checked (F18)", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000301";
+    const makePopoverTab = (confirmButtons: { label: string; checked: boolean; x: number; y: number }[]): ExtensionTab => ({
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt() {
+        return undefined;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: `https://flow.google.com/project/${projectId}`, pathname: `/project/${projectId}`, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          return {
+            href: `https://flow.google.com/project/${projectId}`,
+            hostname: "flow.google.com",
+            pathname: `/project/${projectId}`,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: 0, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+        if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+        if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+        if (expr.includes("nt:flow-agent:read-popover")) {
+          return {
+            opened: true,
+            confirmButtons,
+            defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+            modeOptions: []
+          };
+        }
+        return true;
+      }
+    });
+
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+
+    try {
+      for (const buttons of [
+        [{ label: "Always info", checked: true, x: 746, y: 448 }], // Missing Never
+        [] // Missing both controls
+      ]) {
+        setGoogleFlowTab(makePopoverTab(buttons));
+        const p = provider.generateImageBatch([{ prompt: "Missing confirm control" }], {
+          modelId: "nano-banana-3",
+          allowDisableConfirmation: true,
+          fallbackToDirect: true
+        });
+        const settled = Promise.allSettled([p]);
+        await vi.runAllTimersAsync();
+        const [res] = await settled;
+        expect(res.status).toBe("rejected");
+        expect((res as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+        expect(((res as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+        expect(directSpy).not.toHaveBeenCalled();
+      }
+    } finally {
+      directSpy.mockRestore();
+    }
+  });
+
+  // F27: project switch during preparation fails with PRECONDITION_FAILED, zero submit clicks, and zero direct fallbacks
+  it("aborts with PRECONDITION_FAILED, zero submit clicks, and zero direct fallbacks when project switches before submit (F27)", async () => {
+    const initialProject = "00000000-0000-4000-8000-000000000401";
+    const switchedProject = "00000000-0000-4000-8000-000000000402";
+    let submitClicks = 0;
+    let submitRectChecked = false;
+    let lastPasted = "";
+    const tab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt(x: number, y: number) {
+        if (x === 1071 && y === 840) submitClicks += 1;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: `https://flow.google.com/project/${initialProject}`, pathname: `/project/${initialProject}`, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          return {
+            href: `https://flow.google.com/project/${initialProject}`,
+            hostname: "flow.google.com",
+            pathname: `/project/${initialProject}`,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: 0, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        if (expr.includes("nt:flow-agent:read-observer")) return { installed: true, buildLabel: "b1", records: [], activeStreams: 0 };
+        if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+        if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+        if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+        if (expr.includes("nt:flow-agent:read-popover")) {
+          return {
+            opened: true,
+            confirmButtons: [
+              { label: "Always info", checked: false, x: 746, y: 448 },
+              { label: "Never info", checked: true, x: 940, y: 448 }
+            ],
+            defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+            modeOptions: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
+          return {
+            opened: true,
+            unexpectedDialog: null,
+            radios: [
+              { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
+              { text: "x1", checked: true, x: 594, y: 574 }
+            ],
+            aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
+            closeBtn: { x: 884, y: 199 }
+          };
+        }
+        if (expr.includes("nt:flow-agent:verify-x1")) return true;
+        if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
+        if (expr.includes("nt:flow-agent:compose-batch")) {
+          const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
+          const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
+          lastPasted = plainText.replace(/\s+/g, " ").trim();
+          return { editorFound: true, isStreaming: false, existingTextLength: 0 };
+        }
+        if (expr.includes("nt:flow-agent:verify-compose")) {
+          return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPasted.length || 100, normalizedText: lastPasted };
+        }
+        if (expr.includes("nt:flow-agent:submit-rect")) {
+          submitRectChecked = true;
+          // Tab switched to another project right before click!
+          return { x: 0, y: 0, disabled: true, isStreaming: false, projectMismatch: true, liveProjectId: switchedProject };
+        }
+        return true;
+      }
+    };
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+    try {
+      const p = provider.generateImageBatch([{ prompt: "Project switch test" }], {
+        modelId: "nano-banana-3",
+        fallbackToDirect: true
+      });
+      const settled = Promise.allSettled([p]);
+      await vi.runAllTimersAsync();
+      const [res] = await settled;
+      expect(res.status).toBe("rejected");
+      expect((res as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+      expect(((res as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+      expect(submitRectChecked).toBe(true);
+      expect(submitClicks).toBe(0);
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      directSpy.mockRestore();
+    }
+  });
+
+  // F18 (Round 6): opened popover with confirmButtons: [] AND defaultsRow: null rejects with PRECONDITION_FAILED and 0 direct fallback calls
+  it("fails with PRECONDITION_FAILED and zero direct fallbacks when settings popover opens with missing confirmButtons and null defaultsRow (F18)", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000501";
+    const tab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt() {
+        return undefined;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: `https://flow.google.com/project/${projectId}`, pathname: `/project/${projectId}`, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          return {
+            href: `https://flow.google.com/project/${projectId}`,
+            hostname: "flow.google.com",
+            pathname: `/project/${projectId}`,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: 0, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+        if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+        if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+        if (expr.includes("nt:flow-agent:read-popover")) {
+          return {
+            opened: true,
+            confirmButtons: [],
+            defaultsRow: null,
+            modeOptions: []
+          };
+        }
+        return true;
+      }
+    };
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+    try {
+      const p = provider.generateImageBatch([{ prompt: "Missing confirm and defaultsRow" }], {
+        modelId: "nano-banana-3",
+        allowDisableConfirmation: true,
+        fallbackToDirect: true
+      });
+      const settled = Promise.allSettled([p]);
+      await vi.runAllTimersAsync();
+      const [res] = await settled;
+      expect(res.status).toBe("rejected");
+      expect((res as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+      expect(((res as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      directSpy.mockRestore();
+    }
+  });
+
+  // F27 (Round 6): project switch combined with missing editor/submit selectors during submit probe -> PRECONDITION_FAILED, 0 clicks, 0 direct fallbacks
+  it("fails with PRECONDITION_FAILED and zero direct fallbacks when project switches onto a page with missing composer selectors (F27)", async () => {
+    const initialProject = "00000000-0000-4000-8000-000000000601";
+    const switchedProject = "00000000-0000-4000-8000-000000000602";
+    let probeCalls = 0;
+    let submitClicks = 0;
+    let lastPasted = "";
+    const tab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt(x: number, y: number) {
+        if (x === 1071 && y === 840) submitClicks += 1;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: `https://flow.google.com/project/${initialProject}`, pathname: `/project/${initialProject}`, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          probeCalls += 1;
+          if (probeCalls >= 3) {
+            return {
+              href: `https://flow.google.com/project/${switchedProject}`,
+              hostname: "flow.google.com",
+              pathname: `/project/${switchedProject}`,
+              signedIn: true,
+              flowBuildLabel: "b1",
+              captchaVisible: false,
+              blockingDialog: null,
+              snackbar: null,
+              selectors: { composerRoot: false, editor: false, addButton: false, settingsButton: false, submitOrStopButton: false },
+              editorPlaceholder: null,
+              legacyAgentSwitchPresent: false,
+              isStreaming: false,
+              composerText: "",
+              ingredientCount: 0,
+              unexpectedCards: []
+            };
+          }
+          return {
+            href: `https://flow.google.com/project/${initialProject}`,
+            hostname: "flow.google.com",
+            pathname: `/project/${initialProject}`,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: 0, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        if (expr.includes("nt:flow-agent:read-observer")) return { installed: true, buildLabel: "b1", records: [], activeStreams: 0 };
+        if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+        if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+        if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+        if (expr.includes("nt:flow-agent:read-popover")) {
+          return {
+            opened: true,
+            confirmButtons: [
+              { label: "Always info", checked: false, x: 746, y: 448 },
+              { label: "Never info", checked: true, x: 940, y: 448 }
+            ],
+            defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+            modeOptions: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
+          return {
+            opened: true,
+            unexpectedDialog: null,
+            radios: [
+              { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
+              { text: "x1", checked: true, x: 594, y: 574 }
+            ],
+            aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
+            closeBtn: { x: 884, y: 199 }
+          };
+        }
+        if (expr.includes("nt:flow-agent:verify-x1")) return true;
+        if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
+        if (expr.includes("nt:flow-agent:compose-batch")) {
+          const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
+          const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
+          lastPasted = plainText.replace(/\s+/g, " ").trim();
+          return { editorFound: true, isStreaming: false, existingTextLength: 0 };
+        }
+        if (expr.includes("nt:flow-agent:verify-compose")) {
+          return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPasted.length || 100, normalizedText: lastPasted };
+        }
+        return true;
+      }
+    };
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+    try {
+      const p = provider.generateImageBatch([{ prompt: "Project switch + missing selectors" }], {
+        modelId: "nano-banana-3",
+        fallbackToDirect: true
+      });
+      const settled = Promise.allSettled([p]);
+      await vi.runAllTimersAsync();
+      const [res] = await settled;
+      expect(res.status).toBe("rejected");
+      expect((res as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+      expect(((res as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+      expect(submitClicks).toBe(0);
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      directSpy.mockRestore();
+    }
+  });
+
+  // F27 (Round 7): project switch between initial probe (probe 1) and configureSettings probe (probe 2) with missing selectors -> PRECONDITION_FAILED, 0 direct calls
+  it("fails with PRECONDITION_FAILED and zero direct fallbacks when project switches between initial probe and settings probe (F27)", async () => {
+    const initialProject = "00000000-0000-4000-8000-000000000701";
+    const switchedProject = "00000000-0000-4000-8000-000000000702";
+    let probeCalls = 0;
+    const tab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt() {
+        return undefined;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return { href: `https://flow.google.com/project/${initialProject}`, pathname: `/project/${initialProject}`, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          probeCalls += 1;
+          if (probeCalls === 2) {
+            // Second probe (inside configureSettingsInternal) sees switched project + missing composer selectors!
+            return {
+              href: `https://flow.google.com/project/${switchedProject}`,
+              hostname: "flow.google.com",
+              pathname: `/project/${switchedProject}`,
+              signedIn: true,
+              flowBuildLabel: "b1",
+              captchaVisible: false,
+              blockingDialog: null,
+              snackbar: null,
+              selectors: { composerRoot: false, editor: false, addButton: false, settingsButton: false, submitOrStopButton: false },
+              editorPlaceholder: null,
+              legacyAgentSwitchPresent: false,
+              isStreaming: false,
+              composerText: "",
+              ingredientCount: 0,
+              unexpectedCards: []
+            };
+          }
+          return {
+            href: `https://flow.google.com/project/${initialProject}`,
+            hostname: "flow.google.com",
+            pathname: `/project/${initialProject}`,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: false,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: 0, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        return true;
+      }
+    };
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    const directSpy = vi.spyOn(
+      provider as unknown as { runDirectImageGeneration: (...args: unknown[]) => Promise<Uint8Array> },
+      "runDirectImageGeneration"
+    );
+    try {
+      const p = provider.generateImageBatch([{ prompt: "Second-probe switch test" }], {
+        modelId: "nano-banana-3",
+        fallbackToDirect: true
+      });
+      const settled = Promise.allSettled([p]);
+      await vi.runAllTimersAsync();
+      const [res] = await settled;
+      expect(probeCalls).toBe(2);
+      expect(res.status).toBe("rejected");
+      expect((res as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+      expect(((res as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+      expect(directSpy).not.toHaveBeenCalled();
+    } finally {
+      directSpy.mockRestore();
+    }
+  });
+
+  // L3: unified Flow Agent UI (flow-creative-agent-prompt-box present, flow-prompt-box absent) routes single-shot textToImage through 1-item FlowAgentClient
+  it("routes single-shot textToImage through a 1-item FlowAgentClient turn when only flow-creative-agent-prompt-box is present (L3)", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000801";
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <flow-header-user-icon></flow-header-user-icon>
+        <flow-creative-agent-prompt-box>
+          <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+          <button type="button" class="add-menu-trigger" aria-label="Add ingredients to the prompt box"></button>
+          <button type="button" class="agent-settings-button">Settings</button>
+          <button type="button" class="generate-icon-button" aria-label="Start generation">Go</button>
+        </flow-creative-agent-prompt-box>
+      </body></html>`,
+      { url: `https://flow.google.com/project/${projectId}`, runScripts: "outside-only" }
+    );
+    const win = dom.window as unknown as Window & typeof globalThis;
+    Object.defineProperty(win.HTMLElement.prototype, "innerText", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.textContent ?? "";
+      }
+    });
+    Object.defineProperty(win.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ x: 100, y: 100, width: 120, height: 40, top: 100, left: 100, right: 220, bottom: 140 })
+    });
+
+    const unifiedTab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return {
+            href: `https://flow.google.com/project/${projectId}`,
+            pathname: `/project/${projectId}`,
+            signedIn: true,
+            firstProjectHref: null,
+            projectHrefs: [],
+            hasNewProjectButton: false
+          };
+        }
+        return win.eval(expr);
+      }
+    };
+
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementationOnce(async (req) => {
+      req.onSubmitted?.();
+      return makePreparedStub(req);
+    });
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockImplementationOnce(async (prepared) => ({
+      batchTag: prepared.composed.batchTag,
+      projectId: prepared.projectId,
+      flowBuildLabel: prepared.flowBuildLabel,
+      uploadedReferences: [],
+      items: [
+        {
+          itemIndex: 0,
+          itemId: "single-1",
+          requestedPrompt: prepared.request.items[0]!.prompt,
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: "unified-single-media-1",
+          workflowId: "wf-1",
+          generatedPrompt: prepared.request.items[0]!.prompt,
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: "https://lh3.googleusercontent.com/asb/SINGLE=s0",
+          errorMessage: null,
+          bytes: PNG,
+          mimeType: "image/png"
+        }
+      ],
+      unexpectedMediaIds: [],
+      warnings: []
+    }));
+
+    setGoogleFlowTab(unifiedTab);
+    const provider = new GoogleFlowProvider();
+    try {
+      const p = provider.textToImage({
+        model: imageModel("nano-banana-3"),
+        prompt: "Single-shot unified agent image"
+      });
+      await vi.runAllTimersAsync();
+      const bytes = await p;
+      expect(bytes).toEqual(PNG);
+      expect(prepSpy).toHaveBeenCalledTimes(1);
+      expect(prepSpy.mock.calls[0]![0].items).toHaveLength(1);
+      expect(prepSpy.mock.calls[0]![0].expectedProjectId).toBe(projectId);
+      expect(obsSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      dom.window.close();
+    }
+  });
+
+  // F40: unified single-shot mode carries claimed projectId into Agent probe and aborts with PRECONDITION_FAILED if tab switches projects before lock acquisition
+  it("fails unified-mode textToImage with PRECONDITION_FAILED, zero submit clicks, and zero fallbacks if project switches between readiness and lock acquisition (F40)", async () => {
+    const projectA = "00000000-0000-4000-8000-000000000811";
+    const projectB = "00000000-0000-4000-8000-000000000812";
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <flow-header-user-icon></flow-header-user-icon>
+        <flow-creative-agent-prompt-box>
+          <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+          <button type="button" class="add-menu-trigger" aria-label="Add ingredients to the prompt box"></button>
+          <button type="button" class="agent-settings-button">Settings</button>
+          <button type="button" class="generate-icon-button" aria-label="Start generation">Go</button>
+        </flow-creative-agent-prompt-box>
+      </body></html>`,
+      { url: `https://flow.google.com/project/${projectA}`, runScripts: "outside-only" }
+    );
+    const win = dom.window as unknown as Window & typeof globalThis;
+    Object.defineProperty(win.HTMLElement.prototype, "innerText", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.textContent ?? "";
+      }
+    });
+    Object.defineProperty(win.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ x: 100, y: 100, width: 120, height: 40, top: 100, left: 100, right: 220, bottom: 140 })
+    });
+
+    let submitClicks = 0;
+    let directFallbackCalls = 0;
+    let switchedAfterReady = false;
+    const submitBtn = win.document.querySelector("button.generate-icon-button") as HTMLButtonElement;
+    submitBtn.addEventListener("click", () => {
+      submitClicks += 1;
+    });
+
+    const tab: ExtensionTab = {
+      async navigate() {
+        return undefined;
+      },
+      async download() {
+        return PNG;
+      },
+      async clickAt() {
+        submitClicks += 1;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return {
+            href: win.location.href,
+            pathname: win.location.pathname,
+            signedIn: true,
+            firstProjectHref: null,
+            projectHrefs: [],
+            hasNewProjectButton: false
+          };
+        }
+        if (expr.includes("nt:flow:composer") || expr.includes("nt:flow:submit")) {
+          directFallbackCalls += 1;
+        }
+        const result = win.eval(expr);
+        if (expr.includes("nt:flow:project-ready") && result === "unified-agent" && !switchedAfterReady) {
+          switchedAfterReady = true;
+          // Tab switches from claimed projectA to projectB before focus-lock / Agent probe!
+          win.history.pushState({}, "", `/project/${projectB}`);
+        }
+        return result;
+      }
+    };
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    try {
+      const p = provider.textToImage({
+        model: imageModel("nano-banana-3"),
+        prompt: "Unified mode project switch test"
+      });
+      const settled = Promise.allSettled([p]);
+      await vi.runAllTimersAsync();
+      const [res] = await settled;
+      expect(switchedAfterReady).toBe(true);
+      expect(res.status).toBe("rejected");
+      expect((res as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+      expect(((res as PromiseRejectedResult).reason as FlowAgentError).code).toBe("PRECONDITION_FAILED");
+      expect(((res as PromiseRejectedResult).reason as FlowAgentError).phase).toBe("probe");
+      expect(submitClicks).toBe(0);
+      expect(directFallbackCalls).toBe(0);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  // F42: unified composer precedence over hidden/visible legacy Agent controls, while actual flow-prompt-box retains direct precedence
+  it("prefers unified Agent composer over hidden or visible legacy controls when flow-prompt-box is absent, and prefers direct when both exist (F42)", async () => {
+    const runUnifiedLayout = async (projectId: string, bodyHtml: string) => {
+      const dom = new JSDOM(`<!doctype html><html><body>${bodyHtml}</body></html>`, {
+        url: `https://flow.google.com/project/${projectId}`,
+        runScripts: "outside-only"
+      });
+      const win = dom.window as unknown as Window & typeof globalThis;
+      Object.defineProperty(win.HTMLElement.prototype, "innerText", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.textContent ?? "";
+        }
+      });
+      Object.defineProperty(win.HTMLElement.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ x: 100, y: 100, width: 120, height: 40, top: 100, left: 100, right: 220, bottom: 140 })
+      });
+
+      const directScripts: string[] = [];
+      const tab: ExtensionTab = {
+        async navigate() {
+          return undefined;
+        },
+        async download() {
+          return PNG;
+        },
+        async evaluate(expr: string) {
+          const tag = /^\/\*nt:flow:([^*]+)\*\//.exec(expr)?.[1];
+          if (tag === "disable-agent" || tag === "direct-mode" || tag === "composer") {
+            directScripts.push(tag);
+          }
+          if (tag === "status") {
+            return {
+              href: `https://flow.google.com/project/${projectId}`,
+              pathname: `/project/${projectId}`,
+              signedIn: true,
+              firstProjectHref: null,
+              projectHrefs: [],
+              hasNewProjectButton: false
+            };
+          }
+          return win.eval(expr);
+        }
+      };
+
+      const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementationOnce(async (req) => {
+        req.onSubmitted?.();
+        return makePreparedStub(req, req.expectedProjectId ?? projectId);
+      });
+      const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockImplementationOnce(async (prepared) => ({
+        batchTag: prepared.composed.batchTag,
+        projectId: prepared.projectId,
+        flowBuildLabel: prepared.flowBuildLabel,
+        uploadedReferences: [],
+        items: [
+          {
+            itemIndex: 0,
+            itemId: "single-1",
+            requestedPrompt: prepared.request.items[0]!.prompt,
+            expectedReferenceMediaIds: [],
+            status: "succeeded",
+            matchConfidence: "exact-marker",
+            mediaId: "f42-media-1",
+            workflowId: "wf-1",
+            generatedPrompt: prepared.request.items[0]!.prompt,
+            observedReferenceMediaIds: [],
+            referenceMismatch: false,
+            downloadUrl: "https://lh3.googleusercontent.com/asb/F42=s0",
+            errorMessage: null,
+            bytes: PNG,
+            mimeType: "image/png"
+          }
+        ],
+        unexpectedMediaIds: [],
+        warnings: []
+      }));
+
+      setGoogleFlowTab(tab);
+      const provider = new GoogleFlowProvider();
+      try {
+        const p = provider.textToImage({
+          model: imageModel("nano-banana-3"),
+          prompt: "F42 unified precedence test"
+        });
+        await vi.runAllTimersAsync();
+        const bytes = await p;
+        expect(bytes).toEqual(PNG);
+        expect(prepSpy).toHaveBeenCalledTimes(1);
+        expect(prepSpy.mock.calls[0]![0].expectedProjectId).toBe(projectId);
+        expect(obsSpy).toHaveBeenCalledTimes(1);
+        expect(directScripts).toEqual([]);
+      } finally {
+        prepSpy.mockRestore();
+        obsSpy.mockRestore();
+        dom.window.close();
+      }
+    };
+
+    // 1. Unified composer with HIDDEN legacy controls -> unified-agent!
+    await runUnifiedLayout(
+      "00000000-0000-4000-8000-000000000821",
+      `<flow-header-user-icon></flow-header-user-icon>
+       <button aria-label="Flow Agent" style="display:none">Flow Agent</button>
+       <button aria-label="Close Flow Agent" hidden>Close</button>
+       <flow-creative-agent-prompt-box>
+         <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+       </flow-creative-agent-prompt-box>`
+    );
+
+    // 2. Unified composer with VISIBLE legacy controls and NO flow-prompt-box -> unified-agent!
+    await runUnifiedLayout(
+      "00000000-0000-4000-8000-000000000822",
+      `<flow-header-user-icon></flow-header-user-icon>
+       <button aria-label="Flow Agent">Flow Agent</button>
+       <button aria-label="Close Flow Agent">Close</button>
+       <flow-creative-agent-prompt-box>
+         <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+       </flow-creative-agent-prompt-box>`
+    );
+
+    // 3. BOTH flow-prompt-box AND flow-creative-agent-prompt-box present -> direct prompt box takes precedence!
+    {
+      const projectId = "00000000-0000-4000-8000-000000000823";
+      const dom = new JSDOM(
+        `<!doctype html><html><body>
+          <flow-header-user-icon></flow-header-user-icon>
+          <flow-prompt-box></flow-prompt-box>
+          <flow-creative-agent-prompt-box>
+            <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+          </flow-creative-agent-prompt-box>
+        </body></html>`,
+        { url: `https://flow.google.com/project/${projectId}`, runScripts: "outside-only" }
+      );
+      const win = dom.window as unknown as Window & typeof globalThis;
+      let readinessResult: unknown = null;
+      let submitted = false;
+      const directScripts: string[] = [];
+
+      const bothTab: ExtensionTab = {
+        async navigate() {
+          return undefined;
+        },
+        async download() {
+          return JPEG;
+        },
+        async clickAt() {
+          submitted = true;
+        },
+        async evaluate(expr: string) {
+          const tag = /^\/\*nt:flow:([^*]+)\*\//.exec(expr)?.[1] ?? "unknown";
+          directScripts.push(tag);
+          switch (tag) {
+            case "status":
+              return {
+                href: `https://flow.google.com/project/${projectId}`,
+                pathname: `/project/${projectId}`,
+                signedIn: true,
+                firstProjectHref: null,
+                projectHrefs: [],
+                hasNewProjectButton: false
+              };
+            case "project-ready":
+              readinessResult = win.eval(expr);
+              return readinessResult;
+            case "check-block":
+              return { captcha: false, dialog: null, snackbar: null };
+            case "close-overlays":
+            case "disable-agent":
+            case "direct-mode":
+            case "composer":
+            case "all-media":
+            case "settings-open":
+            case "settings-ready":
+            case "clear-attachments":
+            case "model-open":
+            case "model-pick":
+            case "submit-ready":
+            case "type":
+              return true;
+            case "model-current":
+              return "🍌 Nano Banana 3";
+            case "model-items":
+              return ["🍌 Nano Banana 3"];
+            case "aspect-current":
+              return { present: false, current: null };
+            case "rect":
+              return { x: 937, y: 840 };
+            case "click-fallback":
+              return false;
+            case "started":
+              return submitted;
+            case "grid":
+              if (!submitted) {
+                return { tiles: [], pendingCount: 0, snackbar: null };
+              }
+              return {
+                tiles: [
+                  {
+                    kind: "image",
+                    mediaId: "direct-media-f42",
+                    baseUrl: IMAGE_BASE,
+                    pending: false,
+                    failedText: null
+                  }
+                ],
+                pendingCount: 0,
+                snackbar: null
+              };
+            default:
+              if (tag.startsWith("radio:")) return true;
+              throw new Error(`Unhandled F42 direct script: ${tag}`);
+          }
+        }
+      };
+
+      const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch");
+      setGoogleFlowTab(bothTab);
+      const provider = new GoogleFlowProvider();
+      try {
+        const p = provider.textToImage({
+          model: imageModel("nano-banana-3"),
+          prompt: "Both composers present"
+        });
+        await vi.runAllTimersAsync();
+        const bytes = await p;
+        expect(readinessResult).toBe("direct");
+        expect(bytes).toEqual(JPEG);
+        expect(prepSpy).not.toHaveBeenCalled();
+        expect(directScripts).toContain("composer");
+      } finally {
+        prepSpy.mockRestore();
+        dom.window.close();
+      }
+    }
+  });
+
+  // L10 (provider-side): generateImageBatch on an idle, clean /project/<id>/chat/<uuid> navigates to /project/<id>
+  // while preserving atomic project ownership, and skips navigation when streaming or dirty
+  it("resets an idle clean existing chat route to /project/<id> before Flow Agent batch while preserving project claims (L10)", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000831";
+    let currentPath = `/project/${projectId}/chat/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+    const navigatedUrls: string[] = [];
+
+    const tab: ExtensionTab = {
+      async navigate(url: string) {
+        navigatedUrls.push(url);
+        currentPath = new URL(url).pathname;
+      },
+      async download() {
+        return PNG;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return {
+            href: `https://flow.google.com${currentPath}`,
+            pathname: currentPath,
+            signedIn: true,
+            firstProjectHref: null,
+            projectHrefs: [],
+            hasNewProjectButton: false
+          };
+        }
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:agent-chat-state")) {
+          return {
+            pathname: currentPath,
+            liveProjectId: projectId,
+            editorReady: true,
+            submitOrStopReady: true,
+            isStreaming: false,
+            composerDirty: false
+          };
+        }
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        return true;
+      }
+    };
+
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementation(async (req) => ({
+      request: req,
+      activeRequest: req,
+      indexMap: [0],
+      projectId,
+      uploadedReferences: [],
+      composed: {
+        batchTag: "NTB_L10",
+        html: "<p>[NTB_L10#1/1] Fresh shot</p>",
+        plainText: "[NTB_L10#1/1] Fresh shot",
+        itemMarkers: ["[NTB_L10#1/1]"],
+        expectedMentions: [],
+        expectedNormalizedTexts: ["[NTB_L10#1/1] Fresh shot"]
+      },
+      settingsChange: { previousConfirm: null, changedConfirm: false, projectId },
+      confirmRestorationPending: false
+    }));
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockImplementation(async () => ({
+      mediaType: "image",
+      projectId,
+      settingsChange: { previousConfirm: null, changedConfirm: false, projectId },
+      uploadedReferences: [],
+      items: [
+        {
+          itemIndex: 0,
+          itemId: "shot-1",
+          requestedPrompt: "Fresh shot",
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: "00000000-0000-4000-8000-000000000832",
+          workflowId: null,
+          generatedPrompt: "[NTB_L10#1/1] Fresh shot",
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: `${IMAGE_BASE}=s0`,
+          errorMessage: null,
+          bytes: PNG,
+          mimeType: "image/png"
+        }
+      ],
+      unexpectedMediaIds: [],
+      warnings: []
+    }));
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    try {
+      const p = provider.generateImageBatch([{ id: "shot-1", prompt: "Fresh shot" }], {
+        modelId: "nano-banana-3",
+        aspectRatio: "16:9",
+        fallbackToDirect: false
+      });
+      await vi.runAllTimersAsync();
+      const outcomes = await p;
+      expect(outcomes[0]?.ok).toBe(true);
+      expect(navigatedUrls).toEqual([`https://flow.google.com/project/${projectId}/chat/new`]);
+      expect(prepSpy).toHaveBeenCalledTimes(1);
+      expect(prepSpy.mock.calls[0]![0].expectedProjectId).toBe(projectId);
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+    }
+  });
+
+  // Flow Video L3: textToVideo, imageToVideo (start+end frames & start+refs), and referenceToVideo
+  // route cleanly through FlowAgentClient on unified Flow UI without requiring legacy flow-prompt-box
+  it("routes textToVideo, imageToVideo (start/end frames + refs), and referenceToVideo through FlowAgentClient on unified Flow UI (L3)", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000841";
+    const startFrame = new Uint8Array([...PNG, 1]);
+    const endFrame = new Uint8Array([...PNG, 2]);
+    const extraRef = new Uint8Array([...PNG, 3]);
+
+    const tab: ExtensionTab = {
+      async navigate() {},
+      async download() {
+        return MP4;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return {
+            href: `https://flow.google.com/project/${projectId}`,
+            pathname: `/project/${projectId}`,
+            signedIn: true,
+            firstProjectHref: null,
+            projectHrefs: [],
+            hasNewProjectButton: false
+          };
+        }
+        if (expr.includes("nt:flow:project-ready")) return "unified-agent";
+        if (expr.includes("nt:flow:agent-chat-state")) {
+          return {
+            pathname: `/project/${projectId}`,
+            liveProjectId: projectId,
+            isStreaming: false,
+            composerDirty: false
+          };
+        }
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        throw new Error(`Unexpected legacy direct script on unified video tab: ${expr.slice(0, 80)}`);
+      }
+    };
+
+    const capturedReqs: Parameters<FlowAgentClient["prepareAndSubmitBatch"]>[0][] = [];
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementation(async (req) => {
+      capturedReqs.push(req);
+      return {
+        request: req,
+        activeRequest: req,
+        indexMap: [0],
+        projectId,
+        uploadedReferences: [],
+        composed: {
+          batchTag: "NTB_VID",
+          html: "<p>[NTB_VID#1/1] Video</p>",
+          plainText: "[NTB_VID#1/1] Video",
+          itemMarkers: ["[NTB_VID#1/1]"],
+          expectedMentions: [],
+          expectedNormalizedTexts: ["[NTB_VID#1/1] Video"]
+        },
+        settingsChange: { previousConfirm: null, changedConfirm: false, projectId },
+        confirmRestorationPending: false
+      };
+    });
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockImplementation(async () => ({
+      mediaType: "video",
+      projectId,
+      settingsChange: { previousConfirm: null, changedConfirm: false, projectId },
+      uploadedReferences: [],
+      items: [
+        {
+          itemIndex: 0,
+          itemId: "single-video-1",
+          requestedPrompt: "Video",
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: "00000000-0000-4000-8000-000000000842",
+          workflowId: null,
+          generatedPrompt: "[NTB_VID#1/1] Video",
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: `${VIDEO_BASE}=mm,22,15`,
+          errorMessage: null,
+          bytes: MP4,
+          mimeType: "video/mp4"
+        }
+      ],
+      unexpectedMediaIds: [],
+      warnings: []
+    }));
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    try {
+      // 1. textToVideo
+      const t2vP = provider.textToVideo({
+        model: videoModel("omni-1.2-flash"),
+        prompt: "Neon rain over Tokyo alley",
+        aspectRatio: "16:9",
+        durationSeconds: 5,
+        resolution: "720p"
+      });
+      await vi.runAllTimersAsync();
+      expect(await t2vP).toEqual(MP4);
+
+      // 2. imageToVideo with startFrame + endFrame (frames mode)
+      const i2vFramesP = provider.imageToVideo(startFrame, {
+        model: videoModel("veo-3.1-lite"),
+        prompt: "Smooth camera push into the doorway",
+        endImage: endFrame,
+        aspectRatio: "9:16"
+      });
+      await vi.runAllTimersAsync();
+      expect(await i2vFramesP).toEqual(MP4);
+
+      // 3. imageToVideo with startFrame + endFrame + extra reference
+      const i2vRefsP = provider.imageToVideo(startFrame, {
+        model: videoModel("omni-1.2-flash"),
+        prompt: "Keep the jacket style consistent",
+        endImage: endFrame,
+        references: [{ name: "jacket", image: extraRef }]
+      });
+      await vi.runAllTimersAsync();
+      expect(await i2vRefsP).toEqual(MP4);
+
+      // 4. referenceToVideo
+      const r2vP = provider.referenceToVideo(
+        { images: [extraRef], videos: [] },
+        {
+          model: videoModel("omni-1.2-flash"),
+          prompt: "Character walks across the bridge",
+          aspectRatio: "16:9"
+        }
+      );
+      await vi.runAllTimersAsync();
+      expect(await r2vP).toEqual(MP4);
+
+      expect(capturedReqs).toHaveLength(4);
+      // Verify textToVideo: video mediaType, modelLabel, aspectRatio, NO resolution in Video defaults settings, duration/resolution in prompt!
+      expect(capturedReqs[0]!.mediaType).toBe("video");
+      expect(capturedReqs[0]!.settings).toMatchObject({
+        modelLabel: "Omni 1.2 Flash",
+        aspectRatio: "16:9",
+        outputCount: 1,
+        confirmBeforeGenerating: "never"
+      });
+      expect(capturedReqs[0]!.settings?.resolution).toBeUndefined();
+      expect(capturedReqs[0]!.items[0]!.prompt).toContain("Duration: 5 seconds.");
+      expect(capturedReqs[0]!.items[0]!.prompt).toContain("Resolution: 720p.");
+
+      // Verify imageToVideo frames mode: startFrameKey + endFrameKey bound distinctly!
+      expect(capturedReqs[1]!.references).toHaveLength(2);
+      expect(capturedReqs[1]!.items[0]!.startFrameKey).toBe("start-frame-1");
+      expect(capturedReqs[1]!.items[0]!.endFrameKey).toBe("end-frame-2");
+      expect(capturedReqs[1]!.items[0]!.referenceKeys).toEqual([]);
+      expect(capturedReqs[1]!.settings?.modelLabel).toBe("Veo 3.1 - Lite");
+      expect(capturedReqs[1]!.settings?.aspectRatio).toBe("9:16");
+
+      // Verify imageToVideo with start + end + extra reference: all 3 distinct refs with startFrameKey, endFrameKey, referenceKeys!
+      expect(capturedReqs[2]!.references).toHaveLength(3);
+      expect(capturedReqs[2]!.items[0]!.startFrameKey).toBe("start-frame-1");
+      expect(capturedReqs[2]!.items[0]!.endFrameKey).toBe("end-frame-2");
+      expect(capturedReqs[2]!.items[0]!.referenceKeys).toEqual(["ref-3"]);
+
+      // Verify referenceToVideo: referenceKeys populated, no start/end frame keys!
+      expect(capturedReqs[3]!.references).toHaveLength(1);
+      expect(capturedReqs[3]!.items[0]!.startFrameKey).toBeUndefined();
+      expect(capturedReqs[3]!.items[0]!.endFrameKey).toBeUndefined();
+      expect(capturedReqs[3]!.items[0]!.referenceKeys).toEqual(["ref-1"]);
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+    }
+  });
+
+  // F62 + F64: incomplete composer DOM refuses to navigate away from existing chat; agent-ready timeout fails closed;
+  // post-navigation drift to another unclaimed project is rejected and original claim released
+  it("fails closed on incomplete DOM during chat reset, agent-ready timeout, and post-navigation project drift (F62, F64)", async () => {
+    const projectA = "00000000-0000-4000-8000-000000000851";
+    const projectB = "00000000-0000-4000-8000-000000000852";
+
+    // 1. F62: Incomplete DOM (editorReady=false OR submitOrStopReady=false) on /project/A/chat/<uuid> -> 0 navigate calls!
+    {
+      const navigated: string[] = [];
+      const tab: ExtensionTab = {
+        async navigate(url: string) {
+          navigated.push(url);
+        },
+        async download() {
+          return PNG;
+        },
+        async evaluate(expr: string) {
+          if (expr.includes("nt:flow:status")) {
+            return {
+              href: `https://flow.google.com/project/${projectA}/chat/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
+              pathname: `/project/${projectA}/chat/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
+              signedIn: true,
+              firstProjectHref: null,
+              projectHrefs: [],
+              hasNewProjectButton: false
+            };
+          }
+          if (expr.includes("nt:flow:project-ready")) return "unified-agent";
+          if (expr.includes("nt:flow:agent-chat-state")) {
+            return {
+              pathname: `/project/${projectA}/chat/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
+              liveProjectId: projectA,
+              editorReady: false,
+              submitOrStopReady: false,
+              isStreaming: false,
+              composerDirty: false
+            };
+          }
+          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+          return true;
+        }
+      };
+
+      const prepSpy = vi
+        .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+        .mockRejectedValue(new FlowAgentError("PRECONDITION_FAILED", "probe", "Composer not ready"));
+      setGoogleFlowTab(tab);
+      const provider = new GoogleFlowProvider();
+      try {
+        const p = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Do not navigate" });
+        const settled = p.catch((e) => e);
+        await vi.runAllTimersAsync();
+        const err = await settled;
+        expect(err).toBeInstanceOf(FlowAgentError);
+        expect(navigated).toEqual([]);
+      } finally {
+        prepSpy.mockRestore();
+      }
+    }
+
+    // 2. F62: agent-ready timeout in ensureProjectPageForAgent fails closed before prepareAndSubmitBatch!
+    {
+      const tab: ExtensionTab = {
+        async navigate() {},
+        async download() {
+          return PNG;
+        },
+        async evaluate(expr: string) {
+          if (expr.includes("nt:flow:status")) {
+            return {
+              href: `https://flow.google.com/project/${projectA}`,
+              pathname: `/project/${projectA}`,
+              signedIn: true,
+              firstProjectHref: null,
+              projectHrefs: [],
+              hasNewProjectButton: false
+            };
+          }
+          if (expr.includes("nt:flow:agent-ready")) return false;
+          return true;
+        }
+      };
+      const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch");
+      setGoogleFlowTab(tab);
+      const provider = new GoogleFlowProvider();
+      try {
+        const p = provider.generateImageBatch([{ id: "shot-1", prompt: "Never ready" }], {
+          modelId: "nano-banana-3",
+          fallbackToDirect: false
+        });
+        const settled = p.catch((e) => e);
+        await vi.runAllTimersAsync();
+        const err = await settled;
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toMatch(/did not finish loading/i);
+        expect(prepSpy).not.toHaveBeenCalled();
+      } finally {
+        prepSpy.mockRestore();
+      }
+    }
+
+    // 3. F64: Post-navigation drift from projectA to unclaimed projectB in ensureProjectPageForAgent is REJECTED!
+    {
+      let currentPath = `/project/${projectA}/chat/cccccccc-cccc-4ccc-8ccc-cccccccccccc`;
+      const tab: ExtensionTab = {
+        async navigate() {
+          // Simulate Flow redirecting to a DIFFERENT unclaimed project B!
+          currentPath = `/project/${projectB}`;
+        },
+        async download() {
+          return PNG;
+        },
+        async evaluate(expr: string) {
+          if (expr.includes("nt:flow:status")) {
+            return {
+              href: `https://flow.google.com${currentPath}`,
+              pathname: currentPath,
+              signedIn: true,
+              firstProjectHref: null,
+              projectHrefs: [],
+              hasNewProjectButton: false
+            };
+          }
+          if (expr.includes("nt:flow:agent-ready")) return true;
+          if (expr.includes("nt:flow:agent-chat-state")) {
+            return {
+              pathname: currentPath,
+              liveProjectId: projectA,
+              editorReady: true,
+              submitOrStopReady: true,
+              isStreaming: false,
+              composerDirty: false
+            };
+          }
+          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+          return true;
+        }
+      };
+      const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch");
+      setGoogleFlowTab(tab);
+      const provider = new GoogleFlowProvider();
+      try {
+        const p = provider.generateImageBatch([{ id: "shot-1", prompt: "Drift test" }], {
+          modelId: "nano-banana-3",
+          fallbackToDirect: false
+        });
+        const settled = p.catch((e) => e);
+        await vi.runAllTimersAsync();
+        const err = await settled;
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toMatch(/Could not maintain an isolated Google Flow project/i);
+        expect(prepSpy).not.toHaveBeenCalled();
+      } finally {
+        prepSpy.mockRestore();
+      }
+    }
+
+    // 4. F62 (opacity: 0): real JSDOM Start button with non-zero rect and opacity: 0 fails submitOrStopReady -> 0 navigate calls!
+    {
+      const chatPath = `/project/${projectA}/chat/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee`;
+      const dom = new JSDOM(
+        `<!doctype html><html><body>
+          <flow-header-user-icon></flow-header-user-icon>
+          <flow-creative-agent-prompt-box>
+            <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+            <button type="button" class="generate-icon-button" aria-label="Start generation" style="opacity: 0">Submit</button>
+          </flow-creative-agent-prompt-box>
+        </body></html>`,
+        { url: `https://flow.google.com${chatPath}`, runScripts: "outside-only" }
+      );
+      const win = dom.window as unknown as Window & typeof globalThis;
+      Object.defineProperty(win.HTMLElement.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ x: 100, y: 100, width: 40, height: 40, top: 100, left: 100, right: 140, bottom: 140 })
+      });
+      const navigated: string[] = [];
+      const tab: ExtensionTab = {
+        async navigate(url: string) {
+          navigated.push(url);
+        },
+        async download() {
+          return PNG;
+        },
+        async evaluate(expr: string) {
+          if (expr.includes("nt:flow:status")) {
+            return {
+              href: `https://flow.google.com${chatPath}`,
+              pathname: chatPath,
+              signedIn: true,
+              firstProjectHref: null,
+              projectHrefs: [],
+              hasNewProjectButton: false
+            };
+          }
+          if (expr.includes("nt:flow:project-ready")) return "unified-agent";
+          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+          return win.eval(expr);
+        }
+      };
+
+      const prepSpy = vi
+        .spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch")
+        .mockRejectedValue(new FlowAgentError("FLOW_DOM_CHANGED", "probe", "Hidden submit button"));
+      setGoogleFlowTab(tab);
+      const provider = new GoogleFlowProvider();
+      try {
+        const p = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "Opacity zero test" });
+        const settled = p.catch((e) => e);
+        await vi.runAllTimersAsync();
+        const err = await settled;
+        expect(err).toBeInstanceOf(FlowAgentError);
+        expect(navigated).toEqual([]);
+      } finally {
+        prepSpy.mockRestore();
+        dom.window.close();
+      }
+    }
+  });
+
+  // L14: live unified Flow on /project/<id> wraps <flow-creative-agent-prompt-box> INSIDE <flow-prompt-box>
+  // without a direct .settings-trigger-button -> must route to unified-agent, NOT legacy direct mode
+  it("routes to unified-agent when flow-prompt-box wraps flow-creative-agent-prompt-box without a direct settings trigger (L14)", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000861";
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <flow-header-user-icon></flow-header-user-icon>
+        <flow-prompt-box>
+          <flow-creative-agent-prompt-box>
+            <div class="ProseMirror" role="textbox" contenteditable="true"></div>
+            <button type="button" class="settings-trigger-button">Nested Agent Settings</button>
+            <button type="button" class="generate-icon-button" aria-label="Start generation">Submit</button>
+          </flow-creative-agent-prompt-box>
+        </flow-prompt-box>
+      </body></html>`,
+      { url: `https://flow.google.com/project/${projectId}`, runScripts: "outside-only" }
+    );
+    const win = dom.window as unknown as Window & typeof globalThis;
+    Object.defineProperty(win.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ x: 100, y: 100, width: 660, height: 156, top: 100, left: 100, right: 760, bottom: 256 })
+    });
+
+    let readinessResult: unknown = null;
+    const tab: ExtensionTab = {
+      async navigate() {},
+      async download() {
+        return PNG;
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          return {
+            href: `https://flow.google.com/project/${projectId}`,
+            pathname: `/project/${projectId}`,
+            signedIn: true,
+            firstProjectHref: null,
+            projectHrefs: [],
+            hasNewProjectButton: false
+          };
+        }
+        if (expr.includes("nt:flow:project-ready")) {
+          readinessResult = win.eval(expr);
+          return readinessResult;
+        }
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        return win.eval(expr);
+      }
+    };
+
+    const prepSpy = vi.spyOn(FlowAgentClient.prototype, "prepareAndSubmitBatch").mockImplementation(async (req) => ({
+      request: req,
+      activeRequest: req,
+      indexMap: [0],
+      projectId,
+      uploadedReferences: [],
+      composed: {
+        batchTag: "NTB_L14",
+        html: "<p>[NTB_L14#1/1] Wrapped shot</p>",
+        plainText: "[NTB_L14#1/1] Wrapped shot",
+        itemMarkers: ["[NTB_L14#1/1]"],
+        expectedMentions: [],
+        expectedNormalizedTexts: ["[NTB_L14#1/1] Wrapped shot"]
+      },
+      settingsChange: { previousConfirm: null, changedConfirm: false, projectId },
+      confirmRestorationPending: false
+    }));
+    const obsSpy = vi.spyOn(FlowAgentClient.prototype, "observeAndDownloadBatch").mockImplementation(async () => ({
+      mediaType: "image",
+      projectId,
+      settingsChange: { previousConfirm: null, changedConfirm: false, projectId },
+      uploadedReferences: [],
+      items: [
+        {
+          itemIndex: 0,
+          itemId: "single-1",
+          requestedPrompt: "Wrapped shot",
+          expectedReferenceMediaIds: [],
+          status: "succeeded",
+          matchConfidence: "exact-marker",
+          mediaId: "00000000-0000-4000-8000-000000000862",
+          workflowId: null,
+          generatedPrompt: "[NTB_L14#1/1] Wrapped shot",
+          observedReferenceMediaIds: [],
+          referenceMismatch: false,
+          downloadUrl: `${IMAGE_BASE}=s0`,
+          errorMessage: null,
+          bytes: PNG,
+          mimeType: "image/png"
+        }
+      ],
+      unexpectedMediaIds: [],
+      warnings: []
+    }));
+
+    setGoogleFlowTab(tab);
+    const provider = new GoogleFlowProvider();
+    try {
+      const p = provider.imageToImage([PNG], {
+        model: imageModel("nano-banana-3"),
+        prompt: "Wrapped shot"
+      });
+      await vi.runAllTimersAsync();
+      const bytes = await p;
+      expect(readinessResult).toBe("unified-agent");
+      expect(bytes).toEqual(PNG);
+      expect(prepSpy).toHaveBeenCalledTimes(1);
+      expect(obsSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      prepSpy.mockRestore();
+      obsSpy.mockRestore();
+      dom.window.close();
+    }
   });
 });

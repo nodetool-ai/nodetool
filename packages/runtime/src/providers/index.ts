@@ -212,11 +212,78 @@ export {
   setGeminiWebTabFactory
 } from "./gemini-web-provider.js";
 export {
+  WebProviderContractError,
+  assertPageSafetySnapshot,
+  buildPageSafetyCheckJs,
+  isWebProviderDriftError,
+  parseContractJsonResponse,
+  truncateDiagnosticSample,
+  validateWebMediaBytes
+} from "./web-provider-contract.js";
+export type {
+  PageSafetySnapshot,
+  WebMediaKind,
+  WebProviderContractCode,
+  WebProviderDiagnostics,
+  WebProviderName
+} from "./web-provider-contract.js";
+export {
   GoogleFlowProvider,
+  setGoogleFlowBatchCoalesceMs,
   setGoogleFlowMaxConcurrency,
   setGoogleFlowTab,
-  setGoogleFlowTabFactory
+  setGoogleFlowTabFactory,
+  type FlowImageBatchItem,
+  type FlowImageBatchOptions,
+  type FlowImageBatchOutcome
 } from "./google-flow-provider.js";
+export {
+  FLOW_AGENT_CONTRACT,
+  FLOW_AGENT_HOST,
+  FLOW_AGENT_MAX_BATCH_SIZE,
+  FLOW_AGENT_MAX_REFERENCES,
+  FlowAgentClient,
+  FlowAgentError,
+  buildBatchPromptHtml,
+  buildFlowDownloadUrl,
+  correlateBatchResponses,
+  evaluateContractProbe,
+  extractBatchExecutePayloads,
+  isFlowDriftError,
+  parseAgentStreamChunk,
+  parseBatchExecuteMediaResponse,
+  parseBatchExecuteUploadResponse,
+  parseMucEvent,
+  reduceMucEvents,
+  validateBatchRequest,
+  validateDownloadedMediaBytes,
+  validateSettingsInput
+} from "./google-flow-agent-client.js";
+export type {
+  ComposedBatchPrompt,
+  CorrelatedBatchItem,
+  ExpectedMentionSpec,
+  FlowAgentBatchResult,
+  FlowAgentClientOptions,
+  FlowAgentDiagnostics,
+  FlowAgentErrorCode,
+  FlowAgentPhase,
+  FlowAgentSettingsInput,
+  FlowBatchItemRequest,
+  FlowBatchRequest,
+  FlowConfirmPolicy,
+  FlowContractSnapshot,
+  FlowMediaType,
+  FlowMucEvent,
+  FlowMucStatus,
+  FlowReferenceInput,
+  FlowStreamEvent,
+  FlowThinkingLevel,
+  FlowThinkingMode,
+  ParsedStreamChunk,
+  RawContractProbeSnapshot,
+  UploadedFlowReference
+} from "./google-flow-agent-client.js";
 export { GOOGLE_FLOW_IMAGE_MODELS, GOOGLE_FLOW_VIDEO_MODELS } from "./google-flow-models.js";
 export {
   SunoProvider,

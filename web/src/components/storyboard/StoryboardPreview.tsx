@@ -10,6 +10,7 @@ import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import TimelineRenderer from "../timeline/TimelineRenderer";
+import StoryboardCutTimeline from "./StoryboardCutTimeline";
 import {
   BORDER_RADIUS,
   Box,
@@ -58,24 +59,44 @@ interface StoryboardPreviewProps {
   boardId: string;
   /** Player height: px, or any CSS length. */
   height?: number | string;
+  /**
+   * Mount the full interactive TimelineEditor backed by an on-the-fly linked
+   * timeline instead of the read-only preview player.
+   */
+  interactive?: boolean;
+  onOpenTimelineTab?: () => void;
 }
 
 const StoryboardPreviewInner: React.FC<StoryboardPreviewProps> = ({
   boardId,
-  height = PREVIEW_HEIGHT
+  height = PREVIEW_HEIGHT,
+  interactive = false,
+  onOpenTimelineTab
 }) => {
   const { t } = useTranslation();
   // Subscribe to a signature string, not the board: a board object is replaced
   // on every edit (typing in the brief, changing selection), and a fresh
   // `sequence` prop resets playback in TimelineRenderer.
   const signature = useStoryboardStore((state) =>
-    previewSignature(state.boards[boardId])
+    interactive ? "" : previewSignature(state.boards[boardId])
   );
 
   const preview = useMemo(() => {
+    if (interactive) {
+      return null;
+    }
     const board = useStoryboardStore.getState().boards[boardId];
     return board ? buildPreviewSequence(board) : null;
-  }, [boardId, signature]);
+  }, [boardId, interactive, signature]);
+
+  if (interactive) {
+    return (
+      <StoryboardCutTimeline
+        boardId={boardId}
+        onOpenTimelineTab={onOpenTimelineTab}
+      />
+    );
+  }
 
   if (!preview) {
     return (

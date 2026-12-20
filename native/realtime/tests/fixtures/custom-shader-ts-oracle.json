@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "session": {
+    "sampleRate": 48000,
+    "quantum": 128,
+    "channels": "stereo",
+    "width": 64,
+    "height": 64,
+    "seed": 7
+  },
+  "params": [
+    {
+      "slot": 0,
+      "node": "shader_é_π/1",
+      "field": "param0",
+      "value": 0.25,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 7
+    },
+    {
+      "slot": 1,
+      "node": "shader_é_π/1",
+      "field": "color",
+      "value": [
+        0.2,
+        0.4,
+        0.6,
+        0.5
+      ],
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 8
+    }
+  ],
+  "slots": [],
+  "control": {
+    "registers": 9,
+    "ops": [
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22time%22%2C0%5D",
+        "op": "time.seconds",
+        "domain": "render",
+        "out": 0,
+        "in": [],
+        "values": []
+      },
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22dt%22%2C0%5D",
+        "op": "time.dt",
+        "domain": "render",
+        "out": 1,
+        "in": [],
+        "values": []
+      },
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22resolution%22%2C0%5D",
+        "op": "output.width",
+        "domain": "render",
+        "out": 2,
+        "in": [],
+        "values": []
+      },
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22resolution%22%2C1%5D",
+        "op": "output.height",
+        "domain": "render",
+        "out": 3,
+        "in": [],
+        "values": []
+      },
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22resolution%22%2C2%5D",
+        "op": "vec2",
+        "domain": "render",
+        "out": 4,
+        "in": [
+          2,
+          3
+        ],
+        "values": []
+      },
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22beats%22%2C0%5D",
+        "op": "time.beats",
+        "domain": "render",
+        "out": 5,
+        "in": [],
+        "values": []
+      },
+      {
+        "node": "@expression:shader_%C3%A9_%CF%80%2F1:%5B%22frame%22%2C0%5D",
+        "op": "time.frame",
+        "domain": "render",
+        "out": 6,
+        "in": [],
+        "values": []
+      },
+      {
+        "node": "@uniform:shader_%C3%A9_%CF%80%2F1:param0",
+        "op": "constant",
+        "domain": "render",
+        "out": 7,
+        "in": [],
+        "values": [
+          0.25
+        ]
+      },
+      {
+        "node": "@uniform:shader_%C3%A9_%CF%80%2F1:color",
+        "op": "constant",
+        "domain": "render",
+        "out": 8,
+        "in": [],
+        "values": [
+          0.2,
+          0.4,
+          0.6,
+          0.5
+        ]
+      }
+    ],
+    "stateful": []
+  },
+  "render": {
+    "passes": [
+      {
+        "node": "shader_é_π/1",
+        "module": "custom:shader_%C3%A9_%CF%80%2F1@6f87adcf4ff30f6d",
+        "inputs": {},
+        "uniforms": [
+          0,
+          1,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "retention": "volatile",
+        "output": {
+          "format": "rgba8unorm",
+          "alpha": "premultiplied",
+          "colorSpace": "linear",
+          "size": {
+            "kind": "session"
+          }
+        }
+      }
+    ],
+    "customShaders": [
+      {
+        "module": "custom:shader_%C3%A9_%CF%80%2F1@6f87adcf4ff30f6d",
+        "node": "shader_é_π/1",
+        "source": "// Non-ASCII comment: café π\n/* nested /* block */ comment */\nfn fragment(uv: vec2f) -> vec4f {\n  let a = clamp(uniforms.color.a, 0.0, 1.0);\n  return vec4f(uniforms.color.rgb * a, a);\n}",
+        "wgsl": "struct CustomVertexOutput {\n  @builtin(position) position: vec4f,\n  @location(0) uv: vec2f,\n};\n\n@vertex\nfn vs_main(@builtin(vertex_index) vertexIndex: u32) -> CustomVertexOutput {\n  var positions = array<vec2f, 3>(\n    vec2f(-1.0, -1.0),\n    vec2f( 3.0, -1.0),\n    vec2f(-1.0,  3.0),\n  );\n  let pos = positions[vertexIndex];\n  var out: CustomVertexOutput;\n  out.position = vec4f(pos, 0.0, 1.0);\n  out.uv = vec2f((pos.x + 1.0) * 0.5, (1.0 - pos.y) * 0.5);\n  return out;\n}\n\nstruct CustomUniforms {\n  time: f32,\n  dt: f32,\n  resolution: vec2f,\n  beats: f32,\n  frame: f32,\n  param0: f32,\n  color: vec4f,\n};\n\n@group(0) @binding(0) var<uniform> uniforms: CustomUniforms;\n@group(0) @binding(1) var linearSampler: sampler;\n@group(0) @binding(2) var image0: texture_2d<f32>;\n\n// Non-ASCII comment: café π\n/* nested /* block */ comment */\nfn fragment(uv: vec2f) -> vec4f {\n  let a = clamp(uniforms.color.a, 0.0, 1.0);\n  return vec4f(uniforms.color.rgb * a, a);\n}\n\n@fragment\nfn fs_main(in: CustomVertexOutput) -> @location(0) vec4f {\n  return fragment(in.uv);\n}",
+        "vertexEntryPoint": "vs_main",
+        "entryPoint": "fs_main",
+        "sourceLineOffset": 33,
+        "sourceLineCount": 6,
+        "inputs": [
+          {
+            "name": "image0",
+            "colorSpace": "linear",
+            "alpha": "premultiplied",
+            "optional": true
+          }
+        ],
+        "uniforms": [
+          {
+            "name": "time",
+            "type": "f32",
+            "offset": 0
+          },
+          {
+            "name": "dt",
+            "type": "f32",
+            "offset": 4
+          },
+          {
+            "name": "resolution",
+            "type": "vec2f",
+            "offset": 8
+          },
+          {
+            "name": "beats",
+            "type": "f32",
+            "offset": 16
+          },
+          {
+            "name": "frame",
+            "type": "f32",
+            "offset": 20
+          },
+          {
+            "name": "param0",
+            "type": "f32",
+            "offset": 24
+          },
+          {
+            "name": "color",
+            "type": "vec4f",
+            "offset": 32
+          }
+        ],
+        "uniformSize": 48
+      }
+    ],
+    "present": {
+      "source": "shader_é_π/1",
+      "colorSpace": "srgb"
+    }
+  },
+  "audio": {
+    "buffers": [],
+    "nodes": [],
+    "sinks": []
+  }
+}

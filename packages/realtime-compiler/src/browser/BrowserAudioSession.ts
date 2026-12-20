@@ -44,7 +44,7 @@ export interface BrowserAudioWorkletNodeOptions {
     readonly wasmModule?: WebAssembly.Module;
     readonly wasmBinary?: ArrayBuffer | Uint8Array;
     readonly sharedParamBuffer?: SharedArrayBuffer;
-    readonly outputSinkIndex: number;
+    readonly outputSinkIndex?: number;
     readonly fifoCapacity: number;
   };
 }
@@ -142,7 +142,7 @@ export class BrowserAudioSession {
         wasmModule: options.wasmModule,
         wasmBinary: options.wasmBinary,
         sharedParamBuffer: sharedBuffer,
-        outputSinkIndex: options.outputSinkIndex ?? 0,
+        outputSinkIndex: options.outputSinkIndex,
         fifoCapacity: options.fifoCapacity ?? 4096,
       },
     });

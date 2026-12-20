@@ -16,6 +16,10 @@
 
 namespace gr {
 
+namespace js {
+class Engine;
+}
+
 // The streaming I/O a node's run(inputs, outputs) sees. Implemented by the
 // actor; mirrors NodeInputs/NodeOutputs in packages/execution-core/src/io.ts.
 class StreamIO {
@@ -77,5 +81,19 @@ public:
 using OutputValueStep = std::function<Task<Json>(Json value)>;
 std::unique_ptr<Executor> makeOutputExecutor(const Json& properties,
                                              OutputValueStep valueStep = nullptr);
+
+// Native `nodetool.realtime.SlotWrite` node (design section 5.5, slot_write_node.cpp).
+// Called on the runner worker thread when a batch subgraph finishes a boundary
+// value or emits a streaming audio chunk. Receives the active run's js::Engine
+// so handlers never capture a stale Engine pointer across context reloads.
+using SlotWriteHandler = std::function<void(js::Engine& engine,
+                                            const std::string& slotId,
+                                            const std::string& kind,
+                                            const Json& value,
+                                            bool isStreamChunk,
+                                            bool eos)>;
+std::unique_ptr<Executor> makeSlotWriteExecutor(const Json& properties,
+                                                js::Engine& engine,
+                                                SlotWriteHandler handler);
 
 }  // namespace gr

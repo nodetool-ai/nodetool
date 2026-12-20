@@ -110,8 +110,8 @@ export default function CloudPage() {
             <HeroDemoPlayer
               mediaBase="/hero-flow"
               priority={false}
-              alt="NodeTool: one sentence becomes a beat sheet, entities, a storyboard of stills and clips, and a finished cut"
-              caption="NodeTool project demonstration: the agent outlines the story, designs the characters, draws a storyboard, and edits the clips into a cut that remains open for revision."
+              alt="NodeTool replaces one storyboard shot so the washer opens on its own, then plays the finished film."
+              caption="In Midnight Laundry, the washer door opens on its own. Only shot 03 needed a new take."
             />
           </div>
         </div>

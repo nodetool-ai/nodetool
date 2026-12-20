@@ -180,7 +180,11 @@ int main() {
         candidate = base;
         candidate["audio"]["nodes"][0]["kernel"] = "block-delay";
         candidate["audio"]["nodes"][0]["in"] = Json::array({{{"node", "gain"}, {"output", 0}}});
-        accepted(candidate); // The declared block-delay breaks this cycle.
+        rejected(candidate, "osc", "delay"); // Missing delayFrames rejected before cycle exemption.
+        candidate["audio"]["nodes"][0]["delayFrames"] = 64;
+        rejected(candidate, "osc", "delay"); // Sub-quantum delayFrames rejected.
+        candidate["audio"]["nodes"][0]["delayFrames"] = 128;
+        accepted(candidate); // The declared block-delay (>= 1 quantum) breaks this cycle.
 
         // Reusing an expired buffer remains valid when logical edges retain
         // their producer identity independently of the physical buffer id.

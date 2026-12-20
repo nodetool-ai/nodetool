@@ -97,9 +97,8 @@ const REELS = [
   // The studio page's hero: the beat-cut spot, posted on its "Cut." shot.
   // The page plays it muted, so the score is dropped with the rest.
   { master: "sizzle", slug: "hero-sizzle", frame: 612, widths: [[1920, ""], [960, "-960"]] },
-  // The landing hero: one brief to a finished short (src/heroflow), posted
-  // on the storyboard with every clip playing.
-  { master: "heroflow", slug: "hero-flow", frame: 600, widths: [[1920, ""], [960, "-960"]] },
+  // Match the English poster to the opening frame for autoplay.
+  { master: "heroflow", slug: "hero-flow", frame: 0, widths: [[1920, ""], [960, "-960"]] },
   // The Chinese, Japanese and Korean cuts of the same reel, for /zh, /ja and /ko.
   { master: "heroflow-zh", slug: "hero-flow-zh", frame: 600, widths: [[1920, ""], [960, "-960"]] },
   { master: "heroflow-ja", slug: "hero-flow-ja", frame: 600, widths: [[1920, ""], [960, "-960"]] },
@@ -120,7 +119,11 @@ const REELS = [
   { master: "nodes-hero", slug: "hero-nodes", frame: 330, widths: [[1920, ""], [960, "-960"]] },
   // The developers page: an agent session making the Kindle game's assets.
   // It plays with controls and sound. The poster is the hero mid-run.
-  { master: "vibe-race", slug: "vibe-race", frame: 2055, fps: 60, audio: true, widths: [[1920, ""], [960, "-960"]] }
+  { master: "vibe-race", slug: "vibe-race", frame: 2055, fps: 60, audio: true, widths: [[1920, ""], [960, "-960"]] },
+  // The /storyboards and /ai-video-editor walkthrough: beat sheet, locked
+  // references, live board sync, and embedded cut. Poster shows the beat
+  // sheet alongside its locked project references.
+  { master: "beat-sheet-demo", slug: "beat-sheet-demo", frame: 820, widths: [[1920, ""], [960, "-960"]] }
 ];
 
 /** Encodes one reel, so publishing it leaves the others' files alone. */

@@ -18,11 +18,13 @@ export { abortError, throwIfAborted } from "./abort.js";
 const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
 
 const cachedEncoders = new Map<string, Set<string>>();
+const cachedDecoders = new Map<string, Set<string>>();
 const cachedFilters = new Map<string, Set<string>>();
 
-/** Clear cached encoder and filter lists (for tests). */
+/** Clear cached encoder, decoder, and filter lists (for tests). */
 export function resetMediaFfmpegCache(): void {
   cachedEncoders.clear();
+  cachedDecoders.clear();
   cachedFilters.clear();
 }
 
@@ -318,6 +320,32 @@ export async function listEncoders(signal?: AbortSignal): Promise<Set<string>> {
   return encoders;
 }
 
+/** Cached set of decoder names reported by `ffmpeg -decoders`. */
+export async function listDecoders(signal?: AbortSignal): Promise<Set<string>> {
+  throwIfAborted(signal);
+  const ffmpeg = resolveFfmpegPath();
+  if (!ffmpeg) {
+    return new Set();
+  }
+  const cached = cachedDecoders.get(ffmpeg);
+  if (cached) {
+    return cached;
+  }
+  const { stdout } = await runFfmpeg(["-hide_banner", "-decoders"], {
+    signal,
+    collectStdout: true
+  });
+  const decoders = new Set<string>();
+  for (const line of stdout.toString("utf8").split(/\r?\n/)) {
+    const match = /^\s*[VAS][.F][.S][.X][.B][.D]\s+([a-zA-Z0-9_-]+)\s/.exec(line);
+    if (match?.[1]) {
+      decoders.add(match[1]);
+    }
+  }
+  cachedDecoders.set(ffmpeg, decoders);
+  return decoders;
+}
+
 /** Cached set of filter names reported by `ffmpeg -filters`. */
 export async function listFilters(signal?: AbortSignal): Promise<Set<string>> {
   throwIfAborted(signal);
@@ -484,4 +512,64 @@ export async function hasStreamKind(
   return kind === "audio"
     ? /Stream #\d+:\d+[^:]*:\s*Audio:/i.test(stderr)
     : /Stream #\d+:\d+[^:]*:\s*Video:/i.test(stderr);
+}
+
+const ALPHA_VIDEO_DECODER_BY_CODEC: Record<string, string> = {
+  vp9: "libvpx-vp9",
+  vp8: "libvpx"
+};
+
+export interface VideoInputProbe {
+  hasVideo: boolean;
+  /** Explicit `-c:v` input decoder required to preserve stream alpha (e.g. WebM VP9/VP8). */
+  inputDecoder: string | null;
+}
+
+/**
+ * Inspect whether `filePath` contains a video stream and whether FFmpeg needs
+ * an explicit input decoder to preserve alpha. FFmpeg's default `vp9` and
+ * `vp8` decoders discard Matroska/WebM `BlockAdditions` alpha planes, so
+ * transparent VP9/VP8 streams must be decoded with `libvpx-vp9` / `libvpx`.
+ */
+export async function probeVideoInput(
+  filePath: string,
+  signal?: AbortSignal,
+  availableDecoders?: ReadonlySet<string>
+): Promise<VideoInputProbe> {
+  throwIfAborted(signal);
+  let hasVideo = false;
+  let alphaCodec: string | null = null;
+  try {
+    const probe = await probeMedia(filePath, { signal, frameRatePackets: 1 });
+    hasVideo = probe.video !== null;
+    if (probe.video?.alpha && probe.video.codec) {
+      alphaCodec = probe.video.codec.toLowerCase();
+    }
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
+    const stderr = await probeWithFfmpegStderr(filePath, signal);
+    hasVideo = /Stream #\d+:\d+[^:]*:\s*Video:/i.test(stderr);
+    if (hasVideo && /\balpha_mode\s*:\s*1\b/i.test(stderr)) {
+      const codecMatch = /Stream #\d+:\d+[^:]*:\s*Video:\s*(vp9|vp8)\b/i.exec(stderr);
+      if (codecMatch?.[1]) {
+        alphaCodec = codecMatch[1].toLowerCase();
+      }
+    }
+  }
+  if (!hasVideo) {
+    return { hasVideo: false, inputDecoder: null };
+  }
+  const requiredDecoder = alphaCodec ? ALPHA_VIDEO_DECODER_BY_CODEC[alphaCodec] : undefined;
+  if (!requiredDecoder) {
+    return { hasVideo: true, inputDecoder: null };
+  }
+  const decoders = availableDecoders ?? (await listDecoders(signal));
+  if (!decoders.has(requiredDecoder)) {
+    throw new Error(
+      `Decoding transparent ${alphaCodec} video requires FFmpeg's ${requiredDecoder} decoder, which is not available in this ffmpeg build`
+    );
+  }
+  return { hasVideo: true, inputDecoder: requiredDecoder };
 }

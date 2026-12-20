@@ -45,6 +45,8 @@ struct PreparedAudioPlan {
     uint32_t width = 1;
     uint32_t height = 1;
     uint32_t sinkCount = 0;
+    int32_t playbackSinkIndex = -1;
+    std::vector<uint8_t> sinkIsDevice;
     uint32_t nodeCount = 0;
     std::vector<uint32_t> paramSlotIds;
     std::vector<SlotLookup> slotLookup;
@@ -153,13 +155,28 @@ uint32_t nt_rt_audio_load_plan(
             return 0;
         }
         const auto& plan = *loaded.plan;
+        // A7/S9: browser AudioWorklet WASM does not yet wire a live analysis
+        // worker / SignalHistory handoff; reject live analysis plans explicitly.
+        if (plan.contains("analysis") && !plan["analysis"].empty()) {
+            engine->lastError = "$analysis [unsupported]: Live audio analysis is not yet supported in the browser AudioWorklet backend";
+            return 0;
+        }
         auto candidate = std::make_unique<PreparedAudioPlan>();
         candidate->sampleRate = plan["session"]["sampleRate"].get<uint32_t>();
         candidate->quantum = plan["session"]["quantum"].get<uint32_t>();
         candidate->channels = plan["session"]["channels"] == "mono" ? 1u : 2u;
         candidate->width = plan["session"]["width"].get<uint32_t>();
         candidate->height = plan["session"]["height"].get<uint32_t>();
-        candidate->sinkCount = static_cast<uint32_t>(plan["audio"]["sinks"].size());
+        const auto& sinksJson = plan["audio"]["sinks"];
+        candidate->sinkCount = static_cast<uint32_t>(sinksJson.size());
+        candidate->sinkIsDevice.reserve(sinksJson.size());
+        for (uint32_t i = 0; i < candidate->sinkCount; ++i) {
+            const bool isDev = sinksJson[i]["kind"] == "device";
+            candidate->sinkIsDevice.push_back(isDev ? 1u : 0u);
+            if (isDev && candidate->playbackSinkIndex < 0) {
+                candidate->playbackSinkIndex = static_cast<int32_t>(i);
+            }
+        }
         candidate->nodeCount = static_cast<uint32_t>(plan["audio"]["nodes"].size());
 
         // Retain staged slots for subsequent reloads by passing a copy to prepare.
@@ -288,6 +305,15 @@ uint32_t nt_rt_audio_channels(const nt_rt_audio_engine* engine) {
 
 uint32_t nt_rt_audio_sink_count(const nt_rt_audio_engine* engine) {
     return (engine && engine->active) ? engine->active->sinkCount : 0u;
+}
+
+int32_t nt_rt_audio_playback_sink_index(const nt_rt_audio_engine* engine) {
+    return (engine && engine->active) ? engine->active->playbackSinkIndex : -1;
+}
+
+uint32_t nt_rt_audio_sink_is_device(const nt_rt_audio_engine* engine, uint32_t sink_index) {
+    if (!engine || !engine->active || sink_index >= engine->active->sinkIsDevice.size()) { return 0u; }
+    return engine->active->sinkIsDevice[sink_index];
 }
 
 uint32_t nt_rt_audio_node_count(const nt_rt_audio_engine* engine) {

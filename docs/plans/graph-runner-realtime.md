@@ -12,10 +12,10 @@ runner (D16, D17). Its citations refer to `5c6bf19efa`.
 Cross-plan references use `RT-`, for example `RT-D4`. Local IDs stay unchanged.
 
 Citations of this repository are relative to its root at `15c446f645`.
-Citations of TiXL refer to [tixl3d/tixl][tixl] at `5bc0c54`. The findings come
-from source inspection and from one micro-benchmark (section 3.4). No frame
-pacing, GPU or audio device measurement was made. Phase P0 (section 16) makes
-those measurements before any design here is treated as proven.
+Citations of TiXL refer to [tixl3d/tixl][tixl] at `5bc0c54`. The initial review
+used source inspection and one micro-benchmark (section 3.4). See
+[section 13](#13-performance-budgets) for subsequent device measurements
+and the outstanding physical sync test.
 
 ## 1. Problem
 
@@ -31,10 +31,15 @@ MusicModel (seconds) ══slot══▶ Player ──▶ LowPass ──┬─�
                                                     └──▶ Level
 ```
 
-The native graph runner runs finite jobs. It cannot hold a deadline of 16.7 ms
-for a frame or 2.9 ms for an audio block, and it has no path for data to enter
-or leave a run on a clock (F1 to F3). This design adds that path and keeps the
-finite kernel as it is.
+This graph is the P4 acceptance case. Its Level output measures the signal
+after LowPass. P3 uses a shared scalar to drive both gain and shader amount,
+as in the [mixed fixture](../../packages/realtime-compiler/tests/fixtures/MixedGraph.ts).
+That earlier test exercises both domains without reading audio samples back.
+
+The finite job scheduler has no frame or audio deadline (F1 to F3).
+The [realtime engine](../../native/realtime/README.md) handles clocked work.
+[WP19](https://github.com/nodetool-ai/nodetool/issues/7410) connects the
+two through slots so a slow producer can update a playing session.
 
 ## 2. Goals and non-goals
 
@@ -664,7 +669,13 @@ require (F50):
     it, 16.7 ms at 60 Hz. The error has three parts: the quantum of 2.9 ms,
     the estimate of the display latency (D7e) and the correction of the visual
     clock (D7c). The session cannot observe the light of the display, so P0
-    measures this value with a camera and a microphone.
+    measures this value with a camera and a microphone. For
+    [WP04](https://github.com/nodetool-ai/nodetool/issues/7395), capture
+    the display and speaker together. Report capture rate, calibration,
+    sample count, offset distribution and uncertainty against the refresh
+    period. [Predicted offsets](graph-runner-realtime-bench/wp04-macos-sync-telemetry.json)
+    alone cannot qualify the device. Record any miss and keep qualification
+    open until resolved.
 
 The ring lead helps this match. The audio for a stream time is produced before
 it is audible, by the ring lead plus the device latency. Its analysis value is
@@ -1412,7 +1423,7 @@ Latency:
 |---|---|
 | Immediate param to picture | Target: 2 frames |
 | Param change to sound | Ring lead (23.2 ms) + CoreAudio output latency (measured 22.65 ms on MacBook Pro Speakers) + 1 quantum (2.9 ms) ≈ 48.8 ms on built-in speakers |
-| Synced param to picture | The time of the sound, or 2 frames when that is longer. Software/clock telemetry in WP04 (`realtime-wp04-sync-spike`) shows 1.21–8.41 ms predicted offset (mean 4.70 ms, inside one 8.33 ms refresh) |
+| Synced param to picture | The time of the sound, or 2 frames when that is longer. Software/clock telemetry in WP04 (`realtime-wp04-sync-spike`) shows 1.21–8.41 ms predicted offset (mean 4.70 ms, maximum 8.41 ms against an 8.33 ms refresh) |
 | Analysis value to picture | Target: within one refresh period (D7h). Physical phone camera + microphone measurement in WP04 remains open |
 | Edit to active plan, no new shader | Target: 100 ms |
 
@@ -1473,6 +1484,23 @@ Play, pause and reset sit beside the picture. A graph with a live output opens
 a session when the creator runs it, and the status text names the nodes that
 run live. The container window is the first presenter, and the executor does
 not depend on it (D14).
+
+#### Editor acceptance
+
+- **P3 · [WP20](https://github.com/nodetool-ai/nodetool/issues/7411).**
+  Use local fixtures with a delayed image producer and a tone. During the
+  pending batch, move a shared scalar and verify the gain and shader amount
+  both change. The new image must appear without a transport restart.
+  Exercise play, pause, reset, state preservation across a swap and surface
+  detach before close. Capture the running editor and test for leaks.
+- **P4 · [WP22](https://github.com/nodetool-ai/nodetool/issues/7413).**
+  Run the [section 1 graph](#1-problem) with local substitutes for both
+  models. Fix the controls, alternate silence and a known tone, and verify
+  that the post-filter Level drives Glow at the audible time. Connect the
+  timestamped analysis output only. Reject raw audio on a shader input.
+  Compare offline frames with goldens. Inject a late entry and verify the
+  previous value and late counter. Hold an entry beyond 100 ms and check
+  the stale counter. Record the editor output and both counters.
 
 ### 14.3 Command line
 
@@ -1622,8 +1650,8 @@ into work packages, one GitHub issue each, with one milestone for each phase.
 | P0 | A spike outside the product on macOS. One shader chain on a wgpu surface in a Qt container window. One audio chain on the buffered driver. A synced param and one plan swap each second, with state that follows the node. A batch GPU workload on the shared device. One built-in kernel as WebAssembly in an AudioWorklet. A deliberate worker stall | Recorded frame interval statistics. The audio measures of section 13 for each load profile. The offset between sound and picture for a synced change, from a camera and a microphone. Frame misses with the gate, without it and with a second device. Pipeline creation times. Equal bytes from the native and the browser kernel |
 | P1 | `native/realtime` core, headless: IR loader, control executor, render executor, audio executor, first kernels, offline driver, CLI. A `wasm32` build of the render executor | The [provisional progress gate](#152-provisional-m1-progress-gate) passes. Deferred qualification remains open |
 | P2 | `audio-io` extraction, buffered driver, surface presenter, submit gate, clocks, params with sync policies | Stall test passes. `live bench` meets section 13 on the reference machine |
-| P3 | Compiler, live descriptors for the catalog nodes and the audio nodes, slots, slot-write node, editor picture and transport | The example of section 1 runs in the editor. The swap state test passes |
-| P4 | Custom shader node, analysis taps, feedback nodes | A tap fixture and a feedback fixture pass the frame goldens |
+| P3 | Compiler, live descriptors for the catalog nodes and the audio nodes, slots, slot-write node, editor picture and transport | The [shared control fixture](#editor-acceptance) and swap state test pass in the editor |
+| P4 | Custom shader node, analysis taps, feedback nodes | The [Level to Glow example](#editor-acceptance) runs in the editor. Tap and feedback fixtures pass the frame goldens |
 | P5 | Browser executors | Audio parity passes in the browser. The P1 frame fixtures meet level 2 there |
 | P6 | Encoded export, capture sinks, taps into batch regions, session log | An export of a fixture plays in sync. An export from a session log repeats the session |
 | P7 | Kernels that arrive as data, in isolated mode | The loader tests of the memory contract pass. A kernel with an endless loop gives late blocks and no underrun, on the desktop and in a browser |
@@ -1724,8 +1752,7 @@ R6 serves both.
 
 ## 19. Open questions
 
-- Q1. Does a run of a graph with a live output always open a session, or does
-  the creator choose between a session and a finite render?
+- Q1. **Decided (WP20): running a graph with a live output (`nodetool.live.VideoOut` or `nodetool.audio.realtime.AudioOutput`) always opens a live session in the node editor.** Finite renders use batch or record outputs (`nodetool.output.Output`, `ChunksToAudio`) or the explicit offline CLI/export path (section 14.3, WP26). Because output nodes already declare intent (Q2/WP17) and device sinks have no finite duration, opening a live session directly keeps the primary Run action unambiguous and activates transport and live parameter edits without a mode picker.
 - Q2. **Decided (WP17): reuse `nodetool.audio.realtime.AudioOutput` for live audio and add `nodetool.live.VideoOut` for live picture.** `AudioOutput` (`AudioOutputNode`, already titled "Audio Out" with `audioSink = "live"`) declares `{ kind: "audio-output", input: "chunk", sink: "device" }`, and `ChunksToAudio` declares `{ kind: "audio-output", input: "chunk", sink: "record" }`. `nodetool.output.Output` stays the generic batch workflow output that persists arbitrary artifacts, while `nodetool.live.VideoOut` (`VideoOutNode`) marks the live picture presentation target with `{ kind: "render-output", input: "image", colorSpace: "srgb" }`.
 - Q3. **Decided (WP02): 44.1 kHz default session rate with miniaudio linear
   conversion on 48 kHz devices.** On Apple M4 Pro, 44.1→48 kHz conversion costs
@@ -1734,7 +1761,7 @@ R6 serves both.
   CoreAudio device (`Loopback Audio`) produced 0 underruns and 0.22 µs mean
   callback time. Keeping 44.1 kHz as default preserves deterministic offline
   results across machines while still allowing explicit 48 kHz sessions.
-- Q4. Is the picture size a session setting or the size of the window?
+- Q4. **Decided (WP20): picture size is a session setting (`LiveOptions::width` and `LiveOptions::height`, reading `VideoOut` dimensions when configured or defaulting to `1920x1080`), decoupled from the host window size.** Passes that take the session size, retained textures, feedback pairs (sections 9.4, 9.5), and offline frame goldens (section 15) require a deterministic render resolution independent of dock resizing or display DPI. Resizing the container window calls `resizeSurface` to reconfigure only the presentation swapchain, while adaptive quality (section 9.7) scales cleanly against the fixed session size.
 - Q5. **Decided (WP17): generate canonical nodes from every published catalog module and also attach live descriptors to existing single-pass GPU image nodes.** `generateCatalogShaderNodes()` produces one `nodetool.shader.<id>` node per `surface: "published"` module in `@nodetool-ai/gpu/pool` with 1:1 uniform fields and I/O contracts. Existing single-pass GPU image filter nodes (`lib.image.filter.{Invert,ConvertToGrayscale,Solarize,Posterize,Emboss,FindEdges,Contour,Smooth}`) also declare static `liveDescriptor` expressions so existing image graphs join live regions without rewriting, while multi-pass recipes and CPU-only image nodes remain batch boundaries.
 - Q6. Which tap policy does a live-to-batch loop need first: on request or
   when idle?
@@ -1744,8 +1771,7 @@ R6 serves both.
   accept the larger download. Section 14.5 records the measurements and limits.
 - Q9. Do user kernels need a metered mode on the deadline thread, or is
   isolated mode with its latency enough?
-- Q10. Does the sync policy of a param need a control in the editor, or is the
-  compiler's default enough?
+- Q10. **Decided (WP20): the compiler's automatic sync policy default (section 11.1, D7g) is sufficient, and the node editor exposes no per-param sync policy control.** Static reachability already assigns `immediate` to render-only params, `audio` to audio-only params, and `synced` to params read by both plans so shared controls stay A/V aligned automatically. Leaving per-param policy out of the editor keeps inspector and card controls compact (`native/ui_primitives/DESIGN.md`), while node authors can still mark an individual param `immediate` in a live descriptor when low visual latency overrides A/V alignment (R10).
 - Q11. Does the web app run the C++ finite kernel as WebAssembly at all? The
   alternative keeps the TypeScript kernel of the in-browser runner (F53) and
   takes only the kernel library of D17. D16 applies only to the first answer.

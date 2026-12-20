@@ -127,6 +127,8 @@ void EditorWindow::installApplicationMenu() {
     }
     auto *settings = entry(file, tr("Settings…"), [this] { openSettings(); }, {QKeySequence(QStringLiteral("Ctrl+,"))});
     settings->setMenuRole(QAction::PreferencesRole);
+    auto *audioSettings = entry(file, tr("Audio Settings…"), [this] { showAudioSettingsDialog(); });
+    audioSettings->setMenuRole(QAction::NoRole);
     file->addSeparator();
     entry(file, tr("Close Tab"), [this] { closeTab(activeTab()); }, {QKeySequence(QStringLiteral("Ctrl+W"))});
     auto *quit = entry(file, tr("Quit"), [this] { close(); }, {QKeySequence(QStringLiteral("Ctrl+Q"))});

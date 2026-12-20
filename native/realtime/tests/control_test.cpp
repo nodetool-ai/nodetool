@@ -246,6 +246,144 @@ void projectMath() {
     near(math::exponential(-701), 0); require(std::isinf(math::exponential(701)), "Exp overflow not explicit");
 }
 
+void stepSequencerAndLane() {
+    constexpr double quantum = 128.0 / 48000.0;
+    auto makeSeqPlan = [&](ControlDomain domain) {
+        auto plan = base(64);
+        const char* dom = domain == ControlDomain::audio ? "audio" : "render";
+        auto addConst = [&](unsigned reg, double val) {
+            Plan op = operation("constant", reg, {}, {val});
+            op["domain"] = dom;
+            plan["control"]["ops"].push_back(std::move(op));
+        };
+        // 0: bpm=120, 1: steps=4, 2: subdivision=4 (8 steps/sec -> 0.125s/step), 3: gate_length=0.5, 4: root_note=57 (A3=220Hz)
+        addConst(0, 120.0);
+        addConst(1, 4.0);
+        addConst(2, 4.0);
+        addConst(3, 0.5);
+        addConst(4, 57.0);
+        // Step 0: gate=1, offset=12 (A4=440Hz), vel=0.9
+        // Step 1: gate=0 (REST!), offset=7, vel=0.2 (must hold A4=440Hz & vel=0.9!)
+        // Step 2: gate=1, offset=0 (A3=220Hz), vel=0.6
+        // Step 3: gate=1, offset=24 (A5=880Hz), vel=1.0
+        const double gates[16] = {1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        const double offsets[16] = {12, 7, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        const double vels[16] = {0.9, 0.2, 0.6, 1.0, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8};
+        std::vector<unsigned> inputs = {0, 1, 2, 3, 4};
+        for (unsigned i = 0; i < 16; ++i) {
+            const unsigned baseReg = 5 + i * 3;
+            addConst(baseReg + 0, gates[i]);
+            addConst(baseReg + 1, offsets[i]);
+            addConst(baseReg + 2, vels[i]);
+            inputs.push_back(baseReg + 0);
+            inputs.push_back(baseReg + 1);
+            inputs.push_back(baseReg + 2);
+        }
+        Plan seqOp = operation("seq.step", 53, inputs, {}, true);
+        seqOp["domain"] = dom;
+        plan["control"]["stateful"].push_back(std::move(seqOp));
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            Plan laneOp = operation("lane", 54 + lane, {53}, {static_cast<double>(lane)});
+            laneOp["domain"] = dom;
+            plan["control"]["ops"].push_back(std::move(laneOp));
+        }
+        return plan;
+    };
+
+    // Audio-domain quantum-by-quantum stepping: verify MIDI->Hz, gate duty cycle, rest pitch hold, live setConstant, reset.
+    auto audioPlan = makeSeqPlan(ControlDomain::audio);
+    auto exec = prepare(audioPlan, ControlDomain::audio);
+    require(exec->registers()[53].width == 4, "seq.step must output width 4");
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        require(exec->registers()[54 + lane].width == 1, "lane output must be scalar");
+    }
+
+    // Quantum 1: Step 0 starts at phase=0 -> A4 (440 Hz), gate=1, vel=0.9, step=0
+    require(exec->tick(tickAt(quantum)).accepted, "seq.step audio quantum 1 rejected");
+    near(scalar(*exec, 54), 440.0, 1e-9);
+    near(scalar(*exec, 55), 1.0, 0.0);
+    near(scalar(*exec, 56), 0.9, 1e-12);
+    near(scalar(*exec, 57), 0.0, 0.0);
+
+    // Advance to 0.08s (64% through step 0, past gate_length=0.5): gate drops to 0, freq & vel stay held.
+    unsigned q = 1;
+    while (q * quantum < 0.08) {
+        ++q;
+        require(exec->tick(tickAt(q * quantum)).accepted, "seq.step tick rejected");
+    }
+    near(scalar(*exec, 54), 440.0, 1e-9);
+    near(scalar(*exec, 55), 0.0, 0.0);
+    near(scalar(*exec, 56), 0.9, 1e-12);
+    near(scalar(*exec, 57), 0.0, 0.0);
+
+    // Advance into step 1 (0.14s): REST step! step=1, gate=0, freq MUST remain held at 440 Hz (not jump to offset=7!).
+    while (q * quantum < 0.14) {
+        ++q;
+        require(exec->tick(tickAt(q * quantum)).accepted, "seq.step tick rejected");
+    }
+    near(scalar(*exec, 54), 440.0, 1e-9);
+    near(scalar(*exec, 55), 0.0, 0.0);
+    near(scalar(*exec, 56), 0.9, 1e-12);
+    near(scalar(*exec, 57), 1.0, 0.0);
+
+    // Advance into step 2 (0.27s): active step! A3 (220 Hz), gate=1, vel=0.6, step=2.
+    while (q * quantum < 0.27) {
+        ++q;
+        require(exec->tick(tickAt(q * quantum)).accepted, "seq.step tick rejected");
+    }
+    near(scalar(*exec, 54), 220.0, 1e-9);
+    near(scalar(*exec, 55), 1.0, 0.0);
+    near(scalar(*exec, 56), 0.6, 1e-12);
+    near(scalar(*exec, 57), 2.0, 0.0);
+
+    // Live setConstant() update while playing: change step 2 offset to +12 (440 Hz) and bpm to 240.
+    const double newOffset = 12.0;
+    const double newBpm = 240.0;
+    require(exec->setConstant(5 + 2 * 3 + 1, std::span<const double>(&newOffset, 1)), "setConstant offset failed");
+    require(exec->setConstant(0, std::span<const double>(&newBpm, 1)), "setConstant bpm failed");
+    ++q;
+    require(exec->tick(tickAt(q * quantum)).accepted, "seq.step tick after setConstant rejected");
+    near(scalar(*exec, 54), 440.0, 1e-9);
+
+    // Reset returns cleanly to step 0 (440 Hz, gate=1, step=0).
+    exec->reset();
+    require(exec->tick(tickAt(quantum)).accepted, "seq.step tick after reset rejected");
+    near(scalar(*exec, 54), 440.0, 1e-9);
+    near(scalar(*exec, 55), 1.0, 0.0);
+    near(scalar(*exec, 57), 0.0, 0.0);
+
+    // WP05 loader acceptance check for seq.step + lane.
+    auto doc = makeSeqPlan(ControlDomain::render);
+    doc["schemaVersion"] = 1; doc["revision"] = 1;
+    doc["session"]["channels"] = "stereo";
+    doc["session"]["width"] = 640; doc["session"]["height"] = 480;
+    doc["params"] = Plan::array(); doc["slots"] = Plan::array();
+    doc["render"] = {{"passes", Plan::array()}};
+    doc["audio"] = {{"buffers", Plan::array()}, {"nodes", Plan::array()}, {"sinks", Plan::array()}};
+    Registry reg; registerControlOperations(reg);
+    const auto loaded = loadPlan(doc.dump(), reg);
+    require(loaded.plan != nullptr, "seq.step + lane plan rejected by WP05 loader");
+
+    // Negative validation checks for lane and seq.step.
+    auto badLaneIdx = base();
+    constant(badLaneIdx, 0, {1, 2});
+    badLaneIdx["control"]["ops"].push_back(operation("lane", 1, {0}, {2}));
+    rejected(badLaneIdx, "control_width");
+
+    auto badLaneVal = base();
+    constant(badLaneVal, 0, {1, 2, 3, 4});
+    badLaneVal["control"]["ops"].push_back(operation("lane", 1, {0}, {4}));
+    rejected(badLaneVal, "control_values");
+
+    auto badSeqArity = makeSeqPlan(ControlDomain::render);
+    badSeqArity["control"]["stateful"][0]["in"].erase(badSeqArity["control"]["stateful"][0]["in"].end() - 1);
+    rejected(badSeqArity, "control_arity");
+
+    auto badSeqVec = makeSeqPlan(ControlDomain::render);
+    badSeqVec["control"]["ops"][0]["values"] = {120.0, 120.0};
+    rejected(badSeqVec, "control_width");
+}
+
 void allocation() {
 #ifndef NT_SANITIZED
     require(nt::testing::countsAnAllocation(), "Allocation counter positive control failed");
@@ -259,10 +397,34 @@ void allocation() {
     auto handedOver = ControlExecutor::prepare(audioPlan, ControlDomain::audio, {&store}).executor;
     require(handedOver && handedOver->handedOverStates() == 1, "Handover executor not prepared");
     handedOver->continueAt(128);
+    // Prepare a seq.step + 4 lane audio executor and audit zero allocations across ticks + setConstant + reset.
+    auto seqPlan = base(64);
+    std::vector<unsigned> seqIn;
+    for (unsigned i = 0; i < 53; ++i) {
+        Plan c = operation("constant", i, {}, {i == 0 ? 120.0 : i == 1 ? 8.0 : i == 2 ? 4.0 : i == 3 ? 0.65 : i == 4 ? 48.0 : 1.0});
+        c["domain"] = "audio";
+        seqPlan["control"]["ops"].push_back(std::move(c));
+        seqIn.push_back(i);
+    }
+    Plan seqOp = operation("seq.step", 53, seqIn, {}, true);
+    seqOp["domain"] = "audio";
+    seqPlan["control"]["stateful"].push_back(std::move(seqOp));
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        Plan l = operation("lane", 54 + lane, {53}, {static_cast<double>(lane)});
+        l["domain"] = "audio";
+        seqPlan["control"]["ops"].push_back(std::move(l));
+    }
+    auto seqExec = prepare(seqPlan, ControlDomain::audio);
     nt::testing::allocations = 0; nt::testing::countAllocations = true;
     for (unsigned i = 0; i < 10000; ++i) { executor->tick(tickAt(i / 120.0)); }
     executor->reset();
     require(handedOver->tick(tickAt(2 * 128.0 / 48000)).accepted, "Handover tick failed");
+    for (unsigned i = 1; i <= 2000; ++i) {
+        const double bpmVal = 120.0 + static_cast<double>(i % 40);
+        require(seqExec->setConstant(0, std::span<const double>(&bpmVal, 1)), "seq setConstant failed");
+        require(seqExec->tick(tickAt(i * 128.0 / 48000.0)).accepted, "seq audio tick failed");
+    }
+    seqExec->reset();
     nt::testing::countAllocations = false;
     require(nt::testing::allocations == 0, "Control tick allocated");
     std::cout << "C++ allocation audit: zero, positive control passed\n";
@@ -272,6 +434,6 @@ void allocation() {
 }
 }
 int main() {
-    try { analytic(); stateful(); cadence(); validation(); projectMath(); allocation(); std::cout << "Control executor tests passed\n"; }
+    try { analytic(); stateful(); cadence(); validation(); projectMath(); stepSequencerAndLane(); allocation(); std::cout << "Control executor tests passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

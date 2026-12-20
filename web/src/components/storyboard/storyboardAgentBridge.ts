@@ -23,6 +23,7 @@ import type {
   ShotDurationSource,
   ShotGraphics,
   ShotStatus,
+  StoryboardBeat,
   StoryboardMotionDesign
 } from "@nodetool-ai/protocol";
 import type {
@@ -67,6 +68,19 @@ export interface StoryboardShotNode {
   costEstimate?: number | null;
 }
 
+/** One beat on the board's beat sheet as the agent reads it. */
+export interface StoryboardBeatNode {
+  id: string;
+  index: number;
+  startSeconds: number;
+  timecode: string;
+  label: string;
+  line: string;
+  durationSeconds?: number;
+  entityIds: string[];
+  shotId: string | null;
+}
+
 /** A scene as the agent reads it. Order comes from its shots, not the scene. */
 export interface StoryboardSceneNode {
   id: string;
@@ -94,6 +108,8 @@ export interface StoryboardSnapshot {
   importSource: StoryboardImportSource | null;
   /** The board's scenes in order. Empty on a board directed before scenes. */
   scenes: StoryboardSceneNode[];
+  /** Ordered beat sheet entries planning pacing and visual continuity. */
+  beats: StoryboardBeatNode[];
   /**
    * Library entity (asset) ids cast on this board. Their descriptors season
    * every shot prompt, subject to each shot's own `entity_ids` override.
@@ -242,6 +258,8 @@ export interface StoryboardAgentHandler {
   }) => Promise<StoryboardSnapshot>;
   /** Replace the board's entity cast. An empty array clears it. */
   setEntityIds: (entityIds: string[]) => StoryboardSnapshot;
+  /** Replace the board's beat sheet. */
+  setBeats: (beats: StoryboardBeat[]) => StoryboardSnapshot;
   addShot: (input: StoryboardAddShotInput) => StoryboardShotNode;
   updateShot: (
     target: string,

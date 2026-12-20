@@ -286,8 +286,12 @@ public:
   struct Key {
     QPointF out, in;
     QRgb sourceColor = 0, targetColor = 0, controlColor = 0;
+    QRgb canvasColor = 0, textPrimaryColor = 0, textSecondaryColor = 0, successColor = 0, errorColor = 0;
     double animationPhase = 0;
     double feather = 0;
+    WireLiveKind liveKind = WireLiveKind::None;
+    int liveIntensityBucket = 0;
+    bool liveHot = false;
     bool visible = false, control = false, draft = false, draftFromOutput = false;
     bool selected = false, endpointSelected = false, hovered = false, bypassed = false;
     bool streaming = false, flowing = false, messageSent = false, connecting = false;
@@ -302,11 +306,14 @@ public:
   }
 
   void sync(const CanvasTheme &theme, const WirePaintState &state, double feather) {
+    const int intensityBucket = int(std::lround(std::clamp(state.liveIntensity, 0.0f, 1.0f) * 100.0f));
     const Key next{
         state.out, state.in, state.sourceColor.rgba(), state.targetColor.rgba(), theme.controlWire.rgba(),
-        state.animationPhase, feather, state.visible, state.control, state.draft, state.draftFromOutput,
-        state.selected, state.endpointSelected, state.hovered, state.bypassed, state.streaming, state.flowing,
-        state.messageSent, state.connecting, state.animationActive, state.zoom <= zoomedOutThreshold};
+        theme.canvas.rgba(), theme.textPrimary.rgba(), theme.textSecondary.rgba(), theme.success.rgba(),
+        theme.error.rgba(), state.animationPhase, feather, state.liveKind, intensityBucket, state.liveHot,
+        state.visible, state.control, state.draft, state.draftFromOutput, state.selected, state.endpointSelected,
+        state.hovered, state.bypassed, state.streaming, state.flowing, state.messageSent, state.connecting,
+        state.animationActive, state.zoom <= zoomedOutThreshold};
     if (valid_ && key_ == next) { return; }
     key_ = next;
     valid_ = true;

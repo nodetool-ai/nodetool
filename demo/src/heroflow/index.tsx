@@ -3,6 +3,7 @@ import { Composition, Still, registerRoot } from "remotion";
 
 import { DURATION_FRAMES, FPS } from "./clock";
 import { HeroFlow } from "./HeroFlow";
+import { LAUNDRY_FRAMES, MidnightLaundry } from "./MidnightLaundry";
 import { MOCKUPS, MockupFrame, MockupOverview } from "./Mockups";
 import { VerticalCut } from "./VerticalCut";
 import { LOOP_FRAMES } from "./editors/common";
@@ -30,8 +31,8 @@ export function HeroFlowRoot(): React.JSX.Element {
     <>
       <Composition
         id="HeroFlow"
-        component={HeroFlow}
-        durationInFrames={DURATION_FRAMES}
+        component={MidnightLaundry}
+        durationInFrames={LAUNDRY_FRAMES}
         fps={FPS}
         width={1920}
         height={1080}

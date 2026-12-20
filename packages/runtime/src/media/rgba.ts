@@ -6,9 +6,9 @@
 import {
   abortError,
   colorSetparamsFilter,
-  hasStreamKind,
   muxerFormatFor,
   muxerOptionCliArgs,
+  probeVideoInput,
   resolveVideoEncoder,
   runFfmpeg,
   spawnFfmpeg,
@@ -52,7 +52,8 @@ export async function openRgbaFrameReader(opts: {
 }): Promise<RgbaFrameReader | null> {
   const { signal } = opts;
   throwIfAborted(signal);
-  if (!(await hasStreamKind(opts.filePath, "video", signal))) {
+  const video = await probeVideoInput(opts.filePath, signal);
+  if (!video.hasVideo) {
     return null;
   }
 
@@ -63,6 +64,9 @@ export async function openRgbaFrameReader(opts: {
   const args: string[] = ["-hide_banner", "-loglevel", "info"];
   if (seekSec > 0) {
     args.push("-ss", String(seekSec));
+  }
+  if (video.inputDecoder) {
+    args.push("-c:v", video.inputDecoder);
   }
   args.push(
     "-i",

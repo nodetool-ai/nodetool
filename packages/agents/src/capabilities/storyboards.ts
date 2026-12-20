@@ -47,19 +47,25 @@ import type {
   Shot,
   ShotModelRef,
   ShotCoverage,
+  StoryboardBeat,
   VideoRef
 } from "@nodetool-ai/protocol";
 import {
+  normalizeStoryboardBeat,
   storyboardMotionDesign,
   storyboardShotGraphics,
   type StoryboardSetupStage
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import {
   assertProductionGenerationAllowed,
+  beatSheetTotalSeconds,
+  beatStartSeconds,
   compileOneTake,
+  formatBeatTimecode,
   isAspectRatio,
   isFullResourceId,
   isShortResourceId,
+  linkBeatsToShots,
   productionRequirement
 } from "@nodetool-ai/protocol";
 import type { ScriptAssemblyInput } from "@nodetool-ai/timeline";
@@ -120,6 +126,7 @@ const TIMELINE_SYNC_ATTEMPTS = 3;
 /** The guided-setup stages, in order. Mirrors `storyboardSetupStage`. */
 const SETUP_STAGES: readonly StoryboardSetupStage[] = [
   "idea",
+  "beats",
   "genre",
   "review",
   "entities",
@@ -263,6 +270,18 @@ async function scriptLinkSummary(
     orphan_line_ids: scriptDoc ? orphanedLineIds(screenplay, scriptDoc) : [],
     issues: [...validation.errors, ...validation.warnings].map((i) => i.message)
   };
+}
+
+/** Resolve a beat reference: beat id or 0-based index. */
+function findBeatIndex(beats: readonly StoryboardBeat[], target: string): number {
+  if (!target) return -1;
+  const byId = beats.findIndex((b) => b.id === target);
+  if (byId !== -1) return byId;
+  const index = Number(target);
+  if (Number.isInteger(index) && index >= 0 && index < beats.length) {
+    return index;
+  }
+  return -1;
 }
 
 /** Resolve a shot reference: shot id, 0-based index, or a slug. */
@@ -762,6 +781,20 @@ const getStoryboard: CapabilityExport = {
       image_model: doc.imageModel ?? null,
       video_model: doc.videoModel ?? null,
       entity_ids: doc.entityIds ?? [],
+      beats: (doc.beats ?? []).map((beat, index, all) => {
+        const startSeconds = beatStartSeconds(all, index);
+        return {
+          id: beat.id,
+          index,
+          start_seconds: startSeconds,
+          timecode: formatBeatTimecode(startSeconds),
+          label: beat.label,
+          line: beat.line,
+          duration_seconds: beat.duration_seconds,
+          entity_ids: beat.entity_ids ?? [],
+          shot_id: beat.shot_id ?? null
+        };
+      }),
       timeline_id: row.timeline_id ?? undefined,
       narration: doc.screenplay?.narration ?? undefined,
       music_prompt: doc.screenplay?.music_prompt ?? undefined,
@@ -1157,11 +1190,25 @@ const renderStoryboardStills: CapabilityExport = {
       "render.kind": "keyframe",
       "render.shot_count": plans.length
     }, async (span) => {
+      const allGoogleFlow =
+        plans.length > 1 &&
+        plans.every((plan) => plan.model.provider === "google_flow");
+      const concurrency =
+        params["concurrency"] === undefined && allGoogleFlow
+          ? Math.min(plans.length, MAX_SHOTS_PER_CALL)
+          : clampConcurrency(params["concurrency"]);
+      let batchScope: string | undefined;
+      if (plans.length > 1) {
+        const { randomUUID } = await import("node:crypto");
+        const scopeUser = encodeURIComponent(context.userId ?? "local");
+        const scopeBoard = encodeURIComponent(row.id);
+        batchScope = `storyboard:${scopeUser}:${scopeBoard}:${randomUUID()}`;
+      }
       const rendered = await renderShots(
         renderHost(context),
         { id: row.id },
         plans,
-        { concurrency: clampConcurrency(params["concurrency"]) }
+        { concurrency, ...(batchScope !== undefined && { batchScope }) }
       );
       if (rendered.some((outcome) => !outcome.ok)) {
         span?.setStatus({ code: SpanStatusCode.ERROR });
@@ -1694,6 +1741,10 @@ const BOARD_OPS = [
   "duplicate_shot",
   "set_board",
   "set_setup",
+  "set_beats",
+  "add_beat",
+  "update_beat",
+  "remove_beat",
   "update_scene",
   "create_scene",
   "merge_scene",
@@ -1730,7 +1781,10 @@ const BOARD_OP_ALIASES: Readonly<Record<string, BoardOpName>> = {
   copy_shot: "duplicate_shot",
   set_scene: "update_scene",
   add_scene: "create_scene",
-  set_setup_stage: "set_setup"
+  set_setup_stage: "set_setup",
+  set_beat_sheet: "set_beats",
+  edit_beat: "update_beat",
+  delete_beat: "remove_beat"
 };
 
 const isBoardOpName = (value: string): value is BoardOpName =>
@@ -2320,6 +2374,25 @@ function applyBoardOp(
       if (!shot) throw new Error(`No shot matches "${target}".`);
       const updated = applyShotFields(shot, args, doc.shots);
       doc.shots = doc.shots.map((s) => (s.id === shot.id ? updated : s));
+      if (doc.beats && doc.beats.length > 0) {
+        doc.beats = doc.beats.map((beat) => {
+          if (beat.shot_id !== shot.id) return beat;
+          const nextBeat: StoryboardBeat = { ...beat };
+          if (args["action"] !== undefined) {
+            nextBeat.line = updated.action;
+          }
+          if (args["slug"] !== undefined && updated.slug?.trim()) {
+            nextBeat.label = updated.slug.trim();
+          }
+          if (args["duration_seconds"] !== undefined) {
+            nextBeat.duration_seconds = updated.duration_seconds;
+          }
+          if (args["entity_ids"] !== undefined) {
+            nextBeat.entity_ids = updated.entity_ids;
+          }
+          return nextBeat;
+        });
+      }
       return { id: updated.id, action: updated.action };
     }
 
@@ -2346,6 +2419,11 @@ function applyBoardOp(
               : s
           )
       );
+      if (doc.beats && doc.beats.length > 0) {
+        doc.beats = doc.beats.map((beat) =>
+          beat.shot_id === shot.id ? { ...beat, shot_id: null } : beat
+        );
+      }
       return uncovered.length > 0
         ? { removed: shot.id, uncovered }
         : { removed: shot.id };
@@ -2366,6 +2444,26 @@ function applyBoardOp(
       const [moved] = ordered.splice(from, 1);
       ordered.splice(to, 0, moved);
       doc.shots = renumberShots(ordered);
+      if (doc.beats && doc.beats.length > 0) {
+        const shotPos = new Map(doc.shots.map((s, idx) => [s.id, idx]));
+        const linkedSlots: number[] = [];
+        const linkedBeats: StoryboardBeat[] = [];
+        doc.beats.forEach((beat, pos) => {
+          if (beat.shot_id && shotPos.has(beat.shot_id)) {
+            linkedSlots.push(pos);
+            linkedBeats.push(beat);
+          }
+        });
+        linkedBeats.sort(
+          (a, b) =>
+            (shotPos.get(a.shot_id!) ?? 0) - (shotPos.get(b.shot_id!) ?? 0)
+        );
+        const reordered = [...doc.beats];
+        linkedSlots.forEach((pos, idx) => {
+          reordered[pos] = linkedBeats[idx];
+        });
+        doc.beats = reordered;
+      }
       return { id: shot.id, index: to };
     }
 
@@ -2454,6 +2552,131 @@ function applyBoardOp(
         doc.setupStage = stage as StoryboardSetupStage;
       }
       return { brief: doc.brief, genre: doc.genre, stage: doc.setupStage };
+    }
+
+    case "set_beats": {
+      const rawBeats = args["beats"];
+      if (!Array.isArray(rawBeats)) {
+        throw new Error(
+          "set_beats requires a `beats` array of {label, line, duration_seconds?, entity_ids?, shot_id?}."
+        );
+      }
+      const nextBeats: StoryboardBeat[] = rawBeats.map((entry, idx) =>
+        normalizeStoryboardBeat(entry, idx, {
+          generateId: () => newDocId("beat")
+        })
+      );
+      doc.beats = nextBeats;
+      return {
+        beats: nextBeats.length,
+        total_seconds: beatSheetTotalSeconds(nextBeats)
+      };
+    }
+
+    case "add_beat": {
+      const current = [...(doc.beats ?? [])];
+      const rawIndex = args["index"];
+      const insertAt =
+        isNumber(rawIndex) && Number.isInteger(rawIndex)
+          ? Math.max(0, Math.min(current.length, rawIndex))
+          : current.length;
+      const beat = normalizeStoryboardBeat(args, insertAt, {
+        generateId: () => newDocId("beat")
+      });
+      current.splice(insertAt, 0, beat);
+      doc.beats = current;
+      return { id: beat.id, index: insertAt, label: beat.label };
+    }
+
+    case "update_beat": {
+      const target = String(args["target"] ?? "").trim();
+      const current = [...(doc.beats ?? [])];
+      const idx = findBeatIndex(current, target);
+      if (idx === -1) {
+        throw new Error(
+          `No beat matches "${target}". Call get_storyboard to list beat ids and indexes.`
+        );
+      }
+      const existing = current[idx];
+      const merged: Record<string, unknown> = {
+        ...existing,
+        ...(args["label"] !== undefined && { label: args["label"] }),
+        ...(args["line"] !== undefined && { line: args["line"] }),
+        ...(args["duration_seconds"] !== undefined && {
+          duration_seconds: args["duration_seconds"]
+        }),
+        ...(args["durationSeconds"] !== undefined && {
+          duration_seconds: args["durationSeconds"]
+        }),
+        ...(args["entity_ids"] !== undefined && {
+          entity_ids: args["entity_ids"]
+        }),
+        ...(args["entityIds"] !== undefined && {
+          entity_ids: args["entityIds"]
+        }),
+        ...(args["shot_id"] !== undefined && { shot_id: args["shot_id"] }),
+        ...(args["shotId"] !== undefined && { shot_id: args["shotId"] })
+      };
+      const updated = normalizeStoryboardBeat(merged, idx, {
+        generateId: () => existing.id
+      });
+      current[idx] = updated;
+      doc.beats = current;
+      if (updated.shot_id) {
+        doc.shots = doc.shots.map((s) => {
+          if (s.id !== updated.shot_id) return s;
+          const nextShot: Shot = { ...s };
+          if (args["line"] !== undefined) {
+            nextShot.action = updated.line;
+          }
+          if (args["label"] !== undefined && updated.label.trim()) {
+            nextShot.slug = updated.label.trim();
+          }
+          if (
+            args["duration_seconds"] !== undefined ||
+            args["durationSeconds"] !== undefined
+          ) {
+            nextShot.duration_seconds = updated.duration_seconds;
+          }
+          if (
+            args["entity_ids"] !== undefined ||
+            args["entityIds"] !== undefined
+          ) {
+            nextShot.entity_ids = updated.entity_ids;
+          }
+          return nextShot;
+        });
+      }
+      return { id: updated.id, index: idx, label: updated.label };
+    }
+
+    case "remove_beat": {
+      const target = String(args["target"] ?? "").trim();
+      const current = [...(doc.beats ?? [])];
+      const idx = findBeatIndex(current, target);
+      if (idx === -1) {
+        throw new Error(
+          `No beat matches "${target}". Call get_storyboard to list beat ids and indexes.`
+        );
+      }
+      const [removed] = current.splice(idx, 1);
+      doc.beats = current;
+      if (removed.shot_id) {
+        const linked = doc.shots.find((s) => s.id === removed.shot_id);
+        const hasMedia = Boolean(
+          linked &&
+            (linked.keyframe ||
+              linked.clip ||
+              (linked.keyframe_versions?.length ?? 0) > 0 ||
+              (linked.clip_versions?.length ?? 0) > 0)
+        );
+        if (linked && !hasMedia) {
+          doc.shots = renumberShots(
+            doc.shots.filter((s) => s.id !== linked.id)
+          );
+        }
+      }
+      return { removed: removed.id, remaining: current.length };
     }
 
     case "update_scene": {
@@ -3500,7 +3723,9 @@ const directStoryboard: CapabilityExport = {
     const shotCount = clampShotCount(
       isNumber(params["shot_count"])
         ? params["shot_count"]
-        : DEFAULT_DIRECTED_SHOTS
+        : doc.beats && doc.beats.length > 0
+          ? doc.beats.length
+          : DEFAULT_DIRECTED_SHOTS
     );
     const aspectRatio = doc.aspectRatio || "16:9";
     // The cast reaches the model so the screenplay names entities by their
@@ -3509,10 +3734,18 @@ const directStoryboard: CapabilityExport = {
     const castLines = entities.map(
       (e) => `- ${e.name} (${e.kind})${e.descriptor ? `: ${e.descriptor}` : ""}`
     );
+    const beatLines = (doc.beats ?? []).map((beat, idx, all) => {
+      const tc = formatBeatTimecode(beatStartSeconds(all, idx));
+      const dur = beat.duration_seconds ? ` (${beat.duration_seconds}s)` : "";
+      return `- [${tc}] ${beat.label}${dur}: ${beat.line}`;
+    });
     const genre = doc.genre.trim();
     const directedBrief = [
       brief,
       genre ? `Genre: ${genre}` : "",
+      beatLines.length > 0
+        ? `Beat sheet — follow this pacing and beat order:\n${beatLines.join("\n")}`
+        : "",
       castLines.length > 0
         ? `Cast & ingredients — reference these by exact name in the shots:\n${castLines.join("\n")}`
         : ""
@@ -3599,6 +3832,9 @@ const directStoryboard: CapabilityExport = {
         next.screenplay.aspect_ratio = next.aspectRatio;
       }
       if (screenplay.genre) next.genre = screenplay.genre;
+      if (next.beats && next.beats.length > 0) {
+        next.beats = linkBeatsToShots(next.beats, next.shots);
+      }
 
       const saved = await Storyboard.updateFieldsIfUnchanged(
         current.row.id,

@@ -2,6 +2,7 @@
 #include "CardBodies.h"
 #include "CardControls.h"
 #include "CardMedia.h"
+#include "LiveMusicWidgets.h"
 #include "SynthModules.h"
 #include <QPainter>
 #include <QPainterPath>
@@ -548,6 +549,9 @@ bool paintCardBodyRow(QPainter *painter, const CanvasTheme &theme, const NodeLay
         }
         paintField(painter, theme, layout, row);
         return true;
+    case NodeRowKind::MiniKeyboard:
+    case NodeRowKind::StepSequencer:
+        return paintLiveMusicRow(painter, theme, layout, row, state);
     default:
         return paintSynthRow(painter, theme, layout, row, state);
     }

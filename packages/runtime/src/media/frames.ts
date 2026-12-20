@@ -2,7 +2,13 @@
  * Video frames as PNG files via the `ffmpeg` CLI (`image2pipe -vcodec png`).
  */
 
-import { abortError, hasStreamKind, spawnFfmpeg, throwIfAborted } from "./ffmpeg.js";
+import {
+  abortError,
+  hasStreamKind,
+  probeVideoInput,
+  spawnFfmpeg,
+  throwIfAborted
+} from "./ffmpeg.js";
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -104,15 +110,29 @@ export async function* pngFrames(opts: {
 }): AsyncGenerator<Uint8Array> {
   const { signal } = opts;
   throwIfAborted(signal);
-  if (!(await hasStreamKind(opts.filePath, "video", signal))) return;
+  let inputDecoder: string | null = null;
+  if (opts.alpha) {
+    const video = await probeVideoInput(opts.filePath, signal);
+    if (!video.hasVideo) {
+      return;
+    }
+    inputDecoder = video.inputDecoder;
+  } else if (!(await hasStreamKind(opts.filePath, "video", signal))) {
+    return;
+  }
 
   const seekSec = opts.seekSec && opts.seekSec > 0 ? opts.seekSec : 0;
   const limit = opts.limit ?? Number.POSITIVE_INFINITY;
-  if (limit <= 0) return;
+  if (limit <= 0) {
+    return;
+  }
 
   const args: string[] = ["-hide_banner", "-loglevel", "error"];
   if (seekSec > 0) {
     args.push("-ss", String(seekSec));
+  }
+  if (inputDecoder) {
+    args.push("-c:v", inputDecoder);
   }
   args.push("-i", opts.filePath, "-map", "0:v:0", "-fps_mode", "passthrough");
   if (opts.filter) {

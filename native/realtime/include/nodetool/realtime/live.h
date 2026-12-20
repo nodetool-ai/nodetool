@@ -47,7 +47,7 @@ public:
         return std::unique_ptr<T>(m_pending.exchange(nullptr, std::memory_order_acq_rel));
     }
     // Realtime thread: true when an object waits to be taken.
-    bool hasPending() const noexcept { return m_pending.load(std::memory_order_relaxed) != nullptr; }
+    bool hasPending() const noexcept { return m_pending.load(std::memory_order_acquire) != nullptr; }
     // Prepare thread, after the realtime thread stopped.
     std::unique_ptr<T> reclaim() { return std::unique_ptr<T>(m_pending.exchange(nullptr, std::memory_order_acq_rel)); }
 
@@ -106,12 +106,19 @@ private:
     std::atomic<std::uint64_t> m_read{0};
 };
 
-// An immutable slot value: planar float32 PCM or texture bytes prepared on the
-// prepare thread. Never changed after publication.
+// An immutable slot value: planar float32 PCM, a stream ring handle, or a
+// GPU texture payload prepared on the prepare thread. Never changed after
+// publication; destroyed only on the prepare thread when retired or reclaimed.
 struct SlotValue {
     std::string id;
     std::uint64_t version = 0;
     std::vector<float> samples;
+    unsigned sampleRate = 0;
+    unsigned channels = 0;
+    // Type-erased immutable payload (for example, AudioStreamRing or a GPU
+    // texture slot object with RAII deleter). Owned by SlotValue and released
+    // only on the prepare thread when all SlotRefs drop (section 11.4).
+    std::shared_ptr<const void> payload;
 };
 
 // One domain's reference to a slot value. Each domain that reads a value gets
@@ -185,10 +192,14 @@ public:
     }
     std::uint64_t retiredTotal() const noexcept { return m_retired; }
     // Drains first, as section 11.4 requires before each publish. Returns
-    // true when it replaced a plan the realtime thread never took.
-    bool publishPlan(std::unique_ptr<Plan> plan) {
+    // the plan the realtime thread never took (if any) so the prepare thread
+    // can cancel associated staged sidecars and destroy it off-lock (AC2_2/SC2_2).
+    [[nodiscard]] std::unique_ptr<Plan> publishPlanDisplaced(std::unique_ptr<Plan> plan) {
         drain();
-        return m_plan.publish(std::move(plan)) != nullptr;
+        return m_plan.publish(std::move(plan));
+    }
+    bool publishPlan(std::unique_ptr<Plan> plan) {
+        return publishPlanDisplaced(std::move(plan)) != nullptr;
     }
     bool publishSlot(std::size_t index, std::shared_ptr<const SlotValue> value) {
         drain();
@@ -277,6 +288,7 @@ public:
         takeSlots();
         return swapped;
     }
+    bool hasPendingPlan() const noexcept { return m_plan.hasPending(); }
     std::size_t stagedPlans() const noexcept { return m_staged; }
     Plan* plan() noexcept { return m_activePlan.get(); }
     const SlotRef* slot(std::size_t index) const noexcept { return m_active[index].get(); }

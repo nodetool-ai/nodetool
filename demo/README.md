@@ -295,18 +295,19 @@ The promo's casts live with the other synthetic casts —
 
 ## Landing page hero (`demo/src/heroflow/`)
 
-The homepage hero follows one project, "Under the Bed", from a typed brief
-to the finished 15-second film: prompt, beat sheet, entities, storyboard
-stills and clips, then the timeline. The surfaces are look-alike components
-of the product UI, not captures. Each surface is a function of its state, and
-`clock.ts` derives every state from the frame. `HeroFlow.tsx` renders the
-surfaces once, hidden, measures the elements tagged with `data-hf`, and
-moves flying copies between those boxes for each hand-off. A layout change
-in a surface moves its hand-off with it.
+The English hero uses `MidnightLaundry.tsx` (42.5 s at 30 fps). It opens on the
+wave, then pulls back into NodeTool to walk through the full project: the brief
+in Chat, the beat sheet and locked references, the six-shot storyboard, an agent
+revision of shot 03 (`Keep her seated. Let the door open on its own.`), the
+underlying Shot 03 node workflow syncing to the cut, and the multi-track
+timeline expanding into the full-screen film. The cut, Take 1 clip, and stills
+live in `public/casts/heroflow/laundry/`. The poster uses the first frame. The
+editor views are mockups.
 
-The footage is the shipped `under-the-bed` storyboard example. The clips
-under `public/casts/heroflow/bed/` are cut from its film at the real cut
-points, which `data.ts` records.
+The localized reels and design frames use the "Under the Bed" example.
+`clock.ts` derives each state from the frame. `HeroFlow.tsx` measures
+elements tagged with `data-hf` and moves copies between their positions.
+The clips in `public/casts/heroflow/bed/` follow the cut points in `data.ts`.
 
 ```bash
 cd demo
@@ -318,13 +319,12 @@ npm run encode:hero -- --only hero-flow
 
 The encode writes `hero-flow.{mp4,webm}` and the posters into
 `marketing/public/`. The README GIF, `marketing/public/hero-flow-readme.gif`,
-comes from the same master at 720 px and 8 fps. The Chinese, Japanese and
+comes from the same master at 600 px and 5 fps with a 96-colour palette. The Chinese, Japanese and
 Korean READMEs show `hero-flow-<zh|ja|ko>-readme.gif`, made from the 16:9 cuts below at 640 px and 6 fps with a 128-colour palette, which
 keeps each under 8 MB.
 
-The Chinese, Japanese and Korean cuts, played on `/zh`, `/ja` and `/ko`, are the same reel
-with the text from `locale.ts`: the brief, beat sheet, entity names and UI
-labels. The Chinese cut also shows DeepSeek V3 as the agent's model. The
+The cuts on `/zh`, `/ja` and `/ko` use the brief, beat sheet, entity names
+and UI labels from `locale.ts`. The Chinese cut also shows DeepSeek V3 as the agent's model. The
 film, clips and timing are shared. `HeroFlow-<zh|ja|ko>-Vertical` frames a cut
 at 9:16 with the language page's headline, for short-video feeds. The CJK
 glyphs come from Noto Sans SC, JP and KR subsets in `public/promo/`; run

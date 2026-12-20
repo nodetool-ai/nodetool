@@ -53,6 +53,27 @@ jest.mock("../../../../hooks/storyboard/useDirectScreenplay", () => ({
   })
 }));
 
+const generateBeats = jest.fn(async () => true);
+let beatError: string | null = null;
+let generatingBeats = false;
+const acceptBeatFallback = jest.fn();
+jest.mock("../../../../hooks/storyboard/useGenerateBeatSheet", () => ({
+  useGenerateBeatSheet: () => ({
+    generate: generateBeats,
+    get generating() {
+      return generatingBeats;
+    },
+    usedFallback: false,
+    acceptFallback: acceptBeatFallback,
+    get error() {
+      return beatError;
+    },
+    get errorRef() {
+      return { current: beatError };
+    }
+  })
+}));
+
 // The genre step's model picker reads the language-model catalog through
 // TanStack Query. The picker itself is pinned by `GenreStep.test.tsx`; here it
 // only has to render.
@@ -135,6 +156,10 @@ beforeEach(() => {
   direct.mockResolvedValue(true);
   directError = null;
   directing = false;
+  generateBeats.mockReset();
+  generateBeats.mockResolvedValue(true);
+  beatError = null;
+  generatingBeats = false;
   clearSetupReports(BOARD_ID);
 });
 
@@ -168,6 +193,22 @@ const seedScreenplay = () =>
     ]
   });
 
+const seedBeats = () =>
+  useStoryboardStore.getState().setBeats(BOARD_ID, [
+    {
+      id: "beat-0",
+      label: "Hook",
+      line: "A lamp flickers in the dark hallway.",
+      duration_seconds: 3
+    },
+    {
+      id: "beat-1",
+      label: "Turn",
+      line: "The door swings open on its own.",
+      duration_seconds: 4
+    }
+  ]);
+
 describe("useStoryboardSetupFlow", () => {
   it("persists the production review fingerprint when leaving review", async () => {
     seedStepValues();
@@ -179,7 +220,10 @@ describe("useStoryboardSetupFlow", () => {
     const hook = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
-    await act(async () => hook.result.current.steps[2].onAdvance?.());
+    const reviewStep = hook.result.current.steps.find(
+      (step) => step.stage === "review"
+    );
+    await act(async () => reviewStep?.onAdvance?.());
     const board = useStoryboardStore.getState().getBoard(BOARD_ID);
     const expected = productionReviewFingerprint({
       brief: board?.brief ?? "",
@@ -343,51 +387,60 @@ describe("useStoryboardSetupFlow", () => {
     expect(direct).toHaveBeenCalledWith(BOARD_ID, 10, expect.any(AbortSignal));
   });
 
-  it("shows three stepper entries without a Look step", () => {
+  it("shows three stepper entries with Beat Sheet as step 2", () => {
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
     renderFlow();
 
     const steps = screen.getByRole("navigation", { name: "Setup steps" });
     expect(
       Array.from(steps.querySelectorAll("li")).map((item) => item.textContent)
-    ).toEqual(["1. Idea", "2. Story", "3. References"]);
+    ).toEqual(["1. Idea", "2. Beat Sheet", "3. References"]);
   });
 
-  it("walks idea through story and references straight to the board without rendering stills", async () => {
+  it("walks idea -> beat sheet -> references -> storyboard without rendering stills", async () => {
     const user = userEvent.setup();
     const onFinish = jest.fn();
     seedStepValues();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
+    generateBeats.mockImplementation(async () => {
+      seedBeats();
+      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "beats" });
+      return true;
+    });
     direct.mockImplementation(async () => {
       seedScreenplay();
-      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
       return true;
     });
     renderFlow(onFinish);
 
-    await user.click(screen.getByRole("button", { name: "Write shots" }));
-    expect(direct).toHaveBeenCalledWith(BOARD_ID, 6, expect.any(AbortSignal));
-    expect(stageOf()).toBe("review");
-
-    // Back from Review still reaches Genre if the creator wants to pick one.
-    await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(stageOf()).toBe("genre");
-    await user.click(
-      screen.getByRole("button", { name: "Re-direct your screenplay" })
+    // Step 1 -> Step 2: generates Beat Sheet only, no storyboard shots yet.
+    await user.click(screen.getByRole("button", { name: "Write beat sheet" }));
+    expect(generateBeats).toHaveBeenCalledWith(
+      BOARD_ID,
+      6,
+      expect.any(AbortSignal)
     );
-    expect(stageOf()).toBe("review");
+    expect(direct).not.toHaveBeenCalled();
+    expect(stageOf()).toBe("beats");
+    expect(
+      screen.getByRole("heading", { name: "Your beat sheet" })
+    ).toBeInTheDocument();
 
+    // Step 2 -> Step 3: moves to References before turning into a storyboard.
     await user.click(screen.getByRole("button", { name: "Set up references" }));
+    expect(direct).not.toHaveBeenCalled();
     expect(stageOf()).toBe("entities");
 
-    // Back from References returns to Review cleanly.
+    // Back from References returns to Beat Sheet cleanly.
     await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(stageOf()).toBe("review");
+    expect(stageOf()).toBe("beats");
     await user.click(screen.getByRole("button", { name: "Set up references" }));
     expect(stageOf()).toBe("entities");
 
+    // Step 3 -> Storyboard: locks references, then turns Beat Sheet + references into storyboard shots.
     act(() => useStoryboardStore.getState().setEntityIds(BOARD_ID, ["mara"]));
-    await user.click(screen.getByRole("button", { name: "Open storyboard" }));
+    await user.click(screen.getByRole("button", { name: "Create storyboard" }));
+    expect(direct).toHaveBeenCalledWith(BOARD_ID, 2, expect.any(AbortSignal));
     expect(stageOf()).toBe("done");
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
@@ -468,15 +521,10 @@ describe("useStoryboardSetupFlow", () => {
 
   it("shows the review step only the failure of its own rewrite", async () => {
     seedScreenplay();
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "genre" });
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
-    const reviewBody = () =>
-      result.current.steps
-        .find((step) => step.stage === "review")
-        ?.render() as {
-        props: { error: string | null; onRewrite: () => void };
-      };
 
     // A re-direct refused on the genre step, then stepped past.
     directError = "Your provider is out of credits.";
@@ -487,6 +535,15 @@ describe("useStoryboardSetupFlow", () => {
         genre?.onAdvance?.({ signal: new AbortController().signal })
       ).catch(() => undefined);
     });
+    act(() => {
+      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
+    });
+    const reviewBody = () =>
+      result.current.steps
+        .find((step) => step.stage === "review")
+        ?.render() as {
+        props: { error: string | null; onRewrite: () => void };
+      };
     expect(reviewBody().props.error).toBeNull();
 
     // The review step's own rewrite fails: that one is shown.
@@ -650,39 +707,48 @@ describe("useStoryboardSetupFlow", () => {
       useStoryboardStore.getState().setDirectorModel(BOARD_ID, DIRECTOR)
     );
     expect(idea()?.canAdvance).toBe(true);
-    // Genre is optional: the genre step directs without one.
-    const genre = result.current.steps.find((step) => step.stage === "genre");
-    expect(genre?.canAdvance).toBe(true);
+    // Beat Sheet requires at least one beat before turning into a storyboard.
+    const beatsStep = result.current.steps.find(
+      (step) => step.stage === "beats"
+    );
+    expect(beatsStep?.canAdvance).toBe(false);
+    act(() => seedBeats());
+    expect(
+      result.current.steps.find((step) => step.stage === "beats")?.canAdvance
+    ).toBe(true);
   });
 
-  // A10: 39 of 59 unfinished boards stopped at the idea step. The brief goes
-  // straight to shots, with the genre step one click away.
-  it("writes shots from the idea step and lands on review", async () => {
+  it("writes a beat sheet from the idea step and lands on beats", async () => {
     const user = userEvent.setup();
     seedStepValues();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
-    direct.mockImplementation(async () => {
-      // The real run moves a board waiting for its screenplay to review.
-      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
+    generateBeats.mockImplementation(async () => {
+      seedBeats();
+      useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "beats" });
       return true;
     });
     renderFlow();
 
-    await user.click(screen.getByRole("button", { name: "Write shots" }));
+    await user.click(screen.getByRole("button", { name: "Write beat sheet" }));
 
-    expect(direct).toHaveBeenCalledWith(BOARD_ID, 6, expect.any(AbortSignal));
-    expect(stageOf()).toBe("review");
+    expect(generateBeats).toHaveBeenCalledWith(
+      BOARD_ID,
+      6,
+      expect.any(AbortSignal)
+    );
+    expect(direct).not.toHaveBeenCalled();
+    expect(stageOf()).toBe("beats");
   });
 
-  it("stays on the idea step with the reason when the Director refuses", async () => {
+  it("stays on the idea step with the reason when beat sheet generation refuses", async () => {
     const user = userEvent.setup();
     seedStepValues();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
-    direct.mockResolvedValue(false);
-    directError = "The openai account behind this model has no credits left.";
+    generateBeats.mockResolvedValue(false);
+    beatError = "The openai account behind this model has no credits left.";
     renderFlow();
 
-    await user.click(screen.getByRole("button", { name: "Write shots" }));
+    await user.click(screen.getByRole("button", { name: "Write beat sheet" }));
 
     expect(stageOf()).toBe("idea");
     expect(
@@ -692,9 +758,9 @@ describe("useStoryboardSetupFlow", () => {
     ).toBeInTheDocument();
   });
 
-  it("continues from the idea step to a screenplay that already exists", () => {
+  it("continues from the idea step to beats that already exist", () => {
     seedStepValues();
-    seedScreenplay();
+    seedBeats();
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
@@ -707,6 +773,7 @@ describe("useStoryboardSetupFlow", () => {
   // step's Cancel has to reach it.
   it("cancels a rewrite from the review step", () => {
     directing = true;
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
@@ -729,6 +796,7 @@ describe("useStoryboardSetupFlow", () => {
 
   it("asks for and names the board's own length when rewriting", () => {
     seedScreenplay();
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     directing = true;
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
@@ -749,6 +817,7 @@ describe("useStoryboardSetupFlow", () => {
   // canceled run replaced nothing, so the earlier undo stays as it was.
   it("keeps the undo snapshot only when a rewrite lands", async () => {
     seedScreenplay();
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
@@ -863,6 +932,7 @@ describe("useStoryboardSetupFlow", () => {
       importedAt: "2026-01-01T00:00:00.000Z",
       preserveWords: true
     });
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "genre" });
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
@@ -879,12 +949,12 @@ describe("useStoryboardSetupFlow", () => {
     expect(footer.props.hideShotCount).toBe(true);
     const genreBody = genre?.render() as { props: { cameraPass?: boolean } };
     expect(genreBody.props.cameraPass).toBe(true);
-    // The review step's re-run is the same camera pass, priced the same way.
-    const review = result.current.steps.find((step) => step.stage === "review");
-    const reviewBody = review?.render() as {
-      props: { maxOutputTokens: number };
-    };
-    expect(reviewBody.props.maxOutputTokens).toBe(4096);
+    // The References step's storyboard pass is the same camera pass, priced the same way.
+    act(() => seedBeats());
+    const entitiesStep = result.current.steps.find(
+      (step) => step.stage === "entities"
+    );
+    expect(entitiesStep?.generation?.maxOutputTokens).toBe(4096);
   });
 
   // The camera pass directs every imported shot, past the 20 a rewrite may
@@ -910,6 +980,7 @@ describe("useStoryboardSetupFlow", () => {
       preserveWords: true
     });
     directing = true;
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "genre" });
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
@@ -917,17 +988,18 @@ describe("useStoryboardSetupFlow", () => {
       result.current.steps.find((step) => step.stage === stage)?.pendingLabel;
 
     expect(label("genre")).toBe("Directing 25 shots");
-    expect(label("review")).toBe("Directing 25 shots");
+    expect(label("entities")).toBe("Directing 25 shots");
   });
 
   // F16: the shell no longer disables the step body in view mode, so each
   // step holds its own fields.
   it("hands view mode to every active step body", () => {
     seedScreenplay();
+    seedBeats();
     const { result } = renderHook(() =>
       useStoryboardSetupFlow({ boardId: BOARD_ID })
     );
-    for (const stage of ["idea", "genre", "review", "entities"]) {
+    for (const stage of ["idea", "beats", "entities"] as const) {
       const step = result.current.steps.find((item) => item.stage === stage);
       const body = step?.render({ readOnly: true }) as {
         props: { readOnly?: boolean };

@@ -2,6 +2,7 @@
 #include "CardMedia.h"
 #include "ModelLabels.h"
 #include "CompositorGeometry.h"
+#include "LiveMusicWidgets.h"
 #include "SynthModules.h"
 #include <QFont>
 #include <QFontMetricsF>
@@ -1973,6 +1974,8 @@ bool showsCardOutput(CardBody body) {
     case CardBody::ListGenerator:
     case CardBody::Collection:
     case CardBody::SynthModule:
+    case CardBody::MiniKeyboard:
+    case CardBody::StepSequencer:
         return false;
     default:
         return true;
@@ -2036,6 +2039,12 @@ CardBody cardBodyForTyped(const QString &type, const schema::NodeMetadata *metad
     // bespokeRegistry.ts routes SYNTH_NODE_TYPES and AUDIO_EFFECT_NODE_TYPES to SynthModuleBody.
     if (type == QLatin1String(audioOutType)) {
         return CardBody::AudioOut;
+    }
+    if (type == QLatin1String(miniKeyboardType)) {
+        return CardBody::MiniKeyboard;
+    }
+    if (type == QLatin1String(stepSequencerType)) {
+        return CardBody::StepSequencer;
     }
     if (synthModuleConfig(type) != nullptr) {
         return CardBody::SynthModule;
@@ -2455,6 +2464,9 @@ bool bespokeHandleTyped(CardBody body, const schema::NodeMetadata *metadata, con
     }
     case CardBody::AudioOut:
         return name == QStringLiteral("chunk");
+    case CardBody::MiniKeyboard:
+    case CardBody::StepSequencer:
+        return false;
     default:
         if (metadata && metadata->input_fields.has_value()) {
             for (const auto &field : *metadata->input_fields) {
@@ -2671,6 +2683,12 @@ void layoutBespokeBody(NodeLayout &layout, const CardBodyInput &input) {
         break;
     case CardBody::AudioOut:
         layoutAudioOut(layout, input);
+        break;
+    case CardBody::MiniKeyboard:
+        layoutMiniKeyboard(layout, input);
+        break;
+    case CardBody::StepSequencer:
+        layoutStepSequencer(layout, input);
         break;
     default:
         break;

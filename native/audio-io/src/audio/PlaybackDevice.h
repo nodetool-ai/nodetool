@@ -26,8 +26,21 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace nt::audio {
+
+struct PlaybackDeviceInfo {
+    std::string name;
+    bool isDefault = false;
+    unsigned defaultSampleRate = 0;
+    unsigned channels = 0;
+};
+
+// Enumerates available OS playback devices using a temporary miniaudio context.
+// Returns an empty list (without error) when only the null backend is available.
+// Thread affinity: safe to call from any non-realtime thread.
+std::vector<PlaybackDeviceInfo> listPlaybackDevices(std::string* error = nullptr);
 
 class PlaybackDevice {
 public:

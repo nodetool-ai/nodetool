@@ -8,11 +8,14 @@
 #include <QImage>
 #include <QJsonArray> // json-boundary: document command payload
 #include <QJsonObject> // json-boundary: document command payload
+#include <QJsonValue> // json-boundary: live multi-param draft payload
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QSize>
 #include <QStringList>
 #include <QTimer>
+#include <QVector>
 #include <optional>
 
 namespace nodetool {
@@ -137,7 +140,8 @@ public:
   bool viewportPointerEvent(PointerAction action, const CanvasPointerEvent &event, QPoint viewportPosition,
                             CanvasViewportHost &host, bool onViewport = true);
   bool viewportKeyPress(int key, Qt::KeyboardModifiers modifiers, std::optional<QPointF> pointer,
-                        CanvasViewportHost &host);
+                        CanvasViewportHost &host, bool autoRepeat = false);
+  bool viewportKeyRelease(int key, Qt::KeyboardModifiers modifiers, CanvasViewportHost &host, bool autoRepeat = false);
   void viewportWheel(QPoint pixels, QPoint angle, Qt::ScrollPhase phase, Qt::KeyboardModifiers modifiers,
                      CanvasViewportHost &host);
   bool viewportDrop(CanvasDropKind kind, const QByteArray &bytes, Qt::DropActions actions, bool drop,
@@ -147,8 +151,8 @@ public:
   bool bufferViewportCommand(const QJsonObject &command); // json-boundary: document command boundary
 
   void contextMenu(const CanvasPointerEvent &event);
-  bool keyPress(int key);
-  void keyRelease(int key);
+  bool keyPress(int key, bool autoRepeat = false);
+  void keyRelease(int key, bool autoRepeat = false);
   void focusOut();
   void cancelPointerGesture();
   void modelReset();
@@ -164,6 +168,10 @@ public:
   QtNodes::NodeId sliderDraftNode() const { return sliderNode_; }
   QString sliderDraftProperty() const { return sliderProperty_; }
   double sliderDraftValue() const { return sliderValue_; }
+  // Active MiniKeyboard key highlight before document commit.
+  QtNodes::NodeId miniKeyboardActiveNode() const { return miniKbdNode_; }
+  std::optional<int> miniKeyboardActiveNote() const { return miniKbdActiveNote_; }
+  std::optional<double> miniKeyboardActiveGate() const { return miniKbdActiveGate_; }
   // The crop under a drag on a Crop card, in image pixels, painted before it is committed.
   QtNodes::NodeId cropDraftNode() const { return cropNode_; }
   // The Painter card under the pointer and the card-local brush cursor center.
@@ -250,6 +258,10 @@ signals:
   void inlineExpandRequested(QtNodes::NodeId id, const QString &name);
   // A card slider drag moved to a value it has not committed yet.
   void sliderDraftChanged(QtNodes::NodeId id, const QString &name, double value);
+  // A card slider drag was cancelled (Escape / focus loss) before commit.
+  void sliderDraftCancelled(QtNodes::NodeId id, const QString &name, double fallbackValue);
+  // Ordered batch of live scalar updates (e.g. MiniKeyboard press/glissando/release or StepSequencer pad toggle).
+  void liveParamsDraft(QtNodes::NodeId id, const QVector<QPair<QString, QJsonValue>> &updates); // json-boundary: dynamic live param batch
   void looseWireDropped(QtNodes::NodeId node, QtNodes::PortType port, QtNodes::PortIndex index,
                         const QPointF &position);
   // A right-click on a handle opens its connection menu (web NodeOutput.tsx:66-84, PropertyField.tsx:165-180).
@@ -312,6 +324,25 @@ private:
   bool knobDrag_ = false;
   double knobStartY_ = 0;
   bool knobFine_ = false;
+  // A StepSequencer vertical drag (pitch bar, BPM, gate length, or root note).
+  bool stepSeqDrag_ = false;
+  double stepSeqMin_ = 0;
+  double stepSeqMax_ = 1;
+  double stepSeqScale_ = 1;
+  bool stepSeqInteger_ = false;
+  // Active MiniKeyboard mouse glissando and QWERTY play state.
+  QtNodes::NodeId miniKbdNode_ = QtNodes::InvalidNodeId;
+  bool miniKbdPointerDown_ = false;
+  bool miniKbdLatch_ = false;
+  std::optional<int> miniKbdActiveNote_;
+  std::optional<double> miniKbdActiveGate_;
+  QVector<QPair<int, int>> qwertyKeys_; // (qtKey, midiNote) in press order
+  QtNodes::NodeId selectedMiniKeyboardNode() const;
+  bool handleMiniKeyboardKeyPress(int key, Qt::KeyboardModifiers modifiers, bool autoRepeat);
+  bool handleMiniKeyboardKeyRelease(int key, bool autoRepeat);
+  void moveMiniKeyboard(const QPointF &scenePosition);
+  void finishMiniKeyboardPointer(bool commit);
+  void releaseMiniKeyboardNote(bool commitOnRelease);
   // Mode switches, the dimension lock, add buttons and sliders on a card body.
   bool pressCardControl(QtNodes::NodeId id, const QPointF &local);
   void moveSlider(const QPointF &scenePosition);

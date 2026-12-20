@@ -1669,6 +1669,107 @@ it("sends inherited and overridden look ids with camera ids for server compilati
   store.setLookPresetIds(BOARD, []);
 });
 
+describe("storyboard batch_id propagation for still renders (F16)", () => {
+  const flowModel = {
+    id: "nano-banana-3",
+    provider: "google_flow",
+    name: "Nano Banana 3"
+  };
+
+  it("sends batch_id and storyboard_id on multi-shot batch calls and omits them on standalone calls", async () => {
+    const store = useStoryboardStore.getState();
+    const s1: Shot = { ...shot, id: "batch-s1", index: 0, action: "shot one" };
+    const s2: Shot = { ...shot, id: "batch-s2", index: 1, action: "shot two" };
+    const solo: Shot = { ...shot, id: "solo-s3", index: 2, action: "solo shot" };
+    store.upsertShot(BOARD, s1);
+    store.upsertShot(BOARD, s2);
+    store.upsertShot(BOARD, solo);
+    useStoryboardGenerationStore.getState().clear(s1.id);
+    useStoryboardGenerationStore.getState().clear(s2.id);
+    useStoryboardGenerationStore.getState().clear(solo.id);
+
+    const { result } = renderHook(() => useGenerateShot());
+
+    await act(async () => {
+      await result.current.generateKeyframe(BOARD, s1, flowModel, "batch-alpha");
+      await result.current.generateKeyframe(BOARD, s2, flowModel, "batch-alpha");
+      await result.current.generateKeyframe(BOARD, solo, flowModel);
+    });
+
+    expect(send).toHaveBeenCalledTimes(3);
+    const first = send.mock.calls[0][0].data as Record<string, unknown>;
+    const second = send.mock.calls[1][0].data as Record<string, unknown>;
+    const third = send.mock.calls[2][0].data as Record<string, unknown>;
+
+    expect(first).toMatchObject({
+      mode: "image",
+      batch_id: "batch-alpha",
+      storyboard_id: BOARD
+    });
+    expect(second).toMatchObject({
+      mode: "image",
+      batch_id: "batch-alpha",
+      storyboard_id: BOARD
+    });
+    expect(first.batch_scope).toBeUndefined();
+    expect(second.batch_scope).toBeUndefined();
+
+    expect(third.batch_id).toBeUndefined();
+    expect(third.storyboard_id).toBeUndefined();
+    expect(third.batch_scope).toBeUndefined();
+  });
+
+  it("strips stale batch_id on single-shot retry and attaches a fresh batch_id on batch retry", async () => {
+    const store = useStoryboardStore.getState();
+    const target: Shot = { ...shot, id: "retry-batch-s1", index: 0, action: "retry shot" };
+    store.upsertShot(BOARD, target);
+    useStoryboardGenerationStore.getState().clear(target.id);
+
+    send.mockRejectedValueOnce(new Error("socket blip"));
+    const { result } = renderHook(() => useGenerateShot());
+
+    await act(async () => {
+      await expect(
+        result.current.generateKeyframe(BOARD, target, flowModel, "batch-original")
+      ).rejects.toThrow("socket blip");
+    });
+
+    const firstRecord = Object.values(
+      useStoryboardGenerationStore.getState().requestRecords
+    ).find((record) => record.shotId === target.id);
+    expect(firstRecord).toBeDefined();
+
+    // Single-shot retry (no batchId) strips the old batch_id so it stays unscoped.
+    send.mockRejectedValueOnce(new Error("second blip"));
+    await act(async () => {
+      await expect(
+        result.current.retryFailedRequest(firstRecord!.jobId)
+      ).rejects.toThrow("second blip");
+    });
+    const singleRetryData = send.mock.calls[1][0].data as Record<string, unknown>;
+    expect(singleRetryData.batch_id).toBeUndefined();
+    expect(singleRetryData.storyboard_id).toBeUndefined();
+
+    // Batch retry (fresh retry batchId) attaches the new batch_id and storyboard_id.
+    const secondRecord = Object.values(
+      useStoryboardGenerationStore.getState().requestRecords
+    ).find(
+      (record) =>
+        record.shotId === target.id && record.jobId !== firstRecord!.jobId
+    );
+    expect(secondRecord).toBeDefined();
+    await act(async () => {
+      await result.current.retryFailedRequest(secondRecord!.jobId, "batch-retry-2");
+    });
+    const batchRetryData = send.mock.calls[2][0].data as Record<string, unknown>;
+    expect(batchRetryData).toMatchObject({
+      mode: "image",
+      batch_id: "batch-retry-2",
+      storyboard_id: BOARD
+    });
+  });
+});
+
 describe("Stop All cancellation race guards (F25)", () => {
   it("skips registration and generate_media when Stop All fires during fetchShotDurationSeconds", async () => {
     const linkedBoardId = "board-cancel-duration";

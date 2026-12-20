@@ -747,9 +747,11 @@ function masterSteps(master: TimelineMasterChannel | undefined): string[] {
 
 /**
  * Anything that draws: media, titles, shapes, a caption riding a clip, or a 3D
- * clip whose bake still matches it (a live one draws only in the editor).
+ * clip with a source model or current bake. Live or stale-bake 3D clips render
+ * in the browser path and report an explicit incomplete-export diagnostic if
+ * sent through the Node compositor.
  */
-function hasRenderableVisual(seq: TimelineSequence): boolean {
+export function hasRenderableVisual(seq: TimelineSequence): boolean {
   const tracks = trackById(seq.tracks);
   return seq.clips.some((clip) => {
     const track = tracks.get(clip.trackId);
@@ -759,11 +761,17 @@ function hasRenderableVisual(seq: TimelineSequence): boolean {
     if (clip.mediaType === "text") return !!clip.textStyle;
     if (clip.mediaType === "shape") return !!clip.shapeStyle;
     if (clip.mediaType === "model3d") {
-      const bake = clip.model3dStyle?.bake;
-      return (
+      const style = clip.model3dStyle;
+      if (!style) return false;
+      const bake = style.bake;
+      if (
         bake !== undefined &&
+        Boolean(bake.assetId) &&
         computeModel3DBakeHash(clip, seq) === bake.dependencyHash
-      );
+      ) {
+        return true;
+      }
+      return effectiveAssetId(clip) !== undefined;
     }
     return (
       (clip.mediaType === "video" ||

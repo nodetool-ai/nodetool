@@ -507,6 +507,12 @@ export interface TextToImageParams {
   scheduler?: string | null;
   safetyCheck?: boolean | null;
   /**
+   * Optional logical batching scope (e.g. a storyboard board + batch ID).
+   * Providers that coalesce concurrent requests into one upstream batch only
+   * combine calls sharing the same non-empty `batchScope`.
+   */
+  batchScope?: string | null;
+  /**
    * Cancellation for the upstream request. Providers that can abort their
    * transport honor it; the rest ignore it (the caller still discards the
    * result). Optional so provider implementations opt in individually.
@@ -537,6 +543,12 @@ export interface ImageToImageParams {
   strength?: number | null;
   seed?: number | null;
   scheduler?: string | null;
+  /**
+   * Optional logical batching scope (e.g. a storyboard board + batch ID).
+   * Providers that coalesce concurrent requests into one upstream batch only
+   * combine calls sharing the same non-empty `batchScope`.
+   */
+  batchScope?: string | null;
   /**
    * Cancellation for the upstream request. Providers that can abort their
    * transport honor it; the rest ignore it (the caller still discards the

@@ -14,8 +14,18 @@
  */
 
 import { useEffect, useMemo } from "react";
-import type { Entity, ImageRef, Screenplay, Shot } from "@nodetool-ai/protocol";
-import { isVersionStale } from "@nodetool-ai/protocol";
+import type {
+  Entity,
+  ImageRef,
+  Screenplay,
+  Shot,
+  StoryboardBeat
+} from "@nodetool-ai/protocol";
+import {
+  beatStartSeconds,
+  formatBeatTimecode,
+  isVersionStale
+} from "@nodetool-ai/protocol";
 
 import {
   useStoryboardStore,
@@ -242,6 +252,20 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
                   )
                 ]
           ),
+        beats: (board.beats ?? []).map((beat, index, all) => {
+          const startSeconds = beatStartSeconds(all, index);
+          return {
+            id: beat.id,
+            index,
+            startSeconds,
+            timecode: formatBeatTimecode(startSeconds),
+            label: beat.label,
+            line: beat.line,
+            durationSeconds: beat.duration_seconds,
+            entityIds: beat.entity_ids ?? [],
+            shotId: beat.shot_id ?? null
+          };
+        }),
         entityIds: board.entityIds,
         motionDesign: board.screenplay?.motion_design,
         hasScreenplay: board.screenplay !== null,
@@ -342,6 +366,12 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
       setEntityIds(entityIds: string[]) {
         requireBoard();
         store().setEntityIds(boardId, entityIds);
+        return getSnapshot();
+      },
+
+      setBeats(beats: StoryboardBeat[]) {
+        requireBoard();
+        store().setBeats(boardId, beats);
         return getSnapshot();
       },
 

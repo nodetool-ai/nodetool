@@ -204,7 +204,11 @@ export const EDIT_STORYBOARD_SCHEMA: JsonSchema = {
         "position}, duplicate_shot {target}, set_board {brief?, style?, " +
         "aspect_ratio?, entity_ids?, image_model?, video_model?, narration?, " +
         "music_prompt?, motion_design?}, " +
-        "set_setup {brief?, genre?, stage?}, update_scene {scene_id, " +
+        "set_setup {brief?, genre?, stage?}, set_beats {beats: [{label, line, " +
+        "duration_seconds?, entity_ids?, shot_id?, id?}]}, add_beat {label?, " +
+        "line, duration_seconds?, entity_ids?, shot_id?, index?}, update_beat " +
+        "{target, label?, line?, duration_seconds?, entity_ids?, shot_id?}, " +
+        "remove_beat {target}, update_scene {scene_id, " +
         "slugline?, lighting?}, create_scene {after_scene_id?}, " +
         "merge_scene {scene_id}, set_style {entity_id? | style?}, " +
         "select_version {target, kind, version}, delete_version {target, " +
@@ -264,6 +268,22 @@ export const EDIT_STORYBOARD_SCHEMA: JsonSchema = {
             }
           },
           op: { type: "string", description: "Operation name from the ops description." },
+          beats: {
+            type: "array",
+            description: "set_beats: ordered beat sheet entries ({label, line, duration_seconds?, entity_ids?, shot_id?, id?}).",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                label: { type: "string" },
+                line: { type: "string" },
+                duration_seconds: { type: "number" },
+                entity_ids: { type: "array", items: { type: "string" } },
+                shot_id: { type: ["string", "null"] }
+              },
+              required: ["line"]
+            }
+          },
           svg: {
             type: "string",
             description: "add_keyframe_version: a complete SVG document, rooted at <svg>, to use as the shot's still."

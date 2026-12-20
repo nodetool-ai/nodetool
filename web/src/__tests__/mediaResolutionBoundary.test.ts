@@ -61,6 +61,7 @@ const INVENTORY: Surface[] = [
   { surface: "storyboard cards", file: "components/storyboard/ShotCard.tsx", via: "locator" },
   { surface: "storyboard cards", file: "components/storyboard/ShotTakesGallery.tsx", via: "locator" },
   { surface: "storyboard cards", file: "components/storyboard/EntityTilesField.tsx", via: "locator" },
+  { surface: "storyboard cards", file: "components/storyboard/BeatReferenceCard.tsx", via: "locator" },
   // Sketch layers
   { surface: "sketch layers", file: "components/sketch/LayerItem.tsx", via: "locator" },
   // Script shot chips

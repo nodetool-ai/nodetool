@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Entity, Scene, Shot } from "@nodetool-ai/protocol";
@@ -162,7 +162,14 @@ jest.mock("../ScriptLinkControl", () => ({
   })
 }));
 
-const mockGenerateKeyframe = jest.fn(async () => undefined);
+const mockGenerateKeyframe = jest.fn(
+  async (
+    _boardId?: string,
+    _shot?: Shot,
+    _model?: unknown,
+    _batchId?: string
+  ) => undefined
+);
 const mockGenerateClip = jest.fn(async () => undefined);
 let mockImageSelection = {
   id: "fal-ai/flux/schnell",
@@ -390,6 +397,7 @@ jest.mock("../../../hooks/storyboard/storyboardSaveRegistry", () => ({
 }));
 
 import StoryboardBoard from "../StoryboardBoard";
+import { __resetRenderBatchQueueForTests } from "../../../hooks/storyboard/renderBatchQueue";
 import { StudioProvider } from "../../../studio/StudioContext";
 import { displayNumber } from "../../../lib/storyboard/sceneOrder";
 import type { DocumentBarRender } from "../../ui_primitives";
@@ -412,6 +420,7 @@ const makeShot = (id: string, sceneId?: string): Shot => {
 };
 
 beforeEach(() => {
+  __resetRenderBatchQueueForTests();
   mockCompact = false;
   nextIndex = 0;
   mockScenes = [];
@@ -814,7 +823,7 @@ describe("StoryboardBoard toolbar", () => {
       "board-1",
       mockShots[0],
       expect.objectContaining({ id: "fal-ai/flux/schnell" }),
-      expect.any(String)
+      undefined
     );
   });
 
@@ -833,7 +842,7 @@ describe("StoryboardBoard toolbar", () => {
         // SAFETY: the model object is passed to objectContaining as a plain record.
         boardModels.imageModel as Record<string, unknown>
       ),
-      expect.any(String)
+      undefined
     );
   });
 
@@ -1880,6 +1889,113 @@ describe("StoryboardBoard multi-select and stop generation", () => {
       expect.anything(),
       expect.any(String)
     );
+    expect(mockGenerateKeyframe.mock.calls[0][3]).toBe(
+      mockGenerateKeyframe.mock.calls[1][3]
+    );
+  });
+
+  it("omits batchId when only 1 selected shot is eligible for still rendering", async () => {
+    mockShots = [
+      { ...makeShot("s1"), render_mode: "direct" },
+      makeShot("s2"),
+      makeShot("s3")
+    ];
+    const user = userEvent.setup();
+    renderBoard(jest.fn());
+
+    fireEvent.click(screen.getByRole("button", { name: "s1" }));
+    fireEvent.click(screen.getByRole("button", { name: "s2" }), {
+      ctrlKey: true
+    });
+
+    const bar = screen.getByTestId("shot-selection-bar");
+    await user.click(within(bar).getByRole("button", { name: "Render 1 still" }));
+
+    const dialog = screen.getByRole("dialog", {
+      name: /Render 1 selected still/
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Render stills" }));
+
+    expect(mockGenerateKeyframe).toHaveBeenCalledTimes(1);
+    expect(mockGenerateKeyframe).toHaveBeenCalledWith(
+      "board-1",
+      expect.objectContaining({ id: "s2" }),
+      expect.anything(),
+      undefined
+    );
+  });
+
+  it("omits batchId when an overlapping batch leaves only a single remaining still target (F16)", async () => {
+    mockShots = [makeShot("s1"), makeShot("s2"), makeShot("s3")];
+    const user = userEvent.setup();
+    let releaseFirstBatch: () => void = () => {};
+    const firstBatchHeld = new Promise<void>((resolve) => {
+      releaseFirstBatch = resolve;
+    });
+    mockGenerateKeyframe.mockImplementation(async (_boardId, shot) => {
+      if (shot?.id === "s1" || shot?.id === "s2") {
+        await firstBatchHeld;
+      }
+      return undefined;
+    });
+
+    try {
+      renderBoard(jest.fn());
+
+      // First batch selects s1 and s2 -> both enter runRenderBatch and stay reserved.
+      fireEvent.click(screen.getByRole("button", { name: "s1" }));
+      fireEvent.click(screen.getByRole("button", { name: "s2" }), {
+        ctrlKey: true
+      });
+      await user.click(
+        within(screen.getByTestId("shot-selection-bar")).getByRole("button", {
+          name: "Render 2 stills"
+        })
+      );
+      await user.click(
+        within(
+          screen.getByRole("dialog", { name: /Render 2 selected stills/ })
+        ).getByRole("button", { name: "Render stills" })
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      );
+
+      expect(mockGenerateKeyframe).toHaveBeenCalledTimes(2);
+      const firstBatchId = mockGenerateKeyframe.mock.calls[0][3];
+      expect(typeof firstBatchId).toBe("string");
+      expect(mockGenerateKeyframe.mock.calls[1][3]).toBe(firstBatchId);
+
+      // Second overlapping batch selects s2 (already reserved) and s3 -> only s3 remains -> unscoped!
+      fireEvent.click(screen.getByRole("button", { name: "s2" }));
+      fireEvent.click(screen.getByRole("button", { name: "s3" }), {
+        ctrlKey: true
+      });
+      await user.click(
+        within(screen.getByTestId("shot-selection-bar")).getByRole("button", {
+          name: "Render 2 stills"
+        })
+      );
+      await user.click(
+        within(
+          screen.getByRole("dialog", { name: /Render 2 selected stills/ })
+        ).getByRole("button", { name: "Render stills" })
+      );
+
+      expect(mockGenerateKeyframe).toHaveBeenCalledTimes(3);
+      expect(mockGenerateKeyframe).toHaveBeenNthCalledWith(
+        3,
+        "board-1",
+        expect.objectContaining({ id: "s3" }),
+        expect.anything(),
+        undefined
+      );
+    } finally {
+      releaseFirstBatch();
+      mockGenerateKeyframe.mockImplementation(async () => undefined);
+      await Promise.resolve();
+      __resetRenderBatchQueueForTests();
+    }
   });
 
   it("clears multi-selection and resets the selection anchor when submitting quick search (F26)", async () => {

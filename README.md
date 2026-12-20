@@ -10,10 +10,9 @@ English · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한�
 
 **Films · agent · node workflows**
 
-**The open-source AI studio you actually control.** Storyboard, generate, and
-cut video on a timeline where every shot can be redone on its own. Pay
-providers their list price on your own API keys, or run text and image models
-locally.
+**The open-source AI studio you actually control.** Hand the agent a brief. It
+writes the script, boards every shot, and cuts a multi-track timeline you can
+edit by hand or revise one take at a time.
 
 **[Download NodeTool Studio](https://github.com/nodetool-ai/nodetool/releases/latest)** ·
 **[Try Cloud (alpha)](https://app.nodetool.ai)** ·
@@ -21,14 +20,16 @@ locally.
 **[Documentation](https://docs.nodetool.ai/)** · **[MCP setup](#mcp)** ·
 **[Contribute](#contributing)**
 
-![NodeTool: one sentence becomes a beat sheet, entities, a storyboard of stills and clips, and a finished cut](marketing/public/hero-flow-readme.gif)
+![NodeTool replaces one storyboard shot so the washer opens on its own, then plays the finished film.](marketing/public/hero-flow-readme.gif)
 
-One sentence becomes a short film. The agent outlines the story, designs the
-characters, draws a storyboard, generates the clips, and edits them together.
+In *Midnight Laundry*, the agent revises shot 03 so the washer door opens on
+its own. The rest of the film stays in place.
 
-Studio is free and open source for macOS, Windows, and Linux. In Studio, sign
-in with your ChatGPT or Claude plan and the agent runs on it. Or add your own
-provider keys and pay list price, with nothing added.
+Studio is free and open source for macOS, Windows, and Linux. In Studio, use the
+ChatGPT, Claude, or Google subscription you already pay for (including Nano
+Banana images and video generation via the Chrome extension), run supported text
+and image models locally, or connect your own provider keys at list price with
+nothing added.
 
 ## Films
 
@@ -86,19 +87,19 @@ in a text field. See [node-based workflows](https://nodetool.ai/node-based-workf
 ## Plans, keys, and models
 
 Sign in with ChatGPT or Claude in Studio and the agent runs on that $20
-subscription instead of a metered API bill. ChatGPT and Gemini plans also
-generate images, and Gemini generates video. Those runs count against your
-plan's own limits.
+subscription instead of a metered API bill. ChatGPT also generates images, and a
+Google subscription runs Gemini chat, Nano Banana images, and video generation
+(Veo and Google Flow). Those runs count against your plan's own limits.
 
 | Plan | Chat and agent | Images | Video |
 | :--- | :---: | :---: | :---: |
 | ChatGPT | Yes | Yes | No |
 | Claude | Yes | No | No |
-| Gemini | Yes | Yes | Yes |
+| Google / Gemini | Yes | Yes | Yes |
 
-Subscriptions run in Studio, the desktop app, not in Cloud. Gemini also needs
-the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension) in
-the browser where you are signed in.
+Subscriptions run in Studio, the desktop app, not in Cloud. Google subscriptions
+connect through the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension)
+in the browser where you are signed in.
 
 Every other model runs on your own provider key, at the provider's price, with
 no billing unit in between, or locally on your own hardware. Local models have

@@ -247,6 +247,17 @@ export interface DirectMediaGenerationRequest {
    * its takes again after a reload.
    */
   threadId?: string;
+  /**
+   * Client-supplied batch correlation token for a multi-shot storyboard still
+   * render. Never trusted as a cross-user scope: the server combines it with
+   * the authenticated `userId` and validated board identity to derive
+   * `batchScope`.
+   */
+  batchId?: string;
+  /**
+   * Storyboard identifier paired with `batchId` on a multi-shot still render.
+   */
+  storyboardId?: string;
   destination?: GenerationRequest["destination"];
 }
 
@@ -1548,6 +1559,10 @@ export class DirectGenerationService {
       req.mode === "image" &&
       combinedImageReferenceBytes.length > 0 &&
       supportsImageReferences;
+    const batchScope =
+      req.mode === "image"
+        ? await this.resolveBatchScope(userId, req)
+        : undefined;
     if (canRouteImageReferences) {
       // Explicit reference images or a mentioned entity's reference images turn
       // image generation into an image-to-image call when the model supports
@@ -1563,7 +1578,8 @@ export class DirectGenerationService {
         resolution: req.resolution ?? null,
         strength: req.strength ?? null,
         numInferenceSteps: req.numInferenceSteps ?? null,
-        seed: req.seed ?? null
+        seed: req.seed ?? null,
+        ...(batchScope !== undefined && { batchScope })
       };
       generated = await generate(
         "image_to_image",
@@ -1575,7 +1591,8 @@ export class DirectGenerationService {
           resolution: req.resolution ?? null,
           strength: req.strength ?? null,
           num_images: variations,
-          images: combinedImageReferenceBytes
+          images: combinedImageReferenceBytes,
+          ...(batchScope !== undefined && { batch_scope: batchScope })
         },
         {},
         (abort) =>
@@ -1594,7 +1611,8 @@ export class DirectGenerationService {
         height,
         aspectRatio: req.aspectRatio ?? null,
         resolution: req.resolution ?? null,
-        seed: req.seed ?? null
+        seed: req.seed ?? null,
+        ...(batchScope !== undefined && { batchScope })
       };
       generated = await generate(
         "text_to_image",
@@ -1605,7 +1623,8 @@ export class DirectGenerationService {
           aspect_ratio: req.aspectRatio ?? null,
           resolution: req.resolution ?? null,
           seed: req.seed ?? null,
-          num_images: variations
+          num_images: variations,
+          ...(batchScope !== undefined && { batch_scope: batchScope })
         },
         {},
         (abort) =>
@@ -1783,6 +1802,75 @@ export class DirectGenerationService {
    * one shot. Timestamps are returned in milliseconds relative to the start of
    * the audio.
    */
+  /**
+   * Build the authoritative batch coalescing scope for a multi-shot storyboard
+   * still render. Never trusts a raw client scope or an unverified board id:
+   * binds the authenticated `userId`, an authoritatively established storyboard
+   * id (ownership-checked via `store.getStoryboard`, or a server-constructed
+   * `storyboard_keyframe` destination when consistent), and the client
+   * `batchId`. Returns `undefined` (unscoped) whenever board ownership cannot
+   * be authoritatively established or identifiers conflict.
+   */
+  private async resolveBatchScope(
+    userId: string,
+    req: DirectMediaGenerationRequest
+  ): Promise<string | undefined> {
+    if (req.mode !== "image") {
+      return undefined;
+    }
+    const batchId = req.batchId?.trim();
+    if (!batchId || batchId.length > 128) {
+      return undefined;
+    }
+    const clientBoardId = req.storyboardId?.trim() || undefined;
+    const destinationBoardId =
+      req.destination?.target_type === "storyboard_keyframe"
+        ? req.destination.document_id?.trim() || undefined
+        : undefined;
+    if (
+      (clientBoardId && clientBoardId.length > 128) ||
+      (destinationBoardId && destinationBoardId.length > 128)
+    ) {
+      return undefined;
+    }
+    if (
+      req.destination &&
+      req.destination.target_type !== "storyboard_keyframe"
+    ) {
+      return undefined;
+    }
+    if (
+      clientBoardId &&
+      destinationBoardId &&
+      clientBoardId !== destinationBoardId
+    ) {
+      return undefined;
+    }
+    const candidateBoardId = destinationBoardId ?? clientBoardId;
+    if (!candidateBoardId) {
+      return undefined;
+    }
+    let canonicalBoardId: string;
+    if (this.host.store.getStoryboard) {
+      const board = await this.host.store.getStoryboard({
+        userId,
+        id: candidateBoardId
+      });
+      if (!board) {
+        return undefined;
+      }
+      canonicalBoardId = board.id.trim() || candidateBoardId;
+      if (destinationBoardId && canonicalBoardId !== destinationBoardId) {
+        return undefined;
+      }
+    } else if (destinationBoardId) {
+      canonicalBoardId = destinationBoardId;
+    } else {
+      return undefined;
+    }
+    return `storyboard:${encodeURIComponent(userId)}:${encodeURIComponent(canonicalBoardId)}:${encodeURIComponent(batchId)}`;
+  }
+
   /** Throw the quota refusal as the call's error, so the caller sees why. */
   private async requireQuota(
     userId: string,

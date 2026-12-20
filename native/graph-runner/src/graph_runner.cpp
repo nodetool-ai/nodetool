@@ -14,6 +14,7 @@
 #include "kernel/run_control.h"
 #include "kernel/runner.h"
 #include "kernel/task.h"
+#include "live_session_internal.h"
 
 #include <atomic>
 #include <chrono>
@@ -140,6 +141,7 @@ struct Job {
   std::string params;
   std::string triggerEvent;
   GraphRunner::MessageHandler handler;
+  SlotWriteHandler slotWriteHandler;
   std::atomic<bool> cancelRequested{false};
   // Set before the terminal job_update reaches the handler.
   std::atomic<bool> finished{false};
@@ -304,7 +306,7 @@ private:
 }  // namespace
 
 // native-rules #9: used by caller threads and the worker, no affinity comment
-struct GraphRunner::Impl {
+struct GraphRunner::Impl final : detail::LiveRunnerHost {
   Impl(std::string path, HostOptions hostOptions)
       : bundlePath(std::move(path)),
         options(std::move(hostOptions)),
@@ -330,6 +332,73 @@ struct GraphRunner::Impl {
   void collectWhenIdle();
   bool isStopping() const;
   bool interruptRequested();
+  bool cancelJobById(const std::string& jobId);
+  void dispatchOnePriorityTask();
+
+  // detail::LiveRunnerHost
+  const HostOptions& hostOptions() const override { return options; }
+  bool scheduleWorkerTask(std::function<void(js::Engine*, Guest*)> fn) override {
+    if (!fn) return false;
+    {
+      std::lock_guard lock(mutex);
+      if (stopping) return false;
+      priorityWork.push_back(std::move(fn));
+      priorityWorkPending.store(true, std::memory_order_release);
+      if (workerLoop) workerLoop->wake();
+    }
+    changed.notify_all();
+    return true;
+  }
+  void submitBatchJob(std::string jobId, std::string workflowId, std::string graphJson,
+                      SlotWriteHandler slotWriteHandler, GraphRunner::MessageHandler onMessage) override {
+    auto job = std::make_shared<Job>();
+    job->id = std::move(jobId);
+    job->workflowId = std::move(workflowId);
+    job->graph = std::move(graphJson);
+    job->slotWriteHandler = std::move(slotWriteHandler);
+    job->handler = std::move(onMessage);
+    {
+      std::lock_guard lock(mutex);
+      if (stopping) job->cancelRequested = true;
+      queue.push_back(std::move(job));
+    }
+    changed.notify_all();
+  }
+  bool cancelBatchJob(const std::string& jobId) override { return cancelJobById(jobId); }
+  uint64_t nextLiveSessionSeq() override { return nextLiveSessionId.fetch_add(1, std::memory_order_relaxed); }
+  void registerLiveSession() override {
+    reapRetiredThreads();
+    activeLiveSessions.fetch_add(1, std::memory_order_acq_rel);
+  }
+  void unregisterLiveSession() override { activeLiveSessions.fetch_sub(1, std::memory_order_acq_rel); }
+  void retireFinishedThread(std::jthread thread,
+                            std::shared_ptr<std::atomic<bool>> finished) override {
+    reapRetiredThreads();
+    if (!thread.joinable()) return;
+    std::lock_guard lock(retiredThreadsMutex);
+    retiredThreads.push_back({std::move(thread), std::move(finished)});
+  }
+  // AC4_1/SC4_1: reap already-finished retired delivery threads non-blockingly
+  // on subsequent opens/retirements so long-lived runners do not accumulate them.
+  void reapRetiredThreads() {
+    std::vector<std::jthread> ready;
+    {
+      std::lock_guard lock(retiredThreadsMutex);
+      const auto selfId = std::this_thread::get_id();
+      for (auto it = retiredThreads.begin(); it != retiredThreads.end();) {
+        if (it->finished && it->finished->load(std::memory_order_acquire) &&
+            it->thread.get_id() != selfId) {
+          ready.push_back(std::move(it->thread));
+          it = retiredThreads.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    }
+    for (auto& t : ready) {
+      if (t.joinable()) t.join();
+    }
+  }
 
   const std::string bundlePath;
   const HostOptions options;
@@ -353,6 +422,21 @@ struct GraphRunner::Impl {
   // Mirrors !liveUpdates.empty(), so the worker's loop reads it without the
   // lock on every idle turn. Written under `mutex`.
   std::atomic<bool> liveUpdatesPending{false};
+  // High-priority worker tasks (e.g. LiveSession WP16 compiler calls, RT-F45)
+  // dispatched between actor steps on Loop::run and ahead of queued batch jobs.
+  // Guarded by `mutex`.
+  std::deque<std::function<void(js::Engine*, Guest*)>> priorityWork;
+  std::atomic<bool> priorityWorkPending{false};
+  std::atomic<size_t> activeLiveSessions{0};
+  std::atomic<uint64_t> nextLiveSessionId{1};
+  struct RetiredThread {
+    std::jthread thread;
+    // Shared with MessageDispatcher::runLoop() so reapRetiredThreads() only
+    // joins threads that have already completed without blocking.
+    std::shared_ptr<std::atomic<bool>> finished;
+  };
+  std::mutex retiredThreadsMutex;
+  std::vector<RetiredThread> retiredThreads;
   bool stopping = false;
   bool loadFinished = false;
   bool isReady = false;
@@ -580,6 +664,30 @@ void GraphRunner::Impl::load(bool asSpare) {
   changed.notify_all();
 }
 
+void GraphRunner::Impl::dispatchOnePriorityTask() {
+  std::function<void(js::Engine*, Guest*)> task;
+  {
+    std::lock_guard lock(mutex);
+    if (priorityWork.empty()) {
+      priorityWorkPending.store(false, std::memory_order_release);
+      return;
+    }
+    task = std::move(priorityWork.front());
+    priorityWork.pop_front();
+    priorityWorkPending.store(!priorityWork.empty(), std::memory_order_release);
+  }
+  if (!task) return;
+  js::Engine* engine = (context && context->engine && context->guest) ? context->engine.get() : nullptr;
+  Guest* guest = engine ? context->guest.get() : nullptr;
+  try {
+    task(engine, guest);
+  } catch (const std::exception& e) {
+    logLine("WARN", kLog, std::string("priority worker task threw: ") + e.what());
+  } catch (...) {
+    logLine("WARN", kLog, "priority worker task threw an unknown exception");
+  }
+}
+
 void GraphRunner::Impl::work() {
   {
     std::lock_guard lock(mutex);
@@ -588,6 +696,7 @@ void GraphRunner::Impl::work() {
   }
   load();
   for (;;) {
+    std::function<void(js::Engine*, Guest*)> priorityTask;
     std::unique_ptr<ServiceCall> serviceCall;
     std::shared_ptr<Job> job;
     bool stoppedBeforeStart = false;
@@ -595,7 +704,7 @@ void GraphRunner::Impl::work() {
     std::string unavailable;
     {
       std::unique_lock lock(mutex);
-      const auto hasWork = [this] { return !serviceQueue.empty() || !queue.empty(); };
+      const auto hasWork = [this] { return !priorityWork.empty() || !serviceQueue.empty() || !queue.empty(); };
       const auto wantsSpare = [this, &hasWork] {
         return !hasWork() && !stopping && context && !spare && options.spareContext;
       };
@@ -614,7 +723,12 @@ void GraphRunner::Impl::work() {
         lock.lock();
       }
       changed.wait(lock, [this, &hasWork] { return stopping || hasWork(); });
-      if (!serviceQueue.empty()) {
+      if (!priorityWork.empty()) {
+        priorityTask = std::move(priorityWork.front());
+        priorityWork.pop_front();
+        priorityWorkPending.store(!priorityWork.empty(), std::memory_order_release);
+        stoppedBeforeStart = stopping;
+      } else if (!serviceQueue.empty()) {
         serviceCall = std::move(serviceQueue.front());
         serviceQueue.pop_front();
         stoppedBeforeStart = stopping;
@@ -636,6 +750,19 @@ void GraphRunner::Impl::work() {
       } else {
         break;
       }
+    }
+    if (priorityTask) {
+      js::Engine* engine =
+          (!stoppedBeforeStart && context && context->engine && context->guest) ? context->engine.get() : nullptr;
+      Guest* guest = engine ? context->guest.get() : nullptr;
+      try {
+        priorityTask(engine, guest);
+      } catch (const std::exception& e) {
+        logLine("WARN", kLog, std::string("priority worker task threw: ") + e.what());
+      } catch (...) {
+        logLine("WARN", kLog, "priority worker task threw an unknown exception");
+      }
+      continue;
     }
     if (serviceCall) {
       auto deliverCall = [&serviceCall](ServiceCallResult result) {
@@ -782,6 +909,16 @@ void GraphRunner::Impl::runJob(Job& job) {
       configurePublicSupervisor(*runOptions.executionPolicy, options.supervisor, job.id);
     }
     Runner runner(*context->catalog, deliver, std::move(runOptions));
+    context->catalog->setSlotWriteHandler(job.slotWriteHandler);
+    struct ClearSlotWriteHandler {
+      GuestCatalog& catalog;
+      explicit ClearSlotWriteHandler(GuestCatalog& c) : catalog(c) {}
+      ClearSlotWriteHandler(const ClearSlotWriteHandler&) = delete;
+      ClearSlotWriteHandler& operator=(const ClearSlotWriteHandler&) = delete;
+      ClearSlotWriteHandler(ClearSlotWriteHandler&&) = delete;
+      ClearSlotWriteHandler& operator=(ClearSlotWriteHandler&&) = delete;
+      ~ClearSlotWriteHandler() { catalog.setSlotWriteHandler({}); }
+    } clearSlotWriteHandler{*context->catalog};
     active = &runner;
     // Tells this run apart from every other, also from runs with the same
     // job id in this or another runner.
@@ -810,10 +947,17 @@ void GraphRunner::Impl::runJob(Job& job) {
       // waiting on a short timer can unwind. Later ones are dropped.
       loop.limitTimers(cancel.deadline.value_or(Clock::now()));
     };
-    // Live property changes run as macrotasks of the run, one at a time.
+    // Live property changes and LiveSession compiler calls (RT-F45) run as
+    // macrotasks between actor steps on Loop::run.
     LiveWork live;
-    live.pending = [this] { return liveUpdatesPending.load(); };
+    live.pending = [this] {
+      return priorityWorkPending.load(std::memory_order_acquire) || liveUpdatesPending.load(std::memory_order_acquire);
+    };
     live.dispatchOne = [this, &runner] {
+      if (priorityWorkPending.load(std::memory_order_acquire)) {
+        dispatchOnePriorityTask();
+        return;
+      }
       LiveUpdate update;
       {
         std::lock_guard lock(mutex);
@@ -990,8 +1134,11 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
             settled->errorMessage = std::move(message);
             settled->done = true;
           });
+      LiveWork serviceLive;
+      serviceLive.pending = [this] { return priorityWorkPending.load(std::memory_order_acquire); };
+      serviceLive.dispatchOne = [this] { dispatchOnePriorityTask(); };
       EngineRunControl control(engine, async, cancelState, call.generation,
-                               [settled] { return settled->done; }, onCancel);
+                               [settled] { return settled->done; }, onCancel, std::move(serviceLive));
       const RunExit exit = loop.run(control);
       if (!settled->done) {
         if (exit == RunExit::Deadline) {
@@ -1106,9 +1253,15 @@ GraphRunner::GraphRunner(std::string bundlePath, HostOptions options) {
 }
 
 GraphRunner::~GraphRunner() {
+  if (impl_->activeLiveSessions.load(std::memory_order_acquire) > 0) {
+    // Design section 7 / RT-F50: GraphRunner must outlive every LiveSession it opens.
+    logLine("ERROR", kLog, "GraphRunner destroyed while a LiveSession is still alive");
+  }
   {
     std::lock_guard lock(impl_->mutex);
     impl_->stopping = true;
+    impl_->priorityWork.clear();
+    impl_->priorityWorkPending.store(false, std::memory_order_release);
     for (auto& job : impl_->queue) job->cancelRequested = true;
     if (impl_->active) impl_->active->cancelRequested = true;
     for (auto& call : impl_->serviceQueue) call->cancelRequested = true;
@@ -1122,6 +1275,23 @@ GraphRunner::~GraphRunner() {
   }
   impl_->changed.notify_all();
   impl_->worker.join();
+  std::vector<Impl::RetiredThread> retired;
+  {
+    std::lock_guard lock(impl_->retiredThreadsMutex);
+    retired.swap(impl_->retiredThreads);
+  }
+  const auto selfId = std::this_thread::get_id();
+  for (auto& entry : retired) {
+    if (!entry.thread.joinable()) continue;
+    if (entry.thread.get_id() == selfId) {
+      // AC4_1/SC4_1: caller violated the precondition by destroying GraphRunner
+      // from inside a retired LiveSession delivery thread; avoid self-join abort.
+      logLine("ERROR", kLog, "GraphRunner destroyed on a retired LiveSession delivery thread");
+      entry.thread.detach();
+      continue;
+    }
+    entry.thread.join();
+  }
 }
 
 bool GraphRunner::ready() const {
@@ -1208,23 +1378,23 @@ void GraphRunner::submit(std::string jobId, std::string workflowId, std::string 
   impl_->changed.notify_all();
 }
 
-bool GraphRunner::cancel(const std::string& jobId) {
+bool GraphRunner::Impl::cancelJobById(const std::string& jobId) {
   std::shared_ptr<Job> queued;
   {
-    std::lock_guard lock(impl_->mutex);
-    if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
-      if (!impl_->active->cancelRequested.exchange(true)) {
+    std::lock_guard lock(mutex);
+    if (active && active->id == jobId && !active->finished) {
+      if (!active->cancelRequested.exchange(true)) {
         // The request and its deadline are published together. The loop is
         // woken after the cancel state is unlocked.
-        impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
-        if (impl_->workerLoop) impl_->workerLoop->wake();
+        cancelState.request(active->generation, Clock::now() + kCancelGrace);
+        if (workerLoop) workerLoop->wake();
       }
       return true;
     }
-    for (auto it = impl_->queue.begin(); it != impl_->queue.end(); ++it) {
+    for (auto it = queue.begin(); it != queue.end(); ++it) {
       if ((*it)->id == jobId) {
         queued = std::move(*it);
-        impl_->queue.erase(it);
+        queue.erase(it);
         queued->cancelRequested = true;
         queued->finished = true;
         break;
@@ -1243,6 +1413,8 @@ bool GraphRunner::cancel(const std::string& jobId) {
   }
   return false;
 }
+
+bool GraphRunner::cancel(const std::string& jobId) { return impl_->cancelJobById(jobId); }
 
 bool GraphRunner::updateNodeProperties(const std::string& jobId, const std::string& nodeId,
                                        const std::string& propertiesJson) {
@@ -1336,6 +1508,11 @@ bool GraphRunner::cancelCall(uint64_t callId) {
     }
   }
   return false;
+}
+
+std::unique_ptr<LiveSession> GraphRunner::openLive(LiveOptions options, std::string* error) {
+  impl_->reapRetiredThreads();
+  return detail::openLiveSession(*impl_, std::move(options), error);
 }
 
 int GraphRunner::contextLoads() const {

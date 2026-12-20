@@ -41,6 +41,10 @@ uint32_t nt_rt_audio_sample_rate(const nt_rt_audio_engine* engine);
 uint32_t nt_rt_audio_quantum(const nt_rt_audio_engine* engine);
 uint32_t nt_rt_audio_channels(const nt_rt_audio_engine* engine);
 uint32_t nt_rt_audio_sink_count(const nt_rt_audio_engine* engine);
+// Index of the first sink with kind == "device", or -1 when the plan has no
+// device playback sink (e.g. tap-only analysis plans; A8/S8).
+int32_t nt_rt_audio_playback_sink_index(const nt_rt_audio_engine* engine);
+uint32_t nt_rt_audio_sink_is_device(const nt_rt_audio_engine* engine, uint32_t sink_index);
 uint32_t nt_rt_audio_node_count(const nt_rt_audio_engine* engine);
 uint32_t nt_rt_audio_param_count(const nt_rt_audio_engine* engine);
 const uint32_t* nt_rt_audio_param_slot_ids(const nt_rt_audio_engine* engine);
