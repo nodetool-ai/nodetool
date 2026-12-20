@@ -20553,10 +20553,8 @@
       "downloadLabel": "Download {{title}}",
       "retake": "Retake with the same settings",
       "retakeLabel": "Retake {{title}} with the same settings",
-      "sendToTimeline": "Send to timeline",
       "sendToTimelineLabel": "Send {{title}} to a timeline",
       "openAsWorkflow": "Open as workflow",
-      "openAsWorkflowLabel": "Open {{title}} as a workflow",
       "loadFailed": "Could not load the result: {{reason}}",
       "downloaded": "Downloaded {{name}}",
       "downloadFailed": "Could not download: {{reason}}",
@@ -20571,7 +20569,6 @@
         "retake": "Change this clip",
         "extend": "Extend this clip"
       },
-      "openInSketch": "Open in sketch",
       "reusePrompt": "Reuse prompt",
       "sketchTitle": "Created picture",
       "keyRejected": "The provider rejected the API key. Check it in Settings → Models & providers."

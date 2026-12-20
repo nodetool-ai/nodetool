@@ -20553,10 +20553,8 @@
       "downloadLabel": "डाउनलोड करें {{title}}",
       "retake": "उसी सेटिंग के साथ वापस लेना",
       "retakeLabel": "रीटेक {{title}} समान सेटिंग्स के साथ",
-      "sendToTimeline": "समयरेखा में भेजें",
       "sendToTimelineLabel": "भेजें {{title}} एक समयरेखा के लिए",
       "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें",
-      "openAsWorkflowLabel": "खोलें {{title}} वर्कफ़्लो के रूप में",
       "loadFailed": "परिणाम लोड नहीं कर सकता: {{reason}}",
       "downloaded": "डाउनलोड {{name}}",
       "downloadFailed": "डाउनलोड नहीं किया जा सकता: {{reason}}",
@@ -20571,7 +20569,6 @@
         "retake": "यह क्लिप बदलें",
         "extend": "यह क्लिप बढ़ाएँ"
       },
-      "openInSketch": "स्केच में खोलें",
       "reusePrompt": "प्रॉम्प्ट दोबारा इस्तेमाल करें",
       "sketchTitle": "बनाई गई इमेज",
       "keyRejected": "प्रदाता ने API कुंजी अस्वीकार कर दी। इसे सेटिंग्स → मॉडल और प्रदाता में जाँचें।"

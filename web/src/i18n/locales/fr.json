@@ -20866,10 +20866,8 @@
       "downloadLabel": "Télécharger {{title}}",
       "retake": "Reprendre avec les mêmes paramètres",
       "retakeLabel": "Reprenez {{title}} avec les mêmes paramètres",
-      "sendToTimeline": "Envoyer à la chronologie",
       "sendToTimelineLabel": "Envoyer {{title}} à une chronologie",
       "openAsWorkflow": "Ouvrir en tant que workflow",
-      "openAsWorkflowLabel": "Ouvrez {{title}} en tant que flux de travail",
       "loadFailed": "Impossible de charger le résultat : {{reason}}",
       "downloaded": "Téléchargé {{name}}",
       "downloadFailed": "Impossible de télécharger : {{reason}}",
@@ -20884,7 +20882,6 @@
         "retake": "Changer ce clip",
         "extend": "Prolonger ce clip"
       },
-      "openInSketch": "Ouvrir dans le croquis",
       "reusePrompt": "Réutiliser le prompt",
       "sketchTitle": "Image créée",
       "keyRejected": "Le fournisseur a refusé la clé API. Vérifiez-la dans Paramètres → Modèles et fournisseurs."

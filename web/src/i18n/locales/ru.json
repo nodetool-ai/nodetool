@@ -21181,10 +21181,8 @@
       "downloadLabel": "Скачать {{title}}",
       "retake": "Повторить с теми же настройками",
       "retakeLabel": "Повторить {{title}} с теми же настройками",
-      "sendToTimeline": "Отправить на таймлайн",
       "sendToTimelineLabel": "Отправить {{title}} на таймлайн",
       "openAsWorkflow": "Открыть как воркфлоу",
-      "openAsWorkflowLabel": "Открыть {{title}} как воркфлоу",
       "loadFailed": "Не удалось загрузить результат: {{reason}}",
       "downloaded": "Скачано: {{name}}",
       "downloadFailed": "Не удалось скачать: {{reason}}",
@@ -21199,7 +21197,6 @@
         "retake": "Переделать этот клип",
         "extend": "Продлить этот клип"
       },
-      "openInSketch": "Открыть в скетче",
       "reusePrompt": "Использовать промпт снова",
       "sketchTitle": "Созданное изображение",
       "keyRejected": "Поставщик отклонил API-ключ. Проверьте его в разделе Настройки → Модели и поставщики."

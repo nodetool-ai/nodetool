@@ -20553,10 +20553,8 @@
       "downloadLabel": "下载 {{title}}",
       "retake": "用相同设置重拍",
       "retakeLabel": "用相同设置重拍 {{title}}",
-      "sendToTimeline": "发送到时间线",
       "sendToTimelineLabel": "将 {{title}} 发送到时间线",
       "openAsWorkflow": "作为工作流打开",
-      "openAsWorkflowLabel": "将 {{title}} 作为工作流打开",
       "loadFailed": "无法加载结果：{{reason}}",
       "downloaded": "已下载 {{name}}",
       "downloadFailed": "无法下载：{{reason}}",
@@ -20571,7 +20569,6 @@
         "retake": "修改这个片段",
         "extend": "延长这个片段"
       },
-      "openInSketch": "在草图中打开",
       "reusePrompt": "重用提示词",
       "sketchTitle": "创建的图片",
       "keyRejected": "服务商拒绝了 API 密钥。请在 设置 → 模型和服务商 中检查。"

@@ -20553,10 +20553,8 @@
       "downloadLabel": "Last ned {{title}}",
       "retake": "Ta på nytt med de samme innstillingene",
       "retakeLabel": "Ta {{title}} på nytt med de samme innstillingene",
-      "sendToTimeline": "Send til tidslinjen",
       "sendToTimelineLabel": "Send {{title}} til en tidslinje",
       "openAsWorkflow": "Åpne som arbeidsflyt",
-      "openAsWorkflowLabel": "Åpne {{title}} som en arbeidsflyt",
       "loadFailed": "Kunne ikke laste inn resultatet: {{reason}}",
       "downloaded": "Lastet ned {{name}}",
       "downloadFailed": "Kunne ikke laste ned: {{reason}}",
@@ -20571,7 +20569,6 @@
         "retake": "Endre dette klippet",
         "extend": "Forleng dette klippet"
       },
-      "openInSketch": "Åpne i skisse",
       "reusePrompt": "Bruk prompten på nytt",
       "sketchTitle": "Laget bilde",
       "keyRejected": "Leverandøren avviste API-nøkkelen. Sjekk den under Innstillinger → Modeller og leverandører."

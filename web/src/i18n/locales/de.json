@@ -20553,10 +20553,8 @@
       "downloadLabel": "{{title}} herunterladen",
       "retake": "Mit denselben Einstellungen wiederholen",
       "retakeLabel": "{{title}} mit denselben Einstellungen wiederholen",
-      "sendToTimeline": "An Timeline senden",
       "sendToTimelineLabel": "{{title}} an eine Timeline senden",
       "openAsWorkflow": "Als Workflow öffnen",
-      "openAsWorkflowLabel": "{{title}} als Workflow öffnen",
       "loadFailed": "Das Ergebnis konnte nicht geladen werden: {{reason}}",
       "downloaded": "{{name}} heruntergeladen",
       "downloadFailed": "Download nicht möglich: {{reason}}",
@@ -20571,7 +20569,6 @@
         "retake": "Diesen Clip ändern",
         "extend": "Diesen Clip verlängern"
       },
-      "openInSketch": "Im Sketch öffnen",
       "reusePrompt": "Prompt wiederverwenden",
       "sketchTitle": "Erstelltes Bild",
       "keyRejected": "Der Anbieter hat den API-Schlüssel abgelehnt. Prüfen Sie ihn unter Einstellungen → Modelle und Anbieter."

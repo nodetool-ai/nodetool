@@ -63,13 +63,13 @@ import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
 import {
   applyTakeToPrompt,
-  canOpenAsWorkflow,
   generationToWorkflowGraph,
   referenceFromItem,
   retakeRequest
 } from "./createActions";
 import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
+import { editActionFor, viewerMedia } from "../assets/assetViewerModel";
 import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
 import HomeStarters from "../simple_mode/HomeStarters";
@@ -259,40 +259,27 @@ const CreateSurface = ({
         promptRef.current?.focus();
       },
       onEdit: (item) => {
-        if (canOpenAsWorkflow(item)) {
-          void (async () => {
-            try {
-              const targetProjectId = creationProjectId();
-              const workflow = await createWorkflow(targetProjectId, {
-                name: item.prompt?.slice(0, 60) || t("create_view.item.workflowName"),
-                graph: generationToWorkflowGraph(item)
-              });
-              openForegroundTab({
-                type: "workflow",
-                ref: workflow.id,
-                mode: "edit",
-                title: workflow.name,
-                projectId: targetProjectId
-              });
-            } catch (cause) {
-              fail(t("create_view.item.workflowFailed", { reason: errorText(cause) }));
-            }
-          })();
-          return;
-        }
-        if (item.kind === "video") {
-          void loadAsset(item).then((asset) => asset && editVideoAsset(asset));
-          return;
-        }
-        if (item.assetId && item.kind === "image") {
+        // Edit opens the media's own editor, the same one the viewer's Edit
+        // button opens. Open as workflow lives in More.
+        void loadAsset(item).then((asset) => {
+          const action = asset
+            ? editActionFor(asset, viewerMedia(asset, undefined, undefined))
+            : null;
+          if (!asset || !action) {
+            return;
+          }
+          if (action.kind === "video") {
+            void editVideoAsset(asset);
+            return;
+          }
           openForegroundTab({
-            type: "image",
-            ref: item.assetId,
+            type: action.tabType,
+            ref: asset.id,
             mode: "edit",
-            title: item.prompt?.slice(0, 40) || t("create_view.item.sketchTitle"),
-            projectId: creationProjectId()
+            title: item.prompt?.slice(0, 40) || action.title,
+            projectId: asset.project_id ?? creationProjectId()
           });
-        }
+        });
       },
       onDownload: (item) => {
         const assetId = item.assetId;
@@ -329,9 +316,6 @@ const CreateSurface = ({
             fail(t("create_view.retakeFailed", { reason: error.message }));
           }
         });
-      },
-      onSendToTimeline: (item) => {
-        void loadAsset(item).then((asset) => asset && editVideoAsset(asset));
       },
       onOpenAsWorkflow: (item) => {
         void (async () => {
@@ -370,18 +354,6 @@ const CreateSurface = ({
         store.clearReferences(draftId);
         store.addReferences(draftId, [reference]);
         promptRef.current?.focus();
-      },
-      onOpenInSketch: (item) => {
-        if (!item.assetId) {
-          return;
-        }
-        openForegroundTab({
-          type: "image",
-          ref: item.assetId,
-          mode: "edit",
-          title: item.prompt?.slice(0, 40) || t("create_view.item.sketchTitle"),
-          projectId: creationProjectId()
-        });
       },
       onReusePrompt: (item) => {
         if (item.prompt) {

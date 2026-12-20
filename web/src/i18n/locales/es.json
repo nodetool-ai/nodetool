@@ -20866,10 +20866,8 @@
       "downloadLabel": "Descargar {{title}}",
       "retake": "Retomar con la misma configuración",
       "retakeLabel": "Vuelva a tomar {{title}} con la misma configuración",
-      "sendToTimeline": "Enviar a la línea de tiempo",
       "sendToTimelineLabel": "Enviar {{title}} a una línea de tiempo",
       "openAsWorkflow": "Abrir como flujo de trabajo",
-      "openAsWorkflowLabel": "Abra {{title}} como flujo de trabajo",
       "loadFailed": "No se pudo cargar el resultado: {{reason}}",
       "downloaded": "Descargado {{name}}",
       "downloadFailed": "No se pudo descargar: {{reason}}",
@@ -20884,7 +20882,6 @@
         "retake": "Cambiar este clip",
         "extend": "Extender este clip"
       },
-      "openInSketch": "Abrir en el boceto",
       "reusePrompt": "Reutilizar prompt",
       "sketchTitle": "Imagen creada",
       "keyRejected": "El proveedor rechazó la clave de API. Revísala en Ajustes → Modelos y proveedores."

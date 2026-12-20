@@ -20553,10 +20553,8 @@
       "downloadLabel": "Lataa {{title}}",
       "retake": "Uusi samoilla asetuksilla",
       "retakeLabel": "Uusi {{title}} samoilla asetuksilla",
-      "sendToTimeline": "Lähetä aikajanalle",
       "sendToTimelineLabel": "Lähetä {{title}} aikajanalle",
       "openAsWorkflow": "Avaa työnkulkuna",
-      "openAsWorkflowLabel": "Avaa {{title}} työnkulkuna",
       "loadFailed": "Tulosta ei voitu ladata: {{reason}}",
       "downloaded": "{{name}} ladattu",
       "downloadFailed": "Lataus ei onnistunut: {{reason}}",
@@ -20571,7 +20569,6 @@
         "retake": "Muuta tätä leikettä",
         "extend": "Jatka tätä leikettä"
       },
-      "openInSketch": "Avaa luonnoksessa",
       "reusePrompt": "Käytä kehotetta uudelleen",
       "sketchTitle": "Luotu kuva",
       "keyRejected": "Palveluntarjoaja hylkäsi API-avaimen. Tarkista se kohdassa Asetukset → Mallit ja palveluntarjoajat."
