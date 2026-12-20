@@ -407,7 +407,7 @@ describe("a result that lands mid-edit", () => {
         .getState()
         .document.layers.find((layer) => layer.id === layerId)?.imageReference
         ?.uri
-    ).toBe("https://x.test/asset-heron.png");
+    ).toBe("asset://asset-heron");
   });
 });
 
