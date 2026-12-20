@@ -4,8 +4,7 @@ import {
   readdir,
   readFile,
   realpath,
-  stat as fsStat,
-  unlink
+  stat as fsStat
 } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -455,7 +454,7 @@ export class FileStorageAdapter implements StorageAdapter {
     // is removed. An in-place file behind the key belongs to the user and is
     // never deleted.
     try {
-      const safe = await this.safeRoot();
+      const safe = await this.rootPromise;
       return await safe.remove(rel);
     } catch {
       // Nothing was deleted, whether the object was already gone or the
