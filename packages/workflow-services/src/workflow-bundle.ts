@@ -22,14 +22,7 @@
  * (fflate + node:crypto) so it can be reused server-side and, later, in the UI.
  */
 import { createHash } from "node:crypto";
-import {
-  strFromU8,
-  strToU8,
-  Unzip,
-  UnzipInflate,
-  UnzipPassThrough,
-  zipSync
-} from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { mimeTypeForPath } from "@nodetool-ai/protocol";
 import {
   collectWorkflowAssets,
@@ -243,68 +236,36 @@ function isSafeBundleAssetFileName(name: string): boolean {
 }
 
 function unzipBundleBounded(zipBytes: Uint8Array) {
-  const entries: { [name: string]: Uint8Array } = {};
   let totalHeaderUncompressed = 0;
-  let totalActualUncompressed = 0;
   let entryCount = 0;
-  let failure: Error | null = null;
-
-  const uz = new Unzip((file) => {
-    if (failure) return;
-    entryCount += 1;
-    if (entryCount > MAX_BUNDLE_ENTRIES) {
-      failure = new Error(
-        `Bundle rejected: too many entries (limit ${MAX_BUNDLE_ENTRIES})`
-      );
-      return;
-    }
-    if (file.originalSize !== undefined && file.originalSize >= 0) {
+  const entries = unzipSync(zipBytes, {
+    filter: (file) => {
+      entryCount += 1;
+      if (entryCount > MAX_BUNDLE_ENTRIES) {
+        throw new Error(
+          `Bundle rejected: too many entries (limit ${MAX_BUNDLE_ENTRIES})`
+        );
+      }
+      if (file.originalSize < 0) {
+        throw new Error("Bundle rejected: invalid entry size");
+      }
       totalHeaderUncompressed += file.originalSize;
       if (totalHeaderUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
-        failure = new Error(
+        throw new Error(
           `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
         );
-        return;
       }
+      return true;
     }
-    const chunks: Uint8Array[] = [];
-    let entryBytes = 0;
-    file.ondata = (err, data, final) => {
-      if (failure) return;
-      if (err) {
-        failure = err;
-        return;
-      }
-      if (data && data.byteLength > 0) {
-        totalActualUncompressed += data.byteLength;
-        entryBytes += data.byteLength;
-        if (totalActualUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
-          failure = new Error(
-            `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
-          );
-          file.terminate();
-          return;
-        }
-        chunks.push(data);
-      }
-      if (final) {
-        const merged = new Uint8Array(entryBytes);
-        let offset = 0;
-        for (const chunk of chunks) {
-          merged.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        entries[file.name] = merged;
-      }
-    };
-    file.start();
   });
-  uz.register(UnzipPassThrough);
-  uz.register(UnzipInflate);
-  uz.push(zipBytes, true);
-
-  if (failure) {
-    throw failure;
+  let totalActualUncompressed = 0;
+  for (const data of Object.values(entries)) {
+    totalActualUncompressed += data.byteLength;
+    if (totalActualUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
+      throw new Error(
+        `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
+      );
+    }
   }
   return entries;
 }

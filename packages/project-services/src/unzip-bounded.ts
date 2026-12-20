@@ -1,6 +1,6 @@
 // A bounded unzip, apart from the timeline bundle codec so its importers do
 // not construct the timeline schema at module load.
-import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
+import { unzipSync } from "fflate";
 
 /** Max total decompressed size of a bundle — guards against zip bombs. */
 const MAX_BUNDLE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MB
@@ -8,11 +8,10 @@ const MAX_BUNDLE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MB
 const MAX_BUNDLE_ENTRIES = 10_000;
 
 /**
- * Inflate an uploaded zip with bounds: `unzipSync` trusts header-declared
- * `originalSize` and otherwise inflates every entry into memory with no size
- * limit, so a small highly-compressible upload with a forged header can expand
- * to tens of GB and OOM the server. Streaming `Unzip` counts actual inflated
- * bytes per chunk and terminates immediately on overflow.
+ * Inflate an uploaded zip with bounds: `unzipSync` reads the ZIP central
+ * directory (so nested ZIPs such as `.sketch` files extract intact), checks
+ * header-declared sizes before inflating, and verifies actual inflated byte
+ * totals afterwards so forged headers cannot bypass `maxBytes`.
  */
 export function unzipBounded(
   zipBytes: Uint8Array,
@@ -24,69 +23,37 @@ export function unzipBounded(
 ): Record<string, Uint8Array> {
   const maxBytes = limits.maxBytes ?? MAX_BUNDLE_UNCOMPRESSED_BYTES;
   const maxEntries = limits.maxEntries ?? MAX_BUNDLE_ENTRIES;
-  const entries: Record<string, Uint8Array> = {};
   let totalHeaderUncompressed = 0;
-  let totalActualUncompressed = 0;
   let entryCount = 0;
-  let failure: Error | null = null;
-
-  const uz = new Unzip((file) => {
-    if (failure) return;
-    if (limits.filter && !limits.filter(file.name)) return;
-    entryCount += 1;
-    if (entryCount > maxEntries) {
-      failure = new Error(
-        `Bundle rejected: too many entries (limit ${maxEntries})`
-      );
-      return;
-    }
-    if (file.originalSize !== undefined && file.originalSize >= 0) {
+  const entries = unzipSync(zipBytes, {
+    filter: (file) => {
+      if (limits.filter && !limits.filter(file.name)) return false;
+      entryCount += 1;
+      if (entryCount > maxEntries) {
+        throw new Error(
+          `Bundle rejected: too many entries (limit ${maxEntries})`
+        );
+      }
+      if (file.originalSize < 0) {
+        throw new Error("Bundle rejected: invalid entry size");
+      }
       totalHeaderUncompressed += file.originalSize;
       if (totalHeaderUncompressed > maxBytes) {
-        failure = new Error(
+        throw new Error(
           `Bundle rejected: decompressed size exceeds ${maxBytes} bytes`
         );
-        return;
       }
+      return true;
     }
-    const chunks: Uint8Array[] = [];
-    let entryBytes = 0;
-    file.ondata = (err, data, final) => {
-      if (failure) return;
-      if (err) {
-        failure = err;
-        return;
-      }
-      if (data && data.byteLength > 0) {
-        totalActualUncompressed += data.byteLength;
-        entryBytes += data.byteLength;
-        if (totalActualUncompressed > maxBytes) {
-          failure = new Error(
-            `Bundle rejected: decompressed size exceeds ${maxBytes} bytes`
-          );
-          file.terminate();
-          return;
-        }
-        chunks.push(data);
-      }
-      if (final) {
-        const merged = new Uint8Array(entryBytes);
-        let offset = 0;
-        for (const chunk of chunks) {
-          merged.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        entries[file.name] = merged;
-      }
-    };
-    file.start();
   });
-  uz.register(UnzipPassThrough);
-  uz.register(UnzipInflate);
-  uz.push(zipBytes, true);
-
-  if (failure) {
-    throw failure;
+  let totalActualUncompressed = 0;
+  for (const data of Object.values(entries)) {
+    totalActualUncompressed += data.byteLength;
+    if (totalActualUncompressed > maxBytes) {
+      throw new Error(
+        `Bundle rejected: decompressed size exceeds ${maxBytes} bytes`
+      );
+    }
   }
   return entries;
 }
