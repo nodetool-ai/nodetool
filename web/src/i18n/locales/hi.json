@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "कोर कॉम्फ्यूयूआई नोड्स के साथ कॉम्फी क्लाउड पर एक पिन्ड कॉम्फ्यूयूआई वर्कफ़्लो चला जाता है, जो प्रति 5-सेकेंड टेक में लगभग एक से दो मिनट लगते हैं। कैमरा प्रीसेट्स ने संकेत दिया। वे ज्यामितीय कैमरा नियंत्रण नहीं हैं।",
           "open": "ओपन कॉम्फ्यूयूआई वर्कफ़्लो"
-        }
+        },
+        "referencesHelp": "इस क्लिप को निर्देशित करने के लिए शॉट की स्थिर छवि या एंटिटी संदर्भ चुनें। सभी को हटाने पर क्लिप केवल प्रॉम्प्ट से बनेगी।"
       },
       "takesGallery": {
         "clips": "क्लिप्स",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "\" निकालें\"{{shot}}बोर्ड से। उत्पन्न हुआ और क्लिप आपके परिसंपत्ति पुस्तकालय में रहती हैं।",
         "generateStill": "स्टिल बनाएँ",
         "generateStillTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें",
-        "generateStillPricedTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें · लगभग {{cost}}"
+        "generateStillPricedTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें · लगभग {{cost}}",
+        "stopGeneration": "जनरेशन रोकें"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "शॉट संपादित करें",
         "play": "चलाएँ",
         "uploadStill": "स्टिल अपलोड करें",
-        "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें"
+        "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें",
+        "stopGeneration": "जनरेशन रोकें"
       },
       "shotInsertPoint": {
         "insert": "एक शॉट डालें",
@@ -10596,7 +10599,8 @@
       "editStill": "स्टिल संपादित करें",
       "closeEditStill": "स्टिल एडिटर बंद करें",
       "iterate": "क्लिप पर नया संस्करण बनाएँ…",
-      "deleteShot": "शॉट हटाएँ"
+      "deleteShot": "शॉट हटाएँ",
+      "stopGeneration": "जनरेशन रोकें"
     },
     "shotEditTable": {
       "camera": {
@@ -11237,7 +11241,24 @@
       "renderStillsCount_one": "{{count}} स्टिल रेंडर करें",
       "renderStillsCount_other": "{{count}} स्टिल रेंडर करें",
       "renderClipsCount_one": "{{count}} क्लिप रेंडर करें",
-      "renderClipsCount_other": "{{count}} क्लिप रेंडर करें"
+      "renderClipsCount_other": "{{count}} क्लिप रेंडर करें",
+      "stopGeneration": "जनरेशन रोकें",
+      "clearSelection": "चयन हटाएँ",
+      "selectionActions": "चुने गए शॉट",
+      "selectedShotsCount_one": "चुने गए शॉट: {{count}}",
+      "selectedShotsCount_other": "चुने गए शॉट: {{count}}",
+      "renderSelectedStills_one": "स्थिर छवियाँ बनाएँ ({{count}})",
+      "renderSelectedStills_other": "स्थिर छवियाँ बनाएँ ({{count}})",
+      "renderSelectedClips_one": "क्लिप बनाएँ ({{count}})",
+      "renderSelectedClips_other": "क्लिप बनाएँ ({{count}})",
+      "renderSelectedStillsTitle_one": "चुनी गई स्थिर छवियाँ बनाएँ ({{count}})",
+      "renderSelectedStillsTitle_other": "चुनी गई स्थिर छवियाँ बनाएँ ({{count}})",
+      "renderSelectedClipsTitle_one": "चुनी गई क्लिप बनाएँ ({{count}})",
+      "renderSelectedClipsTitle_other": "चुनी गई क्लिप बनाएँ ({{count}})",
+      "deleteSelectedTitle_one": "शॉट हटाएँ ({{count}})",
+      "deleteSelectedTitle_other": "शॉट हटाएँ ({{count}})",
+      "deleteSelectedDescription_one": "इस स्टोरीबोर्ड से चुने गए शॉट ({{count}}) हटाएँ? आप यह कार्रवाई वापस कर सकते हैं।",
+      "deleteSelectedDescription_other": "इस स्टोरीबोर्ड से चुने गए शॉट ({{count}}) हटाएँ? आप यह कार्रवाई वापस कर सकते हैं।"
     },
     "storyboard": {
       "errors": {

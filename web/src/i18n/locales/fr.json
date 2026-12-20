@@ -3265,7 +3265,8 @@
         "comfyWorkflow": {
           "note": "Exécute un flux de travail ComfyUI épinglé sur Comfy Cloud avec les nœuds ComfyUI principaux, ce qui prend environ une à deux minutes par prise de 5 secondes. Les préréglages de la caméra guident l'invite. Il ne s’agit pas d’un contrôle de caméra géométrique.",
           "open": "Ouvrir le flux de travail ComfyUI"
-        }
+        },
+        "referencesHelp": "Choisissez l’image fixe du plan ou des références d’entités pour guider ce clip. Si tout est désactivé, le clip est généré à partir du prompt seul."
       },
       "takesGallery": {
         "clips": "Extraits",
@@ -8549,7 +8550,8 @@
         "duration_many": "{{countLabel}} secondes",
         "generateStill": "Générer une image",
         "generateStillTooltip": "Générer une image fixe et choisir son modèle",
-        "generateStillPricedTooltip": "Générer une image fixe et choisir son modèle · env. {{cost}}"
+        "generateStillPricedTooltip": "Générer une image fixe et choisir son modèle · env. {{cost}}",
+        "stopGeneration": "Arrêter la génération"
       }
     }
   },
@@ -8602,7 +8604,8 @@
         "editShot": "Modifier le plan",
         "play": "Lire",
         "uploadStill": "Importer une image",
-        "openAsWorkflow": "Ouvrir en workflow"
+        "openAsWorkflow": "Ouvrir en workflow",
+        "stopGeneration": "Arrêter la génération"
       },
       "shotInsertPoint": {
         "insert": "Insérer une photo",
@@ -10752,7 +10755,8 @@
       "editStill": "Modifier l'image",
       "closeEditStill": "Fermer l'éditeur d'image",
       "iterate": "Itérer sur le clip…",
-      "deleteShot": "Supprimer le plan"
+      "deleteShot": "Supprimer le plan",
+      "stopGeneration": "Arrêter la génération"
     },
     "shotEditTable": {
       "camera": {
@@ -11402,7 +11406,31 @@
       "renderStillsCount_other": "Rendre {{count}} images fixes",
       "renderClipsCount_one": "Rendre {{count}} clip",
       "renderClipsCount_many": "Rendre {{count}} clips",
-      "renderClipsCount_other": "Rendre {{count}} clips"
+      "renderClipsCount_other": "Rendre {{count}} clips",
+      "stopGeneration": "Arrêter la génération",
+      "clearSelection": "Effacer la sélection",
+      "selectionActions": "Plans sélectionnés",
+      "selectedShotsCount_one": "Plans sélectionnés : {{count}}",
+      "selectedShotsCount_many": "Plans sélectionnés : {{count}}",
+      "selectedShotsCount_other": "Plans sélectionnés : {{count}}",
+      "renderSelectedStills_one": "Générer les images fixes ({{count}})",
+      "renderSelectedStills_many": "Générer les images fixes ({{count}})",
+      "renderSelectedStills_other": "Générer les images fixes ({{count}})",
+      "renderSelectedClips_one": "Générer les clips ({{count}})",
+      "renderSelectedClips_many": "Générer les clips ({{count}})",
+      "renderSelectedClips_other": "Générer les clips ({{count}})",
+      "renderSelectedStillsTitle_one": "Générer les images fixes sélectionnées ({{count}})",
+      "renderSelectedStillsTitle_many": "Générer les images fixes sélectionnées ({{count}})",
+      "renderSelectedStillsTitle_other": "Générer les images fixes sélectionnées ({{count}})",
+      "renderSelectedClipsTitle_one": "Générer les clips sélectionnés ({{count}})",
+      "renderSelectedClipsTitle_many": "Générer les clips sélectionnés ({{count}})",
+      "renderSelectedClipsTitle_other": "Générer les clips sélectionnés ({{count}})",
+      "deleteSelectedTitle_one": "Supprimer les plans ({{count}})",
+      "deleteSelectedTitle_many": "Supprimer les plans ({{count}})",
+      "deleteSelectedTitle_other": "Supprimer les plans ({{count}})",
+      "deleteSelectedDescription_one": "Retirer les plans sélectionnés ({{count}}) de ce storyboard ? Vous pouvez annuler cette action.",
+      "deleteSelectedDescription_many": "Retirer les plans sélectionnés ({{count}}) de ce storyboard ? Vous pouvez annuler cette action.",
+      "deleteSelectedDescription_other": "Retirer les plans sélectionnés ({{count}}) de ce storyboard ? Vous pouvez annuler cette action."
     },
     "storyboard": {
       "errors": {

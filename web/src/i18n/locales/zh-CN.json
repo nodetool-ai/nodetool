@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "在 Comfy Cloud 上运行固定的 ComfyUI 工作流，仅使用 ComfyUI 核心节点。每个 5 秒镜头约需一到两分钟。镜头预设用于引导提示词，并非几何镜头控制。",
           "open": "打开 ComfyUI 工作流"
-        }
+        },
+        "referencesHelp": "选择镜头的静帧或实体参考图来指导此片段的生成。取消所有选择后，将仅根据提示词生成片段。"
       },
       "takesGallery": {
         "clips": "片段",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "从故事板中移除“{{shot}}”。已生成的静帧和视频片段仍会保留在素材库中。",
         "generateStill": "生成静帧",
         "generateStillTooltip": "生成静帧并选择模型",
-        "generateStillPricedTooltip": "生成静帧并选择模型 · 约 {{cost}}"
+        "generateStillPricedTooltip": "生成静帧并选择模型 · 约 {{cost}}",
+        "stopGeneration": "停止生成"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "编辑镜头",
         "play": "播放",
         "uploadStill": "上传静帧",
-        "openAsWorkflow": "作为工作流打开"
+        "openAsWorkflow": "作为工作流打开",
+        "stopGeneration": "停止生成"
       },
       "shotInsertPoint": {
         "insert": "插入镜头",
@@ -10596,7 +10599,8 @@
       "editStill": "编辑静帧",
       "closeEditStill": "关闭静帧编辑器",
       "iterate": "继续迭代片段…",
-      "deleteShot": "删除镜头"
+      "deleteShot": "删除镜头",
+      "stopGeneration": "停止生成"
     },
     "shotEditTable": {
       "camera": {
@@ -11237,7 +11241,24 @@
       "renderStillsCount_one": "渲染 {{count}} 张静帧",
       "renderStillsCount_other": "渲染 {{count}} 张静帧",
       "renderClipsCount_one": "渲染 {{count}} 个片段",
-      "renderClipsCount_other": "渲染 {{count}} 个片段"
+      "renderClipsCount_other": "渲染 {{count}} 个片段",
+      "stopGeneration": "停止生成",
+      "clearSelection": "清除选择",
+      "selectionActions": "已选镜头",
+      "selectedShotsCount_one": "已选择 {{count}} 个镜头",
+      "selectedShotsCount_other": "已选择 {{count}} 个镜头",
+      "renderSelectedStills_one": "生成 {{count}} 张静帧",
+      "renderSelectedStills_other": "生成 {{count}} 张静帧",
+      "renderSelectedClips_one": "生成 {{count}} 个片段",
+      "renderSelectedClips_other": "生成 {{count}} 个片段",
+      "renderSelectedStillsTitle_one": "生成 {{count}} 张选定静帧",
+      "renderSelectedStillsTitle_other": "生成 {{count}} 张选定静帧",
+      "renderSelectedClipsTitle_one": "生成 {{count}} 个选定片段",
+      "renderSelectedClipsTitle_other": "生成 {{count}} 个选定片段",
+      "deleteSelectedTitle_one": "删除 {{count}} 个镜头",
+      "deleteSelectedTitle_other": "删除 {{count}} 个镜头",
+      "deleteSelectedDescription_one": "将选定的 {{count}} 个镜头从故事板中移除？此操作可以撤销。",
+      "deleteSelectedDescription_other": "将选定的 {{count}} 个镜头从故事板中移除？此操作可以撤销。"
     },
     "storyboard": {
       "errors": {

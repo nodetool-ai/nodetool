@@ -3265,7 +3265,8 @@
         "comfyWorkflow": {
           "note": "Esegue un flusso di lavoro ComfyUI bloccato su Comfy Cloud con nodi ComfyUI principali, che richiede circa uno o due minuti per ogni ripresa di 5 secondi. Le preimpostazioni della fotocamera guidano il prompt. Non sono controlli geometrici della telecamera.",
           "open": "Apri il flusso di lavoro ComfyUI"
-        }
+        },
+        "referencesHelp": "Scegli l’immagine fissa dell’inquadratura o i riferimenti delle entità per guidare questa clip. Se li disattivi tutti, la clip viene generata solo dal prompt."
       },
       "takesGallery": {
         "clips": "Clip",
@@ -8549,7 +8550,8 @@
         "duration_many": "{{countLabel}} secondi",
         "generateStill": "Genera fotogramma",
         "generateStillTooltip": "Genera un fotogramma e scegli il modello",
-        "generateStillPricedTooltip": "Genera un fotogramma e scegli il modello · circa {{cost}}"
+        "generateStillPricedTooltip": "Genera un fotogramma e scegli il modello · circa {{cost}}",
+        "stopGeneration": "Interrompi generazione"
       }
     }
   },
@@ -8602,7 +8604,8 @@
         "editShot": "Modifica inquadratura",
         "play": "Riproduci",
         "uploadStill": "Carica fotogramma",
-        "openAsWorkflow": "Apri come workflow"
+        "openAsWorkflow": "Apri come workflow",
+        "stopGeneration": "Interrompi generazione"
       },
       "shotInsertPoint": {
         "insert": "Inserisci uno scatto",
@@ -10752,7 +10755,8 @@
       "editStill": "Modifica fotogramma",
       "closeEditStill": "Chiudi editor fotogramma",
       "iterate": "Crea variante della clip…",
-      "deleteShot": "Elimina inquadratura"
+      "deleteShot": "Elimina inquadratura",
+      "stopGeneration": "Interrompi generazione"
     },
     "shotEditTable": {
       "camera": {
@@ -11402,7 +11406,31 @@
       "renderStillsCount_other": "Genera {{count}} fotogrammi",
       "renderClipsCount_one": "Genera {{count}} clip",
       "renderClipsCount_many": "Genera {{count}} clip",
-      "renderClipsCount_other": "Genera {{count}} clip"
+      "renderClipsCount_other": "Genera {{count}} clip",
+      "stopGeneration": "Interrompi generazione",
+      "clearSelection": "Cancella selezione",
+      "selectionActions": "Inquadrature selezionate",
+      "selectedShotsCount_one": "Inquadrature selezionate: {{count}}",
+      "selectedShotsCount_many": "Inquadrature selezionate: {{count}}",
+      "selectedShotsCount_other": "Inquadrature selezionate: {{count}}",
+      "renderSelectedStills_one": "Genera immagini fisse ({{count}})",
+      "renderSelectedStills_many": "Genera immagini fisse ({{count}})",
+      "renderSelectedStills_other": "Genera immagini fisse ({{count}})",
+      "renderSelectedClips_one": "Genera clip ({{count}})",
+      "renderSelectedClips_many": "Genera clip ({{count}})",
+      "renderSelectedClips_other": "Genera clip ({{count}})",
+      "renderSelectedStillsTitle_one": "Genera immagini fisse selezionate ({{count}})",
+      "renderSelectedStillsTitle_many": "Genera immagini fisse selezionate ({{count}})",
+      "renderSelectedStillsTitle_other": "Genera immagini fisse selezionate ({{count}})",
+      "renderSelectedClipsTitle_one": "Genera clip selezionate ({{count}})",
+      "renderSelectedClipsTitle_many": "Genera clip selezionate ({{count}})",
+      "renderSelectedClipsTitle_other": "Genera clip selezionate ({{count}})",
+      "deleteSelectedTitle_one": "Elimina inquadrature ({{count}})",
+      "deleteSelectedTitle_many": "Elimina inquadrature ({{count}})",
+      "deleteSelectedTitle_other": "Elimina inquadrature ({{count}})",
+      "deleteSelectedDescription_one": "Rimuovere le inquadrature selezionate ({{count}}) da questo storyboard? Puoi annullare l’operazione.",
+      "deleteSelectedDescription_many": "Rimuovere le inquadrature selezionate ({{count}}) da questo storyboard? Puoi annullare l’operazione.",
+      "deleteSelectedDescription_other": "Rimuovere le inquadrature selezionate ({{count}}) da questo storyboard? Puoi annullare l’operazione."
     },
     "storyboard": {
       "errors": {

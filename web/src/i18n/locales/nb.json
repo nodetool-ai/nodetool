@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Kjører en festet ComfyUI-arbeidsflyt på Comfy Cloud med kjerne ComfyUI-noder, som tar omtrent ett til to minutter per 5-sekunders opptak. Forhåndsinnstillinger for kameraet veileder ledeteksten. De er ikke geometrisk kamerakontroll.",
           "open": "Åpne ComfyUI arbeidsflyt"
-        }
+        },
+        "referencesHelp": "Velg stillbildet for opptaket eller entitetsreferanser for å styre klippet. Hvis du fjerner alle valg, genereres klippet bare fra ledeteksten."
       },
       "takesGallery": {
         "clips": "Klipp",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt.",
         "generateStill": "Generer stillbilde",
         "generateStillTooltip": "Generer et stillbilde og velg modell",
-        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}"
+        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}",
+        "stopGeneration": "Stopp generering"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Rediger bildeutsnitt",
         "play": "Spill av",
         "uploadStill": "Last opp stillbilde",
-        "openAsWorkflow": "Åpne som arbeidsflyt"
+        "openAsWorkflow": "Åpne som arbeidsflyt",
+        "stopGeneration": "Stopp generering"
       },
       "shotInsertPoint": {
         "insert": "Sett inn et skudd",
@@ -10596,7 +10599,8 @@
       "editStill": "Rediger stillbilde",
       "closeEditStill": "Lukk stillbilde-editor",
       "iterate": "Videreutvikle klipp…",
-      "deleteShot": "Slett bildeutsnitt"
+      "deleteShot": "Slett bildeutsnitt",
+      "stopGeneration": "Stopp generering"
     },
     "shotEditTable": {
       "camera": {
@@ -11237,7 +11241,24 @@
       "renderStillsCount_one": "Rendrer {{count}} stillbilde",
       "renderStillsCount_other": "Rendrer {{count}} stillbilder",
       "renderClipsCount_one": "Rendrer {{count}} klipp",
-      "renderClipsCount_other": "Rendrer {{count}} klipp"
+      "renderClipsCount_other": "Rendrer {{count}} klipp",
+      "stopGeneration": "Stopp generering",
+      "clearSelection": "Fjern markering",
+      "selectionActions": "Valgte opptak",
+      "selectedShotsCount_one": "Valgte opptak: {{count}}",
+      "selectedShotsCount_other": "Valgte opptak: {{count}}",
+      "renderSelectedStills_one": "Generer stillbilder ({{count}})",
+      "renderSelectedStills_other": "Generer stillbilder ({{count}})",
+      "renderSelectedClips_one": "Generer klipp ({{count}})",
+      "renderSelectedClips_other": "Generer klipp ({{count}})",
+      "renderSelectedStillsTitle_one": "Generer valgte stillbilder ({{count}})",
+      "renderSelectedStillsTitle_other": "Generer valgte stillbilder ({{count}})",
+      "renderSelectedClipsTitle_one": "Generer valgte klipp ({{count}})",
+      "renderSelectedClipsTitle_other": "Generer valgte klipp ({{count}})",
+      "deleteSelectedTitle_one": "Slett opptak ({{count}})",
+      "deleteSelectedTitle_other": "Slett opptak ({{count}})",
+      "deleteSelectedDescription_one": "Fjerne valgte opptak ({{count}}) fra storyboardet? Du kan angre dette.",
+      "deleteSelectedDescription_other": "Fjerne valgte opptak ({{count}}) fra storyboardet? Du kan angre dette."
     },
     "storyboard": {
       "errors": {

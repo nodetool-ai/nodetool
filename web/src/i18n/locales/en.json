@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Runs a pinned ComfyUI workflow on Comfy Cloud with core ComfyUI nodes, which takes about one to two minutes per 5-second take. Camera presets guide the prompt. They are not geometric camera control.",
           "open": "Open ComfyUI workflow"
-        }
+        },
+        "referencesHelp": "Choose the shot still or entity references to guide this clip. Turning all off renders from the prompt alone."
       },
       "takesGallery": {
         "clips": "Clips",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Remove “{{shot}}” from the board. Generated stills and clips stay in your asset library.",
         "generateStill": "Generate still",
         "generateStillTooltip": "Generate a still and pick its model",
-        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}"
+        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}",
+        "stopGeneration": "Stop generation"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Edit shot",
         "play": "Play",
         "uploadStill": "Upload still",
-        "openAsWorkflow": "Open as workflow"
+        "openAsWorkflow": "Open as workflow",
+        "stopGeneration": "Stop generation"
       },
       "shotInsertPoint": {
         "insert": "Insert a shot",
@@ -10596,7 +10599,8 @@
       "editStill": "Edit still",
       "closeEditStill": "Close still editor",
       "iterate": "Iterate on clip…",
-      "deleteShot": "Delete shot"
+      "deleteShot": "Delete shot",
+      "stopGeneration": "Stop generation"
     },
     "shotEditTable": {
       "camera": {
@@ -11237,7 +11241,24 @@
       "renderStillsCount_one": "Render {{count}} still",
       "renderStillsCount_other": "Render {{count}} stills",
       "renderClipsCount_one": "Render {{count}} clip",
-      "renderClipsCount_other": "Render {{count}} clips"
+      "renderClipsCount_other": "Render {{count}} clips",
+      "stopGeneration": "Stop generation",
+      "clearSelection": "Clear selection",
+      "selectionActions": "Selected shots",
+      "selectedShotsCount_one": "{{count}} shot selected",
+      "selectedShotsCount_other": "{{count}} shots selected",
+      "renderSelectedStills_one": "Render {{count}} still",
+      "renderSelectedStills_other": "Render {{count}} stills",
+      "renderSelectedClips_one": "Render {{count}} clip",
+      "renderSelectedClips_other": "Render {{count}} clips",
+      "renderSelectedStillsTitle_one": "Render {{count}} selected still",
+      "renderSelectedStillsTitle_other": "Render {{count}} selected stills",
+      "renderSelectedClipsTitle_one": "Render {{count}} selected clip",
+      "renderSelectedClipsTitle_other": "Render {{count}} selected clips",
+      "deleteSelectedTitle_one": "Delete {{count}} shot",
+      "deleteSelectedTitle_other": "Delete {{count}} shots",
+      "deleteSelectedDescription_one": "Remove the {{count}} selected shot from this storyboard? You can undo this.",
+      "deleteSelectedDescription_other": "Remove the {{count}} selected shots from this storyboard? You can undo this."
     },
     "storyboard": {
       "errors": {
