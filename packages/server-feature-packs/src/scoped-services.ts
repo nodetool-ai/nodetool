@@ -1,7 +1,63 @@
-import { assertSafePublicHttpsUrl } from '@nodetool-ai/runtime-core';
+import { lookup } from 'node:dns/promises';
+import { assertSafePublicHttpsUrl, isSafePublicHttpsUrl } from '@nodetool-ai/runtime-core';
 import type { ProcessingContext } from '@nodetool-ai/runtime';
 import { FeatureNotInstalledError } from '@nodetool-ai/server-features';
 import { z } from 'zod';
+
+function isHostBrowserEnabled(): boolean {
+  if (typeof process === 'undefined') { return true; }
+  const profile = process.env.NODETOOL_NODE_PROFILE?.trim().toLowerCase();
+  if (profile === 'cloud') { return false; }
+  if (profile) { return true; }
+  return process.env.NODETOOL_ENV?.trim().toLowerCase() !== 'production';
+}
+
+interface CdpInterceptClient {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  on(event: string, listener: (params: Record<string, unknown>) => void): void;
+}
+
+function isCdpInterceptClient(client: unknown): client is CdpInterceptClient {
+  return (
+    typeof client === 'object' &&
+    client !== null &&
+    'send' in client &&
+    typeof client.send === 'function' &&
+    'on' in client &&
+    typeof client.on === 'function'
+  );
+}
+
+async function isSafePublicBrowserRequestUrl(rawUrl: string): Promise<boolean> {
+  if (rawUrl === 'about:blank' || rawUrl.startsWith('data:')) {
+    return true;
+  }
+  if (!isSafePublicHttpsUrl(rawUrl)) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
+  try {
+    const records = await lookup(hostname, { all: true, verbatim: true });
+    if (records.length === 0) {
+      return false;
+    }
+    return records.every((record) => {
+      const hostLiteral = record.address.includes(':') ? `[${record.address}]` : record.address;
+      return isSafePublicHttpsUrl(`https://${hostLiteral}/`);
+    });
+  } catch {
+    return false;
+  }
+}
 
 /** Each call must create a fresh isolated browser session, never a shared signed-in page. */
 export interface ScopedBrowserSession {
@@ -162,6 +218,11 @@ export function isolatedBrowserService<Client>(runtime: {
 }): NonNullable<ScopedPackServices['openBrowser']> {
   return async context => {
     context.signal?.throwIfAborted();
+    if (!isHostBrowserEnabled()) {
+      throw new Error(
+        'Screenshots are not available on this deployment. Taking one launches a browser on the server, so it is offered only where the machine belongs to its user.'
+      );
+    }
     // No port or shared profile is accepted from the workflow.
     const session = await runtime.launchBrowser();
     let closing: Promise<void> | undefined;
@@ -170,6 +231,27 @@ export function isolatedBrowserService<Client>(runtime: {
     context.signal?.addEventListener('abort', onAbort, {once:true});
     try {
       context.signal?.throwIfAborted();
+      if (isCdpInterceptClient(session.client)) {
+        const cdp = session.client;
+        cdp.on('Fetch.requestPaused', (params) => {
+          const requestId = typeof params.requestId === 'string' ? params.requestId : '';
+          const request = typeof params.request === 'object' && params.request !== null
+            ? (params.request as Record<string, unknown>)
+            : null;
+          const requestUrl = request && typeof request.url === 'string' ? request.url : '';
+          if (!requestId) { return; }
+          void isSafePublicBrowserRequestUrl(requestUrl)
+            .then((safe) =>
+              safe
+                ? cdp.send('Fetch.continueRequest', { requestId })
+                : cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+            )
+            .catch(() => {
+              /* Browser session may have closed before the reply completed. */
+            });
+        });
+        await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+      }
       const page = await runtime.CdpPage.create(session.client, {width:1280,height:900});
       context.signal?.throwIfAborted();
       return {

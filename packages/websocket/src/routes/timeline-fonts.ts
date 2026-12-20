@@ -154,7 +154,13 @@ const timelineFontRoutes: FastifyPluginAsync<RouteOptions> = async (
   app.get<{ Params: { family: string }; Querystring: { weights?: string } }>(
     "/api/assets/packages/timeline/fonts/google/:family/css",
     async (req, reply) => {
-      const family = decodeURIComponent(req.params.family).trim();
+      let family: string;
+      try {
+        family = decodeURIComponent(req.params.family).trim();
+      } catch {
+        await reply.status(400).send({ error: "Invalid font family encoding" });
+        return;
+      }
       if (family === "") {
         await reply.status(404).send({ error: "Not found" });
         return;

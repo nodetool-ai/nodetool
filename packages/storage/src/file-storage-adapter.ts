@@ -451,13 +451,12 @@ export class FileStorageAdapter implements StorageAdapter {
     } catch {
       return false;
     }
-    const abs = resolve(this.rootDir, rel);
-    if (!isWithinRoot(this.rootDir, abs)) return false;
-    // Only the object under the root is removed. An in-place file behind the
-    // key belongs to the user and is never deleted.
+    // Only a regular file under the root (with no symlinked parent directories)
+    // is removed. An in-place file behind the key belongs to the user and is
+    // never deleted.
     try {
-      await unlink(abs);
-      return true;
+      const safe = await this.safeRoot();
+      return await safe.remove(rel);
     } catch {
       // Nothing was deleted, whether the object was already gone or the
       // unlink was refused.

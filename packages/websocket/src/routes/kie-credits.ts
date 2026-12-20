@@ -1,4 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
+import {
+  CLOUD_PROFILE_ENV,
+  NODE_ENV_VAR,
+  isCloudProfileActive
+} from "@nodetool-ai/protocol";
 import { Secret } from "@nodetool-ai/models";
 import { readCredentialEnv } from "@nodetool-ai/runtime";
 import {
@@ -46,8 +51,9 @@ function kieErrorDetail(data: KieCreditsJson, httpStatus: number): string {
 }
 
 const kieCreditsRoute: FastifyPluginAsync = async (app) => {
-  app.get("/api/kie/credits", async (_req, reply) => {
-    const secret = await Secret.find("1", "KIE_API_KEY");
+  app.get("/api/kie/credits", async (req, reply) => {
+    const userId = req.userId ?? "1";
+    const secret = await Secret.find(userId, "KIE_API_KEY");
     let apiKey: string | null = null;
     if (secret) {
       try {
@@ -56,7 +62,13 @@ const kieCreditsRoute: FastifyPluginAsync = async (app) => {
         console.error("[kie-credits] decryption failed:", err);
       }
     }
-    apiKey ??= readCredentialEnv("KIE_API_KEY") ?? null;
+    const cloudProfile = isCloudProfileActive(
+      process.env[CLOUD_PROFILE_ENV],
+      process.env[NODE_ENV_VAR]
+    );
+    if (!cloudProfile) {
+      apiKey ??= readCredentialEnv("KIE_API_KEY") ?? null;
+    }
 
     if (!apiKey) {
       console.info("[kie-credits] no KIE_API_KEY (db secret or env); returning 204");

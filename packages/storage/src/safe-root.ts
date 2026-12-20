@@ -8,6 +8,7 @@ import {
   realpath,
   rename,
   rm,
+  unlink,
   type FileHandle
 } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -83,6 +84,11 @@ export interface SafeRoot {
    * root; one that leaves it throws.
    */
   exists(relativePath: string): Promise<boolean>;
+  /**
+   * Remove a regular file under the root. Rejects symlinked parent directories
+   * or targets outside the root. Returns false when the path does not exist.
+   */
+  remove(relativePath: string): Promise<boolean>;
 }
 
 export type SafeRootErrorCode =
@@ -348,6 +354,42 @@ class SafeRootImpl implements SafeRoot {
 
   async exists(relativePath: string): Promise<boolean> {
     return (await this.walk(this.segments(relativePath), true)).exists;
+  }
+
+  async remove(relativePath: string): Promise<boolean> {
+    const parts = this.segments(relativePath);
+    const parentParts = parts.slice(0, -1);
+    const name = parts[parts.length - 1]!;
+    const parentWalk =
+      parentParts.length > 0
+        ? await this.walk(parentParts, false)
+        : { path: this.dir, exists: true };
+    if (!parentWalk.exists) return false;
+    const realParent = await realpath(parentWalk.path);
+    if (!isInside(this.dir, realParent)) {
+      throw new SafeRootError("outside-root", "parent directory escapes the root");
+    }
+    const target = join(realParent, name);
+    let info;
+    try {
+      info = await lstat(target);
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+    if (info.isSymbolicLink()) {
+      throw new SafeRootError("symlink", "refusing to delete symlink");
+    }
+    if (!info.isFile()) {
+      throw new SafeRootError("not-file", "not a file");
+    }
+    try {
+      await unlink(target);
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
   }
 
   async write(relativePath: string, data: Uint8Array): Promise<void> {

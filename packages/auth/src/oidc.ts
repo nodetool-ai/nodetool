@@ -623,7 +623,14 @@ export class OidcClient {
           "The identity provider sent no verified email address, which OIDC_ALLOWED_DOMAINS requires"
         );
       }
-      const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+      const at = email.lastIndexOf("@");
+      if (at <= 0 || at === email.length - 1) {
+        throw new OidcSignInError(
+          "not_allowed",
+          `Email address "${email}" is not valid for OIDC_ALLOWED_DOMAINS`
+        );
+      }
+      const domain = email.slice(at + 1).toLowerCase();
       if (!allowedDomains.includes(domain)) {
         throw new OidcSignInError(
           "not_allowed",

@@ -241,6 +241,8 @@ function headerText(value: IncomingHttpHeaders[string]): string | undefined {
  * (WHATWG URL) normalizes dot segments like `/a/../b` — which S3 treats as a
  * literal key — so those requests bypass fetch entirely.
  */
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
 function rawPathRequest(input: {
   protocol: "http:" | "https:";
   host: string;
@@ -248,6 +250,7 @@ function rawPathRequest(input: {
   method: string;
   headers: Record<string, string>;
   body?: Uint8Array;
+  timeoutMs?: number;
 }): Promise<Response> {
   const requestFn = input.protocol === "http:" ? httpRequest : httpsRequest;
   const colon = input.host.lastIndexOf(":");
@@ -294,6 +297,10 @@ function rawPathRequest(input: {
       res.on("error", reject);
     });
     req.on("error", reject);
+    const timeoutMs = input.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`S3 request timed out after ${timeoutMs}ms`));
+    });
     if (input.body) req.write(input.body);
     req.end();
   });
@@ -393,7 +400,8 @@ export class S3Client implements S3Api {
     }
     const fetchInit: RequestInit = {
       method: init.method,
-      headers: init.headers
+      headers: init.headers,
+      signal: AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS)
     };
     if (init.body) {
       fetchInit.body = new Uint8Array(init.body);

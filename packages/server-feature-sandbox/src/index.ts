@@ -15,7 +15,7 @@ function isString<T>(value: T): value is T & string {
 }
 
 function isNumber<T>(value: T): value is T & number {
-  return typeof value === "number";
+  return typeof value === "number" && Number.isFinite(value);
 }
 
 /** Explicitly installed QuickJS execution. Host JavaScript is never a fallback. */
@@ -54,25 +54,28 @@ export function createSandboxFeature(
                 modern || hasReturnStatement(inputs.code)
                   ? inputs.code
                   : wrapImplicitReturn(inputs.code);
-              const declaredSecrets = Array.isArray(inputs.secrets)
+              const hasDeclaredSecrets = Array.isArray(inputs.secrets);
+              const declaredSecrets = hasDeclaredSecrets
                 ? inputs.secrets.filter(
                     (value): value is string =>
                       isString(value) && value.length > 0
                   )
                 : [];
-              const timeoutSeconds = isNumber(inputs.timeout)
-                ? inputs.timeout
-                : 30;
-              const maxResponseMB = isNumber(inputs.max_response_mb)
-                ? inputs.max_response_mb
-                : 1;
+              const timeoutSeconds =
+                isNumber(inputs.timeout) && inputs.timeout > 0
+                  ? inputs.timeout
+                  : 30;
+              const maxResponseMB =
+                isNumber(inputs.max_response_mb) && inputs.max_response_mb > 0
+                  ? inputs.max_response_mb
+                  : 1;
               const hostScope = options.limits?.secretScope;
               const secretScope =
                 hostScope == null
-                  ? declaredSecrets.length > 0
+                  ? hasDeclaredSecrets
                     ? declaredSecrets
                     : null
-                  : declaredSecrets.length > 0
+                  : hasDeclaredSecrets
                     ? declaredSecrets.filter((name) => hostScope.includes(name))
                     : hostScope;
               const requestedResponseBytes = maxResponseMB * 1024 * 1024;

@@ -637,7 +637,7 @@ async function dispatchRpc(
 ): Promise<unknown> {
   let current: unknown = table;
   for (const segment of path) {
-    if (!isObjectLike(current)) {
+    if (!isObjectLike(current) || !Object.hasOwn(current, segment)) {
       throw new Error(`no sandbox bridge at ${path.join(".")}`);
     }
     current = (current as Record<string, unknown>)[segment];
