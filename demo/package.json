@@ -93,7 +93,9 @@
     "studio:nodeshero": "remotion studio src/nodeshero/index.tsx",
     "render:nodeshero": "remotion render src/nodeshero/index.tsx NodesHero out/nodes-hero.mp4 --concurrency=4 --crf=16",
     "studio:showcase": "remotion studio src/showcase/index.tsx",
-    "render:showcase": "remotion render src/showcase/index.tsx NewDesignShowcase out/new-design-showcase.mp4 --concurrency=4 --crf=16 --muted"
+    "render:showcase": "remotion render src/showcase/index.tsx NewDesignShowcase out/new-design-showcase.mp4 --concurrency=4 --crf=16 --muted",
+    "studio:beatsheet": "remotion studio src/beatsheetdemo/index.tsx",
+    "render:beatsheet": "remotion render src/beatsheetdemo/index.tsx BeatSheetDemo out/beat-sheet-demo.mp4 --concurrency=4 --crf=18 --muted"
   },
   "dependencies": {
     "@remotion/bundler": "^4.0.481",

@@ -23,8 +23,8 @@ export const contentDates: {
       "hash": "4bfc62ca95d49f37"
     },
     "/ai-video-editor": {
-      "date": "2026-11-28",
-      "hash": "e23aae9808651f4e"
+      "date": "2026-12-20",
+      "hash": "add5f0d69473776d"
     },
     "/ai-image-editor": {
       "date": "2026-11-26",
@@ -47,8 +47,8 @@ export const contentDates: {
       "hash": "7c6bd74af52c0843"
     },
     "/storyboards": {
-      "date": "2026-11-21",
-      "hash": "a732ef5f361741a4"
+      "date": "2026-12-20",
+      "hash": "d01f34601af23f0e"
     },
     "/storyboards/bowl-time": {
       "date": "2026-10-06",

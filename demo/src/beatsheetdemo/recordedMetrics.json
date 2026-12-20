@@ -1,0 +1,54 @@
+{
+  "clips": {
+    "clip-01a-idea": {
+      "file": "clip-01a-idea.mp4",
+      "durationSec": 5.733333,
+      "marks": {
+        "idea_start": 0,
+        "idea_end": 5.702
+      }
+    },
+    "clip-01b-setup-beats": {
+      "file": "clip-01b-setup-beats.mp4",
+      "durationSec": 18.7,
+      "marks": {
+        "setup_beats_ready": 0,
+        "setup_refs_ready": 6.067,
+        "refs_suggested": 8.567,
+        "refs_created": 15.302,
+        "setup_refs_done": 18.709
+      }
+    },
+    "clip-02-beatsheet": {
+      "file": "clip-02-beatsheet.mp4",
+      "durationSec": 14.4,
+      "marks": {
+        "beats_rest": 0,
+        "beats_hover": 2.518,
+        "beats_pin": 4.924,
+        "beats_editor_open": 7.548,
+        "beats_edited": 13.272
+      }
+    },
+    "clip-03-livesync": {
+      "file": "clip-03-livesync.mp4",
+      "durationSec": 13.433333,
+      "marks": {
+        "sync_start_beats": 0.005,
+        "sync_board_visible": 3.123,
+        "sync_shot_open": 7.147,
+        "sync_back_to_beats": 12.549
+      }
+    },
+    "clip-04-cut": {
+      "file": "clip-04-cut.mp4",
+      "durationSec": 9.866667,
+      "marks": {
+        "cut_board_before": 0,
+        "cut_loaded": 3.512,
+        "cut_playing": 8.24,
+        "cut_end": 9.86
+      }
+    }
+  }
+}

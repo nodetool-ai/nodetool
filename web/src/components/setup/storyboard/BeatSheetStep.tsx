@@ -106,7 +106,9 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
             disabled={readOnly || rewriting || brief.trim().length === 0}
             onClick={onRewrite}
           >
-            {t("pass3_11.storyboard.review.rewriteFromBrief")}
+            {t("pass3_11.storyboard.review.actions.rewriteFromBrief", {
+              defaultValue: "Rewrite from brief"
+            })}
           </EditorButton>
           {model && (
             <Suspense fallback={null}>
@@ -175,7 +177,9 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
 
       <Box sx={{ maxWidth: REVIEW_CONTENT_WIDTH, width: "100%" }}>
         <TextInput
-          label={t("pass3_11.storyboard.review.titleLabel")}
+          label={t("screens4_20.storyboardBoard.titleLabel", {
+            defaultValue: "Title"
+          })}
           value={title}
           disabled={readOnly}
           onChange={(e) => setTitle(boardId, e.target.value)}

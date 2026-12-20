@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowDown } from "lucide-react";
 import MarketingPageShell from "@/components/MarketingPageShell";
+import HeroDemoPlayer from "@/components/HeroDemoPlayer";
 import JsonLd from "@/components/JsonLd";
 import { StoryboardCard } from "@/components/storyboards/StoryboardCard";
 import {
@@ -14,24 +15,24 @@ import PageUpdated from "@/components/PageUpdated";
 import FaqSection from "@/components/FaqSection";
 import { languageAlternates } from "@/i18n/routes";
 
-// Checked against docs/storyboard-editor.md (Direct a screenplay, Render
-// stills and clips, Takes, Change a still, Assemble a timeline, Assistant).
+// Checked against docs/storyboard-editor.md (Beat sheet, references,
+// render stills and clips, takes, assemble a timeline, assistant).
 const EDITOR_STEPS = [
   {
-    title: "Direct a brief",
-    body: "Write the film in a sentence or two, add style and entities, and press Direct. The screenplay model writes the scenes and shots."
+    title: "Outline the beat sheet",
+    body: "Start from a brief and break the film into timed beats before rendering anything. Edit beats inline, adjust durations, and hover any beat or reference to check continuity."
   },
   {
-    title: "Render each shot",
-    body: "Render stills and clips for the whole board or one shot, on the model you pick, with the estimated price shown before you confirm."
+    title: "Lock recurring references",
+    body: "Pull characters, locations, props, and styles straight from the beats and lock their reference images so every shot shares the same cast and look."
   },
   {
-    title: "Keep every take",
-    body: "Each render adds a take. Pick the current one, edit a still from a prompt, paint an area to change, upscale, or reframe."
+    title: "Sync the board and render takes",
+    body: "Edits sync both ways between the beat sheet and the shot board. Render stills first, animate the approved ones on your chosen model, and keep every take."
   },
   {
-    title: "Cut the timeline",
-    body: "Create timeline turns the current stills and clips into a timeline where you can trim, split, and export."
+    title: "Cut the linked timeline",
+    body: "Switch to Cut or click Create timeline to turn the current stills and clips into a multi-track timeline where you can trim, play back, and sync shot changes."
   }
 ];
 
@@ -148,6 +149,16 @@ export default function StoryboardsPage() {
               </li>
             ))}
           </ol>
+        </div>
+        <div className="mx-auto mt-14 max-w-7xl px-6 lg:px-8">
+          <div className="overflow-hidden rounded-2xl border border-slate-700/70 bg-slate-900/80 p-1.5 shadow-2xl shadow-black/40 ring-1 ring-white/5">
+            <HeroDemoPlayer
+              mediaBase="/beat-sheet-demo"
+              priority={false}
+              alt="Walkthrough of the NodeTool storyboard editor: outlining a beat sheet from a brief, locking recurring references, editing beats inline with live board sync, and opening the linked cut timeline"
+              caption="A 63-second capture of the storyboard editor: turn a brief into a beat sheet, lock recurring characters, locations, props, and styles as references, sync edits both ways between the beat sheet and shot board, and open a linked timeline in the Cut tab."
+            />
+          </div>
         </div>
         <nav
           aria-label="Related pages"
