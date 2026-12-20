@@ -22606,8 +22606,8 @@
       "costHint": "Usage is billed to your Meshy account."
     },
     "openai": {
-      "tagline": "GPT for chat, plus image, speech, and embeddings.",
-      "costHint": "Pay per token. The price depends on the model."
+      "tagline": "Sign in with ChatGPT for ChatGPT (Codex) models, or use an OpenAI API key for OpenAI models (chat, image, speech, embeddings).",
+      "costHint": "ChatGPT sign-in is included in your ChatGPT subscription (no per-token API bill). An OpenAI API key bills per token."
     },
     "huggingface": {
       "tagline": "Thousands of open models for image, chat, and audio.",

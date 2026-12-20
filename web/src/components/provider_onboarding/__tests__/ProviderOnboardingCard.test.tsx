@@ -348,4 +348,15 @@ describe("ProviderOnboardingCard", () => {
     );
     expect(screen.getByText(/^verified$/i)).toBeInTheDocument();
   });
+
+  it("explains ChatGPT (Codex) subscription vs OpenAI API key billing on the OpenAI card", async () => {
+    renderCard(openai, { signIn: openai.signIn });
+    expect(screen.getByText(/ChatGPT \(Codex\) models/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /use api key/i }));
+    expect(
+      screen.getByText(/included in your ChatGPT subscription/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/bills per token/i)).toBeInTheDocument();
+  });
 });
