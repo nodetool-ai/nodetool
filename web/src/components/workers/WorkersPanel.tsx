@@ -1070,15 +1070,24 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
           <AlertBanner
             severity="error"
             compact
-            onClose={() => setError(null)}
             action={
-              <ReportBugButton
-                context={{
-                  source: "operation-failure",
-                  summary: t("screens4_8.workers.list.title"),
-                  errorText: error
-                }}
-              />
+              <FlexRow gap={SPACING.xs} align="center">
+                <ReportBugButton
+                  context={{
+                    source: "operation-failure",
+                    summary: t("screens4_8.workers.list.title"),
+                    errorText: error
+                  }}
+                />
+                <EditorButton
+                  variant="text"
+                  density="compact"
+                  aria-label={t("common.close")}
+                  onClick={() => setError(null)}
+                >
+                  {t("common.close")}
+                </EditorButton>
+              </FlexRow>
             }
             sx={{ mt: SPACING.md }}
           >
