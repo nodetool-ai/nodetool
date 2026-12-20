@@ -25,5 +25,6 @@ target_link_libraries(nodetool_script PUBLIC
 if(BUILD_TESTING)
     qt_add_executable(tst_scriptauthoring tests/tst_scriptauthoring.cpp)
     target_link_libraries(tst_scriptauthoring PRIVATE nodetool_script_authoring Qt6::Test)
-    add_test(NAME tst_scriptauthoring COMMAND tst_scriptauthoring)
+    # ccache can make __FILE__ relative to the build root used by Ninja.
+    add_test(NAME tst_scriptauthoring COMMAND tst_scriptauthoring WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endif()
