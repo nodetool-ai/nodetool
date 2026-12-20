@@ -28,6 +28,8 @@ import {
   PROVIDER_SETUP_TRIGGERS,
   SHARED_DOCUMENT_KINDS,
   SHARE_LINK_ROLES,
+  TIME_ZONE_REGIONS,
+  UI_LANGUAGES,
   VIEWPORT_CLASSES
 } from "./properties.js";
 
@@ -51,6 +53,16 @@ const BACKEND_ONLY = ["cloud_backend"] as const;
 export const ANALYTICS_EVENTS = {
   /** A GUI client finished booting. */
   app_started: { clients: GUI_CLIENT_TYPES, properties: {} },
+  /**
+   * The language the browser or operating system asks for and the continent
+   * of the device's time zone, sent once per session after `app_started`.
+   * A separate event so that builds which send `app_started` with no
+   * properties stay valid.
+   */
+  app_locale: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { language: UI_LANGUAGES, region: TIME_ZONE_REGIONS }
+  },
   /** One CLI invocation, reported by top-level command category only. */
   cli_started: {
     clients: ["npm_cli"],

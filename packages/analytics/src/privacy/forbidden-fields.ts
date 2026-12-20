@@ -37,6 +37,10 @@ export const FORBIDDEN_FIELD_NAMES = [
   "location",
   "latitude",
   "longitude",
+  "country",
+  "city",
+  "timeZone",
+  "locale",
   // Credentials
   "apiKey",
   "token",

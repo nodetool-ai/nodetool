@@ -133,6 +133,7 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | Event | Clients | Properties |
 |---|---|---|
 | `app_started` | web, desktop | none |
+| `app_locale` | web, desktop | `language` (primary subtag such as `de`, one of 27 listed languages or `other`), `region` (`africa`, `americas`, `asia`, `europe`, `oceania`, `other`). Once per session, after `app_started` |
 | `consent_granted` | web, desktop | `surface` (`prompt`, `settings`) |
 | `cli_started` | CLI | `commandCategory` |
 | `workflow_created` | web, desktop | none |
@@ -170,6 +171,17 @@ leaves the process. The forbidden-field list in
 `packages/analytics/src/privacy/forbidden-fields.ts`
 rejects any event that contains an identity, credential or content field at
 any depth.
+
+`app_locale` is computed on the client. `language` is the primary subtag of
+`navigator.language`, the language the browser or operating system asks for,
+which can differ from the language NodeTool shows. `region` is the continent of
+the device's time zone, read from the first part of its IANA name, so
+`Europe/Vienna` becomes `europe`. The full language tag and the time zone never
+leave the process. NodeTool does not send or store a country, a city or the
+time zone, and does not derive any of them from the network. The ingest server
+reads no geolocation header. Language and region are a separate event from
+`app_started` because one invalid event rejects a whole batch, and builds
+already in use send `app_started` with no properties.
 
 To add an event, add it to `ANALYTICS_EVENTS` with enum or bucket properties,
 bump nothing else unless the envelope changes, and add a test. Changing the
@@ -262,7 +274,8 @@ Read the result with these limits:
 - Report by `client_type`. Cloud, desktop and local web have different
   surfaces and audiences.
 - Apply the minimum count (20 above) before publishing any figure, so a rare
-  combination of version, platform and viewport cannot single out a person.
+  combination of version, platform, viewport, language or region cannot
+  single out a person.
 - The query groups `viewport` out. Add `p ->> 'viewport'` to the select and
   group to see what phones and tablets use.
 

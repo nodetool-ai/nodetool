@@ -28,6 +28,7 @@ jest.mock("../runtimeConfig", () => ({
 
 import {
   CONSENT_PROMPT_AFTER_USE_MS,
+  currentLocale,
   getProductAnalytics,
   grantProductAnalytics,
   initProductAnalytics,
@@ -103,6 +104,30 @@ describe("consent", () => {
     expect(window.localStorage.getItem(analyticsStorageKeys("local_web").queue)).toBeNull();
   });
 
+  it("reports the language's primary subtag and the time zone's continent only", async () => {
+    const language = jest.spyOn(window.navigator, "language", "get").mockReturnValue("de-AT");
+    const timeZone = jest
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ timeZone: "Europe/Vienna" } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      // Cloud holds the startup events until the answer, so they are sent on yes.
+      mockCloud = true;
+      const fetchMock = okFetch();
+      const client = initProductAnalytics({ fetch: fetchMock });
+      await client?.ready;
+      await client?.setConsent("productAnalytics", "granted");
+      await client?.flush({ force: true });
+      const sent = sentBatches(fetchMock).flatMap((batch) => batch.events);
+      expect(
+        sent.filter((event) => event.event === "app_locale").map((event) => event.properties)
+      ).toEqual([{ language: "de", region: "europe" }]);
+      expect(JSON.stringify(sent)).not.toMatch(/de-AT|Vienna/);
+    } finally {
+      language.mockRestore();
+      timeZone.mockRestore();
+    }
+  });
+
   it("reports an export and a share link by kind only", async () => {
     const fetchMock = okFetch();
     const client = initProductAnalytics({ fetch: fetchMock });
@@ -114,7 +139,7 @@ describe("consent", () => {
     const events = sentBatches(fetchMock).flatMap((batch) => batch.events);
     expect(
       events
-        .filter((event) => event.event !== "app_started")
+        .filter((event) => event.event !== "app_started" && event.event !== "app_locale")
         .map((event) => [event.event, event.properties])
     ).toEqual([
       ["cut_exported", { documentKind: "timeline", format: "premiere_xml", viewport: "desktop" }],
@@ -218,6 +243,7 @@ describe("first session", () => {
     const [batch] = sentBatches(fetchMock);
     expect(batch.events.map((event) => [event.event, event.properties])).toEqual([
       ["app_started", {}],
+      ["app_locale", currentLocale()],
       ["first_run_viewed", { viewport: "desktop" }],
       ["starter_selected", { starter: "storyboard", viewport: "desktop" }],
       [

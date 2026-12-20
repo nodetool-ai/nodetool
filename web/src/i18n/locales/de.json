@@ -9410,6 +9410,7 @@
       "collectedItems": [
         "Welche Art von App das Ereignis gesendet hat (Cloud, Desktop oder lokal), dazu App-Version und Betriebssystemfamilie.",
         "Ob die App gestartet, ein Workflow erstellt oder ein Workflow ausgeführt wurde.",
+        "Die Sprache, die dein Browser oder Computer anfordert, etwa Deutsch, und der Kontinent deiner Zeitzone, etwa Europa. Nie dein Land, deine Stadt oder deine genaue Zeitzone.",
         "Bei einer Ausführung: lokal oder Cloud, die Knotenzahl als Bereich (z. B. 6–20), die Dauer als Bereich und bei Fehlern eine Kategorie wie Anbieter oder Zeitüberschreitung.",
         "Für eine erste Sitzung: dass die Einstiegsvorschläge angezeigt wurden, welcher gewählt wurde, die Art des ersten Ergebnisses (etwa Chat oder Storyboard) mit der Zeit bis dahin als Bereich und die Bildschirmklasse (Telefon, Tablet oder Desktop).",
         "Welche Arten von Tabs, Seiten und Bereichen in einer Sitzung geöffnet wurden, etwa eine Timeline, die Einstellungen oder der Inspektor, jeweils einmal pro Sitzung gezählt. Nie welches Dokument oder Projekt.",
