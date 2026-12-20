@@ -46,14 +46,8 @@ export async function isAllowedScreenshotUrl(rawUrl: string): Promise<boolean> {
   if (!isSafePublicHttpsUrl(rawUrl)) {
     return false;
   }
-  let parsed: URL;
   try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  try {
-    await assertResolvedHostAllowed(parsed);
+    await assertResolvedHostAllowed(rawUrl, "take_screenshot");
     return true;
   } catch {
     return false;
