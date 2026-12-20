@@ -33,6 +33,7 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
       .focused = !model.focusedNode().isEmpty() && model.focusedNode() == model.resourceId(id),
       .readOnly = model.readOnly(),
       .bypassed = model.bypassed(id),
+      .live = kind == CardKind::Node && model.isLiveNode(id),
       .grouped = model.depth(id) > 0,
       .runningShown = running,
       .runtimeConnected = model.runtimeConnected(),
@@ -52,6 +53,14 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
   if (scene.sliderDraftNode() == id) {
     state.body.draftProperty = scene.sliderDraftProperty();
     state.body.draftValue = scene.sliderDraftValue();
+  }
+  if (scene.miniKeyboardActiveNode() == id) {
+    state.body.activeMidiNote = scene.miniKeyboardActiveNote();
+    state.body.activeGate = scene.miniKeyboardActiveGate();
+  }
+  if (layout.body == CardBody::StepSequencer) {
+    state.body.livePlaying = model.livePlaying() && state.live;
+    state.body.liveStreamSeconds = model.liveStreamSeconds();
   }
   if (scene.cropDraftNode() == id) { state.body.cropDraft = scene.cropDraft(); }
   if (scene.paintDraftNode() == id) { state.body.paintDraft = scene.paintDraft(); }
@@ -133,6 +142,15 @@ void fillWirePaintState(WirePaintState &state, const EditorSceneApi &scene, cons
     state.animationActive = scene.animationActive();
     state.animationPhase = scene.animationPhase();
     state.zoom = zoom;
+    if (const auto live = model.liveEdgeValue(id)) {
+      const QString srcHandle = model.edgeSourceHandle(id);
+      const QString dstHandle = model.edgeTargetHandle(id);
+      const bool isAudio = live->kind == WorkflowGraphModel::LiveEdgeValue::Kind::Audio;
+      state.liveKind = WirePainter::classifyLiveWire(isAudio, srcHandle, dstHandle);
+      state.liveIntensity =
+          WirePainter::computeLiveIntensity(state.liveKind, live->value, live->peak, live->rms, srcHandle, dstHandle);
+      state.liveHot = isAudio && live->peak >= 0.98f;
+    }
   }
 }
 

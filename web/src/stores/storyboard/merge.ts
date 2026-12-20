@@ -76,6 +76,7 @@ export const storyboardMergeAdapter: DocumentMergeAdapter<StoryboardBoard> = {
     scalar("style", "style"),
     scalar("look_preset_ids", "look_preset_ids"),
     scalar("creativeContext", "creativeContext"),
+    scalar("beats", "beats"),
     scalar("oneTake", "oneTake"),
     scalar("sceneClips", "sceneClips"),
     scalar("entityIds", "entityIds"),

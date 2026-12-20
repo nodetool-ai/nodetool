@@ -113,9 +113,9 @@ const seeds: FaqSeed[] = [
   },
   {
     slug: "use-chatgpt-claude-gemini-subscription",
-    question: "Can I use my ChatGPT, Claude, or Gemini subscription?",
+    question: "Can I use my ChatGPT, Claude, or Google subscription?",
     answerMd:
-      "Yes, in Studio. Sign in with ChatGPT or Claude, and the agent runs on that subscription instead of an API key. ChatGPT also generates images. Gemini runs chat, images, and video through the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension), in the browser where you are signed in. Those runs count against your plan's limits, so you get no pay-per-call bill for them.",
+      "Yes, in Studio. Sign in with ChatGPT or Claude, and the agent runs on that subscription instead of an API key. ChatGPT also generates images. A Google subscription runs Gemini chat, Nano Banana images, and video generation (Veo and Google Flow) through the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension), in the browser where you are signed in. Those runs count against your plan's limits, so you get no pay-per-call bill for them.",
     category: "byok",
     relatedRoute: "/pricing",
     surfaces: ["landing", "pricing"],
@@ -364,7 +364,7 @@ const HOMEPAGE_FAQ_COPY: Record<string, { question: string; answerMd: string }> 
   },
   "use-chatgpt-claude-gemini-subscription": {
     question: "Which accounts can I use?",
-    answerMd: "In Studio, sign in with a ChatGPT, Claude, or Gemini plan, or add your own provider API keys. Plan runs count against the plan's limits. Key runs are billed by the provider. [Accounts and pricing](/pricing).",
+    answerMd: "In Studio, use a ChatGPT, Claude, or Google subscription (including Nano Banana images and video generation via the Chrome extension), or add your own provider API keys. Plan runs count against the plan's limits. Key runs are billed by the provider. [Accounts and pricing](/pricing).",
   },
   "what-does-agent-first-mean": {
     question: "Can I edit what the agent creates?",

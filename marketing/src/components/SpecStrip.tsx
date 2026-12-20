@@ -18,7 +18,7 @@ export const SPEC_ITEMS = {
   },
   plan: {
     term: "Agent",
-    value: "Runs on your ChatGPT, Claude, or Gemini plan in Studio",
+    value: "Runs on your ChatGPT, Claude, or Google subscription in Studio, with Nano Banana images and video generation via the Chrome extension",
     href: "/pricing#subscription",
   },
   models: {

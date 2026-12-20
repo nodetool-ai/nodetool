@@ -34,7 +34,7 @@ export function literalValues(value: unknown, node: string, field: string): numb
   }
   return fail(node, "control_value", `Expected finite scalar or vector: ${field}`);
 }
-export function prepareGraph(input: CompileInput, multipleAudioOutputs = false): {
+export function prepareGraph(input: CompileInput, multipleAudioOutputs = false, allowEmptyOutputs = false): {
   nodes: Map<string, NodeDescriptor>; incoming: Map<string, Map<string, Edge>>;
 } {
   const { session, graph } = input;
@@ -44,7 +44,8 @@ export function prepareGraph(input: CompileInput, multipleAudioOutputs = false):
   if ((session.sampleRate !== 44100 && session.sampleRate !== 48000) || session.quantum !== 128 ||
       (session.channels !== "mono" && session.channels !== "stereo")) { fail("$session", "session", "Unsupported session layout"); }
   if (graph.nodes.length > 100000 || graph.edges.length > 100000) { fail("$graph", "limit", "Graph exceeds v1 compiler limits"); }
-  if (input.outputs.length < 1 || input.outputs.length > (multipleAudioOutputs ? 100000 : 1) || new Set(input.outputs).size !== input.outputs.length) {
+  const minOutputs = allowEmptyOutputs ? 0 : 1;
+  if (input.outputs.length < minOutputs || input.outputs.length > (multipleAudioOutputs ? 100000 : 1) || new Set(input.outputs).size !== input.outputs.length) {
     fail("$graph", "outputs", multipleAudioOutputs ? "Audio outputs must be nonempty, unique and within compiler limits" : "This slice requires exactly one render output");
   }
   const nodes = new Map<string, NodeDescriptor>(); const incoming = new Map<string, Map<string, Edge>>();

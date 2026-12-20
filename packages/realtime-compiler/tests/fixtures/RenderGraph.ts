@@ -49,3 +49,58 @@ export function alphaFixture(): CompileInput {
     { source: "invert", sourceHandle: "image", target: "out", targetHandle: "image" }
   ] }, batchTextures: [{ node: "batch", output: "image", texture: { ...texture, alpha: "straight" } }] };
 }
+
+/**
+ * Bidirectional rgba16float alpha conversion using published catalog modules:
+ * straight rgba16float batch -> alpha.straightToPremul@1 (rgba16float) -> color.invert@1 (rgba16float)
+ * -> alpha.premulToStraight@1 (rgba16float) -> keyer.chromaKey@1 (rgba8unorm) -> out.
+ */
+export function floatAlphaFixture(): CompileInput {
+  const input = fixture();
+  const descriptors = new Map<string, LiveDescriptor>(input.descriptors);
+  descriptors.set("invert-float", {
+    kind: "shader",
+    module: "color.invert@1",
+    output: "image",
+    textureInputs: { source: { alpha: "premultiplied", colorSpace: "encoded-sdr" } },
+    uniforms: [{ property: "amount", default: 1 }],
+    texture: { format: "rgba16float", colorSpace: "encoded-sdr", alpha: "premultiplied", size: { kind: "session" } },
+    retention: "retained"
+  });
+  descriptors.set("chroma-key", {
+    kind: "shader",
+    module: "keyer.chromaKey@1",
+    output: "image",
+    textureInputs: { source: { alpha: "straight", colorSpace: "encoded-sdr" } },
+    uniforms: [
+      { property: "keyColor", default: [0, 1, 0] },
+      { property: "tolerance", default: 0 },
+      { property: "softness", default: 0.1 },
+      { property: "spill", default: 0 }
+    ],
+    texture: { format: "rgba8unorm", colorSpace: "encoded-sdr", alpha: "premultiplied", size: { kind: "input", input: "source", scale: 1 } },
+    retention: "retained"
+  });
+  return {
+    ...input,
+    descriptors,
+    graph: {
+      nodes: [
+        { id: "batch", type: "image" },
+        { id: "invert", type: "invert-float" },
+        { id: "key", type: "chroma-key" },
+        { id: "out", type: "out" }
+      ],
+      edges: [
+        { source: "batch", sourceHandle: "image", target: "invert", targetHandle: "source" },
+        { source: "invert", sourceHandle: "image", target: "key", targetHandle: "source" },
+        { source: "key", sourceHandle: "image", target: "out", targetHandle: "image" }
+      ]
+    },
+    batchTextures: [{
+      node: "batch",
+      output: "image",
+      texture: { format: "rgba16float", colorSpace: "encoded-sdr", alpha: "straight", size: { kind: "session" } }
+    }]
+  };
+}

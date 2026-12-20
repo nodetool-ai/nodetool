@@ -53,14 +53,18 @@ breaks a rule here fixes the rule or the page in the same PR.
 Six blocks, in order:
 
 1. **The overview.** The `<h1>` is "The open-source AI studio you actually
-   control." The subhead names storyboard, generate, and cut on a
-   timeline where every shot can be redone on its own, at provider list price
-   on your own keys, with local models for text and images. Under Download, one line says the agent can also run on a ChatGPT or
-   Claude plan in Studio, and a trust line names AGPL-3.0, the desktop
-   platforms, and list prices on your keys. Then the hero
-   reel and three linked cards for films, the agent, and the live timeline
-   (a clip bound to a workflow goes stale when its inputs change). The cards
-   carry no `h2`. Developer surfaces (API, CLI, MCP) stay on `/developers`.
+   control." The subhead names handing the agent a brief to write the script,
+   board every shot, and cut a multi-track timeline you can edit by hand or
+   revise one take at a time. Under Download, one line says Studio uses a
+   ChatGPT, Claude, or Google subscription (including Nano Banana images and
+   video generation via the Chrome extension) alongside local text and image
+   models (with the browser version in alpha), and a trust line names Free and
+   open source (AGPL-3.0), the desktop platforms, and provider list prices on
+   your keys. Then the hero reel and three linked cards for every stage in one
+   project (`/studio`), the agent inside the editors (`/agents`, including MCP
+   for Claude Code and Codex), and redoing one shot on a workflow-wired
+   timeline (`/ai-video-editor`). The cards carry no `h2`. Developer surfaces
+   (API, CLI, MCP setup) stay on `/developers`.
 2. **The workflow payoff.** "Made it once? Run it again." The project is a
    node graph you run again, a ComfyUI workflow can come along, and the agent
    checks the graph before a paid run. The node reel (`/hero-nodes`) loads

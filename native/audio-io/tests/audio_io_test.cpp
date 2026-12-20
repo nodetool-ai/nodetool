@@ -207,6 +207,24 @@ void nullDevicePlaysAndCloses() {
     check(probe.allocations.load() == 0, "the device thread allocates nothing between callbacks");
     device->close();  // idempotent
 }
+
+void playbackDeviceEnumerationRunsCleanly() {
+    std::string error = "stale";
+    const auto devices = nt::audio::listPlaybackDevices(&error);
+    check(error.empty(), "listPlaybackDevices clears/reports no error on enumeration");
+    int defaultCount = 0;
+    for (const auto& device : devices) {
+        check(!device.name.empty(), "enumerated playback device has a non-empty name");
+        if (device.isDefault) {
+            ++defaultCount;
+        }
+    }
+    check(defaultCount <= 1, "at most one playback device is marked default");
+
+    // Repeated call with nullptr error argument also succeeds cleanly with no leaks.
+    const auto second = nt::audio::listPlaybackDevices(nullptr);
+    check(second.size() == devices.size(), "repeated device enumeration is consistent");
+}
 }  // namespace
 
 int main() {
@@ -214,6 +232,7 @@ int main() {
     callbackDriverKeepsLastCommand();
     pcmRingRoundTrip();
     nullDevicePlaysAndCloses();
+    playbackDeviceEnumerationRunsCleanly();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

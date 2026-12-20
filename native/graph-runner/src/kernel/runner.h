@@ -68,12 +68,16 @@ public:
                 const std::vector<std::string>& connected) override;
   std::unique_ptr<Executor> create(const Json& node) override;
   void variableChannel(const std::string& op, const std::string& name) override;
+  // Sets the active LiveSession slot-write handler for the current batch run
+  // (cleared at the end of runJob). Worker thread only.
+  void setSlotWriteHandler(SlotWriteHandler handler) { slotWriteHandler_ = std::move(handler); }
 
 private:
   const Json& table();
 
   Guest& guest_;
   std::optional<Json> types_;
+  SlotWriteHandler slotWriteHandler_;
 };
 
 struct RunOptions {

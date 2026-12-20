@@ -8,12 +8,18 @@ import { GAME_NODES as GAME_AUDIO_NODES } from "./nodes/game.js";
 import { LIB_AUDIO_DSP_NODES } from "./nodes/lib-audio-dsp.js";
 import { LIB_PEDALBOARD_EXTRA_NODES } from "./nodes/lib-audio-effects.js";
 import { LIVE_AUDIO_DSP_NODES } from "./nodes/live-dsp.js";
+import { LIVE_AUDIO_ANALYSIS_NODES } from "./nodes/live-analysis.js";
+import { LIVE_FEEDBACK_AUDIO_NODES } from "./nodes/live-feedback.js";
+import { LIVE_INSTRUMENT_NODES } from "./nodes/live-instruments.js";
 
 export * from "./nodes/audio.js";
 export * from "./nodes/game.js";
 export * from "./nodes/lib-audio-dsp.js";
 export * from "./nodes/lib-audio-effects.js";
 export * from "./nodes/live-dsp.js";
+export * from "./nodes/live-analysis.js";
+export * from "./nodes/live-feedback.js";
+export * from "./nodes/live-instruments.js";
 export * from "./nodes/output.js";
 export * from "./nodes/realtime-audio.js";
 export * from "./nodes/sampler.js";
@@ -64,7 +70,14 @@ export function registerAudioNodes(registry: NodeRegistry): void {
 }
 
 export function registerLiveAudioNodes(registry: NodeRegistry): void {
-  for (const nodeClass of LIVE_AUDIO_DSP_NODES) {
+  for (const nodeClass of [
+    ...LIVE_AUDIO_DSP_NODES,
+    ...LIVE_FEEDBACK_AUDIO_NODES,
+    ...LIVE_INSTRUMENT_NODES
+  ]) {
+    registry.register(nodeClass);
+  }
+  for (const nodeClass of LIVE_AUDIO_ANALYSIS_NODES) {
     registry.register(nodeClass);
   }
 }

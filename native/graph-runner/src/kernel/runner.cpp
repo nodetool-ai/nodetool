@@ -12,6 +12,7 @@ namespace {
 const char* kLog = "nodetool.kernel.runner";
 constexpr auto kEdgeUpdateMinInterval = std::chrono::milliseconds(1000);
 const char* kOutputType = "nodetool.output.Output";
+const char* kSlotWriteType = "nodetool.realtime.SlotWrite";
 const char* kSetVariableType = "nodetool.variable.SetVariable";
 
 // _variableChannelName: the trimmed `name` property of a Set Variable node.
@@ -125,6 +126,58 @@ Json outputType() {
                  {{"output", {{"kind", "forward"}, {"source", "value"}}}}}}}};
 }
 
+Json slotWriteFlags(const Json& node) {
+  bool isStream = false;
+  if (node.is_object() && node.contains("properties") && node["properties"].is_object()) {
+    const auto& p = node["properties"];
+    const std::string kind = p.value("kind", p.value("slot_kind", std::string()));
+    isStream = (kind == "stream");
+  }
+  return Json{{"is_streaming_input", isStream},
+              {"is_streaming_output", false},
+              {"is_controlled", false},
+              {"is_join_node", false},
+              {"is_trigger", false},
+              {"retry_safe", false},
+              {"always_emit_output_updates", false},
+              {"input_mode", isStream ? "streaming" : "buffered"},
+              {"output_correlation", Json::object()},
+              {"append_static_inputs", Json::array()},
+              {"has_run", isStream}};
+}
+
+Json slotWriteType() {
+  return Json{{"nodeType", kSlotWriteType},
+              {"propertyTypes",
+               {{"slot", "str"},
+                {"slot_id", "str"},
+                {"kind", "str"},
+                {"slot_kind", "str"},
+                {"sourceNode", "str"},
+                {"sourceOutput", "str"},
+                {"source_node", "str"},
+                {"source_output", "str"},
+                {"format", "str"},
+                {"colorSpace", "str"},
+                {"alpha", "str"},
+                {"size", "any"},
+                {"channels", "str"},
+                {"sampleRate", "int"},
+                {"value", "any"}}},
+              {"outputs", Json::object()},
+              {"supportsDynamicInputs", false},
+              {"descriptorDefaults",
+               {{"name", "SlotWrite"},
+                {"is_streaming_input", false},
+                {"is_streaming_output", false},
+                {"is_controlled", false},
+                {"is_join_node", false},
+                {"is_trigger", false},
+                {"retry_safe", false},
+                {"input_mode", "buffered"},
+                {"output_correlation", Json::object()}}}};
+}
+
 Json issuesToJson(const std::vector<ValidationIssue>& issues) {
   Json out = Json::array();
   for (const auto& i : issues) {
@@ -144,7 +197,9 @@ Json issuesToJson(const std::vector<ValidationIssue>& issues) {
 // ---------------------------------------------------------------------------
 
 std::optional<Json> GuestCatalog::describe(const Json& node) {
-  if (node.value("type", std::string()) == kOutputType) return outputFlags();
+  const std::string type = node.value("type", std::string());
+  if (type == kOutputType) return outputFlags();
+  if (type == kSlotWriteType) return slotWriteFlags(node);
   return guest_.describe(node);
 }
 
@@ -155,6 +210,7 @@ const Json& GuestCatalog::table() {
 
 std::optional<Json> GuestCatalog::resolve(const std::string& type) {
   if (type == kOutputType) return outputType();
+  if (type == kSlotWriteType) return slotWriteType();
   const Json& t = table();
   auto it = t.find(type);
   if (it == t.end() || !it->is_object()) return std::nullopt;
@@ -165,12 +221,14 @@ std::vector<std::string> GuestCatalog::types() {
   std::vector<std::string> out;
   for (const auto& [type, _] : table().items()) out.push_back(type);
   out.push_back(kOutputType);
+  out.push_back(kSlotWriteType);
   return out;
 }
 
 Json GuestCatalog::validate(const Json& node,
                             const std::vector<std::string>& connected) {
-  if (node.value("type", std::string()) == kOutputType) return Json::array();
+  const std::string type = node.value("type", std::string());
+  if (type == kOutputType || type == kSlotWriteType) return Json::array();
   return guest_.validate(node, connected);
 }
 
@@ -196,7 +254,8 @@ void GuestCatalog::variableChannel(const std::string& op, const std::string& nam
 }
 
 std::unique_ptr<Executor> GuestCatalog::create(const Json& node) {
-  if (node.value("type", std::string()) == kOutputType) {
+  const std::string type = node.value("type", std::string());
+  if (type == kOutputType) {
     OutputValueStep step;
     js::Engine& e = guest_.engine();
     if (e.isFunction(guest_.api("outputValue"))) {
@@ -208,8 +267,12 @@ std::unique_ptr<Executor> GuestCatalog::create(const Json& node) {
     return makeOutputExecutor(node.contains("properties") ? node["properties"] : Json(),
                               std::move(step));
   }
+  if (type == kSlotWriteType) {
+    return makeSlotWriteExecutor(node.contains("properties") ? node["properties"] : Json(),
+                                 guest_.engine(), slotWriteHandler_);
+  }
   if (!guest_.describe(node)) {
-    throw std::runtime_error("Unknown node type: " + node.value("type", std::string()));
+    throw std::runtime_error("Unknown node type: " + type);
   }
   return guest_.create(node);
 }

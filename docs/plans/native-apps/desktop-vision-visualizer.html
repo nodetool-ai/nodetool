@@ -1,0 +1,3379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NodeTool Native Studio — Visual Strategy &amp; Interactive Prototype</title>
+<style>
+  :root {
+    --void: oklch(0.115 0.004 260);
+    --panel: oklch(0.155 0.005 260);
+    --surface: oklch(0.19 0.006 260);
+    --surface-hover: oklch(0.22 0.007 260);
+    --border: oklch(0.27 0.006 260);
+    --border-strong: oklch(0.37 0.008 260);
+    --specular: inset 0 1px 0 oklch(1 0 0 / 0.065);
+
+    --ink: oklch(0.95 0.004 90);
+    --ink-2: oklch(0.68 0.008 260);
+    --ink-3: oklch(0.49 0.008 260);
+
+    --signal: oklch(0.71 0.18 42);
+    --signal-soft: oklch(0.71 0.18 42 / 0.14);
+    --signal-ring: oklch(0.71 0.18 42 / 0.45);
+    --ok: oklch(0.74 0.15 152);
+    --ok-soft: oklch(0.74 0.15 152 / 0.14);
+    --scope: oklch(0.81 0.09 208);
+    --scope-soft: oklch(0.81 0.09 208 / 0.14);
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html,
+  body {
+    height: 100%;
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    background: none;
+    border: none;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Top Studio Shell Header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 20px;
+    background: oklch(0.125 0.004 260 / 0.94);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+  }
+
+  .nav-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--panel);
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    overflow-x: auto;
+  }
+
+  .nav-tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    white-space: nowrap;
+    transition:
+      background 180ms var(--ease),
+      color 180ms var(--ease);
+  }
+
+  .nav-tab:hover {
+    color: var(--ink);
+    background: var(--surface);
+  }
+
+  .nav-tab.active {
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow: var(--specular);
+  }
+
+  .nav-tab .num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-3);
+  }
+
+  .nav-tab.active .num {
+    color: var(--signal);
+  }
+
+  .topbar-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    flex-shrink: 0;
+  }
+
+  .kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  /* Main Container */
+  .stage {
+    max-width: 1420px;
+    margin: 0 auto;
+    padding: 24px 20px 56px;
+  }
+
+  .view {
+    display: none;
+    animation: fadeIn 220ms var(--ease);
+  }
+
+  .view.active {
+    display: block;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .view-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .view-header h1 {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+
+  .view-header p {
+    color: var(--ink-2);
+    margin-top: 5px;
+    max-width: 68ch;
+    font-size: 13.5px;
+  }
+
+  /* Controls */
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    font-weight: 500;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    box-shadow: var(--specular);
+    transition:
+      background 150ms var(--ease),
+      border-color 150ms var(--ease),
+      transform 120ms var(--ease);
+  }
+
+  .btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .btn:active {
+    transform: scale(0.985);
+  }
+
+  .btn-primary {
+    background: var(--ink);
+    color: var(--void);
+    border-color: var(--ink);
+    box-shadow: none;
+    font-weight: 600;
+  }
+
+  .btn-primary:hover {
+    background: oklch(0.88 0.004 90);
+    border-color: oklch(0.88 0.004 90);
+  }
+
+  .btn-signal {
+    background: var(--signal);
+    color: oklch(0.12 0.01 40);
+    border-color: var(--signal);
+    font-weight: 600;
+    box-shadow: none;
+  }
+
+  .btn-signal:hover {
+    background: oklch(0.76 0.18 42);
+  }
+
+  .segmented {
+    display: inline-flex;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .segmented button {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    transition:
+      background 150ms var(--ease),
+      color 150ms var(--ease);
+  }
+
+  .segmented button.active {
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow: var(--specular);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+  }
+
+  .pill.ok {
+    background: var(--ok-soft);
+    border-color: oklch(0.74 0.15 152 / 0.35);
+    color: var(--ok);
+  }
+
+  .pill.signal {
+    background: var(--signal-soft);
+    border-color: var(--signal-ring);
+    color: var(--signal);
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .dot.pulse {
+    animation: pulseDot 1.4s ease-in-out infinite;
+  }
+
+  @keyframes pulseDot {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.8);
+    }
+  }
+
+  /* Studio Window Frame */
+  .window-frame {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow:
+      0 28px 70px oklch(0 0 0 / 0.55),
+      var(--specular);
+  }
+
+  .window-chrome {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    background: oklch(0.13 0.004 260);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .traffic {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .traffic span {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: oklch(0.28 0.006 260);
+  }
+
+  .window-title {
+    font-size: 11.5px;
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+  }
+
+  /* =========================================================
+       VIEW 2: SINGLE APP ARCHITECTURE
+       ========================================================= */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 0.85fr;
+    gap: 18px;
+    align-items: start;
+  }
+
+  @media (max-width: 980px) {
+    .arch-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .arch-canvas-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 18px;
+    box-shadow: var(--specular);
+  }
+
+  .arch-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .metric-row {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+  }
+
+  .metric-k {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--ink-3);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .metric-v {
+    font-size: 15px;
+    font-weight: 600;
+    margin-top: 3px;
+    font-family: var(--font-mono);
+  }
+
+  .workspace-mock {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--specular);
+  }
+
+  .ws-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 8px 10px 0;
+    background: oklch(0.13 0.004 260);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ws-tab {
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    border-radius: 6px 6px 0 0;
+    border: 1px solid transparent;
+    border-bottom: none;
+  }
+
+  .ws-tab.active {
+    background: var(--panel);
+    color: var(--ink);
+    border-color: var(--border);
+  }
+
+  .ws-body {
+    padding: 16px;
+    min-height: 280px;
+  }
+
+  /* =========================================================
+       VIEW 3: LIVE MCP HANDOVER SIMULATION
+       ========================================================= */
+  .mcp-split {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    height: 540px;
+    background: var(--void);
+  }
+
+  @media (max-width: 960px) {
+    .mcp-split {
+      grid-template-columns: 1fr;
+      height: auto;
+    }
+  }
+
+  .term-pane {
+    background: oklch(0.11 0.004 260);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .term-hdr {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+
+  .term-log {
+    padding: 14px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    overflow-y: auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .term-prompt {
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 11px;
+  }
+
+  .term-step {
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: oklch(0.145 0.005 260);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: border-color 150ms var(--ease);
+  }
+
+  .term-step:hover {
+    border-color: var(--border-strong);
+  }
+
+  .term-step.active {
+    border-color: var(--signal);
+    color: var(--ink);
+  }
+
+  .term-fn {
+    color: var(--signal);
+    font-weight: 600;
+  }
+
+  .term-ok {
+    color: var(--ok);
+  }
+
+  .nle-pane {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    overflow: hidden;
+  }
+
+  .nle-top {
+    display: grid;
+    grid-template-columns: 1fr 165px;
+    height: 245px;
+    border-bottom: 1px solid var(--border);
+    background: var(--void);
+  }
+
+  .nle-viewport {
+    position: relative;
+    display: grid;
+    place-items: center;
+    padding: 12px;
+  }
+
+  .nle-viewport canvas {
+    width: 100%;
+    height: 100%;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    display: block;
+  }
+
+  .nle-timecode {
+    position: absolute;
+    bottom: 20px;
+    left: 22px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: oklch(0.12 0.004 260 / 0.86);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink);
+  }
+
+  .nle-meters {
+    border-left: 1px solid var(--border);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: oklch(0.13 0.004 260);
+  }
+
+  .vu-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 130px;
+    padding: 8px;
+    background: var(--void);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .vu-col {
+    flex: 1;
+    background: var(--surface);
+    border-radius: 3px;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .vu-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--scope);
+    transition: height 80ms linear;
+  }
+
+  .nle-tracks {
+    position: relative;
+    flex: 1;
+    padding: 12px 14px 66px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .ruler {
+    display: flex;
+    justify-content: space-between;
+    padding-left: 78px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+  }
+
+  .track-row {
+    display: grid;
+    grid-template-columns: 70px 1fr;
+    gap: 8px;
+    align-items: center;
+    height: 44px;
+  }
+
+  .track-lbl {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  .track-lane {
+    position: relative;
+    height: 100%;
+    background: oklch(0.125 0.004 260);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .clip {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    white-space: nowrap;
+    overflow: hidden;
+    background: var(--surface-hover);
+    border: 1px solid var(--border-strong);
+    color: var(--ink);
+    animation: clipPop 240ms var(--ease);
+  }
+
+  .clip.synth {
+    background: oklch(0.22 0.04 208);
+    border-color: oklch(0.55 0.08 208);
+    color: var(--scope);
+  }
+
+  .clip.grade {
+    background: oklch(0.22 0.04 42);
+    border-color: var(--signal-ring);
+    color: var(--signal);
+  }
+
+  .clip.agent-focus {
+    border-color: var(--signal);
+    box-shadow: 0 0 0 1px var(--signal-ring);
+  }
+
+  @keyframes clipPop {
+    from {
+      opacity: 0;
+      transform: scaleX(0.86);
+      transform-origin: left;
+    }
+    to {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+
+  .playhead {
+    position: absolute;
+    top: 24px;
+    bottom: 58px;
+    width: 1.5px;
+    background: var(--signal);
+    pointer-events: none;
+    z-index: 8;
+  }
+
+  .playhead::before {
+    content: "";
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 9px;
+    height: 9px;
+    background: var(--signal);
+    border-radius: 2px;
+    transform: rotate(45deg);
+  }
+
+  .handover-bar {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 12px;
+    background: oklch(0.17 0.006 260 / 0.97);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow:
+      0 12px 32px oklch(0 0 0 / 0.55),
+      var(--specular);
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition:
+      opacity 220ms var(--ease),
+      transform 220ms var(--ease);
+  }
+
+  .handover-bar.visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  /* =========================================================
+       VIEW 4: 60-SECOND ONBOARDING
+       ========================================================= */
+  .onboard-stage {
+    padding: 28px;
+    background: var(--void);
+  }
+
+  .detect-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    margin-bottom: 24px;
+  }
+
+  .detect-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .detect-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+    transition: all 150ms var(--ease);
+  }
+
+  .detect-chip.on {
+    background: var(--ok-soft);
+    border-color: oklch(0.74 0.15 152 / 0.45);
+    color: var(--ok);
+  }
+
+  .director-prompt {
+    max-width: 780px;
+    margin: 0 auto 24px;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 14px 16px;
+    box-shadow:
+      0 18px 44px oklch(0 0 0 / 0.4),
+      var(--specular);
+  }
+
+  .director-prompt input {
+    width: 100%;
+    background: none;
+    border: none;
+    outline: none;
+    font-size: 16px;
+    color: var(--ink);
+  }
+
+  .director-prompt input::placeholder {
+    color: var(--ink-3);
+  }
+
+  .director-prompt-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+
+  .starter-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+
+  @media (max-width: 1000px) {
+    .starter-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  .starter-card {
+    text-align: left;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition:
+      border-color 160ms var(--ease),
+      transform 160ms var(--ease);
+    box-shadow: var(--specular);
+  }
+
+  .starter-card:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+  }
+
+  .starter-card.selected {
+    border-color: var(--signal);
+  }
+
+  .starter-thumb {
+    height: 112px;
+    background: oklch(0.11 0.004 260);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .starter-thumb canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .starter-body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+  }
+
+  .starter-title {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .starter-desc {
+    font-size: 12px;
+    color: var(--ink-2);
+    line-height: 1.4;
+  }
+
+  .starter-badge {
+    margin-top: auto;
+    padding-top: 6px;
+  }
+
+  .onboard-preview {
+    margin-top: 18px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  /* =========================================================
+       VIEW 5: X DEMO STUDIO & --demo-mode
+       ========================================================= */
+  .xdemo-grid {
+    display: grid;
+    grid-template-columns: 310px 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+
+  @media (max-width: 980px) {
+    .xdemo-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .demo-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .demo-item {
+    text-align: left;
+    padding: 12px 13px;
+    border-radius: var(--radius-md);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    transition:
+      background 150ms var(--ease),
+      border-color 150ms var(--ease);
+  }
+
+  .demo-item:hover {
+    background: var(--surface);
+  }
+
+  .demo-item.active {
+    background: var(--surface);
+    border-color: var(--signal);
+    box-shadow: var(--specular);
+  }
+
+  .demo-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--ink-3);
+    margin-bottom: 4px;
+  }
+
+  .demo-item.active .demo-item-top .code {
+    color: var(--signal);
+  }
+
+  .demo-item-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .demo-item-sub {
+    font-size: 11.5px;
+    color: var(--ink-2);
+    margin-top: 4px;
+  }
+
+  .x-stage-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .x-player-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+    box-shadow: var(--specular);
+  }
+
+  .x-canvas-container {
+    position: relative;
+    margin: 0 auto;
+    background: var(--void);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    transition:
+      max-width 240ms var(--ease),
+      aspect-ratio 240ms var(--ease);
+  }
+
+  .x-canvas-container.portrait {
+    aspect-ratio: 9 / 14;
+    max-width: 340px;
+  }
+
+  .x-canvas-container canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .demo-hud-top {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    gap: 6px;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease);
+  }
+
+  .demo-hud-pill {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: oklch(0.14 0.005 260 / 0.92);
+    border: 1px solid var(--border-strong);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    box-shadow: 0 10px 28px oklch(0 0 0 / 0.6);
+    pointer-events: none;
+    transition: opacity 180ms var(--ease);
+  }
+
+  .hud-hidden .demo-hud-top,
+  .hud-hidden .demo-hud-pill {
+    opacity: 0;
+  }
+
+  .beat-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .beat-step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+  }
+
+  .beat-time {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--signal);
+  }
+
+  .beat-desc {
+    font-size: 12px;
+    color: var(--ink-2);
+    margin-top: 3px;
+  }
+
+  .copy-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  @media (max-width: 780px) {
+    .copy-cards {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .copy-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 13px 14px;
+  }
+
+  .copy-box-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    text-transform: uppercase;
+  }
+
+  .copy-text {
+    font-size: 12.5px;
+    color: var(--ink);
+    white-space: pre-line;
+    line-height: 1.5;
+  }
+  :root {
+    --ink-3: #989ea9;
+    --ink-2: #b8bec7;
+    --signal: #ff8755;
+    --scope: #81d9de;
+    --border: #2c3037;
+    --panel: #111215;
+    --surface: #191b20;
+    --void: #0b0c0e;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  :focus-visible {
+    outline: 2px solid var(--scope);
+    outline-offset: 3px;
+  }
+
+  .subtitle {
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  #workbench {
+    background: var(--panel);
+    border-radius: 12px;
+  }
+  .deck,
+  .monitorCap,
+  .explain,
+  #comparison,
+  .modrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .deck,
+  .explain,
+  #comparison {
+    padding: 11px 18px;
+    font-size: 12px;
+    color: var(--ink-2);
+    flex-wrap: wrap;
+  }
+  .deck {
+    border-bottom: 1px solid var(--border);
+  }
+  .explain {
+    border-top: 1px solid var(--border);
+  }
+  .explain b {
+    color: var(--signal);
+    font: 12px var(--font-mono);
+  }
+  .deck .mono,
+  .explain .mono,
+  .monitorCap .mono {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+  #graphStatusLabel,
+  .explain .mono {
+    margin-left: auto;
+  }
+  #graphStatusLabel {
+    color: var(--scope);
+  }
+  .desk {
+    display: grid;
+    grid-template-columns: 52% 48%;
+    align-items: stretch;
+  }
+  .patch,
+  .compareMask {
+    display: grid;
+    grid-template-columns: 40% 40%;
+    align-content: center;
+    justify-content: space-between;
+    align-items: center;
+    gap: 40px 0;
+    padding: 30px 7%;
+    position: relative;
+    background: radial-gradient(#24272d 1px, transparent 1.2px) 0 0/18px 18px #0b0c0e;
+  }
+  .compareMask,
+  #cables,
+  #splitLine {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .compareMask {
+    clip-path: inset(0 calc(100% - var(--split)) 0 0);
+    z-index: 2;
+    background: transparent;
+  }
+  #splitLine {
+    width: 2px;
+    background: #fff9de;
+    left: var(--split);
+    z-index: 3;
+    box-shadow: 0 0 9px #000;
+  }
+  #splitLine:after {
+    content: "↔";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: black;
+    padding: 3px 6px;
+    background: #fff9de;
+    border-radius: 4px;
+  }
+  #comparison {
+    justify-content: center;
+  }
+  #comparison input {
+    width: 45%;
+  }
+  .module {
+    position: relative;
+    min-width: 0;
+    background: #191b20;
+    border: 1px solid #43464d;
+    border-radius: 9px;
+    box-shadow: 0 6px 12px #0004;
+  }
+  .module:focus-within {
+    border-color: var(--signal);
+  }
+  .module h2 {
+    padding: 9px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    background: #ffffff06;
+    border-bottom: 1px solid #ffffff0f;
+    border-radius: 9px 9px 0 0;
+  }
+  .module i {
+    font: 11px var(--font-mono);
+    color: var(--signal);
+  }
+  .compareMask .module {
+    background: #16181d;
+    border-color: #32363f;
+    box-shadow: none;
+    border-radius: 5px;
+  }
+  .compareMask .module i {
+    color: #aac9f5;
+  }
+  .compareMask input {
+    accent-color: #5888ce;
+  }
+  .modrow {
+    font-size: 12px;
+    justify-content: space-between;
+    padding: 8px 12px;
+    color: var(--ink-2);
+    min-width: 0;
+  }
+  .module canvas,
+  #picture {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  output {
+    font: 11px var(--font-mono);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .socket {
+    --pin: #ffae7e;
+    position: relative;
+    font-size: 11px;
+  }
+  .socket.blue {
+    --pin: var(--scope);
+  }
+  .socket:after {
+    content: "";
+    position: absolute;
+    background: var(--pin);
+    border-radius: 50%;
+    width: 9px;
+    height: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    left: -17px;
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+  .socket.out:after {
+    right: -17px;
+    left: auto;
+  }
+  #cables path {
+    fill: none;
+    stroke-width: 2;
+  }
+  .running #cables .flow {
+    stroke-dasharray: 4 18;
+    animation: travel 1.1s linear infinite;
+  }
+  @keyframes travel {
+    to {
+      stroke-dashoffset: -44;
+    }
+  }
+  input[type="range"] {
+    accent-color: var(--signal);
+    cursor: pointer;
+    min-width: 0;
+  }
+  .module input,
+  .module meter {
+    display: block;
+    width: calc(100% - 24px);
+    margin: 0 12px;
+  }
+  .module meter {
+    height: 16px;
+    accent-color: var(--scope);
+  }
+  .module meter::-webkit-meter-optimum-value {
+    background: var(--scope);
+  }
+  #mute,
+  .module button {
+    font-size: 11px;
+    padding: 3px 6px;
+    border: 1px solid #484e55;
+    border-radius: 4px;
+  }
+  #mute[aria-pressed="true"] {
+    color: var(--signal);
+  }
+  .monitor {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 18px 8px;
+    border-left: 1px solid var(--border);
+  }
+  .monitorCap {
+    justify-content: space-between;
+    padding: 13px 0;
+    font-weight: 500;
+    font-size: 13px;
+  }
+  #picture {
+    border-radius: 5px;
+  }
+  #notes {
+    height: 38px;
+    display: flex;
+    gap: 4px;
+    align-items: end;
+    margin-top: 12px;
+  }
+  #notes span {
+    flex: 1;
+    background: #30343b;
+    border-top: 2px solid #6c7481;
+    border-radius: 2px;
+  }
+  #notes .beat {
+    background: #744332;
+    border-color: var(--signal);
+  }
+  .monitor .modrow {
+    padding: 10px 0;
+  }
+  @media (min-width: 981px) and (max-height: 800px) {
+    #view-visual .view-header {
+      margin-bottom: 12px;
+    }
+    .patch,
+    .compareMask {
+      padding: 16px 7%;
+      gap: 24px 0;
+    }
+    .monitor {
+      align-items: center;
+    }
+    .monitorCap,
+    .monitor .modrow,
+    #notes {
+      width: 100%;
+    }
+    #picture {
+      max-height: 42vh;
+      object-fit: cover;
+    }
+    #notes {
+      height: 28px;
+    }
+    .stage {
+      padding-bottom: 12px;
+    }
+    .deck,
+    .explain {
+      padding: 8px 14px;
+    }
+  }
+  #tempo {
+    flex: 1;
+  }
+  .director .desk {
+    display: block;
+  }
+  .director .patch {
+    display: none;
+  }
+  .director .monitor {
+    max-width: 1000px;
+    margin: auto;
+    border: 0;
+  }
+  .director #picture {
+    max-height: 65vh;
+    object-fit: contain;
+  }
+  @media (max-width: 980px) {
+    .desk,
+    .arch-grid,
+    .mcp-split,
+    .x-grid {
+      grid-template-columns: 1fr !important;
+    }
+    .topbar-meta,
+    .brand-sub,
+    .explain .mono {
+      display: none;
+    }
+    .topbar {
+      flex-wrap: wrap;
+      gap: 7px;
+      padding: 8px 12px;
+    }
+    .nav-tabs {
+      max-width: 100%;
+    }
+    .patch,
+    .compareMask {
+      padding: 26px 8%;
+      grid-template-columns: 42% 42%;
+    }
+    .monitor {
+      border: 0;
+    }
+  }
+  @media (max-width: 600px) {
+    .stage {
+      padding: 16px 9px;
+    }
+    .view-header h1 {
+      font-size: 20px;
+    }
+    .patch,
+    .compareMask {
+      padding: 24px 4%;
+      grid-template-columns: 44% 44%;
+    }
+    .module h2 {
+      padding: 8px;
+      font-size: 12px;
+      gap: 5px;
+    }
+    .modrow {
+      gap: 3px;
+      font-size: 11px;
+    }
+    .deck,
+    .explain {
+      padding: 9px;
+      gap: 6px;
+    }
+    .deck .mono {
+      display: none;
+    }
+    .socket,
+    .module button {
+      font-size: 10px;
+    }
+    .btn-row .btn {
+      padding: 6px 9px;
+      font-size: 12px;
+    }
+    #graphStatusLabel {
+      margin: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::after,
+    *::before {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+
+  .x-canvas-container.portrait {
+    aspect-ratio: 9/16;
+  }
+  .x-canvas-container.portrait canvas {
+    object-fit: cover;
+  }
+  .starter-thumb {
+    width: 100%;
+  }
+  .handover-bar:not(.visible) {
+    visibility: hidden;
+  }
+  .handover-bar {
+    flex-wrap: wrap;
+  }
+  .nle-tracks {
+    min-height: 260px;
+  }
+  .nle-top {
+    grid-template-columns: minmax(0, 1fr) 155px;
+  }
+  .nle-viewport {
+    min-width: 0;
+    min-height: 0;
+  }
+  .handover-bar {
+    z-index: 2;
+  }
+  .x-stage-wrap,
+  .x-player-box,
+  .arch-canvas-box,
+  .workspace-mock,
+  .copy-box {
+    min-width: 0;
+  }
+  .segmented button:focus-visible {
+    outline-offset: -3px;
+  }
+  .starter-badge .pill {
+    white-space: normal;
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  @media (max-width: 980px) {
+    .mcp-split {
+      height: auto;
+    }
+    .nle-tracks {
+      min-height: 310px;
+      padding-bottom: 110px;
+    }
+    .handover-bar {
+      flex-direction: column;
+      align-items: start;
+    }
+    .handover-bar > div {
+      max-width: 100%;
+    }
+    .window-chrome {
+      height: auto;
+      min-height: 40px;
+      flex-wrap: wrap;
+    }
+  }
+  .nav-tab.active {
+    color: var(--signal);
+  }
+  .topbar {
+    background: #0e1013;
+  }
+  .stage {
+    padding-top: 18px;
+  }
+  .onboard-stage {
+    padding: 14px;
+  }
+  .director-prompt,
+  .detect-strip {
+    margin-bottom: 12px;
+  }
+  .onboard-preview {
+    margin-top: 12px;
+    padding: 10px;
+  }
+  .starter-thumb {
+    height: 86px;
+  }
+  .starter-body {
+    padding: 10px;
+  }
+  .modrow .socket.out {
+    margin-left: auto;
+  }
+  #mcpStepCounter {
+    white-space: nowrap;
+  }
+  .term-step {
+    width: 100%;
+    text-align: left;
+  }
+  @media (max-width: 720px) {
+    .arch-grid,
+    .xdemo-grid,
+    .nle-top,
+    .beat-bar,
+    .arch-metrics {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mcp-split,
+    .term-pane,
+    .nle-pane,
+    .nle-top {
+      height: auto;
+      min-width: 0;
+    }
+    .nle-viewport {
+      min-height: 180px;
+    }
+    .nle-meters,
+    .window-chrome .traffic {
+      display: none;
+    }
+    .segmented,
+    .ws-tabs,
+    .director-prompt-foot {
+      flex-wrap: wrap;
+    }
+    .starter-grid {
+      grid-template-columns: 1fr;
+    }
+    .handover-bar {
+      bottom: 0;
+    }
+    .nav-tabs {
+      width: 100%;
+    }
+    .window-title {
+      white-space: normal;
+    }
+    .arch-canvas-box {
+      padding: 6px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M5 24V8L27 24V8" stroke="#ff8755" stroke-width="3" fill="none"/>
+      <g fill="#111215" stroke="#ff8755" stroke-width="2.5"><circle cx="5" cy="24" r="3.5"/><circle cx="5" cy="8" r="3.5"/><circle cx="27" cy="24" r="3.5"/><circle cx="27" cy="8" r="3.5"/></g>
+    </svg>
+    <div>
+      <div class="brand-title">NodeTool Native Studio</div>
+      <div class="brand-sub">Interactive prototype</div>
+    </div>
+  </div>
+
+  <nav class="nav-tabs" aria-label="Prototype views">
+    <button class="nav-tab active" data-view="visual"><span class="num">01</span> Live graph</button>
+    <button class="nav-tab" data-view="arch"><span class="num">02</span> One app</button>
+    <button class="nav-tab" data-view="mcp"><span class="num">03</span> Handover</button>
+    <button class="nav-tab" data-view="onboard"><span class="num">04</span> First run</button>
+    <button class="nav-tab" data-view="xdemos"><span class="num">05</span> Demo studio</button>
+  </nav>
+
+  <div class="topbar-meta">
+    <span>Views</span>
+    <span class="kbd">1</span>–<span class="kbd">5</span>
+  </div>
+</header>
+
+<main class="stage">
+
+  <section id="view-visual" class="view active">
+    <div class="view-header">
+      <div>
+        <h1>Afterlight <span class="subtitle">/ Sound &amp; picture</span></h1>
+        <p>Run the synth, then switch to Audio level. Mute the source to see what drives the light.</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="toggleInspectorBtn" aria-pressed="false">Director view</button>
+        <button class="btn" id="compareBtn" aria-pressed="false">Compare styles</button>
+        <button class="btn btn-signal" id="runGraphBtn">▶ &nbsp; Run synth</button>
+      </div>
+    </div>
+    <div id="workbench" class="window-frame">
+      <div class="deck">
+        <span class="mono">SIGNAL SOURCE</span>
+        <div class="segmented" id="modes">
+          <button data-mode="shared" class="active" aria-pressed="true">Shared control</button>
+          <button data-mode="level" aria-pressed="false">Audio level</button>
+        </div>
+        <span id="graphStatusLabel" role="status">Ready · Local audio</span>
+      </div>
+      <div class="desk">
+        <div class="patch">
+          <svg id="cables" width="100%" height="100%" aria-hidden="true"></svg>
+          <article class="module" id="source">
+            <h2><i>01</i> Landscape</h2>
+            <canvas width="400" height="184" id="still" aria-label="Source landscape"></canvas>
+            <div class="modrow">Dusk <span class="socket out" id="imageOut">Image</span></div>
+          </article>
+          <article class="module" id="filter">
+            <h2><i>02</i> Glow</h2>
+            <div class="modrow"><span class="socket" id="imageIn">Image</span><span class="socket out" id="outPic">Preview</span></div>
+            <label class="modrow" for="hue">Hue <output id="hueValue">0°</output></label>
+            <input id="hue" type="range" min="-90" max="90" value="0">
+            <div class="modrow"><span class="socket blue" id="amountIn">Amount</span><output id="amount"></output></div>
+          </article>
+          <article class="module" id="synth">
+            <h2><i>03</i> Pulse synth</h2>
+            <canvas id="scope" width="400" height="100" aria-label="Synth waveform"></canvas>
+            <label class="modrow" for="drive">Gain <output id="driveValue">65%</output></label>
+            <input type="range" min="0" max="100" id="drive" value="65">
+            <div class="modrow"><button id="mute" aria-pressed="false">Mute source</button><span class="socket out blue" id="soundOut">Audio</span></div>
+          </article>
+          <article class="module" id="meter">
+            <h2><i>04</i> <span id="routeTitle">Shared gain</span></h2>
+            <div class="modrow"><span class="socket blue" id="soundIn">Audio</span><span class="socket out blue" id="controlOut">Control</span></div>
+            <meter min="0" max="1" value="0" id="rms" aria-label="Signal strength"></meter>
+            <div class="modrow"><span id="routeLabel">Slider</span><output id="levelValue"></output></div>
+          </article>
+          <div class="compareMask" hidden inert aria-hidden="true"></div>
+          <div id="splitLine" hidden></div>
+        </div>
+        <aside class="monitor">
+          <div class="monitorCap"><span>Picture</span><span class="mono" id="frameClock">00:00.00</span></div>
+          <canvas width="960" height="660" id="picture" aria-label="Animated sunset over mountains and water"></canvas>
+          <div id="notes" aria-label="Eight step bass sequence"></div>
+          <div class="modrow"><label for="tempo">Tempo</label><input id="tempo" type="range" min="60" max="150" value="96"><output id="bpm">96 BPM</output></div>
+        </aside>
+      </div>
+      <div id="comparison" hidden>
+        <span>Native study</span><input aria-label="Reveal native styling" type="range" min="0" max="100" value="48" id="split"><span>Studio study</span>
+      </div>
+      <footer class="explain"><b id="gate">WP20</b><span id="explanation">One slider changes gain and glow together. Muting the synth leaves the image unchanged.</span><span class="mono">Web Audio · Canvas study</span></footer>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 02: SINGLE NATIVE APP ARCHITECTURE
+       ========================================================= -->
+  <section id="view-arch" class="view">
+    <div class="view-header">
+      <div>
+        <h1>One project, several windows</h1>
+        <p>Compare the launch paths. The target shell keeps the timeline and graph on separate rendering backends.</p>
+      </div>
+      <div class="segmented" id="archPhaseTabs">
+        <button data-phase="today">Today (3 Apps)</button>
+        <button data-phase="bridge">Bridge (Shared Daemon)</button>
+        <button data-phase="target" class="active">Target (Single Native App)</button>
+      </div>
+    </div>
+
+    <div class="arch-grid">
+      <div class="arch-canvas-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div style="font-weight:600;font-size:14px;" id="archHeading">Target State: Single Multi-Window Native App</div>
+          <span class="pill ok" id="archBadge">1 DOCK ICON · ZERO CHROMIUM</span>
+        </div>
+        <svg id="archSvg" viewBox="0 0 760 360" width="100%" style="display:block;background:var(--void);border:1px solid var(--border);border-radius:10px;"></svg>
+
+        <div class="arch-metrics" id="archMetrics"></div>
+      </div>
+
+      <div class="workspace-mock">
+        <div class="window-chrome">
+          <div class="traffic"><span></span><span></span><span></span></div>
+          <div class="window-title">NodeTool.app · Single Native Shell</div>
+          <span class="pill">MULTI-WINDOW</span>
+        </div>
+        <div class="ws-tabs" id="wsTabs">
+          <button class="ws-tab active" data-ws="timeline">Timeline + DAW</button>
+          <button class="ws-tab" data-ws="graph">Node Graph</button>
+          <button class="ws-tab" data-ws="qml">QML Micro-Tool</button>
+          <button class="ws-tab" data-ws="home">Project Home</button>
+        </div>
+        <div class="ws-body" id="wsBody"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 03: LIVE MCP HANDOVER SIMULATION
+       ========================================================= -->
+  <section id="view-mcp" class="view">
+    <div class="view-header">
+      <div>
+        <h1>Review the cut</h1>
+        <p>Simulate a proposed edit. Select a step to seek, then keep the group or undo it. Your opening shot stays in place.</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="mcpResetBtn">Reset</button>
+        <button class="btn" id="mcpPlayBtn">Play · Space</button>
+        <button class="btn btn-signal" id="mcpRunBtn">Simulate MCP Turn</button>
+      </div>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="traffic"><span></span><span></span><span></span></div>
+        <div class="window-title">Split Capture · Claude Code (MCP) → nodetool-timeline (C++20 / Qt 6)</div>
+        <div class="pill ok"><span class="dot"></span>Simulated relay</div>
+      </div>
+
+      <div class="mcp-split">
+        <div class="term-pane">
+          <div class="term-hdr">
+            <span>claude-code · ~/films/cyber-teaser</span>
+            <span class="mono" id="mcpStepCounter">0 / 4 steps</span>
+          </div>
+          <div class="term-log" id="termLog">
+            <div class="term-prompt">
+              <div style="color:var(--ink-3);font-size:10px;margin-bottom:4px;">USER PROMPT</div>
+              Cut a 15s cyber-noir teaser from ./dailies, sync cuts to 118 BPM drum transients, add a JUCE BassX sub line, and grade cold-cyan.
+            </div>
+            <div style="color:var(--ink-3);font-size:11px;padding:4px 2px;" id="termIdleHint">Click "Simulate MCP Turn" to preview four proposed changes.</div>
+          </div>
+        </div>
+
+        <div class="nle-pane">
+          <div class="nle-top">
+            <div class="nle-viewport">
+              <canvas id="nleCanvas" width="520" height="230"></canvas>
+              <div class="nle-timecode" id="nleTimecode">00:00:00:00 · 60 fps timebase</div>
+            </div>
+            <div class="nle-meters">
+              <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--ink-2);">AUDIO BUS · JUCE</div>
+              <div class="vu-bars">
+                <div class="vu-col"><div class="vu-fill" id="vu1" style="height:18%;"></div></div>
+                <div class="vu-col"><div class="vu-fill" id="vu2" style="height:14%;"></div></div>
+                <div class="vu-col"><div class="vu-fill" id="vu3" style="height:12%;"></div></div>
+                <div class="vu-col"><div class="vu-fill" id="vu4" style="height:16%;"></div></div>
+              </div>
+              <div style="font-family:var(--font-mono);font-size:10px;color:var(--ink-3);" id="nleGradeTag">LUT: RAW REC.709</div>
+            </div>
+          </div>
+
+          <div class="nle-tracks">
+            <div class="ruler"><span>00:00</span><span>00:03</span><span>00:06</span><span>00:09</span><span>00:12</span><span>00:15</span></div>
+            <div class="track-row">
+              <div class="track-lbl"><span>FX</span><span style="font-size:9px;color:var(--ink-3);">Grade</span></div>
+              <div class="track-lane" id="laneFX"></div>
+            </div>
+            <div class="track-row">
+              <div class="track-lbl"><span>V1</span><span style="font-size:9px;color:var(--ink-3);">Video</span></div>
+              <div class="track-lane" id="laneV1"><div class="clip" style="left:1%;width:21%">Original · Alley</div></div>
+            </div>
+            <div class="track-row">
+              <div class="track-lbl"><span>A1</span><span style="font-size:9px;color:var(--ink-3);">BassX</span></div>
+              <div class="track-lane" id="laneA1"></div>
+            </div>
+
+            <div class="playhead" id="nlePlayhead" style="left:86px;"></div>
+
+            <div class="handover-bar" id="handoverBar">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <span class="pill signal">TURN 4</span>
+                <span style="font-size:12px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Review · 4 clips, bass &amp; grade</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn" style="height:26px;font-size:11.5px;" id="undoTurnBtn">Undo Turn</button>
+                <button class="btn btn-primary" style="height:26px;font-size:11.5px;" id="keepTurnBtn">Keep &amp; Take Over</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 04: 60-SECOND ONBOARDING
+       ========================================================= -->
+  <section id="view-onboard" class="view">
+    <div class="view-header">
+      <div>
+        <h1>Make something in the first minute</h1>
+        <p>Change the detected tools to try a fresh install. Local starters work without an account.</p>
+      </div>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="traffic"><span></span><span></span><span></span></div>
+        <div class="window-title">NodeTool Studio · Welcome</div>
+        <span class="pill ok" id="readyCountPill">3 SOURCES DETECTED</span>
+      </div>
+
+      <div class="onboard-stage">
+        <div class="detect-strip">
+          <div style="font-size:12px;color:var(--ink-2);">Simulate available tools</div>
+          <div class="detect-toggles" id="detectToggles">
+            <button class="detect-chip on" data-env="ollama">✓ Ollama (local)</button>
+            <button class="detect-chip on" data-env="claude">✓ Claude Code CLI</button>
+            <button class="detect-chip" data-env="codex">+ Codex CLI</button>
+            <button class="detect-chip on" data-env="gemini">✓ GEMINI_API_KEY</button>
+            <button class="detect-chip" data-env="fal">+ FAL_KEY</button>
+          </div>
+        </div>
+
+        <div class="director-prompt">
+          <input type="text" aria-label="Describe your project" id="onboardInput" value="" placeholder="What do you want to make? A 15s product ad, a synth loop, a repeatable image pipeline, or a custom tool..." />
+          <div class="director-prompt-foot">
+            <span id="onboardRouteHint">Agent uses your detected Claude Code session · Media runs on your own keys or locally</span>
+            <button class="btn btn-primary" style="height:28px;font-size:12px;">Find starter ↵</button>
+          </div>
+        </div>
+
+        <div class="starter-grid" id="starterGrid"></div>
+
+        <div class="onboard-preview" id="onboardPreview">
+          <div>
+            <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--signal);">STARTER PREVIEW</div>
+            <div style="font-size:14px;font-weight:600;margin-top:2px;" id="previewTitle">Explore a local timeline</div>
+            <div style="font-size:12.5px;color:var(--ink-2);margin-top:2px;" id="previewDesc">No login, no key prompt. Scrub 3 real video clips and twist the live JUCE BassX filter immediately.</div>
+          </div>
+          <span class="pill ok" id="previewBadge">RUNS OFFLINE · 0 KEYS</span>
+          <button class="btn btn-primary" id="openStarter">Try timeline</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 05: X VIRAL DEMO STUDIO & --demo-mode
+       ========================================================= -->
+  <section id="view-xdemos" class="view">
+    <div class="view-header">
+      <div>
+        <h1>Plan the recording</h1>
+        <p>Preview six shot lists and copy draft posts. The HUD uses sample data. Verify timing and costs before publishing.</p>
+      </div>
+      <div class="btn-row">
+        <div class="segmented" id="aspectToggle">
+          <button data-aspect="wide" class="active">16:9 Feed</button>
+          <button data-aspect="portrait">Mobile Crop</button>
+        </div>
+        <button class="btn btn-signal" id="hudToggleBtn">--demo-mode HUD: ON</button>
+      </div>
+    </div>
+
+    <div class="xdemo-grid">
+      <div class="demo-list" id="demoList"></div>
+
+      <div class="x-stage-wrap">
+        <div class="x-player-box">
+          <div class="x-canvas-container" id="xCanvasBox">
+            <canvas id="xDemoCanvas" width="840" height="472"></canvas>
+            <div class="demo-hud-top">
+              <span class="pill signal"><span class="dot pulse"></span>SAMPLE HUD</span>
+              <span class="pill" id="hudCostPill">$0.00 BYOK</span>
+            </div>
+            <div class="demo-hud-pill" id="hudActionPill">
+              <span class="dot" style="color:var(--signal);"></span>
+              <span id="hudActionText">mcp · Align cuts(bpm=118)</span>
+            </div>
+          </div>
+
+          <div class="beat-bar" id="beatBar"></div>
+        </div>
+
+        <div class="copy-cards">
+          <div class="copy-box">
+            <div class="copy-box-hdr">
+              <span>Main X Post</span>
+              <button class="btn" style="height:24px;font-size:11px;padding:0 8px;" data-copy="main">Copy</button>
+            </div>
+            <div class="copy-text" id="copyMain"></div>
+          </div>
+          <div class="copy-box">
+            <div class="copy-box-hdr">
+              <span>First Reply (Technical Stack)</span>
+              <button class="btn" style="height:24px;font-size:11px;padding:0 8px;" data-copy="reply">Copy</button>
+            </div>
+            <div class="copy-text" id="copyReply"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  (() => {
+    /* ===========================================================
+       GLOBAL VIEW NAVIGATION & KEYBOARD SHORTCUTS (1-5)
+       =========================================================== */
+    const views = ["visual", "arch", "mcp", "onboard", "xdemos"];
+    const navTabs = document.querySelectorAll(".nav-tab");
+
+    function switchView(id) {
+      views.forEach((v) => {
+        document.getElementById("view-" + v).classList.toggle("active", v === id);
+      });
+      navTabs.forEach((t) => t.classList.toggle("active", t.dataset.view === id));
+      if (id !== "visual" && graphRunning) stopGraph();
+      if (id !== "mcp" && mcpPlaying) toggleMcpPlay();
+      if (id === "visual") drawStudioWires();
+      if (id === "mcp") updatePlayheadDom();
+      navTabs.forEach((tab) => tab.setAttribute("aria-pressed", tab.dataset.view === id));
+    }
+
+    navTabs.forEach((t) => t.addEventListener("click", () => switchView(t.dataset.view)));
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+      if (/^[1-5]$/.test(e.key) && !e.metaKey && !e.altKey && !e.ctrlKey) {
+        switchView(views[Number(e.key) - 1]);
+      }
+      if (
+        !e.repeat &&
+        e.code === "Space" &&
+        e.target.tagName !== "BUTTON" &&
+        document.getElementById("view-mcp").classList.contains("active")
+      ) {
+        e.preventDefault();
+        toggleMcpPlay();
+      }
+    });
+
+    const byId = (id) => document.getElementById(id);
+    const bench = byId("workbench");
+    const patch = bench.querySelector(".patch");
+    const mask = bench.querySelector(".compareMask");
+    const picture = byId("picture").getContext("2d");
+    const scope = byId("scope").getContext("2d");
+    const notes = [110, 165, 220, 130.81, 110, 196, 146.83, 164.81];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let graphRunning = false,
+      mode = "shared",
+      muted = false,
+      elapsed = 0,
+      seconds = 0;
+    let audio,
+      gain,
+      analyser,
+      source,
+      samples,
+      lastPaint = -1;
+    for (const note of notes) {
+      const bar = document.createElement("span");
+      bar.style.height = note / 2.4 + "%";
+      byId("notes").append(bar);
+    }
+
+    function drawStudioWires() {
+      const bounds = patch.getBoundingClientRect();
+      if (!bounds.width) return;
+      const point = (id) => {
+        const pin = byId(id);
+        const box = pin.getBoundingClientRect();
+        return [
+          pin.classList.contains("out") ? box.right - bounds.left + 13 : box.left - bounds.left - 13,
+          box.top + box.height / 2 - bounds.top
+        ];
+      };
+      const links = [
+        ["imageOut", "imageIn"],
+        ["soundOut", "soundIn"],
+        ["controlOut", "amountIn"],
+        ["outPic", null]
+      ];
+      byId("cables").innerHTML = links
+        .map(([from, to], index) => {
+          const [x, y] = point(from);
+          const [u, v] = to ? point(to) : [bounds.width, y];
+          const bend = Math.abs(u - x) * 0.55;
+          const gap =
+            (byId("filter").getBoundingClientRect().bottom + byId("meter").getBoundingClientRect().top) / 2 -
+            bounds.top;
+          const reach = Math.min(20, bounds.width * 0.033);
+          const path =
+            index === 2
+              ? `M${x} ${y} C${x + reach} ${y} ${x + reach} ${gap} ${x} ${gap} H${u} C${u - reach} ${gap} ${u - reach} ${v} ${u} ${v}`
+              : `M${x} ${y} C${x + bend} ${y} ${u - bend} ${v} ${u} ${v}`;
+          return (
+            '<path stroke="' +
+            (index === 1 || index === 2 ? "#6badbf" : "#df9465") +
+            '" d="' +
+            path +
+            '"/><path class="flow" stroke="#fff9" stroke-dasharray="0 1" d="' +
+            path +
+            '"/>'
+          );
+        })
+        .join("");
+    }
+    new ResizeObserver(drawStudioWires).observe(patch);
+    function compare(on) {
+      byId("compareBtn").setAttribute("aria-pressed", on);
+      for (const element of [mask, byId("splitLine"), byId("comparison")]) element.hidden = !on;
+      if (on) {
+        mask.replaceChildren();
+        for (const module of patch.querySelectorAll(":scope > .module")) {
+          const copy = module.cloneNode(true);
+          for (const element of [copy, ...copy.querySelectorAll("[id]")]) element.removeAttribute("id");
+          mask.append(copy);
+        }
+      }
+      bench.style.setProperty("--split", byId("split").value + "%");
+      lastPaint = -1;
+    }
+    byId("split").oninput = (e) => bench.style.setProperty("--split", e.target.value + "%");
+    byId("compareBtn").onclick = () => compare(mask.hidden);
+    byId("toggleInspectorBtn").onclick = (e) => {
+      const director = bench.classList.toggle("director");
+      compare(false);
+      byId("compareBtn").disabled = director;
+      e.currentTarget.setAttribute("aria-pressed", director);
+      e.currentTarget.textContent = director ? "Show graph" : "Director view";
+      drawStudioWires();
+    };
+
+    function updateGraph() {
+      const level = mode === "level";
+      byId("gate").textContent = level ? "WP22" : "WP20";
+      byId("explanation").textContent = level
+        ? "The analyser reads the synth output. Mute it and the glow fades, even with gain held fixed."
+        : "One slider changes gain and glow together. Muting the synth leaves the image unchanged.";
+      byId("routeTitle").textContent = level ? "Level" : "Shared gain";
+      byId("routeLabel").textContent = level ? "RMS" : "Slider";
+      byId("soundIn").textContent = level ? "Audio" : "Gain";
+      byId("soundOut").textContent = level ? "Audio" : "Gain";
+      byId("driveValue").textContent = byId("drive").value + "%";
+      byId("hueValue").textContent = byId("hue").value + "°";
+      byId("bpm").textContent = byId("tempo").value + " BPM";
+      byId("mute").textContent = muted ? "Unmute" : "Mute source";
+      byId("mute").setAttribute("aria-pressed", muted);
+      if (source) source.playbackRate.value = byId("tempo").value / 96;
+      if (gain) gain.gain.setTargetAtTime(muted ? 0 : byId("drive").value * 0.0016, audio.currentTime, 0.009);
+      if (!mask.hidden) compare(true);
+      lastPaint = -1;
+      drawStudioWires();
+    }
+    for (const button of document.querySelectorAll("#modes button"))
+      button.onclick = () => {
+        mode = button.dataset.mode;
+        for (const item of button.parentElement.children) {
+          item.classList.toggle("active", item === button);
+          item.setAttribute("aria-pressed", item === button);
+        }
+        updateGraph();
+      };
+    byId("mute").onclick = () => {
+      muted = !muted;
+      updateGraph();
+    };
+    for (const id of ["drive", "hue", "tempo"]) byId(id).oninput = updateGraph;
+
+    function stopGraph() {
+      if (source) {
+        source.stop();
+        source.disconnect();
+        source = null;
+      }
+      graphRunning = false;
+      bench.classList.remove("running");
+      byId("runGraphBtn").textContent = "▶  Run synth";
+      byId("graphStatusLabel").textContent = "Stopped";
+      elapsed = seconds = 0;
+      lastPaint = -1;
+    }
+    byId("runGraphBtn").onclick = async () => {
+      if (graphRunning) return stopGraph();
+      const button = byId("runGraphBtn");
+      button.disabled = true;
+      try {
+        if (!audio) {
+          audio = new AudioContext();
+          gain = audio.createGain();
+          analyser = audio.createAnalyser();
+          analyser.fftSize = 1024;
+          samples = new Float32Array(analyser.fftSize);
+          gain.connect(analyser).connect(audio.destination);
+        }
+        await audio.resume();
+        if (!byId("view-visual").classList.contains("active")) return;
+        const length = Math.round((audio.sampleRate * 30) / 96);
+        const buffer = audio.createBuffer(1, length * notes.length, audio.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+          const phase = (i % length) / length;
+          const theta = (2 * Math.PI * notes[Math.floor(i / length)] * (i % length)) / audio.sampleRate;
+          data[i] = Math.min(1, phase * 50) * (1 - phase) ** 2 * (Math.sin(theta) + 0.2 * Math.sin(2 * theta));
+        }
+        source = audio.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        source.connect(gain);
+        updateGraph();
+        source.start();
+        graphRunning = true;
+        bench.classList.add("running");
+        button.textContent = "■  Stop synth";
+        byId("graphStatusLabel").textContent = "Playing · Web Audio";
+      } catch {
+        stopGraph();
+        byId("graphStatusLabel").textContent = "Audio unavailable · Try another browser";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && graphRunning) stopGraph();
+    });
+
+    // Use one seed for both pictures so a comparison changes only the treatment.
+    function landscape(ctx, w, h, time, light, hue) {
+      ctx.save();
+      ctx.scale(w / 960, h / 660);
+      let seed = 43;
+      function random() {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      }
+      const sky = ctx.createLinearGradient(0, 0, 0, 440);
+      ["#122333", "#344967", "#a86770", "#fa7951", "#ffd391"].forEach((color, i) =>
+        sky.addColorStop(i / 4, color)
+      );
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, 960, 448);
+      for (let i = 0; i < 145; i++) {
+        ctx.fillStyle = "rgba(255,244,218," + random() * 0.7 + ")";
+        ctx.fillRect(random() * 960, random() * 210, 2, 2);
+      }
+      const sx = 555 + Math.sin(time * 0.23) * 24;
+      const glow = ctx.createRadialGradient(sx, 277, 36, sx, 277, 215 + light * 220);
+      glow.addColorStop(0, "#ffeb99");
+      glow.addColorStop(0.45, "rgba(255,114,49," + (0.32 + 0.48 * light) + ")");
+      glow.addColorStop(1, "#fa381000");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 960, 448);
+      ctx.beginPath();
+      ctx.arc(sx, 276, 116 + light * 14, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff0b5";
+      ctx.fill();
+      for (let i = 0; i < 32; i++) {
+        ctx.fillStyle = "rgba(255,171,109," + random() * 0.36 + ")";
+        ctx.fillRect(random() * 880, 190 + random() * 167, 24 + random() * 230, 1 + random() * 3);
+      }
+      const layers = ["#c06655", "#934654", "#5e3950", "#302a42", "#142437", "#0b1826"];
+      layers.forEach((color, k) => {
+        ctx.beginPath();
+        ctx.moveTo(0, 450);
+        for (let x = 0; x <= 962; x += 2) {
+          const a = x * 0.008 + k * 2;
+          const valley = Math.min(1, Math.abs((x - sx) / 520));
+          const ridge =
+            valley *
+            (112 + 46 * Math.sin(a) + 32 * Math.sin(a * 2.7) + 11 * Math.sin(a * 6.4) + 7 * Math.cos(a * 11.7));
+          const y = 335 + k * 23 - ridge * (1 + k * 0.115) - random() * 5;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(960, 450);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      });
+      const sea = ctx.createLinearGradient(0, 436, 0, 660);
+      sea.addColorStop(0, "#ac5851");
+      sea.addColorStop(0.32, "#37334c");
+      sea.addColorStop(1, "#081624");
+      ctx.fillStyle = sea;
+      ctx.fillRect(0, 436, 960, 224);
+      for (let i = 0; i < 1150; i++) {
+        const z = random(),
+          y = 436 + z * z * 224;
+        const x = random() * 1010 - 50 + Math.sin(i + time * 2) * z * 16;
+        const reflection = Math.abs(x - sx) < (1 - z * 0.64) * (14 + random() ** 2 * (120 + light * 132));
+        ctx.fillStyle = reflection ? (i % 4 ? "#ff9057" : "#ffe695") : i % 3 ? "#101c33" : "#839db5";
+        ctx.globalAlpha = 0.12 + random() * (reflection ? 0.84 : 0.35);
+        ctx.fillRect(x, y, random() * 42 + 3, 1 + z * 2);
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#08131e";
+      for (const side of [0, 1]) {
+        ctx.save();
+        if (side) {
+          ctx.translate(960, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.beginPath();
+        ctx.moveTo(0, 660);
+        for (let x = 0; x < 360; x += 3)
+          ctx.lineTo(x, 457 + side * 80 + x * 0.44 + Math.sin(x * 0.022) * 19 + random() * 10);
+        ctx.lineTo(420, 660);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = "rgba(9,17,42," + Math.max(0, 0.38 - light * 0.52) + ")";
+      ctx.fillRect(0, 0, 960, 660);
+      ctx.restore();
+      ctx.canvas.style.filter = hue ? "hue-rotate(" + hue + "deg)" : "";
+    }
+    const still = byId("still");
+    landscape(still.getContext("2d"), still.width, still.height, 0, 0, 0);
+    updateGraph();
+
+    function paintGraph(time, dt) {
+      if (graphRunning) {
+        elapsed += (dt * byId("tempo").value) / 96;
+        seconds += dt;
+      }
+      if (lastPaint >= 0 && (!graphRunning || time - lastPaint < (reduced.matches ? 0.18 : 0.03))) return;
+      lastPaint = time;
+      let sum = 0;
+      if (graphRunning) {
+        analyser.getFloatTimeDomainData(samples);
+        for (const value of samples) sum += value * value;
+      }
+      const strength = mode === "shared" ? byId("drive").value / 100 : Math.min(1, Math.sqrt(sum / 1024) * 10);
+      byId("amount").textContent = byId("levelValue").textContent = strength.toFixed(2);
+      byId("rms").value = strength;
+      const secs = seconds;
+      byId("frameClock").textContent =
+        String(Math.floor(secs / 60)).padStart(2, "0") + ":" + (secs % 60).toFixed(2).padStart(5, "0");
+      landscape(picture, 960, 660, reduced.matches ? 0 : elapsed, strength, +byId("hue").value);
+      scope.fillStyle = "#0e171c";
+      scope.fillRect(0, 0, 400, 100);
+      scope.strokeStyle = "#81d9de";
+      scope.lineWidth = 2;
+      scope.beginPath();
+      for (let x = 0; x < 400; x++) scope.lineTo(x, 50 + (graphRunning ? samples[x * 2] * 245 : 0));
+      scope.stroke();
+      Array.from(byId("notes").children).forEach((bar, i) =>
+        bar.classList.toggle("beat", graphRunning && i === Math.floor((elapsed * 96) / 30) % 8)
+      );
+      if (!mask.hidden) {
+        mask
+          .querySelectorAll("canvas")
+          .forEach((canvas, i) => canvas.getContext("2d").drawImage(i ? scope.canvas : still, 0, 0));
+        mask.querySelector("meter").value = strength;
+        mask
+          .querySelectorAll("output")
+          .forEach(
+            (o, i) => (o.textContent = patch.querySelectorAll(":scope > .module output")[i].textContent)
+          );
+      }
+    }
+
+    /* ===========================================================
+       VIEW 02: SINGLE NATIVE APP ARCHITECTURE
+       =========================================================== */
+    const archData = {
+      today: {
+        heading: "Today: Fragmented Electron + Two Separate Qt Apps",
+        badge: "3 DOCK ICONS · WRITER LOCK CONFLICTS",
+        badgeClass: "pill signal",
+        metrics: [
+          ["Dock Icons", "2 to 3 separate apps"],
+          ["Idle Desktop RAM", "Measure all processes"],
+          ["Cold Open to Scrub", "Measure first scrub"],
+          ["Shared Folder Access", "writerLockBusy errors"]
+        ],
+        svg: `
+          <rect x="30" y="28" width="215" height="122" rx="10" fill="#18191e" stroke="#3d68a8" stroke-width="1.5"/>
+          <text x="48" y="54" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">Electron App (Chromium)</text>
+          <text x="48" y="75" fill="#9699a3" font-size="11" font-family="monospace">React Web UI + Full Node</text>
+          <text x="48" y="95" fill="#9699a3" font-size="11" font-family="monospace">Home · Chat · Legacy Editors</text>
+          <text x="48" y="128" fill="#f07438" font-size="11" font-family="monospace">Local SQLite writer</text>
+
+          <rect x="275" y="28" width="210" height="122" rx="10" fill="#18191e" stroke="#363945"/>
+          <text x="293" y="54" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">nodetool-timeline (Qt 6)</text>
+          <text x="293" y="75" fill="#9699a3" font-size="11" font-family="monospace">Video · DAW · JUCE · Storyboard</text>
+          <text x="293" y="128" fill="#9699a3" font-size="11" font-family="monospace">Separate Dock Icon #2</text>
+
+          <rect x="515" y="28" width="215" height="122" rx="10" fill="#18191e" stroke="#363945"/>
+          <text x="533" y="54" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">nodetool-node-editor (Qt)</text>
+          <text x="533" y="75" fill="#9699a3" font-size="11" font-family="monospace">Graph Runner · wgpu Preview</text>
+          <text x="533" y="128" fill="#9699a3" font-size="11" font-family="monospace">Separate Dock Icon #3</text>
+
+          <line x1="138" y1="150" x2="360" y2="236" stroke="#f07438" stroke-dasharray="5 5" stroke-width="1.5"/>
+          <line x1="380" y1="150" x2="380" y2="236" stroke="#4a4e5c" stroke-width="1.5"/>
+          <line x1="620" y1="150" x2="400" y2="236" stroke="#4a4e5c" stroke-width="1.5"/>
+
+          <rect x="205" y="236" width="350" height="86" rx="10" fill="#111216" stroke="#f07438" stroke-width="1.2"/>
+          <text x="225" y="264" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">~/.local/share/nodetool + Project Folders</text>
+          <text x="225" y="286" fill="#f07438" font-size="11" font-family="monospace">Conflict: Electron &amp; Native compete for writer.lock</text>
+          <text x="225" y="306" fill="#9699a3" font-size="11" font-family="monospace">No shared drag-and-drop or unified window management</text>
+        `
+      },
+      bridge: {
+        heading: "Bridge (Weeks 2–4): Shared C++ Daemon + Deep-Link Handover",
+        badge: "SIMULTANEOUS LIVE SYNC · ELECTRON FROZEN",
+        badgeClass: "pill",
+        metrics: [
+          ["Dock Icons", "2 to 3 (transitional)"],
+          ["Shared Folder Access", "Live ChangeBus via Daemon"],
+          ["Handover Latency", "Target under 200 ms"],
+          ["Electron Scope", "Frozen; web-only bridge"]
+        ],
+        svg: `
+          <rect x="30" y="24" width="215" height="92" rx="10" fill="#18191e" stroke="#363945"/>
+          <text x="48" y="48" fill="#9699a3" font-size="12.5" font-weight="600" font-family="sans-serif">Electron (Frozen Bridge)</text>
+          <text x="48" y="68" fill="#6d717d" font-size="10.5" font-family="monospace">Deep-links → nodetool://open</text>
+          <text x="48" y="88" fill="#6d717d" font-size="10.5" font-family="monospace">Reads/writes via daemon</text>
+
+          <rect x="275" y="24" width="210" height="92" rx="10" fill="#18191e" stroke="#f07438"/>
+          <text x="293" y="48" fill="#f2f2ef" font-size="12.5" font-weight="600" font-family="sans-serif">nodetool-timeline (Qt 6)</text>
+          <text x="293" y="68" fill="#9699a3" font-size="10.5" font-family="monospace">Primary NLE + DAW + MCP</text>
+          <text x="293" y="88" fill="#f07438" font-size="10.5" font-family="monospace">Demo mode planned</text>
+
+          <rect x="515" y="24" width="215" height="92" rx="10" fill="#18191e" stroke="#f07438"/>
+          <text x="533" y="48" fill="#f2f2ef" font-size="12.5" font-weight="600" font-family="sans-serif">nodetool-node-editor (Qt)</text>
+          <text x="533" y="68" fill="#9699a3" font-size="10.5" font-family="monospace">Primary Graph + wgpu</text>
+          <text x="533" y="88" fill="#f07438" font-size="10.5" font-family="monospace">Demo mode planned</text>
+
+          <line x1="138" y1="116" x2="230" y2="178" stroke="#64d2a3" stroke-width="1.5"/>
+          <line x1="380" y1="116" x2="320" y2="178" stroke="#64d2a3" stroke-width="1.5"/>
+          <line x1="620" y1="116" x2="540" y2="178" stroke="#85d3e8" stroke-width="1.5"/>
+
+          <rect x="85" y="178" width="285" height="142" rx="10" fill="#14181a" stroke="#34d399" stroke-width="1.4"/>
+          <text x="105" y="206" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">nodetool-daemon (C++20)</text>
+          <text x="105" y="228" fill="#34d399" font-size="11" font-family="monospace">Single owner of writer.lock</text>
+          <text x="105" y="248" fill="#9699a3" font-size="11" font-family="monospace">SQLite · Project files · Secrets</text>
+          <text x="105" y="268" fill="#9699a3" font-size="11" font-family="monospace">Live cross-app ChangeBus</text>
+          <text x="105" y="294" fill="#9699a3" font-size="10.5" font-family="monospace">Test concurrent writes</text>
+
+          <rect x="405" y="178" width="275" height="142" rx="10" fill="#14171c" stroke="#60a5c8" stroke-width="1.4"/>
+          <text x="425" y="206" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">packages/sidecar (Thin Node)</text>
+          <text x="425" y="228" fill="#85d3e8" font-size="11" font-family="monospace">Node sidecar</text>
+          <text x="425" y="248" fill="#9699a3" font-size="11" font-family="monospace">Providers · Agent loop · Recovery</text>
+          <text x="425" y="268" fill="#9699a3" font-size="11" font-family="monospace">Shared with Cloud server</text>
+          <text x="425" y="294" fill="#9699a3" font-size="10.5" font-family="monospace">Stops cleanly when editing offline</text>
+        `
+      },
+      target: {
+        heading: "Target State (O1): Single Multi-Window Native App",
+        badge: "1 DOCK ICON · ZERO CHROMIUM",
+        badgeClass: "pill ok",
+        metrics: [
+          ["Dock Icons", "1 (multi-window native)"],
+          ["Idle Desktop RAM", "Target ≤ 400 MB"],
+          ["Cold Open to Scrub", "Target ≤ 0.8 s"],
+          ["Electron on Desktop", "Retire after parity"]
+        ],
+        svg: `
+          <rect x="30" y="20" width="700" height="148" rx="12" fill="#16171c" stroke="#f07438" stroke-width="1.6"/>
+          <text x="50" y="45" fill="#f2f2ef" font-size="13.5" font-weight="600" font-family="sans-serif">NodeTool.app / NodeTool.exe (Single Qt 6 Multi-Window Shell)</text>
+          <text x="520" y="45" fill="#f07438" font-size="11" font-family="monospace">QRhi + wgpu · 1 Dock icon</text>
+
+          <rect x="50" y="62" width="152" height="88" rx="8" fill="#101114" stroke="#363945"/>
+          <text x="64" y="84" fill="#f2f2ef" font-size="12" font-weight="600" font-family="sans-serif">Window 1 · Timeline</text>
+          <text x="64" y="104" fill="#9699a3" font-size="10.5" font-family="monospace">NLE · DAW · JUCE</text>
+          <text x="64" y="122" fill="#9699a3" font-size="10.5" font-family="monospace">Storyboard · Script</text>
+          <text x="64" y="140" fill="#34d399" font-size="10" font-family="monospace">QRhi playback</text>
+
+          <rect x="216" y="62" width="156" height="88" rx="8" fill="#101114" stroke="#363945"/>
+          <text x="230" y="84" fill="#f2f2ef" font-size="12" font-weight="600" font-family="sans-serif">Window 2 · Nodes</text>
+          <text x="230" y="104" fill="#9699a3" font-size="10.5" font-family="monospace">graph-runner (C++)</text>
+          <text x="230" y="122" fill="#9699a3" font-size="10.5" font-family="monospace">wgpu child window</text>
+          <text x="230" y="140" fill="#34d399" font-size="10" font-family="monospace">Shared asset cache</text>
+
+          <rect x="386" y="62" width="160" height="88" rx="8" fill="#101114" stroke="#363945"/>
+          <text x="400" y="84" fill="#f2f2ef" font-size="12" font-weight="600" font-family="sans-serif">Floating · QML Tools</text>
+          <text x="400" y="104" fill="#9699a3" font-size="10.5" font-family="monospace">native/app-host</text>
+          <text x="400" y="122" fill="#9699a3" font-size="10.5" font-family="monospace">Agent-built desks</text>
+          <text x="400" y="140" fill="#f07438" font-size="10" font-family="monospace">Zero compile step</text>
+
+          <rect x="560" y="62" width="150" height="88" rx="8" fill="#101114" stroke="#363945"/>
+          <text x="574" y="84" fill="#f2f2ef" font-size="12" font-weight="600" font-family="sans-serif">Shared Modules</text>
+          <text x="574" y="104" fill="#9699a3" font-size="10.5" font-family="monospace">Home · Chat · Media</text>
+          <text x="574" y="122" fill="#9699a3" font-size="10.5" font-family="monospace">Game · Docs · Code</text>
+          <text x="574" y="140" fill="#85d3e8" font-size="10" font-family="monospace">MCP relay built-in</text>
+
+          <line x1="220" y1="168" x2="220" y2="212" stroke="#34d399" stroke-width="1.8"/>
+          <line x1="540" y1="168" x2="540" y2="212" stroke="#85d3e8" stroke-width="1.8"/>
+          <line x1="370" y1="275" x2="405" y2="275" stroke="#4a4e5c" stroke-width="1.5"/>
+
+          <rect x="50" y="212" width="320" height="122" rx="10" fill="#111615" stroke="#34d399" stroke-width="1.4"/>
+          <text x="70" y="238" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">nodetool-daemon (C++ Helper)</text>
+          <text x="70" y="260" fill="#34d399" font-size="11" font-family="monospace">Contents/Helpers/nodetool-daemon</text>
+          <text x="70" y="280" fill="#9699a3" font-size="11" font-family="monospace">SQLite · Project files · Keychain · ChangeBus</text>
+          <text x="70" y="302" fill="#9699a3" font-size="10.5" font-family="monospace">Full offline editing with Node stopped</text>
+
+          <rect x="405" y="212" width="305" height="122" rx="10" fill="#11151a" stroke="#60a5c8" stroke-width="1.4"/>
+          <text x="425" y="238" fill="#f2f2ef" font-size="13" font-weight="600" font-family="sans-serif">Node Sidecar (On-Demand AI)</text>
+          <text x="425" y="260" fill="#85d3e8" font-size="11" font-family="monospace">Single JS bundle · Zero native addons</text>
+          <text x="425" y="280" fill="#9699a3" font-size="11" font-family="monospace">All cloud providers · Agent loop · Recovery</text>
+          <text x="425" y="302" fill="#9699a3" font-size="10.5" font-family="monospace">Same code path as Cloud (no second backend)</text>
+        `
+      }
+    };
+
+    function renderArch(phase) {
+      const d = archData[phase];
+      document.getElementById("archHeading").textContent = d.heading;
+      const badge = document.getElementById("archBadge");
+      badge.textContent = d.badge;
+      badge.className = d.badgeClass;
+      document.getElementById("archSvg").innerHTML = d.svg;
+      document.getElementById("archMetrics").innerHTML = d.metrics
+        .map(
+          ([k, v]) =>
+            `<div class="metric-row"><div class="metric-k">${k}</div><div class="metric-v">${v}</div></div>`
+        )
+        .join("");
+      document
+        .querySelectorAll("#archPhaseTabs button")
+        .forEach((b) => b.classList.toggle("active", b.dataset.phase === phase));
+    }
+
+    document
+      .querySelectorAll("#archPhaseTabs button")
+      .forEach((b) => b.addEventListener("click", () => renderArch(b.dataset.phase)));
+    renderArch("target");
+
+    // Workspace mock inside View 02
+    const wsContent = {
+      timeline: `
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Timeline + Storyboard + DAW</div>
+        <p style="font-size:12px;color:var(--ink-2);margin-bottom:14px;">Hardware-accelerated playback from <code>native/timeline-player</code> paired with JUCE synths and VST3 plugins. Drag any shot from Storyboard straight to V1, or tear off onto a second display.</p>
+        <div style="display:grid;gap:8px;">
+          <div class="metric-row"><div class="metric-k">Tracks Active</div><div class="metric-v" style="font-size:12px;">V1 Video · V2 Titles · A1 BassX · A2 Voiceover</div></div>
+          <div class="metric-row"><div class="metric-k">MCP Endpoint</div><div class="metric-v" style="font-size:12px;">nodetool mcp install --timeline</div></div>
+        </div>`,
+      graph: `
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Native Node Graph + wgpu Preview</div>
+        <p style="font-size:12px;color:var(--ink-2);margin-bottom:14px;">The graph presents through a wgpu child window with transport beside it. Send a rendered take to the QRhi timeline.</p>
+        <div style="display:grid;gap:8px;">
+          <div class="metric-row"><div class="metric-k">Right-Click Any Timeline Clip</div><div class="metric-v" style="font-size:12px;">"Open Generating Pipeline" → instant tab switch</div></div>
+          <div class="metric-row"><div class="metric-k">Shared Asset Cache</div><div class="metric-v" style="font-size:12px;">Reuse persisted assets</div></div>
+        </div>`,
+      qml: `
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Agent-Generated Native QML Micro-Tools</div>
+        <p style="font-size:12px;color:var(--ink-2);margin-bottom:14px;">From <code>docs/plans/native-apps/vision.md</code>: ask the agent for a 1-week campaign desk. It spawns as a crisp floating native window inside the same shell using <code>NodeTool.UiPrimitives</code>.</p>
+        <div style="display:grid;gap:8px;">
+          <div class="metric-row"><div class="metric-k">No C++ Toolchain Required</div><div class="metric-v" style="font-size:12px;">Reload QML and workflow JSON</div></div>
+          <div class="metric-row"><div class="metric-k">Direct Handoff</div><div class="metric-v" style="font-size:12px;">"Send Pick to Timeline" writes directly via daemon</div></div>
+        </div>`,
+      home: `
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Goal-First Project Home</div>
+        <p style="font-size:12px;color:var(--ink-2);margin-bottom:14px;">Replaces Electron's launcher completely. One prompt composer, recent project folders with live edit times, auto-detected local/cloud keys, and offline starter projects.</p>
+        <div style="display:grid;gap:8px;">
+          <div class="metric-row"><div class="metric-k">Project Format</div><div class="metric-v" style="font-size:12px;">Same folder + ~/.local/share/nodetool DB</div></div>
+          <div class="metric-row"><div class="metric-k">Legacy Web Surfaces</div><div class="metric-v" style="font-size:12px;">Optional browser open for Cloud / 3D / Sketch</div></div>
+        </div>`
+    };
+
+    function renderWs(id) {
+      document.getElementById("wsBody").innerHTML = wsContent[id];
+      document
+        .querySelectorAll("#wsTabs button")
+        .forEach((b) => b.classList.toggle("active", b.dataset.ws === id));
+    }
+    document
+      .querySelectorAll("#wsTabs button")
+      .forEach((b) => b.addEventListener("click", () => renderWs(b.dataset.ws)));
+    renderWs("timeline");
+
+    /* ===========================================================
+       VIEW 03: LIVE MCP HANDOVER SIMULATION
+       =========================================================== */
+    const mcpSteps = [
+      {
+        fn: "Import dailies",
+        args: 'dir="./dailies", filter="16:9"',
+        res: "Imported 4 ProRes clips (00:00–00:15)",
+        apply() {
+          document.getElementById("laneV1").innerHTML = `
+            <div class="clip agent-focus" style="left:1%;width:24%;">Shot 01 · Alley Rain</div>
+            <div class="clip" style="left:26%;width:23%;">Shot 02 · Neon Sign</div>
+            <div class="clip" style="left:50%;width:24%;">Shot 03 · Rooftop</div>
+            <div class="clip" style="left:75%;width:24%;">Shot 04 · Title Reveal</div>
+          `;
+        }
+      },
+      {
+        fn: "Align cuts",
+        args: "bpm=118, snap='kick_transients'",
+        res: "Proposed cuts on the 118 BPM grid",
+        apply() {
+          document.getElementById("laneV1").innerHTML = `
+            <div class="clip" style="left:1%;width:21%;">01 · Alley [1.0]</div>
+            <div class="clip agent-focus" style="left:22.5%;width:26%;">02 · Neon [2.0]</div>
+            <div class="clip" style="left:49%;width:25%;">03 · Roof [3.0]</div>
+            <div class="clip" style="left:74.5%;width:24.5%;">04 · Reveal [4.0]</div>
+          `;
+        }
+      },
+      {
+        fn: "Set instrument",
+        args: 'plugin="BassX", pattern="sub_pulse_118"',
+        res: "Preview BassX MIDI on A1",
+        apply() {
+          document.getElementById("laneA1").innerHTML = `
+            <div class="clip synth agent-focus" style="left:1%;width:98%;">
+              <span>JUCE BassX · Sub Pulse 118 BPM (MIDI)</span>
+              <span class="mono" style="font-size:10px;">▮▯▮▮▯▮▯▮▮▯▮▯</span>
+            </div>
+          `;
+        }
+      },
+      {
+        fn: "Preview grade",
+        args: 'lut="cold_cyan_noir", track="FX"',
+        res: "Grade preview ready for review",
+        apply() {
+          mcpGraded = true;
+          document.getElementById("nleGradeTag").textContent = "Grade · Cold cyan";
+          document.getElementById("laneFX").innerHTML = `
+            <div class="clip grade agent-focus" style="left:1%;width:98%;">
+              <span>FX · Cold-Cyan Noir Grade + Film Grain</span>
+              <span class="mono" style="font-size:10px;">Preview</span>
+            </div>
+          `;
+          document.getElementById("handoverBar").classList.add("visible");
+        }
+      }
+    ];
+
+    let mcpTimers = [];
+    let mcpGraded = false;
+    let mcpPlaying = false;
+    let mcpTime = 0;
+
+    const lanes = ["laneFX", "laneV1", "laneA1"];
+    const original = lanes.map((id) => byId(id).innerHTML);
+    let beforeTurn;
+    function resetMcp() {
+      byId("mcpRunBtn").disabled = false;
+      mcpTimers.forEach(clearTimeout);
+      mcpTimers = [];
+      mcpGraded = false;
+      mcpPlaying = false;
+      mcpTime = 0;
+      document.getElementById("mcpPlayBtn").textContent = "Play · Space";
+      document.getElementById("mcpStepCounter").textContent = "0 / 4 steps";
+      document.getElementById("nleGradeTag").textContent = "LUT: RAW REC.709";
+      document.getElementById("laneFX").innerHTML = "";
+      byId("laneV1").innerHTML = original[1];
+      document.getElementById("laneA1").innerHTML = "";
+      document.getElementById("handoverBar").classList.remove("visible");
+      updatePlayheadDom();
+      document.getElementById("nleTimecode").textContent = "00:00:00:00 · 60 fps timebase";
+
+      const log = document.getElementById("termLog");
+      log.querySelectorAll(".term-step").forEach((n) => n.remove());
+      document.getElementById("termIdleHint").style.display = "block";
+    }
+
+    function runMcpSimulation() {
+      beforeTurn = {
+        clips: lanes.map((id) => byId(id).innerHTML),
+        graded: mcpGraded,
+        grade: byId("nleGradeTag").textContent
+      };
+      resetMcp();
+      byId("mcpRunBtn").disabled = true;
+      document.getElementById("termIdleHint").style.display = "none";
+      const log = document.getElementById("termLog");
+
+      mcpSteps.forEach((step, idx) => {
+        const t = setTimeout(
+          () => {
+            log.querySelectorAll(".term-step").forEach((el) => el.classList.remove("active"));
+            const el = document.createElement("button");
+            el.className = "term-step active";
+            el.innerHTML = `<div><span class="term-fn">${step.fn}</span>(${step.args})</div><div class="term-ok" style="margin-top:3px;">✓ ${step.res}</div>`;
+            el.addEventListener("click", () => {
+              mcpTime = (idx / 4) * 15;
+              updatePlayheadDom();
+            });
+            log.appendChild(el);
+            log.scrollTop = log.scrollHeight;
+            document.getElementById("mcpStepCounter").textContent = `${idx + 1} / 4 steps`;
+            step.apply();
+
+            if (idx === mcpSteps.length - 1 && byId("view-mcp").classList.contains("active")) {
+              mcpPlaying = true;
+              document.getElementById("mcpPlayBtn").textContent = "Pause Playback";
+            }
+          },
+          350 + idx * 780
+        );
+        mcpTimers.push(t);
+      });
+    }
+
+    function toggleMcpPlay() {
+      mcpPlaying = !mcpPlaying;
+      document.getElementById("mcpPlayBtn").textContent = mcpPlaying ? "Pause Playback" : "Play · Space";
+    }
+
+    function updatePlayheadDom() {
+      const lane = document.getElementById("laneV1");
+      const laneRect = lane.getBoundingClientRect();
+      const tracksRect = lane.closest(".nle-tracks").getBoundingClientRect();
+      if (!laneRect.width) return;
+      const x = laneRect.left - tracksRect.left + (mcpTime / 15) * laneRect.width;
+      document.getElementById("nlePlayhead").style.left = x + "px";
+      const sec = Math.floor(mcpTime);
+      const frm = Math.floor((mcpTime % 1) * 60);
+      document.getElementById("nleTimecode").textContent =
+        `00:00:${String(sec).padStart(2, "0")}:${String(frm).padStart(2, "0")} · 60 fps timebase`;
+    }
+
+    document.getElementById("mcpRunBtn").addEventListener("click", runMcpSimulation);
+    document.getElementById("mcpResetBtn").addEventListener("click", resetMcp);
+    document.getElementById("mcpPlayBtn").addEventListener("click", toggleMcpPlay);
+    byId("undoTurnBtn").onclick = () => {
+      if (!beforeTurn) return;
+      lanes.forEach((id, index) => (byId(id).innerHTML = beforeTurn.clips[index]));
+      mcpGraded = beforeTurn.graded;
+      byId("nleGradeTag").textContent = beforeTurn.grade;
+      byId("handoverBar").classList.remove("visible");
+      byId("mcpStepCounter").textContent = "Undone";
+      byId("mcpRunBtn").disabled = false;
+      beforeTurn = null;
+    };
+    document.getElementById("keepTurnBtn").addEventListener("click", () => {
+      document.getElementById("handoverBar").classList.remove("visible");
+      beforeTurn = null;
+      byId("mcpRunBtn").disabled = false;
+      byId("mcpStepCounter").textContent = "Kept";
+      document.querySelectorAll(".clip.agent-focus").forEach((c) => c.classList.remove("agent-focus"));
+    });
+
+    /* ===========================================================
+       VIEW 04: 60-SECOND ONBOARDING
+       =========================================================== */
+    const envState = { ollama: true, claude: true, codex: false, gemini: true, fal: false };
+    const starters = [
+      {
+        id: "cut",
+        title: "Make a short film or ad",
+        desc: "Open a 10s multi-track starter timeline with live clips and synth audio. Scrub right away.",
+        previewTitle: "Explore a local timeline",
+        previewDesc:
+          "Press Space to play. Select a shot and trim it. Save a copy before requesting a new take.",
+        req: () => ({ text: "RUNS LOCALLY · 0 KEYS", ok: true })
+      },
+      {
+        id: "pipeline",
+        title: "Build a repeatable pipeline",
+        desc: "Wire a real-time GPU image/shader graph and swap in cloud models when ready.",
+        previewTitle: "Live GPU Graph Starter opens in Native Node Editor",
+        previewDesc:
+          "Adjust the local image effect. Check provider access before adding a cloud generation step.",
+        req: () =>
+          envState.gemini || envState.fal
+            ? { text: "LOCAL · KEY DETECTED", ok: true }
+            : { text: "RUNS LOCALLY · 0 KEYS", ok: true }
+      },
+      {
+        id: "daw",
+        title: "Score & jam with synths",
+        desc: "Change the gain on a local synth and watch the waveform.",
+        previewTitle: "Play Live Synth in a Room",
+        previewDesc: "Play a gated synth through reverb. Change parameters while the local graph runs.",
+        req: () => ({ text: "RUNS LOCALLY · 0 KEYS", ok: true })
+      },
+      {
+        id: "mcp",
+        title: "Connect Claude Code / Codex",
+        desc: "Choose the timeline or graph relay for your terminal agent.",
+        previewTitle: "Choose one native relay for each installation",
+        previewDesc:
+          "Run nodetool mcp install --claude --timeline or nodetool mcp install --claude --node-editor. Substitute --codex for Codex.",
+        req: () =>
+          envState.claude || envState.codex
+            ? { text: "CLI FOUND · VERIFY RELAY", ok: true }
+            : { text: "NEEDS CLAUDE / CODEX CLI", ok: false }
+      }
+    ];
+
+    let selectedStarter = "cut";
+    function findStarter() {
+      const prompt = byId("onboardInput").value.toLowerCase();
+      if (prompt.trim())
+        selectedStarter = /agent|mcp|claude|codex/.test(prompt)
+          ? "mcp"
+          : /music|synth|track|audio|beat/.test(prompt)
+            ? "daw"
+            : /pipeline|shader|graph|image/.test(prompt)
+              ? "pipeline"
+              : "cut";
+      renderOnboarding();
+      document.querySelector(".starter-card.selected").focus();
+    }
+    document.querySelector(".director-prompt button").onclick = findStarter;
+    byId("onboardInput").onkeydown = (e) => {
+      if (e.key === "Enter") findStarter();
+    };
+
+    byId("openStarter").onclick = () => {
+      const target = selectedStarter === "cut" || selectedStarter === "mcp" ? "mcp" : "visual";
+      switchView(target);
+      byId(target === "mcp" ? "mcpRunBtn" : "runGraphBtn").focus();
+    };
+    function renderOnboarding() {
+      const detectedCount = Object.values(envState).filter(Boolean).length;
+      document.getElementById("readyCountPill").textContent = `${detectedCount} SOURCES DETECTED`;
+
+      const grid = document.getElementById("starterGrid");
+      grid.innerHTML = starters
+        .map((s) => {
+          const r = s.req();
+          return `
+          <button class="starter-card ${selectedStarter === s.id ? "selected" : ""}" data-starter="${s.id}">
+            <div class="starter-thumb"><canvas id="thumb-${s.id}" width="260" height="112"></canvas></div>
+            <div class="starter-body">
+              <div class="starter-title">${s.title}</div>
+              <div class="starter-desc">${s.desc}</div>
+              <div class="starter-badge"><span class="pill ${r.ok ? "ok" : ""}">${r.text}</span></div>
+            </div>
+          </button>
+        `;
+        })
+        .join("");
+
+      grid.querySelectorAll(".starter-card").forEach((c) => {
+        c.addEventListener("click", () => {
+          selectedStarter = c.dataset.starter;
+          renderOnboarding();
+          document.querySelector(".starter-card.selected").focus();
+        });
+      });
+
+      const cur = starters.find((s) => s.id === selectedStarter);
+      const curReq = cur.req();
+      byId("openStarter").textContent = {
+        cut: "Try timeline",
+        pipeline: "Open graph",
+        daw: "Try synth",
+        mcp: "Preview handover"
+      }[cur.id];
+      document.getElementById("previewTitle").textContent = cur.previewTitle;
+      document.getElementById("previewDesc").textContent = cur.previewDesc;
+      const pb = document.getElementById("previewBadge");
+      pb.textContent = curReq.text;
+      pb.className = curReq.ok ? "pill ok" : "pill";
+
+      const sources = [];
+      if (envState.codex) sources.push("Codex");
+      if (envState.claude) sources.push("Claude Code");
+      if (envState.ollama) sources.push("Ollama");
+      if (envState.gemini) sources.push("Gemini key");
+      if (envState.fal) sources.push("Fal key");
+      document.getElementById("onboardRouteHint").textContent = sources.length
+        ? `Detected ${sources.join(" · ")} · Verify access before generation`
+        : "No keys configured yet — offline local timeline, GPU shaders, and JUCE synths still run immediately.";
+    }
+
+    document.querySelectorAll("#detectToggles .detect-chip").forEach((chip) => {
+      chip.setAttribute("aria-pressed", envState[chip.dataset.env]);
+      chip.addEventListener("click", () => {
+        chip.setAttribute("aria-pressed", !envState[chip.dataset.env]);
+        const k = chip.dataset.env;
+        envState[k] = !envState[k];
+        chip.classList.toggle("on", envState[k]);
+        const base = chip.textContent.replace(/^[✓+]\s*/, "");
+        chip.textContent = (envState[k] ? "✓ " : "+ ") + base;
+        renderOnboarding();
+      });
+    });
+    renderOnboarding();
+
+    /* ===========================================================
+       VIEW 05: X VIRAL DEMO STUDIO & --demo-mode
+       =========================================================== */
+    const xDemos = [
+      {
+        code: "X1",
+        title: "An agent edits a cut",
+        stack: "Timeline · MCP · JUCE",
+        action: "Review four changes",
+        cost: "PREVIEW",
+        duration: "32 s",
+        beats: [
+          ["0:00 – 0:04", "Show the prompt and the source clip."],
+          ["0:04 – 0:18", "Review proposed cuts and a bass part. Label any sped-up footage."],
+          ["0:18 – 0:32", "Keep the edit and adjust one note during playback."]
+        ],
+        main: "A terminal agent edits a 15-second cut. Watch the editor take over and change a note.\n\ngithub.com/nodetool-ai/nodetool",
+        reply:
+          "The MCP relay connects the native timeline to the client. The timeline keeps the clips and MIDI editable."
+      },
+      {
+        code: "X2",
+        title: "From brief to shot picker",
+        stack: "QML · App host",
+        action: "Send a take to the timeline",
+        cost: "PREVIEW",
+        duration: "35 s",
+        beats: [
+          ["0:00 – 0:05", "Describe a shot picker."],
+          ["0:05 – 0:16", "Build and preview the tool. Label the time compression."],
+          ["0:16 – 0:35", "Choose a take and follow it into the timeline."]
+        ],
+        main: "Pick a product shot in a custom tool and send it straight to the open cut.\n\ngithub.com/nodetool-ai/nodetool",
+        reply: "The native host runs the QML tool. The timeline receives a saved take in the same project."
+      },
+      {
+        code: "X3",
+        title: "Replace just shot three",
+        stack: "Timeline · Alternate takes",
+        action: "Compare takes",
+        cost: "PREVIEW",
+        duration: "24 s",
+        beats: [
+          ["0:00 – 0:07", "Play the opening sequence."],
+          ["0:07 – 0:14", "Select shot three and request warmer light."],
+          ["0:14 – 0:24", "Compare takes and play across the edit."]
+        ],
+        main: "Change the light in shot three and keep the rest of the cut intact.\n\ngithub.com/nodetool-ai/nodetool",
+        reply: "Both takes stay in the project. Compare them on the timeline and check the neighboring shots."
+      },
+      {
+        code: "X4",
+        title: "Sound drives light",
+        stack: "WP22 · Level → Glow",
+        action: "Level → Glow · WP22",
+        cost: "PREVIEW",
+        duration: "22 s",
+        beats: [
+          ["0:00 – 0:06", "Move a shared control."],
+          ["0:06 – 0:14", "Switch to audio analysis. Hold gain steady and mute the source."],
+          ["0:14 – 0:22", "Bring sound back and show the graph."]
+        ],
+        main: "What happens when the same slider stops driving both effects? Hold it still and mute the synth.\n\ngithub.com/nodetool-ai/nodetool",
+        reply:
+          "The graph samples audio after the filter. The wgpu presenter reads timestamped levels at the audible time."
+      },
+      {
+        code: "X5",
+        title: "Change a game mid-session",
+        stack: "Native game · Agent",
+        action: "Preview weather change",
+        cost: "PREVIEW",
+        duration: "28 s",
+        beats: [
+          ["0:00 – 0:06", "Play a short sequence."],
+          ["0:06 – 0:15", "Pause and change the scene."],
+          ["0:15 – 0:28", "Resume and compare the jump."]
+        ],
+        main: "Pause the game, change the weather and gravity, then play the same scene again.\n\ngithub.com/nodetool-ai/nodetool",
+        reply: "The game runtime reloads the edited scene. Compare the same jump before and after the edit."
+      },
+      {
+        code: "X6",
+        title: "Open the project receipt",
+        stack: "Project costs · Provider rates",
+        action: "Illustrative receipt · $0.38",
+        cost: "EXAMPLE $0.38",
+        duration: "26 s",
+        beats: [
+          ["0:00 – 0:14", "Play the finished cut."],
+          ["0:14 – 0:19", "Open the project and inspect takes."],
+          ["0:19 – 0:26", "Reconcile the receipt against provider records."]
+        ],
+        main: "What did the finished cut cost? Open the project and trace the charges back to the shots.\n\ngithub.com/nodetool-ai/nodetool",
+        reply:
+          "Count retries and voice takes alongside the chosen frames. Label estimates and separate local work from billed calls."
+      }
+    ];
+    let activeDemoIdx = 0;
+    let showHud = true;
+
+    function renderDemoList() {
+      const list = document.getElementById("demoList");
+      list.innerHTML = xDemos
+        .map(
+          (d, i) => `
+        <button class="demo-item ${i === activeDemoIdx ? "active" : ""}" data-idx="${i}">
+          <div class="demo-item-top"><span class="code">${d.code}</span><span>${d.duration}</span></div>
+          <div class="demo-item-title">${d.title}</div>
+          <div class="demo-item-sub">${d.stack}</div>
+        </button>
+      `
+        )
+        .join("");
+
+      list.querySelectorAll(".demo-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          activeDemoIdx = Number(el.dataset.idx);
+          renderDemoList();
+          renderActiveDemo();
+        });
+      });
+    }
+
+    function renderActiveDemo() {
+      const d = xDemos[activeDemoIdx];
+      document.getElementById("hudCostPill").textContent = d.cost;
+      document.getElementById("hudActionText").textContent = d.action;
+      document.getElementById("beatBar").innerHTML = d.beats
+        .map(
+          ([t, desc]) => `
+        <div class="beat-step">
+          <div class="beat-time">${t}</div>
+          <div class="beat-desc">${desc}</div>
+        </div>
+      `
+        )
+        .join("");
+      document.getElementById("copyMain").textContent = d.main;
+      document.getElementById("copyReply").textContent = d.reply;
+    }
+
+    document.querySelectorAll("#aspectToggle button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#aspectToggle button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("xCanvasBox").classList.toggle("portrait", btn.dataset.aspect === "portrait");
+      });
+    });
+
+    document.getElementById("hudToggleBtn").addEventListener("click", (e) => {
+      showHud = !showHud;
+      document.getElementById("xCanvasBox").classList.toggle("hud-hidden", !showHud);
+      e.target.textContent = showHud ? "--demo-mode HUD: ON" : "--demo-mode HUD: OFF";
+    });
+
+    document.querySelectorAll("[data-copy]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const d = xDemos[activeDemoIdx];
+        const text = btn.dataset.copy === "main" ? d.main : d.reply;
+        btn.disabled = true;
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = "Copied";
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(byId(btn.dataset.copy === "main" ? "copyMain" : "copyReply"));
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          btn.textContent = "Selected · Copy manually";
+        } finally {
+          setTimeout(() => {
+            btn.disabled = false;
+            btn.textContent = "Copy";
+          }, 1800);
+        }
+      });
+    });
+
+    renderDemoList();
+    renderActiveDemo();
+
+    /* ===========================================================
+       60 FPS PROCEDURAL CANVASES ACROSS VIEWS
+       =========================================================== */
+    let t = 0;
+
+    function drawProceduralShader(ctx, w, h, time, hueShift, reactive) {
+      ctx.fillStyle = "#08090c";
+      ctx.fillRect(0, 0, w, h);
+
+      landscape(ctx, w, h, time, reactive ? 0.45 + 0.35 * Math.sin(time * 5) : 0.22, hueShift ? -16 : 12);
+    }
+
+    function drawWaveform(ctx, w, h, time, color) {
+      ctx.fillStyle = "#090a0e";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      for (let x = 0; x < w; x += 3) {
+        const env = Math.sin((x / w) * Math.PI);
+        const y =
+          h / 2 + Math.sin(x * 0.085 - time * 8) * (h * 0.32 * env) * (0.65 + 0.35 * Math.sin(time * 4));
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    function drawXDemoFrame(ctx, w, h, time, idx) {
+      ctx.fillStyle = "#08090c";
+      ctx.fillRect(0, 0, w, h);
+
+      if (idx === 0) {
+        // Split screen: terminal left, native timeline right
+        ctx.fillStyle = "#0c0d11";
+        ctx.fillRect(20, 20, w * 0.34, h - 40);
+        ctx.strokeStyle = "#2b2e38";
+        ctx.strokeRect(20, 20, w * 0.34, h - 40);
+        ctx.fillStyle = "#9699a3";
+        ctx.font = "12px monospace";
+        ctx.fillText("$ claude", 34, 48);
+        ctx.fillStyle = "#f2f2ef";
+        ctx.fillText("> cut teaser to 118 BPM", 34, 74);
+        ctx.fillStyle = "#f07438";
+        ctx.fillText("→ Review cuts", 34, 106);
+        ctx.fillStyle = "#34d399";
+        ctx.fillText("✓ 4 clips staged", 34, 130);
+        ctx.fillText("✓ BassX MIDI added", 34, 152);
+
+        // Right NLE preview + moving playhead
+        const rx = w * 0.38;
+        const rw = w - rx - 20;
+        ctx.save();
+        ctx.translate(rx, 20);
+        ctx.beginPath();
+        ctx.rect(0, 0, rw, h * 0.52);
+        ctx.clip();
+        drawProceduralShader(ctx, rw, h * 0.52, time, false, true);
+        ctx.restore();
+
+        // Clips
+        const ty = h * 0.62;
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = i === Math.floor(time) % 4 ? "#272a34" : "#181a20";
+          ctx.strokeStyle = i === Math.floor(time) % 4 ? "#f07438" : "#343742";
+          ctx.fillRect(rx + i * (rw / 4) + 3, ty, rw / 4 - 6, 34);
+          ctx.strokeRect(rx + i * (rw / 4) + 3, ty, rw / 4 - 6, 34);
+        }
+        ctx.fillStyle = "rgba(133, 211, 232, 0.18)";
+        ctx.fillRect(rx + 3, ty + 44, rw - 6, 30);
+        const px = rx + ((time * 80) % rw);
+        ctx.fillStyle = "#f07438";
+        ctx.fillRect(px, ty - 8, 2, 92);
+      } else if (idx === 1) {
+        // Native QML floating app window mockup
+        ctx.fillStyle = "#121318";
+        ctx.strokeStyle = "#3a3d4a";
+        ctx.fillRect(w * 0.14, 48, w * 0.72, h - 96);
+        ctx.strokeRect(w * 0.14, 48, w * 0.72, h - 96);
+        ctx.fillStyle = "#f2f2ef";
+        ctx.font = "600 14px sans-serif";
+        ctx.fillText("Afterlight · Pick a landscape", w * 0.17, 82);
+        const colors = ["#f07438", "#e5e5df", "#2a4158", "#18191e"];
+        colors.forEach((c, i) => {
+          ctx.fillStyle = c;
+          ctx.fillRect(w * 0.17, 108 + i * 44, 34, 32);
+        });
+        for (let i = 0; i < 3; i++) {
+          const bx = w * 0.26 + i * 165;
+          ctx.fillStyle = "#1a1c22";
+          ctx.strokeStyle = i === Math.floor(time * 0.7) % 3 ? "#f07438" : "#2f323c";
+          ctx.fillRect(bx, 108, 150, 178);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(bx, 108, 150, 142);
+          ctx.clip();
+          ctx.filter = "hue-rotate(" + (i - 1) * 42 + "deg)";
+          ctx.drawImage(still, bx - 80 + i * 16, 108, 310, 142);
+          ctx.restore();
+          ctx.strokeRect(bx, 108, 150, 178);
+          ctx.fillStyle = "#9699a3";
+          ctx.font = "11px monospace";
+          ctx.fillText(`Variant 0${i + 1}`, bx + 12, 272);
+        }
+      } else if (idx === 2) {
+        // Fix only Shot 3
+        drawProceduralShader(ctx, w, h * 0.62, time, true, false);
+        const ty = h * 0.68;
+        for (let i = 0; i < 4; i++) {
+          const bx = 36 + i * ((w - 72) / 4);
+          const bw = (w - 72) / 4 - 10;
+          const isShot3 = i === 2;
+          ctx.fillStyle = isShot3 ? "rgba(240,116,56,0.22)" : "#16181e";
+          ctx.strokeStyle = isShot3 ? "#f07438" : "#2f323d";
+          ctx.fillRect(bx, ty, bw, 58);
+          ctx.strokeRect(bx, ty, bw, 58);
+          ctx.fillStyle = isShot3 ? "#f07438" : "#9699a3";
+          ctx.font = "12px monospace";
+          ctx.fillText(isShot3 ? "SHOT 03 · REGEN" : `SHOT 0${i + 1} · LOCKED`, bx + 12, ty + 34);
+        }
+      } else if (idx === 3) {
+        // Live GPU + Synth scope
+        drawProceduralShader(ctx, w, h, time * 1.4, false, true);
+        ctx.save();
+        ctx.translate(0, h * 0.52);
+        ctx.beginPath();
+        for (let x = 24; x < w - 24; x += 4) {
+          const y = Math.sin(x * 0.04 - time * 10) * 42 * Math.sin((x / w) * Math.PI);
+          if (x === 24) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = "#f07438";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.restore();
+      } else if (idx === 4) {
+        // 3D Native Game Grid + Rain
+        ctx.strokeStyle = "rgba(133, 211, 232, 0.25)";
+        const horizon = h * 0.44;
+        for (let i = -8; i <= 8; i++) {
+          ctx.beginPath();
+          ctx.moveTo(w / 2 + i * 24, horizon);
+          ctx.lineTo(w / 2 + i * 110, h);
+          ctx.stroke();
+        }
+        for (let j = 0; j < 8; j++) {
+          const y = horizon + Math.pow((j + ((time * 2) % 1)) / 8, 1.8) * (h - horizon);
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+        // Rain streaks
+        ctx.strokeStyle = "rgba(242, 242, 239, 0.35)";
+        for (let r = 0; r < 32; r++) {
+          const rx = (r * 73 + time * 140) % w;
+          const ry = (r * 59 + time * 420) % h;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 4, ry + 18);
+          ctx.stroke();
+        }
+        // Player cube
+        const py = horizon + 74 - Math.abs(Math.sin(time * 2.6)) * 68;
+        ctx.fillStyle = "#f07438";
+        ctx.fillRect(w / 2 - 20, py, 40, 40);
+      } else {
+        // Receipt + finished commercial
+        drawProceduralShader(ctx, w, h, time, true, false);
+        ctx.fillStyle = "rgba(14, 15, 19, 0.9)";
+        ctx.strokeStyle = "#3a3d4a";
+        ctx.fillRect(w - 275, h - 188, 245, 132);
+        ctx.strokeRect(w - 275, h - 188, 245, 132);
+        ctx.fillStyle = "#9699a3";
+        ctx.font = "11px monospace";
+        ctx.fillText("SAMPLE LEDGER · BYOK", w - 258, h - 164);
+        ctx.fillStyle = "#f2f2ef";
+        ctx.fillText("4 Stills (Seedream)   $0.12", w - 258, h - 138);
+        ctx.fillText("2 Video Shots (Veo)   $0.22", w - 258, h - 118);
+        ctx.fillText("Voiceover Takes       $0.04", w - 258, h - 98);
+        ctx.fillStyle = "#34d399";
+        ctx.fillText("TOTAL · OPEN PROJECT  $0.38", w - 258, h - 72);
+      }
+    }
+
+    let previousFrame;
+    document.addEventListener("visibilitychange", () => {
+      previousFrame = undefined;
+    });
+    function tick(now) {
+      const dt = previousFrame === undefined ? 0 : (now - previousFrame) / 1000;
+      previousFrame = now;
+      if (!reduced.matches) t += dt;
+
+      if (byId("view-visual").classList.contains("active")) paintGraph(now / 1000, dt);
+
+      // View 03 live NLE playback
+      if (document.getElementById("view-mcp").classList.contains("active")) {
+        if (mcpPlaying) {
+          mcpTime = (mcpTime + dt) % 15;
+          updatePlayheadDom();
+        }
+        const nleCtx = document.getElementById("nleCanvas").getContext("2d");
+        drawProceduralShader(nleCtx, 520, 230, mcpPlaying ? mcpTime * 1.6 : 0.8, !mcpGraded, mcpPlaying);
+        ["vu1", "vu2", "vu3", "vu4"].forEach((id, i) => {
+          const level = mcpPlaying ? 24 + Math.abs(Math.sin(t * (7 + i * 1.7))) * 68 : 10 + i * 2;
+          document.getElementById(id).style.height = level + "%";
+        });
+      }
+
+      // View 04 onboarding live thumbs
+      if (document.getElementById("view-onboard").classList.contains("active")) {
+        const tCut = document.getElementById("thumb-cut");
+        if (tCut) drawProceduralShader(tCut.getContext("2d"), 260, 112, t * 0.8, false, true);
+        const tPipe = document.getElementById("thumb-pipeline");
+        if (tPipe) drawProceduralShader(tPipe.getContext("2d"), 260, 112, t * 1.2, true, false);
+        const tDaw = document.getElementById("thumb-daw");
+        if (tDaw) drawWaveform(tDaw.getContext("2d"), 260, 112, t, "#f07438");
+        const tMcp = document.getElementById("thumb-mcp");
+        if (tMcp) drawWaveform(tMcp.getContext("2d"), 260, 112, t * 0.6, "#34d399");
+      }
+
+      // View 05 X Demo preview canvas
+      if (document.getElementById("view-xdemos").classList.contains("active")) {
+        const xCtx = document.getElementById("xDemoCanvas").getContext("2d");
+        drawXDemoFrame(xCtx, 840, 472, t, activeDemoIdx);
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    switchView("visual");
+    requestAnimationFrame(tick);
+  })();
+</script>
+</body>
+</html>

@@ -938,7 +938,7 @@ private slots:
         auto *file = window.findChild<QMenu *>("application-menu-file");
         auto *edit = window.findChild<QMenu *>("application-menu-edit");
         QVERIFY(file && edit);
-        QCOMPARE(labels(file), (QStringList{"New Workflow", "New Comfy Workflow", "Open…", "Open Example", "Save", "Save As…", "Export…", "Publish to Cloud…", "Synchronize…", "Settings…", "Close Tab", "Quit"}));
+        QCOMPARE(labels(file), (QStringList{"New Workflow", "New Comfy Workflow", "Open…", "Open Example", "Save", "Save As…", "Export…", "Publish to Cloud…", "Synchronize…", "Settings…", "Audio Settings…", "Close Tab", "Quit"}));
         // A workflow outside a cloud-ready project on the bundled server cannot publish or synchronize.
         emit file->aboutToShow();
         QVERIFY(!entry(file, "Publish to Cloud…")->isEnabled());

@@ -64,8 +64,8 @@ public:
   // Draws the canvas color, cross grid and axes.
   void paintBackground(QPainter &painter, const QRectF &sceneArea, double zoom) const;
   struct ForegroundPart {
-    enum Kind { GroupLabel, DropHint, InputLabel, OutputLabel };
-    using Key = std::tuple<Kind, QtNodes::NodeId, int>;
+    enum Kind { GroupLabel, DropHint, InputLabel, OutputLabel, LiveWireBadge };
+    using Key = std::tuple<Kind, QtNodes::NodeId, QtNodes::NodeId, int, int>;
     Key key;
     QRectF rect;
     QPointF origin;
@@ -74,6 +74,7 @@ public:
     double labelScale = 1;
     double opacity = 1;
     QRectF bounds;
+    WireLiveBadge liveBadge;
     bool operator==(const ForegroundPart &) const = default;
   };
   QList<ForegroundPart> foregroundParts(const QRectF &area, double zoom) const;
@@ -145,6 +146,7 @@ private:
   void refreshRuntime();
   void refreshRuntimeNode(QtNodes::NodeId id);
   void refreshRuntimeEdge(QtNodes::ConnectionId id);
+  void refreshLiveWires();
   bool runtimeActive() const;
   void updateAnimation(bool changedItemActive);
   void paintDropHint(QPainter &painter, const QRectF &frame) const;
@@ -160,6 +162,7 @@ private:
   CanvasMouseEvent *mouse_ = nullptr;
   std::optional<QRectF> rubberBand_;
   bool branchDimmingPending_ = false;
+  bool hadLiveWires_ = false;
   QSet<QtNodes::NodeId> dimmedNodes_;
   QHash<QtNodes::NodeId, QString> toolTips_;
   std::unique_ptr<CanvasIconCache> iconCache_;

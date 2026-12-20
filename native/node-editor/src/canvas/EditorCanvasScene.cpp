@@ -61,6 +61,14 @@ EditorCanvasScene::EditorCanvasScene(WorkflowGraphModel &model, QQuickItem &laye
   connect(&model_, &WorkflowGraphModel::runtimeChanged, this, &EditorCanvasScene::refreshRuntime);
   connect(&model_, &WorkflowGraphModel::runtimeNodeChanged, this, &EditorCanvasScene::refreshRuntimeNode);
   connect(&model_, &WorkflowGraphModel::runtimeEdgeChanged, this, &EditorCanvasScene::refreshRuntimeEdge);
+  connect(&model_, &WorkflowGraphModel::liveClockChanged, this, [this] {
+    for (auto *item : nodeItems()) {
+      if (model_.layout(item->nodeId()).body == CardBody::StepSequencer) {
+        item->markDirty();
+      }
+    }
+  });
+  connect(&model_, &WorkflowGraphModel::liveWireValuesChanged, this, &EditorCanvasScene::refreshLiveWires);
   connect(&model_, &WorkflowGraphModel::projectionAboutToChange, this, &EditorCanvasScene::resetDraftConnection);
   connect(&model_, &WorkflowGraphModel::modelReset, &interaction_, &CanvasInteraction::modelReset);
   connect(&model_, &WorkflowGraphModel::projectionChanged, this, &EditorCanvasScene::projectionChanged);
@@ -240,11 +248,11 @@ void EditorCanvasScene::basePointerEvent(PointerAction action, const CanvasPoint
 }
 
 bool EditorCanvasScene::keyPress(QKeyEvent &event) {
-  if (interaction_.keyPress(event.key())) { return true; }
+  if (interaction_.keyPress(event.key(), event.isAutoRepeat())) { return true; }
   return deliverKey(event);
 }
 
-void EditorCanvasScene::keyRelease(QKeyEvent &event) { interaction_.keyRelease(event.key()); }
+void EditorCanvasScene::keyRelease(QKeyEvent &event) { interaction_.keyRelease(event.key(), event.isAutoRepeat()); }
 
 void EditorCanvasScene::focusOut() { interaction_.focusOut(); }
 
@@ -505,6 +513,19 @@ void EditorCanvasScene::refreshRuntimeEdge(ConnectionId id) {
   updateAnimation(model_.runtimeWireFlowing(id));
 }
 
+void EditorCanvasScene::refreshLiveWires() {
+  const bool hasLive = model_.hasLiveWireValues();
+  if (!hasLive && !hadLiveWires_) { return; }
+  // Dirty ONLY edge items (never touch node cards or trigger layout rebuilds).
+  for (auto *wire : connectionItems()) {
+    if (!wire->connectionState().requiresPort()) {
+      wire->markDirty();
+    }
+  }
+  hadLiveWires_ = hasLive;
+  emit foregroundChanged();
+}
+
 void EditorCanvasScene::setTheme(const CanvasTheme &theme) {
   theme_ = theme;
   repaintCards();
@@ -572,8 +593,9 @@ QList<EditorCanvasScene::ForegroundPart> EditorCanvasScene::foregroundParts(cons
       const auto width = std::max(24.0, layout.size.width() / labelScale);
       const QRectF rect(0, -32, width, 32);
       const auto paintedWidth = std::min(width, std::ceil(groupMetrics.horizontalAdvance(layout.title)) + 8.0);
-      add({{ForegroundPart::GroupLabel, id, 0}, rect, origin, layout.title,
-           layout.accent.isValid() ? layout.accent : QColor("#9ca3af"), labelScale, item->opacity() * groupOpacity(id)},
+      add({{ForegroundPart::GroupLabel, id, InvalidNodeId, 0, 0}, rect, origin, layout.title,
+           layout.accent.isValid() ? layout.accent : theme_.textSecondary, labelScale,
+           item->opacity() * groupOpacity(id)},
           QRectF(origin + rect.topLeft() * labelScale, QSizeF(paintedWidth, rect.height()) * labelScale));
     }
   }
@@ -581,8 +603,51 @@ QList<EditorCanvasScene::ForegroundPart> EditorCanvasScene::foregroundParts(cons
     if (const auto *group = nodeItem(dropGroup())) {
       const QRectF frame(QPointF(), model_.layout(dropGroup()).size);
       const auto origin = group->scenePosition();
-      add({{ForegroundPart::DropHint, dropGroup(), 0}, frame, origin, {}, {}},
+      add({{ForegroundPart::DropHint, dropGroup(), InvalidNodeId, 0, 0}, frame, origin, {}, {}},
           QRectF(origin + QPointF(frame.center().x() - 400, -300), QSizeF(800, 300)));
+    }
+  }
+  if (model_.hasLiveWireValues() && zoom >= WirePainter::livePillMinZoom) {
+    for (const auto *wire : connectionItems()) {
+      if (!wire || wire->connectionState().requiresPort()) { continue; }
+      const auto id = wire->connectionId();
+      if (!model_.wireVisible(id) || model_.isControlWire(id)) { continue; }
+      if (model_.bypassed(id.outNodeId) || model_.bypassed(id.inNodeId)) { continue; }
+      const auto live = model_.liveEdgeValue(id);
+      if (!live) { continue; }
+      const QString srcHandle = model_.edgeSourceHandle(id);
+      const QString dstHandle = model_.edgeTargetHandle(id);
+      const bool isAudio = live->kind == WorkflowGraphModel::LiveEdgeValue::Kind::Audio;
+      const WireLiveKind liveKind = WirePainter::classifyLiveWire(isAudio, srcHandle, dstHandle);
+      const float intensity =
+          WirePainter::computeLiveIntensity(liveKind, live->value, live->peak, live->rms, srcHandle, dstHandle);
+      const bool hot = isAudio && live->peak >= 0.98f;
+      const bool active = liveKind == WireLiveKind::Gate
+                              ? (live->value > 0.5f)
+                              : (liveKind == WireLiveKind::Audio ? (live->peak > 1e-5f || live->rms > 1e-5f) : true);
+      const QColor portColor = model_.wirePortColor(id, PortType::Out);
+      const QColor accent = hot                            ? theme_.error
+                            : liveKind == WireLiveKind::Gate ? (active ? theme_.success : theme_.textSecondary)
+                                                             : portColor;
+      WireLiveBadge badge{
+          .text = WirePainter::formatLiveValue(isAudio, live->value, live->peak, live->rms, srcHandle, dstHandle),
+          .accent = accent,
+          .kind = liveKind,
+          .level = intensity,
+          .hot = hot,
+          .active = active,
+      };
+      const QSizeF size = WirePainter::liveValueBadgeSize(theme_, badge);
+      const auto geom = wireGeometry(model_, id, wire->endPoint(PortType::Out), wire->endPoint(PortType::In), false);
+      const QPointF mid = WirePainter::midpoint(geom);
+      const QRectF localRect(-size.width() * 0.5, -size.height() * 0.5, size.width(), size.height());
+      ForegroundPart part;
+      part.key = {ForegroundPart::LiveWireBadge, id.outNodeId, id.inNodeId, int(id.outPortIndex), int(id.inPortIndex)};
+      part.rect = localRect;
+      part.origin = mid;
+      part.opacity = wire->opacity();
+      part.liveBadge = std::move(badge);
+      add(std::move(part), localRect.translated(mid));
     }
   }
   auto named = CanvasScene::selectedNodes();
@@ -624,7 +689,7 @@ QList<EditorCanvasScene::ForegroundPart> EditorCanvasScene::foregroundParts(cons
         const QRectF rect(-210, row.y - nm::rowHeight / 2, 200, nm::rowHeight);
         const auto w = std::clamp(std::ceil(portMetrics.horizontalAdvance(row.label)) + 8.0, 1.0, 200.0);
         const QRectF tight(-10 - w, rect.top(), w, rect.height());
-        add({{ForegroundPart::InputLabel, id, i}, rect, origin, row.label, typeColor(row.typeName)}, tight.translated(origin));
+        add({{ForegroundPart::InputLabel, id, InvalidNodeId, i, 0}, rect, origin, row.label, typeColor(row.typeName)}, tight.translated(origin));
       }
       const auto outputs = model_.ports(id, PortType::Out);
       for (int i = 0; i < layout.outputY.size(); ++i) {
@@ -635,7 +700,7 @@ QList<EditorCanvasScene::ForegroundPart> EditorCanvasScene::foregroundParts(cons
         const QRectF rect(layout.size.width() + 10, layout.outputY[i] - nm::rowHeight / 2, 200, nm::rowHeight);
         const auto w = std::clamp(std::ceil(portMetrics.horizontalAdvance(caption)) + 8.0, 1.0, 200.0);
         const QRectF tight(rect.left(), rect.top(), w, rect.height());
-        add({{ForegroundPart::OutputLabel, id, i}, rect, origin, caption,
+        add({{ForegroundPart::OutputLabel, id, InvalidNodeId, i, 0}, rect, origin, caption,
              typeColor(model_.portData<QString>(id, PortType::Out, PortIndex(i), PortRole::DataType))}, tight.translated(origin));
       }
     }
@@ -658,6 +723,9 @@ void EditorCanvasScene::paintForegroundPart(QPainter &painter, const ForegroundP
                      painter.fontMetrics().elidedText(part.label, Qt::ElideRight, int(part.rect.width())));
   } else if (kind == ForegroundPart::DropHint) {
     paintDropHint(painter, part.rect);
+  } else if (kind == ForegroundPart::LiveWireBadge) {
+    painter.setOpacity(painter.opacity() * part.opacity);
+    WirePainter::paintLiveValueBadge(&painter, theme_, part.rect, part.liveBadge);
   } else {
     painter.setFont(canvasFont(theme_, nm::fontValue, QFont::DemiBold));
     painter.setPen(part.color);

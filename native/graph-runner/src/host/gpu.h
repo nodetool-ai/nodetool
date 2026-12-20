@@ -18,6 +18,7 @@
 // engine's textures, and gpuEndRun frees all textures owned by that engine.
 #pragma once
 
+#include "host/gpu_device.h"
 #include "js/engine.h"
 #include "kernel/json.h"
 #include "nodetool/graph_runner.h"
@@ -35,5 +36,13 @@ void installGpu(js::Engine& engine, const js::Value& object, const HostOptions& 
 std::optional<Json> gpuBoundary(js::Engine& engine, const Json& message);
 
 void gpuEndRun(js::Engine& engine, const std::string& jobId);
+
+// Detaches an in-process GPU texture (`image/x-gpu-texture`) from ContextGpu's
+// per-run table before releaseRunResources runs (design 5.5 rule 2, 9.5).
+// Returns std::nullopt if `engine` has no ContextGpu or does not own `id`.
+std::optional<gpu::DetachedTexture> gpuDetachTexture(js::Engine& engine, uint64_t id);
+
+// Returns the shader catalog JSON text parsed on `engine` (if initialized).
+std::string gpuCatalogJson(js::Engine& engine);
 
 }  // namespace gr::host

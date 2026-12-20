@@ -14,14 +14,19 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>    // json-boundary: live asset reference scan
 #include <QJsonDocument> // json-boundary: run backend JSON wire codec
+#include <QJsonObject>   // json-boundary: live asset reference scan
 #include <QMetaObject>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <atomic>
+#include <filesystem>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 namespace nodetool::node_editor {
 namespace {
@@ -273,6 +278,7 @@ void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
   // A local daemon host has no remote server to fall back to, and all stored
   // assets live on this machine (in the asset store or project folders).
   options.allowAnyProject = true;
+  m_allowAnyProject = true;
   m_localEvents = {};
   m_local = nodetool::runs::local::make(std::move(options));
   m_localEvents = m_local->watch(m_receiver, [self = QPointer<RunController>(this)](const nodetool::runs::RunEvent &event) {
@@ -345,6 +351,160 @@ bool RunController::admitsLocally(const QByteArray &workflowJson, const QString 
   request.projectId = project.toStdString();
   request.graph = nodetool::runs::bytesOf(workflowJson.toStdString());
   return m_local->admits(request);
+}
+
+namespace {
+void collectLiveAssetIds(const QJsonValue &value, QSet<QString> &ids) { // json-boundary: recursive live asset ref scan
+  if (value.isString()) {
+    const QString text = value.toString();
+    if (!text.startsWith(QLatin1String("asset://"))) {
+      return;
+    }
+    QString id = text.mid(8);
+    for (qsizetype i = 0; i < id.size(); ++i) {
+      const QChar ch = id.at(i);
+      if (ch == QLatin1Char('/') || ch == QLatin1Char('?') || ch == QLatin1Char('#')) {
+        id = id.left(i);
+        break;
+      }
+    }
+    const qsizetype dot = id.indexOf(QLatin1Char('.'));
+    if (dot >= 0) {
+      id = id.left(dot);
+    }
+    if (!id.isEmpty()) {
+      ids.insert(id);
+    }
+  } else if (value.isArray()) {
+    const auto arr = value.toArray();
+    for (const auto &item : arr) {
+      collectLiveAssetIds(item, ids);
+    }
+  } else if (value.isObject()) {
+    const auto obj = value.toObject();
+    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+      if (it.key() == QLatin1String("asset_id") && it.value().isString() && !it.value().toString().isEmpty()) {
+        ids.insert(it.value().toString());
+      } else {
+        collectLiveAssetIds(it.value(), ids);
+      }
+    }
+  }
+}
+
+// Builds effective merged properties matching kernel/normalize.cpp and
+// LiveSessionController::serializeGraphJson(): prefer "properties" over "data",
+// then overlay "dynamic_properties" so overridden keys are never scanned twice.
+QJsonObject effectiveLiveNodeProperties(const schema::GraphNode &node) { // json-boundary: merged node properties
+  QJsonObject props;
+  if (const QJsonValue existing = node.extras.value(QStringLiteral("properties")); existing.isObject()) {
+    props = existing.toObject();
+  } else if (node.data.has_value() && node.data->isObject()) {
+    props = node.data->toObject();
+  }
+  if (const auto &dyn = node.dynamic_properties(); dyn.has_value() && dyn->isObject()) {
+    const QJsonObject dynObj = dyn->toObject();
+    for (auto it = dynObj.constBegin(); it != dynObj.constEnd(); ++it) {
+      props.insert(it.key(), it.value());
+    }
+  }
+  return props;
+}
+} // namespace
+
+QString RunController::localAssetDirectory() { return localAssetDir(); }
+
+QSet<QString> RunController::collectGraphLiveAssetIds(const schema::Graph &graph) {
+  QSet<QString> ids;
+  for (const auto &nodeBox : graph.nodes) {
+    const auto &node = nodeBox.get();
+    if (node.ui_properties.has_value() && node.ui_properties->value.has_value()) {
+      const auto &ui = node.ui_properties->value->get();
+      if (ui.bypassedOr(false) || ui.extras.value(QLatin1String("disabled")).toBool(false)) {
+        continue;
+      }
+    }
+    const QJsonObject props = effectiveLiveNodeProperties(node);
+    collectLiveAssetIds(props, ids);
+  }
+  return ids;
+}
+
+bool RunController::verifyLiveAssetsExistInDir(const QSet<QString> &ids, const QString &assetDir,
+                                               const std::shared_ptr<std::atomic<bool>> &cancel) {
+  if (cancel && cancel->load(std::memory_order_acquire)) {
+    return false;
+  }
+  if (ids.isEmpty() || assetDir.isEmpty()) {
+    return true;
+  }
+  const auto root = pathOf(assetDir);
+  // Single-pass scan over {root/"1", root} so cost is O(files + ids) rather than O(files * ids).
+  // Index exact filenames and every dot-prefix so dotted legacy IDs (e.g. "clip.v1" backed by
+  // "clip.v1.wav") match consistently with WP19's live_session asset lookup (SC3_8).
+  std::unordered_set<std::string> availableIds;
+  for (const auto &dir : {root / "1", root}) {
+    if (cancel && cancel->load(std::memory_order_acquire)) {
+      return false;
+    }
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+      if (cancel && cancel->load(std::memory_order_acquire)) {
+        return false;
+      }
+      std::error_code fileEc;
+      if (!std::filesystem::is_regular_file(it->path(), fileEc)) {
+        continue;
+      }
+      const std::string name = it->path().filename().string();
+      if (name.empty()) {
+        continue;
+      }
+      availableIds.insert(name);
+      for (std::size_t dot = name.find('.'); dot != std::string::npos; dot = name.find('.', dot + 1)) {
+        if (dot > 0) {
+          availableIds.insert(name.substr(0, dot));
+        }
+      }
+    }
+  }
+  if (cancel && cancel->load(std::memory_order_acquire)) {
+    return false;
+  }
+  for (const auto &id : ids) {
+    if (!availableIds.contains(id.toStdString())) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool RunController::liveAssetsAreLocal(const schema::Graph &graph, const QString &assetDir) {
+  return verifyLiveAssetsExistInDir(collectGraphLiveAssetIds(graph), assetDir);
+}
+
+bool RunController::admitsLiveLocally(const schema::Graph &graph, const QString &project, QString *reason) const {
+  if (!localReady() || !m_runner) {
+    if (reason) {
+      *reason = tr("Local live runner is unavailable.");
+    }
+    return false;
+  }
+  if (!allowsProjectLocally(project)) {
+    if (reason) {
+      *reason = tr("Live sessions require Personal or a local project folder.");
+    }
+    return false;
+  }
+  // In daemon mode (m_allowAnyProject), daemon assets.localPath resolves both
+  // asset store and project-folder assets; otherwise verify local asset store.
+  if (!m_allowAnyProject && !liveAssetsAreLocal(graph, localAssetDir())) {
+    if (reason) {
+      *reason = tr("This live workflow uses assets that are not available locally.");
+    }
+    return false;
+  }
+  return true;
 }
 
 nodetool::runs::ReconnectPolicy RunController::policy() {

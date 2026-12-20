@@ -65,7 +65,8 @@ const invalidateProjectQueries = (client: QueryClient): void => {
     }
   });
 };
-const entityQueryKey = (projectId: string) => ["entities", projectId] as const;
+export const entityQueryKey = (projectId: string) =>
+  ["entities", projectId] as const;
 const VALID_KINDS: ReadonlySet<string> = new Set([
   "character",
   "location",

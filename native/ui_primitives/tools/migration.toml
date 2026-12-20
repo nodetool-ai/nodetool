@@ -3531,6 +3531,26 @@ qml_callers = []
 replacement = "NodeTool.Media: LibraryPanel"
 
 [[file]]
+path = "native/node-editor/qml/AudioSettingsDialog.qml"
+category = "chrome"
+controls = ["Ui.Surface", "ColumnLayout", "Ui.Text", "Ui.SegmentedControl", "RowLayout", "Item", "Ui.Select", "Ui.ToolbarIconButton", "Ui.Status", "Ui.StatusDot", "Ui.Chip", "GridLayout", "Ui.Separator", "Ui.EditorButton"]
+signals = []
+test_host = "native/node-editor/tests/ui/AudioSettingsDialogTest.cpp"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Text, Ui.SegmentedControl, Ui.Select, Ui.ToolbarIconButton, Ui.Status, Ui.StatusDot, Ui.Chip, Ui.Separator, Ui.EditorButton"
+
+[[file]]
+path = "native/node-editor/qml/LiveTransportPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "ColumnLayout", "Ui.PanelHeader", "RowLayout", "Ui.StatusDot", "Ui.Text", "Ui.CloseButton", "Ui.Separator", "Ui.EditorButton", "Ui.ToolbarIconButton", "Item", "Ui.Chip", "Ui.Status"]
+signals = []
+test_host = "native/node-editor/tests/ui/LiveTransportPanelComponentTest.cpp"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.PanelHeader, Ui.StatusDot, Ui.Text, Ui.CloseButton, Ui.Separator, Ui.EditorButton, Ui.ToolbarIconButton, Ui.Chip, Ui.Status"
+
+[[file]]
 path = "native/output-views/qml/MediaGallery.qml"
 category = "pending"
 controls = ["ColumnLayout", "MediaViewerHost", "ImageViewer", "MediaGalleryModel", "Ui.Text", "Flow", "Ui.EditorButton", "Loader", "Component", "MediaPreview", "Ui.TextArea", "Item", "GridView", "Ui.ScrollBar", "Ui.Surface", "MouseArea"]

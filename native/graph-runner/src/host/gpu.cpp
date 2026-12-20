@@ -34,6 +34,7 @@ struct ContextGpu final : js::NativePayload {
   GpuOptions options;
   std::shared_ptr<Device> device;
   std::shared_ptr<const Catalog> catalog;
+  std::string catalogJson;
   std::map<uint64_t, Texture> textures;
   uint64_t allocated = 0;
   // A texture never changes after it is created, and every message that
@@ -272,7 +273,9 @@ void installGpu(js::Engine& e, const js::Value& object, const HostOptions& optio
         state->device = Device::acquire(state->options, error);
         if (!state->device) throw std::runtime_error(error);
       }
-      state->catalog = catalogFor(stringArg(e, a, 0));
+      const std::string catText = stringArg(e, a, 0);
+      state->catalog = catalogFor(catText);
+      state->catalogJson = catText;
       reply = {{"ok", true}, {"adapter", state->device->description()}};
     } catch (const std::exception& ex) {
       reply = {{"ok", false}, {"error", ex.what()}};
@@ -375,6 +378,24 @@ void gpuEndRun(js::Engine& engine, const std::string&) {
   // All textures of the completed run go, even when guest code supplied a
   // different label. Repeated engine/run teardown is harmless.
   if (auto state = contextGpu(engine)) state->clear();
+}
+
+std::optional<gpu::DetachedTexture> gpuDetachTexture(js::Engine& engine, uint64_t id) {
+  auto state = contextGpu(engine);
+  if (!state) return std::nullopt;
+  auto it = state->textures.find(id);
+  if (it == state->textures.end()) return std::nullopt;
+  const uint64_t bytes = it->second.bytes;
+  gpu::DetachedTexture detached = state->ready().detach(id);
+  state->allocated -= bytes;
+  state->textures.erase(it);
+  state->portables.erase(id);
+  return detached;
+}
+
+std::string gpuCatalogJson(js::Engine& engine) {
+  auto state = contextGpu(engine);
+  return state ? state->catalogJson : std::string();
 }
 
 }  // namespace gr::host

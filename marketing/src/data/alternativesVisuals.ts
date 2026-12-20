@@ -37,8 +37,8 @@ export type AlternativeVisualSet = {
 /** Default hero reel for filmmaking and video comparisons (`public/hero-flow.*`). */
 export const HERO_REEL: HeroReel = {
   base: "/hero-flow",
-  alt: "NodeTool: one sentence becomes a beat sheet, entities, a storyboard of stills and clips, and a finished cut",
-  caption: "One brief becomes a beat sheet, reusable cast references, a storyboard of stills and clips, and a multi-track cut.",
+  alt: "NodeTool replaces one storyboard shot so the washer opens on its own, then plays the finished film.",
+  caption: "In Midnight Laundry, the washer door opens on its own. Only shot 03 needed a new take.",
 };
 
 /** Workflow-canvas hero reel for node-editor and creative-canvas comparisons (`public/hero-nodes.*`). */

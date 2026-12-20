@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.32] - 2026-12-18
+
+### Added
+
+- Arabic translations for the repository README and installation guides.
+
+### Fixed
+
+- Treated live and stale-bake 3D clips as renderable visuals so 3D-only timelines route to browser rendering or report an explicit incomplete-export diagnostic instead of failing before renderer selection.
+- Selected `libvpx-vp9` and `libvpx` explicitly when decoding transparent WebM VP9/VP8 streams in FFmpeg frame readers so alpha planes are preserved during frame extraction and timeline compositing.
+
 ## [0.8.31] - 2026-12-18
 
 ### Added

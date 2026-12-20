@@ -133,7 +133,12 @@ it.each(deliveries)("measures real $format alpha=$alpha delivery in RGBA8 and FP
       if (format === "webm" && alpha) {
         const native = await readRgbaFrames(outPath, { width, height });
         defaultDecoderAlpha = { native: alphaAt(native[3]), libvpx: alphaAt(decoded[3]), input: alphaAt(captured[3]) };
-        expect(defaultDecoderAlpha.native).toBe(255);
+        // Depending on the FFmpeg build, the default VP9 decoder either strips
+        // WebM alpha_mode side data (255) or decodes the real alpha channel.
+        expect(
+          defaultDecoderAlpha.native === 255 ||
+            Math.abs(defaultDecoderAlpha.native - defaultDecoderAlpha.input) <= 2
+        ).toBe(true);
       }
       metrics.push({ workingFormat: workingFormat ?? "default", tags,
         codecError: difference(decoded, captured), directEncodeError: difference(decoded, reference), defaultDecoderAlpha });

@@ -850,6 +850,47 @@ void WorkflowGraphModel::setCanvasMediaNodes(const QSet<QString> &nodes) {
   canvasMediaNodes_ = nodes;
   for (const auto &id : affected) { refreshRuntimeNode(id); }
 }
+void WorkflowGraphModel::setLiveNodes(const QSet<QString> &nodes) {
+  if (liveNodes_ == nodes) { return; }
+  const auto affected = liveNodes_ | nodes;
+  liveNodes_ = nodes;
+  for (const auto &id : affected) { refreshRuntimeNode(id); }
+}
+void WorkflowGraphModel::setLivePlaybackClock(bool playing, double streamSeconds) {
+  const double clamped = std::isfinite(streamSeconds) && streamSeconds > 0.0 ? streamSeconds : 0.0;
+  if (livePlaying_ == playing && qFuzzyCompare(liveStreamSeconds_ + 1.0, clamped + 1.0)) { return; }
+  livePlaying_ = playing;
+  liveStreamSeconds_ = clamped;
+  emit liveClockChanged();
+}
+void WorkflowGraphModel::setLiveWireValues(const QHash<QPair<QString, QString>, LiveEdgeValue> &values) {
+  if (liveWireValues_ == values) { return; }
+  liveWireValues_ = values;
+  emit liveWireValuesChanged();
+}
+void WorkflowGraphModel::clearLiveWireValues() {
+  if (liveWireValues_.isEmpty()) { return; }
+  liveWireValues_.clear();
+  emit liveWireValuesChanged();
+}
+std::optional<WorkflowGraphModel::LiveEdgeValue> WorkflowGraphModel::liveEdgeValue(ConnectionId id) const {
+  if (liveWireValues_.isEmpty() || id.outNodeId == InvalidNodeId) { return std::nullopt; }
+  const QString srcNode = resourceId(id.outNodeId);
+  if (srcNode.isEmpty()) { return std::nullopt; }
+  const QString srcHandle = portName(id.outNodeId, PortType::Out, id.outPortIndex);
+  if (const auto it = liveWireValues_.constFind({srcNode, srcHandle}); it != liveWireValues_.constEnd()) {
+    return it.value();
+  }
+  return std::nullopt;
+}
+QString WorkflowGraphModel::edgeSourceHandle(ConnectionId id) const {
+  if (id.outNodeId == InvalidNodeId) { return {}; }
+  return portName(id.outNodeId, PortType::Out, id.outPortIndex);
+}
+QString WorkflowGraphModel::edgeTargetHandle(ConnectionId id) const {
+  if (id.inNodeId == InvalidNodeId) { return {}; }
+  return portName(id.inNodeId, PortType::In, id.inPortIndex);
+}
 QRectF WorkflowGraphModel::canvasPlaybackRect(NodeId id) const {
   if (!canvasMediaNodes_.contains(resourceId(id)) || collapsed(id)) { return {}; }
   const auto &card = layout(id);
