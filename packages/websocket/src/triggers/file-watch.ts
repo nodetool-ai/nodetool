@@ -191,7 +191,7 @@ function configFilter(config: Record<string, unknown> | null): FileWatchFilter {
 
 function configSnapshotKey(config: Record<string, unknown> | null): string {
   return JSON.stringify({
-    path: resolveWatchPath(config),
+    path: readString(config, "path", "."),
     recursive: readBool(config, "recursive", false)
   });
 }
@@ -527,7 +527,7 @@ export async function runFileWatchSweepOnce(
       if (cancelled()) return;
       continue;
     }
-    const watchPath = access.resolved;
+    const watchPath = access.path;
 
     if (!fs.existsSync(watchPath)) {
       if (cancelled()) return;
