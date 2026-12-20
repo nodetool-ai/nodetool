@@ -58,7 +58,7 @@ export async function readBoundedResponseBytes(
   response: Response,
   maxBytes = MAX_EXTERNAL_MEDIA_BYTES
 ): Promise<Uint8Array> {
-  const declared = Number(response.headers.get("content-length") ?? "");
+  const declared = Number(response.headers?.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel().catch(() => {});
     throw new Error(

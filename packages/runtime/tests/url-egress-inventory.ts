@@ -1414,4 +1414,26 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "provider-response",
     "Downloads provider-returned media URLs for providers without a custom downloadMedia handler through safeFetch."
   ),
+  {
+    file: "packages/agents/src/capabilities/local-browser.ts",
+    owner: "local headless Chrome screenshot capture",
+    inputSource: "model",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "checked-per-hop",
+    dnsRebinding: "resolve-and-check",
+    policy: "guarded",
+    guardedBy: ["isSafePublicHttpsUrl", "isBlockedIpLiteral"],
+    note: "Validates initial URL and CDP Fetch.requestPaused requests against public HTTPS and DNS-resolved public IPs when auth is enforced."
+  },
+  guardedMedia(
+    "packages/runtime/src/providers/openai-provider.ts",
+    "OpenAI provider image URI fetch",
+    "Fetches caller-supplied image URIs for vision inputs through fetchExternalMedia with bounded byte reads."
+  ),
+  guardedMedia(
+    "packages/runtime/src/providers/ollama-provider.ts",
+    "Ollama provider image URI fetch",
+    "Fetches caller-supplied image URIs for vision inputs through fetchExternalMedia with bounded byte reads."
+  ),
 ];
