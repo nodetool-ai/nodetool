@@ -94,6 +94,7 @@ struct StoryboardDocumentDirectorModel;
 struct StoryboardImportSource;
 struct CreativeContextOrigin;
 struct CreativeContext;
+struct StoryboardBeat;
 struct OneTakeDirectionModel;
 struct OneTakeDirection;
 struct SceneClipDirection;
@@ -135,6 +136,7 @@ struct PatchStoryboardInputDocumentDirectorModel;
 struct PatchStoryboardInputDocumentImportSource;
 struct PatchStoryboardInputDocumentCreativeContextOrigin;
 struct PatchStoryboardInputDocumentCreativeContext;
+struct PatchStoryboardInputDocumentBeatsItem;
 struct PatchStoryboardInputDocumentOneTakeModel;
 struct PatchStoryboardInputDocumentOneTake;
 struct PatchStoryboardInputDocumentSceneClipsItem;
@@ -335,6 +337,7 @@ std::optional<ProductionProtectedTransformation> fromJsonString_ProductionProtec
 
 enum class StoryboardSetupStage {
     Idea,
+    Beats,
     Genre,
     Review,
     Entities,
@@ -916,6 +919,22 @@ struct CreativeContext {
     bool operator==(const CreativeContext&) const = default;
 };
 
+struct StoryboardBeat {
+    std::string id{};
+    std::string label{};
+    std::string line{};
+    std::optional<double> duration_seconds{};
+    std::optional<std::vector<std::string>> entity_ids{};
+    std::optional<Nullable<std::string>> shot_id{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_label = 1;
+    static constexpr std::size_t kOmitted_line = 2;
+    std::bitset<3> omittedFields_{};
+
+    bool operator==(const StoryboardBeat&) const = default;
+};
+
 struct OneTakeDirectionModel {
     std::string id{};
     std::string provider{};
@@ -981,6 +1000,7 @@ struct StoryboardDocument {
     std::optional<double> setupShotCount{};
     std::optional<Nullable<std::string>> setupDirectedFrom{};
     std::optional<CreativeContext> creative_context{};
+    std::optional<std::vector<StoryboardBeat>> beats{};
     std::optional<OneTakeDirection> one_take{};
     std::optional<std::vector<SceneClipDirection>> scene_clips{};
     std::map<std::string, OpaqueJson> extras{};
@@ -1573,6 +1593,22 @@ struct PatchStoryboardInputDocumentCreativeContext {
     bool operator==(const PatchStoryboardInputDocumentCreativeContext&) const = default;
 };
 
+struct PatchStoryboardInputDocumentBeatsItem {
+    std::string id{};
+    std::string label{};
+    std::string line{};
+    std::optional<double> duration_seconds{};
+    std::optional<std::vector<std::string>> entity_ids{};
+    std::optional<Nullable<std::string>> shot_id{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_label = 1;
+    static constexpr std::size_t kOmitted_line = 2;
+    std::bitset<3> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentBeatsItem&) const = default;
+};
+
 struct PatchStoryboardInputDocumentOneTakeModel {
     std::string id{};
     std::string provider{};
@@ -1635,6 +1671,7 @@ struct PatchStoryboardInputDocument {
     std::optional<double> setupShotCount{};
     std::optional<Nullable<std::string>> setupDirectedFrom{};
     std::optional<PatchStoryboardInputDocumentCreativeContext> creative_context{};
+    std::optional<std::vector<PatchStoryboardInputDocumentBeatsItem>> beats{};
     std::optional<PatchStoryboardInputDocumentOneTake> one_take{};
     std::optional<std::vector<PatchStoryboardInputDocumentSceneClipsItem>> scene_clips{};
     static constexpr std::size_t kOmitted_screenplay = 0;

@@ -89,25 +89,28 @@ export function parseBeatLineMentions(
 export function beatsFromShots(shots: readonly Shot[]): StoryboardBeat[] {
   return [...shots]
     .sort((a, b) => a.index - b.index)
-    .map((shot, idx) => ({
-      id: `beat_${shot.id}`,
-      label: shot.slug?.trim() || `Beat ${idx + 1}`,
-      line: shot.action.trim() || shot.slug?.trim() || `Shot ${idx + 1}`,
-      duration_seconds:
-        typeof shot.duration_seconds === "number" &&
-        Number.isFinite(shot.duration_seconds) &&
-        shot.duration_seconds > 0
-          ? shot.duration_seconds
-          : DEFAULT_BEAT_DURATION_SECONDS,
-      ...(shot.entity_ids && shot.entity_ids.length > 0
-        ? { entity_ids: [...shot.entity_ids] }
-        : {}),
-      shot_id: shot.id
-    }));
+    .map((shot, idx) => {
+      const beat: StoryboardBeat = {
+        id: `beat_${shot.id}`,
+        label: shot.slug?.trim() || `Beat ${idx + 1}`,
+        line: shot.action.trim() || shot.slug?.trim() || `Shot ${idx + 1}`,
+        duration_seconds:
+          typeof shot.duration_seconds === "number" &&
+          Number.isFinite(shot.duration_seconds) &&
+          shot.duration_seconds > 0
+            ? shot.duration_seconds
+            : DEFAULT_BEAT_DURATION_SECONDS,
+        shot_id: shot.id
+      };
+      if (shot.entity_ids && shot.entity_ids.length > 0) {
+        beat.entity_ids = [...shot.entity_ids];
+      }
+      return beat;
+    });
 }
 
 /** Ids of the entities a line names, in reading order and without repeats. */
-function mentionedEntityIds(
+export function mentionedEntityIds(
   line: string,
   entities: readonly Entity[]
 ): string[] {

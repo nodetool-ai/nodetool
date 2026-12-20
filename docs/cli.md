@@ -181,6 +181,17 @@ each known provider by credential name only: `set (env)`, `set (stored)` or
 `claude` CLI that `claude_agent_sdk` uses, and `installed` or `not installed`
 for a provider that a pack registers.
 
+**Options:**
+
+- `--json` — output as JSON.
+
+**Example:**
+
+```bash
+nodetool info
+nodetool info --json
+```
+
 ### `nodetool providers list`
 
 List the providers you can use now: a provider whose key is set in the
@@ -206,13 +217,11 @@ Install command support with `nodetool packs add cli-admin --yes`, then run
 
 **Options:**
 
-- `--json` — output as JSON.
-
-**Example:**
+- `--all` — also list providers that are not usable yet. The output is always JSON.
 
 ```bash
-nodetool info
-nodetool info --json
+nodetool providers list
+nodetool providers list --all
 ```
 
 ### `nodetool text [prompt]`
@@ -243,7 +252,8 @@ git diff | nodetool text --system "Review this diff" --json
 
 Prints the built-in node types that `nodetool run` executes without packs, with
 their property and output types, as JSON. `--example` prints a runnable workflow
-(input → template → `openai.text.ChatComplete` → output).
+(input → template → `openai.text.ChatComplete` → output). `-m, --model <id>` sets
+the model in that workflow (default `gpt-4.1-mini`).
 
 ```bash
 nodetool nodes --example > flow.json

@@ -356,18 +356,18 @@ description: "Open-source agent-first creative workspace. Create images, video, 
 ## Run it on your plan or your keys
 
 Sign in with ChatGPT or Claude in Studio and the agent runs on that $20
-subscription instead of a metered API bill. ChatGPT and Gemini plans also
-generate images, and Gemini generates video. Those runs count against your
-plan's own limits.
+subscription instead of a metered API bill. ChatGPT also generates images, and a
+Google subscription runs Gemini chat, Nano Banana images, and video generation
+(Veo and Google Flow). Those runs count against your plan's own limits.
 
 | Plan | Chat and agent | Images | Video |
 | :--- | :---: | :---: | :---: |
 | ChatGPT | Yes | Yes | No |
 | Claude | Yes | No | No |
-| Gemini | Yes | Yes | Yes |
+| Google / Gemini | Yes | Yes | Yes |
 
-Subscriptions run in Studio, not in Cloud. Gemini also needs the
-[NodeTool Chrome extension]({{ '/chrome-extension' | relative_url }}) in the
+Subscriptions run in Studio, not in Cloud. Google subscriptions connect through
+the [NodeTool Chrome extension]({{ '/chrome-extension' | relative_url }}) in the
 browser where you are signed in. For any other model, add your own provider
 key and pay that provider its list price. NodeTool adds nothing on top. See
 [Models and providers]({{ '/models-and-providers' | relative_url }}) and

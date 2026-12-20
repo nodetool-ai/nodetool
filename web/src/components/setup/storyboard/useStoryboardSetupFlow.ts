@@ -33,6 +33,7 @@ import type {
 
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import { useDirectScreenplay } from "../../../hooks/storyboard/useDirectScreenplay";
+import { useGenerateBeatSheet } from "../../../hooks/storyboard/useGenerateBeatSheet";
 import { useImportSource } from "../../../hooks/storyboard/useImportSource";
 import {
   cancelBoardDirecting,
@@ -40,11 +41,12 @@ import {
 } from "../../../hooks/storyboard/directorRuns";
 import { openPageTab } from "../../workspace/openPageTab";
 import type { SetupFlowConfig, SetupStep } from "../types";
+import { BeatSheetStep } from "./BeatSheetStep";
 import { GenreFooterControls, GenreStep } from "./GenreStep";
 import { EntitiesStep, type EntityCreation } from "./EntitiesStep";
 import { IdeaStep } from "./IdeaStep";
 import { ReviewStep } from "./ReviewStep";
-import StoryboardBeatSheetView from "../../storyboard/StoryboardBeatSheetView";
+import { beatsFromShots } from "../../storyboard/beatSheetMentions";
 import {
   DEFAULT_SETUP_SHOT_COUNT,
   boardScreenplaySnapshot,
@@ -112,6 +114,8 @@ export const newStoryboardSetupDocument = (
  * and subline (PRD § 7.1–7.3), so this says what is being made and no more.
  */
 
+/** What the Beat Sheet outline pass is allowed to answer with, for the cost estimate. */
+const BEAT_SHEET_MAX_OUTPUT_TOKENS = 4096;
 /** What the Director is allowed to answer with, for the cost estimate. */
 const DIRECTOR_MAX_OUTPUT_TOKENS = 8192;
 /**
@@ -157,6 +161,7 @@ export const useStoryboardSetupFlow = ({
   const [contextError, setContextError] = useState<string>();
   const [importingFile, setImportingFile] = useState(false);
   const setSetup = useStoryboardStore((state) => state.setSetup);
+  const setBeats = useStoryboardStore((state) => state.setBeats);
   // The values a step writes before its button means anything. Read off the
   // document, so the button follows what the step actually wrote.
   const brief = useStoryboardStore(
@@ -180,14 +185,23 @@ export const useStoryboardSetupFlow = ({
   const creativeContext =
     storedCreativeContext ?? storyboardCreativeContextOf(screenplay);
   const shots = useStoryboardStore((state) => state.boards[boardId]?.shots);
+  const beats = useStoryboardStore((state) => state.boards[boardId]?.beats);
   const entityIds = useStoryboardStore(
     (state) => state.boards[boardId]?.entityIds ?? EMPTY_ENTITY_IDS
   );
   const directorModel = useStoryboardStore(
     (state) => state.boards[boardId]?.directorModel ?? null
   );
-  // The reason is read from the ref, not from `error`: the state lands a
-  // render after `direct` resolves, and the step's own closure runs first.
+  // Beat sheet generation (Step 1 -> Step 2) and screenplay direction
+  // (Step 2 -> Storyboard) share the per-board lock in `directorRuns`.
+  const {
+    generate: generateBeats,
+    generating: generatingBeats,
+    error: beatError,
+    errorRef: beatErrorRef,
+    usedFallback: beatUsedFallback,
+    acceptFallback: acceptBeatFallback
+  } = useGenerateBeatSheet();
   const {
     direct,
     directing: flowDirecting,
@@ -200,7 +214,7 @@ export const useStoryboardSetupFlow = ({
   // own hook. Its run holds these steps too, so a press here cannot pay for a
   // second screenplay while it writes.
   const boardDirecting = useBoardDirecting(boardId);
-  const directing = flowDirecting || boardDirecting;
+  const directing = flowDirecting || generatingBeats || boardDirecting;
   const imported = useImportSource(boardId);
   // The Director's length decides what the run writes and what it costs, so
   // it is a field on the board rather than component state a remount drops
@@ -259,6 +273,10 @@ export const useStoryboardSetupFlow = ({
   }, [boardId, onFinish, setSetup]);
 
   const hasScreenplay = (shots?.length ?? 0) > 0;
+  const hasBeats = (beats?.length ?? 0) > 0;
+  const effectiveBeatShotCount = clampShotCount(
+    hasBeats ? (beats?.length ?? shotCount) : shotCount
+  );
   // What the run would be asked for now. A screenplay written from exactly
   // these inputs is the screenplay the button would produce, so the step
   // continues to it instead of spending on the same answer twice (F15).
@@ -271,20 +289,24 @@ export const useStoryboardSetupFlow = ({
           style,
           aspectRatio,
           entityIds,
+          beats,
           creativeContext: storedCreativeContext,
           screenplay: screenplay ?? null,
           shots: shots ?? [],
-          setupShotCount: shotCount,
+          setupShotCount: hasBeats ? effectiveBeatShotCount : shotCount,
           directorModel
         },
         imported?.kind ?? "none"
       ),
     [
       aspectRatio,
+      beats,
       brief,
       directorModel,
+      effectiveBeatShotCount,
       entityIds,
       genre,
+      hasBeats,
       imported?.kind,
       screenplay,
       shotCount,
@@ -298,7 +320,11 @@ export const useStoryboardSetupFlow = ({
   // work to the imported shots, so their count is the length and the picker
   // has nothing to change (F13).
   const cameraPass = imported?.preserveWords === true && hasScreenplay;
-  const directedShotCount = cameraPass ? (shots?.length ?? 0) : shotCount;
+  const directedShotCount = cameraPass
+    ? (shots?.length ?? 0)
+    : hasBeats
+      ? effectiveBeatShotCount
+      : shotCount;
   const reviewKey = productionReviewFingerprint({
     brief,
     genre,
@@ -347,11 +373,15 @@ export const useStoryboardSetupFlow = ({
   // is reported there, so the review step only shows the failure of its own
   // rewrite, not a genre-step failure the creator stepped past.
   const [rewriteRan, setRewriteRan] = useState(false);
-  // A failed rewrite belongs to that visit to review. Leaving review drops it,
+  const [beatRewriteRan, setBeatRewriteRan] = useState(false);
+  // A failed rewrite belongs to that visit to the step. Leaving drops it,
   // so a later visit that ran nothing does not show it again.
   useEffect(() => {
     if (stage !== "review") {
       setRewriteRan(false);
+    }
+    if (stage !== "beats") {
+      setBeatRewriteRan(false);
     }
   }, [stage]);
   const rewrite = useCallback(() => {
@@ -365,6 +395,18 @@ export const useStoryboardSetupFlow = ({
       }
     });
   }, [rewriteShotCount, runDirector]);
+  const rewriteBeats = useCallback(() => {
+    setBeatRewriteRan(true);
+    rewriteControllerRef.current?.abort();
+    const controller = new AbortController();
+    rewriteControllerRef.current = controller;
+    const count = clampShotCount(hasBeats ? (beats?.length ?? shotCount) : shotCount);
+    void generateBeats(boardId, count, controller.signal).finally(() => {
+      if (rewriteControllerRef.current === controller) {
+        rewriteControllerRef.current = null;
+      }
+    });
+  }, [beats?.length, boardId, generateBeats, hasBeats, shotCount]);
   const cancelRewrite = useCallback(() => {
     rewriteControllerRef.current?.abort();
     rewriteControllerRef.current = null;
@@ -418,13 +460,15 @@ export const useStoryboardSetupFlow = ({
       {
         stage: "idea",
         label: t("flowShell.common.idea"),
-        // A board with no screenplay goes from the brief straight to shots:
-        // genre is optional and the length and model have defaults, so asking
-        // for them first only added friction. Creators can still reach genre
-        // via Back from review if they want to re-direct with a genre.
-        primaryLabel: hasScreenplay
-          ? t("flowShell.common.continue")
-          : t("flowShell.storyboard.writeShots"),
+        // Step 1 always leads into the Beat Sheet. When beats (or imported
+        // shots) already exist, Continue opens the Beat Sheet directly without
+        // paying for another outline pass.
+        primaryLabel:
+          hasBeats || hasScreenplay
+            ? t("flowShell.common.continue")
+            : t("storyboardBeatSheet.writeBeatSheet", {
+                defaultValue: "Write beat sheet"
+              }),
         // An imported script that is kept verbatim is the story, so the brief
         // beside it is optional (F3).
         // A file being read lands on the brief, so Continue waits for it
@@ -433,7 +477,7 @@ export const useStoryboardSetupFlow = ({
           !importingFile &&
           !contextError &&
           (brief.trim().length > 0 || imported?.preserveWords === true) &&
-          (hasScreenplay || hasDirectorModel),
+          (hasBeats || hasScreenplay || hasDirectorModel),
         blockedReason: importingFile
           ? t("flowShell.storyboard.readingFile")
           : (contextError ??
@@ -442,52 +486,76 @@ export const useStoryboardSetupFlow = ({
               : t("flowShell.storyboard.sentenceOrScript"))),
         // Change flow discards this draft, so it waits for the file too.
         holdNavigation: importingFile,
-        pending: hasScreenplay ? undefined : directing,
-        pendingLabel: cameraPass
-          ? t("flowShell.storyboard.directing", {
-              shots: shotsLabel(directedShotCount, t)
-            })
-          : t("flowShell.storyboard.writingShots", {
-              shots: shotsLabel(directedShotCount, t)
-            }),
-        onCancel: !hasScreenplay && directing ? cancelDirecting : undefined,
-        generation: hasScreenplay
-          ? undefined
-          : {
-              result: t("flowShell.storyboard.screenplayResult", { count: shotCount }),
-              next: t("flowShell.storyboard.next"),
-              model: directorModel,
-              brief,
-              maxOutputTokens: DIRECTOR_MAX_OUTPUT_TOKENS,
-              noModelCall: false
-            },
+        pending: hasBeats || hasScreenplay ? undefined : directing,
+        pendingLabel: t("storyboardBeatSheet.writingBeatSheet", {
+          count: shotCount,
+          defaultValue: "Writing {{count}}-beat sheet…"
+        }),
+        onCancel:
+          !hasBeats && !hasScreenplay && directing
+            ? cancelDirecting
+            : undefined,
+        generation:
+          hasBeats || hasScreenplay
+            ? undefined
+            : {
+                result: t("storyboardBeatSheet.beatSheetResult", {
+                  count: shotCount,
+                  defaultValue: "Outline a {{count}}-beat sheet"
+                }),
+                next: t("storyboardBeatSheet.beatSheetNext", {
+                  defaultValue:
+                    "No storyboard shots or images are generated yet."
+                }),
+                model: directorModel,
+                brief,
+                maxOutputTokens: BEAT_SHEET_MAX_OUTPUT_TOKENS,
+                noModelCall: false
+              },
         // The model and length sit here too, so the creator sees which model
-        // will write the screenplay before writing the brief.
-        footerControls: hasScreenplay
+        // will outline the beat sheet before writing the brief.
+        footerControls:
+          hasBeats || hasScreenplay
+            ? undefined
+            : (context) =>
+                createElement(GenreFooterControls, {
+                  boardId,
+                  readOnly: context.readOnly,
+                  shotCount,
+                  onShotCountChange: setShotCount,
+                  hideShotCount: false
+                }),
+        onAdvance: hasBeats
           ? undefined
-          : (context) =>
-              createElement(GenreFooterControls, {
-                boardId,
-                readOnly: context.readOnly,
-                shotCount,
-                onShotCountChange: setShotCount,
-                hideShotCount: false
-              }),
-        // The run moves the board from idea to review itself, so the shell
-        // has no stage left to write.
-        onAdvance: hasScreenplay
-          ? undefined
-          : async (context) => {
-              setRewriteRan(false);
-              const directed = await runDirector(shotCount, context?.signal);
-              if (!directed) {
-                throw new Error(
-                  directErrorRef.current ??
-                    t("flowShell.storyboard.directorNoScreenplay")
-                );
+          : hasScreenplay
+            ? () => {
+                const board = useStoryboardStore.getState().getBoard(boardId);
+                if (
+                  board &&
+                  (board.beats?.length ?? 0) === 0 &&
+                  board.shots.length > 0
+                ) {
+                  setBeats(boardId, beatsFromShots(board.shots));
+                }
               }
-              return false;
-            },
+            : async (context) => {
+                setBeatRewriteRan(false);
+                const generated = await generateBeats(
+                  boardId,
+                  shotCount,
+                  context?.signal
+                );
+                if (!generated) {
+                  throw new Error(
+                    beatErrorRef.current ??
+                      t("storyboardBeatSheet.directorNoBeats", {
+                        defaultValue:
+                          "The model did not return a beat sheet. Try again."
+                      })
+                  );
+                }
+                return false;
+              },
         render: (context) =>
           createElement(IdeaStep, {
             boardId,
@@ -500,36 +568,73 @@ export const useStoryboardSetupFlow = ({
             onImportingChange: setImportingFile
           })
       },
-      ...(stage === "beats"
+      ...(stage === "genre"
         ? [
             {
-              stage: "beats" as const,
-              label: t("flowShell.storyboard.story"),
-              primaryLabel: hasScreenplay
-                ? t("flowShell.common.continue")
-                : t("flowShell.storyboard.writeShots"),
-              canAdvance: hasScreenplay || hasDirectorModel,
-              blockedReason: hasScreenplay ? undefined : directorModelReason,
-              pending: hasScreenplay ? undefined : directing,
-              pendingLabel: t("flowShell.storyboard.writingShots", {
-                shots: shotsLabel(directedShotCount, t)
+              // Legacy and first-run starter stage before the Beat Sheet.
+              stage: "genre" as const,
+              label: t("storyboardBeatSheet.mode", {
+                defaultValue: "Beat Sheet"
               }),
-              onCancel: !hasScreenplay && directing ? cancelDirecting : undefined,
-              onAdvance: hasScreenplay
+              primaryLabel: upToDate
+                ? t("flowShell.storyboard.continueToScreenplay")
+                : hasScreenplay
+                  ? t("flowShell.storyboard.redirect")
+                  : t("flowShell.storyboard.generateScreenplay"),
+              canAdvance: upToDate || hasDirectorModel,
+              blockedReason: directorModelReason,
+              pending: directing,
+              pendingLabel: cameraPass
+                ? t("flowShell.storyboard.directing", {
+                    shots: shotsLabel(directedShotCount, t)
+                  })
+                : t("flowShell.storyboard.writingShots", {
+                    shots: shotsLabel(directedShotCount, t)
+                  }),
+              onCancel: directing ? cancelDirecting : undefined,
+              generation: upToDate
+                ? undefined
+                : {
+                    result: cameraPass
+                      ? t("flowShell.storyboard.cameraResult", {
+                          count: directedShotCount
+                        })
+                      : t("flowShell.storyboard.screenplayResult", {
+                          count: shotCount
+                        }),
+                    next: t("flowShell.storyboard.next"),
+                    model: directorModel,
+                    brief,
+                    maxOutputTokens: cameraPass
+                      ? CAMERA_PASS_MAX_OUTPUT_TOKENS
+                      : DIRECTOR_MAX_OUTPUT_TOKENS,
+                    noModelCall: false
+                  },
+              footerControls: (context: { readOnly?: boolean }) =>
+                createElement(GenreFooterControls, {
+                  boardId,
+                  readOnly: context.readOnly,
+                  shotCount,
+                  onShotCountChange: setShotCount,
+                  hideShotCount: cameraPass
+                }),
+              render: (context?: { readOnly?: boolean }) =>
+                createElement(GenreStep, {
+                  boardId,
+                  readOnly: context?.readOnly,
+                  directing,
+                  upToDate,
+                  cameraPass
+                }),
+              onAdvance: upToDate
                 ? () => {
                     setSetup(boardId, { stage: "review" });
                     return false;
                   }
-                : async (context: { signal?: AbortSignal } | undefined) => {
+                : async (context?: { signal?: AbortSignal }) => {
                     setRewriteRan(false);
-                    const boardBeats =
-                      useStoryboardStore.getState().getBoard(boardId)?.beats ??
-                      [];
-                    const targetCount = clampShotCount(
-                      boardBeats.length > 0 ? boardBeats.length : shotCount
-                    );
                     const directed = await runDirector(
-                      targetCount,
+                      shotCount,
                       context?.signal
                     );
                     if (!directed) {
@@ -538,159 +643,190 @@ export const useStoryboardSetupFlow = ({
                           t("flowShell.storyboard.directorNoScreenplay")
                       );
                     }
-                    setSetup(boardId, { stage: "review" });
                     return false;
-                  },
-              render: (context: { readOnly?: boolean } | undefined) =>
-                createElement(StoryboardBeatSheetView, {
-                  boardId,
-                  readOnly: context?.readOnly
-                })
+                  }
             }
           ]
         : []),
       {
-        // Genre and review are both step 2, so they collapse to one stepper
-        // entry (PRD § 6.2).
-        stage: "genre",
-        label: t("flowShell.storyboard.story"),
-        primaryLabel: upToDate
-          ? t("flowShell.storyboard.continueToScreenplay")
-          : hasScreenplay
-            ? t("flowShell.storyboard.redirect")
-            : t("flowShell.storyboard.generateScreenplay"),
-        // Genre seasons the screenplay but is not required: the Director
-        // writes from the brief alone.
-        canAdvance: upToDate || hasDirectorModel,
-        blockedReason: directorModelReason,
-        pending: directing,
-        pendingLabel: cameraPass
-          ? t("flowShell.storyboard.directing", {
-              shots: shotsLabel(directedShotCount, t)
+        // Step 2 is always the Beat Sheet. References come next, and turning
+        // into a storyboard happens after references are locked.
+        stage: "beats",
+        label: t("storyboardBeatSheet.mode", { defaultValue: "Beat Sheet" }),
+        primaryLabel: t("flowShell.storyboard.setUpReferences"),
+        canAdvance: hasBeats,
+        blockedReason: !hasBeats
+          ? t("storyboardBeatSheet.needOneBeat", {
+              defaultValue:
+                "Write at least one beat before setting up references."
             })
-          : t("flowShell.storyboard.writingShots", {
-              shots: shotsLabel(directedShotCount, t)
-            }),
-        // The shell aborts its own run. A run the agent started has only this.
-        onCancel: directing ? cancelDirecting : undefined,
-        // What the run costs, in the same shape every other flow shows before
-        // its planning call (F23). A run that is not going to happen — the
-        // screenplay already matches these inputs — shows nothing, because it
-        // spends nothing.
-        generation: upToDate
-          ? undefined
-          : {
-              result: cameraPass
-                ? t("flowShell.storyboard.cameraResult", {
-                    count: directedShotCount
-                  })
-                : t("flowShell.storyboard.screenplayResult", { count: shotCount }),
-              next: t("flowShell.storyboard.next"),
-              model: directorModel,
-              brief,
-              maxOutputTokens: cameraPass
-                ? CAMERA_PASS_MAX_OUTPUT_TOKENS
-                : DIRECTOR_MAX_OUTPUT_TOKENS,
-              noModelCall: false
-            },
-        footerControls: (context) =>
-          createElement(GenreFooterControls, {
-            boardId,
-            readOnly: context.readOnly,
-            shotCount,
-            onShotCountChange: setShotCount,
-            hideShotCount: cameraPass
-          }),
+          : undefined,
+        pending: generatingBeats || boardDirecting,
+        pendingLabel: t("storyboardBeatSheet.writingBeatSheet", {
+          count: directedShotCount,
+          defaultValue: "Writing {{count}}-beat sheet…"
+        }),
+        onCancel:
+          generatingBeats || boardDirecting ? cancelDirecting : undefined,
+        onAdvance: () => {
+          setSetup(boardId, { stage: "entities" });
+          return false;
+        },
         render: (context) =>
-          createElement(GenreStep, {
+          createElement(BeatSheetStep, {
             boardId,
             readOnly: context?.readOnly,
-            directing,
-            upToDate,
-            cameraPass
-          }),
-        // The Director runs here, and a refused run must leave the creator on
-        // genre with the reason on the button (PRD § 7.2). The hook resolves
-        // `false` rather than rejecting — it also drives the board's own
-        // Direct button — so the failure is turned into the throw the shell
-        // reads.
-        onAdvance: upToDate
-          ? undefined
-          : async (context) => {
-              setRewriteRan(false);
-              const directed = await runDirector(shotCount, context?.signal);
-              if (!directed) {
-                throw new Error(
-                  directErrorRef.current ??
-                    t("flowShell.storyboard.directorNoScreenplay")
-                );
+            onRewrite: rewriteBeats,
+            rewriting: directing,
+            error: beatRewriteRan ? beatError : null,
+            usedFallback: beatUsedFallback,
+            onKeepFallback: acceptBeatFallback,
+            model: directorModel,
+            maxOutputTokens: BEAT_SHEET_MAX_OUTPUT_TOKENS
+          })
+      },
+      ...(stage === "review"
+        ? [
+            {
+              // Legacy screenplay review step for persisted boards already at `review`.
+              stage: "review" as const,
+              label: t("storyboardBeatSheet.mode", {
+                defaultValue: "Beat Sheet"
+              }),
+              primaryLabel: t("flowShell.storyboard.setUpReferences"),
+              canAdvance: reviewBlockedReason === undefined,
+              blockedReason: reviewBlockedReason,
+              pending: directing,
+              pendingLabel: directing
+                ? cameraPass
+                  ? t("flowShell.storyboard.directing", {
+                      shots: shotsLabel(directedShotCount, t)
+                    })
+                  : t("flowShell.storyboard.rewritingShots", {
+                      shots: shotsLabel(rewriteShotCount, t)
+                    })
+                : t("flowShell.storyboard.saving"),
+              onCancel: directing ? cancelDirecting : undefined,
+              cancelable: false,
+              render: (context?: { readOnly?: boolean }) =>
+                createElement(ReviewStep, {
+                  boardId,
+                  readOnly: context?.readOnly,
+                  onRewrite: rewrite,
+                  rewriting: directing,
+                  error: rewriteRan ? directError : null,
+                  usedFallback,
+                  onKeepFallback: acceptFallback,
+                  model: directorModel,
+                  maxOutputTokens: cameraPass
+                    ? CAMERA_PASS_MAX_OUTPUT_TOKENS
+                    : DIRECTOR_MAX_OUTPUT_TOKENS,
+                  onValidationChange: setReviewError
+                }),
+              onAdvance: async () => {
+                await onReviewed?.();
+                setSetup(boardId, { production_review_fingerprint: reviewKey });
               }
             }
-      },
+          ]
+        : []),
       {
-        stage: "review",
-        label: t("flowShell.storyboard.story"),
-        primaryLabel: t("flowShell.storyboard.setUpReferences"),
-        canAdvance: reviewBlockedReason === undefined,
-        blockedReason: reviewBlockedReason,
-        // `Rewrite from brief` runs outside the shell's primary button, so the
-        // shell has to read its wait: nothing may move the creator on while
-        // the screenplay they are reading is being replaced (F2).
-        pending: directing,
-        // The shell's own wait here is `onReviewed`, which writes a linked
-        // script it cannot take back. Cancel stops the rewrite only, and the
-        // wait is named for what it is.
-        // The camera pass directs every imported shot, which can be more
-        // than a rewrite may ask for.
-        pendingLabel: directing
-          ? cameraPass
-            ? t("flowShell.storyboard.directing", {
-                shots: shotsLabel(directedShotCount, t)
-              })
-            : t("flowShell.storyboard.rewritingShots", {
-                shots: shotsLabel(rewriteShotCount, t)
-              })
-          : t("flowShell.storyboard.saving"),
-        onCancel: directing ? cancelDirecting : undefined,
-        cancelable: false,
-        render: (context) =>
-          createElement(ReviewStep, {
-            boardId,
-            readOnly: context?.readOnly,
-            onRewrite: rewrite,
-            rewriting: directing,
-            error: rewriteRan ? directError : null,
-            usedFallback,
-            onKeepFallback: acceptFallback,
-            model: directorModel,
-            // A script kept as written is re-run as the camera pass, which
-            // answers with less than a whole screenplay.
-            maxOutputTokens: cameraPass
-              ? CAMERA_PASS_MAX_OUTPUT_TOKENS
-              : DIRECTOR_MAX_OUTPUT_TOKENS,
-            onValidationChange: setReviewError
-          }),
-        onAdvance: async () => {
-          await onReviewed?.();
-          setSetup(boardId, { production_review_fingerprint: reviewKey });
-        }
-      },
-      {
+        // Step 3: References. When the board came through Beat Sheet and does
+        // not have an up-to-date storyboard yet, advancing here turns the beat
+        // sheet + locked references into the storyboard and opens it.
         stage: "entities",
         label: t("flowShell.storyboard.references"),
-        primaryLabel: t("flowShell.storyboard.openStoryboard"),
-        onAdvance: () => {
+        primaryLabel:
+          hasBeats && (!hasScreenplay || !upToDate)
+            ? hasScreenplay
+              ? t("storyboardBeatSheet.updateStoryboard", {
+                  defaultValue: "Update storyboard"
+                })
+              : t("storyboardBeatSheet.createStoryboard", {
+                  defaultValue: "Create storyboard"
+                })
+            : t("flowShell.storyboard.openStoryboard"),
+        canAdvance:
+          !(hasBeats && (!hasScreenplay || !upToDate)) || hasDirectorModel,
+        blockedReason:
+          hasBeats && (!hasScreenplay || !upToDate)
+            ? directorModelReason
+            : undefined,
+        generation:
+          hasBeats && (!hasScreenplay || !upToDate)
+            ? {
+                result: cameraPass
+                  ? t("flowShell.storyboard.cameraResult", {
+                      count: directedShotCount
+                    })
+                  : t("flowShell.storyboard.screenplayResult", {
+                      count: directedShotCount
+                    }),
+                next: t("flowShell.storyboard.next"),
+                model: directorModel,
+                brief,
+                maxOutputTokens: cameraPass
+                  ? CAMERA_PASS_MAX_OUTPUT_TOKENS
+                  : DIRECTOR_MAX_OUTPUT_TOKENS,
+                noModelCall: false
+              }
+            : undefined,
+        onAdvance: async (context) => {
+          if (hasBeats && (!hasScreenplay || !upToDate)) {
+            setRewriteRan(false);
+            const boardBeats =
+              useStoryboardStore.getState().getBoard(boardId)?.beats ?? [];
+            const targetCount = clampShotCount(
+              cameraPass
+                ? (shots?.length ?? shotCount)
+                : boardBeats.length > 0
+                  ? boardBeats.length
+                  : shotCount
+            );
+            const directed = await runDirector(targetCount, context?.signal);
+            if (!directed) {
+              throw new Error(
+                directErrorRef.current ??
+                  t("flowShell.storyboard.directorNoScreenplay")
+              );
+            }
+            await onReviewed?.();
+            const currentBoard = useStoryboardStore.getState().getBoard(boardId);
+            setSetup(boardId, {
+              production_review_fingerprint: productionReviewFingerprint({
+                brief: currentBoard?.brief ?? brief,
+                genre: currentBoard?.genre ?? genre,
+                creativeContext:
+                  currentBoard?.creativeContext ??
+                  storyboardCreativeContextOf(currentBoard?.screenplay),
+                shots: currentBoard?.shots ?? shots
+              })
+            });
+          }
           finish();
           return false;
         },
-        pending: creatingEntities > 0,
+        pending: creatingEntities > 0 || directing,
         pendingLabel:
-          creatingEntities === 1
-            ? t("flowShell.storyboard.creatingReferences", { count: 1 })
-            : t("flowShell.storyboard.creatingReferences", {
-                count: creatingEntities
-              }),
-        onCancel: cancelEntityCreation,
+          creatingEntities > 0
+            ? creatingEntities === 1
+              ? t("flowShell.storyboard.creatingReferences", { count: 1 })
+              : t("flowShell.storyboard.creatingReferences", {
+                  count: creatingEntities
+                })
+            : cameraPass
+              ? t("flowShell.storyboard.directing", {
+                  shots: shotsLabel(directedShotCount, t)
+                })
+              : t("flowShell.storyboard.writingShots", {
+                  shots: shotsLabel(directedShotCount, t)
+                }),
+        onCancel:
+          creatingEntities > 0
+            ? cancelEntityCreation
+            : directing
+              ? cancelDirecting
+              : undefined,
         render: (context) =>
           createElement(EntitiesStep, {
             boardId,
@@ -700,14 +836,20 @@ export const useStoryboardSetupFlow = ({
       }
     ],
     [
+      acceptBeatFallback,
       acceptFallback,
+      beatError,
+      beatErrorRef,
+      beatRewriteRan,
+      beatUsedFallback,
+      boardDirecting,
       boardId,
+      brief,
       cameraPass,
       cancelDirecting,
       cancelEntityCreation,
       contextError,
       creatingEntities,
-      brief,
       directError,
       directErrorRef,
       directedShotCount,
@@ -715,21 +857,28 @@ export const useStoryboardSetupFlow = ({
       directorModel,
       directorModelReason,
       finish,
+      generateBeats,
+      generatingBeats,
+      genre,
+      hasBeats,
       hasDirectorModel,
       hasScreenplay,
       imported?.preserveWords,
       importingFile,
       onReviewed,
       openTutorial,
-      reviewKey,
-      rewriteRan,
-      setSetup,
       reviewBlockedReason,
+      reviewKey,
       rewrite,
+      rewriteBeats,
+      rewriteRan,
       rewriteShotCount,
       runDirector,
+      setBeats,
+      setSetup,
       setShotCount,
       shotCount,
+      shots,
       stage,
       startEntityCreation,
       t,

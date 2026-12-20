@@ -3,6 +3,7 @@ import { ArrowUpRight, Download } from "lucide-react";
 import SiteHeader from "../../components/SiteHeader";
 import SiteFooter from "../../components/SiteFooter";
 import FaqSection from "../../components/FaqSection";
+import HeroDemoPlayer from "../../components/HeroDemoPlayer";
 import JsonLd from "../../components/JsonLd";
 import StoryboardTeaser from "../../components/storyboards/StoryboardTeaser";
 import { SmartDownloadButton } from "../SmartDownloadButton";
@@ -64,19 +65,29 @@ export default function AiVideoEditorPage() {
             </video>
           </div>
 
-          <section aria-labelledby="flow-title" className="mt-24 grid gap-10 border-t border-slate-700 pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-            <div>
-              <h2 id="flow-title" className={sectionTitle}>From brief to finished cut</h2>
-              <p className={`mt-4 max-w-sm ${bodyText}`}>Each step leaves a document you can open. The agent can run all of them, or you can take over at any step.</p>
+          <section aria-labelledby="flow-title" className="mt-24 border-t border-slate-700 pt-12">
+            <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <div>
+                <h2 id="flow-title" className={sectionTitle}>From brief to finished cut</h2>
+                <p className={`mt-4 max-w-sm ${bodyText}`}>Each step leaves a document you can open. The agent can run all of them, or you can take over at any step.</p>
+              </div>
+              <ol className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
+                {FLOW_STEPS.map((step) => (
+                  <li key={step.title}>
+                    <h3 className="text-xl font-medium">{step.title}</h3>
+                    <p className={`mt-2 ${bodyText}`}>{step.body}</p>
+                  </li>
+                ))}
+              </ol>
             </div>
-            <ol className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
-              {FLOW_STEPS.map((step) => (
-                <li key={step.title}>
-                  <h3 className="text-xl font-medium">{step.title}</h3>
-                  <p className={`mt-2 ${bodyText}`}>{step.body}</p>
-                </li>
-              ))}
-            </ol>
+            <div className="mt-14 overflow-hidden rounded-2xl border border-slate-700/70 bg-slate-900/80 p-1.5 shadow-2xl shadow-black/40 ring-1 ring-white/5">
+              <HeroDemoPlayer
+                mediaBase="/beat-sheet-demo"
+                priority={false}
+                alt="Walkthrough of outlining a beat sheet, locking references, syncing edits with the storyboard board, and opening the linked cut timeline in NodeTool"
+                caption="A 63-second capture of the storyboard workflow: outline the beat sheet from a brief, lock recurring references, sync edits both ways between the beat sheet and shot board, and switch to Cut for a linked timeline."
+              />
+            </div>
           </section>
 
           <section aria-labelledby="timeline-title" className="mt-24 grid gap-10 border-t border-slate-700 pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
