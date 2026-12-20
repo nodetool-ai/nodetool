@@ -410,7 +410,7 @@ export class OpenAIProvider extends BaseProvider {
   private _client: OpenAI | null;
   private _clientFactory: (apiKey: string) => OpenAI;
   private _fetch: typeof fetch;
-  protected readonly _hasCustomFetch: boolean;
+  private _openaiHasCustomFetch: boolean;
 
   constructor(
     secrets: { OPENAI_API_KEY?: string },
@@ -427,7 +427,7 @@ export class OpenAIProvider extends BaseProvider {
     this._client = options.client ?? null;
     this._clientFactory =
       options.clientFactory ?? ((key) => new OpenAI({ apiKey: key }));
-    this._hasCustomFetch = Boolean(options.fetchFn);
+    this._openaiHasCustomFetch = Boolean(options.fetchFn);
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -1150,7 +1150,7 @@ export class OpenAIProvider extends BaseProvider {
     if (resolved.startsWith("data:")) {
       return this.normalizeDataUri(resolved);
     }
-    const response = this._hasCustomFetch
+    const response = this._openaiHasCustomFetch
       ? await this._fetch(resolved)
       : await fetchExternalMedia(resolved);
     if (!response.ok) {
