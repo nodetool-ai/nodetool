@@ -54894,8 +54894,13 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       }
     ],
     recommended_models: [],
-    inline_fields: undefined,
-    input_fields: undefined,
+    inline_fields: [
+      'prompt',
+      'aspect_ratio'
+    ],
+    input_fields: [
+      'image'
+    ],
     required_settings: [
       'PIXELDOJO_API_KEY'
     ],
@@ -55022,8 +55027,14 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       }
     ],
     recommended_models: [],
-    inline_fields: undefined,
-    input_fields: undefined,
+    inline_fields: [
+      'prompt',
+      'aspect_ratio',
+      'duration'
+    ],
+    input_fields: [
+      'image'
+    ],
     required_settings: [
       'PIXELDOJO_API_KEY'
     ],
@@ -55143,8 +55154,14 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       }
     ],
     recommended_models: [],
-    inline_fields: undefined,
-    input_fields: undefined,
+    inline_fields: [
+      'prompt',
+      'action',
+      'seconds'
+    ],
+    input_fields: [
+      'video'
+    ],
     required_settings: [
       'PIXELDOJO_API_KEY'
     ],
