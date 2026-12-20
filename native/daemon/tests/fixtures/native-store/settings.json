@@ -1448,6 +1448,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "PIXELDOJO_API_KEY",
+                  "group": "PixelDojo",
+                  "description": "PixelDojo API key for image and video generation. Get a key at https://pixeldojo.ai/api-platform",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "KIE_API_KEY",
                   "group": "KIE",
                   "description": "KIE API key for accessing kie.ai. Get yours at https://kie.ai/",
@@ -3119,6 +3128,15 @@
                   "env_var": "TRACELOOP_API_KEY",
                   "group": "Observability",
                   "description": "Traceloop API key for OpenLLMetry trace export. Get yours at https://app.traceloop.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "PIXELDOJO_API_KEY",
+                  "group": "PixelDojo",
+                  "description": "PixelDojo API key for image and video generation. Get a key at https://pixeldojo.ai/api-platform",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4878,6 +4896,15 @@
                   "env_var": "TRACELOOP_API_KEY",
                   "group": "Observability",
                   "description": "Traceloop API key for OpenLLMetry trace export. Get yours at https://app.traceloop.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "PIXELDOJO_API_KEY",
+                  "group": "PixelDojo",
+                  "description": "PixelDojo API key for image and video generation. Get a key at https://pixeldojo.ai/api-platform",
                   "enum": null,
                   "value": null,
                   "is_secret": true
