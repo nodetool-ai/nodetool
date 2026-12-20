@@ -2714,7 +2714,10 @@ export const OPTIONAL_FEATURE_CATALOG: readonly FeatureDescriptor[] = [
       "lib.wan2gp.ListModels",
       "lib.wan2gp.TextToVideo",
       "messaging.discord.DiscordBotTrigger",
-      "messaging.telegram.TelegramBotTrigger"
+      "messaging.telegram.TelegramBotTrigger",
+      "pixeldojo.image.Generate",
+      "pixeldojo.video.Edit",
+      "pixeldojo.video.Generate"
     ]
   },
   {
