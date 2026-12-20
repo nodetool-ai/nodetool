@@ -62,6 +62,8 @@ export class PixelDojoImageNode extends MediaNode {
   static readonly title = "PixelDojo Image";
   static readonly description = "Generate an image or upload a reference to edit it. Uses credits.";
   static readonly metadataOutputTypes = { output: "image" };
+  static readonly inlineFields = ["prompt", "aspect_ratio"];
+  static readonly inputFields = ["image"];
 
   @prop({ type: "image", default: null, required: false, title: "Optional reference" })
   declare image?: MediaRefValue | null;
@@ -89,6 +91,8 @@ export class PixelDojoVideoNode extends MediaNode {
   static readonly title = "PixelDojo Video";
   static readonly description = "Generate video from text or upload a starting frame. Uses credits.";
   static readonly metadataOutputTypes = { output: "video" };
+  static readonly inlineFields = ["prompt", "aspect_ratio", "duration"];
+  static readonly inputFields = ["image"];
 
   @prop({ type: "image", default: null, required: false, title: "Optional first frame" })
   declare image?: MediaRefValue | null;
@@ -120,6 +124,8 @@ export class PixelDojoClipNode extends MediaNode {
   static readonly title = "PixelDojo Clip";
   static readonly description = "Upload a clip to edit, extend or upscale it. Uses credits.";
   static readonly metadataOutputTypes = { output: "video" };
+  static readonly inlineFields = ["prompt", "action", "seconds"];
+  static readonly inputFields = ["video"];
 
   @prop({ type: "video", required: true, title: "Source clip" })
   declare video: MediaRefValue;
