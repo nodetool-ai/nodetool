@@ -111,10 +111,16 @@ export class S3StorageAdapter implements StorageAdapter {
     if (slashIndex <= 0 || slashIndex === withoutScheme.length - 1) {
       return null;
     }
-    return {
-      bucket: withoutScheme.slice(0, slashIndex),
-      key: withoutScheme.slice(slashIndex + 1)
-    };
+    const bucket = withoutScheme.slice(0, slashIndex);
+    const key = withoutScheme.slice(slashIndex + 1);
+    const segments = key.split("/");
+    if (segments.some((segment) => segment === "." || segment === "..")) {
+      return null;
+    }
+    if (this.prefix && !key.startsWith(`${this.prefix}/`)) {
+      return null;
+    }
+    return { bucket, key };
   }
 
   async store(

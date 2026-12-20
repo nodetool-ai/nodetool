@@ -246,7 +246,8 @@ export function isPublicAuthExemptRoute(
     isPublicOAuthRequest(pathname) ||
     isPublicOidcAuthRequest(pathname, method) ||
     pathname === "/api/assets/packages" ||
-    pathname.startsWith("/api/assets/packages/") ||
+    (pathname.startsWith("/api/assets/packages/") &&
+      !pathname.startsWith("/api/assets/packages/timeline/fonts/google/")) ||
     pathname === "/api/nodes/metadata" ||
     pathname.startsWith("/api/kie/webhook") ||
     pathname.startsWith("/api/webhooks/") ||

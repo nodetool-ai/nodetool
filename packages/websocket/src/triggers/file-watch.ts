@@ -24,6 +24,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createLogger } from "@nodetool-ai/config";
+import { localPathDenialMessage, resolveLocalPath } from "../lib/local-file-access.js";
 import { TriggerRegistration } from "@nodetool-ai/models";
 import type { TriggerWakeupService } from "@nodetool-ai/kernel";
 import {
@@ -175,12 +176,6 @@ function readStringArray(
   return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : fallback;
 }
 
-/** The same property names `FileWatchTriggerNode` snapshots into the
- * registration on sync (`registration-sync.ts`). */
-function resolveWatchPath(config: Record<string, unknown> | null): string {
-  return path.resolve(readString(config, "path", "."));
-}
-
 function configFilter(config: Record<string, unknown> | null): FileWatchFilter {
   return {
     patterns: readStringArray(config, "patterns", ["*"]),
@@ -196,7 +191,7 @@ function configFilter(config: Record<string, unknown> | null): FileWatchFilter {
 
 function configSnapshotKey(config: Record<string, unknown> | null): string {
   return JSON.stringify({
-    path: resolveWatchPath(config),
+    path: readString(config, "path", "."),
     recursive: readBool(config, "recursive", false)
   });
 }
@@ -522,7 +517,17 @@ export async function runFileWatchSweepOnce(
     }
 
     const config = registration.config_json;
-    const watchPath = resolveWatchPath(config);
+    const rawWatchPath = readString(config, "path", ".");
+    const access = await resolveLocalPath(rawWatchPath);
+    if (!access.ok) {
+      if (cancelled()) return;
+      await TriggerRegistration.updateColumns(registration.id, {
+        last_error: localPathDenialMessage(access.reason)
+      });
+      if (cancelled()) return;
+      continue;
+    }
+    const watchPath = access.path;
 
     if (!fs.existsSync(watchPath)) {
       if (cancelled()) return;

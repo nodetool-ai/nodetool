@@ -75,11 +75,14 @@ export class FileUserManager {
       // and "" are byte-identical here (equivalent mutant).
       const data = await readFile(this.usersFile, "utf8");
       // SAFETY: this file has one writer — `save()` below, which serializes a
-      // `UsersFile`. A hand-edited or truncated file throws in `JSON.parse`
-      // and is caught as "no users", so a bad shape never reaches a caller.
+      // `UsersFile`. Rethrow parse and non-ENOENT I/O errors so a transient
+      // failure or corrupted file never silently wipes existing users on save.
       return JSON.parse(data) as UsersFile;
-    } catch {
-      return { version: "1.0", users: {} };
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        return { version: "1.0", users: {} };
+      }
+      throw error;
     }
   }
 

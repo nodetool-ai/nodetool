@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, like, sql } from "drizzle-orm";
 import { drizzle } from "@nodetool-ai/models-core/node-sqlite";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 import { assets, jobs, secrets, workflows, resolveResourceId, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
@@ -43,12 +43,13 @@ export function createSqliteRepository(
   }
   async function get(kind: ResourceKind, userId: string, id: string): Promise<ResourceDocument | null> {
     const table = tables[kind];
+    beforeDriverOp?.();
     if (!/^[0-9a-f]{12}$/.test(id)) {
-      beforeDriverOp?.();
       const rows = db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1).all();
       return rows[0] ?? null;
     }
-    return resolveResourceId(await list(kind, userId), id);
+    const matches = db.select().from(table).where(and(eq(table.user_id, userId), like(table.id, `${id}%`))).limit(2).all();
+    return resolveResourceId(matches, id);
   }
   return {
     list, get,
