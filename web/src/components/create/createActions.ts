@@ -113,12 +113,13 @@ export const canOpenAsWorkflow = (item: CreateFeedItem): boolean =>
   workflowTarget(item) !== null;
 
 /**
- * Edit works on every generated take (opens its workflow) and on plain Library
- * images (opens Sketch) and videos (opens Timeline).
+ * Edit opens the media's own editor, whether the item was generated or
+ * uploaded: images open the image editor, videos a timeline, audio the audio
+ * editor. Open as workflow is a separate More menu action.
  */
 export const canEditFeedItem = (item: CreateFeedItem): boolean =>
-  canOpenAsWorkflow(item) ||
-  (item.assetId !== null && (item.kind === "image" || item.kind === "video"));
+  item.assetId !== null &&
+  (item.kind === "image" || item.kind === "video" || item.kind === "audio");
 
 /**
  * Use works on generated takes (reloads prompt & settings) and plain Library

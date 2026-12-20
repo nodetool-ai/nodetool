@@ -17,6 +17,7 @@ import {
   TruncatedText,
   TYPOGRAPHY
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import { throttle } from "../../utils/lodashAlternatives";
 import AudioControls from "./AudioControls";
 
@@ -110,6 +111,7 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
   const lastLoadedUrlRef = useRef<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isReady, setIsReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
   const currentTimeRef = useRef(0);
   const [loop, setLoop] = useState(false);
@@ -157,107 +159,136 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
     }
   }, [source, mimeType]);
 
-  const loadWaveSurfer = useCallback(async () => {
-    if (audioUrl === "" || lastLoadedUrlRef.current === audioUrl) {return;}
-
-    const abortCtrl = new AbortController();
-
-    try {
-      const response = await fetch(audioUrl, {
-        headers: { Accept: mimeType },
-        signal: abortCtrl.signal
-      });
-
-      if (
-        response.ok &&
-        waveFormRef.current &&
-        (!prevUrl || prevUrl !== audioUrl)
-      ) {
-        if (waveSurferRef.current) {
-          waveSurferRef.current.destroy();
-          waveSurferRef.current = null;
-        }
-
-        const minimap = Minimap.create({
-          container: `#${minimapId}`,
-          waveColor,
-          progressColor,
-          cursorColor: theme.palette.primary.light,
-          height: minimapHeight,
-          barHeight: minimapBarHeight,
-          barAlign: "bottom",
-          barWidth: 0.1,
-          barGap: 1,
-          cursorWidth: 1,
-          barRadius: 0,
-          minPxPerSec: minPxPerSec || 1
-        });
-
-        const handleAudioProcess = throttle(() => {
-          const currentTime = waveSurferRef.current?.getCurrentTime() || 0;
-          currentTimeRef.current = currentTime;
-          setDisplayTime(currentTime);
-        }, 100);
-
-        const handleSeekingProcess = throttle((_currentTime: number) => {
-          const time = waveSurferRef.current?.getCurrentTime() || 0;
-          currentTimeRef.current = time;
-        }, 100);
-
-        const waveSurfer = WaveSurfer.create({
-          container: waveFormRef.current,
-          ...wsprops,
-          ...otherPropsRef.current,
-          url: audioUrl,
-          plugins: [minimap]
-        });
-        waveSurferRef.current = waveSurfer;
-
-        waveSurfer.on("error", (err) => {
-          console.error("Wavesurfer audio error:", err);
-        });
-        waveSurfer.on("play", onPlay);
-        waveSurfer.on("pause", onPause);
-        waveSurfer.on("ready", () => {
-          setIsReady(true);
-          checkWaveformFit();
-          console.info("Audio is ready for playback");
-          if (otherPropsRef.current.playOnLoad) {
-            waveSurfer.play();
-          }
-        });
-        waveSurfer.on("decode", (duration) => {
-          setDuration(duration);
-          console.info("Decode: ", duration + "s");
-        });
-        waveSurfer.on("audioprocess", handleAudioProcess);
-        waveSurfer.on("seeking", handleSeekingProcess);
-        waveSurfer.on("zoom", checkWaveformFit);
-        waveSurfer.on("finish", () => {
-          if (loopRef.current) {
-            waveSurfer.seekTo(0);
-            waveSurfer.play();
-            setIsPlaying(true);
-          } else {
-            waveSurfer.seekTo(0);
-            setIsPlaying(false);
-          }
-        });
-        setPrevUrl(audioUrl);
-      } else if (!response.ok) {
-        console.error("Audio file not found.");
-      }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        console.info("Request canceled:", error.message);
-      } else {
-        console.error("Error while checking or loading audio:", error);
-      }
+  useEffect(() => {
+    if (audioUrl === "" || lastLoadedUrlRef.current === audioUrl) {
+      return;
     }
 
-    lastLoadedUrlRef.current = audioUrl;
+    let cancelled = false;
+    const abortCtrl = new AbortController();
+    setLoadError(null);
+
+    const load = async () => {
+      try {
+        const response = await fetch(audioUrl, {
+          headers: { Accept: mimeType },
+          signal: abortCtrl.signal
+        });
+
+        if (cancelled) {
+          return;
+        }
+
+        if (
+          response.ok &&
+          waveFormRef.current &&
+          (!prevUrl || prevUrl !== audioUrl)
+        ) {
+          if (waveSurferRef.current) {
+            waveSurferRef.current.destroy();
+            waveSurferRef.current = null;
+          }
+
+          const minimap = Minimap.create({
+            container: `#${minimapId}`,
+            waveColor,
+            progressColor,
+            cursorColor: theme.palette.primary.light,
+            height: minimapHeight,
+            barHeight: minimapBarHeight,
+            barAlign: "bottom",
+            barWidth: 0.1,
+            barGap: 1,
+            cursorWidth: 1,
+            barRadius: 0,
+            minPxPerSec: minPxPerSec || 1
+          });
+
+          const handleAudioProcess = throttle(() => {
+            const currentTime = waveSurferRef.current?.getCurrentTime() || 0;
+            currentTimeRef.current = currentTime;
+            setDisplayTime(currentTime);
+          }, 100);
+
+          const handleSeekingProcess = throttle((_currentTime: number) => {
+            const time = waveSurferRef.current?.getCurrentTime() || 0;
+            currentTimeRef.current = time;
+          }, 100);
+
+          if (cancelled) {
+            return;
+          }
+
+          const waveSurfer = WaveSurfer.create({
+            container: waveFormRef.current,
+            ...wsprops,
+            ...otherPropsRef.current,
+            url: audioUrl,
+            plugins: [minimap]
+          });
+          waveSurferRef.current = waveSurfer;
+
+          waveSurfer.on("error", (err) => {
+            console.error("Wavesurfer audio error:", err);
+            if (!cancelled) {
+              setLoadError(err instanceof Error ? err.message : String(err));
+            }
+          });
+          waveSurfer.on("play", onPlay);
+          waveSurfer.on("pause", onPause);
+          waveSurfer.on("ready", () => {
+            if (cancelled) {
+              return;
+            }
+            setIsReady(true);
+            checkWaveformFit();
+            console.info("Audio is ready for playback");
+            if (otherPropsRef.current.playOnLoad) {
+              waveSurfer.play();
+            }
+          });
+          waveSurfer.on("decode", (duration) => {
+            if (!cancelled) {
+              setDuration(duration);
+            }
+            console.info("Decode: ", duration + "s");
+          });
+          waveSurfer.on("audioprocess", handleAudioProcess);
+          waveSurfer.on("seeking", handleSeekingProcess);
+          waveSurfer.on("zoom", checkWaveformFit);
+          waveSurfer.on("finish", () => {
+            if (loopRef.current) {
+              waveSurfer.seekTo(0);
+              waveSurfer.play();
+              setIsPlaying(true);
+            } else {
+              waveSurfer.seekTo(0);
+              setIsPlaying(false);
+            }
+          });
+          setPrevUrl(audioUrl);
+          lastLoadedUrlRef.current = audioUrl;
+        } else if (!response.ok) {
+          const message = `Failed to load audio (${response.status})`;
+          console.error(message);
+          setLoadError(message);
+        }
+      } catch (error) {
+        if (
+          cancelled ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return;
+        }
+        console.error("Error while checking or loading audio:", error);
+        setLoadError(error instanceof Error ? error.message : String(error));
+      }
+    };
+
+    void load();
 
     return () => {
+      cancelled = true;
       abortCtrl.abort();
     };
   }, [
@@ -285,10 +316,6 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
       }
     };
   }, []);
-
-  useEffect(() => {
-    loadWaveSurfer();
-  }, [loadWaveSurfer]);
 
   useEffect(() => {
     waveSurferRef.current?.setMuted(mute);
@@ -351,6 +378,17 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
           {filename}
         </TruncatedText>
       )}
+      {loadError && (
+        <ErrorBanner
+          report={{
+            source: "operation-failure",
+            summary: "Audio playback failed",
+            errorText: loadError
+          }}
+        >
+          {loadError}
+        </ErrorBanner>
+      )}
       <Box
         className="waveform nodrag"
         ref={waveFormRef}
@@ -360,9 +398,9 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
           const bbox = waveSurferRef.current
             ?.getWrapper()
             .getBoundingClientRect();
-          if (bbox) {
+          if (bbox && bbox.width > 0) {
             const x = e.clientX - bbox.left;
-            const progress = x / bbox.width;
+            const progress = Math.max(0, Math.min(1, x / bbox.width));
             waveSurferRef.current?.seekTo(progress);
           }
         }}

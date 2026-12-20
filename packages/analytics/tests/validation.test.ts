@@ -6,7 +6,9 @@ import {
   MAX_BATCH_EVENTS,
   bucketCount,
   bucketDuration,
+  bucketLanguage,
   bucketNodeCount,
+  bucketTimeZoneRegion,
   bucketViewport,
   categorizeError,
   isForbiddenFieldName,
@@ -81,6 +83,34 @@ describe("validateEnvelope", () => {
     expect(shared({ documentKind: "storyboard", role: "owner", viewport: "desktop" })).toBe(
       "property_value_not_allowed:role"
     );
+  });
+
+  it("accepts app_locale only with a bucketed language and region", () => {
+    const locale = (properties: Record<string, string>): string =>
+      reason(envelope({ event: "app_locale", clientType: "cloud_web", platform: "web", properties }));
+    expect(locale({ language: "de", region: "europe" })).toBe("ok");
+    expect(locale({ language: "other", region: "other" })).toBe("ok");
+    expect(locale({ language: "de-AT", region: "europe" })).not.toBe("ok");
+    expect(locale({ language: "de", region: "Europe/Berlin" })).not.toBe("ok");
+    expect(locale({ language: "de", region: "DE" })).not.toBe("ok");
+    expect(locale({ language: "de" })).toBe("properties_keys_mismatch");
+    expect(
+      reason(envelope({ event: "app_locale", properties: { language: "de", region: "europe" } }))
+    ).toBe("ok");
+    expect(
+      reason(
+        envelope({
+          event: "app_locale",
+          clientType: "npm_cli",
+          anonymousId: ANON,
+          properties: { language: "de", region: "europe" }
+        })
+      )
+    ).not.toBe("ok");
+  });
+
+  it("still accepts app_started with no properties from older builds", () => {
+    expect(reason(envelope({ event: "app_started", properties: {} }))).toBe("ok");
   });
 
   it("accepts editor_mode_set only for documents with two editors", () => {
@@ -293,6 +323,35 @@ describe("bucketing", () => {
     expect(bucketViewport(1023)).toBe("tablet");
     expect(bucketViewport(1920)).toBe("desktop");
     expect(bucketViewport(Number.NaN)).toBe("phone");
+  });
+
+  it("reduces a language tag to its primary subtag or other", () => {
+    expect(bucketLanguage("de-AT")).toBe("de");
+    expect(bucketLanguage("EN_us")).toBe("en");
+    expect(bucketLanguage("zh-Hant-TW")).toBe("zh");
+    expect(bucketLanguage("pt-BR")).toBe("pt");
+    expect(bucketLanguage("no")).toBe("nb");
+    expect(bucketLanguage("nn-NO")).toBe("nb");
+    expect(bucketLanguage("iw-IL")).toBe("he");
+    expect(bucketLanguage("in")).toBe("id");
+    expect(bucketLanguage("eu-ES")).toBe("other");
+    expect(bucketLanguage("")).toBe("other");
+    expect(bucketLanguage(undefined)).toBe("other");
+  });
+
+  it("reduces a time zone to its continent and never keeps the zone", () => {
+    expect(bucketTimeZoneRegion("Europe/Amsterdam")).toBe("europe");
+    expect(bucketTimeZoneRegion("America/Sao_Paulo")).toBe("americas");
+    expect(bucketTimeZoneRegion("America/Argentina/Buenos_Aires")).toBe("americas");
+    expect(bucketTimeZoneRegion("US/Pacific")).toBe("americas");
+    expect(bucketTimeZoneRegion("Asia/Tokyo")).toBe("asia");
+    expect(bucketTimeZoneRegion("Africa/Lagos")).toBe("africa");
+    expect(bucketTimeZoneRegion("Australia/Sydney")).toBe("oceania");
+    expect(bucketTimeZoneRegion("Pacific/Auckland")).toBe("oceania");
+    expect(bucketTimeZoneRegion("Atlantic/Reykjavik")).toBe("other");
+    expect(bucketTimeZoneRegion("Etc/UTC")).toBe("other");
+    expect(bucketTimeZoneRegion("UTC")).toBe("other");
+    expect(bucketTimeZoneRegion(undefined)).toBe("other");
   });
 
   it("categorizes errors without keeping the message", () => {

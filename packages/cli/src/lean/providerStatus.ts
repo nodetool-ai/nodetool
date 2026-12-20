@@ -56,6 +56,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "uberllm", name: "UberLLM", credentials: ["UBERLLM_API_KEY"] },
   { id: "morse", name: "Morse", credentials: ["MORSE_API_KEY"] },
   { id: "atlara", name: "Atlara", credentials: ["ATLARA_API_KEY"] },
+  { id: "bf16", name: "bf16.ai", credentials: ["BF16_API_KEY"] },
   { id: "kunavo", name: "Kunavo", credentials: ["KUNAVO_API_KEY"] },
   { id: "together", name: "Together", credentials: ["TOGETHER_API_KEY"] },
   { id: "alibaba", name: "Alibaba", credentials: ["DASHSCOPE_API_KEY"] },

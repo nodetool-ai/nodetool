@@ -16,33 +16,11 @@ import type { MessageContent } from "@nodetool-ai/protocol";
 /** How many references the step accepts (PRD § 7.3). */
 export const MAX_STYLE_REFERENCES = 3;
 
-export const STYLE_DESCRIPTOR_TOOL_NAME = "art_style";
-export const STYLE_DESCRIPTOR_TOOL_DESCRIPTION =
-  "A name and a prompt-ready descriptor for the art style of the references.";
-
-export const STYLE_DESCRIPTOR_SYSTEM_PROMPT =
-  "You describe the look of images so an image model can reproduce it. Write " +
-  "about medium, line, colour, light and texture. Never describe the subject, " +
-  "the people or the place — only how the picture is made.";
-
 /** The instruction that rides with the reference images. */
 export const STYLE_DESCRIPTOR_PROMPT =
   "Describe the shared art style of these references in two or three " +
   "sentences, as a descriptor that will be pasted into every image prompt. " +
   "Give it a short name of at most four words.";
-
-/** Structured output: the two fields the entity needs. */
-export const STYLE_DESCRIPTOR_SCHEMA: Record<string, unknown> = {
-  type: "object",
-  properties: {
-    name: { type: "string", description: "Short name, at most four words." },
-    descriptor: {
-      type: "string",
-      description: "The look itself, pasted verbatim into image prompts."
-    }
-  },
-  required: ["name", "descriptor"]
-};
 
 /** The prompt plus one image block per reference, as one user message. */
 export function buildStyleDescriptorContent(

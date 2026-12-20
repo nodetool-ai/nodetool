@@ -51,6 +51,7 @@ describe("cli settings and provider helpers", () => {
       "UBERLLM_API_KEY",
       "MORSE_API_KEY",
       "ATLARA_API_KEY",
+      "BF16_API_KEY",
       "KUNAVO_API_KEY",
       "HF_TOKEN",
       "REPLICATE_API_TOKEN",

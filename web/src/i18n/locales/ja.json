@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "コア ComfyUI ノードを使用して、固定された ComfyUI ワークフローを Comfy Cloud 上で実行します。これには、5 秒のテイクあたり約 1 ～ 2 分かかります。カメラのプリセットがプロンプトをガイドします。これらは幾何学的なカメラ制御ではありません。",
           "open": "ComfyUI ワークフローを開く"
-        }
+        },
+        "referencesHelp": "このクリップの生成に使用するショットの静止画またはエンティティのレファレンスを選択します。すべて解除すると、プロンプトだけから生成します。"
       },
       "takesGallery": {
         "clips": "クリップ",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。",
         "generateStill": "静止画を生成",
         "generateStillTooltip": "モデルを選んで静止画を生成",
-        "generateStillPricedTooltip": "モデルを選んで静止画を生成 · 約 {{cost}}"
+        "generateStillPricedTooltip": "モデルを選んで静止画を生成 · 約 {{cost}}",
+        "stopGeneration": "生成を停止"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "ショットを編集",
         "play": "再生",
         "uploadStill": "静止画をアップロード",
-        "openAsWorkflow": "ワークフローとして開く"
+        "openAsWorkflow": "ワークフローとして開く",
+        "stopGeneration": "生成を停止"
       },
       "shotInsertPoint": {
         "insert": "ショットを挿入する",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "イベントを送信したアプリの種類 (クラウド、デスクトップ、ローカル Web)、アプリのバージョン、およびオペレーティング システム ファミリ。",
         "アプリが開始されたこと、ワークフローが作成されたこと、またはワークフローが実行されたこと。",
+        "ブラウザーまたはコンピューターが要求する言語 (ドイツ語など) と、タイムゾーンの大陸 (ヨーロッパなど)。国、都市、正確なタイムゾーンは送信されません。",
         "実行の場合: ローカルまたはクラウド、範囲としてのノード数 (6 ～ 20 など)、範囲としての期間、および失敗の場合はプロバイダーやタイムアウトなどのカテゴリ。",
         "最初のセッションについて：スターターが表示されたこと、どれが選ばれたか、最初の結果の種類（チャットや絵コンテなど）とそこまでの時間の範囲、画面の区分（スマートフォン、タブレット、デスクトップ）。",
         "セッション中に開かれたタブ、ページ、パネルの種類（タイムライン、設定、インスペクターなど）。それぞれセッションごとに1回だけ数えます。どのドキュメントやプロジェクトかは含みません。",
@@ -9550,6 +9554,10 @@
         "ATLARA_API_KEY": {
           "button": "Atlara API キーを取得する",
           "tooltip": "Atlara プラットフォームに移動して API キーを取得します"
+        },
+        "BF16_API_KEY": {
+          "button": "bf16.ai API キーを取得する",
+          "tooltip": "bf16.ai プラットフォームに移動して API キーを取得します"
         },
         "KUNAVO_API_KEY": {
           "button": "Kunavo API キーを取得する",
@@ -10599,7 +10607,8 @@
       "editStill": "静止画を編集",
       "closeEditStill": "静止画エディターを閉じる",
       "iterate": "クリップを再生成・調整…",
-      "deleteShot": "ショットを削除"
+      "deleteShot": "ショットを削除",
+      "stopGeneration": "生成を停止"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "{{count}}枚の静止画をレンダリング",
       "renderStillsCount_other": "{{count}}枚の静止画をレンダリング",
       "renderClipsCount_one": "{{count}}本のクリップをレンダリング",
-      "renderClipsCount_other": "{{count}}本のクリップをレンダリング"
+      "renderClipsCount_other": "{{count}}本のクリップをレンダリング",
+      "stopGeneration": "生成を停止",
+      "clearSelection": "選択を解除",
+      "selectionActions": "選択したショット",
+      "selectedShotsCount_one": "{{count}} 件のショットを選択中",
+      "selectedShotsCount_other": "{{count}} 件のショットを選択中",
+      "renderSelectedStills_one": "静止画 {{count}} 枚を生成",
+      "renderSelectedStills_other": "静止画 {{count}} 枚を生成",
+      "renderSelectedClips_one": "クリップ {{count}} 本を生成",
+      "renderSelectedClips_other": "クリップ {{count}} 本を生成",
+      "renderSelectedStillsTitle_one": "選択した静止画 {{count}} 枚を生成",
+      "renderSelectedStillsTitle_other": "選択した静止画 {{count}} 枚を生成",
+      "renderSelectedClipsTitle_one": "選択したクリップ {{count}} 本を生成",
+      "renderSelectedClipsTitle_other": "選択したクリップ {{count}} 本を生成",
+      "deleteSelectedTitle_one": "ショット {{count}} 件を削除",
+      "deleteSelectedTitle_other": "ショット {{count}} 件を削除",
+      "deleteSelectedDescription_one": "選択した {{count}} 件のショットを絵コンテから削除しますか？元に戻せます。",
+      "deleteSelectedDescription_other": "選択した {{count}} 件のショットを絵コンテから削除しますか？元に戻せます。"
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "{{title}} をダウンロード",
       "retake": "同じ設定で撮り直す",
       "retakeLabel": "同じ設定で {{title}} を再取得します",
-      "sendToTimeline": "タイムラインに送信する",
       "sendToTimelineLabel": "{{title}} をタイムラインに送信する",
       "openAsWorkflow": "ワークフローとして開く",
-      "openAsWorkflowLabel": "{{title}} をワークフローとして開きます",
       "loadFailed": "結果をロードできませんでした: {{reason}}",
       "downloaded": "{{name}} をダウンロードしました",
       "downloadFailed": "ダウンロードできませんでした: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "このクリップを変更",
         "extend": "このクリップを延長"
       },
-      "openInSketch": "スケッチで開く",
       "reusePrompt": "プロンプトを再利用",
       "sketchTitle": "作成した画像",
       "keyRejected": "プロバイダーが API キーを拒否しました。設定 → モデルとプロバイダー で確認してください。"

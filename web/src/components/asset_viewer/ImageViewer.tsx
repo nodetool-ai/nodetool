@@ -62,11 +62,13 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
   }, [zoom, translate]);
 
   useEffect(() => {
+    setZoom(1);
+    setTranslate({ x: 0, y: 0 });
+    setPosition({ x: 0, y: 0 });
     if (imageRef.current) {
-      setZoom(1);
       imageRef.current.style.transform = "translate(0, 0) scale(1)";
     }
-  }, []);
+  }, [asset?.id, asset?.get_url, url]);
 
   const handleWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
     // event.preventDefault(); // > Unable to preventDefault inside passive event listener invocation.

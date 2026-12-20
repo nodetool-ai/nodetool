@@ -241,6 +241,8 @@ function backoffMs(attempt: number): number {
  * is refused once an object exists, so a repeat never replaces anything. Sign
  * calls mint a fresh token, and the rest read or delete.
  */
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
 export function createSupabaseStorageClient(
   supabaseUrl: string,
   supabaseKey: string,
@@ -252,7 +254,10 @@ export function createSupabaseStorageClient(
     for (let attempt = 1; ; attempt++) {
       let response: Response;
       try {
-        response = await fetch(url, init);
+        response = await fetch(url, {
+          ...init,
+          signal: init.signal ?? AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS)
+        });
       } catch (error) {
         if (attempt >= maxAttempts) throw error;
         await sleep(backoffMs(attempt));

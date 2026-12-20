@@ -67,18 +67,30 @@ export const useClipboard = (): UseClipboardResult => {
         console.info("Clipboard read via Electron clipboard API.");
       } catch {
         if (document.hasFocus() && navigator.clipboard) {
-          data = await navigator.clipboard.readText();
+          try {
+            data = await navigator.clipboard.readText();
+          } catch (err) {
+            console.warn("Clipboard read failed:", err);
+          }
         }
       }
     } else if (hasElectronApi && !window.api?.clipboard?.readText) {
       // Fallback to web API if Electron API exists but readText doesn't (should be rare/impossible with types)
       if (document.hasFocus() && navigator.clipboard) {
-        data = await navigator.clipboard.readText();
+        try {
+          data = await navigator.clipboard.readText();
+        } catch (err) {
+          console.warn("Clipboard read failed:", err);
+        }
       }
     } else {
       if (document.hasFocus() && navigator.clipboard) {
-        data = await navigator.clipboard.readText();
-        console.info("Clipboard read successfully.");
+        try {
+          data = await navigator.clipboard.readText();
+          console.info("Clipboard read successfully.");
+        } catch (err) {
+          console.warn("Clipboard read failed:", err);
+        }
       }
     }
 
@@ -106,19 +118,29 @@ export const useClipboard = (): UseClipboardResult => {
       setIsClipboardValid(isValid);
       if (isValid) {
         console.info("Attempting to write to clipboard.");
-        const outputData = formatJson
-          ? JSON.stringify(JSON.parse(data), null, 2)
-          : data;
+        let outputData = data;
+        if (formatJson) {
+          try {
+            outputData = JSON.stringify(JSON.parse(data), null, 2);
+          } catch (err) {
+            console.warn("Failed to format clipboard JSON:", err);
+            outputData = data;
+          }
+        }
 
         setClipboardData(outputData);
 
-        // Prefer new Electron API when available
-        if (window.api?.clipboard?.writeText) {
-          await window.api.clipboard.writeText(outputData);
-          console.info("Clipboard written via Electron clipboard API.");
-        } else {
-          await navigator.clipboard.writeText(outputData);
-          console.info("Clipboard written via navigator API.");
+        try {
+          // Prefer new Electron API when available
+          if (window.api?.clipboard?.writeText) {
+            await window.api.clipboard.writeText(outputData);
+            console.info("Clipboard written via Electron clipboard API.");
+          } else if (navigator.clipboard) {
+            await navigator.clipboard.writeText(outputData);
+            console.info("Clipboard written via navigator API.");
+          }
+        } catch (err) {
+          console.warn("Clipboard write failed:", err);
         }
       }
     },

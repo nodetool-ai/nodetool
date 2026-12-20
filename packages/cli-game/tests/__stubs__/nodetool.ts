@@ -184,6 +184,7 @@ const STUB_PROVIDER_SECRET_KEYS: Record<string, string | null> = {
   uberllm: "UBERLLM_API_KEY",
   morse: "MORSE_API_KEY",
   atlara: "ATLARA_API_KEY",
+  bf16: "BF16_API_KEY",
   kunavo: "KUNAVO_API_KEY",
   huggingface: "HF_TOKEN",
   replicate: "REPLICATE_API_TOKEN",

@@ -273,10 +273,15 @@ export const useModelDownloadStore = create<ModelDownloadStore>((set, get) => ({
 
     if (ws) {
       ws.onmessage = (event: MessageEvent<unknown>) => {
-        const data =
-          isString(event.data)
-            ? parseDownloadProgress(JSON.parse(event.data))
-            : null;
+        let data: ReturnType<typeof parseDownloadProgress> = null;
+        if (isString(event.data)) {
+          try {
+            data = parseDownloadProgress(JSON.parse(event.data));
+          } catch (error) {
+            console.error("[ModelDownloadStore] Failed to parse message:", error);
+            return;
+          }
+        }
         if (data?.repo_id) {
           const id = data.path ? data.repo_id + "/" + data.path : data.repo_id;
           // Ignore progress for dismissed rows — otherwise removeDownload + next WS
@@ -371,6 +376,7 @@ export const useModelDownloadStore = create<ModelDownloadStore>((set, get) => ({
   disconnectWebSocket: () => {
     const { ws } = get();
     if (ws) {
+      ws.onclose = null;
       ws.close();
       set({ ws: null, wsConnectionState: "disconnected", reconnectAttempts: 0 });
     }

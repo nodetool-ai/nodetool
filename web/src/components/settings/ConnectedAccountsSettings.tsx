@@ -12,7 +12,7 @@
  * (`IntegrationLinkPage`); both write the same row.
  */
 
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import TelegramIcon from "@mui/icons-material/Telegram";
@@ -42,6 +42,8 @@ const PENDING_POLL_MS = 3000;
 
 const CONNECTED_ACCOUNTS_QUERY_KEY = ["integrations", "list"] as const;
 
+import ErrorBanner from "../support/ErrorBanner";
+
 interface PendingCode {
   code: string;
   deepLink: string | null;
@@ -59,15 +61,26 @@ const ConnectedAccountsSettings = () => {
   const [pending, setPending] = useState<PendingCode | null>(null);
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: CONNECTED_ACCOUNTS_QUERY_KEY,
     queryFn: () => trpcClient.integrations.list.query(),
-    refetchInterval: pending !== null ? PENDING_POLL_MS : false,
+    refetchInterval: (query) => {
+      const hasLinked = query.state.data?.identities.some(
+        (identity) => identity.provider === PROVIDER
+      );
+      return !hasLinked && pending !== null ? PENDING_POLL_MS : false;
+    },
     refetchOnWindowFocus: true
   });
 
   const linked =
     data?.identities.find((identity) => identity.provider === PROVIDER) ?? null;
+
+  useEffect(() => {
+    if (linked && pending !== null) {
+      setPending(null);
+    }
+  }, [linked, pending]);
 
   // Once the link the user is waiting on has landed, the account replaces the
   // code — the pending state is derived, never a second source of truth.
@@ -88,6 +101,7 @@ const ConnectedAccountsSettings = () => {
         external_id: externalId
       }),
     onSuccess: () => {
+      setPending(null);
       setConfirmingDisconnect(false);
       void queryClient.invalidateQueries({
         queryKey: CONNECTED_ACCOUNTS_QUERY_KEY
@@ -126,6 +140,19 @@ const ConnectedAccountsSettings = () => {
           <LoadingSpinner
             text={t("screens4_0.settings.connectedAccounts.loadingAccounts")}
           />
+        )}
+
+        {isError && (
+          <ErrorBanner
+            onRetry={() => void refetch()}
+            report={{
+              source: "operation-failure",
+              summary: PROVIDER_LABEL,
+              errorText: error instanceof Error ? error.message : String(error)
+            }}
+          >
+            {error instanceof Error ? error.message : t("common.error")}
+          </ErrorBanner>
         )}
 
         {!isLoading && linked && (

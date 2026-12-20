@@ -76,6 +76,15 @@ describe("open as workflow", () => {
     expect(canEditFeedItem(libraryImage)).toBe(true);
   });
 
+  it("offers Edit for every finished image, video, and audio, generated or not", () => {
+    for (const kind of ["image", "video", "audio"] as const) {
+      expect(canEditFeedItem(item({ kind, assetId: "a1" }))).toBe(true);
+      expect(canEditFeedItem(item({ kind, request: null, assetId: "a1" }))).toBe(true);
+    }
+    // A take still running has no file to edit, even with a workflow target.
+    expect(canEditFeedItem(item({ assetId: null }))).toBe(false);
+  });
+
   it("builds a preset-free workflow for plain image, speech, and music takes", () => {
     const imgGraph = generationToWorkflowGraph(
       item({

@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Voert een vastgezette ComfyUI-workflow uit op Comfy Cloud met kern ComfyUI-nodes, wat ongeveer één tot twee minuten per opname van vijf seconden duurt. Cameravoorinstellingen begeleiden de prompt. Het zijn geen geometrische camerabesturingen.",
           "open": "Open de ComfyUI-workflow"
-        }
+        },
+        "referencesHelp": "Kies het stilstaande beeld van het shot of entiteitsreferenties om deze clip te sturen. Als je alles uitschakelt, wordt de clip alleen op basis van de prompt gegenereerd."
       },
       "takesGallery": {
         "clips": "Klemmen",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek.",
         "generateStill": "Still genereren",
         "generateStillTooltip": "Genereer een still en kies het model",
-        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}"
+        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}",
+        "stopGeneration": "Generatie stoppen"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Shot bewerken",
         "play": "Afspelen",
         "uploadStill": "Still uploaden",
-        "openAsWorkflow": "Openen als workflow"
+        "openAsWorkflow": "Openen als workflow",
+        "stopGeneration": "Generatie stoppen"
       },
       "shotInsertPoint": {
         "insert": "Plaats een schot",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "Welk soort app heeft de gebeurtenis verzonden (cloud, desktop, lokaal internet), de app-versie en de besturingssysteemfamilie.",
         "Dat de app is gestart, een workflow is gemaakt of een workflow is uitgevoerd.",
+        "De taal die uw browser of computer vraagt, zoals Duits, en het werelddeel van uw tijdzone, zoals Europa. Nooit uw land, uw stad of uw exacte tijdzone.",
         "Voor een run: lokaal of in de cloud, telt het knooppunt als een bereik (zoals 6-20), de duur als een bereik en voor een fout een categorie zoals provider of time-out.",
         "Voor een eerste sessie: dat de startkeuzes zijn getoond, welke is gekozen, het soort eerste resultaat (zoals chat of storyboard) met de tijd ernaartoe als bereik, en de schermklasse (telefoon, tablet of desktop).",
         "Welke soorten tabbladen, pagina’s en panelen in een sessie zijn geopend, zoals een tijdlijn, Instellingen of de inspector, elk één keer per sessie geteld. Nooit welk document of project.",
@@ -9550,6 +9554,10 @@
         "ATLARA_API_KEY": {
           "button": "Verkrijg de Atlara API-sleutel",
           "tooltip": "Ga naar het Atlara-platform om uw API-sleutel op te halen"
+        },
+        "BF16_API_KEY": {
+          "button": "Verkrijg de bf16.ai API-sleutel",
+          "tooltip": "Ga naar het bf16.ai-platform om uw API-sleutel op te halen"
         },
         "KUNAVO_API_KEY": {
           "button": "Verkrijg de Kunavo API-sleutel",
@@ -10599,7 +10607,8 @@
       "editStill": "Still bewerken",
       "closeEditStill": "Stilleditor sluiten",
       "iterate": "Clip verfijnen…",
-      "deleteShot": "Shot verwijderen"
+      "deleteShot": "Shot verwijderen",
+      "stopGeneration": "Generatie stoppen"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "{{count}} still renderen",
       "renderStillsCount_other": "{{count}} stills renderen",
       "renderClipsCount_one": "{{count}} clip renderen",
-      "renderClipsCount_other": "{{count}} clips renderen"
+      "renderClipsCount_other": "{{count}} clips renderen",
+      "stopGeneration": "Generatie stoppen",
+      "clearSelection": "Selectie wissen",
+      "selectionActions": "Geselecteerde shots",
+      "selectedShotsCount_one": "Geselecteerde shots: {{count}}",
+      "selectedShotsCount_other": "Geselecteerde shots: {{count}}",
+      "renderSelectedStills_one": "Stilstaande beelden genereren ({{count}})",
+      "renderSelectedStills_other": "Stilstaande beelden genereren ({{count}})",
+      "renderSelectedClips_one": "Clips genereren ({{count}})",
+      "renderSelectedClips_other": "Clips genereren ({{count}})",
+      "renderSelectedStillsTitle_one": "Geselecteerde stilstaande beelden genereren ({{count}})",
+      "renderSelectedStillsTitle_other": "Geselecteerde stilstaande beelden genereren ({{count}})",
+      "renderSelectedClipsTitle_one": "Geselecteerde clips genereren ({{count}})",
+      "renderSelectedClipsTitle_other": "Geselecteerde clips genereren ({{count}})",
+      "deleteSelectedTitle_one": "Shots verwijderen ({{count}})",
+      "deleteSelectedTitle_other": "Shots verwijderen ({{count}})",
+      "deleteSelectedDescription_one": "De geselecteerde shots ({{count}}) uit dit storyboard verwijderen? Je kunt dit ongedaan maken.",
+      "deleteSelectedDescription_other": "De geselecteerde shots ({{count}}) uit dit storyboard verwijderen? Je kunt dit ongedaan maken."
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "{{title}} downloaden",
       "retake": "Opnieuw met dezelfde instellingen",
       "retakeLabel": "Neem {{title}} opnieuw met dezelfde instellingen",
-      "sendToTimeline": "Verzenden naar tijdlijn",
       "sendToTimelineLabel": "Stuur {{title}} naar een tijdlijn",
       "openAsWorkflow": "Openen als werkstroom",
-      "openAsWorkflowLabel": "Open {{title}} als een workflow",
       "loadFailed": "Kan het resultaat niet laden: {{reason}}",
       "downloaded": "{{name}} gedownload",
       "downloadFailed": "Kon niet downloaden: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "Deze clip wijzigen",
         "extend": "Deze clip verlengen"
       },
-      "openInSketch": "Openen in schets",
       "reusePrompt": "Prompt hergebruiken",
       "sketchTitle": "Gemaakte afbeelding",
       "keyRejected": "De provider heeft de API-sleutel geweigerd. Controleer hem onder Instellingen → Modellen en providers."

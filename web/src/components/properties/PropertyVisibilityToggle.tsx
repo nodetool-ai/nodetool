@@ -42,7 +42,7 @@ const styles = (
 
         placement === null
 
-          ? theme.vars.palette.common.white
+          ? theme.vars.palette.text.primary
 
           : theme.vars.palette.primary.main,
 
@@ -178,7 +178,7 @@ const PropertyVisibilityToggle = memo<PropertyVisibilityToggleProps>(
 
             placement === null
 
-              ? { color: theme.vars.palette.common.white }
+              ? { color: theme.vars.palette.text.primary }
 
               : undefined
 

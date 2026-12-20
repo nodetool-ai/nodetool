@@ -394,7 +394,7 @@ describe("useStoryboardSetupFlow", () => {
     const steps = screen.getByRole("navigation", { name: "Setup steps" });
     expect(
       Array.from(steps.querySelectorAll("li")).map((item) => item.textContent)
-    ).toEqual(["1. Idea", "2. Beat Sheet", "3. References"]);
+    ).toEqual(["1. Idea", "2. Beat sheet", "3. References"]);
   });
 
   it("walks idea -> beat sheet -> references -> storyboard without rendering stills", async () => {

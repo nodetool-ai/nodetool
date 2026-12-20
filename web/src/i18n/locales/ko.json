@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "핵심 ComfyUI 노드를 사용하여 Comfy Cloud에서 고정된 ComfyUI 워크플로를 실행합니다. 이 작업에는 5초당 약 1~2분이 소요됩니다. 카메라 사전 설정이 프롬프트를 안내합니다. 기하학적인 카메라 제어가 아닙니다.",
           "open": "ComfyUI 워크플로 열기"
-        }
+        },
+        "referencesHelp": "이 클립의 생성을 안내할 샷의 스틸 이미지 또는 엔티티 레퍼런스를 선택하세요. 모두 해제하면 프롬프트만으로 생성합니다."
       },
       "takesGallery": {
         "clips": "클립",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다.",
         "generateStill": "스틸 생성",
         "generateStillTooltip": "스틸을 생성하고 모델 선택",
-        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}"
+        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}",
+        "stopGeneration": "생성 중지"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "샷 편집",
         "play": "재생",
         "uploadStill": "스틸 업로드",
-        "openAsWorkflow": "워크플로로 열기"
+        "openAsWorkflow": "워크플로로 열기",
+        "stopGeneration": "생성 중지"
       },
       "shotInsertPoint": {
         "insert": "샷 삽입",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "이벤트를 보낸 앱 종류(클라우드, 데스크톱, 로컬 웹), 앱 버전 및 운영 체제 제품군입니다.",
         "앱이 시작되었거나, 워크플로가 생성되었거나, 워크플로가 실행되었습니다.",
+        "브라우저나 컴퓨터가 요청하는 언어(예: 독일어)와 시간대의 대륙(예: 유럽)입니다. 국가, 도시 또는 정확한 시간대는 절대 포함되지 않습니다.",
         "실행의 경우: 로컬 또는 클라우드, 노드 수는 범위(예: 6~20), 기간은 범위, 오류의 경우 공급자 또는 시간 초과와 같은 범주입니다.",
         "첫 세션의 경우: 시작 항목이 표시되었는지, 어떤 항목을 골랐는지, 첫 결과의 종류(채팅이나 스토리보드 등)와 그때까지 걸린 시간의 범위, 화면 구분(휴대폰, 태블릿, 데스크톱).",
         "세션에서 연 탭, 페이지, 패널의 종류(타임라인, 설정, 인스펙터 등). 각각 세션당 한 번만 셉니다. 어떤 문서나 프로젝트인지는 포함하지 않습니다.",
@@ -9550,6 +9554,10 @@
         "ATLARA_API_KEY": {
           "button": "Atlara API 키 받기",
           "tooltip": "API 키를 받으려면 Atlara 플랫폼으로 이동하세요."
+        },
+        "BF16_API_KEY": {
+          "button": "bf16.ai API 키 받기",
+          "tooltip": "API 키를 받으려면 bf16.ai 플랫폼으로 이동하세요."
         },
         "KUNAVO_API_KEY": {
           "button": "Kunavo API 키 받기",
@@ -10599,7 +10607,8 @@
       "editStill": "스틸 편집",
       "closeEditStill": "스틸 편집기 닫기",
       "iterate": "클립 반복 개선…",
-      "deleteShot": "샷 삭제"
+      "deleteShot": "샷 삭제",
+      "stopGeneration": "생성 중지"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "스틸 {{count}}개 렌더링",
       "renderStillsCount_other": "스틸 {{count}}개 렌더링",
       "renderClipsCount_one": "클립 {{count}}개 렌더링",
-      "renderClipsCount_other": "클립 {{count}}개 렌더링"
+      "renderClipsCount_other": "클립 {{count}}개 렌더링",
+      "stopGeneration": "생성 중지",
+      "clearSelection": "선택 해제",
+      "selectionActions": "선택한 샷",
+      "selectedShotsCount_one": "샷 {{count}}개 선택됨",
+      "selectedShotsCount_other": "샷 {{count}}개 선택됨",
+      "renderSelectedStills_one": "스틸 이미지 {{count}}개 생성",
+      "renderSelectedStills_other": "스틸 이미지 {{count}}개 생성",
+      "renderSelectedClips_one": "클립 {{count}}개 생성",
+      "renderSelectedClips_other": "클립 {{count}}개 생성",
+      "renderSelectedStillsTitle_one": "선택한 스틸 이미지 {{count}}개 생성",
+      "renderSelectedStillsTitle_other": "선택한 스틸 이미지 {{count}}개 생성",
+      "renderSelectedClipsTitle_one": "선택한 클립 {{count}}개 생성",
+      "renderSelectedClipsTitle_other": "선택한 클립 {{count}}개 생성",
+      "deleteSelectedTitle_one": "샷 {{count}}개 삭제",
+      "deleteSelectedTitle_other": "샷 {{count}}개 삭제",
+      "deleteSelectedDescription_one": "선택한 샷 {{count}}개를 스토리보드에서 삭제할까요? 실행 취소할 수 있습니다.",
+      "deleteSelectedDescription_other": "선택한 샷 {{count}}개를 스토리보드에서 삭제할까요? 실행 취소할 수 있습니다."
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "{{title}} 다운로드",
       "retake": "동일한 설정으로 다시 촬영",
       "retakeLabel": "동일한 설정으로 {{title}}을 다시 촬영하세요.",
-      "sendToTimeline": "타임라인으로 보내기",
       "sendToTimelineLabel": "{{title}}을 타임라인으로 보내기",
       "openAsWorkflow": "워크플로로 열기",
-      "openAsWorkflowLabel": "{{title}}을 워크플로로 엽니다.",
       "loadFailed": "결과를 로드할 수 없습니다: {{reason}}",
       "downloaded": "{{name}}을(를) 다운로드했습니다.",
       "downloadFailed": "다운로드할 수 없습니다: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "이 클립 변경",
         "extend": "이 클립 늘리기"
       },
-      "openInSketch": "스케치에서 열기",
       "reusePrompt": "프롬프트 다시 사용",
       "sketchTitle": "만든 이미지",
       "keyRejected": "제공업체가 API 키를 거부했습니다. 설정 → 모델 및 제공업체에서 확인하세요."

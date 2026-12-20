@@ -1283,6 +1283,7 @@ export const PROVIDER_IDS = {
   UBERLLM: "uberllm",
   MORSE: "morse",
   ATLARA: "atlara",
+  BF16: "bf16",
   KUNAVO: "kunavo",
   TOGETHER: "together",
   ALIBABA: "alibaba",

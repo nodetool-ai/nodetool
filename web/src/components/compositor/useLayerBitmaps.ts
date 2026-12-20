@@ -31,6 +31,18 @@ export function useLayerBitmaps(urls: Record<string, string | undefined>): Bitma
   const [bitmaps, setBitmaps] = useState<BitmapMap>({});
   // url-per-id currently loaded, so we only re-decode on change.
   const loadedUrlRef = useRef<Map<string, string>>(new Map());
+  const bitmapsRef = useRef<BitmapMap>({});
+  bitmapsRef.current = bitmaps;
+
+  useEffect(() => {
+    return () => {
+      for (const entry of Object.values(bitmapsRef.current)) {
+        entry?.bitmap.close();
+      }
+      bitmapsRef.current = {};
+      loadedUrlRef.current.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,10 +69,20 @@ export function useLayerBitmaps(urls: Record<string, string | undefined>): Bitma
     });
 
     Promise.all(work).then((entries) => {
-      if (cancelled) return;
-      const updates = entries.filter((e): e is [string, LoadedBitmap | null] => e !== null);
-      if (updates.length === 0) return;
+      const updates = entries.filter(
+        (e): e is [string, LoadedBitmap | null] => e !== null
+      );
+      if (cancelled) {
+        for (const [, value] of updates) {
+          value?.bitmap.close();
+        }
+        return;
+      }
       setBitmaps((prev) => {
+        const hasStale = Object.keys(prev).some((id) => !(id in urls));
+        if (updates.length === 0 && !hasStale) {
+          return prev;
+        }
         const next = { ...prev };
         for (const [id, value] of updates) {
           const old = next[id];

@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum73{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum74{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 171> kCatalog{{
+inline constexpr std::array<Definition, 172> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -127,6 +127,7 @@ inline constexpr std::array<Definition, 171> kCatalog{{
     {"nodetool", "UBERLLM_API_KEY", "UberLLM", "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup", {}, false, true},
     {"nodetool", "MORSE_API_KEY", "Morse", "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai", {}, false, true},
     {"nodetool", "ATLARA_API_KEY", "Atlara", "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai", {}, false, true},
+    {"nodetool", "BF16_API_KEY", "bf16.ai", "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys", {}, false, true},
     {"nodetool", "KUNAVO_API_KEY", "Kunavo", "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys", {}, false, true},
     {"nodetool", "ANTHROPIC_API_KEY", "Anthropic", "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys", {}, false, true},
     {"nodetool", "DASHSCOPE_API_KEY", "Alibaba Cloud", "Alibaba Cloud Model Studio (DashScope) API key for Qwen chat, Qwen-Image and Wan image generation, Wan video, and Qwen TTS. Get yours at https://modelstudio.console.alibabacloud.com/", {}, false, true},

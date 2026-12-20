@@ -76,9 +76,3 @@ export const ENTRY_CARDS: readonly EntryCard[] = [
     description: "A page someone else can use, with the workflow behind it built and tested."
   }
 ];
-
-/** Studio's three cards (D24). */
-export const STUDIO_ENTRY_CARDS: readonly EntryCard[] = ENTRY_CARDS.filter(
-  (card) =>
-    card.id === "storyboard" || card.id === "video" || card.id === "script"
-);

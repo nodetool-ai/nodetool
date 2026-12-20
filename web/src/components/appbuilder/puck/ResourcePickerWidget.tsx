@@ -15,6 +15,7 @@ import React, { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SelectField, Caption, FlexColumn } from "../../ui_primitives";
+import ErrorBanner from "../../support/ErrorBanner";
 import { trpc } from "../../../trpc/client";
 import { useAppRuntimeContext } from "../runtime/AppRuntimeContext";
 
@@ -36,7 +37,7 @@ export const ResourcePickerWidget: React.FC<ResourcePickerProps> = ({
   const { resources, designMode, selectResource } = useAppRuntimeContext();
   const binding = resources.find((r) => r.id === resourceBindingId);
 
-  const { data, isLoading } = trpc.resources.list.useQuery(
+  const { data, isLoading, isError, error, refetch } = trpc.resources.list.useQuery(
     {
       kind: binding?.kind ?? "asset",
       projectId: binding?.scope.projectId,
@@ -54,6 +55,10 @@ export const ResourcePickerWidget: React.FC<ResourcePickerProps> = ({
   // render the name.
   const pinned = binding?.scope.fixedId;
   const [selectedId, setSelectedId] = React.useState<string>(pinned ?? "");
+
+  useEffect(() => {
+    setSelectedId(pinned ?? "");
+  }, [resourceBindingId, pinned]);
 
   useEffect(() => {
     if (!binding) return;
@@ -81,7 +86,18 @@ export const ResourcePickerWidget: React.FC<ResourcePickerProps> = ({
         disabled={disabled || Boolean(pinned) || isLoading || options.length === 0}
         onChange={setSelectedId}
       />
-      {!isLoading && options.length === 0 ? (
+      {isError ? (
+        <ErrorBanner
+          onRetry={() => void refetch()}
+          report={{
+            source: "operation-failure",
+            summary: label || binding.name,
+            errorText: error?.message
+          }}
+        >
+          {error?.message ?? t("common.error")}
+        </ErrorBanner>
+      ) : !isLoading && options.length === 0 ? (
         <Caption color="secondary">
           {t("i18n-next53.appBuilder.resources.noResources", { kind: binding.kind })}
         </Caption>

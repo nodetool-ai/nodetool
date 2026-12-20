@@ -7,11 +7,7 @@
  * Audio modes.
  */
 import type { Asset, MessageContent } from "../../../stores/ApiTypes";
-import {
-  referenceKind,
-  type CreateMode,
-  type CreateReference
-} from "../../../stores/CreateViewStore";
+import type { CreateReference } from "../../../stores/CreateViewStore";
 import { DOC_TYPES_REGEX, type DroppedFile } from "../types/chat.types";
 import {
   assetToUri,
@@ -157,56 +153,4 @@ export const modelTasks = (
     return selected.supported_tasks;
   }
   return [];
-};
-
-const countUniqueImages = (items: readonly CreateReference[]): number => {
-  const seen = new Set<string>();
-  let count = 0;
-  for (const item of items) {
-    if (referenceKind(item) === "image" && !seen.has(item.assetId)) {
-      seen.add(item.assetId);
-      count += 1;
-    }
-  }
-  return count;
-};
-
-/**
- * The mode an image attachment moves a media mode to:
- * - A picture added to text-only `image` makes an `image_edit` (models that
- *   support `image_to_image` keep `image` mode and forward `reference_images`).
- * - A single picture added to `video` animates it (`image_to_video`).
- * - A 2nd+ picture in `video` or `image_to_video` switches to
- *   `reference_to_video` when the selected model supports it.
- */
-export const modeForAttachment = (
-  mode: CreateMode,
-  existing: readonly CreateReference[],
-  added: readonly CreateReference[],
-  options: {
-    supportsImageReferences: boolean;
-    supportsReferenceToVideo: boolean;
-  }
-): CreateMode | null => {
-  if (!added.some((item) => referenceKind(item) === "image")) {
-    return null;
-  }
-  const totalImages = countUniqueImages([...existing, ...added]);
-  if (mode === "image") {
-    return options.supportsImageReferences ? null : "image_edit";
-  }
-  if (mode === "video") {
-    if (totalImages >= 2 && options.supportsReferenceToVideo) {
-      return "reference_to_video";
-    }
-    return "image_to_video";
-  }
-  if (
-    mode === "image_to_video" &&
-    totalImages >= 2 &&
-    options.supportsReferenceToVideo
-  ) {
-    return "reference_to_video";
-  }
-  return null;
 };

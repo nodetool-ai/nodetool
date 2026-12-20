@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Kjører en festet ComfyUI-arbeidsflyt på Comfy Cloud med kjerne ComfyUI-noder, som tar omtrent ett til to minutter per 5-sekunders opptak. Forhåndsinnstillinger for kameraet veileder ledeteksten. De er ikke geometrisk kamerakontroll.",
           "open": "Åpne ComfyUI arbeidsflyt"
-        }
+        },
+        "referencesHelp": "Velg stillbildet for opptaket eller entitetsreferanser for å styre klippet. Hvis du fjerner alle valg, genereres klippet bare fra ledeteksten."
       },
       "takesGallery": {
         "clips": "Klipp",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt.",
         "generateStill": "Generer stillbilde",
         "generateStillTooltip": "Generer et stillbilde og velg modell",
-        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}"
+        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}",
+        "stopGeneration": "Stopp generering"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Rediger bildeutsnitt",
         "play": "Spill av",
         "uploadStill": "Last opp stillbilde",
-        "openAsWorkflow": "Åpne som arbeidsflyt"
+        "openAsWorkflow": "Åpne som arbeidsflyt",
+        "stopGeneration": "Stopp generering"
       },
       "shotInsertPoint": {
         "insert": "Sett inn et skudd",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "Hvilken type app som sendte hendelsen (Cloud, desktop, lokal web), appversjonen og operativsystemfamilien.",
         "At appen startet, en arbeidsflyt ble opprettet eller en arbeidsflyt kjørte.",
+        "Språket nettleseren eller datamaskinen din ber om, for eksempel tysk, og verdensdelen for tidssonen din, for eksempel Europa. Aldri landet, byen eller den nøyaktige tidssonen din.",
         "For en kjøring: lokal eller sky, teller noden som en rekkevidde (for eksempel 6–20), varigheten som en rekkevidde, og for en feil en kategori som leverandør eller tidsavbrudd.",
         "For en første økt: at startvalgene ble vist, hvilket som ble valgt, typen av det første resultatet (som chat eller storyboard) med tiden dit som et intervall, og skjermklassen (telefon, nettbrett eller datamaskin).",
         "Hvilke typer faner, sider og paneler som ble åpnet i en økt, for eksempel en tidslinje, Innstillinger eller inspektøren, hver telt én gang per økt. Aldri hvilket dokument eller prosjekt.",
@@ -9550,6 +9554,10 @@
         "ATLARA_API_KEY": {
           "button": "Få Atlara API-nøkkel",
           "tooltip": "Gå til Atlara-plattformen for å få API-nøkkelen din"
+        },
+        "BF16_API_KEY": {
+          "button": "Få bf16.ai API-nøkkel",
+          "tooltip": "Gå til bf16.ai-plattformen for å få API-nøkkelen din"
         },
         "KUNAVO_API_KEY": {
           "button": "Hent API-nøkkel fra Kunavo",
@@ -10599,7 +10607,8 @@
       "editStill": "Rediger stillbilde",
       "closeEditStill": "Lukk stillbilde-editor",
       "iterate": "Videreutvikle klipp…",
-      "deleteShot": "Slett bildeutsnitt"
+      "deleteShot": "Slett bildeutsnitt",
+      "stopGeneration": "Stopp generering"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "Rendrer {{count}} stillbilde",
       "renderStillsCount_other": "Rendrer {{count}} stillbilder",
       "renderClipsCount_one": "Rendrer {{count}} klipp",
-      "renderClipsCount_other": "Rendrer {{count}} klipp"
+      "renderClipsCount_other": "Rendrer {{count}} klipp",
+      "stopGeneration": "Stopp generering",
+      "clearSelection": "Fjern markering",
+      "selectionActions": "Valgte opptak",
+      "selectedShotsCount_one": "Valgte opptak: {{count}}",
+      "selectedShotsCount_other": "Valgte opptak: {{count}}",
+      "renderSelectedStills_one": "Generer stillbilder ({{count}})",
+      "renderSelectedStills_other": "Generer stillbilder ({{count}})",
+      "renderSelectedClips_one": "Generer klipp ({{count}})",
+      "renderSelectedClips_other": "Generer klipp ({{count}})",
+      "renderSelectedStillsTitle_one": "Generer valgte stillbilder ({{count}})",
+      "renderSelectedStillsTitle_other": "Generer valgte stillbilder ({{count}})",
+      "renderSelectedClipsTitle_one": "Generer valgte klipp ({{count}})",
+      "renderSelectedClipsTitle_other": "Generer valgte klipp ({{count}})",
+      "deleteSelectedTitle_one": "Slett opptak ({{count}})",
+      "deleteSelectedTitle_other": "Slett opptak ({{count}})",
+      "deleteSelectedDescription_one": "Fjerne valgte opptak ({{count}}) fra storyboardet? Du kan angre dette.",
+      "deleteSelectedDescription_other": "Fjerne valgte opptak ({{count}}) fra storyboardet? Du kan angre dette."
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "Last ned {{title}}",
       "retake": "Ta på nytt med de samme innstillingene",
       "retakeLabel": "Ta {{title}} på nytt med de samme innstillingene",
-      "sendToTimeline": "Send til tidslinjen",
       "sendToTimelineLabel": "Send {{title}} til en tidslinje",
       "openAsWorkflow": "Åpne som arbeidsflyt",
-      "openAsWorkflowLabel": "Åpne {{title}} som en arbeidsflyt",
       "loadFailed": "Kunne ikke laste inn resultatet: {{reason}}",
       "downloaded": "Lastet ned {{name}}",
       "downloadFailed": "Kunne ikke laste ned: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "Endre dette klippet",
         "extend": "Forleng dette klippet"
       },
-      "openInSketch": "Åpne i skisse",
       "reusePrompt": "Bruk prompten på nytt",
       "sketchTitle": "Laget bilde",
       "keyRejected": "Leverandøren avviste API-nøkkelen. Sjekk den under Innstillinger → Modeller og leverandører."

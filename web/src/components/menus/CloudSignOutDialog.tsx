@@ -32,16 +32,18 @@ const CloudSignOutDialog: React.FC<CloudSignOutDialogProps> = ({ account, counts
     }
     let active = true;
     const timer = window.setInterval(() => {
-      void countCloudDrafts(account).then((next) => {
-        if (!active || !next) {
-          return;
-        }
-        setCurrent(next);
-        if (next.waiting === 0) {
-          active = false;
-          onSignOut();
-        }
-      });
+      void countCloudDrafts(account)
+        .then((next) => {
+          if (!active || !next) {
+            return;
+          }
+          setCurrent(next);
+          if (next.waiting === 0) {
+            active = false;
+            onSignOut();
+          }
+        })
+        .catch(() => {});
     }, SIGN_OUT_WAIT_POLL_MS);
     return () => {
       active = false;

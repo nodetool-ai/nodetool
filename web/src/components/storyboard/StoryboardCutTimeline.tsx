@@ -38,6 +38,8 @@ export interface StoryboardCutTimelineProps {
 }
 
 const LIVE_SYNC_DEBOUNCE_MS = 500;
+/** The create-failure banner reads as a message, not a page-wide strip. */
+const CREATE_ERROR_MAX_WIDTH = 480;
 
 const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
   boardId,
@@ -96,7 +98,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
           justify="center"
           sx={{ flex: 1, minHeight: 0, p: SPACING.xl }}
         >
-          <Box sx={{ maxWidth: 480, width: "100%" }}>
+          <Box sx={{ maxWidth: CREATE_ERROR_MAX_WIDTH, width: "100%" }}>
             <ErrorBanner
               title={t("storyboardCut.createFailedTitle", {
                 defaultValue: "Could not create timeline"
@@ -124,7 +126,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
         <LoadingSpinner
           size="small"
           text={t("storyboardCut.creating", {
-            defaultValue: "Creating timeline..."
+            defaultValue: "Creating the timeline"
           })}
         />
       </FlexColumn>
@@ -141,6 +143,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
         align="center"
         justify="space-between"
         gap={SPACING.md}
+        wrap
         sx={{
           px: SPACING.lg,
           py: SPACING.xs,
@@ -150,26 +153,32 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
           flexShrink: 0
         }}
       >
-        <Caption color="secondary">
-          {t("storyboardCut.linkedTimelineHint", {
-            count: shotCount,
-            defaultValue:
-              shotCount === 0
-                ? "Linked timeline — add shots or drag clips onto the tracks."
-                : "Linked timeline — edits save automatically and stay connected to this storyboard."
-          })}
+        <Caption color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+          {shotCount === 0
+            ? t("storyboardCut.linkedTimelineEmptyHint", {
+                defaultValue:
+                  "No shots yet. Add shots on the board, or drag clips onto the tracks."
+              })
+            : t("storyboardCut.linkedTimelineHint", {
+                defaultValue:
+                  "This cut stays linked to the storyboard and saves as you edit."
+              })}
         </Caption>
-        <FlexRow align="center" gap={SPACING.sm}>
+        <FlexRow align="center" gap={SPACING.sm} sx={{ flexShrink: 0 }}>
           {shotCount > 0 && (
             <EditorButton
               variant="text"
               size="small"
               startIcon={<SyncOutlinedIcon />}
-              disabled={syncing}
+              loading={syncing}
+              tooltip={t("storyboardCut.syncShotsTooltip", {
+                defaultValue:
+                  "Bring the latest shots from the board into this timeline"
+              })}
               onClick={handleSync}
             >
               {syncing
-                ? t("storyboardCut.syncing", { defaultValue: "Syncing..." })
+                ? t("storyboardCut.syncing", { defaultValue: "Syncing…" })
                 : t("storyboardCut.syncShots", { defaultValue: "Sync shots" })}
             </EditorButton>
           )}
@@ -188,6 +197,9 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
       {error && (
         <Box sx={{ px: SPACING.lg, pt: SPACING.sm, flexShrink: 0 }}>
           <ErrorBanner
+            title={t("storyboardCut.syncFailedTitle", {
+              defaultValue: "Could not sync shots into the timeline"
+            })}
             onRetry={handleSync}
             report={{
               source: "operation-failure",
@@ -210,7 +222,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
               <LoadingSpinner
                 size="small"
                 text={t("storyboardCut.loadingEditor", {
-                  defaultValue: "Loading timeline..."
+                  defaultValue: "Loading the timeline"
                 })}
               />
             </FlexColumn>

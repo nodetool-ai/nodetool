@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Führt einen festgelegten ComfyUI-Workflow in der Comfy Cloud aus, nur mit ComfyUI-Kernknoten. Ein 5-Sekunden-Take dauert etwa ein bis zwei Minuten. Kamera-Presets lenken den Prompt, sie sind keine geometrische Kamerasteuerung.",
           "open": "ComfyUI-Workflow öffnen"
-        }
+        },
+        "referencesHelp": "Wähle das Standbild der Einstellung oder Referenzbilder aus, um diesen Clip zu steuern. Ohne Auswahl wird der Clip allein aus dem Prompt generiert."
       },
       "takesGallery": {
         "clips": "Clips",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "„{{shot}}“ aus dem Storyboard entfernen. Generierte Standbilder und Clips bleiben in deiner Asset-Bibliothek.",
         "generateStill": "Standbild erzeugen",
         "generateStillTooltip": "Standbild erzeugen und Modell wählen",
-        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}"
+        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}",
+        "stopGeneration": "Generierung stoppen"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Einstellung bearbeiten",
         "play": "Abspielen",
         "uploadStill": "Standbild hochladen",
-        "openAsWorkflow": "Als Workflow öffnen"
+        "openAsWorkflow": "Als Workflow öffnen",
+        "stopGeneration": "Generierung stoppen"
       },
       "shotInsertPoint": {
         "insert": "Einstellung einfügen",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "Welche Art von App das Ereignis gesendet hat (Cloud, Desktop oder lokal), dazu App-Version und Betriebssystemfamilie.",
         "Ob die App gestartet, ein Workflow erstellt oder ein Workflow ausgeführt wurde.",
+        "Die Sprache, die dein Browser oder Computer anfordert, etwa Deutsch, und der Kontinent deiner Zeitzone, etwa Europa. Nie dein Land, deine Stadt oder deine genaue Zeitzone.",
         "Bei einer Ausführung: lokal oder Cloud, die Knotenzahl als Bereich (z. B. 6–20), die Dauer als Bereich und bei Fehlern eine Kategorie wie Anbieter oder Zeitüberschreitung.",
         "Für eine erste Sitzung: dass die Einstiegsvorschläge angezeigt wurden, welcher gewählt wurde, die Art des ersten Ergebnisses (etwa Chat oder Storyboard) mit der Zeit bis dahin als Bereich und die Bildschirmklasse (Telefon, Tablet oder Desktop).",
         "Welche Arten von Tabs, Seiten und Bereichen in einer Sitzung geöffnet wurden, etwa eine Timeline, die Einstellungen oder der Inspektor, jeweils einmal pro Sitzung gezählt. Nie welches Dokument oder Projekt.",
@@ -9554,6 +9558,10 @@
         "ATLARA_API_KEY": {
           "button": "Atlara-API-Schlüssel abrufen",
           "tooltip": "Zur Atlara-API-Schlüsselseite"
+        },
+        "BF16_API_KEY": {
+          "button": "bf16.ai-API-Schlüssel abrufen",
+          "tooltip": "Zur bf16.ai-API-Schlüsselseite"
         },
         "KUNAVO_API_KEY": {
           "button": "Kunavo-API-Schlüssel abrufen",
@@ -10599,7 +10607,8 @@
       "editStill": "Standbild bearbeiten",
       "closeEditStill": "Standbildeditor schließen",
       "iterate": "Clip variieren…",
-      "deleteShot": "Einstellung löschen"
+      "deleteShot": "Einstellung löschen",
+      "stopGeneration": "Generierung stoppen"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "{{count}} Standbild rendern",
       "renderStillsCount_other": "{{count}} Standbilder rendern",
       "renderClipsCount_one": "{{count}} Clip rendern",
-      "renderClipsCount_other": "{{count}} Clips rendern"
+      "renderClipsCount_other": "{{count}} Clips rendern",
+      "stopGeneration": "Generierung stoppen",
+      "clearSelection": "Auswahl aufheben",
+      "selectionActions": "Ausgewählte Einstellungen",
+      "selectedShotsCount_one": "Ausgewählte Einstellungen: {{count}}",
+      "selectedShotsCount_other": "Ausgewählte Einstellungen: {{count}}",
+      "renderSelectedStills_one": "Standbilder generieren ({{count}})",
+      "renderSelectedStills_other": "Standbilder generieren ({{count}})",
+      "renderSelectedClips_one": "Clips generieren ({{count}})",
+      "renderSelectedClips_other": "Clips generieren ({{count}})",
+      "renderSelectedStillsTitle_one": "Ausgewählte Standbilder generieren ({{count}})",
+      "renderSelectedStillsTitle_other": "Ausgewählte Standbilder generieren ({{count}})",
+      "renderSelectedClipsTitle_one": "Ausgewählte Clips generieren ({{count}})",
+      "renderSelectedClipsTitle_other": "Ausgewählte Clips generieren ({{count}})",
+      "deleteSelectedTitle_one": "Einstellungen löschen ({{count}})",
+      "deleteSelectedTitle_other": "Einstellungen löschen ({{count}})",
+      "deleteSelectedDescription_one": "Ausgewählte Einstellungen ({{count}}) aus diesem Storyboard entfernen? Du kannst dies rückgängig machen.",
+      "deleteSelectedDescription_other": "Ausgewählte Einstellungen ({{count}}) aus diesem Storyboard entfernen? Du kannst dies rückgängig machen."
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "{{title}} herunterladen",
       "retake": "Mit denselben Einstellungen wiederholen",
       "retakeLabel": "{{title}} mit denselben Einstellungen wiederholen",
-      "sendToTimeline": "An Timeline senden",
       "sendToTimelineLabel": "{{title}} an eine Timeline senden",
       "openAsWorkflow": "Als Workflow öffnen",
-      "openAsWorkflowLabel": "{{title}} als Workflow öffnen",
       "loadFailed": "Das Ergebnis konnte nicht geladen werden: {{reason}}",
       "downloaded": "{{name}} heruntergeladen",
       "downloadFailed": "Download nicht möglich: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "Diesen Clip ändern",
         "extend": "Diesen Clip verlängern"
       },
-      "openInSketch": "Im Sketch öffnen",
       "reusePrompt": "Prompt wiederverwenden",
       "sketchTitle": "Erstelltes Bild",
       "keyRejected": "Der Anbieter hat den API-Schlüssel abgelehnt. Prüfen Sie ihn unter Einstellungen → Modelle und Anbieter."

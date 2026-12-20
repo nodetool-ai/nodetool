@@ -24,7 +24,7 @@ const GoogleDocImportDialog = () => {
     close();
   };
   const submit = async () => {
-    if (!link.trim()) return;
+    if (!link.trim() || importing) return;
     const created = await importGoogleDoc(link.trim(), projectId);
     if (created) dismiss();
   };
@@ -42,6 +42,7 @@ const GoogleDocImportDialog = () => {
       <FlexColumn gap={GAP.normal}>
         <TextInput
           autoFocus
+          disabled={importing}
           value={link}
           onChange={(event) => setLink(event.target.value)}
           onKeyDown={(event) => {

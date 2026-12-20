@@ -52,20 +52,31 @@ let sharedDevicePromise: Promise<GPUDevice | null> | null = null;
 
 async function acquireDevice(): Promise<GPUDevice | null> {
   if (!sharedDevicePromise) {
-    sharedDevicePromise = (async () => {
+    const pending = (async () => {
       const gpu = navigator.gpu;
-      if (!gpu) return null;
-      try {
-        const adapter = await gpu.requestAdapter();
-        if (!adapter) return null;
-        return await adapter.requestDevice();
-      } catch {
+      if (!gpu) {
+        sharedDevicePromise = null;
         return null;
       }
-    })().catch(() => {
-      sharedDevicePromise = null;
-      return null;
-    });
+      try {
+        const adapter = await gpu.requestAdapter();
+        if (!adapter) {
+          sharedDevicePromise = null;
+          return null;
+        }
+        const device = await adapter.requestDevice();
+        void device.lost.then(() => {
+          if (sharedDevicePromise === pending) {
+            sharedDevicePromise = null;
+          }
+        });
+        return device;
+      } catch {
+        sharedDevicePromise = null;
+        return null;
+      }
+    })();
+    sharedDevicePromise = pending;
   }
   return sharedDevicePromise;
 }

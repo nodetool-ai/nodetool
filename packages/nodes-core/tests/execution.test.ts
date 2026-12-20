@@ -3,10 +3,11 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createLocalWorkspace} from '@nodetool-ai/runtime-core';
-import {createCoreExecutionHost} from '../src/index.js';
-const node = (id:string,type:string,properties:Record<string,unknown>) => ({id,type,properties});
+import {createCoreExecutionHost,type SavedGraph} from '../src/index.js';
+import type {NodeDescriptor} from '@nodetool-ai/protocol';
+const node = (id:string,type:string,properties:NonNullable<NodeDescriptor['properties']>) => ({id,type,properties});
 const edge = (source:string,target:string,sourceHandle='output',targetHandle='value') => ({source,target,sourceHandle,targetHandle});
-const request = (graph:unknown) => ({graph,signal:new AbortController().signal,userId:'owner',jobId:'job',emit:()=>undefined});
+const request = (graph:SavedGraph) => ({graph,signal:new AbortController().signal,userId:'owner',jobId:'job',emit:()=>undefined});
 describe('lean actor composition',()=>{
   it('runs saved constants through output nodes with the canonical graph shape',async()=>{
     const host=createCoreExecutionHost();

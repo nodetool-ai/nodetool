@@ -1578,7 +1578,7 @@
       "history": "History",
       "code": "Code",
       "storyboard": "Storyboard",
-      "effectControls": "Effect Controls",
+      "effectControls": "Effect controls",
       "motion": "Motion",
       "color": "Color",
       "ai": "AI"
@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Runs a pinned ComfyUI workflow on Comfy Cloud with core ComfyUI nodes, which takes about one to two minutes per 5-second take. Camera presets guide the prompt. They are not geometric camera control.",
           "open": "Open ComfyUI workflow"
-        }
+        },
+        "referencesHelp": "Choose the shot still or entity references to guide this clip. Turning all off renders from the prompt alone."
       },
       "takesGallery": {
         "clips": "Clips",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Remove “{{shot}}” from the board. Generated stills and clips stay in your asset library.",
         "generateStill": "Generate still",
         "generateStillTooltip": "Generate a still and pick its model",
-        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}"
+        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}",
+        "stopGeneration": "Stop generation"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Edit shot",
         "play": "Play",
         "uploadStill": "Upload still",
-        "openAsWorkflow": "Open as workflow"
+        "openAsWorkflow": "Open as workflow",
+        "stopGeneration": "Stop generation"
       },
       "shotInsertPoint": {
         "insert": "Insert a shot",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "Which kind of app sent the event (Cloud, desktop, local web), the app version and the operating system family.",
         "That the app started, a workflow was created, or a workflow ran.",
+        "The language your browser or computer asks for, such as German, and the continent of your time zone, such as Europe. Never your country, city or exact time zone.",
         "For a run: local or cloud, the node count as a range (such as 6–20), the duration as a range, and for a failure a category such as provider or timeout.",
         "For a first session: that the getting-started choices were shown, which one was picked, the kind of the first result (such as chat or storyboard) with the time to it as a range, and the screen class (phone, tablet or desktop).",
         "Which kinds of tabs, pages and panels were opened in a session, such as a timeline, Settings or the inspector, each counted once per session. Never which document or project.",
@@ -9554,6 +9558,10 @@
         "ATLARA_API_KEY": {
           "button": "Get Atlara API key",
           "tooltip": "Go to Atlara API keys page"
+        },
+        "BF16_API_KEY": {
+          "button": "Get bf16.ai API key",
+          "tooltip": "Go to bf16.ai API keys page"
         },
         "KUNAVO_API_KEY": {
           "button": "Get Kunavo API key",
@@ -10599,7 +10607,8 @@
       "editStill": "Edit still",
       "closeEditStill": "Close still editor",
       "iterate": "Iterate on clip…",
-      "deleteShot": "Delete shot"
+      "deleteShot": "Delete shot",
+      "stopGeneration": "Stop generation"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "Render {{count}} still",
       "renderStillsCount_other": "Render {{count}} stills",
       "renderClipsCount_one": "Render {{count}} clip",
-      "renderClipsCount_other": "Render {{count}} clips"
+      "renderClipsCount_other": "Render {{count}} clips",
+      "stopGeneration": "Stop generation",
+      "clearSelection": "Clear selection",
+      "selectionActions": "Selected shots",
+      "selectedShotsCount_one": "{{count}} shot selected",
+      "selectedShotsCount_other": "{{count}} shots selected",
+      "renderSelectedStills_one": "Render {{count}} still",
+      "renderSelectedStills_other": "Render {{count}} stills",
+      "renderSelectedClips_one": "Render {{count}} clip",
+      "renderSelectedClips_other": "Render {{count}} clips",
+      "renderSelectedStillsTitle_one": "Render {{count}} selected still",
+      "renderSelectedStillsTitle_other": "Render {{count}} selected stills",
+      "renderSelectedClipsTitle_one": "Render {{count}} selected clip",
+      "renderSelectedClipsTitle_other": "Render {{count}} selected clips",
+      "deleteSelectedTitle_one": "Delete {{count}} shot",
+      "deleteSelectedTitle_other": "Delete {{count}} shots",
+      "deleteSelectedDescription_one": "Remove the {{count}} selected shot from this storyboard? You can undo this.",
+      "deleteSelectedDescription_other": "Remove the {{count}} selected shots from this storyboard? You can undo this."
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "Download {{title}}",
       "retake": "Retake with the same settings",
       "retakeLabel": "Retake {{title}} with the same settings",
-      "sendToTimeline": "Send to timeline",
       "sendToTimelineLabel": "Send {{title}} to a timeline",
       "openAsWorkflow": "Open as workflow",
-      "openAsWorkflowLabel": "Open {{title}} as a workflow",
       "loadFailed": "Could not load the result: {{reason}}",
       "downloaded": "Downloaded {{name}}",
       "downloadFailed": "Could not download: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "Change this clip",
         "extend": "Extend this clip"
       },
-      "openInSketch": "Open in sketch",
       "reusePrompt": "Reuse prompt",
       "sketchTitle": "Created picture",
       "keyRejected": "The provider rejected the API key. Check it in Settings → Models & providers."
@@ -21222,7 +21245,7 @@
     "editorLabel": "Storyboard as Markdown text",
     "hint": "Type # for an act, ## for a scene, ### for a shot and - **Motion:** for a field. Type @ to mention a reference or an image.",
     "issues": "Lines that need attention: {{lines}}",
-    "loading": "Loading the text…",
+    "loading": "Loading the text",
     "warnings": {
       "media_outside_shot": "An image belongs to a shot. Put it under a ### shot heading.",
       "second_media": "A shot has one selected still and one selected clip. This one is not used.",
@@ -21734,7 +21757,7 @@
     "editFailed": "Step Sequencer edit failed",
     "midiUnavailable": "MIDI input is not available: {{reason}}",
     "pageMenu": {
-      "cut": "Cut Page",
+      "cut": "Cut page",
       "copy": "Copy Page",
       "paste": "Paste Page",
       "clear": "Clear Page"
@@ -22591,8 +22614,8 @@
       "costHint": "Usage is billed to your Meshy account."
     },
     "openai": {
-      "tagline": "GPT for chat, plus image, speech, and embeddings.",
-      "costHint": "Pay per token. The price depends on the model."
+      "tagline": "Sign in with ChatGPT for ChatGPT (Codex) models, or use an OpenAI API key for OpenAI models (chat, image, speech, embeddings).",
+      "costHint": "ChatGPT sign-in is included in your ChatGPT subscription (no per-token API bill). An OpenAI API key bills per token."
     },
     "huggingface": {
       "tagline": "Thousands of open models for image, chat, and audio.",
@@ -22852,7 +22875,7 @@
       "automation": "Automation"
     },
     "inspector": {
-      "effectControls": "Effect Controls",
+      "effectControls": "Effect controls",
       "motion": "Motion",
       "color": "Color",
       "ai": "AI",

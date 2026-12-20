@@ -27,6 +27,7 @@ import {
   type StoryboardBeat
 } from "@nodetool-ai/protocol";
 
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useEntities } from "../../serverState/useEntities";
 import { ENTITY_KIND_COLOR } from "../entities/entityKind";
@@ -119,14 +120,22 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
   const setEntityIds = useStoryboardStore((state) => state.setEntityIds);
   const addShot = useStoryboardStore((state) => state.addShot);
   const updateShot = useStoryboardStore((state) => state.updateShot);
+  const undo = useStoryboardStore((state) => state.undo);
+  const addNotification = useNotificationStore(
+    (state) => state.addNotification
+  );
 
   const { data: allEntities } = useEntities();
   const [openBeatId, setOpenBeatId] = useState<string | null>(null);
   const [hoveredBeatId, setHoveredBeatId] = useState<string | null>(null);
   const [hoveredEntityId, setHoveredEntityId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const addRefButton = useRef<HTMLButtonElement | null>(null);
+  // The picker opens under the control that asked for it. The references body
+  // stays mounted when the first reference replaces the empty state, so an
+  // anchor taken from it never detaches while the picker is open.
+  const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null);
+  const pickerOpen = pickerAnchor !== null;
+  const referencesBodyRef = useRef<HTMLDivElement | null>(null);
   const lineFieldRef = useRef<HTMLTextAreaElement | null>(null);
 
   const lockedEntities = useMemo(() => {
@@ -241,9 +250,58 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
   const handleDelete = useCallback(
     (beatId: string) => {
       setHoveredBeatId(null);
+      const before = useStoryboardStore.getState().boards[boardId];
+      const beat = before?.beats?.find((entry) => entry.id === beatId);
+      if (!before || !beat) {
+        return;
+      }
       removeBeat(boardId, beatId);
+      const after = useStoryboardStore.getState().boards[boardId];
+      // Deleting a beat also deletes its shot when nothing was rendered for
+      // it yet, so the message names that shot.
+      const removedShotNumber =
+        beat.shot_id &&
+        after &&
+        !after.shots.some((shot) => shot.id === beat.shot_id)
+          ? shotNumberById.get(beat.shot_id)
+          : undefined;
+      const name = beat.label.trim() || t("storyboardBeatSheet.untitledBeat", {
+        defaultValue: "Untitled beat"
+      });
+      addNotification({
+        type: "success",
+        alert: true,
+        dedupeKey: `beat-deleted:${boardId}`,
+        replaceExisting: true,
+        content:
+          removedShotNumber !== undefined
+            ? t("storyboardBeatSheet.deletedBeatAndShot", {
+                name,
+                number: removedShotNumber,
+                defaultValue: "Deleted beat {{name}} and shot {{number}}"
+              })
+            : t("storyboardBeatSheet.deletedBeat", {
+                name,
+                defaultValue: "Deleted beat {{name}}"
+              }),
+        action: {
+          label: t("common.undo", { defaultValue: "Undo" }),
+          onClick: () => {
+            // Undo only while the delete is still the board's last edit, so
+            // the button never reverts something the person did afterwards.
+            const current = useStoryboardStore.getState().boards[boardId];
+            if (
+              after &&
+              current?.beats === after.beats &&
+              current.shots === after.shots
+            ) {
+              undo(boardId);
+            }
+          }
+        }
+      });
     },
-    [boardId, removeBeat]
+    [addNotification, boardId, removeBeat, shotNumberById, t, undo]
   );
 
   const handleInsertEntity = useCallback(
@@ -346,6 +404,16 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
     [editingBeatId, handleInsertEntity]
   );
   const clearPin = useCallback(() => setPinnedId(null), []);
+  const openPickerFromEmpty = useCallback(
+    () => setPickerAnchor(referencesBodyRef.current),
+    []
+  );
+  const openPickerFromFooter = useCallback(
+    (event: React.MouseEvent<HTMLElement>) =>
+      setPickerAnchor(event.currentTarget),
+    []
+  );
+  const closePicker = useCallback(() => setPickerAnchor(null), []);
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
       if (event.key === "Escape" && pinnedEntity) {
@@ -399,7 +467,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
             sx={panelHeaderSx}
           >
             <Text size="big" component="h3">
-              {t("storyboardBeatSheet.title", { defaultValue: "Beat Sheet" })}
+              {t("storyboardBeatSheet.title", { defaultValue: "Beat sheet" })}
             </Text>
             {beats.length > 0 && (
               <FlexRow align="center" gap={SPACING.lg} wrap>
@@ -552,7 +620,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 />
                 <Text size="big" component="h3">
                   {t("storyboardBeatSheet.referencesTitle", {
-                    defaultValue: "Project References"
+                    defaultValue: "Project references"
                   })}
                 </Text>
               </FlexRow>
@@ -569,59 +637,70 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
               )}
             </FlexRow>
 
-            {lockedEntities.length === 0 ? (
-              <Box sx={{ px: SPACING.xl, py: SPACING.xxxl }}>
-                <EmptyState
-                  icon={<PersonOutlineIcon />}
-                  title={t("storyboardBeatSheet.noReferencesTitle", {
-                    defaultValue: "No references yet"
-                  })}
-                  description={t(
-                    "storyboardBeatSheet.noReferencesDescription",
-                    {
-                      defaultValue:
-                        "Add the characters, locations, props and styles that must look the same in every shot."
+            <Box ref={referencesBodyRef}>
+              {lockedEntities.length === 0 ? (
+                <Box sx={{ px: SPACING.xl, py: SPACING.xxxl }}>
+                  <EmptyState
+                    icon={<PersonOutlineIcon />}
+                    actionText={
+                      !readOnly
+                        ? t("storyboardBeatSheet.addReference", {
+                            defaultValue: "Add reference"
+                          })
+                        : undefined
                     }
-                  )}
-                />
-              </Box>
-            ) : (
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: SPACING.lg,
-                  p: SPACING.xl
-                }}
-              >
-                {lockedEntities.map((entity) => (
-                  <BeatReferenceCard
-                    key={entity.id}
-                    entity={entity}
-                    beatCount={beatCountByEntity.get(entity.id) ?? 0}
-                    highlighted={
-                      hoveredEntityId !== null
-                        ? hoveredEntityId === entity.id
-                        : activeEntityIds.has(entity.id)
-                    }
-                    pinned={pinnedEntity?.id === entity.id}
-                    inserting={editingBeatId !== null}
-                    readOnly={readOnly}
-                    onPress={handlePressReference}
-                    onHoverEntity={setHoveredEntityId}
-                    onRemove={handleRemoveEntity}
+                    onAction={!readOnly ? openPickerFromEmpty : undefined}
+                    title={t("storyboardBeatSheet.noReferencesTitle", {
+                      defaultValue: "No references yet"
+                    })}
+                    description={t(
+                      "storyboardBeatSheet.noReferencesDescription",
+                      {
+                        defaultValue:
+                          "Add the characters, locations, props and styles that must look the same in every shot."
+                      }
+                    )}
                   />
-                ))}
-              </Box>
-            )}
+                </Box>
+              ) : (
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: SPACING.lg,
+                    p: SPACING.xl
+                  }}
+                >
+                  {lockedEntities.map((entity) => (
+                    <BeatReferenceCard
+                      key={entity.id}
+                      entity={entity}
+                      beatCount={beatCountByEntity.get(entity.id) ?? 0}
+                      highlighted={
+                        hoveredEntityId !== null
+                          ? hoveredEntityId === entity.id
+                          : activeEntityIds.has(entity.id)
+                      }
+                      pinned={pinnedEntity?.id === entity.id}
+                      inserting={editingBeatId !== null}
+                      readOnly={readOnly}
+                      onPress={handlePressReference}
+                      onHoverEntity={setHoveredEntityId}
+                      onRemove={handleRemoveEntity}
+                    />
+                  ))}
+                </Box>
+              )}
+            </Box>
 
-            {!readOnly && (
+            {/* The empty state carries its own "Add reference" button, so the
+                footer only appears once there is a reference to add to. */}
+            {!readOnly && lockedEntities.length > 0 && (
               <FlexRow sx={panelFooterSx}>
                 <EditorButton
-                  ref={addRefButton}
                   variant="text"
                   startIcon={<AddIcon />}
-                  onClick={() => setPickerOpen(true)}
+                  onClick={openPickerFromFooter}
                   aria-haspopup="dialog"
                   aria-expanded={pickerOpen}
                   sx={quietButtonSx}
@@ -630,23 +709,25 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                     defaultValue: "Add reference"
                   })}
                 </EditorButton>
-                <Popover
-                  open={pickerOpen}
-                  anchorEl={addRefButton.current}
-                  onClose={() => setPickerOpen(false)}
-                  placement="bottom-left"
-                  maxWidth="28rem"
-                >
-                  <Box sx={{ p: SPACING.md, width: "28rem", maxWidth: "100%" }}>
-                    <EntityPicker
-                      onSelect={handlePickEntity}
-                      selectedIds={entityIds}
-                      height="20rem"
-                      autoFocus
-                    />
-                  </Box>
-                </Popover>
               </FlexRow>
+            )}
+            {!readOnly && (
+              <Popover
+                open={pickerOpen}
+                anchorEl={pickerAnchor}
+                onClose={closePicker}
+                placement="bottom-left"
+                maxWidth="28rem"
+              >
+                <Box sx={{ p: SPACING.md, width: "28rem", maxWidth: "100%" }}>
+                  <EntityPicker
+                    onSelect={handlePickEntity}
+                    selectedIds={entityIds}
+                    height="20rem"
+                    autoFocus
+                  />
+                </Box>
+              </Popover>
             )}
           </Box>
         </Card>

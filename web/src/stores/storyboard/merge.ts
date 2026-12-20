@@ -38,6 +38,8 @@ const storyboardUnitsTouchedByOp = (
   }
   if (op.tool === "set_link") return [{ kind: "field", unitId: "timelineId" }];
   if (op.tool !== "update_shot") return [];
+  // SAFETY: DocumentOp.input is typed loosely, but ui_* ops carry a JSON
+  // object. Both fields read below are checked with typeof.
   const input = (op.input ?? {}) as Record<string, unknown>;
   const target = [input["id"], input["target"]].find(
     (v) => typeof v === "string" && v.length > 0
@@ -52,12 +54,16 @@ export const storyboardMergeAdapter: DocumentMergeAdapter<StoryboardBoard> = {
     {
       kind: "shot",
       read: (board) => board.shots,
+      // SAFETY: MergeCollection types units as unknown. The engine only passes
+      // back units that read() returned from this collection, so each is a Shot.
       write: (board, shots) => ({
         ...board,
         shots: shots as StoryboardBoard["shots"]
       }),
+      // SAFETY: same engine contract as write(): units come from read().
       unitId: (unit) => (unit as StoryboardBoard["shots"][number]).id,
       unitLabel: (unit) => {
+        // SAFETY: same engine contract as write(): units come from read().
         const shot = unit as StoryboardBoard["shots"][number];
         return (
           shot.slug ||

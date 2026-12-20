@@ -172,8 +172,9 @@ jest.mock("../../../hooks/useModelsByProvider", () => ({
 jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManager: () => jest.fn()
 }));
+const mockEditVideoAsset = jest.fn();
 jest.mock("../../../hooks/useEditVideoAsset", () => ({
-  useEditVideoAsset: () => jest.fn()
+  useEditVideoAsset: () => mockEditVideoAsset
 }));
 const send = jest.mocked(globalWebSocketManager.send);
 
@@ -228,6 +229,8 @@ const setDraft = (patch: Partial<CreateDraft>, sessionId: string = GLOBAL_CREATE
 const draft = (sessionId: string = GLOBAL_CREATE_SESSION) =>
   createDraftOf(useCreateViewStore.getState(), sessionId);
 
+const originalAssetGet = useAssetStore.getState().get;
+
 describe("CreateSurface", () => {
   let pauseSpy: jest.SpyInstance;
 
@@ -253,7 +256,7 @@ describe("CreateSurface", () => {
     mockProviderModelLookup.mockReturnValue(undefined);
     mockAssetSearch.mockReset();
     mockAssetSearch.mockResolvedValue({ assets: [], next_cursor: null });
-    useAssetStore.setState({ search: mockAssetSearch as never });
+    useAssetStore.setState({ search: mockAssetSearch as never, get: originalAssetGet });
     useRecentAssetsStore.setState({ recentAssets: [] });
     seedGenerations();
     useCreateViewStore.setState({ drafts: {} });
@@ -575,7 +578,7 @@ describe("CreateSurface", () => {
       renderSurface();
       expect(screen.queryByRole("button", { name: /Send .* to a timeline/ })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^Use prompt a/ })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Open prompt a as a workflow/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Edit prompt a/ })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^Download prompt a/ })).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
@@ -619,8 +622,12 @@ describe("CreateSurface", () => {
       );
     });
 
-    it("puts Send to timeline under More on a video and keeps Open as workflow up front", async () => {
+    it("opens a generated video's Edit in a timeline and keeps Open as workflow under More", async () => {
       const user = userEvent.setup();
+      mockEditVideoAsset.mockClear();
+      const video = { id: "asset-v", name: "v.mp4", content_type: "video/mp4" };
+      const get = jest.fn(async () => video);
+      useAssetStore.setState({ get: get as never });
       seedGenerations(
         generation("v", {
           kind: "video",
@@ -629,11 +636,36 @@ describe("CreateSurface", () => {
         })
       );
       renderSurface();
-      expect(screen.queryByRole("button", { name: /Send prompt v to a timeline/ })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Open prompt v as a workflow/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Open prompt v as a workflow/ })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^Edit prompt v/ }));
+      await waitFor(() => expect(mockEditVideoAsset).toHaveBeenCalledWith(video));
 
       await user.click(screen.getByRole("button", { name: "More actions for prompt v" }));
-      expect(screen.getByRole("menuitem", { name: "Send to timeline" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Open as workflow" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Send to timeline" })).not.toBeInTheDocument();
+    });
+
+    it("opens a generated picture's Edit in the image editor", async () => {
+      const user = userEvent.setup();
+      useAssetStore.setState({
+        get: jest.fn(async () => ({
+          id: "asset-a",
+          name: "a.png",
+          content_type: "image/png",
+          project_id: null
+        })) as never
+      });
+      seedGenerations(generation("a"));
+      renderSurface();
+
+      await user.click(screen.getByRole("button", { name: /^Edit prompt a/ }));
+      await waitFor(() =>
+        expect(useWorkspaceTabsStore.getState().tabs).toContainEqual(
+          expect.objectContaining({ type: "image", ref: "asset-a", mode: "edit" })
+        )
+      );
+      expect(useWorkspaceTabsStore.getState().tabs.some((tab) => tab.type === "workflow")).toBe(false);
     });
 
     it("animates a picture from its More menu", async () => {

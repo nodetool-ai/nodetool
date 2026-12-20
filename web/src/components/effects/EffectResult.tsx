@@ -10,8 +10,8 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 
+import ErrorBanner from "../support/ErrorBanner";
 import {
-  AlertBanner,
   BORDER_RADIUS,
   Box,
   Caption,
@@ -66,24 +66,24 @@ const EffectResult = ({
   }
 
   if (run.status === "failed") {
+    const errorMessage = run.error
+      ? t("effectsGallery.result.failedWithReason", {
+          reason: /[.!?]$/.test(run.error) ? run.error : `${run.error}.`
+        })
+      : t("effectsGallery.result.failed");
     return (
-      <AlertBanner
-        severity="error"
+      <ErrorBanner
         data-testid="effects-result-error"
-        action={
-          canRetry ? (
-            <EditorButton variant="outlined" size="small" onClick={onRetry}>
-              {t("effectsGallery.result.tryAgain")}
-            </EditorButton>
-          ) : undefined
-        }
+        onRetry={canRetry ? onRetry : undefined}
+        retryLabel={t("effectsGallery.result.tryAgain")}
+        report={{
+          source: "operation-failure",
+          summary: `Effect run failed${name ? `: ${name}` : ""}`,
+          errorText: run.error ?? errorMessage
+        }}
       >
-        {run.error
-          ? t("effectsGallery.result.failedWithReason", {
-              reason: /[.!?]$/.test(run.error) ? run.error : `${run.error}.`
-            })
-          : t("effectsGallery.result.failed")}
-      </AlertBanner>
+        {errorMessage}
+      </ErrorBanner>
     );
   }
 

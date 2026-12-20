@@ -3265,7 +3265,8 @@
         "comfyWorkflow": {
           "note": "Ejecuta un flujo de trabajo de ComfyUI fijado en Comfy Cloud con nodos principales de ComfyUI, lo que demora entre uno y dos minutos por toma de 5 segundos. Los ajustes preestablecidos de la cámara guían el mensaje. No son controles de cámara geométricos.",
           "open": "Abra el flujo de trabajo de ComfyUI"
-        }
+        },
+        "referencesHelp": "Elige la imagen fija del plano o las referencias de entidades para guiar este clip. Si desactivas todas, se generará solo a partir del prompt."
       },
       "takesGallery": {
         "clips": "clips",
@@ -8549,7 +8550,8 @@
         "duration_many": "{{countLabel}} segundos",
         "generateStill": "Generar fotograma",
         "generateStillTooltip": "Generar un fotograma y elegir su modelo",
-        "generateStillPricedTooltip": "Generar un fotograma y elegir su modelo · aprox. {{cost}}"
+        "generateStillPricedTooltip": "Generar un fotograma y elegir su modelo · aprox. {{cost}}",
+        "stopGeneration": "Detener generación"
       }
     }
   },
@@ -8602,7 +8604,8 @@
         "editShot": "Editar plano",
         "play": "Reproducir",
         "uploadStill": "Subir fotograma",
-        "openAsWorkflow": "Abrir como flujo de trabajo"
+        "openAsWorkflow": "Abrir como flujo de trabajo",
+        "stopGeneration": "Detener generación"
       },
       "shotInsertPoint": {
         "insert": "Insertar una toma",
@@ -9548,6 +9551,7 @@
       "collectedItems": [
         "Qué tipo de aplicación envió el evento (nube, escritorio, web local), la versión de la aplicación y la familia del sistema operativo.",
         "Que se inició la aplicación, se creó un flujo de trabajo o se ejecutó un flujo de trabajo.",
+        "El idioma que solicita su navegador o equipo, como alemán, y el continente de su zona horaria, como Europa. Nunca su país, su ciudad ni su zona horaria exacta.",
         "Para una ejecución: local o en la nube, el nodo cuenta como un rango (como 6 a 20), la duración como un rango y, para una falla, una categoría como proveedor o tiempo de espera.",
         "En una primera sesión: que se mostraron las opciones de inicio, cuál se eligió, el tipo del primer resultado (como chat o storyboard) con el tiempo hasta él como rango y la clase de pantalla (teléfono, tableta o escritorio).",
         "Qué tipos de pestañas, páginas y paneles se abrieron en una sesión, como una línea de tiempo, Ajustes o el inspector, cada uno contado una vez por sesión. Nunca qué documento o proyecto.",
@@ -9693,6 +9697,10 @@
         "ATLARA_API_KEY": {
           "button": "Obtener la clave API de Atlara",
           "tooltip": "Vaya a la plataforma Atlara para obtener su clave API"
+        },
+        "BF16_API_KEY": {
+          "button": "Obtener la clave API de bf16.ai",
+          "tooltip": "Vaya a la plataforma bf16.ai para obtener su clave API"
         },
         "KUNAVO_API_KEY": {
           "button": "Obtener la clave API de Kunavo",
@@ -10755,7 +10763,8 @@
       "editStill": "Editar fotograma",
       "closeEditStill": "Cerrar editor de fotograma",
       "iterate": "Iterar sobre el clip…",
-      "deleteShot": "Eliminar plano"
+      "deleteShot": "Eliminar plano",
+      "stopGeneration": "Detener generación"
     },
     "shotEditTable": {
       "camera": {
@@ -11405,7 +11414,31 @@
       "renderStillsCount_other": "Renderizar {{count}} fotogramas",
       "renderClipsCount_one": "Renderizar {{count}} clip",
       "renderClipsCount_many": "Renderizar {{count}} clips",
-      "renderClipsCount_other": "Renderizar {{count}} clips"
+      "renderClipsCount_other": "Renderizar {{count}} clips",
+      "stopGeneration": "Detener generación",
+      "clearSelection": "Borrar selección",
+      "selectionActions": "Planos seleccionados",
+      "selectedShotsCount_one": "Planos seleccionados: {{count}}",
+      "selectedShotsCount_many": "Planos seleccionados: {{count}}",
+      "selectedShotsCount_other": "Planos seleccionados: {{count}}",
+      "renderSelectedStills_one": "Generar imágenes fijas ({{count}})",
+      "renderSelectedStills_many": "Generar imágenes fijas ({{count}})",
+      "renderSelectedStills_other": "Generar imágenes fijas ({{count}})",
+      "renderSelectedClips_one": "Generar clips ({{count}})",
+      "renderSelectedClips_many": "Generar clips ({{count}})",
+      "renderSelectedClips_other": "Generar clips ({{count}})",
+      "renderSelectedStillsTitle_one": "Generar imágenes fijas seleccionadas ({{count}})",
+      "renderSelectedStillsTitle_many": "Generar imágenes fijas seleccionadas ({{count}})",
+      "renderSelectedStillsTitle_other": "Generar imágenes fijas seleccionadas ({{count}})",
+      "renderSelectedClipsTitle_one": "Generar clips seleccionados ({{count}})",
+      "renderSelectedClipsTitle_many": "Generar clips seleccionados ({{count}})",
+      "renderSelectedClipsTitle_other": "Generar clips seleccionados ({{count}})",
+      "deleteSelectedTitle_one": "Eliminar planos ({{count}})",
+      "deleteSelectedTitle_many": "Eliminar planos ({{count}})",
+      "deleteSelectedTitle_other": "Eliminar planos ({{count}})",
+      "deleteSelectedDescription_one": "¿Quitar del storyboard los planos seleccionados ({{count}})? Puedes deshacer esta acción.",
+      "deleteSelectedDescription_many": "¿Quitar del storyboard los planos seleccionados ({{count}})? Puedes deshacer esta acción.",
+      "deleteSelectedDescription_other": "¿Quitar del storyboard los planos seleccionados ({{count}})? Puedes deshacer esta acción."
     },
     "storyboard": {
       "errors": {
@@ -20869,10 +20902,8 @@
       "downloadLabel": "Descargar {{title}}",
       "retake": "Retomar con la misma configuración",
       "retakeLabel": "Vuelva a tomar {{title}} con la misma configuración",
-      "sendToTimeline": "Enviar a la línea de tiempo",
       "sendToTimelineLabel": "Enviar {{title}} a una línea de tiempo",
       "openAsWorkflow": "Abrir como flujo de trabajo",
-      "openAsWorkflowLabel": "Abra {{title}} como flujo de trabajo",
       "loadFailed": "No se pudo cargar el resultado: {{reason}}",
       "downloaded": "Descargado {{name}}",
       "downloadFailed": "No se pudo descargar: {{reason}}",
@@ -20887,7 +20918,6 @@
         "retake": "Cambiar este clip",
         "extend": "Extender este clip"
       },
-      "openInSketch": "Abrir en el boceto",
       "reusePrompt": "Reutilizar prompt",
       "sketchTitle": "Imagen creada",
       "keyRejected": "El proveedor rechazó la clave de API. Revísala en Ajustes → Modelos y proveedores."

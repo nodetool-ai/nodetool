@@ -377,7 +377,15 @@ export const DocumentSnapshotsList = ({
             disabled={busy}
           />
           {dialogError && (
-            <AlertBanner severity="error">{dialogError}</AlertBanner>
+            <ErrorBanner
+              report={{
+                source: "operation-failure",
+                summary: "Snapshot operation failed",
+                errorText: dialogError
+              }}
+            >
+              {dialogError}
+            </ErrorBanner>
           )}
         </FlexColumn>
       </Dialog>
@@ -400,7 +408,15 @@ export const DocumentSnapshotsList = ({
             })}
           </Text>
           {dialogError && (
-            <AlertBanner severity="error">{dialogError}</AlertBanner>
+            <ErrorBanner
+              report={{
+                source: "operation-failure",
+                summary: "Snapshot operation failed",
+                errorText: dialogError
+              }}
+            >
+              {dialogError}
+            </ErrorBanner>
           )}
         </FlexColumn>
       </Dialog>
@@ -424,7 +440,15 @@ export const DocumentSnapshotsList = ({
             })}
           </Text>
           {dialogError && (
-            <AlertBanner severity="error">{dialogError}</AlertBanner>
+            <ErrorBanner
+              report={{
+                source: "operation-failure",
+                summary: "Snapshot operation failed",
+                errorText: dialogError
+              }}
+            >
+              {dialogError}
+            </ErrorBanner>
           )}
         </FlexColumn>
       </Dialog>

@@ -59,7 +59,7 @@ const styles = (theme: Theme) =>
     display: "flex",
     flexDirection: "column",
     backgroundColor: theme.vars.palette.background.default,
-    color: theme.vars.palette.common.white,
+    color: theme.vars.palette.text.primary,
     ".editor-toolbar-row": {
       ".editor-toolbar": {
         flex: 1,

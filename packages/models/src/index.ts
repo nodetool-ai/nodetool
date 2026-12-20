@@ -602,6 +602,7 @@ export type {
   PredictionReconciliationPatch
 } from "./prediction.js";
 
+export { toGenerationRecord } from "./generation-record.js";
 export { Workspace } from "./workspace.js";
 export type { WorkspaceOrigin } from "./workspace.js";
 export { Game, AmbiguousGameIdError, InvalidGameDocumentError, MissingGameDraftSourceError } from "./game.js";

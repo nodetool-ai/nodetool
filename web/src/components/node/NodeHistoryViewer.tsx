@@ -61,6 +61,7 @@ import { TextRenderer } from "./output/TextRenderer";
 import { extractTextValue } from "../../utils/extractTextValue";
 import { isString } from "../../utils/typePredicates";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
+import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 
 interface NodeHistoryViewerProps {
   workflowId: string;
@@ -96,17 +97,88 @@ const MEDIA_PREFIXES = ["image/", "video/", "audio/"] as const;
  * A grid tile's still. Paints the asset's 512px thumbnail, or the full image
  * while a fresh result's thumbnail is still being written.
  */
+const ResolvedAssetImageThumb: React.FC<{
+  thumbUrl: string | null | undefined;
+  fullUrl: string;
+  alt: string;
+}> = ({ thumbUrl, fullUrl, alt }) => {
+  const resolvedFullUrl = useResolvedMediaUri(fullUrl);
+  return (
+    <img
+      src={useImageThumbnail(thumbUrl, resolvedFullUrl ?? null) ?? undefined}
+      alt={alt}
+      draggable={false}
+    />
+  );
+};
+
 const HistoryImageThumb: React.FC<{
   thumbUrl: string | null | undefined;
   fullUrl: string;
   alt: string;
-}> = ({ thumbUrl, fullUrl, alt }) => (
-  <img
-    src={useImageThumbnail(thumbUrl, fullUrl || null) ?? undefined}
-    alt={alt}
-    draggable={false}
-  />
-);
+}> = ({ thumbUrl, fullUrl, alt }) => {
+  const isAssetUri = fullUrl.startsWith("asset://");
+  const resolvedSrc = useImageThumbnail(
+    thumbUrl,
+    isAssetUri ? null : fullUrl || null
+  );
+  if (isAssetUri && !thumbUrl) {
+    return (
+      <ResolvedAssetImageThumb
+        thumbUrl={thumbUrl}
+        fullUrl={fullUrl}
+        alt={alt}
+      />
+    );
+  }
+  return <img src={resolvedSrc ?? undefined} alt={alt} draggable={false} />;
+};
+
+const ResolvedAssetVideoThumb: React.FC<{
+  videoUrl: string;
+  alt: string;
+}> = ({ videoUrl, alt }) => {
+  const resolvedVideoUrl = useResolvedMediaUri(videoUrl);
+  if (!resolvedVideoUrl) {
+    return null;
+  }
+  return (
+    <video
+      src={`${resolvedVideoUrl}#t=0.1`}
+      preload="metadata"
+      muted
+      playsInline
+      aria-label={alt}
+      draggable={false}
+    />
+  );
+};
+
+const HistoryVideoThumb: React.FC<{
+  thumbUrl: string | null | undefined;
+  videoUrl: string;
+  alt: string;
+}> = ({ thumbUrl, videoUrl, alt }) => {
+  if (thumbUrl) {
+    return <img src={thumbUrl} alt={alt} draggable={false} />;
+  }
+  if (!videoUrl) {
+    return null;
+  }
+  if (videoUrl.startsWith("asset://")) {
+    return <ResolvedAssetVideoThumb videoUrl={videoUrl} alt={alt} />;
+  }
+  return (
+    <video
+      src={`${videoUrl}#t=0.1`}
+      preload="metadata"
+      muted
+      playsInline
+      aria-label={alt}
+      draggable={false}
+    />
+  );
+};
 
 const isMediaAsset = (asset: Asset): boolean => {
   if (!isString(asset.content_type)) return false;
@@ -783,18 +855,11 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
         ) : kind === "image" && previewBitmap ? (
           <BitmapCanvas bitmap={previewBitmap} aria-label={alt} />
         ) : kind === "video" && (videoThumb || videoUrl) ? (
-          videoThumb ? (
-            <img src={videoThumb} alt={alt} draggable={false} />
-          ) : (
-            <video
-              src={`${videoUrl}#t=0.1`}
-              preload="metadata"
-              muted
-              playsInline
-              aria-label={alt}
-              draggable={false}
-            />
-          )
+          <HistoryVideoThumb
+            thumbUrl={videoThumb}
+            videoUrl={videoUrl}
+            alt={alt}
+          />
         ) : (
           <div style={fallbackThumbStyle}>{kind || "asset"}</div>
         )}

@@ -11,8 +11,8 @@ import React, { useCallback, useMemo } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
+import ErrorBanner from "../support/ErrorBanner";
 import {
-  AlertBanner,
   Caption,
   Dialog,
   FlexColumn,
@@ -200,11 +200,17 @@ const OneTakeRenderDialog: React.FC<OneTakeRenderDialogProps> = ({
           </Text>
         </FlexColumn>
         {blockers.length > 0 && (
-          <AlertBanner severity="error">
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "One-take render blocked",
+              errorText: blockers.map(localizedBlocker).join("\n")
+            }}
+          >
             {blockers.map((blocker) => (
               <div key={blocker}>{localizedBlocker(blocker)}</div>
             ))}
-          </AlertBanner>
+          </ErrorBanner>
         )}
       </FlexColumn>
     </Dialog>

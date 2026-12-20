@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { useRunContent, useRuns } from "../../serverState/useRuns";
@@ -111,10 +111,16 @@ export default function AppRunHistory({
   const { openRunInspection } = useRunInspection();
   const openTab = useWorkspaceTabsStore((state) => state.openForegroundTab);
   const [pageIndex, setPageIndex] = useState(0);
+  useEffect(() => {
+    setPageIndex(0);
+  }, [instanceId]);
   const records = history.data?.pages[pageIndex]?.runs ?? [];
   const older = async (): Promise<void> => {
     if (!history.data?.pages[pageIndex + 1]) {
-      await history.fetchNextPage();
+      const result = await history.fetchNextPage();
+      if (result.isError || !result.data?.pages[pageIndex + 1]) {
+        return;
+      }
     }
     setPageIndex((index) => index + 1);
   };

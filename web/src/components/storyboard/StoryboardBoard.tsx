@@ -1900,7 +1900,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   {
                     value: "beats",
                     label: t("storyboardBeatSheet.mode", {
-                      defaultValue: "Beat Sheet"
+                      defaultValue: "Beat sheet"
                     }),
                     icon: <ViewAgendaOutlinedIcon />
                   },
@@ -2510,7 +2510,15 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Text>
                 {t("screens4_20.storyboardBoard.downloadOlderVersionNotice")}
               </Text>
-              <AlertBanner severity="error">{downloadFallbackError}</AlertBanner>
+              <ErrorBanner
+                report={{
+                  source: "operation-failure",
+                  summary: "Storyboard download fallback error",
+                  errorText: downloadFallbackError ?? undefined
+                }}
+              >
+                {downloadFallbackError}
+              </ErrorBanner>
             </FlexColumn>
           </Dialog>
 
@@ -2553,7 +2561,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 <LoadingSpinner
                   size="small"
                   text={t("storyboardBeatSheet.loading", {
-                    defaultValue: "Loading beat sheet..."
+                    defaultValue: "Loading the beat sheet"
                   })}
                 />
               }

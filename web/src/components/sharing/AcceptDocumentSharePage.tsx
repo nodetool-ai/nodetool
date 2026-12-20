@@ -9,12 +9,12 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  AlertBanner,
   EditorButton,
   FlexColumn,
   LoadingSpinner,
   SPACING
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import { useAcceptDocumentShare } from "../../serverState/useDocumentSharing";
 import { openSharedDocument } from "../../lib/openSharedDocument";
 
@@ -46,11 +46,17 @@ const AcceptDocumentSharePage = () => {
       gap={SPACING.lg}
       sx={{ width: "100%", height: "100%", p: SPACING.xxxl }}
     >
-      {accept.isError ? (
+      {!token || accept.isError ? (
         <>
-          <AlertBanner severity="error">
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: t("shareDocument.accept.invalidLink"),
+              errorText: accept.error?.message
+            }}
+          >
             {t("shareDocument.accept.invalidLink")}
-          </AlertBanner>
+          </ErrorBanner>
           <EditorButton variant="outlined" onClick={() => navigate("/workspace")}>
             {t("shareDocument.accept.goToWorkspace")}
           </EditorButton>

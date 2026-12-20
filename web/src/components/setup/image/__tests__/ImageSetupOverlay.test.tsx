@@ -456,9 +456,7 @@ describe("step 1 alternatives (criterion 1)", () => {
       expect(useSketchStore.getState().document.setup?.stage).toBe("done");
     });
     const first = useSketchStore.getState().document.layers[0];
-    expect(first.imageReference?.uri).toBe(
-      "https://example.test/asset-upload.png"
-    );
+    expect(first.imageReference?.uri).toBe("asset://asset-upload");
     expect(useSketchStore.getState().document.canvas).toMatchObject({
       width: 800,
       height: 600

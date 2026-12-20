@@ -221,12 +221,13 @@ const VersionTile: React.FC<VersionTileProps> = memo(
 
     useEffect(() => {
       let cancelled = false;
+      setUrl(undefined);
       getAsset(version.assetId)
         .then((asset) => {
           if (!cancelled) setUrl(getAssetUrl(asset) ?? undefined);
         })
         .catch(() => {
-          // Asset unavailable — tile falls back to the media-type icon.
+          if (!cancelled) setUrl(undefined);
         });
       return () => {
         cancelled = true;

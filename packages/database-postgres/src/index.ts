@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { getTableConfig, pgTable, pgSchema, text, type PgDatabase, type PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { postgresAssets, postgresJobs, postgresSecrets, postgresWorkflows, resolveResourceId, SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
@@ -77,8 +77,11 @@ export async function createPostgresRepositoryFromDatabase<T extends PgQueryResu
     return db.select().from(table).where(eq(table.user_id, userId));
   }
   async function get(kind: ResourceKind, userId: string, id: string): Promise<ResourceDocument | null> {
-    if (/^[0-9a-f]{12}$/.test(id)) { return resolveResourceId(await list(kind, userId), id); }
     const table = tables[kind];
+    if (/^[0-9a-f]{12}$/.test(id)) {
+      const matches = await db.select().from(table).where(and(eq(table.user_id, userId), like(table.id, `${id}%`))).limit(2);
+      return resolveResourceId(matches, id);
+    }
     const records = await db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1);
     return records[0] ?? null;
   }

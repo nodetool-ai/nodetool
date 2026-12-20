@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "Kör ett fast ComfyUI-arbetsflöde på Comfy Cloud med ComfyUI-noder, vilket tar ungefär en till två minuter per 5-sekunders tagning. Kameraförinställningar styr uppmaningen. De är inte geometrisk kamerakontroll.",
           "open": "Öppna ComfyUI-arbetsflödet"
-        }
+        },
+        "referencesHelp": "Välj tagningens stillbild eller objektreferenser för att styra klippet. Om du avmarkerar alla genereras klippet enbart utifrån prompten."
       },
       "takesGallery": {
         "clips": "Klipp",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "Ta bort \"{{shot}}\" från kortet. Genererade stillbilder och klipp finns kvar i ditt tillgångsbibliotek.",
         "generateStill": "Skapa stillbild",
         "generateStillTooltip": "Skapa en stillbild och välj modell",
-        "generateStillPricedTooltip": "Skapa en stillbild och välj modell · ca {{cost}}"
+        "generateStillPricedTooltip": "Skapa en stillbild och välj modell · ca {{cost}}",
+        "stopGeneration": "Stoppa generering"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "Redigera tagning",
         "play": "Spela",
         "uploadStill": "Ladda upp stillbild",
-        "openAsWorkflow": "Öppna som arbetsflöde"
+        "openAsWorkflow": "Öppna som arbetsflöde",
+        "stopGeneration": "Stoppa generering"
       },
       "shotInsertPoint": {
         "insert": "Sätt in ett skott",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "Vilken typ av app skickade händelsen (moln, skrivbord, lokal webb), appversionen och operativsystemfamiljen.",
         "Att appen startade, ett arbetsflöde skapades eller ett arbetsflöde kördes.",
+        "Det språk som din webbläsare eller dator begär, till exempel tyska, och världsdelen för din tidszon, till exempel Europa. Aldrig ditt land, din stad eller din exakta tidszon.",
         "För en körning: lokal eller moln, noden räknas som ett intervall (som 6–20), varaktigheten som ett intervall och för ett misslyckande en kategori som leverantör eller timeout.",
         "För en första session: att startvalen visades, vilket som valdes, typen av det första resultatet (som chatt eller storyboard) med tiden dit som ett intervall och skärmklassen (telefon, surfplatta eller dator).",
         "Vilka typer av flikar, sidor och paneler som öppnades under en session, till exempel en tidslinje, Inställningar eller inspektören, var och en räknad en gång per session. Aldrig vilket dokument eller projekt.",
@@ -9550,6 +9554,10 @@
         "ATLARA_API_KEY": {
           "button": "Hämta Atlara API-nyckel",
           "tooltip": "Gå till Atlara-plattformen för att få din API-nyckel"
+        },
+        "BF16_API_KEY": {
+          "button": "Hämta bf16.ai API-nyckel",
+          "tooltip": "Gå till bf16.ai-plattformen för att få din API-nyckel"
         },
         "KUNAVO_API_KEY": {
           "button": "Hämta API-nyckel för Kunavo",
@@ -10599,7 +10607,8 @@
       "editStill": "Redigera stillbild",
       "closeEditStill": "Stäng stillbildsredigerare",
       "iterate": "Vidareutveckla klipp…",
-      "deleteShot": "Ta bort tagning"
+      "deleteShot": "Ta bort tagning",
+      "stopGeneration": "Stoppa generering"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "Rendera {{count}} stillbild",
       "renderStillsCount_other": "Rendera {{count}} stillbilder",
       "renderClipsCount_one": "Rendera {{count}} klipp",
-      "renderClipsCount_other": "Rendera {{count}} klipp"
+      "renderClipsCount_other": "Rendera {{count}} klipp",
+      "stopGeneration": "Stoppa generering",
+      "clearSelection": "Rensa markering",
+      "selectionActions": "Markerade tagningar",
+      "selectedShotsCount_one": "Markerade tagningar: {{count}}",
+      "selectedShotsCount_other": "Markerade tagningar: {{count}}",
+      "renderSelectedStills_one": "Generera stillbilder ({{count}})",
+      "renderSelectedStills_other": "Generera stillbilder ({{count}})",
+      "renderSelectedClips_one": "Generera klipp ({{count}})",
+      "renderSelectedClips_other": "Generera klipp ({{count}})",
+      "renderSelectedStillsTitle_one": "Generera markerade stillbilder ({{count}})",
+      "renderSelectedStillsTitle_other": "Generera markerade stillbilder ({{count}})",
+      "renderSelectedClipsTitle_one": "Generera markerade klipp ({{count}})",
+      "renderSelectedClipsTitle_other": "Generera markerade klipp ({{count}})",
+      "deleteSelectedTitle_one": "Ta bort tagningar ({{count}})",
+      "deleteSelectedTitle_other": "Ta bort tagningar ({{count}})",
+      "deleteSelectedDescription_one": "Ta bort markerade tagningar ({{count}}) från storyboarden? Du kan ångra detta.",
+      "deleteSelectedDescription_other": "Ta bort markerade tagningar ({{count}}) från storyboarden? Du kan ångra detta."
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "Ladda ner {{title}}",
       "retake": "Gör om med samma inställningar",
       "retakeLabel": "Ta om {{title}} med samma inställningar",
-      "sendToTimeline": "Skicka till tidslinjen",
       "sendToTimelineLabel": "Skicka {{title}} till en tidslinje",
       "openAsWorkflow": "Öppna som arbetsflöde",
-      "openAsWorkflowLabel": "Öppna {{title}} som ett arbetsflöde",
       "loadFailed": "Kunde inte ladda resultatet: {{reason}}",
       "downloaded": "Nedladdat {{name}}",
       "downloadFailed": "Kunde inte ladda ner: {{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "Ändra det här klippet",
         "extend": "Förläng det här klippet"
       },
-      "openInSketch": "Öppna i skiss",
       "reusePrompt": "Återanvänd prompten",
       "sketchTitle": "Skapad bild",
       "keyRejected": "Leverantören avvisade API-nyckeln. Kontrollera den under Inställningar → Modeller och leverantörer."

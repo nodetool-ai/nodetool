@@ -62,6 +62,7 @@ export interface LibrarySearchStatusState {
   status: StatusOutput | undefined;
   isLoading: boolean;
   isError: boolean;
+  refetch: () => Promise<unknown>;
 }
 
 /** The index status, read again every few seconds while the index has work. */
@@ -72,7 +73,12 @@ export const useLibrarySearchStatus = (enabled: boolean): LibrarySearchStatusSta
     retry: false,
     refetchInterval: (query) => (libraryIndexBusy(query.state.data) ? STATUS_POLL_MS : false)
   });
-  return { status: result.data, isLoading: result.isLoading, isError: result.isError };
+  return {
+    status: result.data,
+    isLoading: result.isLoading,
+    isError: result.isError,
+    refetch: result.refetch
+  };
 };
 
 export interface LibrarySearchSetupState {
@@ -99,6 +105,7 @@ export const useLibrarySearchSetup = (): LibrarySearchSetupState => {
 export interface LibrarySearchRebuildState {
   rebuild: (scope: "vectors" | "all") => Promise<number>;
   isPending: boolean;
+  error: string | null;
 }
 
 export const useLibrarySearchRebuild = (): LibrarySearchRebuildState => {
@@ -108,6 +115,7 @@ export const useLibrarySearchRebuild = (): LibrarySearchRebuildState => {
   });
   return {
     rebuild: async (scope) => (await mutation.mutateAsync({ scope })).items,
-    isPending: mutation.isPending
+    isPending: mutation.isPending,
+    error: mutation.error ? mutation.error.message : null
   };
 };

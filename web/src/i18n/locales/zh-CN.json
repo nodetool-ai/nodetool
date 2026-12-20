@@ -3236,7 +3236,8 @@
         "comfyWorkflow": {
           "note": "在 Comfy Cloud 上运行固定的 ComfyUI 工作流，仅使用 ComfyUI 核心节点。每个 5 秒镜头约需一到两分钟。镜头预设用于引导提示词，并非几何镜头控制。",
           "open": "打开 ComfyUI 工作流"
-        }
+        },
+        "referencesHelp": "选择镜头的静帧或实体参考图来指导此片段的生成。取消所有选择后，将仅根据提示词生成片段。"
       },
       "takesGallery": {
         "clips": "片段",
@@ -8424,7 +8425,8 @@
         "deleteDescription": "从故事板中移除“{{shot}}”。已生成的静帧和视频片段仍会保留在素材库中。",
         "generateStill": "生成静帧",
         "generateStillTooltip": "生成静帧并选择模型",
-        "generateStillPricedTooltip": "生成静帧并选择模型 · 约 {{cost}}"
+        "generateStillPricedTooltip": "生成静帧并选择模型 · 约 {{cost}}",
+        "stopGeneration": "停止生成"
       }
     }
   },
@@ -8477,7 +8479,8 @@
         "editShot": "编辑镜头",
         "play": "播放",
         "uploadStill": "上传静帧",
-        "openAsWorkflow": "作为工作流打开"
+        "openAsWorkflow": "作为工作流打开",
+        "stopGeneration": "停止生成"
       },
       "shotInsertPoint": {
         "insert": "插入镜头",
@@ -9410,6 +9413,7 @@
       "collectedItems": [
         "发送事件的应用类型（Cloud、桌面端、本地网页）、应用版本和操作系统系列。",
         "应用启动、工作流创建或工作流运行等事件。",
+        "你的浏览器或电脑请求的语言（例如德语），以及你所在时区的大洲（例如欧洲）。绝不包括你的国家、城市或确切时区。",
         "运行相关信息：本地或云端、节点数量范围（例如 6–20）、运行时长范围；运行失败时还会记录提供方或超时等类别。",
         "对于首次会话：是否显示了入门选项、选择了哪一个、第一个结果的类型（如聊天或故事板）及到达它所用时间的区间，以及屏幕类别（手机、平板或桌面）。",
         "一次会话中打开了哪些类型的标签页、页面和面板（例如时间线、设置或检查器），每种每次会话只计一次。绝不包含具体是哪个文档或项目。",
@@ -9554,6 +9558,10 @@
         "ATLARA_API_KEY": {
           "button": "获取 Atlara API 密钥",
           "tooltip": "前往 Atlara API 密钥页面"
+        },
+        "BF16_API_KEY": {
+          "button": "获取 bf16.ai API 密钥",
+          "tooltip": "前往 bf16.ai API 密钥页面"
         },
         "KUNAVO_API_KEY": {
           "button": "获取 Kunavo API 密钥",
@@ -10599,7 +10607,8 @@
       "editStill": "编辑静帧",
       "closeEditStill": "关闭静帧编辑器",
       "iterate": "继续迭代片段…",
-      "deleteShot": "删除镜头"
+      "deleteShot": "删除镜头",
+      "stopGeneration": "停止生成"
     },
     "shotEditTable": {
       "camera": {
@@ -11240,7 +11249,24 @@
       "renderStillsCount_one": "渲染 {{count}} 张静帧",
       "renderStillsCount_other": "渲染 {{count}} 张静帧",
       "renderClipsCount_one": "渲染 {{count}} 个片段",
-      "renderClipsCount_other": "渲染 {{count}} 个片段"
+      "renderClipsCount_other": "渲染 {{count}} 个片段",
+      "stopGeneration": "停止生成",
+      "clearSelection": "清除选择",
+      "selectionActions": "已选镜头",
+      "selectedShotsCount_one": "已选择 {{count}} 个镜头",
+      "selectedShotsCount_other": "已选择 {{count}} 个镜头",
+      "renderSelectedStills_one": "生成 {{count}} 张静帧",
+      "renderSelectedStills_other": "生成 {{count}} 张静帧",
+      "renderSelectedClips_one": "生成 {{count}} 个片段",
+      "renderSelectedClips_other": "生成 {{count}} 个片段",
+      "renderSelectedStillsTitle_one": "生成 {{count}} 张选定静帧",
+      "renderSelectedStillsTitle_other": "生成 {{count}} 张选定静帧",
+      "renderSelectedClipsTitle_one": "生成 {{count}} 个选定片段",
+      "renderSelectedClipsTitle_other": "生成 {{count}} 个选定片段",
+      "deleteSelectedTitle_one": "删除 {{count}} 个镜头",
+      "deleteSelectedTitle_other": "删除 {{count}} 个镜头",
+      "deleteSelectedDescription_one": "将选定的 {{count}} 个镜头从故事板中移除？此操作可以撤销。",
+      "deleteSelectedDescription_other": "将选定的 {{count}} 个镜头从故事板中移除？此操作可以撤销。"
     },
     "storyboard": {
       "errors": {
@@ -20556,10 +20582,8 @@
       "downloadLabel": "下载 {{title}}",
       "retake": "用相同设置重拍",
       "retakeLabel": "用相同设置重拍 {{title}}",
-      "sendToTimeline": "发送到时间线",
       "sendToTimelineLabel": "将 {{title}} 发送到时间线",
       "openAsWorkflow": "作为工作流打开",
-      "openAsWorkflowLabel": "将 {{title}} 作为工作流打开",
       "loadFailed": "无法加载结果：{{reason}}",
       "downloaded": "已下载 {{name}}",
       "downloadFailed": "无法下载：{{reason}}",
@@ -20574,7 +20598,6 @@
         "retake": "修改这个片段",
         "extend": "延长这个片段"
       },
-      "openInSketch": "在草图中打开",
       "reusePrompt": "重用提示词",
       "sketchTitle": "创建的图片",
       "keyRejected": "服务商拒绝了 API 密钥。请在 设置 → 模型和服务商 中检查。"

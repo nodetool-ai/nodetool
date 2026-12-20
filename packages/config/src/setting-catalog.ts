@@ -566,6 +566,11 @@ sec(
   "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai"
 );
 sec(
+  "BF16_API_KEY",
+  "bf16.ai",
+  "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys"
+);
+sec(
   "KUNAVO_API_KEY",
   "Kunavo",
   "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys"

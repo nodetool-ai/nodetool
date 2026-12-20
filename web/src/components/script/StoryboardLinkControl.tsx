@@ -14,6 +14,7 @@
 import { memo, useCallback } from "react";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 
+import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
   EditorButton,
@@ -76,9 +77,16 @@ const StoryboardLinkControlInner = ({
             : "Create storyboard"}
       </EditorButton>
       {error && (
-        <AlertBanner severity="error" compact>
+        <ErrorBanner
+          compact
+          report={{
+            source: "operation-failure",
+            summary: "Failed to derive storyboard",
+            errorText: error
+          }}
+        >
           {error}
-        </AlertBanner>
+        </ErrorBanner>
       )}
       {messages.map((message) => (
         <AlertBanner key={message} severity="warning" compact>

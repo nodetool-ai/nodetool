@@ -10,19 +10,6 @@ import {
   type SettingsSection
 } from "../../stores/SettingsPageStore";
 
-export const SETTINGS_TAB_ITEMS: ReadonlyArray<{
-  value: SettingsDestination;
-  label: string;
-}> = [
-  { value: "providers", label: "Models & providers" },
-  { value: "general", label: "General" },
-  { value: "agents", label: "Agents & tools" },
-  { value: "integrations", label: "Connections & services" },
-  { value: "account", label: "Account & access" },
-  { value: "privacy", label: "Privacy" },
-  { value: "about", label: "About & updates" }
-];
-
 const TAB_LABEL: Record<SettingsSection, string> = {
   providers: "Models & providers",
   general: "General",

@@ -43,6 +43,8 @@ import {
   type WorkerTarget
 } from "../../hooks/useWorkers";
 import WorkerProfilesDialog from "./WorkerProfilesDialog";
+import ErrorBanner from "../support/ErrorBanner";
+import ReportBugButton from "../support/ReportBugButton";
 import WorkerApiKeySetup from "./WorkerApiKeySetup";
 
 /**
@@ -1068,7 +1070,25 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
           <AlertBanner
             severity="error"
             compact
-            onClose={() => setError(null)}
+            action={
+              <FlexRow gap={SPACING.xs} align="center">
+                <ReportBugButton
+                  context={{
+                    source: "operation-failure",
+                    summary: t("screens4_8.workers.list.title"),
+                    errorText: error
+                  }}
+                />
+                <EditorButton
+                  variant="text"
+                  density="compact"
+                  aria-label={t("common.close")}
+                  onClick={() => setError(null)}
+                >
+                  {t("common.close")}
+                </EditorButton>
+              </FlexRow>
+            }
             sx={{ mt: SPACING.md }}
           >
             {error}
@@ -1104,6 +1124,22 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
             <FlexRow justify="center" sx={{ py: SPACING.xl }}>
               <LoadingSpinner size="small" />
             </FlexRow>
+          ) : instancesQuery.isError ? (
+            <ErrorBanner
+              onRetry={() => void instancesQuery.refetch()}
+              report={{
+                source: "operation-failure",
+                summary: t("screens4_8.workers.list.title"),
+                errorText:
+                  instancesQuery.error instanceof Error
+                    ? instancesQuery.error.message
+                    : String(instancesQuery.error)
+              }}
+            >
+              {instancesQuery.error instanceof Error
+                ? instancesQuery.error.message
+                : t("common.error")}
+            </ErrorBanner>
           ) : shownInstances.length === 0 ? (
             hasProfiles ? (
               <EmptyState

@@ -935,6 +935,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "BF16_API_KEY",
+                  "group": "bf16.ai",
+                  "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "KUNAVO_API_KEY",
                   "group": "Kunavo",
                   "description": "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys",
@@ -2615,6 +2624,15 @@
                   "env_var": "ATLARA_API_KEY",
                   "group": "Atlara",
                   "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "BF16_API_KEY",
+                  "group": "bf16.ai",
+                  "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4383,6 +4401,15 @@
                   "env_var": "ATLARA_API_KEY",
                   "group": "Atlara",
                   "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "BF16_API_KEY",
+                  "group": "bf16.ai",
+                  "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true

@@ -14,7 +14,6 @@ import { useTranslation } from "react-i18next";
 
 import { useSketchInstance } from "../../stores/sketch/SketchInstance";
 import { useAssetStore } from "../../stores/AssetStore";
-import { getAssetUrl } from "../../utils/assetHelpers";
 import { refusalText } from "../../components/setup/refusalText";
 
 /** Natural size of a picked file, measured before it is placed. */
@@ -88,7 +87,7 @@ export function useUploadFirstLayer(
         ) {
           return false;
         }
-        const uri = getAssetUrl(asset) ?? `asset://${asset.id}`;
+        const uri = `asset://${asset.id}`;
         const sketch = editor.getState();
         const first = sketch.document.layers[0];
         if (!first) {

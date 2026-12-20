@@ -6,17 +6,12 @@
  */
 
 import { memo, type ReactNode } from "react";
-import type { SxProps, Theme } from "@mui/material/styles";
 
 import {
-  BORDER_RADIUS,
-  Box,
   Caption,
   FlexColumn,
   FlexRow,
   GAP,
-  SHADOW,
-  Skeleton,
   Text
 } from "../ui_primitives";
 
@@ -33,13 +28,6 @@ export const START_CARD_GRID_SX = {
     md: `repeat(${START_CARD_COLUMNS}, minmax(0, 1fr))`
   }
 } as const;
-
-/** The chrome every start page card shares, with `radius="lg"`: a soft lift. */
-export const START_CARD_SX: SxProps<Theme> = {
-  minWidth: 0,
-  overflow: "hidden",
-  boxShadow: (theme) => SHADOW(theme).sm
-};
 
 interface StartSectionProps {
   title: string;
@@ -78,26 +66,6 @@ const StartSection = ({
     </FlexColumn>
     {children}
   </FlexColumn>
-);
-
-/** A row of `count` placeholder cards while a section's cards load. */
-export const StartCardSkeletons = ({
-  count = START_CARD_COLUMNS,
-  height
-}: {
-  count?: number;
-  height: number;
-}) => (
-  <Box sx={START_CARD_GRID_SX} aria-hidden>
-    {Array.from({ length: count }, (_, index) => (
-      <Skeleton
-        key={index}
-        variant="rectangular"
-        height={height}
-        sx={{ borderRadius: BORDER_RADIUS.lg }}
-      />
-    ))}
-  </Box>
 );
 
 export default memo(StartSection);

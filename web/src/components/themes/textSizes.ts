@@ -22,12 +22,5 @@ export const TEXT_SIZE_SCALES: Record<TextSize, TextSizeScale> = {
   larger: { giant: 26, big: 22, normal: 19, small: 17, smaller: 14 }
 };
 
-export const TEXT_SIZE_LABELS: Record<TextSize, string> = {
-  small: "Small",
-  default: "Default",
-  large: "Large",
-  larger: "Larger"
-};
-
 export const isTextSize = (value: unknown): value is TextSize =>
   typeof value === "string" && (TEXT_SIZES as readonly string[]).includes(value);

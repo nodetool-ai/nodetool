@@ -6,6 +6,7 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { Card, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, SHADOW, EYEBROW } from "../ui_primitives";
+import { resolveStaticMediaUri } from "../../utils/resolveMediaUri";
 import type { Tutorial } from "./tutorialsData";
 
 const styles = (
@@ -169,7 +170,7 @@ const TutorialCardInner: React.FC<TutorialCardProps> = ({
       aria-pressed={active}
     >
       <span className="thumb">
-        <img src={tutorial.poster} alt="" loading="lazy" />
+        <img src={resolveStaticMediaUri(tutorial.poster) ?? undefined} alt="" loading="lazy" />
         <span className="play">
           <span className="play-dot">
             <PlayArrowRoundedIcon />
@@ -184,8 +185,8 @@ const TutorialCardInner: React.FC<TutorialCardProps> = ({
             <span className="duration-inline">{tutorial.durationLabel}</span>
           )}
         </span>
-        <h3 className="title">{tutorial.title}</h3>
-        <p className="tagline">{tutorial.tagline}</p>
+        <span className="title">{tutorial.title}</span>
+        <span className="tagline">{tutorial.tagline}</span>
       </span>
     </Card>
   );
