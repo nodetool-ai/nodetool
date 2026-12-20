@@ -24,6 +24,10 @@ target_link_libraries(nodetool_script PUBLIC
     Qt6::QuickControls2)
 if(BUILD_TESTING)
     qt_add_executable(tst_scriptauthoring tests/tst_scriptauthoring.cpp)
+    qt_add_resources(tst_scriptauthoring script_authoring_fixtures
+        PREFIX "/script"
+        BASE "tests/fixtures"
+        FILES tests/fixtures/script-authoring-web.json)
     target_link_libraries(tst_scriptauthoring PRIVATE nodetool_script_authoring Qt6::Test)
     add_test(NAME tst_scriptauthoring COMMAND tst_scriptauthoring)
 endif()

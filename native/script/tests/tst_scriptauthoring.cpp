@@ -1,6 +1,5 @@
 #include "ScriptAuthoring.h"
 #include <QFile>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QtTest>
@@ -8,7 +7,7 @@ class ScriptAuthoringTest : public QObject {
     Q_OBJECT
 private slots:
     void webStoreActionsAndPanelProjection() {
-        QFile file(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/fixtures/script-authoring-web.json");
+        QFile file(QStringLiteral(":/script/script-authoring-web.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto fixture = QJsonDocument::fromJson(file.readAll()).object();
         QVERIFY(!fixture.isEmpty());
