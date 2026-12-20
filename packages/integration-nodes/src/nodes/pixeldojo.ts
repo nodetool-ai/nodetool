@@ -1,13 +1,13 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
   encodeBase64,
   fetchExternalMedia,
   loadMediaRefBytes,
   type MediaRefValue,
+  type ProcessingContext,
   sniffImageMime,
   sniffVideoMimeOrNull
-} from "@nodetool-ai/runtime/media-ref";
+} from "@nodetool-ai/runtime";
 import { PixelDojo } from "./pixeldojo-client.js";
 
 const ratios = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"];

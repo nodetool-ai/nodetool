@@ -436,7 +436,8 @@ export {
   connectPythonBridgeForGraph,
   resolvePythonNodeExecutor
 } from "./python-graph-resolver.js";
-export { loadMediaRefBytes, type MediaRefValue, type MediaRefContext, type MediaRefByteOptions } from "./media-ref-bytes.js";
+export { encodeBase64, loadMediaRefBytes, type MediaRefValue, type MediaRefContext, type MediaRefByteOptions } from "./media-ref-bytes.js";
+export { sniffVideoMimeOrNull } from "./providers/video-mime.js";
 export {
   openNodeWebSocket,
   type ProviderWebSocket,
