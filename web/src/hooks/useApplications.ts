@@ -86,15 +86,6 @@ export const useUpdateApplication = () => {
   });
 };
 
-export const useDeleteApplication = () => {
-  const utils = trpc.useUtils();
-  return trpc.applications.delete.useMutation({
-    onSuccess: () => {
-      void utils.applications.list.invalidate();
-    }
-  });
-};
-
 /** Versions of an app, newest first as the server returns them. */
 export const useApplicationVersions = (id: string | null | undefined) =>
   trpc.applications.versions.useQuery({ id: id ?? "" }, { enabled: !!id });
