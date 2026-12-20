@@ -163,6 +163,7 @@ export function createWorkflowHandler(
       async cancel() {
         cancelled = true;
         try {
+          // SAFETY: early cancellation discards the generator return value.
           await gen?.return(undefined as never);
         } catch {
           // Best-effort cleanup on client disconnect.

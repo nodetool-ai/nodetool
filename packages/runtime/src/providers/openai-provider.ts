@@ -410,7 +410,7 @@ export class OpenAIProvider extends BaseProvider {
   private _client: OpenAI | null;
   private _clientFactory: (apiKey: string) => OpenAI;
   private _fetch: typeof fetch;
-  private _hasCustomFetch: boolean;
+  protected readonly _hasCustomFetch: boolean;
 
   constructor(
     secrets: { OPENAI_API_KEY?: string },

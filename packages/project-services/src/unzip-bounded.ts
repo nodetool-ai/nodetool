@@ -40,7 +40,7 @@ export function unzipBounded(
       );
       return;
     }
-    if (typeof file.originalSize === "number" && file.originalSize >= 0) {
+    if (file.originalSize !== undefined && file.originalSize >= 0) {
       totalHeaderUncompressed += file.originalSize;
       if (totalHeaderUncompressed > maxBytes) {
         failure = new Error(

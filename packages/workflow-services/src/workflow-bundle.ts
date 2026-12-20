@@ -241,8 +241,8 @@ function isSafeBundleAssetFileName(name: string): boolean {
   return true;
 }
 
-function unzipBundleBounded(zipBytes: Uint8Array): Record<string, Uint8Array> {
-  const entries: Record<string, Uint8Array> = {};
+function unzipBundleBounded(zipBytes: Uint8Array) {
+  const entries: { [name: string]: Uint8Array } = {};
   let totalHeaderUncompressed = 0;
   let totalActualUncompressed = 0;
   let entryCount = 0;
@@ -257,7 +257,7 @@ function unzipBundleBounded(zipBytes: Uint8Array): Record<string, Uint8Array> {
       );
       return;
     }
-    if (typeof file.originalSize === "number" && file.originalSize >= 0) {
+    if (file.originalSize !== undefined && file.originalSize >= 0) {
       totalHeaderUncompressed += file.originalSize;
       if (totalHeaderUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
         failure = new Error(
