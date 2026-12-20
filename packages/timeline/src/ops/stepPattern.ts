@@ -294,6 +294,22 @@ export function patternSummary(pattern: StepPattern): string {
 /** One step's value as an edit mode shows it. */
 type StepModeValue = boolean | number | StepRate | undefined;
 
+/** The octave a row's assignment implies when a step sets none. */
+function assignmentOctave(row: StepRow, instrument?: MidiInstrument): number {
+  const a = row.assignment;
+  switch (a.type) {
+    case "degree":
+      return a.octave;
+    case "kit":
+      return Math.floor(kitPadPitch(a.pad, instrument) / 12) - 2;
+    case "note":
+    case "melodic":
+      return Math.floor(a.pitch / 12) - 2;
+    default:
+      return 3;
+  }
+}
+
 function modeValueAtStep(
   row: StepRow,
   stepIndex: number,
@@ -316,16 +332,7 @@ function modeValueAtStep(
     case "note":
       return n.note;
     case "octave":
-      return (
-        n.octave ??
-        (row.assignment.type === "degree"
-          ? row.assignment.octave
-          : row.assignment.type === "kit"
-            ? Math.floor(kitPadPitch(row.assignment.pad, instrument) / 12) - 2
-            : row.assignment.type === "note" || row.assignment.type === "melodic"
-              ? Math.floor(row.assignment.pitch / 12) - 2
-              : 3)
-      );
+      return n.octave ?? assignmentOctave(row, instrument);
     case "repeat":
       return n.repeat;
     case "chance":
@@ -829,10 +836,11 @@ function applyPatternTextToPattern(
         rowLabel(r, instrument).toLowerCase() === lower ||
         r.name?.trim().toLowerCase() === lower
     );
+    let writtenId: string;
     if (existingIdx >= 0) {
       const existing = pattern.rows[existingIdx]!;
       const nextLen = line.steps.length;
-      const updatedRow: StepRow = normalizeRow(
+      pattern.rows[existingIdx] = normalizeRow(
         {
           ...existing,
           lengthSteps: nextLen,
@@ -843,13 +851,7 @@ function applyPatternTextToPattern(
         },
         pattern
       );
-      pattern.rows[existingIdx] = updatedRow;
-      if (pattern.mono && isNoteRow(updatedRow)) {
-        const turnedOn = updatedRow.steps
-          .map((s, i) => (s.on ? i : -1))
-          .filter((i) => i >= 0);
-        pattern = applyMonoAtSteps(pattern, updatedRow.id, turnedOn);
-      }
+      writtenId = pattern.rows[existingIdx]!.id;
     } else {
       if (pattern.rows.length >= STEP_PATTERN_MAX_ROWS) {
         throw new Error(
@@ -857,11 +859,11 @@ function applyPatternTextToPattern(
         );
       }
       const inferred = assignmentFromRowName(line.name, instrument);
-      const id = mintRowId(pattern);
+      writtenId = mintRowId(pattern);
       pattern = addPatternRow(
         pattern,
         {
-          id,
+          id: writtenId,
           name: inferred.customName ?? line.name,
           assignment: inferred.assignment,
           lengthSteps: line.steps.length,
@@ -872,13 +874,11 @@ function applyPatternTextToPattern(
         },
         instrument
       );
-      const added = pattern.rows.find((r) => r.id === id);
-      if (pattern.mono && added && isNoteRow(added)) {
-        const turnedOn = added.steps
-          .map((s, i) => (s.on ? i : -1))
-          .filter((i) => i >= 0);
-        pattern = applyMonoAtSteps(pattern, added.id, turnedOn);
-      }
+    }
+    const written = pattern.rows.find((r) => r.id === writtenId);
+    if (pattern.mono && written && isNoteRow(written)) {
+      const turnedOn = written.steps.flatMap((s, i) => (s.on ? [i] : []));
+      pattern = applyMonoAtSteps(pattern, written.id, turnedOn);
     }
   }
   return pattern;
