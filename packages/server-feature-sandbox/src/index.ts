@@ -54,13 +54,12 @@ export function createSandboxFeature(
                 modern || hasReturnStatement(inputs.code)
                   ? inputs.code
                   : wrapImplicitReturn(inputs.code);
-              const hasDeclaredSecrets = Array.isArray(inputs.secrets);
-              const declaredSecrets = hasDeclaredSecrets
+              const declaredSecrets = Array.isArray(inputs.secrets)
                 ? inputs.secrets.filter(
                     (value): value is string =>
                       isString(value) && value.length > 0
                   )
-                : [];
+                : null;
               const timeoutSeconds =
                 isNumber(inputs.timeout) && inputs.timeout > 0
                   ? inputs.timeout
@@ -72,10 +71,8 @@ export function createSandboxFeature(
               const hostScope = options.limits?.secretScope;
               const secretScope =
                 hostScope == null
-                  ? hasDeclaredSecrets
-                    ? declaredSecrets
-                    : null
-                  : hasDeclaredSecrets
+                  ? declaredSecrets
+                  : declaredSecrets !== null
                     ? declaredSecrets.filter((name) => hostScope.includes(name))
                     : hostScope;
               const requestedResponseBytes = maxResponseMB * 1024 * 1024;
