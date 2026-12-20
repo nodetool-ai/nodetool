@@ -101,7 +101,7 @@ const StoryboardTextOutline: React.FC<StoryboardTextOutlineProps> = ({ result, c
         ))}
         {warnings.length > 0 && (
           <>
-            <Caption sx={{ ...EYEBROW, marginTop: SPACING.md }} color="error">
+            <Caption sx={{ ...EYEBROW, marginTop: SPACING.md, color: "warning.main" }}>
               {t("storyboardText.issuesTitle")}
             </Caption>
             {warnings.map((warning) => (

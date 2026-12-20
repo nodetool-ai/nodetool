@@ -1225,7 +1225,7 @@ const PlainSelect: React.FC<{
   );
   return (
     <>
-      <EditorButton size="small" variant="text" endIcon={<ExpandMoreOutlinedIcon />} aria-label={tooltip} title={tooltip} onClick={(e) => setAnchor(e.currentTarget)}>
+      <EditorButton size="small" variant="text" endIcon={<ExpandMoreOutlinedIcon />} aria-label={tooltip} tooltip={tooltip} onClick={(e) => setAnchor(e.currentTarget)}>
         {label}
       </EditorButton>
       <ContextMenu open={anchor !== null} anchorEl={anchor} onClose={close}>

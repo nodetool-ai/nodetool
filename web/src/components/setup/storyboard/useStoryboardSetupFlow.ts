@@ -574,7 +574,7 @@ export const useStoryboardSetupFlow = ({
               // Legacy and first-run starter stage before the Beat Sheet.
               stage: "genre" as const,
               label: t("storyboardBeatSheet.mode", {
-                defaultValue: "Beat Sheet"
+                defaultValue: "Beat sheet"
               }),
               primaryLabel: upToDate
                 ? t("flowShell.storyboard.continueToScreenplay")
@@ -652,7 +652,7 @@ export const useStoryboardSetupFlow = ({
         // Step 2 is always the Beat Sheet. References come next, and turning
         // into a storyboard happens after references are locked.
         stage: "beats",
-        label: t("storyboardBeatSheet.mode", { defaultValue: "Beat Sheet" }),
+        label: t("storyboardBeatSheet.mode", { defaultValue: "Beat sheet" }),
         primaryLabel: t("flowShell.storyboard.setUpReferences"),
         canAdvance: hasBeats,
         blockedReason: !hasBeats
@@ -691,7 +691,7 @@ export const useStoryboardSetupFlow = ({
               // Legacy screenplay review step for persisted boards already at `review`.
               stage: "review" as const,
               label: t("storyboardBeatSheet.mode", {
-                defaultValue: "Beat Sheet"
+                defaultValue: "Beat sheet"
               }),
               primaryLabel: t("flowShell.storyboard.setUpReferences"),
               canAdvance: reviewBlockedReason === undefined,
