@@ -26,6 +26,11 @@ export function privateMediaFetchAllowed(): boolean {
   return safeProcessEnv()["NODETOOL_ALLOW_PRIVATE_MEDIA_FETCH"] === "1";
 }
 
+/** Default maximum bytes read from an external media response (100 MB). */
+export const MAX_EXTERNAL_MEDIA_BYTES = 100 * 1024 * 1024;
+/** Default timeout for external media fetches (30 seconds). */
+export const EXTERNAL_MEDIA_TIMEOUT_MS = 30_000;
+
 /**
  * `fetch` a caller-supplied media URL under the media-ref egress policy.
  * Throws when the guard refuses the URL or a redirect hop, exactly as
@@ -36,8 +41,64 @@ export async function fetchExternalMedia(
   uri: string,
   init?: RequestInit
 ): Promise<Response> {
+  const effectiveInit: RequestInit = init?.signal
+    ? init
+    : { ...init, signal: AbortSignal.timeout(EXTERNAL_MEDIA_TIMEOUT_MS) };
   if (privateMediaFetchAllowed()) {
-    return fetch(uri, init);
+    return fetch(uri, effectiveInit);
   }
-  return safeFetch(uri, init);
+  return safeFetch(uri, effectiveInit);
+}
+
+/**
+ * Stream a `Response` body into a `Uint8Array` while enforcing `maxBytes`.
+ * Cancels the body and throws as soon as the limit is exceeded.
+ */
+export async function readBoundedResponseBytes(
+  response: Response,
+  maxBytes = MAX_EXTERNAL_MEDIA_BYTES
+): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(
+      `External media response exceeds ${maxBytes}-byte limit (${declared} bytes)`
+    );
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(
+        `External media response exceeds ${maxBytes}-byte limit (${bytes.byteLength} bytes)`
+      );
+    }
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(
+          `External media response exceeds ${maxBytes}-byte limit`
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
 }

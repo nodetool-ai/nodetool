@@ -103,8 +103,14 @@ export class PrefixedStorageAdapter implements StorageAdapter {
     opts: { delimiter?: string } = {}
   ): Promise<StorageListResult> {
     // An empty prefix means "everything in the workspace", which is the
-    // adapter's own prefix rather than the bucket root.
-    const scoped = prefix ? this.scope(prefix) : this.prefix;
+    // adapter's own prefix with a trailing slash so delimited S3 listings
+    // enumerate children instead of collapsing the workspace prefix itself.
+    const scoped =
+      prefix === ""
+        ? `${this.prefix}/`
+        : prefix.endsWith("/")
+          ? `${this.scope(prefix)}/`
+          : this.scope(prefix);
     const result = await this.inner.list(scoped, opts);
     const head = `${this.prefix}/`;
     return {

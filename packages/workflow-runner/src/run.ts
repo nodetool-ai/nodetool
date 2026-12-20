@@ -48,6 +48,9 @@ export interface RunWorkflowOptions {
   jobId?: string;
   workflowId?: string;
 
+  /** Optional message stream buffer cap; defaults to MessageStream's bounded default. */
+  messageBufferLimit?: number;
+
   /** Pre-built context. If omitted, a minimal one is created from the fields below. */
   context?: ProcessingContext;
 
@@ -154,7 +157,7 @@ export async function* runWorkflow(
   });
   opts.onRunner?.(runner);
 
-  const messages = new MessageStream(context, 0);
+  const messages = new MessageStream(context, opts.messageBufferLimit);
 
   const request: RunJobRequest = {
     job_id: jobId,

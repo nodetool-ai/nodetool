@@ -8,6 +8,9 @@
  * loaded, and no browser is required, until a screenshot is actually taken.
  */
 
+import { lookup } from "node:dns/promises";
+import { isBlockedIpLiteral, isSafePublicHttpsUrl } from "@nodetool-ai/runtime";
+
 /** The `chrome-remote-interface` client — its published types are `any`. */
 type CDPClient = any;
 
@@ -27,6 +30,40 @@ export interface ScreenshotOptions {
   height?: number;
   /** Milliseconds allowed for navigation before the page is captured as-is. */
   timeoutMs?: number;
+  /**
+   * When true, enforce public-HTTPS + DNS-resolved public-IP egress filtering
+   * on the initial URL and on every CDP network request (redirects, iframes,
+   * subresources).
+   */
+  enforcePublicEgress?: boolean;
+}
+
+/**
+ * Verify that `rawUrl` is a public HTTPS URL whose hostname resolves only to
+ * public unicast IP addresses.
+ */
+export async function isAllowedScreenshotUrl(rawUrl: string): Promise<boolean> {
+  if (!isSafePublicHttpsUrl(rawUrl)) {
+    return false;
+  }
+  let hostname: string;
+  try {
+    hostname = new URL(rawUrl).hostname;
+  } catch {
+    return false;
+  }
+  if (!hostname) {
+    return false;
+  }
+  try {
+    const records = await lookup(hostname, { all: true, verbatim: true });
+    if (records.length === 0) {
+      return false;
+    }
+    return records.every((rec) => !isBlockedIpLiteral(rec.address));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -42,6 +79,13 @@ export async function captureScreenshot(
   const width = opts.width ?? 1280;
   const height = opts.height ?? 900;
   const timeoutMs = opts.timeoutMs ?? 30_000;
+  const enforcePublicEgress = opts.enforcePublicEgress === true;
+
+  if (enforcePublicEgress && !(await isAllowedScreenshotUrl(url))) {
+    throw new Error(
+      `Refusing to screenshot an unsafe URL (must be https to a public host): ${url}`
+    );
+  }
 
   const { launch } = await import("chrome-launcher");
   const chrome = await launch({
@@ -55,8 +99,30 @@ export async function captureScreenshot(
   try {
     const CDP = (await import("chrome-remote-interface")).default;
     client = await CDP({ port: chrome.port });
-    const { Page, Emulation } = client;
+    const { Page, Emulation, Fetch } = client;
     await Page.enable();
+    if (enforcePublicEgress && Fetch) {
+      await Fetch.enable({ patterns: [{ urlPattern: "*" }] });
+      Fetch.requestPaused(async (event: { requestId: string; request?: { url?: string } }) => {
+        const reqUrl = event.request?.url ?? "";
+        const allowed =
+          reqUrl.startsWith("data:") ||
+          reqUrl.startsWith("blob:") ||
+          (await isAllowedScreenshotUrl(reqUrl));
+        try {
+          if (allowed) {
+            await Fetch.continueRequest({ requestId: event.requestId });
+          } else {
+            await Fetch.failRequest({
+              requestId: event.requestId,
+              errorReason: "BlockedByClient"
+            });
+          }
+        } catch {
+          // Request may already have been cancelled or client closed.
+        }
+      });
+    }
     await Emulation.setDeviceMetricsOverride({
       width,
       height,

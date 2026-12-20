@@ -113,34 +113,60 @@ export function createWorkflowHandler(
       platform: opts.platform
     };
 
+    let cancelled = false;
+    let gen: ReturnType<typeof runWorkflow> | null = null;
+
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const enc = new TextEncoder();
-        const write = (chunk: string): void => {
-          controller.enqueue(enc.encode(chunk));
+        const write = (chunk: string): boolean => {
+          if (cancelled) return false;
+          try {
+            controller.enqueue(enc.encode(chunk));
+            return true;
+          } catch {
+            cancelled = true;
+            return false;
+          }
         };
         try {
-          const gen = runWorkflow(runOpts);
-          while (true) {
+          gen = runWorkflow(runOpts);
+          while (!cancelled) {
             const { value, done } = await gen.next();
+            if (cancelled) break;
             if (done) {
               write(formatSse("result", value));
               break;
             }
-            write(formatSse(null, value));
+            if (!write(formatSse(null, value))) {
+              break;
+            }
           }
         } catch {
-          write(
-            formatSse("error", {
-              message: "Workflow execution failed"
-            })
-          );
+          if (!cancelled) {
+            write(
+              formatSse("error", {
+                message: "Workflow execution failed"
+              })
+            );
+          }
         } finally {
-          controller.close();
+          if (!cancelled) {
+            try {
+              controller.close();
+            } catch {
+              // Controller already closed or errored.
+            }
+          }
         }
       },
-      cancel() {
-        // Request aborted — runWorkflow honours opts.signal.
+      async cancel() {
+        cancelled = true;
+        try {
+          await gen?.return(undefined as never);
+        } catch {
+          // Best-effort cleanup on client disconnect.
+        }
       }
     });
 

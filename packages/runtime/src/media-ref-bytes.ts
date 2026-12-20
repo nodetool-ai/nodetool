@@ -7,7 +7,10 @@ import {
 } from "@nodetool-ai/protocol";
 import { getNodeBuiltinSync } from "@nodetool-ai/config";
 import { assertLocalPathIsOwn, type Workspace } from "@nodetool-ai/runtime-core";
-import { fetchExternalMedia } from "./external-media-fetch.js";
+import {
+  fetchExternalMedia,
+  readBoundedResponseBytes
+} from "./external-media-fetch.js";
 import { encodeRawRgbaToPng } from "./image-codec.js";
 import { isNonEmptyString } from "@nodetool-ai/protocol";
 
@@ -355,9 +358,11 @@ export async function loadMediaRefBytes(
     // contract for "no bytes" either way.
     try {
       const response = await fetchExternalMedia(uri);
-      if (response.ok) {
-        return new Uint8Array(await response.arrayBuffer());
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return null;
       }
+      return await readBoundedResponseBytes(response);
     } catch {
       // fall through
     }

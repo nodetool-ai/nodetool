@@ -244,6 +244,18 @@ async function resolveUploadParams(
     typeof params["file_name"] === "string" && params["file_name"].length > 0
       ? params["file_name"]
       : null;
+  if (
+    explicitName !== null &&
+    (explicitName.includes("\0") ||
+      explicitName.includes("/") ||
+      explicitName.includes("\\") ||
+      explicitName === "." ||
+      explicitName === "..")
+  ) {
+    throw new Error(
+      `Invalid file_name '${explicitName}': must be a plain filename without path separators`
+    );
+  }
   // Derive a name from the handle's last path segment when none was supplied.
   const fromHandle = handle.split(/[/?#]/).filter(Boolean).pop() ?? "";
   const fileName = explicitName ?? (extOf(fromHandle) ? fromHandle : "upload.bin");

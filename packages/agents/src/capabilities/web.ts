@@ -883,11 +883,15 @@ const takeScreenshot: CapabilityExport = {
     // browser would otherwise render the host's metadata service and hand the
     // picture back. A local install trusts loopback already, and
     // screenshotting the app on localhost is the main reason to take one.
-    if (isAuthEnforced() && !isSafePublicHttpsUrl(url)) {
-      return {
-        error: `Refusing to screenshot an unsafe URL (must be https to a public host): ${url}`,
-        url
-      };
+    const authEnforced = isAuthEnforced();
+    if (authEnforced) {
+      const { isAllowedScreenshotUrl } = await import("./local-browser.js");
+      if (!(await isAllowedScreenshotUrl(url))) {
+        return {
+          error: `Refusing to screenshot an unsafe URL (must be https to a public host): ${url}`,
+          url
+        };
+      }
     }
 
     const browserUrl = process.env.BROWSER_URL;
@@ -929,7 +933,8 @@ const takeScreenshot: CapabilityExport = {
       const { captureScreenshot } = await import("./local-browser.js");
       const bytes = await captureScreenshot(url, {
         fullPage: params.full_page === true,
-        timeoutMs: 30_000
+        timeoutMs: 30_000,
+        enforcePublicEgress: authEnforced
       });
       const { persistBinaryOutput } = await import("../tools/binary-output.js");
       const persisted = await persistBinaryOutput(context, bytes, {

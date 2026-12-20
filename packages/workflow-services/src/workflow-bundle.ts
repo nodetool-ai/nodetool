@@ -22,7 +22,13 @@
  * (fflate + node:crypto) so it can be reused server-side and, later, in the UI.
  */
 import { createHash } from "node:crypto";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import {
+  strFromU8,
+  strToU8,
+  Unzip,
+  UnzipInflate,
+  zipSync
+} from "fflate";
 import { mimeTypeForPath } from "@nodetool-ai/protocol";
 import {
   collectWorkflowAssets,
@@ -220,31 +226,89 @@ const MAX_BUNDLE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MB
 /** Max number of entries in a bundle. */
 const MAX_BUNDLE_ENTRIES = 10_000;
 
-export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
-  // Bound decompression: `unzipSync` otherwise inflates every entry into memory
-  // with no size limit, so a small highly-compressible upload (a deflate run of
-  // zeros) can expand to tens of GB and OOM the whole server (decompression
-  // bomb). The filter runs per entry with the header-declared uncompressed size
-  // before that entry is inflated, so we reject over-budget archives up front.
-  let totalUncompressed = 0;
+function isSafeBundleAssetFileName(name: string): boolean {
+  if (
+    !name ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("\0") ||
+    name.includes("..")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function unzipBundleBounded(zipBytes: Uint8Array): Record<string, Uint8Array> {
+  const entries: Record<string, Uint8Array> = {};
+  let totalHeaderUncompressed = 0;
+  let totalActualUncompressed = 0;
   let entryCount = 0;
-  const entries = unzipSync(zipBytes, {
-    filter: (file) => {
-      entryCount += 1;
-      if (entryCount > MAX_BUNDLE_ENTRIES) {
-        throw new Error(
-          `Bundle rejected: too many entries (limit ${MAX_BUNDLE_ENTRIES})`
-        );
-      }
-      totalUncompressed += file.originalSize;
-      if (totalUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
-        throw new Error(
+  let failure: Error | null = null;
+
+  const uz = new Unzip((file) => {
+    if (failure) return;
+    entryCount += 1;
+    if (entryCount > MAX_BUNDLE_ENTRIES) {
+      failure = new Error(
+        `Bundle rejected: too many entries (limit ${MAX_BUNDLE_ENTRIES})`
+      );
+      return;
+    }
+    if (typeof file.originalSize === "number" && file.originalSize >= 0) {
+      totalHeaderUncompressed += file.originalSize;
+      if (totalHeaderUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
+        failure = new Error(
           `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
         );
+        return;
       }
-      return true;
     }
+    const chunks: Uint8Array[] = [];
+    let entryBytes = 0;
+    file.ondata = (err, data, final) => {
+      if (failure) return;
+      if (err) {
+        failure = err;
+        return;
+      }
+      if (data && data.byteLength > 0) {
+        totalActualUncompressed += data.byteLength;
+        entryBytes += data.byteLength;
+        if (totalActualUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
+          failure = new Error(
+            `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
+          );
+          file.terminate();
+          return;
+        }
+        chunks.push(data);
+      }
+      if (final) {
+        const merged = new Uint8Array(entryBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        entries[file.name] = merged;
+      }
+    };
+    file.start();
   });
+  uz.register(UnzipInflate);
+  uz.push(zipBytes, true);
+
+  if (failure) {
+    throw failure;
+  }
+  return entries;
+}
+
+export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
+  const entries = unzipBundleBounded(zipBytes);
 
   const manifestEntry = entries["manifest.json"];
   if (!manifestEntry) {
@@ -302,9 +366,13 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
   }
 
   const assets = new Map<string, Uint8Array>();
-  for (const [path, bytes] of Object.entries(entries)) {
-    if (path.startsWith("assets/")) {
-      assets.set(path.slice("assets/".length), bytes);
+  for (const [entryPath, bytes] of Object.entries(entries)) {
+    if (entryPath.startsWith("assets/")) {
+      const fileName = entryPath.slice("assets/".length);
+      if (!isSafeBundleAssetFileName(fileName)) {
+        throw new Error(`Invalid bundle asset path: ${entryPath}`);
+      }
+      assets.set(fileName, bytes);
     }
   }
   const thumbnail = entries["thumbnail.jpg"] ?? null;
@@ -386,6 +454,9 @@ export async function importWorkflowBundle(
       return;
     }
     const fileName = uri.slice(WORKFLOW_BUNDLE_SCHEME.length);
+    if (!isSafeBundleAssetFileName(fileName)) {
+      throw new Error(`Invalid bundle asset reference: ${uri}`);
+    }
     const bytes = bundle.assets.get(fileName);
     if (!bytes) {
       missing.add(fileName);
