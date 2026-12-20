@@ -472,8 +472,7 @@ export function useDirectGenJob(): UseDirectGenJobApi {
         }
         deleteTempUploads();
 
-        const asset = await useAssetStore.getState().get(finalAssetId);
-        const url = getAssetUrl(asset) ?? `asset://${finalAssetId}.png`;
+        const url = `asset://${finalAssetId}`;
         const sketchState = editor.getState();
         const currentLayer = sketchState.document.layers.find(
           (l) => l.id === layerId

@@ -39,7 +39,7 @@ const formatEta = (seconds: number, locale: string): string => {
     unit: "minute",
     unitDisplay: "short"
   });
-  return `${minuteFormatter.format(Math.round(seconds / 60))} ${secondFormatter.format(seconds % 60)}`;
+  return `${minuteFormatter.format(Math.floor(seconds / 60))} ${secondFormatter.format(seconds % 60)}`;
 };
 
 const IndexingProgress = memo(function IndexingProgress({
@@ -65,7 +65,7 @@ const IndexingProgress = memo(function IndexingProgress({
 
   return (
     <ProgressBar
-      value={(current / total) * 100}
+      value={total > 0 ? (current / total) * 100 : 0}
       label={label}
       showValue={false}
       size="small"

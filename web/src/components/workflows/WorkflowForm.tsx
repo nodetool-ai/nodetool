@@ -77,16 +77,7 @@ const WorkflowForm = ({ workflow, onClose, availableTags = [] }: WorkflowFormPro
     (state) => state.addNotification
   );
   const theme = useTheme();
-  // Re-sync local form state only when a *different* workflow is opened — not on
-  // every new `workflow` reference. The parent selector builds this prop via
-  // `getWorkflow()`, which returns a fresh object on every store update, so
-  // depending on the object identity would reset the form (wiping in-progress
-  // edits) before the autosave round-trips.
   const workflowId = workflow?.id;
-  useEffect(() => {
-    setLocalWorkflow(workflow);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowId]);
 
   // Merge default suggestions with available tags from existing workflows
   const tagOptions = useMemo(() => {
@@ -138,6 +129,22 @@ const WorkflowForm = ({ workflow, onClose, availableTags = [] }: WorkflowFormPro
   // running side effects inside the state updater.
   const latestRef = useRef(localWorkflow);
   latestRef.current = localWorkflow;
+
+  // Re-sync local form state only when a *different* workflow is opened — not on
+  // every new `workflow` reference. Flush any pending debounced autosave and
+  // clear edited keys when switching away from a workflow.
+  useEffect(() => {
+    setLocalWorkflow(workflow);
+    editedRef.current = new Set();
+    return () => {
+      debouncedPersist.cancel();
+      if (pendingRef.current) {
+        persist(pendingRef.current);
+      }
+      editedRef.current = new Set();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflowId]);
 
   // Flush a pending debounced save if the form unmounts before it fires (e.g.
   // the user types then immediately closes the panel/modal).

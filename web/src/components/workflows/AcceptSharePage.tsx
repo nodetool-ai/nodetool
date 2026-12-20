@@ -9,12 +9,12 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  AlertBanner,
   EditorButton,
   FlexColumn,
   LoadingSpinner,
   SPACING
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import { useAcceptShare } from "../../serverState/useWorkflowSharing";
 
 const AcceptSharePage = () => {
@@ -44,11 +44,17 @@ const AcceptSharePage = () => {
       gap={SPACING.lg}
       sx={{ width: "100%", height: "100%", p: SPACING.xxxl }}
     >
-      {accept.isError ? (
+      {!token || accept.isError ? (
         <>
-          <AlertBanner severity="error">
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: t("pass3_36.workflows.acceptShare.invalidLink"),
+              errorText: accept.error?.message
+            }}
+          >
             {t("pass3_36.workflows.acceptShare.invalidLink")}
-          </AlertBanner>
+          </ErrorBanner>
           <EditorButton variant="outlined" onClick={() => navigate("/editor")}>
             {t("pass3_36.workflows.acceptShare.goToEditor")}
           </EditorButton>

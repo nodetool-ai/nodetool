@@ -43,6 +43,7 @@ import {
   type WorkerTarget
 } from "../../hooks/useWorkers";
 import WorkerProfilesDialog from "./WorkerProfilesDialog";
+import ErrorBanner from "../support/ErrorBanner";
 import WorkerApiKeySetup from "./WorkerApiKeySetup";
 
 /**
@@ -1065,14 +1066,17 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
       />
       <FlexColumn className="workers-body" gap={0}>
         {error && (
-          <AlertBanner
-            severity="error"
-            compact
+          <ErrorBanner
             onClose={() => setError(null)}
+            report={{
+              source: "operation-failure",
+              summary: t("screens4_8.workers.list.title"),
+              errorText: error
+            }}
             sx={{ mt: SPACING.md }}
           >
             {error}
-          </AlertBanner>
+          </ErrorBanner>
         )}
 
         {orphanWarning && (
@@ -1104,6 +1108,22 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
             <FlexRow justify="center" sx={{ py: SPACING.xl }}>
               <LoadingSpinner size="small" />
             </FlexRow>
+          ) : instancesQuery.isError ? (
+            <ErrorBanner
+              onRetry={() => void instancesQuery.refetch()}
+              report={{
+                source: "operation-failure",
+                summary: t("screens4_8.workers.list.title"),
+                errorText:
+                  instancesQuery.error instanceof Error
+                    ? instancesQuery.error.message
+                    : String(instancesQuery.error)
+              }}
+            >
+              {instancesQuery.error instanceof Error
+                ? instancesQuery.error.message
+                : t("common.error")}
+            </ErrorBanner>
           ) : shownInstances.length === 0 ? (
             hasProfiles ? (
               <EmptyState

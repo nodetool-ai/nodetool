@@ -8,6 +8,7 @@ import {
 } from "../ui_primitives";
 import StopCircleIcon from "@mui/icons-material/StopCircle";
 import { useWorkers } from "../../hooks/useWorkers";
+import { useNotificationStore } from "../../stores/NotificationStore";
 
 /**
  * Status-bar attached-worker indicator. Renders only when the local NodeTool
@@ -18,6 +19,7 @@ import { useWorkers } from "../../hooks/useWorkers";
 const WorkerStatusIndicator: React.FC = () => {
   const { t } = useTranslation();
   const { activeWorker, stop } = useWorkers();
+  const addNotification = useNotificationStore((state) => state.addNotification);
   const [stopping, setStopping] = useState(false);
 
   const handleStop = useCallback(async () => {
@@ -25,10 +27,17 @@ const WorkerStatusIndicator: React.FC = () => {
     setStopping(true);
     try {
       await stop(activeWorker.id);
+    } catch (error) {
+      addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: error instanceof Error ? error.message : String(error)
+      });
     } finally {
       setStopping(false);
     }
-  }, [activeWorker, stop]);
+  }, [activeWorker, stop, addNotification]);
 
   if (!activeWorker) {
     return null;

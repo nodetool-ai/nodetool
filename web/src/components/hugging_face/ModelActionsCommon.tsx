@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Tooltip, EditorButton, SPACING, getSpacingPx } from "../ui_primitives";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../config/constants";
+import { resolveStaticMediaUri } from "../../utils/resolveMediaUri";
 import huggingfaceColorIcon from "../../icons/providers/huggingface-color.svg";
 
 export const ModelShowInExplorerButton: React.FC<{
@@ -21,6 +22,7 @@ export const ModelShowInExplorerButton: React.FC<{
           density="compact"
           onClick={onClick}
           disabled={disabled}
+          aria-label={t("screen_models.huggingFace.showInFileExplorer")}
           sx={{ minWidth: "auto", padding: getSpacingPx(SPACING.sm) }}
         >
           <FolderIcon />
@@ -77,9 +79,10 @@ export const OllamaLink: React.FC<{
         className="model-external-link-icon ollama-link"
         target="_blank"
         rel="noopener noreferrer"
+        onClick={(e: React.MouseEvent) => e.stopPropagation()}
       >
         <img
-          src="/ollama.png"
+          src={resolveStaticMediaUri("/ollama.png") ?? undefined}
           alt={t("screen_models.huggingFace.ollamaLogoAlt")}
           style={{
             width: "1.25em",

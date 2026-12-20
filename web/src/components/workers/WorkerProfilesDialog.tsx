@@ -477,7 +477,11 @@ const WorkerProfilesDialog: React.FC<WorkerProfilesDialogProps> = ({
               helperText={
                 target === "runpod"
                   ? t("screens4_8.workers.profiles.runpodGpuIdHelp")
-                  : t("screens4_8.workers.profiles.vastGpuIdHelp")
+                  : target === "verda"
+                    ? t("screens4_8.workers.profiles.verdaGpuIdHelp", {
+                        defaultValue: "Verda instance type (e.g. 1L40S.20V)"
+                      })
+                    : t("screens4_8.workers.profiles.vastGpuIdHelp")
               }
               fullWidth
               compact

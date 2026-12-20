@@ -16,11 +16,13 @@ import {
   EditorButton,
   FlexColumn,
   FlexRow,
+  LoadingSpinner,
   Text,
   BORDER_RADIUS,
   SPACING,
   TYPOGRAPHY
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import { trpc } from "../../lib/trpc";
 
 /** What installing and importing a sandbox pack means, in the design's words. */
@@ -95,6 +97,24 @@ const SandboxPackDisclosure = ({ packName }: { packName: string }) => {
             : t("i18n-next72.packages.sandboxPackDisclosure.viewDocumentation")}
         </EditorButton>
       </FlexRow>
+      {showDocs && docsQuery.isLoading && <LoadingSpinner size="small" />}
+      {showDocs && docsQuery.isError && (
+        <ErrorBanner
+          onRetry={() => void docsQuery.refetch()}
+          report={{
+            source: "operation-failure",
+            summary: `Failed to load documentation for ${packName}`,
+            errorText:
+              docsQuery.error instanceof Error
+                ? docsQuery.error.message
+                : String(docsQuery.error)
+          }}
+        >
+          {docsQuery.error instanceof Error
+            ? docsQuery.error.message
+            : t("common.error")}
+        </ErrorBanner>
+      )}
       {showDocs && docsQuery.data === null && (
         <Text size="small" color="secondary">
           {t("i18n-next72.packages.sandboxPackDisclosure.noDocumentation")}

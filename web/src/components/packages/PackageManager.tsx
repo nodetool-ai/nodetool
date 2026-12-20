@@ -247,7 +247,7 @@ function PackageManager() {
             px: { xs: SPACING.md, sm: SPACING.xl }
           }}
         >
-          {model.isSoftware && (
+          {model.isSoftware && !model.notice && (
             <FlexRow
               gap={SPACING.md}
               align="center"
@@ -389,9 +389,11 @@ function PackageManager() {
             <AlertBanner severity="warning">{model.warning}</AlertBanner>
           )}
 
-          {model.notice ? (
+          {model.notice && (
             <AlertBanner severity="info">{model.notice}</AlertBanner>
-          ) : model.isThirdParty ? (
+          )}
+
+          {model.isThirdParty ? (
             <PackagesMenu />
           ) : model.rows.length > 0 ? (
             <FlexColumn gap={SPACING.md}>
