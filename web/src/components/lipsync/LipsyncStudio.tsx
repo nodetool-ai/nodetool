@@ -258,7 +258,7 @@ export default function LipsyncStudio() {
               report={{
                 source: "operation-failure",
                 summary: "Lipsync render failed",
-                errorText: state.error
+                errorText: state.error ?? undefined
               }}
             >
               {t("lipsync.failed", { reason: state.error })}

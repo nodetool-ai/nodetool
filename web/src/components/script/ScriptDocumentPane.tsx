@@ -860,6 +860,9 @@ const ScriptDocumentPane = ({
   const [sendAnchor, setSendAnchor] = useState<HTMLElement | null>(null);
   const { assemble, assembling, error: assembleError } =
     useAssembleScriptTimeline();
+  const [dismissedAssembleError, setDismissedAssembleError] = useState<
+    string | null
+  >(null);
   const { exportAudio, exporting: exportingAudio } =
     useScriptAudioExport(scriptId);
 
@@ -1203,10 +1206,10 @@ const ScriptDocumentPane = ({
         </ErrorBanner>
       )}
 
-      {!readOnly && assembleError && (
+      {!readOnly && assembleError && assembleError !== dismissedAssembleError && (
         <ErrorBanner
           compact
-          onDismiss={() => setAssembleError(null)}
+          onDismiss={() => setDismissedAssembleError(assembleError)}
           sx={{ marginX: SPACING.md }}
           report={{
             source: "operation-failure",
