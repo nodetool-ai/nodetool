@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { useRunContent, useRuns } from "../../serverState/useRuns";
@@ -111,7 +111,7 @@ export default function AppRunHistory({
   const { openRunInspection } = useRunInspection();
   const openTab = useWorkspaceTabsStore((state) => state.openForegroundTab);
   const [pageIndex, setPageIndex] = useState(0);
-  React.useEffect(() => {
+  useEffect(() => {
     setPageIndex(0);
   }, [instanceId]);
   const records = history.data?.pages[pageIndex]?.runs ?? [];

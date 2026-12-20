@@ -44,6 +44,7 @@ import {
 } from "../../hooks/useWorkers";
 import WorkerProfilesDialog from "./WorkerProfilesDialog";
 import ErrorBanner from "../support/ErrorBanner";
+import ReportBugButton from "../support/ReportBugButton";
 import WorkerApiKeySetup from "./WorkerApiKeySetup";
 
 /**
@@ -1066,17 +1067,23 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
       />
       <FlexColumn className="workers-body" gap={0}>
         {error && (
-          <ErrorBanner
+          <AlertBanner
+            severity="error"
+            compact
             onClose={() => setError(null)}
-            report={{
-              source: "operation-failure",
-              summary: t("screens4_8.workers.list.title"),
-              errorText: error
-            }}
+            action={
+              <ReportBugButton
+                context={{
+                  source: "operation-failure",
+                  summary: t("screens4_8.workers.list.title"),
+                  errorText: error
+                }}
+              />
+            }
             sx={{ mt: SPACING.md }}
           >
             {error}
-          </ErrorBanner>
+          </AlertBanner>
         )}
 
         {orphanWarning && (

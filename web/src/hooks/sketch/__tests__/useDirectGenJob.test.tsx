@@ -394,7 +394,7 @@ describe("a result that lands mid-edit", () => {
 
     const state = useSketchStore.getState();
     const landed = state.document.layers.find((layer) => layer.id === layerId);
-    expect(landed?.imageReference?.uri).toBe("https://x.test/asset-heron.png");
+    expect(landed?.imageReference?.uri).toBe("asset://asset-heron");
     expect(state.history).toHaveLength(historyLength);
     expect(state.selectedLayerIds).toEqual([layerId, otherId]);
     expect(state.toolSettings.brush.size).toBe(77);
@@ -470,7 +470,7 @@ describe("a result that lands after a tab switch", () => {
     const landed = own.editor
       .getState()
       .document.layers.find((layer) => layer.id === layerId);
-    expect(landed?.imageReference?.uri).toBe("https://x.test/asset-heron.png");
+    expect(landed?.imageReference?.uri).toBe("asset://asset-heron");
     expect(own.session.getState().bindings[layerId]?.status).not.toBe(
       "generating"
     );
