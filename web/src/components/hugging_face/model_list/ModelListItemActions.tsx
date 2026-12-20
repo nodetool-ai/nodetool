@@ -109,7 +109,7 @@ export const ModelListItemActions: React.FC<ModelListItemActionsProps> = ({
       {downloaded && !onSelect && (
         <Tooltip
           title={
-            handleShowInExplorer && !isProduction && isElectron
+            handleShowInExplorer && isElectron
               ? t("i18n-next29.actions.showInExplorer")
               : t("i18n-next29.actions.downloaded")
           }

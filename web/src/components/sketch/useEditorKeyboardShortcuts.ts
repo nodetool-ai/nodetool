@@ -232,15 +232,31 @@ export function useEditorKeyboardShortcuts(
       }
     };
 
+    const blurHandler = (): void => {
+      shiftHeldRef.current = false;
+      const hadArrowHeld = anyArrowHeld();
+      heldArrowsRef.current = {
+        ArrowUp: false,
+        ArrowDown: false,
+        ArrowLeft: false,
+        ArrowRight: false
+      };
+      if (hadArrowHeld) {
+        stopNudgeLoop();
+      }
+    };
+
     // Not on the dispatcher: this is the sketch editor's own action registry —
     // capture phase (to beat the canvas), keyup for arrow-nudge batching, and a
     // suspend flag the store has no equivalent for.
     window.addEventListener("keydown", keydownHandler, true);
     window.addEventListener("keyup", keyupHandler, true);
+    window.addEventListener("blur", blurHandler);
 
     return () => {
       window.removeEventListener("keydown", keydownHandler, true);
       window.removeEventListener("keyup", keyupHandler, true);
+      window.removeEventListener("blur", blurHandler);
       if (nudgeRafRef.current !== null) {
         cancelAnimationFrame(nudgeRafRef.current);
         nudgeRafRef.current = null;

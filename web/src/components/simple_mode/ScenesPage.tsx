@@ -23,6 +23,7 @@ import {
 } from "../ui_primitives";
 import ProjectDocumentCard from "../projects/ProjectDocumentCard";
 import StartSection, { START_CARD_GRID_SX } from "../projects/StartSection";
+import ErrorBanner from "../support/ErrorBanner";
 import { useNewDocumentCatalog } from "../workspace/newDocumentCatalog";
 import { useGuidedFlowStarters } from "../workspace/useGuidedFlowStarters";
 import type { ProjectDocument } from "../projects/projectStatus";
@@ -136,6 +137,17 @@ const ScenesPage = () => {
         >
           {documents.isLoading ? (
             <LoadingSpinner />
+          ) : documents.isError ? (
+            <ErrorBanner
+              onRetry={() => void documents.refetch()}
+              report={{
+                source: "operation-failure",
+                summary: t("simple_entry.scenes.title"),
+                errorText: documents.error?.message
+              }}
+            >
+              {documents.error?.message ?? t("common.error")}
+            </ErrorBanner>
           ) : scenes.length === 0 ? (
             <FlexColumn align="center">
               <EmptyState
@@ -153,7 +165,6 @@ const ScenesPage = () => {
                   document={d}
                   sourceProjectId={projectId ?? ""}
                   onOpen={openUse}
-                  onRename={() => undefined}
                   actions={
                     <>
                       <EditorButton

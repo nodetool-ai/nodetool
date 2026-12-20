@@ -74,8 +74,12 @@ const QuotaDialog: React.FC<QuotaDialogProps> = ({
   const [tokens, setTokens] = useState(toField(initial.token_limit));
   const [media, setMedia] = useState(toField(initial.media_usd_limit));
 
+  const prevOpenRef = React.useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
     setFollowDefault(usesDefault ?? false);
     setPeriod(initial.period);
     setTokens(toField(initial.token_limit));

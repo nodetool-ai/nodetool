@@ -5,7 +5,13 @@ import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Asset } from "../../stores/ApiTypes";
-import { LoadingSpinner, ScrollArea } from "../ui_primitives";
+import {
+  LoadingSpinner,
+  ScrollArea,
+  SPACING,
+  getSpacingPx
+} from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import MarkdownRenderer from "../../utils/MarkdownRenderer";
 import { previewKind } from "../../utils/assetLanguage";
 
@@ -19,10 +25,10 @@ interface TextViewerProps {
 const styles = (theme: Theme) =>
   css({
     "&.text-viewer": {
-      width: "calc(90vw - 200px)",
+      width: "100%",
       height: "calc(90vh - 120px)",
-      padding: "2em 1em 4em 1em",
-      margin: "2em 1em 1em 8em",
+      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.lg)}`,
+      margin: `${getSpacingPx(SPACING.xl)} auto`,
       maxWidth: "1000px",
       backgroundColor: theme.vars.palette.background.paper
     },
@@ -36,20 +42,27 @@ const styles = (theme: Theme) =>
     },
     ".progress": {
       position: "absolute",
-      top: "2em",
-      left: "2em"
+      top: getSpacingPx(SPACING.xl),
+      left: getSpacingPx(SPACING.xl)
     }
   });
 
-const TextViewer: React.FC<TextViewerProps> = ({ asset }) => {
+const TextViewer: React.FC<TextViewerProps> = ({ asset, url }) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const kind = previewKind(asset ?? {});
+  const textUrl = asset?.get_url || url;
 
-  const { data: document } = useQuery({
-    queryKey: ["asset-text", asset?.get_url],
+  const {
+    data: document,
+    isLoading,
+    isError,
+    error,
+    refetch
+  } = useQuery({
+    queryKey: ["asset-text", textUrl],
     queryFn: async () => {
-      const response = await fetch(asset!.get_url!);
+      const response = await fetch(textUrl!);
       if (!response.ok) {
         throw new Error(
           t("i18n-next68.assetViewer.textViewer.fetchFailed", {
@@ -59,18 +72,33 @@ const TextViewer: React.FC<TextViewerProps> = ({ asset }) => {
       }
       return response.text();
     },
-    enabled: !!asset?.get_url,
+    enabled: !!textUrl,
     staleTime: Infinity
   });
 
   return (
     <ScrollArea className="output text-viewer" css={styles(theme)} direction="vertical">
-      {!document && <LoadingSpinner className="progress" />}
-      {document && kind === "markdown" ? (
-        <MarkdownRenderer content={document} fillContainer />
-      ) : (
-        <pre>{document}</pre>
+      {isLoading && <LoadingSpinner className="progress" />}
+      {isError && (
+        <ErrorBanner
+          onRetry={() => void refetch()}
+          report={{
+            source: "operation-failure",
+            summary: t("i18n-next68.assetViewer.textViewer.fetchFailed", {
+              status: ""
+            }),
+            errorText: error instanceof Error ? error.message : String(error)
+          }}
+        >
+          {error instanceof Error ? error.message : String(error)}
+        </ErrorBanner>
       )}
+      {document !== undefined &&
+        (kind === "markdown" ? (
+          <MarkdownRenderer content={document} fillContainer />
+        ) : (
+          <pre>{document}</pre>
+        ))}
     </ScrollArea>
   );
 };

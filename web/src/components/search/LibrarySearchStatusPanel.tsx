@@ -95,8 +95,8 @@ function formatEmbeddingSpace(
 
 const LibrarySearchStatusPanel: React.FC = () => {
   const { t } = useTranslation();
-  const { status, isLoading, isError } = useLibrarySearchStatus(true);
-  const { rebuild, isPending: rebuilding } = useLibrarySearchRebuild();
+  const { status, isLoading, isError, refetch } = useLibrarySearchStatus(true);
+  const { rebuild, isPending: rebuilding, error: rebuildError } = useLibrarySearchRebuild();
   const { setUp, isPending: settingUp, error: setupError } = useLibrarySearchSetup();
 
   const rebuildAll = useCallback(() => void rebuild("all"), [rebuild]);
@@ -113,7 +113,10 @@ const LibrarySearchStatusPanel: React.FC = () => {
   }
   if (isError || !status) {
     return (
-      <ErrorBanner report={{ source: "operation-failure", summary: "Library search status failed to load" }}>
+      <ErrorBanner
+        onRetry={() => void refetch()}
+        report={{ source: "operation-failure", summary: "Library search status failed to load" }}
+      >
         {t("librarySearch.status.loadFailed")}
       </ErrorBanner>
     );
@@ -210,6 +213,18 @@ const LibrarySearchStatusPanel: React.FC = () => {
             }}
           >
             {setupError}
+          </ErrorBanner>
+        )}
+
+        {rebuildError && (
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "Library search rebuild failed",
+              errorText: rebuildError
+            }}
+          >
+            {rebuildError}
           </ErrorBanner>
         )}
 

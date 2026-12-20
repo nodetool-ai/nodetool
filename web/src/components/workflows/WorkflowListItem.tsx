@@ -75,7 +75,6 @@ const WorkflowListItem: React.FC<WorkflowListItemProps> = ({
   const { t, i18n } = useTranslation();
   const openContextMenu = useContextMenuStore((state) => state.openContextMenu);
   const setActions = useWorkflowActionsStore((state) => state.setActions);
-  const clearActions = useWorkflowActionsStore((state) => state.clearActions);
   const showGraphPreview = useShowGraphPreview();
   const isFavorite = useIsWorkflowFavorite(workflow.id);
   const { toggleFavorite } = useFavoriteWorkflowActions();
@@ -168,15 +167,11 @@ const WorkflowListItem: React.FC<WorkflowListItemProps> = ({
     []
   );
 
-  useEffect(() => {
-    setActions({ onEdit, onDuplicate: onDuplicateWorkflow, onDelete, onOpenAsApp });
-    return () => clearActions();
-  }, [setActions, clearActions, onEdit, onDuplicateWorkflow, onDelete, onOpenAsApp]);
-
   const handleContextMenu = useCallback(
     (event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      setActions({ onEdit, onDuplicate: onDuplicateWorkflow, onDelete, onOpenAsApp });
       openContextMenu(
         "workflow-context-menu",
         workflow.id,
@@ -190,7 +185,15 @@ const WorkflowListItem: React.FC<WorkflowListItemProps> = ({
         workflow
       );
     },
-    [openContextMenu, workflow]
+    [
+      setActions,
+      onEdit,
+      onDuplicateWorkflow,
+      onDelete,
+      onOpenAsApp,
+      openContextMenu,
+      workflow
+    ]
   );
 
   // Build tooltip content from description, tags, and graph preview (only in list mode)

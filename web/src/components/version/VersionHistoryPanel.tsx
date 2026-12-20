@@ -10,7 +10,9 @@ import { VersionDiff } from "./VersionDiff";
 import { GraphVisualDiff } from "./GraphVisualDiff";
 import { WorkflowGraphPreview } from "./WorkflowGraphPreview";
 import { useVersionHistoryStore, SaveType } from "../../stores/VersionHistoryStore";
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { useWorkflowVersions } from "../../serverState/useWorkflowVersions";
+import ErrorBanner from "../support/ErrorBanner";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { computeGraphDiff, GraphDiff } from "../../utils/graphDiff";
 import { WorkflowVersion, Graph } from "../../stores/ApiTypes";
@@ -197,6 +199,12 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
         }
       } catch (error) {
         console.error("Failed to delete version:", error);
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: error instanceof Error ? error.message : String(error)
+        });
       }
     }
     setDeleteDialogOpen(false);
@@ -224,6 +232,12 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
         setHistoryPanelOpen(false);
       } catch (error) {
         console.error("Failed to restore version:", error);
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: error instanceof Error ? error.message : String(error)
+        });
       }
     },
     [
@@ -291,12 +305,15 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
         }}
       >
         <PanelHeader title={t("versionHistory.title")} onClose={onClose} />
-        <EmptyState
-          variant="error"
-          size="small"
-          title={t("versionHistory.loadError")}
-          description={String(error)}
-        />
+        <ErrorBanner
+          report={{
+            source: "operation-failure",
+            summary: t("versionHistory.loadError"),
+            errorText: String(error)
+          }}
+        >
+          {t("versionHistory.loadError")}: {String(error)}
+        </ErrorBanner>
       </FlexColumn>
     );
   }

@@ -58,20 +58,28 @@ export const useSetAssetFavorite = (): ((
       Promise.all(
         assetIds.map((id) => trpcClient.assets.update.mutate({ id, favorite }))
       ),
-    onMutate: ({ assetIds, favorite }) => {
+    onMutate: async ({ assetIds, favorite }) => {
+      await queryClient.cancelQueries({ queryKey: ["assets"] });
+      const previous = queryClient.getQueriesData({ queryKey: ["assets"] });
       const ids = new Set(assetIds);
       queryClient.setQueriesData({ queryKey: ["assets"] }, (data: unknown) =>
         withFavorite(data, ids, favorite)
       );
+      return { previous };
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["assets"] }),
-    onError: (error: Error) => {
+    onError: (error: Error, _variables, context) => {
+      if (context?.previous) {
+        for (const [queryKey, data] of context.previous) {
+          queryClient.setQueryData(queryKey, data);
+        }
+      }
       console.error("Failed to update favorites", error);
       addNotification({
         type: "error",
         alert: true,
         content: "Could not update favorites.",
-        dismissable: false
+        dismissable: true
       });
     }
   });

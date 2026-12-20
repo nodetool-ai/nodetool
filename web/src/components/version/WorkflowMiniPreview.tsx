@@ -195,6 +195,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
   const theme = useTheme();
+  const gridPatternId = React.useId();
 
   // Keyed on the graph, not the workflow: a list re-fetch hands every row a
   // new workflow object with the same graph, and the layering below is O(n).
@@ -297,7 +298,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
         <defs>
           {/* Faint dot grid — gives the schematic a node-editor minimap feel */}
           <pattern
-            id="miniPreviewGrid"
+            id={gridPatternId}
             width={GRID_SIZE}
             height={GRID_SIZE}
             patternUnits="userSpaceOnUse"
@@ -317,7 +318,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
           y={0}
           width={viewBoxWidth}
           height={viewBoxHeight}
-          fill="url(#miniPreviewGrid)"
+          fill={`url(#${gridPatternId})`}
         />
 
         {/* Render edges first (behind nodes) */}

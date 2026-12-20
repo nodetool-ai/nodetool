@@ -320,7 +320,18 @@ const KeyboardShortcutsView: React.FC<KeyboardShortcutsViewProps> = ({
     if (!listenToPhysicalKeyboard) {
       return;
     }
+    const isInteractiveFocus = (target: EventTarget | null): boolean =>
+      target instanceof Element &&
+      Boolean(
+        target.closest(
+          "button, a, input, textarea, select, [role='tab'], [role='button'], [contenteditable='true']"
+        )
+      );
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isInteractiveFocus(event.target)) {
+        return;
+      }
       if (event.key !== "Escape" && event.key !== "Tab") {
         event.preventDefault();
       }
@@ -329,6 +340,9 @@ const KeyboardShortcutsView: React.FC<KeyboardShortcutsViewProps> = ({
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
+      if (isInteractiveFocus(event.target)) {
+        return;
+      }
       if (event.key !== "Escape" && event.key !== "Tab") {
         event.preventDefault();
       }

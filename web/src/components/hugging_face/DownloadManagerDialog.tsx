@@ -85,7 +85,6 @@ const DownloadManagerDialog: React.FC = () => {
         )}
         {isLocalhost &&
           isFileExplorerAvailable() &&
-          !isProduction &&
           isElectron && (
             <>
               <Divider />

@@ -156,9 +156,7 @@ describe("an upload that lands after a tab switch", () => {
     await expect(placed).resolves.toBe(true);
     const document = tab.editor.getState().document;
     expect(document.setup?.stage).toBe("done");
-    expect(document.layers[0].imageReference?.uri).toBe(
-      "https://example.test/asset-1.png"
-    );
+    expect(document.layers[0].imageReference?.uri).toBe("asset://asset-1");
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
 });

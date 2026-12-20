@@ -18,7 +18,7 @@ export const useAssetUpdate = () => {
         type: "info",
         alert: true,
         content: `${updates.length > 1 ? "Assets" : "Asset"} updated!`,
-        dismissable: false,
+        dismissable: true,
       });
     },
     onError: (err) => {
@@ -27,7 +27,7 @@ export const useAssetUpdate = () => {
         type: "error",
         alert: true,
         content: "Error updating asset.",
-        dismissable: false,
+        dismissable: true,
       });
     },
     onSettled: () => {

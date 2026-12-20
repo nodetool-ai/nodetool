@@ -369,7 +369,7 @@ export const useAssets = () => {
         type: "error",
         alert: true,
         content,
-        dismissable: false
+        dismissable: true
       });
     },
     [addNotification]

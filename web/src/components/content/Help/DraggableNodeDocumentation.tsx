@@ -132,7 +132,7 @@ const DraggableNodeDocumentation: React.FC<DraggableNodeDocumentationProps> = ({
       {return (
         <div className="warning">
           {nodeType} <br />
-          <span style={{ color: theme.vars.palette.grey[100] }}>
+          <span style={{ color: theme.vars.palette.text.secondary }}>
             {t("i18n-next113.help.nodeDoesNotExist")}
           </span>
           <EditorButton
