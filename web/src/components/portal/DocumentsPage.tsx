@@ -32,6 +32,7 @@ import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
 import KeyboardArrowDownOutlinedIcon from "@mui/icons-material/KeyboardArrowDownOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
+import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
 import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import ViewListOutlinedIcon from "@mui/icons-material/ViewListOutlined";
@@ -43,6 +44,10 @@ import {
 import { useAuth } from "../../stores/useAuth";
 import { useProjects } from "../../hooks/useProjects";
 import { trpc } from "../../trpc/client";
+import {
+  CANVAS_MIME_TYPE,
+  canvasDisplayTitle
+} from "../creative_canvas/canvasPersistence";
 import ErrorBanner from "../support/ErrorBanner";
 import OpenMenu from "../workspace/OpenMenu";
 import { openPageTab } from "../workspace/openPageTab";
@@ -162,6 +167,7 @@ type DocumentViewMode = "grid" | "list";
 
 export type DocumentCategory =
   | "all"
+  | "canvas"
   | "storyboard"
   | "timeline"
   | "workflow"
@@ -174,7 +180,7 @@ export type DocumentCategory =
 
 type ConcreteDocumentCategory = Exclude<DocumentCategory, "all">;
 
-type DocumentTabType = ProjectDocument["type"] | "model3d" | "svg";
+type DocumentTabType = ProjectDocument["type"] | "model3d" | "svg" | "canvas";
 
 interface UnifiedDocumentItem {
   key: string;
@@ -189,6 +195,7 @@ interface UnifiedDocumentItem {
 
 const CATEGORY_ORDER: readonly DocumentCategory[] = [
   "all",
+  "canvas",
   "storyboard",
   "timeline",
   "workflow",
@@ -202,6 +209,8 @@ const CATEGORY_ORDER: readonly DocumentCategory[] = [
 
 const categoryForType = (type: DocumentTabType): ConcreteDocumentCategory => {
   switch (type) {
+    case "canvas":
+      return "canvas";
     case "storyboard":
       return "storyboard";
     case "timeline":
@@ -229,6 +238,8 @@ const categoryLabel = (category: DocumentCategory, t: TFunction): string => {
   switch (category) {
     case "all":
       return t("portal.documentsPage.filters.all", "All");
+    case "canvas":
+      return t("portal.documentsPage.filters.canvases", "Canvases");
     case "storyboard":
       return t("portal.documentsPage.filters.storyboards", "Storyboards");
     case "timeline":
@@ -252,6 +263,8 @@ const categoryLabel = (category: DocumentCategory, t: TFunction): string => {
 
 const typeBadgeLabel = (type: DocumentTabType, t: TFunction): string => {
   switch (type) {
+    case "canvas":
+      return t("portal.documentsPage.types.canvas", "Canvas");
     case "storyboard":
       return t("portal.documentsPage.types.storyboard", "Storyboard");
     case "timeline":
@@ -279,6 +292,8 @@ const typeBadgeLabel = (type: DocumentTabType, t: TFunction): string => {
 
 const documentTypeIcon = (type: DocumentTabType) => {
   switch (type) {
+    case "canvas":
+      return <SpaceDashboardOutlinedIcon />;
     case "storyboard":
       return <DashboardOutlinedIcon />;
     case "timeline":
@@ -443,6 +458,14 @@ const DocumentsPageInternal = () => {
     },
     { enabled: queryEnabled, staleTime: STALE_TIME_MS, retry: false }
   );
+  const canvasesQuery = trpc.assets.list.useQuery(
+    {
+      content_type: CANVAS_MIME_TYPE,
+      project_id: projectId ?? "",
+      page_size: ASSET_DOCUMENT_LIMIT
+    },
+    { enabled: queryEnabled, staleTime: STALE_TIME_MS, retry: false }
+  );
 
   const allDocuments = useMemo<UnifiedDocumentItem[]>(() => {
     const seen = new Set<string>();
@@ -502,17 +525,37 @@ const DocumentsPageInternal = () => {
       });
     }
 
+    for (const asset of canvasesQuery.data?.assets ?? []) {
+      const key = `canvas:${asset.id}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      items.push({
+        key,
+        ref: asset.id,
+        tabType: "canvas",
+        category: "canvas",
+        name: canvasDisplayTitle(asset.name),
+        summary: "",
+        updatedAt: asset.updated_at ?? asset.created_at ?? "",
+        progress: null
+      });
+    }
+
     items.sort((a, b) => timeValue(b.updatedAt) - timeValue(a.updatedAt));
     return items;
   }, [
     documentsQuery.data?.documents,
     modelsQuery.data?.assets,
-    svgsQuery.data?.assets
+    svgsQuery.data?.assets,
+    canvasesQuery.data?.assets
   ]);
 
   const counts = useMemo<Record<DocumentCategory, number>>(() => {
     const next: Record<DocumentCategory, number> = {
       all: allDocuments.length,
+      canvas: 0,
       storyboard: 0,
       timeline: 0,
       workflow: 0,

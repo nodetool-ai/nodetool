@@ -16,6 +16,7 @@ import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
@@ -44,6 +45,7 @@ import { useTextDocumentImport } from "../../serverState/useTextDocumentTransfer
 import { useGoogleDocImportStore } from "../../stores/GoogleDocImportStore";
 import { queryClient } from "../../queryClient";
 import { useAssetStore } from "../../stores/AssetStore";
+import { createServerCanvas } from "../creative_canvas/canvasPersistence";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
@@ -270,6 +272,24 @@ export const useNewDocumentCatalog = (
       }
     },
     [addNotification, onCreated, targetProject]
+  );
+
+  const createCanvas = useCallback(
+    () =>
+      runCreate("canvas", async (destinationProjectId) => {
+        const created = await createServerCanvas({
+          title: "Untitled canvas",
+          projectId: destinationProjectId
+        });
+        openTab({
+          type: "canvas",
+          ref: created.id,
+          mode: "edit",
+          title: created.title,
+          projectId: destinationProjectId
+        });
+      }),
+    [runCreate, openTab]
   );
 
   const createWorkflow = useCallback(
@@ -562,6 +582,14 @@ export const useNewDocumentCatalog = (
   );
 
   const entries: NewDocumentEntry[] = [
+    {
+      key: "canvas",
+      label: "Canvas",
+      menuLabel: "New canvas",
+      type: "canvas",
+      icon: <SpaceDashboardOutlinedIcon fontSize="small" />,
+      create: createCanvas
+    },
     {
       key: "workflow",
       label: "Workflow",

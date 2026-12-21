@@ -481,4 +481,61 @@ describe("CodexProvider.webSearch", () => {
     await expect(provider.webSearch({ query: "  " })).rejects.toThrow("empty");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("preserves input_image parts in tool outputs and user messages", async () => {
+    let sentBody: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      sentBody = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(
+        'event: response.completed\ndata: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":1,"output_tokens":1}}}\n\n',
+        { status: 200, headers: { "content-type": "text/event-stream" } }
+      );
+    });
+    const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
+    const imgUri = "data:image/png;base64,iVBORw0KGgo=";
+    for await (const _ of provider.generateMessages({
+      model: "gpt-6-sol",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "look" },
+            { type: "image_url", image: { uri: imgUri, mimeType: "image/png" } }
+          ]
+        },
+        {
+          role: "assistant",
+          content: null,
+          toolCalls: [{ id: "call_1", name: "view_image", args: {} }]
+        },
+        {
+          role: "tool",
+          toolCallId: "call_1",
+          content: [
+            { type: "text", text: "What marks?" },
+            { type: "image_url", image: { uri: imgUri, mimeType: "image/png" } }
+          ]
+        }
+      ]
+    })) {
+      // drain
+    }
+    const input = (sentBody as { input?: Array<Record<string, unknown>> } | null)?.input ?? [];
+    expect(input[0]).toEqual({
+      type: "message",
+      role: "user",
+      content: [
+        { type: "input_text", text: "look" },
+        { type: "input_image", image_url: imgUri }
+      ]
+    });
+    expect(input[2]).toEqual({
+      type: "function_call_output",
+      call_id: "call_1",
+      output: [
+        { type: "input_text", text: "What marks?" },
+        { type: "input_image", image_url: imgUri }
+      ]
+    });
+  });
 });

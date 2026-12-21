@@ -15,6 +15,7 @@ interface AssetLike {
 export const assetTabType = (asset: AssetLike): WorkspaceTabType | null => {
   const ct = asset.content_type ?? "";
   const name = (asset.name ?? "").toLowerCase();
+  if (ct === "application/vnd.nodetool.canvas+json" || name.endsWith(".canvas.json")) return "canvas";
   // Before the image and text branches, both of which claim SVG: it is a raster
   // image to neither and editable markup to both, and its own surface shows the
   // rendered vector next to the source.

@@ -187,6 +187,7 @@ their licences is in
 | Skill | Answers |
 | :--- | :--- |
 | `film-language` | The order of shot decisions, where each lands on a shot, critique against intent, and the index of the set |
+| `film-story-structure` | Conflict, narrative form, beats that change something, the emotional turn, and breaking beats into shots |
 | `film-shot-size-angle` | Shot sizes, relationship shots and angles, and what each says |
 | `film-camera-movement` | Whether to move, which move, and the preset, free-text or blockout path for it |
 | `film-lenses-depth` | Focal length, perspective, depth of field, focus pulls, lens character |

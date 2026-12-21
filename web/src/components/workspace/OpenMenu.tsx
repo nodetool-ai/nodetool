@@ -86,11 +86,18 @@ const ROOT_STARTER_COPY: Record<string, RootStarterCopy> = {
     labelDefault: "Sketch",
     secondaryKey: "simple_entry.newMenu.sketchSecondary",
     secondaryDefault: "Draw or edit an image on a canvas."
+  },
+  canvas: {
+    labelKey: "simple_entry.newMenu.canvasLabel",
+    labelDefault: "Canvas",
+    secondaryKey: "simple_entry.newMenu.canvasSecondary",
+    secondaryDefault: "Arrange images, notes and documents with AI."
   }
 };
 
 /** Catalog entries promoted to the root menu, omitted from Blank document. */
 const PROMOTED_BLANK_KEYS: ReadonlySet<string> = new Set([
+  "canvas",
   "video",
   "storyboard",
   "workflow",
@@ -305,6 +312,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
 
   const buildRootItems = (): ReactNode[] => {
     const items: ReactNode[] = [
+      ...renderCatalogStarter("canvas", "canvas", "canvas"),
       ...renderGuidedStarter("image"),
       ...renderCatalogStarter("chat", "chat", "chat"),
       ...renderGuidedStarter("storyboard"),

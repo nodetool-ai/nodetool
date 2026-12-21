@@ -103,6 +103,7 @@ prompt for the actor.
 
 | Skill | Answers |
 |---|---|
+| `film-story-structure` | What the conflict is, which beats change something, where the turn falls. Read it before shot design |
 | `film-shot-size-angle` | How close, from what height, and what each choice says |
 | `film-camera-movement` | Whether to move, which move, and what it must reveal |
 | `film-lenses-depth` | Focal length, perspective, depth of field, focus pulls, lens character |

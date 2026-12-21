@@ -1,0 +1,205 @@
+/**
+ * Creative canvas document model (prototype).
+ *
+ * A board is a free spatial layout of media, text and ink. Nothing on it
+ * executes: layout, creative history (`derived_from`) and decisions are data.
+ * Media bytes live outside the document and are referenced by `mediaKey`.
+ */
+
+export type CanvasItemType =
+  | "image"
+  | "svg"
+  | "text"
+  | "note"
+  | "frame"
+  | "ink"
+  | "slot"
+  | "linked"
+  | "storyboard-strip"
+  | "storyboard-shot";
+
+export type LinkedResourceKind =
+  | "asset"
+  | "sketch"
+  | "storyboard"
+  | "shot"
+  | "timeline"
+  | "script"
+  | "workflow"
+  | "document"
+  | "entity";
+
+export type CreatedBy = "user" | "agent";
+
+export type DecisionStatus = "candidate" | "picked" | "set_aside" | "approved";
+
+interface CanvasItemBase {
+  id: string;
+  type: CanvasItemType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Ink is attached to the item it marks and moves with it. */
+  parentId?: string;
+  createdBy: CreatedBy;
+}
+
+export interface ImageItem extends CanvasItemBase {
+  type: "image";
+  mediaKey: string;
+  caption?: string;
+  status?: DecisionStatus;
+  reason?: string;
+  /** The request that produced this image, when generated. */
+  requestId?: string;
+  /**
+   * The library asset holding the same bytes, once the image has been
+   * exported for the agent or was placed from an asset.
+   */
+  assetId?: string;
+  /** Provenance when this image has been committed into a storyboard shot. */
+  usedInShot?: { storyboardId: string; shotId: string; sceneId?: string };
+}
+
+export interface SvgItem extends CanvasItemBase {
+  type: "svg";
+  /** Sanitized SVG markup (`<svg ...>...</svg>`). */
+  svg: string;
+  title?: string;
+  caption?: string;
+  status?: DecisionStatus;
+  reason?: string;
+}
+
+export interface TextItem extends CanvasItemBase {
+  type: "text";
+  content: string;
+}
+
+export interface NoteItem extends CanvasItemBase {
+  type: "note";
+  content: string;
+}
+
+export interface FrameItem extends CanvasItemBase {
+  type: "frame";
+  title: string;
+}
+
+export type InkColor = "red" | "amber" | "blue" | "white" | "black";
+
+export interface InkItem extends CanvasItemBase {
+  type: "ink";
+  /** Points relative to the item's own origin. */
+  points: [number, number][];
+  /** Optional stroke color; defaults to red. */
+  color?: InkColor;
+}
+
+/** A reserved output place, filled when its result arrives. */
+export interface SlotItem extends CanvasItemBase {
+  type: "slot";
+  requestId: string;
+  index: number;
+  error?: string;
+}
+
+/** A live-linked NodeTool asset or document; edits elsewhere update it here. */
+export interface LinkedItem extends CanvasItemBase {
+  type: "linked";
+  kind: LinkedResourceKind;
+  refId: string;
+  /** Shot id when `kind === "shot"`. */
+  shotId?: string;
+  title?: string;
+  contentType?: string;
+  projectId?: string;
+  filePath?: string;
+  status?: DecisionStatus;
+  reason?: string;
+}
+
+export interface StoryboardStripItem extends CanvasItemBase {
+  type: "storyboard-strip";
+  storyboardId: string;
+  /** When set, renders only this scene; when omitted, renders all scenes stacked vertically. */
+  sceneId?: string;
+  /** Optional shot to highlight/focus (e.g. from "Explore on canvas" on a shot). */
+  focusShotId?: string;
+  /** Collapsed scene ids persisted with the canvas. */
+  collapsedSceneIds?: string[];
+}
+
+export interface StoryboardShotItem extends CanvasItemBase {
+  type: "storyboard-shot";
+  storyboardId: string;
+  shotId: string;
+  sceneId?: string;
+  /** The StoryboardStripItem that owns/syncs this shot node. */
+  stripId: string;
+  status?: DecisionStatus;
+  reason?: string;
+}
+
+export type CanvasItem =
+  | ImageItem
+  | SvgItem
+  | TextItem
+  | NoteItem
+  | FrameItem
+  | InkItem
+  | SlotItem
+  | LinkedItem
+  | StoryboardStripItem
+  | StoryboardShotItem;
+
+export type RelationshipType = "annotation" | "derived_from";
+
+export interface CanvasRelationship {
+  id: string;
+  source: string;
+  target: string;
+  type: RelationshipType;
+  label?: string;
+}
+
+export const REFERENCE_ROLES = [
+  "subject",
+  "style",
+  "lighting",
+  "composition",
+  "reference"
+] as const;
+
+export type ReferenceRole = (typeof REFERENCE_ROLES)[number];
+
+export interface GenerationInput {
+  itemId: string;
+  role: ReferenceRole;
+}
+
+/** One creative request: ordered inputs with roles and reserved outputs. */
+export interface GenerationRequest {
+  id: string;
+  prompt: string;
+  inputs: GenerationInput[];
+  count: number;
+  frameId: string;
+  slotIds: string[];
+  createdAt: number;
+}
+
+export interface CanvasDocument {
+  id: string;
+  title: string;
+  revision: number;
+  projectId?: string;
+  updatedAt?: string;
+  items: CanvasItem[];
+  relationships: CanvasRelationship[];
+  requests: GenerationRequest[];
+  viewport: { x: number; y: number; zoom: number };
+}
+
+export type CanvasTool = "select" | "hand" | "text" | "note" | "pen" | "arrow";

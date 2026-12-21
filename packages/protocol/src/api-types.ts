@@ -826,6 +826,7 @@ export interface UiDocumentRef {
    * `jsscript`, `workflows.id` for `workflow`, `applications.id` for
    * `app`, `assets.id` for `svg`, `audio`, `document` and `entity`, and the app run id (the app
    * instance, else the application) for `app_run`, a chat app being run.
+   * A `canvas` id names a creative canvas board, which lives in the browser.
    */
   id: string;
   title?: string | null;
@@ -845,7 +846,8 @@ export type UiSurfaceType =
   | "document"
   | "entity"
   | "chat"
-  | "app_run";
+  | "app_run"
+  | "canvas";
 
 /**
  * Chat surface that sent a turn. Distinct from {@link UiContext.focused}: the
@@ -868,7 +870,8 @@ export type ChatSource =
   | "audio_assistant"
   | "document_assistant"
   | "entity_assistant"
-  | "app_run";
+  | "app_run"
+  | "canvas_assistant";
 
 export interface UiRunReference {
   run_id: string;
@@ -889,6 +892,8 @@ export interface UiContext {
     line_ids?: string[] | null;
     component_ids?: string[] | null;
     entity_ids?: string[] | null;
+    /** Items selected on a creative canvas. */
+    item_ids?: string[] | null;
     behavior_index?: number | null;
     /** The text selected in a Markdown document. */
     text?: string | null;

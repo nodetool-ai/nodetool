@@ -88,7 +88,8 @@ export const TYPE_GLYPH = {
   "guided-flow": "✦",
   "project-new": PROJECT_GLYPH,
   entity: "◉",
-  create: "✧"
+  create: "✧",
+  canvas: "❖"
 } satisfies Record<WorkspaceTabType, string>;
 
 /** Pin color per tab type, reusing the app's canonical data-type palette. */
@@ -117,5 +118,6 @@ export const TYPE_COLOR = {
   "guided-flow": PROJECT_COLOR,
   "project-new": PROJECT_COLOR,
   entity: colorForType("entity"),
-  create: colorForType("image")
+  create: colorForType("image"),
+  canvas: colorForType("image")
 } satisfies Record<WorkspaceTabType, string>;
