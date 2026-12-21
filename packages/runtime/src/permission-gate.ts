@@ -60,9 +60,17 @@ export const APPROVAL_DECISIONS: readonly ApprovalDecision[] = [
   "deny"
 ];
 
-/** Whether an answer lets the call run. */
+/**
+ * Whether an answer lets the call run. Only the three allow answers do: a
+ * value outside the union (an approver that resolves `undefined`, a stale
+ * client) denies instead of running the call.
+ */
 export function isApprovingDecision(decision: ApprovalDecision): boolean {
-  return decision !== "deny";
+  return (
+    decision === "allow" ||
+    decision === "allow_for_chat" ||
+    decision === "allow_always"
+  );
 }
 
 /** Whether an answer should stop the prompt for this rule key in this chat. */

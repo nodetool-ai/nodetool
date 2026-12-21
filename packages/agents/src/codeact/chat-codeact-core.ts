@@ -27,6 +27,7 @@ import type { SandboxManifest } from "../code-gen/sandbox-manifest.js";
 import { truncateToolResult } from "../constants.js";
 import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import { stripImagePayload } from "../tools/image-injection.js";
+import { isApprovingDecision } from "../tools/tool-permissions.js";
 import { searchTools } from "../tools/tool-search.js";
 import {
   isFiniteNumber,
@@ -409,7 +410,7 @@ async function defaultAdmitCodeAction(
     description: executeCodeDescription(args)
   });
 
-  if (answer === "deny") {
+  if (!isApprovingDecision(answer)) {
     return {
       allowed: false,
       error:

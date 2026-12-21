@@ -8,7 +8,9 @@ import {
   PERMISSION_GATE_CONTEXT_KEY,
   decidePermission,
   headlessDenialReason,
+  grantsStandingApproval,
   headlessGate,
+  isApprovingDecision,
   isPreapproved,
   recordStandingApproval,
   type PermissionCategory,
@@ -116,5 +118,30 @@ describe("recordStandingApproval", () => {
     recordStandingApproval(gate, "write_file", "allow");
     recordStandingApproval(gate, "write_file", "deny");
     expect(gate.sessionAllow.size).toBe(0);
+  });
+});
+
+describe("isApprovingDecision", () => {
+  it("approves the three allow answers and denies deny", () => {
+    expect(isApprovingDecision("allow")).toBe(true);
+    expect(isApprovingDecision("allow_for_chat")).toBe(true);
+    expect(isApprovingDecision("allow_always")).toBe(true);
+    expect(isApprovingDecision("deny")).toBe(false);
+  });
+
+  it.each([undefined, null, "", "ALLOW", "garbage", "deny ", 0, false, {}])(
+    "denies a value outside the ApprovalDecision union: %j",
+    (answer) => {
+      expect(isApprovingDecision(answer as never)).toBe(false);
+    }
+  );
+});
+
+describe("grantsStandingApproval", () => {
+  it("grants only for the chat and always answers", () => {
+    expect(grantsStandingApproval("allow")).toBe(false);
+    expect(grantsStandingApproval("allow_for_chat")).toBe(true);
+    expect(grantsStandingApproval("allow_always")).toBe(true);
+    expect(grantsStandingApproval("deny")).toBe(false);
   });
 });

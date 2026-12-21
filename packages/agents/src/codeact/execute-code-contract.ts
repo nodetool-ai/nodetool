@@ -39,6 +39,7 @@ import {
 import type { CapabilityGate } from "../capabilities/types.js";
 import {
   TOOL_PERMISSION_CATEGORIES,
+  isApprovingDecision,
   recordStandingApproval,
   isPreapproved
 } from "../tools/tool-permissions.js";
@@ -214,7 +215,7 @@ export async function admitCodeAction(
     asksInAuto: true
   });
 
-  if (answer === "deny") {
+  if (!isApprovingDecision(answer)) {
     return {
       allowed: false,
       error:
