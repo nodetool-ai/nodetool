@@ -6,14 +6,14 @@ import { Command, InvalidArgumentError } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve, extname, basename } from "node:path";
-import { createMinimalServer, OPTIONAL_FEATURE_CATALOG, resolveMinimalServerBackend } from "@nodetool-ai/server-minimal";
-import { createCoreExecutionHost } from "@nodetool-ai/nodes-core";
-import { OpenAITextProvider, isSafePublicHttpsUrl } from "@nodetool-ai/runtime-core";
+import { createMinimalServer, OPTIONAL_FEATURE_CATALOG, resolveMinimalServerBackend, type MinimalServerOptions } from "@nodetool-ai/server-minimal";
+import { createCoreExecutionHost, type SavedGraph } from "@nodetool-ai/nodes-core";
+import { OpenAITextProvider, isSafePublicHttpsUrl, type TextUsage } from "@nodetool-ai/runtime-core";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { decrypt, encrypt } from "@nodetool-ai/security-core";
 import { COMMAND_FEATURES } from "./commandFeatures.js";
 import { featureRecovery } from "@nodetool-ai/server-features";
-import { cliFailureSchema } from "./errors.js";
+import { cliFailureSchema, jsonDocumentSchema, type JsonDocument } from "./errors.js";
 import { providerStates, type ProviderState } from "./providerStatus.js";
 import { localSecretStorePath, usesDaemonLocalSecretStore, withLocalSecretStore, type SecretMigration } from "./localSecrets.js";
 import { missingCredentialMessage, type SecretStoreState } from "./envCatalogue.js";
@@ -64,8 +64,15 @@ Local secrets live in the database every run reads (DB_PATH, or nodetool.sqlite3
 NodeTool data directory). \`nodetool info\` prints its path.
 Commands marked "Requires ... feature" need \`nodetool packs add <feature> --yes\`.
 `;
+interface ExampleWorkflow {
+  readonly name: string;
+  readonly graph: {
+    readonly nodes: readonly { readonly id: string; readonly type: string; readonly properties: Readonly<Record<string, string>> }[];
+    readonly edges: readonly { readonly source: string; readonly sourceHandle: string; readonly target: string; readonly targetHandle: string }[];
+  };
+}
 /** A two-node-input workflow that runs on the built-in nodes with only OPENAI_API_KEY. */
-export function exampleWorkflow(model: string): unknown {
+export function exampleWorkflow(model: string): ExampleWorkflow {
   return {
     name: "Haiku",
     graph: {
@@ -98,19 +105,19 @@ function isAuthoredSource(file: string): boolean {
 }
 
 /** Build the separately installable execution CLI command tree. */
-const CONTENT_TYPES: Record<string, string> = {
+const CONTENT_TYPES: ReadonlyMap<string, string> = new Map(Object.entries({
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
   ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
   ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv", ".json": "application/json", ".pdf": "application/pdf", ".glb": "model/gltf-binary"
-};
+}));
 /** The upload content type for a file name. Unknown extensions stay binary. */
 export function contentTypeFor(file: string): string {
-  return CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+  return CONTENT_TYPES.get(extname(file).toLowerCase()) ?? "application/octet-stream";
 }
 const nodeToolNotFoundSchema = z.object({ error: z.string() }).strict();
 /** A NodeTool route answers a missing resource with `{error}`. Fastify's default 404 for an unknown route also has `message` and `statusCode`. */
-export function isNodeToolNotFound(payload: unknown): boolean {
+export function isNodeToolNotFound(payload: JsonDocument | undefined): boolean {
   return nodeToolNotFoundSchema.safeParse(payload).success;
 }
 /** `nodetool serve` loads only the features in NODETOOL_FEATURES, so give the CLI steps, not the embedding API text. */
@@ -144,8 +151,9 @@ export function serverUrl(apiUrl: string, path: string): URL {
 export function displayEndpoint(url: URL): string {
   return `${url.origin}${url.pathname}`;
 }
+const FETCH_FAILED_REASON = "the request failed before the server answered";
 /** The transport reason behind a failed fetch: Node puts the system error (ECONNREFUSED, ENOTFOUND) on `cause`. */
-export function transportReason(error: unknown): string {
+export function transportReason(error: Error): string {
   const reasons: string[] = [];
   let current: unknown = error;
   for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
@@ -156,7 +164,7 @@ export function transportReason(error: unknown): string {
     if (reason && !reasons.includes(reason)) { reasons.push(reason); }
     current = current.cause;
   }
-  return reasons.join(": ") || "the request failed before the server answered";
+  return reasons.join(": ") || FETCH_FAILED_REASON;
 }
 function serverRecovery<T extends { recovery?: readonly { configuration?: string; restart?: string }[] }>(failure: T): T {
   if (!failure.recovery) { return failure; }
@@ -166,7 +174,7 @@ function serverRecovery<T extends { recovery?: readonly { configuration?: string
 }
 const inputNodeSchema = z.object({ id: z.string(), type: z.string(), name: z.string().optional(), properties: z.object({ name: z.string().optional().catch(undefined) }).optional().catch(undefined) });
 /** The parameter names a graph's input nodes accept, keyed the way the runner reads them: the `name` property, then the node name, then its id. */
-export function declaredInputNames(graph: unknown): string[] {
+export function declaredInputNames(graph: SavedGraph): string[] {
   const nodes = z.object({ nodes: z.array(z.unknown()) }).safeParse(graph);
   if (!nodes.success) { return []; }
   const names: string[] = [];
@@ -197,7 +205,7 @@ export function createProgram(options: CliOptions = {}): Command {
   const diagnostic = options.stderr ?? (value => process.stderr.write(value));
   const transport = options.fetch ?? fetch;
   const featureCatalog = new Map(OPTIONAL_FEATURE_CATALOG.map(feature => [feature.id, feature]));
-  const print = (value: unknown): void => {
+  const print = (value: JsonDocument | undefined): void => {
     const text = z.string().safeParse(value);
     output(`${text.success ? text.data : JSON.stringify(value, null, 2)}\n`);
   };
@@ -220,11 +228,11 @@ export function createProgram(options: CliOptions = {}): Command {
     try {
       response = await transport(url, { ...init, headers: { authorization: `Bearer ${flags.token}`, ...init.headers }, redirect: "error" });
     } catch (error) {
-      throw new Error(`${method} ${displayEndpoint(url)} failed: ${transportReason(error)}. Is the server running? Start one with \`nodetool serve\`, or set NODETOOL_API_URL or --api-url.`, { cause: error });
+      throw new Error(`${method} ${displayEndpoint(url)} failed: ${error instanceof Error ? transportReason(error) : FETCH_FAILED_REASON}. Is the server running? Start one with \`nodetool serve\`, or set NODETOOL_API_URL or --api-url.`, { cause: error });
     }
     if (!response.ok) {
       const text = await response.text();
-      let payload: unknown;
+      let payload: JsonDocument | undefined;
       try { payload = JSON.parse(text); } catch { payload = undefined; }
       const hint = response.status === 404 && !isNodeToolNotFound(payload) ? ` (no NodeTool route at ${url.pathname}: is ${flags.apiUrl} a server started with \`nodetool serve\`? Set NODETOOL_API_URL or --api-url)` : "";
       const error = new Error(`Server returned ${response.status}${hint}: ${text}`);
@@ -234,15 +242,15 @@ export function createProgram(options: CliOptions = {}): Command {
     }
     return response;
   }
-  async function json(path: string, method = "GET", body?: unknown): Promise<unknown> {
+  async function json(path: string, method = "GET", body?: JsonDocument): Promise<JsonDocument> {
     const init: RequestInit = { method };
     if (body !== undefined) { init.body = JSON.stringify(body); init.headers = { "content-type": "application/json" }; }
     const response = await request(path, init);
-    return response.status === 204 ? { ok: true } : response.json();
+    return response.status === 204 ? { ok: true } : jsonDocumentSchema.parse(await response.json());
   }
   const segment = (value: string): string => encodeURIComponent(value);
-  async function fileJson(path: string): Promise<unknown> { return JSON.parse(await readFile(path, "utf8")); }
-  function workflowGraph(document: unknown): unknown {
+  async function fileJson(path: string): Promise<JsonDocument> { return JSON.parse(await readFile(path, "utf8")); }
+  function workflowGraph(document: JsonDocument): SavedGraph {
     const wrapper = z.record(z.string(), z.unknown()).safeParse(document);
     return wrapper.success && "graph" in wrapper.data ? wrapper.data.graph : document;
   }
@@ -314,15 +322,12 @@ export function createProgram(options: CliOptions = {}): Command {
     if (!apiKey) {
       throw new Error(`${missingCredentialMessage("OPENAI_API_KEY", await secretStoreState())} Set OPENAI_BASE_URL to use another OpenAI-compatible endpoint.`);
     }
-    const configuration: { apiKey: string; baseURL?: string; fetch: typeof globalThis.fetch } = { fetch: transport, apiKey };
-    if (env.OPENAI_BASE_URL) {
-      if (!isSafePublicHttpsUrl(env.OPENAI_BASE_URL)) { throw new Error(rejectedBaseUrlMessage(env.OPENAI_BASE_URL)); }
-      configuration.baseURL = env.OPENAI_BASE_URL;
-    }
-    return new OpenAITextProvider(configuration);
+    const baseURL = env.OPENAI_BASE_URL;
+    if (baseURL && !isSafePublicHttpsUrl(baseURL)) { throw new Error(rejectedBaseUrlMessage(baseURL)); }
+    return new OpenAITextProvider(baseURL ? { fetch: transport, apiKey, baseURL } : { fetch: transport, apiKey });
   }
   /** NODETOOL_TOKENS maps tokens to users; a single NODETOOL_API_TOKEN serves NODETOOL_USER_ID. */
-  function serverTokens(): Record<string, string> {
+  function serverTokens(): ReadonlyServerTokens {
     if (env.NODETOOL_TOKENS) {
       let parsed: unknown;
       try { parsed = JSON.parse(env.NODETOOL_TOKENS); } catch { parsed = undefined; }
@@ -344,7 +349,7 @@ export function createProgram(options: CliOptions = {}): Command {
     }
     return createCoreExecutionHost({ nodeFeatures, provider: async () => provider() });
   }
-  function validationIssues(host: ReturnType<typeof createCoreExecutionHost>, graph: unknown) {
+  function validationIssues(host: ReturnType<typeof createCoreExecutionHost>, graph: SavedGraph) {
     return host.validate(graph).map(issue => {
       if (!issue.featureIds?.length) { return issue; }
       const recovery = issue.featureIds.map(id => {
@@ -476,7 +481,7 @@ export function createProgram(options: CliOptions = {}): Command {
     const form = new FormData();
     form.append("file", new Blob([await readFile(file)], { type: contentTypeFor(file) }), basename(file));
     const response = await request("/api/assets", { method: "POST", body: form });
-    print(await response.json());
+    print(jsonDocumentSchema.parse(await response.json()));
   });
   assets.command("get <id>").action(async (id: string) => print(await json(`/api/assets/${segment(id)}`)));
   assets.command("download <id> <file>").description("Save an asset's bytes to <file>. An existing file is kept unless --force is given").option("--force", "Replace <file> if it exists").action(async (id: string, file: string, flags: { force?: boolean }) => {
@@ -556,7 +561,7 @@ export function createProgram(options: CliOptions = {}): Command {
       process.once("SIGINT", abort);
       try {
         let text = "";
-        let usage: unknown = null;
+        let usage: TextUsage | null = null;
         for await (const chunk of (await provider()).stream({ model: flags.model, messages, signal: controller.signal })) {
           if (chunk.done) { usage = chunk.usage; continue; }
           if (flags.json) { text += chunk.text; } else { output(chunk.text); }
@@ -594,24 +599,15 @@ export function createProgram(options: CliOptions = {}): Command {
       } });
     }
     refusePackInstallsInProcess("serve");
-    const configuration: {
-      directory: string;
-      databasePath: string;
-      masterKey: string;
-      tokens: Record<string, string>;
-      useDaemon: boolean;
-      features: ConfiguredFeature[];
-      openAIBaseURL?: string;
-    } = {
+    const configuration = {
       directory: backend.directory,
       databasePath: backend.databasePath,
       masterKey,
       tokens,
       useDaemon: backend.useDaemon,
       features
-    };
-    if (env.OPENAI_BASE_URL) { configuration.openAIBaseURL = env.OPENAI_BASE_URL; }
-    const app = await createMinimalServer(configuration);
+    } satisfies MinimalServerOptions;
+    const app = await createMinimalServer(env.OPENAI_BASE_URL ? { ...configuration, openAIBaseURL: env.OPENAI_BASE_URL } : configuration);
     const removeSignalHandlers = (): void => {
       process.removeListener("SIGINT", close);
       process.removeListener("SIGTERM", close);
@@ -681,7 +677,7 @@ export function createProgram(options: CliOptions = {}): Command {
   configureCliPackHost(import.meta.url);
   registerPackCommands(program, import.meta.url);
   const native = new Set(program.commands.map(command => command.name()));
-  for (const [name, featureId] of Object.entries(COMMAND_FEATURES)) {
+  for (const [name, featureId] of COMMAND_FEATURES) {
     if (native.has(name)) { continue; }
     program.command(name).description(`Requires the ${featureId} feature (nodetool packs add ${featureId} --yes)`).helpOption(false).allowUnknownOption().allowExcessArguments().action(async () => {
       const feature = await loadInstalledCommandFeature(import.meta.url, featureId);
@@ -705,8 +701,11 @@ export function hoistGlobalOptions(argv: readonly string[]): string[] {
   }
   return [...head, ...hoisted, ...rest];
 }
+/** Bearer token to user ID, as `createMinimalServer` takes it. */
+type ReadonlyServerTokens = MinimalServerOptions["tokens"];
+interface CommandPosition { readonly commandIndex: number; readonly workflowTrace: boolean }
 /** The index of the command name, after the global and tracing flags that may precede it. */
-function commandPosition(argv: readonly string[]): { commandIndex: number; workflowTrace: boolean } {
+function commandPosition(argv: readonly string[]): CommandPosition {
   let commandIndex = 2;
   let workflowTrace = false;
   while (commandIndex < argv.length) {
@@ -802,7 +801,7 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
   }
   const program = createProgram({ argv, env, envLoad, cwd });
   const nativeCommands = new Set(["run", "validate", "workflows", "jobs", "assets", "secrets", "providers", "models", "serve", "packs"]);
-  const featureId = command ? COMMAND_FEATURES[command] : undefined;
+  const featureId = command ? COMMAND_FEATURES.get(command) : undefined;
   if (featureId && !nativeCommands.has(command ?? "")) {
     const feature = await loadInstalledCommandFeature(import.meta.url, featureId);
     const delegated = [...argv];

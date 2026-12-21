@@ -110,12 +110,12 @@ export function envTemplate(): string {
     "# moves provider keys into the encrypted secret store.",
     ""
   ];
-  const headings: Record<EnvGroup, string> = {
+  const headings = {
     secrets: "Secret store",
     local: "Local commands",
     server: "Server commands and `nodetool serve`",
     provider: "Provider credentials (only what you use)"
-  };
+  } satisfies Record<EnvGroup, string>;
   for (const group of ["secrets", "local", "server", "provider"] as const) {
     lines.push(`# ── ${headings[group]} ──`);
     for (const variable of ENV_CATALOGUE.filter(entry => entry.group === group)) {
