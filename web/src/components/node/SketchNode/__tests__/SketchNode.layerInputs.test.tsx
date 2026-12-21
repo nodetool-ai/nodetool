@@ -15,26 +15,22 @@ import { render, waitFor } from "@testing-library/react";
 jest.mock("../../NodeHeader", () => ({
   NodeHeader: () => <div data-testid="node-header" />
 }));
-jest.mock("../../EditableTitle", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../NodeToolButtons", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../EditableTitle", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../NodeToolButtons", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../NodeOutput", () => ({
   __esModule: true,
   default: () => <div data-testid="node-output" />
 }));
-jest.mock("../../NodeResizeHandle", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../NodeResizer", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../NodeResizeHandle", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../NodeResizer", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../HandleTooltip", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>

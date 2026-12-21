@@ -92,10 +92,9 @@ jest.mock("../../entities/EntityAssetPickerDialog", () => ({
     ) : null
 }));
 
-jest.mock("../../entities/GenerateReferenceDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../entities/GenerateReferenceDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import EntitySurface from "../EntitySurface";
 

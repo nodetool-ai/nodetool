@@ -14,10 +14,9 @@ jest.mock("../../../../serverState/useEntities", () => ({
   useEntities: () => ({ data: [] })
 }));
 
-jest.mock("../../../properties/ImageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../properties/ImageModelSelect", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../../../../hooks/sketch/useDirectGenJob", () => ({
   useDirectGenJob: () => ({ start: jest.fn(), cancel: jest.fn() }),

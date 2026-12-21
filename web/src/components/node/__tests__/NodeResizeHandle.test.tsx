@@ -21,10 +21,9 @@ jest.mock("../MediaAspectResizeControl", () => ({
   }
 }));
 
-jest.mock("../MediaAutoFit", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../MediaAutoFit", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("@mui/material/styles", () => {
   const original = jest.requireActual("@mui/material/styles");

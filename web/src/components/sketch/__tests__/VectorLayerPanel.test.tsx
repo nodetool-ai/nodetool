@@ -12,14 +12,12 @@ import { rpcRequest } from "../../../lib/websocket/rpcRequest";
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: jest.fn()
 }));
-jest.mock("../../properties/LanguageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../properties/ImageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../properties/LanguageModelSelect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../properties/ImageModelSelect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../hooks/useModelsByProvider", () => ({
   useImageModelsByProvider: () => ({
     models: [{ provider: "gemini", id: "gemini-nano-banana-3" }]

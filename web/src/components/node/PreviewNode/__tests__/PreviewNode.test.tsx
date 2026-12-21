@@ -29,15 +29,13 @@ jest.mock("../../NodeHeader", () => ({
   NodeHeader: () => null,
   NODE_HEADER_MIN_HEIGHT: 0
 }));
-jest.mock("../../NodeResizeHandle", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../NodeResizeHandle", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../NodeOutputs", () => ({ NodeOutputs: () => null }));
-jest.mock("../PreviewActions", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../PreviewActions", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../../hooks/nodes/useSyncEdgeSelection", () => ({
   useSyncEdgeSelection: () => undefined
 }));
