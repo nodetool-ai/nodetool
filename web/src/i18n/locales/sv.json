@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "Stoppa",
     "stopped": "Stoppades innan ett resultat kom.",
+    "retryStopped": "Stoppad. Det tidigare resultatet behålls.",
     "retryFailed": "Det nya försöket misslyckades. Det tidigare resultatet behålls. {{reason}}",
     "finishNote": "Modellens svar har kommit. Försök igen förbereder det bara, utan kostnad.",
     "renderAgain": "Rendera igen",
@@ -22999,7 +23000,6 @@
     "renderRange": "Redigera intervallet",
     "renderingRange": "Intervallet redigeras…",
     "sendFrame": "Skicka den rättade bildrutan till videomodellen",
-    "sendFrameUnavailable": "Den här videomodellen tar ingen referensbild.",
     "sliceNote": "Modellens kortaste klipp är {{min}} s. {{slice}} s runt intervallet skickas. Bara intervallet används.",
     "cost": "Beräknad kostnad: {{cost}}",
     "costUnknown": "Inget publicerat pris för modellen.",

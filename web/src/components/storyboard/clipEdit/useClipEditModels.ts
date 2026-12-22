@@ -51,7 +51,7 @@ export const useClipEditModels = (
     task: "video_to_video"
   });
   const { models: imageModels } = useImageModelsByProvider({
-    task: "image_edit"
+    task: "image_to_image"
   });
   const [videoChoice, setVideoChoice] = useState<ShotModelRef | null>(null);
   const [imageChoice, setImageChoice] = useState<ShotModelRef | null>(null);

@@ -186,7 +186,9 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
       )}
       {edit && status === "ready" && failure && (
         <AlertBanner severity="warning">
-          {t("storyboardClipEdit.retryFailed", { reason: failure })}
+          {edit.failure_reason === CLIP_EDIT_STOPPED
+            ? t("storyboardClipEdit.retryStopped")
+            : t("storyboardClipEdit.retryFailed", { reason: failure })}
         </AlertBanner>
       )}
       {conflict && (
@@ -218,7 +220,7 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
             </Caption>
             <FlexRow gap={SPACING.sm} align="center" wrap sx={modelFieldSx}>
               <ImageModelSelect
-                task="image_edit"
+                task="image_to_image"
                 value={imageModel?.id ?? ""}
                 onChange={(value) => models.pickImageModel(asRef(value))}
               />
@@ -296,18 +298,14 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
                 {videoModel.name ?? videoModel.id}
               </Caption>
             )}
-            <LabeledSwitch
-              size="small"
-              label={t("storyboardClipEdit.sendFrame")}
-              description={
-                takesFrame
-                  ? undefined
-                  : t("storyboardClipEdit.sendFrameUnavailable")
-              }
-              checked={sendFrame}
-              disabled={!takesFrame}
-              onChange={onSendFrame}
-            />
+            {takesFrame && (
+              <LabeledSwitch
+                size="small"
+                label={t("storyboardClipEdit.sendFrame")}
+                checked={sendFrame}
+                onChange={onSendFrame}
+              />
+            )}
             {minimum !== null && minimum > rangeSeconds + 0.001 && (
               <Caption color="secondary">
                 {t("storyboardClipEdit.sliceNote", {

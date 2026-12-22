@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "중지",
     "stopped": "결과가 도착하기 전에 중지했습니다.",
+    "retryStopped": "중지했습니다. 이전 결과는 유지됩니다.",
     "retryFailed": "다시 시도가 실패했습니다. 이전 결과는 유지됩니다. {{reason}}",
     "finishNote": "모델의 응답이 도착했습니다. 다시 시도하면 비용 없이 준비만 합니다.",
     "renderAgain": "다시 렌더링",
@@ -22999,7 +23000,6 @@
     "renderRange": "이 구간 편집",
     "renderingRange": "구간 편집 중…",
     "sendFrame": "수정한 프레임을 비디오 모델에 보내기",
-    "sendFrameUnavailable": "이 비디오 모델은 참조 프레임을 받지 않습니다.",
     "sliceNote": "이 모델의 최소 클립은 {{min}}초입니다. 구간 주변 {{slice}}초를 보내고 구간만 사용합니다.",
     "cost": "예상 비용: {{cost}}",
     "costUnknown": "이 모델의 공개 가격이 없습니다.",

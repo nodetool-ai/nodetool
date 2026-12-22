@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "Stopp",
     "stopped": "Stoppet før et resultat kom.",
+    "retryStopped": "Stoppet. Det forrige resultatet beholdes.",
     "retryFailed": "Nytt forsøk mislyktes. Det forrige resultatet beholdes. {{reason}}",
     "finishNote": "Svaret fra modellen har kommet. Prøv igjen klargjør det bare, uten kostnad.",
     "renderAgain": "Render på nytt",
@@ -22999,7 +23000,6 @@
     "renderRange": "Rediger dette området",
     "renderingRange": "Området redigeres…",
     "sendFrame": "Send det rettede bildet til videomodellen",
-    "sendFrameUnavailable": "Denne videomodellen tar ikke referansebilde.",
     "sliceNote": "Modellens korteste klipp er {{min}} s. {{slice}} s rundt området sendes. Bare området brukes.",
     "cost": "Anslått kostnad: {{cost}}",
     "costUnknown": "Ingen publisert pris for denne modellen.",

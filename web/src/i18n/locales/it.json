@@ -23296,6 +23296,7 @@
   "storyboardClipEdit": {
     "stop": "Interrompi",
     "stopped": "Interrotto prima che arrivasse un risultato.",
+    "retryStopped": "Interrotto. Il risultato precedente resta.",
     "retryFailed": "Il nuovo tentativo non è riuscito. Il risultato precedente resta. {{reason}}",
     "finishNote": "La risposta del modello è arrivata. Riprova la prepara soltanto, senza costi.",
     "renderAgain": "Genera di nuovo",
@@ -23349,7 +23350,6 @@
     "renderRange": "Modifica questo intervallo",
     "renderingRange": "Modifica dell'intervallo…",
     "sendFrame": "Invia il fotogramma corretto al modello video",
-    "sendFrameUnavailable": "Questo modello video non accetta un fotogramma di riferimento.",
     "sliceNote": "Il clip più breve di questo modello dura {{min}} s. Vengono inviati {{slice}} s attorno all'intervallo. Si usa solo l'intervallo.",
     "cost": "Costo stimato: {{cost}}",
     "costUnknown": "Nessun prezzo pubblicato per questo modello.",

@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "Stoppen",
     "stopped": "Gestopt voordat er een resultaat kwam.",
+    "retryStopped": "Gestopt. Het eerdere resultaat blijft bewaard.",
     "retryFailed": "De nieuwe poging is mislukt. Het eerdere resultaat blijft bewaard. {{reason}}",
     "finishNote": "Het antwoord van het model is binnen. Opnieuw proberen verwerkt het alleen, zonder kosten.",
     "renderAgain": "Opnieuw renderen",
@@ -22999,7 +23000,6 @@
     "renderRange": "Dit bereik bewerken",
     "renderingRange": "Bereik wordt bewerkt…",
     "sendFrame": "Gecorrigeerd frame naar het videomodel sturen",
-    "sendFrameUnavailable": "Dit videomodel accepteert geen referentieframe.",
     "sliceNote": "De kortste clip van dit model duurt {{min}} s. Er wordt {{slice}} s rond het bereik verzonden. Alleen het bereik wordt gebruikt.",
     "cost": "Geschatte kosten: {{cost}}",
     "costUnknown": "Geen gepubliceerde prijs voor dit model.",

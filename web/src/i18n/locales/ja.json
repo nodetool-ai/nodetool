@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "停止",
     "stopped": "結果が届く前に停止しました。",
+    "retryStopped": "停止しました。以前の結果は残っています。",
     "retryFailed": "再試行に失敗しました。以前の結果は残っています。{{reason}}",
     "finishNote": "モデルの応答は届いています。「もう一度」は無料で仕上げ処理だけを行います。",
     "renderAgain": "再レンダリング",
@@ -22999,7 +23000,6 @@
     "renderRange": "この範囲を編集",
     "renderingRange": "範囲を編集中…",
     "sendFrame": "修正したフレームを動画モデルに送る",
-    "sendFrameUnavailable": "この動画モデルは参照フレームに対応していません。",
     "sliceNote": "このモデルの最短クリップは {{min}} 秒です。範囲の前後を含む {{slice}} 秒を送り、範囲だけを使います。",
     "cost": "推定コスト: {{cost}}",
     "costUnknown": "このモデルの公開価格はありません。",

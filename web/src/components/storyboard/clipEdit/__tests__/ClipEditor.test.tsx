@@ -74,8 +74,12 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
       }
     ]
   }),
-  useImageModelsByProvider: () => ({
-    models: [{ id: "painter", provider: "fake", name: "Painter" }]
+  // Image providers declare `image_to_image`; none declares `image_edit`.
+  useImageModelsByProvider: ({ task }: { task: string }) => ({
+    models:
+      task === "image_to_image"
+        ? [{ id: "painter", provider: "fake", name: "Painter" }]
+        : []
   })
 }));
 jest.mock("../../../../hooks/useResolvedMediaUri", () => ({

@@ -23296,6 +23296,7 @@
   "storyboardClipEdit": {
     "stop": "Arrêter",
     "stopped": "Arrêté avant l'arrivée d'un résultat.",
+    "retryStopped": "Arrêté. Le résultat précédent est conservé.",
     "retryFailed": "La nouvelle tentative a échoué. Le résultat précédent est conservé. {{reason}}",
     "finishNote": "La réponse du modèle est arrivée. Réessayer la prépare seulement, sans frais.",
     "renderAgain": "Générer à nouveau",
@@ -23349,7 +23350,6 @@
     "renderRange": "Modifier cette plage",
     "renderingRange": "Modification de la plage…",
     "sendFrame": "Envoyer l'image corrigée au modèle vidéo",
-    "sendFrameUnavailable": "Ce modèle vidéo n'accepte pas d'image de référence.",
     "sliceNote": "Le clip le plus court de ce modèle dure {{min}} s. {{slice}} s autour de la plage sont envoyées. Seule la plage est utilisée.",
     "cost": "Coût estimé : {{cost}}",
     "costUnknown": "Aucun prix publié pour ce modèle.",

@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "Stop",
     "stopped": "Stopped before a result arrived.",
+    "retryStopped": "Stopped. The earlier result is kept.",
     "retryFailed": "The retry failed. The earlier result is kept. {{reason}}",
     "finishNote": "The model's answer has arrived. Try again only prepares it, at no cost.",
     "renderAgain": "Render again",
@@ -22999,7 +23000,6 @@
     "renderRange": "Edit this range",
     "renderingRange": "Editing the range…",
     "sendFrame": "Send the fixed frame to the video model",
-    "sendFrameUnavailable": "This video model takes no reference frame.",
     "sliceNote": "The shortest clip of this model is {{min}} s. {{slice}} s around the range are sent. Only the range is used.",
     "cost": "Estimated cost: {{cost}}",
     "costUnknown": "No published price for this model.",

@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "Stoppen",
     "stopped": "Gestoppt, bevor ein Ergebnis eintraf.",
+    "retryStopped": "Gestoppt. Das frühere Ergebnis bleibt erhalten.",
     "retryFailed": "Der neue Versuch ist fehlgeschlagen. Das frühere Ergebnis bleibt erhalten. {{reason}}",
     "finishNote": "Die Antwort des Modells ist da. Erneut versuchen bereitet sie nur kostenlos auf.",
     "renderAgain": "Neu rendern",
@@ -22999,7 +23000,6 @@
     "renderRange": "Diesen Bereich bearbeiten",
     "renderingRange": "Bereich wird bearbeitet…",
     "sendFrame": "Korrigiertes Bild an das Videomodell senden",
-    "sendFrameUnavailable": "Dieses Videomodell nimmt kein Referenzbild an.",
     "sliceNote": "Der kürzeste Clip dieses Modells dauert {{min}} s. {{slice}} s um den Bereich werden gesendet. Nur der Bereich wird verwendet.",
     "cost": "Geschätzte Kosten: {{cost}}",
     "costUnknown": "Für dieses Modell ist kein Preis veröffentlicht.",

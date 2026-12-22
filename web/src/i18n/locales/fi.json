@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "Pysäytä",
     "stopped": "Pysäytetty ennen tuloksen saapumista.",
+    "retryStopped": "Pysäytetty. Aiempi tulos säilyy.",
     "retryFailed": "Uusi yritys epäonnistui. Aiempi tulos säilyy. {{reason}}",
     "finishNote": "Mallin vastaus on saapunut. Yritä uudelleen vain valmistelee sen maksutta.",
     "renderAgain": "Renderöi uudelleen",
@@ -22999,7 +23000,6 @@
     "renderRange": "Muokkaa tätä aluetta",
     "renderingRange": "Aluetta muokataan…",
     "sendFrame": "Lähetä korjattu ruutu videomallille",
-    "sendFrameUnavailable": "Tämä videomalli ei ota viiteruutua.",
     "sliceNote": "Mallin lyhin leike on {{min}} s. Alueen ympäriltä lähetetään {{slice}} s. Vain alue käytetään.",
     "cost": "Arvioitu hinta: {{cost}}",
     "costUnknown": "Mallille ei ole julkaistua hintaa.",

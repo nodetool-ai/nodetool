@@ -22946,6 +22946,7 @@
   "storyboardClipEdit": {
     "stop": "停止",
     "stopped": "在结果返回前已停止。",
+    "retryStopped": "已停止。之前的结果仍然保留。",
     "retryFailed": "重试失败。之前的结果仍然保留。{{reason}}",
     "finishNote": "模型的结果已经返回。重试只做处理，不收费。",
     "renderAgain": "重新渲染",
@@ -22999,7 +23000,6 @@
     "renderRange": "编辑此范围",
     "renderingRange": "正在编辑范围…",
     "sendFrame": "将修正后的帧发送给视频模型",
-    "sendFrameUnavailable": "该视频模型不接受参考帧。",
     "sliceNote": "该模型最短片段为 {{min}} 秒。将发送范围周围的 {{slice}} 秒，只使用选定范围。",
     "cost": "预计费用：{{cost}}",
     "costUnknown": "该模型没有公开价格。",

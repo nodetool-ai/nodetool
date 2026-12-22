@@ -23646,6 +23646,7 @@
   "storyboardClipEdit": {
     "stop": "Zatrzymaj",
     "stopped": "Zatrzymano przed otrzymaniem wyniku.",
+    "retryStopped": "Zatrzymano. Poprzedni wynik zostaje.",
     "retryFailed": "Ponowna próba się nie powiodła. Poprzedni wynik zostaje. {{reason}}",
     "finishNote": "Odpowiedź modelu już dotarła. Ponowna próba tylko ją przygotuje, bez opłat.",
     "renderAgain": "Renderuj ponownie",
@@ -23699,7 +23700,6 @@
     "renderRange": "Edytuj ten zakres",
     "renderingRange": "Trwa edycja zakresu…",
     "sendFrame": "Wyślij poprawioną klatkę do modelu wideo",
-    "sendFrameUnavailable": "Ten model wideo nie przyjmuje klatki referencyjnej.",
     "sliceNote": "Najkrótszy klip tego modelu trwa {{min}} s. Wysyłane jest {{slice}} s wokół zakresu. Używany jest tylko zakres.",
     "cost": "Szacowany koszt: {{cost}}",
     "costUnknown": "Brak opublikowanej ceny tego modelu.",
