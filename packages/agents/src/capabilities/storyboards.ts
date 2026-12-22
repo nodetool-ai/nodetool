@@ -4,6 +4,7 @@ import {
 } from "@nodetool-ai/protocol";
 import { compileMediaPresets, mediaPresetSettings, presetIdsSchema } from "@nodetool-ai/presets";
 import { presetCatalog } from "./presets.js";
+import { editClipRangeCapability } from "./storyboard-clip-edits.js";
 import { finishStoryboard, layoutStoryboard, previewStoryboardDesign } from "./finish-storyboard.js";
 /**
  * The `storyboards` capability module.
@@ -1487,6 +1488,14 @@ const reviseStoryboardClip: CapabilityExport = {
     }
   }
 };
+
+const editStoryboardClipRange: CapabilityExport = editClipRangeCapability({
+  loadBoard,
+  findShot,
+  patchShot,
+  renderMedia,
+  syncTimeline: syncRenderedClipsToTimeline
+});
 
 // ---------------------------------------------------------------------------
 // assemble_storyboard_timeline
@@ -4388,6 +4397,7 @@ export const STORYBOARD_CAPABILITIES: readonly CapabilityExport[] = [
   renderStoryboardClips,
   renderStoryboardSceneClips,
   reviseStoryboardClip,
+  editStoryboardClipRange,
   assembleStoryboardTimeline,
   deriveShotFromClip,
   editStoryboard,
@@ -4414,6 +4424,7 @@ export {
   renderStoryboardClips,
   renderStoryboardSceneClips,
   reviseStoryboardClip,
+  editStoryboardClipRange,
   assembleStoryboardTimeline,
   deriveShotFromClip,
   editStoryboard,

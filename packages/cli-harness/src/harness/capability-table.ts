@@ -3535,6 +3535,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "edit_storyboard_clip_range",
+    module: "storyboards",
+    impl: "packages/agents/src/capabilities/storyboards.ts",
+    contract: "dfee2e051ed0",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-storyboard-clip-edits.test.ts",
+    ],
+  },
+  {
     name: "assemble_storyboard_timeline",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",

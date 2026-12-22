@@ -327,6 +327,7 @@ const CAPABILITY_CATEGORY_SNAPSHOT: Record<string, PermissionCategory> = {
   restore_sketch_version: "write",
   restore_timeline_version: "write",
   restore_workflow_version: "write",
+  edit_storyboard_clip_range: "write",
   revise_storyboard_clip: "write",
   run_agent: "external",
   run_apify_actor: "external",

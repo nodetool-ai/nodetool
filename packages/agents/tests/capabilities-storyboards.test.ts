@@ -237,6 +237,7 @@ describe("storyboards capability module", () => {
       "render_storyboard_clips",
       "render_storyboard_scene_clips",
       "revise_storyboard_clip",
+      "edit_storyboard_clip_range",
       "assemble_storyboard_timeline",
       "derive_shot_from_clip",
       "edit_storyboard",

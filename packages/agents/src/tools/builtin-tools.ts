@@ -107,6 +107,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "render_storyboard_clips",
   "render_storyboard_scene_clips",
   "revise_storyboard_clip",
+  "edit_storyboard_clip_range",
   "assemble_storyboard_timeline",
   "finish_storyboard",
   "preview_storyboard_design",

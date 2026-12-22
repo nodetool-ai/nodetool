@@ -209,6 +209,77 @@ export const REVISE_CLIP_SCHEMA: JsonSchema = {
   required: ["storyboard_id", "target", "instruction"]
 };
 
+export const EDIT_CLIP_RANGE_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    storyboard_id: { type: "string", description: "Storyboard id." },
+    action: {
+      type: "string",
+      enum: ["list", "add", "run", "keep", "discard"],
+      description: "What to do with the range edits of one clip."
+    },
+    target: {
+      type: "string",
+      description:
+        "Shot id, 0-based index, or slug. A shot covered by another shot's " +
+        "clip is edited on that clip, over its own window."
+    },
+    edit_id: {
+      type: "string",
+      description: "The edit to run, keep or discard (from add or list)."
+    },
+    comment: {
+      type: "string",
+      description: "add: what should change, e.g. 'remove the red cup'."
+    },
+    instruction: {
+      type: "string",
+      description:
+        "add: the exact video edit prompt. Name the thing and where it is. " +
+        "Defaults to the comment."
+    },
+    start_seconds: {
+      type: "number",
+      description:
+        "add: start of the range in the clip. Defaults to the shot's window."
+    },
+    end_seconds: {
+      type: "number",
+      description:
+        "add: end of the range in the clip. Defaults to the shot's window."
+    },
+    frame_asset_id: {
+      type: "string",
+      description:
+        "add: an image asset showing one frame of the range already " +
+        "corrected. It goes to the model as a reference when the model takes one."
+    },
+    provider: { type: "string", description: "Provider id (from find_model)." },
+    model: {
+      type: "string",
+      description:
+        "run: a model with the video_to_video task (from find_model). " +
+        "Defaults to the edit's or the board's video model."
+    }
+  },
+  required: ["storyboard_id", "action", "target"]
+};
+
+export const editStoryboardClipRangeSpec: CapabilitySpec = {
+  name: "edit_storyboard_clip_range",
+  description:
+    "Fix part of a shot's rendered clip and keep the rest. 'add' records a " +
+    "range and what to change, 'run' sends only that range to a video editing " +
+    "model (this spends money), 'keep' composes the result into the clip as a " +
+    "new version with the original sound and length, 'discard' drops the edit " +
+    "and takes a kept one out again. 'list' shows the edits and each shot's " +
+    "window. The original clip is never lost.",
+  inputSchema: EDIT_CLIP_RANGE_SCHEMA,
+  category: "write",
+  userMessage: (params) =>
+    `Range edit (${String(params["action"])}) on shot ${String(params["target"])}`
+};
+
 export const ASSEMBLE_STORYBOARD_TIMELINE_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -823,6 +894,7 @@ export const storyboardsSpecs: readonly CapabilitySpec[] = [
   renderStoryboardClipsSpec,
   renderStoryboardSceneClipsSpec,
   reviseStoryboardClipSpec,
+  editStoryboardClipRangeSpec,
   assembleStoryboardTimelineSpec,
   deriveShotFromClipSpec,
   editStoryboardSpec,
