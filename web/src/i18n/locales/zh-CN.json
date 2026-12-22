@@ -22969,7 +22969,7 @@
     "marksOnly": "标记区域",
     "earlierClip": "来自早先片段的修改：{{number}}",
     "status": {
-      "open": "评论",
+      "open": "未运行",
       "rendering": "渲染中",
       "ready": "待审核",
       "kept": "已保留",

@@ -22969,7 +22969,7 @@
     "marksOnly": "Markierter Bereich",
     "earlierClip": "Änderungen an einem früheren Clip: {{number}}",
     "status": {
-      "open": "Kommentar",
+      "open": "Nicht ausgeführt",
       "rendering": "Wird gerendert",
       "ready": "Bereit zur Prüfung",
       "kept": "Behalten",

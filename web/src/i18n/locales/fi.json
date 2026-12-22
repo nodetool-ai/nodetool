@@ -22969,7 +22969,7 @@
     "marksOnly": "Merkitty alue",
     "earlierClip": "Aiemman leikkeen muokkaukset: {{number}}",
     "status": {
-      "open": "Kommentti",
+      "open": "Ei suoritettu",
       "rendering": "Renderöidään",
       "ready": "Valmis tarkistettavaksi",
       "kept": "Säilytetty",

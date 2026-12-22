@@ -23319,7 +23319,7 @@
     "marksOnly": "Area segnata",
     "earlierClip": "Modifiche di un clip precedente: {{number}}",
     "status": {
-      "open": "Commento",
+      "open": "Non eseguita",
       "rendering": "Rendering in corso",
       "ready": "Da controllare",
       "kept": "Mantenuta",

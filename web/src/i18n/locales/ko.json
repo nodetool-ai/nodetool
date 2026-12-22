@@ -22969,7 +22969,7 @@
     "marksOnly": "표시한 영역",
     "earlierClip": "이전 클립의 수정: {{number}}",
     "status": {
-      "open": "댓글",
+      "open": "실행 전",
       "rendering": "렌더링 중",
       "ready": "검토 대기",
       "kept": "유지됨",

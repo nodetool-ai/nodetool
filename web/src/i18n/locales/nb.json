@@ -22969,7 +22969,7 @@
     "marksOnly": "Markert område",
     "earlierClip": "Endringer fra et tidligere klipp: {{number}}",
     "status": {
-      "open": "Kommentar",
+      "open": "Ikke kjørt",
       "rendering": "Rendres",
       "ready": "Klar til gjennomgang",
       "kept": "Beholdt",

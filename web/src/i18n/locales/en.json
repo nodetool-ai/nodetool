@@ -22969,7 +22969,7 @@
     "marksOnly": "Marked area",
     "earlierClip": "Edits from an earlier clip: {{number}}",
     "status": {
-      "open": "Comment",
+      "open": "Not run",
       "rendering": "Rendering",
       "ready": "Ready to review",
       "kept": "Kept",

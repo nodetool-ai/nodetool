@@ -15,7 +15,6 @@ import React, {
   useRef,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import {
   clipShotWindowAt,
@@ -121,7 +120,6 @@ const ClipEditorInner: React.FC<ClipEditorProps> = ({
   onClose
 }) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const {
     shot,
     shots,
@@ -446,13 +444,16 @@ const ClipEditorInner: React.FC<ClipEditorProps> = ({
         const marked = await markedFrameDataUrl(
           frame,
           edit.marks,
-          theme.palette.warning.main
+          // A canvas takes a colour, not a CSS variable reference.
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--palette-warning-main")
+            .trim()
         );
         await clipEditActions.writeInstruction(target, edit.id, marked);
       }
       return frame;
     },
-    [clipUrl, target, theme, t]
+    [clipUrl, target, t]
   );
 
   const paidStep = useCallback(

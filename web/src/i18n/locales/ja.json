@@ -22969,7 +22969,7 @@
     "marksOnly": "マークした領域",
     "earlierClip": "以前のクリップの編集: {{number}}",
     "status": {
-      "open": "コメント",
+      "open": "未実行",
       "rendering": "レンダリング中",
       "ready": "確認待ち",
       "kept": "採用済み",

@@ -23669,7 +23669,7 @@
     "marksOnly": "Zaznaczony obszar",
     "earlierClip": "Zmiany z wcześniejszego klipu: {{number}}",
     "status": {
-      "open": "Komentarz",
+      "open": "Niewykonane",
       "rendering": "Renderowanie",
       "ready": "Gotowe do sprawdzenia",
       "kept": "Zachowane",

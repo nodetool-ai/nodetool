@@ -22969,7 +22969,7 @@
     "marksOnly": "Gemarkeerd gebied",
     "earlierClip": "Bewerkingen van een eerdere clip: {{number}}",
     "status": {
-      "open": "Opmerking",
+      "open": "Niet uitgevoerd",
       "rendering": "Renderen",
       "ready": "Klaar voor controle",
       "kept": "Behouden",

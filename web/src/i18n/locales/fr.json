@@ -23319,7 +23319,7 @@
     "marksOnly": "Zone marquée",
     "earlierClip": "Modifications d'un clip antérieur : {{number}}",
     "status": {
-      "open": "Commentaire",
+      "open": "Non lancée",
       "rendering": "Rendu en cours",
       "ready": "À vérifier",
       "kept": "Conservée",

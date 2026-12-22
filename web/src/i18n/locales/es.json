@@ -23319,7 +23319,7 @@
     "marksOnly": "Zona marcada",
     "earlierClip": "Ediciones de un clip anterior: {{number}}",
     "status": {
-      "open": "Comentario",
+      "open": "Sin ejecutar",
       "rendering": "Renderizando",
       "ready": "Lista para revisar",
       "kept": "Conservada",

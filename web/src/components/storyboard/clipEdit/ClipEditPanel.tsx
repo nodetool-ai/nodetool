@@ -38,6 +38,7 @@ import {
   STILL_RESOLUTION
 } from "../../../hooks/storyboard/renderSpec";
 import { modelFieldSx } from "../shotRenderModels";
+import { useInStudio } from "../../../studio/StudioContext";
 import type { ClipEditModels } from "./useClipEditModels";
 import { formatSeconds } from "./clipEditView";
 
@@ -101,6 +102,7 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
 }) => {
   const { t, i18n } = useTranslation();
   const { videoModel, imageModel } = models;
+  const inStudio = useInStudio();
   const status = edit?.status ?? "open";
   const editable = status === "open" || status === "failed";
   const hasWords = Boolean(edit && clipEditPrompt(edit));
@@ -243,6 +245,12 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
                 onChange={(value) => models.pickVideoModel(asRef(value))}
               />
             </FlexRow>
+            {/* Studio's short list may not hold the model that will run. */}
+            {inStudio && videoModel && (
+              <Caption color="secondary">
+                {videoModel.name ?? videoModel.id}
+              </Caption>
+            )}
             <LabeledSwitch
               size="small"
               label={t("storyboardClipEdit.sendFrame")}
