@@ -32,6 +32,7 @@ import {
   useStoryboardStore,
   type StoryboardBoard
 } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
 import {
   boardToDocument,
   responseToBoard,
@@ -67,6 +68,7 @@ import {
 import SceneClipStage from "../storyboard/SceneClipStage";
 import {
   useSceneClipBrackets,
+  type OpenSceneClipArgs,
   type SceneClipBrackets,
   type SceneClipDraft
 } from "../storyboard/useSceneClipBrackets";
@@ -74,6 +76,11 @@ import { SHOT_STILL_HEIGHT } from "./layout";
 
 const SceneClipDialog = React.lazy(
   () => import("../storyboard/SceneClipDialog")
+);
+const ClipEditor = React.lazy(() =>
+  import("../storyboard/clipEdit").then((module) => ({
+    default: module.ClipEditor
+  }))
 );
 
 /** The strip and lane borders a child shot node does not sit inside. */
@@ -524,6 +531,7 @@ const StoryboardStripNodeInner = ({
   const [sceneClipDraft, setSceneClipDraft] = useState<SceneClipDraft | null>(
     null
   );
+  const [openClip, setOpenClip] = useState<OpenSceneClipArgs | null>(null);
   const persistSceneClips = useCallback(
     () => void persistStoryboard(item.storyboardId),
     [item.storyboardId]
@@ -532,6 +540,7 @@ const StoryboardStripNodeInner = ({
     boardId: item.storyboardId,
     surfaceId: id,
     onOpenDraft: setSceneClipDraft,
+    onOpenClip: setOpenClip,
     onChange: persistSceneClips
   });
 
@@ -757,7 +766,7 @@ const StoryboardStripNodeInner = ({
           )}
         </FlexColumn>
       </FlexColumn>
-      {sceneClipDraft && (
+      {(sceneClipDraft || openClip) && (
         // A portal's events still bubble to the node through React.
         <Box
           className="nodrag nopan"
@@ -767,16 +776,27 @@ const StoryboardStripNodeInner = ({
           onPointerDown={(event) => event.stopPropagation()}
         >
           <Suspense fallback={null}>
-            <SceneClipDialog
-              boardId={item.storyboardId}
-              sceneShots={sceneClipDraft.sceneShots}
-              clip={sceneClipDraft.clip}
-              saved={sceneClipDraft.saved}
-              onClose={() => {
-                setSceneClipDraft(null);
-                persistSceneClips();
-              }}
-            />
+            {sceneClipDraft && (
+              <SceneClipDialog
+                boardId={item.storyboardId}
+                sceneShots={sceneClipDraft.sceneShots}
+                clip={sceneClipDraft.clip}
+                saved={sceneClipDraft.saved}
+                onClose={() => {
+                  setSceneClipDraft(null);
+                  persistSceneClips();
+                }}
+              />
+            )}
+            {openClip && (
+              <ClipEditor
+                {...openClip}
+                onClose={() => {
+                  setOpenClip(null);
+                  persistSceneClips();
+                }}
+              />
+            )}
           </Suspense>
         </Box>
       )}
@@ -789,6 +809,8 @@ StoryboardStripNode.displayName = "StoryboardStripNode";
 
 const CanvasBoardWriter = ({ boardId }: { boardId: string }): null => {
   useStoryboardServerSync(boardId);
+  // Renders that were running before a reload land on the canvas too.
+  useStoryboardGenerationSubscriptions(boardId);
   return null;
 };
 
