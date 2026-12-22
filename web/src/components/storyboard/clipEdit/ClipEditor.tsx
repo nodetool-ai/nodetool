@@ -317,6 +317,16 @@ const ClipEditorInner: React.FC<ClipEditorProps> = ({
     [selected, video, seek]
   );
 
+  const proposal = selected ? (proposals[selected.id] ?? null) : null;
+  const proposalFrameSeconds = proposal ? selected?.frame_seconds : undefined;
+  // A fixed frame that arrives is shown where it belongs.
+  useEffect(() => {
+    if (proposal && proposalFrameSeconds !== undefined) {
+      video?.pause();
+      seek(proposalFrameSeconds);
+    }
+  }, [proposal, proposalFrameSeconds, video, seek]);
+
   // ── edits ──────────────────────────────────────────────────────────────
 
   const select = useCallback(
@@ -514,12 +524,7 @@ const ClipEditorInner: React.FC<ClipEditorProps> = ({
     });
   }, [selected, paidStep, target, clipSeconds]);
 
-  const proposal = selected ? (proposals[selected.id] ?? null) : null;
-  const still =
-    selected && atFrame && !playing && !comparing
-      ? (proposal ??
-        (selected.status === "open" ? selected.frame_asset_id : null))
-      : null;
+  const still = atFrame && !playing && !comparing ? proposal : null;
   const undoable =
     selected !== null &&
     selected.marks.length > 0 &&

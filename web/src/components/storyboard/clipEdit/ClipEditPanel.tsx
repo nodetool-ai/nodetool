@@ -22,10 +22,12 @@ import {
   FlexRow,
   LabeledSwitch,
   LoadingSpinner,
+  ResponsiveImage,
   Text,
   TextArea,
   ToggleGroup,
   ToggleOption,
+  BORDER_RADIUS,
   SPACING
 } from "../../ui_primitives";
 import ImageModelSelect from "../../properties/ImageModelSelect";
@@ -63,6 +65,9 @@ export interface ClipEditPanelProps {
   onKeep: () => void;
   onDiscard: () => void;
 }
+
+/** The approved frame shown beside its label. */
+const THUMB_WIDTH = "6rem";
 
 const asRef = (value: {
   id?: string;
@@ -197,7 +202,12 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
                 <EditorButton variant="contained" onClick={onUseFrame}>
                   {t("storyboardClipEdit.useFrame")}
                 </EditorButton>
-                <EditorButton variant="outlined" onClick={onFixFrame}>
+                <EditorButton
+                  variant="outlined"
+                  onClick={onFixFrame}
+                  disabled={!imageModel || fixingFrame}
+                  loading={fixingFrame}
+                >
                   {t("storyboardClipEdit.tryAgain")}
                 </EditorButton>
                 <EditorButton variant="text" onClick={onSkipFrame}>
@@ -206,9 +216,18 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
               </FlexRow>
             )}
             {!proposal && edit.frame_asset_id && (
-              <Caption color="success">
-                {t("storyboardClipEdit.frameApproved")}
-              </Caption>
+              <FlexRow gap={SPACING.sm} align="center">
+                <ResponsiveImage
+                  locator={`asset://${edit.frame_asset_id}`}
+                  preferThumbnail
+                  alt={t("storyboardClipEdit.frameProposed")}
+                  fit="contain"
+                  sx={{ width: THUMB_WIDTH, borderRadius: BORDER_RADIUS.sm }}
+                />
+                <Caption color="success">
+                  {t("storyboardClipEdit.frameApproved")}
+                </Caption>
+              </FlexRow>
             )}
           </FlexColumn>
 

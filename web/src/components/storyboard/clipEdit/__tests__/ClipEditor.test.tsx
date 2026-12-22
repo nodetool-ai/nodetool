@@ -43,6 +43,12 @@ jest.mock("../../../ui_primitives/VideoPlayer", () => ({
     return <video ref={ref} />;
   }
 }));
+jest.mock("../../../ui_primitives/ResponsiveImage", () => ({
+  __esModule: true,
+  ResponsiveImage: ({ locator, alt }: { locator: string; alt: string }) => (
+    <img data-locator={locator} alt={alt} />
+  )
+}));
 jest.mock("../../../properties/ImageModelSelect", () => ({
   __esModule: true,
   default: () => <div />
@@ -113,6 +119,7 @@ jest.mock("../../../../lib/websocket/GlobalWebSocketManager", () => ({
 import type { Shot } from "@nodetool-ai/protocol";
 import { ClipEditor } from "../ClipEditor";
 import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useClipEditJobStore } from "../../../../stores/storyboard/ClipEditJobStore";
 
 const BOARD = "board-clip-editor";
 
@@ -249,5 +256,31 @@ describe("ClipEditor", () => {
     );
     // The clean frame is never uploaded for a run without a frame fix.
     expect(mockCreateAsset).not.toHaveBeenCalled();
+  });
+
+  it("shows a fixed frame in place and takes it only when approved", async () => {
+    renderEditor(2);
+    await userEvent.type(
+      screen.getByLabelText(/what should change/i),
+      "remove this"
+    );
+    const id = edits()[0]?.id as string;
+    act(() => {
+      useClipEditJobStore.setState({ proposals: { [id]: "fixed-frame" } });
+    });
+    const stage = screen.getByTestId("clip-stage");
+    expect(
+      stage.querySelector('img[data-locator="asset://fixed-frame"]')
+    ).not.toBeNull();
+    expect(edits()[0]?.frame_asset_id).toBeFalsy();
+    expect(
+      screen.getByRole("button", { name: /edit this range/i })
+    ).toBeDisabled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /use this frame/i })
+    );
+    expect(edits()[0]?.frame_asset_id).toBe("fixed-frame");
+    expect(screen.getByRole("switch", { name: /fixed frame/i })).toBeChecked();
   });
 });
