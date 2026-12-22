@@ -85,8 +85,8 @@ export const SCENE_CLIP_BRACKET_HEIGHT = 80;
 const TRACK_HEIGHT = 12;
 
 const STATUS_COLOR: Record<SceneClipBracketStatus, string> = {
-  automatic: "text.disabled",
-  planned: "text.secondary",
+  automatic: "text.secondary",
+  planned: "text.primary",
   rendering: "info.main",
   rendered: "primary.main",
   broken: "error.main"
@@ -112,23 +112,29 @@ const handleSx = {
   }
 } as const;
 
+// Quiet until hovered, focused or filled. The doubled `&` outranks the input
+// theme's own background and placeholder rules.
 const transitionSx = {
-  "& .MuiOutlinedInput-notchedOutline": { borderColor: "transparent" },
-  "& .MuiInputBase-input": {
+  "&& .MuiInputBase-root": { bgcolor: "transparent" },
+  "&& .MuiOutlinedInput-notchedOutline": { borderColor: "transparent" },
+  "&& input": {
+    typography: "caption",
     textAlign: "right",
     textOverflow: "ellipsis"
   },
-  "& .MuiInputBase-input::placeholder": {
+  "&& input::placeholder": {
     opacity: 0,
     transition: MOTION.opacity,
     ...reducedMotion({ transition: MOTION.none })
   },
-  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-  "&:hover .MuiInputBase-input::placeholder, & .Mui-focused .MuiInputBase-input::placeholder":
-    { opacity: 0.6 },
-  "& .Mui-focused .MuiOutlinedInput-notchedOutline": {
+  "&&:hover input::placeholder, && .Mui-focused input::placeholder": {
+    opacity: 0.6
+  },
+  "&&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
+  "&& .Mui-focused .MuiOutlinedInput-notchedOutline": {
     borderColor: "primary.main"
-  }
+  },
+  "@media (pointer: coarse)": { "&& input::placeholder": { opacity: 0.6 } }
 } as const;
 
 const Transition = ({
