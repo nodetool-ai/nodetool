@@ -9,43 +9,12 @@
 
 import {
   SCENE_CLIP_MAX_SHOTS,
-  SCENE_CLIP_MIN_SHOTS,
-  sceneClipRun
+  SCENE_CLIP_MIN_SHOTS
 } from "@nodetool-ai/protocol";
 import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 
-/**
- * - `planned`: saved, not rendered yet (or a shot's clip replaced it);
- * - `rendering`: the run's first shot is rendering its clip;
- * - `rendered`: the first shot holds a clip and every other shot is covered
- *   by it;
- * - `broken`: the run no longer resolves (a shot was deleted or moved).
- */
-export type SceneClipStatus = "planned" | "rendering" | "rendered" | "broken";
-
-export const sceneClipStatus = (
-  shots: readonly Shot[],
-  clip: SceneClipDirection
-): SceneClipStatus => {
-  const run = sceneClipRun(shots, clip.shot_ids);
-  if (run.issue) {
-    return "broken";
-  }
-  const [owner, ...rest] = run.shots;
-  if (owner.status === "clip_generating") {
-    return "rendering";
-  }
-  const inRun = new Set(clip.shot_ids);
-  return owner.clip &&
-    !owner.covered_by &&
-    rest.every((shot) => shot.covered_by?.shot_id === owner.id) &&
-    // A shot outside the run still cut from this clip means the run changed.
-    !shots.some(
-      (shot) => shot.covered_by?.shot_id === owner.id && !inRun.has(shot.id)
-    )
-    ? "rendered"
-    : "planned";
-};
+export { sceneClipStatus } from "@nodetool-ai/protocol";
+export type { SceneClipStatus } from "@nodetool-ai/protocol";
 
 /** The scene clips holding a shot of this scene, in board order. */
 export const sceneClipsInGroup = (

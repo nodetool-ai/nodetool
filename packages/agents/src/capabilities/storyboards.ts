@@ -83,6 +83,7 @@ import type {
   CapabilityRun
 } from "./types.js";
 import { modelFromRecord } from "./model-args.js";
+import { createRenderStoryboardSceneClips } from "./storyboard-scene-clips.js";
 import { stampScriptStoryboardId } from "./script-link.js";
 import {
   listStoryboardsSpec,
@@ -1375,6 +1376,15 @@ const renderStoryboardClips: CapabilityExport = {
     };
   }
 };
+
+const renderStoryboardSceneClips = createRenderStoryboardSceneClips({
+  loadBoard,
+  loadBoardEntities,
+  modelOverrides,
+  selectShots,
+  shotHasPicture,
+  syncRenderedClipsToTimeline
+});
 
 const reviseStoryboardClip: CapabilityExport = {
   spec: reviseStoryboardClipSpec,
@@ -4367,6 +4377,7 @@ export const STORYBOARD_CAPABILITIES: readonly CapabilityExport[] = [
   getStoryboard,
   renderStoryboardStills,
   renderStoryboardClips,
+  renderStoryboardSceneClips,
   reviseStoryboardClip,
   assembleStoryboardTimeline,
   deriveShotFromClip,
@@ -4392,6 +4403,7 @@ export {
   getStoryboard,
   renderStoryboardStills,
   renderStoryboardClips,
+  renderStoryboardSceneClips,
   reviseStoryboardClip,
   assembleStoryboardTimeline,
   deriveShotFromClip,

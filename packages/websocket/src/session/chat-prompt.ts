@@ -731,7 +731,7 @@ export function buildUiGuidanceSection(
     open.some((ref) => ref.type === "storyboard");
   if (hasStoryboard) {
     lines.push(
-      "To render a storyboard, do not author a workflow: `render_storyboard_stills` then `render_storyboard_clips` call the image/video model per shot and save the results onto the board, and `assemble_storyboard_timeline` lays the rendered clips into a timeline sequence. Stills are cheap and clips are not — render the stills, look at them, then spend."
+      "To render a storyboard, do not author a workflow: `render_storyboard_stills` renders each shot's still and `render_storyboard_scene_clips` renders neighboring shots of a scene as one video (`render_storyboard_clips` only for the lone shots it reports), saving the results onto the board, and `assemble_storyboard_timeline` lays the rendered clips into a timeline sequence. Stills are cheap and clips are not — render the stills, look at them, then spend."
     );
   }
 

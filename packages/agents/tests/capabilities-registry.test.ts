@@ -318,6 +318,7 @@ const CAPABILITY_CATEGORY_SNAPSHOT: Record<string, PermissionCategory> = {
   render_model3d: "write",
   render_sketch: "write",
   render_storyboard_clips: "write",
+  render_storyboard_scene_clips: "write",
   render_timeline: "write",
   render_storyboard_stills: "write",
   request_secret: "write",

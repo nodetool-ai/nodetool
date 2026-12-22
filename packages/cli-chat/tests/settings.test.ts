@@ -181,6 +181,7 @@ describe("DEFAULT_SETTINGS structure", () => {
       "update_storyboard_one_take",
       "render_storyboard_stills",
       "render_storyboard_clips",
+      "render_storyboard_scene_clips",
       "revise_storyboard_clip",
       "assemble_storyboard_timeline",
       "extract_script_from_storyboard",

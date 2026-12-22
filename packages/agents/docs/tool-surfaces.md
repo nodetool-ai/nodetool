@@ -65,6 +65,7 @@ result as an asset, and write it back onto the persisted board.
 | `direct_storyboard` | Runs the Director over the board's brief/genre/style and writes the screenplay; `redirect` keeps retained shots' ids and media |
 | `render_storyboard_stills` | `text_to_image` per shot → the shot's keyframe |
 | `render_storyboard_clips` | the shot's clip: `image_to_video` seeded by the keyframe, or `text_to_video` from the prompt |
+| `render_storyboard_scene_clips` | `reference_to_video` per group of 2 to 5 neighboring shots; the first shot gets the clip and the others a window of it |
 | `revise_storyboard_clip` | `video_to_video` revision of one shot's clip |
 | `assemble_storyboard_timeline` | Rendered clips → a saved `timeline_sequences` row |
 | `derive_shot_from_clip` | Frames of a shot clip → a new reference-to-video shot after its source, and a draft clip following it on a new track above the source clip |

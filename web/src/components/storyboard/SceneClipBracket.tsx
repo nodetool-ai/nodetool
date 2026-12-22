@@ -33,6 +33,7 @@ import {
   SPACING_PX,
   TextInput,
   ToolbarIconButton,
+  Z_INDEX,
   reducedMotion
 } from "../ui_primitives";
 import type { SceneClipEdge } from "./sceneClipRunEdits";
@@ -104,7 +105,7 @@ const handleSx = {
   bgcolor: "background.paper",
   cursor: "ew-resize",
   touchAction: "none",
-  zIndex: 1,
+  zIndex: Z_INDEX.raised,
   "&:hover": { borderColor: "primary.main" },
   "&:focus-visible": {
     outline: "2px solid",

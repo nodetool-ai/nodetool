@@ -153,6 +153,43 @@ export const RENDER_CLIPS_SCHEMA: JsonSchema = {
   required: ["storyboard_id"]
 };
 
+export const RENDER_SCENE_CLIPS_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    storyboard_id: { type: "string", description: "Storyboard id." },
+    targets: SHOT_TARGETS_SCHEMA,
+    provider: {
+      type: "string",
+      description:
+        "Provider id (from find_model). Defaults to the scene clip's or board's video model."
+    },
+    model: {
+      type: "string",
+      description:
+        "Model id with `provider`, or the whole nodetool.models.pick() / " +
+        "find_model result or its `.ref`. Must support reference_to_video."
+    },
+    resolution: {
+      type: "string",
+      description: "Provider resolution hint, e.g. '720p'."
+    },
+    max_seconds: {
+      type: "number",
+      description:
+        "Longest automatic group in seconds. Defaults to the model's longest duration."
+    },
+    dry_run: {
+      type: "boolean",
+      description: "Return the groups and their blockers without rendering."
+    },
+    concurrency: {
+      type: "number",
+      description: `Clips rendered in parallel (default ${DEFAULT_CONCURRENCY}, max ${MAX_CONCURRENCY}).`
+    }
+  },
+  required: ["storyboard_id"]
+};
+
 export const REVISE_CLIP_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -536,6 +573,26 @@ export const renderStoryboardClipsSpec: CapabilitySpec = {
   }
 };
 
+export const renderStoryboardSceneClipsSpec: CapabilitySpec = {
+  name: "render_storyboard_scene_clips",
+  description:
+    "Render neighboring shots of one scene as scene clips: one video holding " +
+    "2 to 5 shots, so the video model makes the transitions. Prefer this to " +
+    "render_storyboard_clips. Saved scene clips are kept and the other free " +
+    "shots are grouped automatically. A rendered group is skipped unless you " +
+    "name its shots in `targets`. The first shot gets the clip and the others " +
+    "are covered by their time window in it. The answer lists blocked groups " +
+    "and `single_shot_ids`, which need render_storyboard_clips. Reference " +
+    "images are the board's entity images unless the board says stills. Each " +
+    "render costs money: use dry_run to see the groups first.",
+  inputSchema: RENDER_SCENE_CLIPS_SCHEMA,
+  category: "write",
+  userMessage: (params) =>
+    params["dry_run"] === true
+      ? "Planning storyboard scene clips"
+      : "Rendering storyboard scene clips"
+};
+
 export const reviseStoryboardClipSpec: CapabilitySpec = {
   name: "revise_storyboard_clip",
   description:
@@ -763,6 +820,7 @@ export const storyboardsSpecs: readonly CapabilitySpec[] = [
   getStoryboardSpec,
   renderStoryboardStillsSpec,
   renderStoryboardClipsSpec,
+  renderStoryboardSceneClipsSpec,
   reviseStoryboardClipSpec,
   assembleStoryboardTimelineSpec,
   deriveShotFromClipSpec,
