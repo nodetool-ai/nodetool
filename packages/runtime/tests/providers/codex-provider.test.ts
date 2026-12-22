@@ -58,7 +58,7 @@ describe("CodexProvider", () => {
     const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
     const models = await provider.getAvailableLanguageModels();
     expect(fetchSpy).toHaveBeenCalledWith(
-      `${CODEX_BACKEND_BASE_URL}/models?client_version=0.162.1`,
+      `${CODEX_BACKEND_BASE_URL}/models?client_version=0.179.0`,
       expect.any(Object)
     );
     expect(models).toEqual([
