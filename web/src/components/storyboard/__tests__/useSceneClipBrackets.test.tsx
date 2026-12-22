@@ -24,7 +24,8 @@ const shot = (index: number): Shot => ({
   index,
   scene_id: "scene",
   action: "walks",
-  duration_seconds: 2
+  duration_seconds: 2,
+  status: "planned"
 });
 
 const savedRuns = (): string[] =>
