@@ -3271,10 +3271,6 @@
         "deleteTooltip": "このショットを削除",
         "edit": "編集",
         "editTooltip": "このショットのフィールド、テイク、カードの下のスクリプト行を開きます",
-        "iterate": "反復する",
-        "iterateDescription": "行う変更について説明します。現在のクリップは、ノートが適用された状態で再度レンダリングされます。",
-        "iterateDialogTitle": "このクリップを反復処理します",
-        "iteratePlaceholder": "例:暗くする、雨を加える",
         "iterateTooltip": "ノートを適用してこのクリップを再レンダリングします",
         "noDocumentLinks": "まだ何もありません",
         "openCutTooltip": "このショットのクリップを選択した状態でカットを開きます",
@@ -10602,7 +10598,6 @@
       "generateStill": "静止画を生成",
       "editStill": "静止画を編集",
       "closeEditStill": "静止画エディターを閉じる",
-      "iterate": "クリップを再生成・調整…",
       "deleteShot": "ショットを削除",
       "stopGeneration": "生成を停止"
     },

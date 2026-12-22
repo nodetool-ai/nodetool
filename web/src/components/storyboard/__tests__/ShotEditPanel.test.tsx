@@ -22,12 +22,23 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
-const generateRevisedClipMock = jest.fn(async () => undefined);
+jest.mock("../clipEdit", () => ({
+  ClipEditor: ({
+    ownerShotId,
+    atSeconds
+  }: {
+    ownerShotId: string;
+    atSeconds?: number;
+  }) => (
+    <div data-testid="clip-editor-stub">
+      {ownerShotId} {atSeconds ?? "start"}
+    </div>
+  )
+}));
 jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
-    generateClip: generateClipMock,
-    generateRevisedClip: generateRevisedClipMock
+    generateClip: generateClipMock
   })
 }));
 
@@ -253,7 +264,6 @@ beforeEach(() => {
   onShotChange.mockClear();
   generateKeyframeMock.mockClear();
   generateClipMock.mockClear();
-  generateRevisedClipMock.mockClear();
   mockCostShot = null;
   lineIsVoiced = true;
 });
@@ -502,7 +512,7 @@ describe("ShotEditPanel overflow actions", () => {
     );
   });
 
-  it("runs Iterate on clip from the overflow menu", async () => {
+  it("opens the range editor from the overflow menu", async () => {
     seed([
       baseShot({
         status: "rendered",
@@ -513,21 +523,36 @@ describe("ShotEditPanel overflow actions", () => {
 
     await openOverflow();
     await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Iterate on clip…" })
-    );
-    const dialog = await screen.findByRole("dialog");
-    await userEvent.type(
-      within(dialog).getByRole("textbox"),
-      "add heavy rain"
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Iterate" })
+      await screen.findByRole("menuitem", { name: "Edit part of the clip…" })
     );
 
-    expect(generateRevisedClipMock).toHaveBeenCalledWith(
-      BOARD,
-      expect.objectContaining({ id: "shot-1" }),
-      "add heavy rain"
+    expect(screen.getByTestId("clip-editor-stub")).toHaveTextContent(
+      "shot-1 start"
+    );
+  });
+
+  it("opens the editor on the clip that covers the shot, at its window", async () => {
+    seed([
+      baseShot({
+        status: "rendered",
+        clip: { type: "video", uri: "asset://clip-1", asset_id: "clip-1" }
+      }),
+      baseShot({
+        id: "shot-2",
+        index: 1,
+        status: "rendered",
+        covered_by: { shot_id: "shot-1", start_seconds: 4, end_seconds: 8 }
+      })
+    ]);
+    renderPanel({ shotId: "shot-2" });
+
+    await openOverflow();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit part of the clip…" })
+    );
+
+    expect(screen.getByTestId("clip-editor-stub")).toHaveTextContent(
+      "shot-1 4"
     );
   });
 });

@@ -73,6 +73,7 @@ import ShotStillModifyPanel, {
 import ShotScriptPanel from "./ShotScriptPanel";
 import ShotPromptPreview from "./ShotPromptPreview";
 import ShotRenderDialog from "./ShotRenderDialog";
+import { ClipEditor } from "./clipEdit";
 import { TransformWithWorkflowView } from "../assets/TransformWithWorkflowDialog";
 import {
   transformSourceFromRef,
@@ -306,8 +307,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
   const [stillModifyMode, setStillModifyMode] =
     useState<StillModifyMode | null>(null);
-  const [iterateOpen, setIterateOpen] = useState(false);
-  const [iterateText, setIterateText] = useState("");
+  const [clipEditorOpen, setClipEditorOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const shots = useStoryboardStore(
@@ -339,7 +339,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
   const setEntityIds = useStoryboardStore((state) => state.setEntityIds);
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
-  const { generateClip, generateRevisedClip } = useGenerateShot();
+  const { generateClip } = useGenerateShot();
   const { data: allEntities } = useEntities();
 
   const coveringJob = useStoryboardGenerationStore((state) =>
@@ -350,6 +350,11 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   }, [boardId, shotId]);
 
   const shot = shots.find((s) => s.id === shotId);
+  // A range is edited on the clip, which belongs to the shot that covers this one.
+  const coveredById = shot?.covered_by?.shot_id;
+  const clipOwner = coveredById
+    ? shots.find((s) => s.id === coveredById)
+    : shot;
   const scene = useMemo(
     () => scenes.find((s) => s.id === shot?.scene_id) ?? null,
     [scenes, shot?.scene_id]
@@ -639,17 +644,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     }
   }, [commit, dirty, durationInvalid, shot, startRender]);
 
-  const handleIterateConfirm = useCallback(() => {
-    const instruction = iterateText.trim();
-    if (instruction.length > 0 && shot) {
-      const saved = dirty && !durationInvalid ? (commit() ?? shot) : shot;
-      void generateRevisedClip(boardId, saved, instruction).catch(
-        () => undefined
-      );
-    }
-    setIterateOpen(false);
-    setIterateText("");
-  }, [iterateText, shot, dirty, durationInvalid, commit, generateRevisedClip, boardId]);
 
   const handleDeleteConfirmed = useCallback(() => {
     setConfirmDelete(false);
@@ -1306,18 +1300,18 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           )
         )}
         <MenuItemPrimitive
-          label={t("screens4_16.shotEditPanel.iterate", {
-            defaultValue: "Iterate on clip…"
-          })}
+          label={t("storyboardClipEdit.entry")}
           secondary={
-            !shot.clip
-              ? t("i18n-cont-storyboard-04.storyboard.shotInspector.renderClipFirst")
+            !clipOwner?.clip
+              ? t(
+                  "i18n-cont-storyboard-04.storyboard.shotInspector.renderClipFirst"
+                )
               : undefined
           }
-          disabled={generating || !shot.clip}
+          disabled={readOnly || generating || !clipOwner?.clip}
           onClick={() => {
             setMenuAnchor(null);
-            setIterateOpen(true);
+            setClipEditorOpen(true);
           }}
         />
         <MenuItemPrimitive
@@ -1374,33 +1368,14 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
         />
       )}
 
-      <Dialog
-        open={iterateOpen}
-        onClose={() => setIterateOpen(false)}
-        title={t(
-          "i18n-cont-storyboard-04.storyboard.shotInspector.iterateDialogTitle"
-        )}
-        onConfirm={handleIterateConfirm}
-        confirmText={t("i18n-cont-storyboard-04.storyboard.shotInspector.iterate")}
-        confirmDisabled={iterateText.trim().length === 0}
-      >
-        <FlexColumn gap={SPACING.xs}>
-          <Caption color="secondary">
-            {t(
-              "i18n-cont-storyboard-04.storyboard.shotInspector.iterateDescription"
-            )}
-          </Caption>
-          <TextArea
-            value={iterateText}
-            placeholder={t(
-              "i18n-cont-storyboard-04.storyboard.shotInspector.iteratePlaceholder"
-            )}
-            onChange={(value) => setIterateText(value)}
-            rows={3}
-            autoFocus
-          />
-        </FlexColumn>
-      </Dialog>
+      {clipEditorOpen && clipOwner && (
+        <ClipEditor
+          boardId={boardId}
+          ownerShotId={clipOwner.id}
+          atSeconds={shot.covered_by?.start_seconds}
+          onClose={() => setClipEditorOpen(false)}
+        />
+      )}
 
       <Dialog
         open={confirmDelete}

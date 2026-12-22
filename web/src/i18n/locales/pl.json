@@ -3329,10 +3329,6 @@
         "deleteTooltip": "Usuń to ujęcie",
         "edit": "Edytuj",
         "editTooltip": "Otwórz pola, ujęcia i linie scenariusza tego ujęcia pod jego kartą",
-        "iterate": "Powtarzaj",
-        "iterateDescription": "Opisz zmianę, którą chcesz wprowadzić. Bieżący klip zostanie wyrenderowany ponownie z zastosowaną notatką.",
-        "iterateDialogTitle": "Powtórz ten klip",
-        "iteratePlaceholder": "np. przyciemnij, dodaj deszcz",
         "iterateTooltip": "Wyrenderuj ponownie ten klip z dodaną notatką",
         "noDocumentLinks": "Jeszcze nic",
         "openCutTooltip": "Otwórz wycięcie z wybranym klipem tego ujęcia",
@@ -10914,7 +10910,6 @@
       "generateStill": "Wygeneruj kadr",
       "editStill": "Edytuj kadr",
       "closeEditStill": "Zamknij edytor kadru",
-      "iterate": "Utwórz wariant klipu…",
       "deleteShot": "Usuń ujęcie",
       "stopGeneration": "Zatrzymaj generowanie"
     },

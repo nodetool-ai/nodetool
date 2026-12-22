@@ -3300,10 +3300,6 @@
         "deleteTooltip": "Eliminar esta toma",
         "edit": "Editar",
         "editTooltip": "Abra los campos, las tomas y las líneas de guión de esta toma debajo de su tarjeta.",
-        "iterate": "iterar",
-        "iterateDescription": "Describe el cambio a realizar. El clip actual se renderizará nuevamente con la nota aplicada.",
-        "iterateDialogTitle": "Iterar en este clip",
-        "iteratePlaceholder": "por ej. hazlo más oscuro, agrega lluvia",
         "iterateTooltip": "Vuelva a renderizar este clip con una nota aplicada",
         "noDocumentLinks": "Nada todavía",
         "openCutTooltip": "Abre el corte con el clip de esta toma seleccionado.",
@@ -10758,7 +10754,6 @@
       "generateStill": "Generar fotograma",
       "editStill": "Editar fotograma",
       "closeEditStill": "Cerrar editor de fotograma",
-      "iterate": "Iterar sobre el clip…",
       "deleteShot": "Eliminar plano",
       "stopGeneration": "Detener generación"
     },

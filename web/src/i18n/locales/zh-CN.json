@@ -3271,10 +3271,6 @@
         "deleteTooltip": "删除此镜头",
         "edit": "编辑",
         "editTooltip": "在镜头卡片下方编辑字段、版本和剧本行",
-        "iterate": "迭代",
-        "iterateDescription": "描述要进行的更改。系统会应用你的备注并重新渲染当前片段。",
-        "iterateDialogTitle": "迭代此片段",
-        "iteratePlaceholder": "例如：调暗画面、加入雨景",
         "iterateTooltip": "添加备注并重新渲染此片段",
         "noDocumentLinks": "暂无内容",
         "openCutTooltip": "打开剪辑并选中此镜头的片段",
@@ -10602,7 +10598,6 @@
       "generateStill": "生成静帧",
       "editStill": "编辑静帧",
       "closeEditStill": "关闭静帧编辑器",
-      "iterate": "继续迭代片段…",
       "deleteShot": "删除镜头",
       "stopGeneration": "停止生成"
     },

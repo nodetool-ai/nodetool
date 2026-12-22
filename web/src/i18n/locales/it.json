@@ -3300,10 +3300,6 @@
         "deleteTooltip": "Elimina questo scatto",
         "edit": "Modifica",
         "editTooltip": "Apri i campi, le riprese e le righe della sceneggiatura di questa ripresa sotto la relativa scheda",
-        "iterate": "Iterare",
-        "iterateDescription": "Descrivi la modifica da apportare. La clip corrente verrà nuovamente renderizzata con la nota applicata.",
-        "iterateDialogTitle": "Ripeti su questa clip",
-        "iteratePlaceholder": "ad es. rendilo più scuro, aggiungi la pioggia",
         "iterateTooltip": "Eseguire nuovamente il rendering di questa clip con una nota applicata",
         "noDocumentLinks": "Niente ancora",
         "openCutTooltip": "Apri il taglio con la clip di questa ripresa selezionata",
@@ -10758,7 +10754,6 @@
       "generateStill": "Genera fotogramma",
       "editStill": "Modifica fotogramma",
       "closeEditStill": "Chiudi editor fotogramma",
-      "iterate": "Crea variante della clip…",
       "deleteShot": "Elimina inquadratura",
       "stopGeneration": "Interrompi generazione"
     },

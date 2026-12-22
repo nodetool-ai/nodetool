@@ -3271,10 +3271,6 @@
         "deleteTooltip": "Diese Einstellung löschen",
         "edit": "Bearbeiten",
         "editTooltip": "Felder, Takes und Skriptzeilen dieser Einstellung unter ihrer Karte öffnen",
-        "iterate": "Überarbeiten",
-        "iterateDescription": "Beschreibe die gewünschte Änderung. Der aktuelle Clip wird mit deiner Notiz erneut gerendert.",
-        "iterateDialogTitle": "Diesen Clip überarbeiten",
-        "iteratePlaceholder": "z. B. dunkler machen, Regen hinzufügen",
         "iterateTooltip": "Diesen Clip mit einer Notiz erneut rendern",
         "noDocumentLinks": "Noch nichts vorhanden",
         "openCutTooltip": "Den Schnitt mit dem ausgewählten Clip dieser Einstellung öffnen",
@@ -10602,7 +10598,6 @@
       "generateStill": "Standbild erzeugen",
       "editStill": "Standbild bearbeiten",
       "closeEditStill": "Standbildeditor schließen",
-      "iterate": "Clip variieren…",
       "deleteShot": "Einstellung löschen",
       "stopGeneration": "Generierung stoppen"
     },

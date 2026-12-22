@@ -3271,10 +3271,6 @@
         "deleteTooltip": "Delete this shot",
         "edit": "Edit",
         "editTooltip": "Open this shot's fields, takes, and script lines under its card",
-        "iterate": "Iterate",
-        "iterateDescription": "Describe the change to make. The current clip will be rendered again with your note applied.",
-        "iterateDialogTitle": "Iterate on this clip",
-        "iteratePlaceholder": "e.g. make it darker, add rain",
         "iterateTooltip": "Re-render this clip with a note applied",
         "noDocumentLinks": "Nothing yet",
         "openCutTooltip": "Open the cut with this shot's clip selected",
@@ -10602,7 +10598,6 @@
       "generateStill": "Generate still",
       "editStill": "Edit still",
       "closeEditStill": "Close still editor",
-      "iterate": "Iterate on clip…",
       "deleteShot": "Delete shot",
       "stopGeneration": "Stop generation"
     },

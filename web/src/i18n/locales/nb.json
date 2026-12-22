@@ -3271,10 +3271,6 @@
         "deleteTooltip": "Slett dette bildet",
         "edit": "Rediger",
         "editTooltip": "Åpne dette bildets felt, take og skriptlinjer under kortet",
-        "iterate": "Iterere",
-        "iterateDescription": "Beskriv endringen som skal gjøres. Det gjeldende klippet vil bli gjengitt på nytt med notatet ditt brukt.",
-        "iterateDialogTitle": "Gjenta dette klippet",
-        "iteratePlaceholder": "f.eks. gjør det mørkere, legg til regn",
         "iterateTooltip": "Gjengi dette klippet på nytt med et notat brukt",
         "noDocumentLinks": "Ingenting ennå",
         "openCutTooltip": "Åpne klippet med dette bildets klipp valgt",
@@ -10602,7 +10598,6 @@
       "generateStill": "Generer stillbilde",
       "editStill": "Rediger stillbilde",
       "closeEditStill": "Lukk stillbilde-editor",
-      "iterate": "Videreutvikle klipp…",
       "deleteShot": "Slett bildeutsnitt",
       "stopGeneration": "Stopp generering"
     },

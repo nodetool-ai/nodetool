@@ -3300,10 +3300,6 @@
         "deleteTooltip": "Excluir esta foto",
         "edit": "Editar",
         "editTooltip": "Abra os campos, tomadas e linhas do script desta cena em seu cartão",
-        "iterate": "Iterar",
-        "iterateDescription": "Descreva a mudança a ser feita. O clipe atual será renderizado novamente com sua nota aplicada.",
-        "iterateDialogTitle": "Iterar neste clipe",
-        "iteratePlaceholder": "por exemplo deixe mais escuro, adicione chuva",
         "iterateTooltip": "Renderize este clipe com uma nota aplicada",
         "noDocumentLinks": "Nada ainda",
         "openCutTooltip": "Abra o corte com o clipe desta cena selecionado",
@@ -10758,7 +10754,6 @@
       "generateStill": "Gerar quadro",
       "editStill": "Editar quadro",
       "closeEditStill": "Fechar editor de quadro",
-      "iterate": "Iterar sobre o clipe…",
       "deleteShot": "Excluir cena",
       "stopGeneration": "Interromper geração"
     },

@@ -3300,10 +3300,6 @@
         "deleteTooltip": "Supprimer cette photo",
         "edit": "Modifier",
         "editTooltip": "Ouvrez les champs, les prises et les lignes de script de ce plan sous sa fiche",
-        "iterate": "Itérer",
-        "iterateDescription": "Décrivez le changement à apporter. Le clip actuel sera à nouveau rendu avec votre note appliquée.",
-        "iterateDialogTitle": "Itérer sur ce clip",
-        "iteratePlaceholder": "par ex. rends-le plus sombre, ajoute de la pluie",
         "iterateTooltip": "Restituer ce clip avec une note appliquée",
         "noDocumentLinks": "Rien pour l'instant",
         "openCutTooltip": "Ouvrir le montage avec le clip de ce plan sélectionné",
@@ -10758,7 +10754,6 @@
       "generateStill": "Générer une image",
       "editStill": "Modifier l'image",
       "closeEditStill": "Fermer l'éditeur d'image",
-      "iterate": "Itérer sur le clip…",
       "deleteShot": "Supprimer le plan",
       "stopGeneration": "Arrêter la génération"
     },

@@ -3271,10 +3271,6 @@
         "deleteTooltip": "이 장면 삭제",
         "edit": "편집",
         "editTooltip": "해당 카드 아래에서 이 샷의 필드, 테이크 및 스크립트 라인을 엽니다.",
-        "iterate": "반복",
-        "iterateDescription": "변경사항을 설명하세요. 메모가 적용된 상태로 현재 클립이 다시 렌더링됩니다.",
-        "iterateDialogTitle": "이 클립을 반복하세요",
-        "iteratePlaceholder": "예를 들어 좀 더 어둡게 만들어, 비 좀 더 줘",
         "iterateTooltip": "메모를 적용하여 이 클립을 다시 렌더링합니다.",
         "noDocumentLinks": "아직 아무것도 없습니다",
         "openCutTooltip": "이 샷의 클립이 선택된 컷을 엽니다.",
@@ -10602,7 +10598,6 @@
       "generateStill": "스틸 생성",
       "editStill": "스틸 편집",
       "closeEditStill": "스틸 편집기 닫기",
-      "iterate": "클립 반복 개선…",
       "deleteShot": "샷 삭제",
       "stopGeneration": "생성 중지"
     },

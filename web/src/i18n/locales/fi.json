@@ -3271,10 +3271,6 @@
         "deleteTooltip": "Poista tämä otos",
         "edit": "Muokkaa",
         "editTooltip": "Avaa tämän otoksen kentät, otot ja käsikirjoituksen repliikit sen kortin alle",
-        "iterate": "Iteroi",
-        "iterateDescription": "Kuvaile tehtävä muutos. Nykyinen leike renderöidään uudelleen huomautuksesi mukaisesti.",
-        "iterateDialogTitle": "Iteroi tätä leikettä",
-        "iteratePlaceholder": "esim. tee siitä tummempi, lisää sadetta",
         "iterateTooltip": "Renderöi tämä leike uudelleen huomautuksen mukaisesti",
         "noDocumentLinks": "Ei vielä mitään",
         "openCutTooltip": "Avaa leikkaus tämän otoksen leike valittuna",
@@ -10602,7 +10598,6 @@
       "generateStill": "Luo still-kuva",
       "editStill": "Muokkaa still-kuvaa",
       "closeEditStill": "Sulje still-editori",
-      "iterate": "Tee versio klipistä…",
       "deleteShot": "Poista otos",
       "stopGeneration": "Pysäytä luonti"
     },

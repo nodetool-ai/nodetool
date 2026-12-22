@@ -3271,10 +3271,6 @@
         "deleteTooltip": "Verwijder deze opname",
         "edit": "Bewerken",
         "editTooltip": "Open de velden, opnames en scriptregels van deze opname onder de kaart",
-        "iterate": "Herhaal",
-        "iterateDescription": "Beschrijf de wijziging die moet worden doorgevoerd. De huidige clip wordt opnieuw weergegeven met uw notitie toegepast.",
-        "iterateDialogTitle": "Herhaal dit fragment",
-        "iteratePlaceholder": "bijv. maak het donkerder, voeg regen toe",
         "iterateTooltip": "Geef deze clip opnieuw weer met een toegepaste notitie",
         "noDocumentLinks": "Nog niets",
         "openCutTooltip": "Open de cut met de clip van deze opname geselecteerd",
@@ -10602,7 +10598,6 @@
       "generateStill": "Still genereren",
       "editStill": "Still bewerken",
       "closeEditStill": "Stilleditor sluiten",
-      "iterate": "Clip verfijnen…",
       "deleteShot": "Shot verwijderen",
       "stopGeneration": "Generatie stoppen"
     },
