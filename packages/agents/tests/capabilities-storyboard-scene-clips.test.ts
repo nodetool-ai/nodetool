@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { ProcessingContext } from "@nodetool-ai/runtime";
-import { Asset, ModelObserver, Storyboard, initTestDb } from "@nodetool-ai/models";
+import {
+  Asset,
+  ModelObserver,
+  Script,
+  Storyboard,
+  initTestDb
+} from "@nodetool-ai/models";
 import type { Shot } from "@nodetool-ai/protocol";
 import { withGenerationSeam } from "./_helpers/generation-seam.js";
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
@@ -206,5 +212,60 @@ describe("render_storyboard_scene_clips", () => {
       }
     ]);
     expect(context.runProviderPrediction).not.toHaveBeenCalled();
+  });
+
+  it("renders audio-timed shots at their takes' length", async () => {
+    const script = await Script.create<Script>({
+      user_id: "u1",
+      project_id: "default",
+      name: "Script",
+      document: JSON.stringify({
+        cast: [],
+        sections: [
+          {
+            id: "sec",
+            title: "",
+            lines: [
+              {
+                id: "l1",
+                speakerId: "sp",
+                text: "hello",
+                currentTakeId: "t",
+                takes: [
+                  {
+                    id: "t",
+                    assetId: "audio",
+                    durationMs: 4200,
+                    words: [],
+                    textSnapshot: "hello",
+                    voiceSnapshot: null,
+                    createdAt: "2026-01-01T00:00:00.000Z"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+    });
+    const board = await makeBoard(
+      [shot("s1", 0, { script_line_ids: ["l1"] }), shot("s2", 1)],
+      {
+        screenplay: {
+          type: "screenplay",
+          id: "sp",
+          title: "",
+          script_id: script.id,
+          shots: []
+        }
+      }
+    );
+
+    const answer = await render(ctx(), {
+      storyboard_id: board.id,
+      dry_run: true
+    });
+
+    expect(answer.scene_clips).toMatchObject([{ duration_seconds: 8 }]);
   });
 });

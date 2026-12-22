@@ -157,7 +157,10 @@ import {
   useRenderBatchCostEstimate,
   type RenderBatchCostEstimate
 } from "../../hooks/storyboard/useRenderBatchCostEstimate";
-import { useBoardScriptLines } from "../../hooks/storyboard/useShotDuration";
+import {
+  useBoardScriptLines,
+  useMeasuredShots
+} from "../../hooks/storyboard/useShotDuration";
 import { sceneOrder, type SceneGroup } from "../../lib/storyboard/sceneOrder";
 import BoardGenreChip from "./BoardGenreChip";
 import BoardLineageChip from "./BoardLineageChip";
@@ -1251,9 +1254,15 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const sceneClipContext = useSceneClipModel(boardId);
   const sendSceneClip = useSceneClipSender(boardId);
   const storedBoard = useStoryboardStore((state) => state.boards[boardId]);
+  const measuredShots = useMeasuredShots(boardId, shots);
   const batchBoard = useMemo(
-    () => storedBoard && { ...storedBoard, shots, sceneClips: [...sceneClips] },
-    [storedBoard, shots, sceneClips]
+    () =>
+      storedBoard && {
+        ...storedBoard,
+        shots: measuredShots,
+        sceneClips: [...sceneClips]
+      },
+    [storedBoard, measuredShots, sceneClips]
   );
   const [sceneModelSelection, setSceneModelSelection] =
     useState<VideoModelValue | null>(null);

@@ -33,6 +33,7 @@ import type {
   Entity,
   OneTakeDirection,
   SceneClipDirection,
+  Shot,
   ShotModelRef
 } from "@nodetool-ai/protocol";
 import {
@@ -43,6 +44,7 @@ import { useLastModelStore } from "../../stores/lastModelStore";
 import { useEntities } from "../../serverState/useEntities";
 import { useVideoModelsByProvider } from "../useModelsByProvider";
 import { useGenerateShot } from "./useGenerateShot";
+import { fetchMeasuredShots, useMeasuredShots } from "./useShotDuration";
 import {
   ONE_TAKE_TASK,
   boardCast,
@@ -55,6 +57,8 @@ import {
   type OneTakeRenderPlan,
   type OneTakeSettings
 } from "./useRenderOneTake";
+
+const NO_SHOTS: readonly Shot[] = [];
 
 /** The direction as chosen: the scene clip's own settings, then the board's. */
 const sceneClipChoice = (
@@ -217,7 +221,15 @@ export const useSceneClipSender = (
   return useCallback(
     async (sendClip: SceneClipDirection): Promise<void> => {
       // Read the board at send time, not the render that built a plan.
-      const current = useStoryboardStore.getState().getBoard(boardId);
+      const stored = useStoryboardStore.getState().getBoard(boardId);
+      // Audio-timed shots render as long as their takes, as a single shot does.
+      const current = stored && {
+        ...stored,
+        shots: await fetchMeasuredShots(
+          stored.screenplay?.script_id,
+          stored.shots
+        )
+      };
       const remembered = rememberedOneTakeModels(byTask, byKind);
       const sendPlan = planSceneClip(
         current,
@@ -260,7 +272,12 @@ export const useRenderSceneClip = (
   boardId: string,
   clip: SceneClipDirection
 ): UseRenderSceneClipResult => {
-  const board = useStoryboardStore((state) => state.boards[boardId]);
+  const stored = useStoryboardStore((state) => state.boards[boardId]);
+  const shots = useMeasuredShots(boardId, stored?.shots ?? NO_SHOTS);
+  const board = useMemo(
+    () => stored && { ...stored, shots },
+    [stored, shots]
+  );
   const { data: library } = useEntities();
   const { models: catalog } = useVideoModelsByProvider();
   const byTask = useLastModelStore((state) => state.byTask);

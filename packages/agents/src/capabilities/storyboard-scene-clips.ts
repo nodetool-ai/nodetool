@@ -27,6 +27,7 @@ import type {
   Shot,
   ShotModelRef
 } from "@nodetool-ai/protocol";
+import type { ScriptLine } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import type { ProcessingContext, VideoModel } from "@nodetool-ai/runtime";
 import type { Storyboard, StoryboardDocument } from "@nodetool-ai/models";
 import type {
@@ -63,6 +64,12 @@ export interface SceneClipCapabilityHost {
     fallback: (shot: Shot) => boolean
   ) => Shot[] | ToolError;
   shotHasPicture: (shot: Shot, shots: readonly Shot[]) => boolean;
+  /** The linked script's lines, empty for an unlinked board. */
+  scriptLines: (
+    run: CapabilityRun,
+    row: Storyboard,
+    doc: StoryboardDocument
+  ) => Promise<Map<string, ScriptLine>>;
   syncRenderedClipsToTimeline: (
     context: ProcessingContext,
     row: { id: string; timeline_id: string | null },
@@ -323,7 +330,14 @@ export function createRenderStoryboardSceneClips(
             ? Math.max(...declared.durations)
             : null;
 
-      const groups = sceneClipGroups(doc.shots, doc.scene_clips, {
+      // Audio-timed shots render as long as their takes, as a single shot does.
+      const { shotsWithAudioDurations } = await import("@nodetool-ai/timeline");
+      const shots = shotsWithAudioDurations(
+        doc.shots,
+        await host.scriptLines(run, row, doc)
+      );
+
+      const groups = sceneClipGroups(shots, doc.scene_clips, {
         maxSeconds,
         ...(targeted && {
           replaceShotIds: targetIds,
@@ -396,7 +410,7 @@ export function createRenderStoryboardSceneClips(
         };
         const compileWith = (duration: number | null): CompiledOneTake =>
           compileSceneClip(
-            doc.shots,
+            shots,
             { ...direction, duration_seconds: duration },
             cast,
             {

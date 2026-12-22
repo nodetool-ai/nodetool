@@ -38,6 +38,7 @@ import {
 } from "../../stores/storyboard/StoryboardStore";
 import { useSceneClipPlaybackStore } from "../../stores/storyboard/SceneClipPlaybackStore";
 import { useSceneClipModel } from "../../hooks/storyboard/useSceneClipModel";
+import { useMeasuredShots } from "../../hooks/storyboard/useShotDuration";
 import { sceneClipMaxSeconds } from "../../hooks/storyboard/sceneClipBatch";
 import { sceneClipStatus } from "./sceneClips";
 import {
@@ -137,9 +138,11 @@ export function useSceneClipBrackets({
   const { t, i18n } = useTranslation();
   const ownId = useId();
   const surfaceId = givenSurfaceId ?? ownId;
-  const shots = useStoryboardStore(
+  const storedShots = useStoryboardStore(
     (state) => state.boards[boardId]?.shots ?? NO_SHOTS
   );
+  // Grouping and lengths count audio-timed shots at their takes' length.
+  const shots = useMeasuredShots(boardId, storedShots);
   const savedClips = useStoryboardStore(
     (state) => state.boards[boardId]?.sceneClips ?? NO_CLIPS
   );

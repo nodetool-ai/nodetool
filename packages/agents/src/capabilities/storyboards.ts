@@ -1383,6 +1383,15 @@ const renderStoryboardSceneClips = createRenderStoryboardSceneClips({
   modelOverrides,
   selectShots,
   shotHasPicture,
+  scriptLines: async (run, row, doc) => {
+    const { scriptLinesById } = await import("@nodetool-ai/timeline");
+    const script = await loadLinkedScript(
+      boardScreenplay(row, doc),
+      run.context.userId,
+      run
+    );
+    return scriptLinesById(script?.sections ?? []);
+  },
   syncRenderedClipsToTimeline
 });
 

@@ -11,9 +11,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Entity, SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
 
+let mockScript: unknown = undefined;
 jest.mock("../../../trpc/client", () => ({
-  trpc: {},
-  trpcClient: {}
+  trpc: { scripts: { get: { useQuery: () => ({ data: mockScript }) } } },
+  trpcClient: { scripts: { get: { query: async () => mockScript } } }
 }));
 let mockEntities: Entity[] = [];
 jest.mock("../../../serverState/useEntities", () => ({
@@ -247,6 +248,58 @@ describe("SceneClipDialog", () => {
       "true"
     );
     expect(screen.getByRole("button", { name: /^Render/ })).toBeEnabled();
+  });
+
+  it("renders audio-timed shots at their takes' length", async () => {
+    const take = {
+      id: "t",
+      assetId: "audio",
+      durationMs: 4000,
+      words: [],
+      textSnapshot: "",
+      voiceSnapshot: null,
+      createdAt: ""
+    };
+    mockScript = {
+      document: {
+        cast: [],
+        sections: [
+          {
+            id: "sec",
+            title: "",
+            lines: [
+              {
+                id: "l1",
+                speakerId: "sp",
+                text: "",
+                currentTakeId: "t",
+                takes: [take]
+              }
+            ]
+          }
+        ]
+      }
+    };
+    const store = useStoryboardStore.getState();
+    store.setScreenplay(BOARD, {
+      type: "screenplay",
+      id: "sp",
+      title: "",
+      script_id: "script-1",
+      shots: [...shots]
+    });
+    store.updateShot(BOARD, "s1", { script_line_ids: ["l1"] });
+    renderDialog(jest.fn(), { clip: { ...draft, shot_ids: ["s1", "s2"] } });
+
+    await userEvent.click(screen.getByRole("button", { name: /^Render/ }));
+
+    const [, , data] = mockStartOneTakeClip.mock.calls.at(-1) as unknown as [
+      string,
+      Shot,
+      { duration: number }
+    ];
+    expect(data.duration).toBe(6);
+    mockScript = undefined;
   });
 
   it("offers no prompt field", () => {
