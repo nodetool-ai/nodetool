@@ -52,6 +52,7 @@ import { watchGeneration } from "../../lib/websocket/generationWatch";
 import { useNotificationStore } from "../NotificationStore";
 import { useStoryboardStore } from "./StoryboardStore";
 import { syncShotClipToTimeline } from "./timelineSync";
+import { reattachClipEditJobs } from "./ClipEditJobStore";
 import { isNumber } from "../../utils/typePredicates";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -1683,6 +1684,7 @@ export const useStoryboardGenerationSubscriptions = (
   useEffect(() => {
     if (boardId && boardLoaded) {
       void reattachBoardJobs(boardId);
+      void reattachClipEditJobs(boardId);
     }
   }, [boardId, boardLoaded]);
 };

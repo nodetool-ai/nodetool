@@ -1,0 +1,363 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Range edits: what is sent, what a result may touch, and recovery after a
+ * reload.
+ */
+
+const send = jest.fn();
+const handlers = new Map<string, (message: unknown) => void>();
+jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
+  globalWebSocketManager: {
+    ensureConnection: jest.fn().mockResolvedValue(undefined),
+    send: (...args: unknown[]) => send(...args),
+    subscribe: (id: string, handler: (message: unknown) => void) => {
+      handlers.set(id, handler);
+      return () => handlers.delete(id);
+    }
+  }
+}));
+const mockLookup = jest.fn(async (_ids: readonly string[]) => new Map());
+jest.mock("../../../lib/websocket/lookupGenerations", () => ({
+  __esModule: true,
+  isSettled: (status: string) => status !== "running",
+  lookupGenerations: (ids: readonly string[]) => mockLookup(ids)
+}));
+jest.mock("../../../lib/websocket/generationWatch", () => ({
+  watchGeneration: () => () => {}
+}));
+jest.mock("../../GlobalChatStore", () => ({
+  __esModule: true,
+  default: { getState: () => ({ selectedModel: null }) }
+}));
+const mockRpc = jest.fn();
+jest.mock("../../../lib/websocket/rpcRequest", () => ({
+  rpcRequest: (...args: unknown[]) => mockRpc(...args)
+}));
+const mockCompose = jest.fn();
+const mockFit = jest.fn();
+jest.mock("../../../trpc/client", () => ({
+  trpc: {},
+  trpcClient: {
+    storyboards: {
+      composeClip: { mutate: (input: unknown) => mockCompose(input) },
+      fitClipEdit: { mutate: (input: unknown) => mockFit(input) }
+    }
+  }
+}));
+
+import type { ClipEdit, Shot } from "@nodetool-ai/protocol";
+import { useStoryboardStore } from "../StoryboardStore";
+import {
+  __resetClipEditJobsForTests,
+  reattachClipEditJobs,
+  useClipEditJobStore
+} from "../ClipEditJobStore";
+import {
+  addClipEdit,
+  approveClipEditFrame,
+  changeClipEdit,
+  discardClipEdit,
+  keepClipEdit,
+  proposeClipEditFrame,
+  runClipEdit,
+  writeClipEditInstruction
+} from "../clipEditActions";
+
+const BOARD = "board-clip-edit";
+const SHOT = "shot-1";
+const target = { boardId: BOARD, shotId: SHOT };
+const MARKED = "data:image/jpeg;base64,MARKED";
+
+const model = {
+  id: "edit-model",
+  provider: "fake",
+  supported_tasks: ["video_to_video", "video_to_video_reference"]
+};
+
+const video = (id: string) => ({
+  type: "video" as const,
+  uri: `asset://${id}`,
+  asset_id: id,
+  duration: 10
+});
+
+const shot = (): Shot => {
+  const found = useStoryboardStore
+    .getState()
+    .getBoard(BOARD)
+    ?.shots.find((s) => s.id === SHOT);
+  if (!found) {
+    throw new Error("no shot");
+  }
+  return found;
+};
+
+const edit = (id: string): ClipEdit => {
+  const found = shot().clip_edits?.find((e) => e.id === id);
+  if (!found) {
+    throw new Error("no edit");
+  }
+  return found;
+};
+
+/** The `generate_media` frames sent, in order. */
+const sent = (): Array<{
+  request_id: string;
+  data: Record<string, unknown>;
+}> =>
+  send.mock.calls
+    .map(([message]) => message)
+    .filter((message) => message.command === "generate_media");
+
+const reply = async (index: number, assetId: string): Promise<void> => {
+  const { request_id } = sent()[index];
+  handlers.get(request_id)?.({
+    type: "rpc_response",
+    request_id,
+    result: { asset_ids: [assetId] }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  handlers.clear();
+  __resetClipEditJobsForTests();
+  send.mockResolvedValue(undefined);
+  mockFit.mockImplementation(async (input: { assetId: string }) => ({
+    assetId: `fitted-${input.assetId}`,
+    durationSeconds: 2
+  }));
+  mockCompose.mockImplementation(async () => ({
+    assetId: `composed-${mockCompose.mock.calls.length}`,
+    durationSeconds: 10
+  }));
+  useStoryboardStore.setState({ boards: {} });
+  const store = useStoryboardStore.getState();
+  store.ensureBoard(BOARD);
+  store.addShot(BOARD);
+  const id = useStoryboardStore.getState().getBoard(BOARD)?.shots[0]?.id;
+  store.updateShot(BOARD, id as string, { id: SHOT });
+  store.setShotClip(BOARD, SHOT, video("base"));
+  store.setShotStatus(BOARD, SHOT, "rendered");
+});
+
+const add = (start: number, end: number, comment = "remove this"): string =>
+  addClipEdit(target, {
+    startSeconds: start,
+    endSeconds: end,
+    frameSeconds: start + 0.5,
+    comment,
+    marks: [
+      {
+        kind: "stroke",
+        points: [
+          [0.1, 0.1],
+          [0.2, 0.2]
+        ]
+      }
+    ]
+  });
+
+const run = (editId: string): Promise<void> =>
+  runClipEdit(target, editId, { clipSeconds: 10, model });
+
+it("cuts the range from the base clip and leaves the shot alone", async () => {
+  const id = add(2, 4);
+  await run(id);
+
+  const [{ data }] = sent();
+  expect(data.mode).toBe("video_edit");
+  expect(data.source_asset_id).toBe("base");
+  expect(data.source_context).toMatchObject({
+    source_start_ms: 2000,
+    source_end_ms: 4000
+  });
+  expect(edit(id)).toMatchObject({
+    status: "rendering",
+    source_asset_id: "base",
+    send_frame: true
+  });
+
+  await reply(0, "raw");
+  expect(mockFit).toHaveBeenCalledWith({
+    storyboardId: BOARD,
+    assetId: "raw",
+    sliceSeconds: 2,
+    offsetSeconds: 0,
+    durationSeconds: 2
+  });
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw"
+  });
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(shot().clip_versions).toHaveLength(1);
+  expect(shot().status).toBe("rendered");
+});
+
+it("sends a longer slice to a model with a longer shortest clip", async () => {
+  const id = add(4, 5);
+  await runClipEdit(target, id, {
+    clipSeconds: 10,
+    model: { ...model, durations: [5, 10] }
+  });
+  expect(sent()[0].data.source_context).toMatchObject({
+    source_start_ms: 2000,
+    source_end_ms: 7000
+  });
+  await reply(0, "raw");
+  expect(mockFit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sliceSeconds: 5,
+      offsetSeconds: 2,
+      durationSeconds: 1
+    })
+  );
+});
+
+it("keeps into a composed version and cuts an overlapping range from it", async () => {
+  const first = add(2, 4);
+  await run(first);
+  await reply(0, "raw");
+  await keepClipEdit(target, first, 10);
+
+  expect(shot().clip).toMatchObject({
+    asset_id: "composed-1",
+    composed_from: { base_asset_id: "base", edit_ids: [first] }
+  });
+  expect(shot().clip_versions?.map((v) => v.asset_id)).toEqual([
+    "base",
+    "composed-1"
+  ]);
+  expect(edit(first).status).toBe("kept");
+
+  const second = add(3, 5);
+  await run(second);
+  expect(sent()[1].data.source_asset_id).toBe("composed-1");
+  expect(edit(second).source_asset_id).toBe("composed-1");
+
+  const third = add(7, 8);
+  await run(third);
+  expect(sent()[2].data.source_asset_id).toBe("base");
+
+  await discardClipEdit(target, first, 10);
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(shot().clip?.composed_from).toBeUndefined();
+});
+
+it("leaves a new render alone when the result of an old base lands", async () => {
+  const id = add(2, 4);
+  await run(id);
+  useStoryboardStore.getState().setShotClip(BOARD, SHOT, video("rerender"));
+  await reply(0, "raw");
+
+  expect(edit(id)).toMatchObject({
+    base_asset_id: "base",
+    status: "ready",
+    result_asset_id: "fitted-raw"
+  });
+  expect(shot().clip?.asset_id).toBe("rerender");
+  await expect(keepClipEdit(target, id, 10)).rejects.toThrow(/new clip/);
+  expect(mockCompose).not.toHaveBeenCalled();
+});
+
+it("sends the approved frame, never the marked picture, to the video model", async () => {
+  mockRpc.mockResolvedValue({ text: "Remove the red cup on the left." });
+  useStoryboardStore.setState((state) => ({
+    boards: {
+      ...state.boards,
+      [BOARD]: {
+        ...state.boards[BOARD],
+        directorModel: {
+          type: "language_model",
+          provider: "fake",
+          id: "vision",
+          name: "vision"
+        }
+      }
+    }
+  }));
+  const id = add(2, 4);
+  await writeClipEditInstruction(target, id, MARKED);
+  expect(JSON.stringify(mockRpc.mock.calls[0])).toContain(MARKED);
+  expect(edit(id).instruction).toBe("Remove the red cup on the left.");
+
+  await proposeClipEditFrame(target, id, {
+    cleanFrameAssetId: "clean-frame",
+    model: { id: "image-edit", provider: "fake" }
+  });
+  expect(sent()[0].data).toMatchObject({
+    mode: "image_edit",
+    source_asset_id: "clean-frame",
+    prompt: "Remove the red cup on the left."
+  });
+  await reply(0, "fixed-frame");
+  expect(edit(id).frame_asset_id).toBeUndefined();
+  approveClipEditFrame(target, id);
+  expect(edit(id).frame_asset_id).toBe("fixed-frame");
+
+  await run(id);
+  const video = sent()[1].data;
+  expect(video.reference_asset_ids).toEqual(["fixed-frame"]);
+  expect(JSON.stringify(video)).not.toContain("MARKED");
+  expect(JSON.stringify(video)).not.toContain("clean-frame");
+});
+
+it("sends no frame to a model that takes none, or when switched off", async () => {
+  const id = add(2, 4);
+  changeClipEdit(target, id, { send_frame: false });
+  useStoryboardStore
+    .getState()
+    .setShotClipEdits(BOARD, SHOT, (edits) =>
+      edits.map((e) => ({ ...e, frame_asset_id: "fixed-frame" }))
+    );
+  await run(id);
+  expect(sent()[0].data.reference_asset_ids).toBeUndefined();
+
+  const other = add(6, 7);
+  await runClipEdit(target, other, {
+    clipSeconds: 10,
+    model: { ...model, supported_tasks: ["video_to_video"] }
+  });
+  expect(sent()[1].data.reference_asset_ids).toBeUndefined();
+  expect(edit(other).send_frame).toBe(false);
+});
+
+it("marks a failed render on the edit only", async () => {
+  const id = add(2, 4);
+  await run(id);
+  const { request_id } = sent()[0];
+  handlers.get(request_id)?.({
+    type: "rpc_response",
+    request_id,
+    error: { message: "Provider said no" }
+  });
+  expect(edit(id)).toMatchObject({
+    status: "failed",
+    failure_reason: "Provider said no"
+  });
+  expect(shot().status).toBe("rendered");
+});
+
+it("lands a result from the generation row after a reload", async () => {
+  const id = add(2, 4);
+  await run(id);
+  const { request_id } = sent()[0];
+  const persisted = useClipEditJobStore.getState().jobs;
+  __resetClipEditJobsForTests();
+  handlers.clear();
+  useClipEditJobStore.setState({ jobs: persisted });
+  mockLookup.mockResolvedValue(
+    new Map([[request_id, { status: "completed", assetIds: ["raw"] }]])
+  );
+
+  await reattachClipEditJobs(BOARD);
+
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw"
+  });
+  expect(useClipEditJobStore.getState().jobs).toEqual({});
+});

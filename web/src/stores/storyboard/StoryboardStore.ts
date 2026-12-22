@@ -18,6 +18,7 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type {
+  ClipEdit,
   ClipVersion,
   CreativeContext,
   Entity,
@@ -328,6 +329,15 @@ interface StoryboardStoreState {
     shotId: string,
     keyframe: ImageRef
   ) => void;
+  /**
+   * Change a shot's range edits. Run results land through this, so it stays
+   * out of undo history like other generation state.
+   */
+  setShotClipEdits: (
+    boardId: string,
+    shotId: string,
+    update: (edits: readonly ClipEdit[]) => ClipEdit[]
+  ) => void;
   setShotClip: (boardId: string, shotId: string, clip: VideoRef) => void;
   /** Append an inactive still candidate without changing the current still. */
   appendShotKeyframeVersion: (
@@ -551,7 +561,14 @@ const withLiveTransient = (
   updatedAt: Date.now(),
   shots: restored.shots.map((s) => {
     const live = current.shots.find((c) => c.id === s.id);
-    return live && live.status !== s.status ? { ...s, status: live.status } : s;
+    if (!live) {
+      return s;
+    }
+    const status = live.status !== s.status ? { status: live.status } : null;
+    // Range edits are run results, not authoring history.
+    const edits =
+      live.clip_edits !== s.clip_edits ? { clip_edits: live.clip_edits } : null;
+    return status || edits ? { ...s, ...status, ...edits } : s;
   })
 });
 
@@ -1755,6 +1772,23 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           keyframe_versions: exists ? versions : [...versions, keyframe]
         });
       })
+    ),
+
+  setShotClipEdits: (boardId, shotId, update) =>
+    set((state) =>
+      withBoard(
+        state,
+        boardId,
+        (b) => {
+          const target = b.shots.find((s) => s.id === shotId);
+          return target
+            ? patchShot(b, shotId, {
+                clip_edits: update(target.clip_edits ?? [])
+              })
+            : null;
+        },
+        false
+      )
     ),
 
   setShotClip: (boardId, shotId, clip) =>
