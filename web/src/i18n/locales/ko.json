@@ -22826,7 +22826,6 @@
         "apps": "앱",
         "sketches": "스케치",
         "text": "텍스트",
-        "model3d": "3D",
         "games": "게임",
         "scripts": "스크립트"
       },
@@ -22836,11 +22835,9 @@
         "workflow": "워크플로",
         "application": "앱",
         "sketch": "스케치",
-        "svg": "SVG",
         "text": "텍스트",
         "script": "스크립트",
         "jsscript": "JS 스크립트",
-        "model3d": "3D 모델",
         "game": "게임"
       },
       "summaries": {

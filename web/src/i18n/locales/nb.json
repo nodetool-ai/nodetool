@@ -22826,7 +22826,6 @@
         "apps": "Apper",
         "sketches": "Skisser",
         "text": "Tekst",
-        "model3d": "3D",
         "games": "Spill",
         "scripts": "Skript"
       },
@@ -22836,11 +22835,9 @@
         "workflow": "Arbeidsflyt",
         "application": "App",
         "sketch": "Skisse",
-        "svg": "SVG",
         "text": "Tekst",
         "script": "Skript",
         "jsscript": "JS-skript",
-        "model3d": "3D-modell",
         "game": "Spill"
       },
       "summaries": {

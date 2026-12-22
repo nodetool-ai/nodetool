@@ -23173,7 +23173,6 @@
         "apps": "Aplicativos",
         "sketches": "Esboços",
         "text": "Texto",
-        "model3d": "3D",
         "games": "Jogos",
         "scripts": "Scripts"
       },
@@ -23183,11 +23182,9 @@
         "workflow": "Fluxo de trabalho",
         "application": "Aplicativo",
         "sketch": "Esboço",
-        "svg": "SVG",
         "text": "Texto",
         "script": "Roteiro",
         "jsscript": "Script JS",
-        "model3d": "Modelo 3D",
         "game": "Jogo"
       },
       "summaries": {

@@ -22826,7 +22826,6 @@
         "apps": "应用",
         "sketches": "草图",
         "text": "文本",
-        "model3d": "3D",
         "games": "游戏",
         "scripts": "脚本"
       },
@@ -22836,11 +22835,9 @@
         "workflow": "工作流",
         "application": "应用",
         "sketch": "草图",
-        "svg": "SVG",
         "text": "文本",
         "script": "脚本",
         "jsscript": "JS 脚本",
-        "model3d": "3D 模型",
         "game": "游戏"
       },
       "summaries": {

@@ -22826,7 +22826,6 @@
         "apps": "アプリ",
         "sketches": "スケッチ",
         "text": "テキスト",
-        "model3d": "3D",
         "games": "ゲーム",
         "scripts": "スクリプト"
       },
@@ -22836,11 +22835,9 @@
         "workflow": "ワークフロー",
         "application": "アプリ",
         "sketch": "スケッチ",
-        "svg": "SVG",
         "text": "テキスト",
         "script": "スクリプト",
         "jsscript": "JSスクリプト",
-        "model3d": "3Dモデル",
         "game": "ゲーム"
       },
       "summaries": {

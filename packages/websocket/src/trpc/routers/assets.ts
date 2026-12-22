@@ -107,13 +107,16 @@ import {
 } from "../../lib/local-file-access.js";
 import {
   assetHasRasterThumbnail,
+  assetThumbnailIsClientDrawn,
   generateThumbnailForStoredAsset,
   storeAssetThumbnail,
+  storeDrawnThumbnail,
   thumbnailKey
 } from "@nodetool-ai/asset-services/thumbnail";
 import {
   cancelThumbnailRepair,
-  ensureAssetThumbnail
+  ensureAssetThumbnail,
+  recordRepairedThumbnailVersion
 } from "../../lib/thumbnail-repair.js";
 import {
   discardVideoProxy,
@@ -145,6 +148,8 @@ import {
   ensureProxyOutput,
   ensureThumbnailInput,
   ensureThumbnailOutput,
+  storeThumbnailInput,
+  storeThumbnailOutput,
   finalizeUploadInput,
   finalizeUploadOutput,
   deleteInput,
@@ -1712,6 +1717,39 @@ export const assetsRouter = router({
         status,
         thumb_url: status === "ready" ? response.thumb_url : null
       };
+    }),
+
+  /**
+   * Store the thumbnail a client drew for a 3D model, which this process
+   * cannot render. The asset row does not change and no update is published:
+   * the client that drew the picture already shows it, and every other one
+   * gets it with its next listing.
+   */
+  storeThumbnail: protectedProcedure
+    .input(storeThumbnailInput)
+    .output(storeThumbnailOutput)
+    .mutation(async ({ ctx, input }) => {
+      const asset = await Asset.find(ctx.userId, input.id);
+      if (!asset) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
+      }
+      if (!assetThumbnailIsClientDrawn(asset.content_type)) {
+        throwApiError(
+          ApiErrorCode.INVALID_INPUT,
+          "The server makes the thumbnail of this asset"
+        );
+      }
+      assertUnchangedSince(asset, input.updated_at);
+      const stored = await storeDrawnThumbnail(
+        asset.user_id,
+        asset.id,
+        Buffer.from(input.image, "base64")
+      );
+      if (!stored) {
+        throwApiError(ApiErrorCode.INVALID_INPUT, "The thumbnail is not a picture");
+      }
+      recordRepairedThumbnailVersion(asset.id);
+      return { thumb_url: (await toAssetResponse(asset)).thumb_url };
     }),
 
   update: protectedProcedure

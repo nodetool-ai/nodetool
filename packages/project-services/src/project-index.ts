@@ -80,6 +80,7 @@ import {
 import {
   THUMBNAIL_SOURCE_MAX_BYTES,
   assetHasRasterThumbnail,
+  assetMayHaveThumbnail,
   refreshAssetThumbnail,
   storeAssetThumbnail
 } from "@nodetool-ai/asset-services/thumbnail";
@@ -455,13 +456,16 @@ async function refreshThumbnail(
   asset: Asset,
   file: FolderFile
 ): Promise<void> {
-  if (!assetHasRasterThumbnail(asset.content_type)) return;
+  if (!assetMayHaveThumbnail(asset.content_type)) return;
   try {
     await refreshAssetThumbnail(
       asset.user_id,
       asset.id,
       asset.content_type,
-      await thumbnailSource(workspace, file)
+      // A thumbnail only a client can draw needs no file staged here.
+      assetHasRasterThumbnail(asset.content_type)
+        ? await thumbnailSource(workspace, file)
+        : null
     );
   } catch (error) {
     log.warn("Could not refresh the thumbnail of a changed file", {

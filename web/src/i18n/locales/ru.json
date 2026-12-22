@@ -23520,7 +23520,6 @@
         "apps": "Приложения",
         "sketches": "Эскизы",
         "text": "Текст",
-        "model3d": "3D",
         "games": "Игры",
         "scripts": "Скрипты"
       },
@@ -23530,11 +23529,9 @@
         "workflow": "Рабочий процесс",
         "application": "Приложение",
         "sketch": "Эскиз",
-        "svg": "SVG",
         "text": "Текст",
         "script": "Сценарий",
         "jsscript": "JS-скрипт",
-        "model3d": "3D-модель",
         "game": "Игра"
       },
       "summaries": {

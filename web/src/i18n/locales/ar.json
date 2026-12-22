@@ -24214,7 +24214,6 @@
         "apps": "التطبيقات",
         "sketches": "الرسومات",
         "text": "نصوص",
-        "model3d": "3D",
         "games": "الألعاب",
         "scripts": "السكربتات"
       },
@@ -24224,11 +24223,9 @@
         "workflow": "سير عمل",
         "application": "تطبيق",
         "sketch": "رسم",
-        "svg": "SVG",
         "text": "نص",
         "script": "السيناريو",
         "jsscript": "سكربت JS",
-        "model3d": "نموذج 3D",
         "game": "لعبة"
       },
       "summaries": {

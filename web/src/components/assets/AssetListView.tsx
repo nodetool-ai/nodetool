@@ -9,10 +9,8 @@ import useContextMenuStore from "../../stores/ContextMenuStore";
 import { formatFileSize } from "../../utils/formatUtils";
 import { assetFileTypeLabel, assetTypeLabel } from "./assetTypeLabels";
 import { secondsToHMS } from "../../utils/formatDateAndTime";
-import { IconForType } from "../../config/IconForType";
 import {
   ASSET_GROUP_KEYS,
-  getAssetCategory,
   getAssetGroup
 } from "./assetGridUtils";
 import { AssetGroupIcon } from "./assetGroupIcons";
@@ -44,6 +42,8 @@ import {
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { isCoarsePointer } from "../../utils/isCoarsePointer";
 import { useVideoThumbnail } from "../../hooks/useVideoThumbnail";
+import AssetArt from "./art/AssetArt";
+import { assetArtKind } from "./art/assetArtKind";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
 
 interface AssetListViewProps {
@@ -55,13 +55,6 @@ interface AssetListViewProps {
 
 const ROW_HEIGHT = 40;
 const TYPE_SECTION_HEIGHT = 36;
-
-// Hoisted so a fresh literal per render does not defeat the memo on IconForType.
-const ROW_ICON_STYLE = {
-  width: "24px",
-  height: "24px",
-  transform: "scale(0.85)"
-};
 
 type VirtualListItemData =
   | { type: 'header'; key: string; data: { type: string; count: number; isExpanded: boolean } }
@@ -151,23 +144,6 @@ const styles = (theme: Theme) =>
       cursor: "pointer",
       ...selectableRowStyles(theme),
       "&.selected": selectedRowStyles(theme)
-    },
-    ".asset-item-icon": {
-      marginRight: getSpacingPx(SPACING.lg),
-      width: "24px",
-      height: "24px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      flexShrink: 0,
-      "& .icon-container": {
-        transform: "scale(0.75)",
-        opacity: 0.7
-      },
-      "& svg": {
-        color: theme.vars.palette.grey[200] + " !important",
-        fontSize: "var(--fontSizeBig)"
-      }
     },
     ".asset-item-thumbnail": {
       marginRight: getSpacingPx(SPACING.lg),
@@ -521,12 +497,8 @@ const AssetListView: React.FC<AssetListViewProps> = ({
         {hasVisualContent ? (
           <AssetRowThumbnail asset={asset} isSvg={isSvg} previewUrl={previewUrl} />
         ) : (
-          <div className="asset-item-icon">
-            <IconForType
-              iconName={getAssetCategory(asset.content_type)}
-              showTooltip={false}
-              containerStyle={ROW_ICON_STYLE}
-            />
+          <div className="asset-item-thumbnail">
+            <AssetArt asset={asset} kind={assetArtKind(asset)} />
           </div>
         )}
 

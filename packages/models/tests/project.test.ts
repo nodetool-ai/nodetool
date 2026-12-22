@@ -17,11 +17,13 @@ import {
   Project
 } from "../src/project.js";
 import {
+  codePreview,
   listProjectDocuments,
   listProjectEntities,
   scriptPreview,
   scriptStatus,
   spendCategory,
+  storyboardPreview,
   storyboardStatus,
   storyboardThumbnails,
   summarizeProject,
@@ -31,6 +33,7 @@ import {
   summarizeSpend,
   timelinePreview,
   timelineStatus,
+  workflowPreview,
   type SpendRow
 } from "../src/project-summary.js";
 import {
@@ -62,6 +65,7 @@ import {
 } from "../src/document-sharing.js";
 import { Workspace } from "../src/workspace.js";
 import type { Shot } from "@nodetool-ai/protocol";
+import { emptyJsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 
 const shot = (id: string, over: Partial<Shot> = {}): Shot => ({
   type: "shot",
@@ -1043,6 +1047,40 @@ describe("summarizeProjectDocumentPage", () => {
     expect(boards.every((d) => d.unpricedCount === 1)).toBe(true);
   });
 
+  it("adds a workflow's graph and a JS script's code, which the overview leaves out", async () => {
+    const flow = await Workflow.create<Workflow>({
+      ...doc("u1"),
+      graph: { nodes: [{ id: "n1", type: "nodetool.text.Concat" }], edges: [] }
+    });
+    const script = await JsScript.create<JsScript>({
+      ...doc("u1"),
+      document: JSON.stringify({
+        ...emptyJsScriptDocument(),
+        code: "emit('out', 1);"
+      })
+    });
+    const previewOf = (
+      documents: Awaited<ReturnType<typeof summarizeProject>>["documents"],
+      ref: string
+    ) => documents.find((d) => d.ref === ref)?.preview;
+
+    const page = await summarizeProjectDocumentPage("u1", "p1", {
+      offset: 0,
+      limit: 10
+    });
+    expect(previewOf(page.documents, flow.id)).toMatchObject({
+      kind: "workflow",
+      nodes: [{ type: "nodetool.text.Concat" }]
+    });
+    expect(previewOf(page.documents, script.id)).toEqual({
+      kind: "code",
+      lines: ["emit('out', 1);"]
+    });
+    const overview = await summarizeProject("u1", "p1");
+    expect(previewOf(overview.documents, flow.id)).toBeNull();
+    expect(previewOf(overview.documents, script.id)).toBeNull();
+  });
+
   it("returns an empty page past the end, with the total intact", async () => {
     await seedMixedProject();
     const page = await summarizeProjectDocumentPage("u1", "p1", {
@@ -1260,6 +1298,7 @@ describe("document previews", () => {
     expect(timelinePreview(tracks, clips, 8_000)).toEqual({
       kind: "timeline",
       durationMs: 8_000,
+      frames: [],
       tracks: [
         {
           type: "video",
@@ -1292,6 +1331,7 @@ describe("document previews", () => {
     ).toEqual({
       kind: "timeline",
       durationMs: 1_000,
+      frames: [],
       tracks: [
         {
           type: "midi",
@@ -1301,6 +1341,94 @@ describe("document previews", () => {
         { type: "video", name: "", clips: [] }
       ]
     });
+  });
+
+  it("spreads a cut's frames over its different pictures and skips the sound", () => {
+    const clip = (
+      index: number,
+      assetId: string,
+      mediaType: "video" | "image" | "audio" = "video"
+    ) => ({
+      trackId: "t1",
+      startMs: index * 1_000,
+      durationMs: 1_000,
+      mediaType,
+      status: "generated" as const,
+      currentAssetId: assetId
+    });
+    const frames = timelinePreview(
+      [],
+      [
+        ...Array.from({ length: 8 }, (_, i) => clip(i, `v${i}`)),
+        clip(8, "v0"),
+        clip(0, "music", "audio"),
+        { ...clip(9, "unfinished"), status: "draft" as const }
+      ].reverse(),
+      10_000
+    ).frames;
+    expect(frames).toEqual([
+      { asset_id: "v0" },
+      { asset_id: "v2" },
+      { asset_id: "v4" },
+      { asset_id: "v6" }
+    ]);
+  });
+
+  it("shows a board's planned shots only until it has a still", () => {
+    const planned = storyboardDoc([shot("a", { action: "A door opens" })]);
+    expect(storyboardPreview(planned)).toEqual({
+      kind: "storyboard",
+      shots: [{ text: "A door opens" }]
+    });
+    expect(
+      storyboardPreview(
+        storyboardDoc([
+          shot("a"),
+          shot("b", { keyframe: { type: "image", uri: "asset://k" } })
+        ])
+      )
+    ).toBeNull();
+    expect(storyboardPreview(storyboardDoc([]))).toBeNull();
+  });
+
+  it("reduces a graph to boxes and connections, with grouped nodes in place", () => {
+    expect(
+      workflowPreview({
+        nodes: [
+          {
+            id: "g",
+            type: "nodetool.workflows.base_node.Group",
+            ui_properties: { position: { x: 100, y: 50 } }
+          },
+          {
+            id: "a",
+            type: "x.A",
+            parent_id: "g",
+            ui_properties: { position: { x: 10, y: 20 }, width: 200, height: 90 }
+          },
+          { id: "b", type: "x.B" }
+        ],
+        edges: [
+          { source: "a", target: "b" },
+          { source: "a", target: "gone" }
+        ]
+      })
+    ).toEqual({
+      kind: "workflow",
+      nodes: [
+        { type: "x.A", x: 110, y: 70, width: 200, height: 90 },
+        { type: "x.B", x: 0, y: 0, width: 280, height: 160 }
+      ],
+      edges: [{ source: 0, target: 1 }]
+    });
+    expect(workflowPreview({ nodes: [], edges: [] })).toBeNull();
+  });
+
+  it("excerpts a script's first lines, and nothing for an empty body", () => {
+    const preview = codePreview(`\n${"x".repeat(200)}\n${"y\n".repeat(40)}`);
+    expect(preview?.lines).toHaveLength(12);
+    expect(preview?.lines[0]).toHaveLength(80);
+    expect(codePreview("  \n ")).toBeNull();
   });
 });
 

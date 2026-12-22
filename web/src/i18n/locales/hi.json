@@ -22826,7 +22826,6 @@
         "apps": "ऐप्स",
         "sketches": "स्केच",
         "text": "टेक्स्ट",
-        "model3d": "3D",
         "games": "गेम",
         "scripts": "स्क्रिप्ट"
       },
@@ -22836,11 +22835,9 @@
         "workflow": "वर्कफ़्लो",
         "application": "ऐप",
         "sketch": "स्केच",
-        "svg": "SVG",
         "text": "टेक्स्ट",
         "script": "स्क्रिप्ट",
         "jsscript": "JS स्क्रिप्ट",
-        "model3d": "3D मॉडल",
         "game": "गेम"
       },
       "summaries": {

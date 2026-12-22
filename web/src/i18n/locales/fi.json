@@ -22826,7 +22826,6 @@
         "apps": "Sovellukset",
         "sketches": "Luonnokset",
         "text": "Teksti",
-        "model3d": "3D",
         "games": "Pelit",
         "scripts": "Skriptit"
       },
@@ -22836,11 +22835,9 @@
         "workflow": "Työnkulku",
         "application": "Sovellus",
         "sketch": "Luonnos",
-        "svg": "SVG",
         "text": "Teksti",
         "script": "Käsikirjoitus",
         "jsscript": "JS-skripti",
-        "model3d": "3D-malli",
         "game": "Peli"
       },
       "summaries": {
