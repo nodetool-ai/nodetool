@@ -1,0 +1,182 @@
+import { act, fireEvent, renderHook } from "@testing-library/react";
+import type { Shot } from "@nodetool-ai/protocol";
+
+import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useSceneClipBrackets } from "../useSceneClipBrackets";
+
+jest.mock("../../../serverState/useEntities", () => ({
+  useEntities: () => ({ data: [] })
+}));
+jest.mock("../../../hooks/useModelsByProvider", () => ({
+  useImageModelsByProvider: () => ({ models: [] }),
+  useVideoModelsByProvider: () => ({ models: [] })
+}));
+jest.mock("../../../trpc/client", () => ({
+  trpc: { scripts: { get: { useQuery: () => ({ data: undefined }) } } },
+  trpcClient: {}
+}));
+
+const BOARD = "bracket-board";
+
+const shot = (index: number): Shot => ({
+  type: "shot",
+  id: `s${index}`,
+  index,
+  scene_id: "scene",
+  action: "walks",
+  duration_seconds: 2
+});
+
+const savedRuns = (): string[] =>
+  (useStoryboardStore.getState().boards[BOARD]?.sceneClips ?? [])
+    .map((clip) => clip.shot_ids.join(" "))
+    .sort();
+
+/** One element per shot, so a pointer position can name the shot under it. */
+let cells: Record<string, HTMLElement> = {};
+let under: HTMLElement | null = null;
+const moveTo = (id: string | null) => {
+  under = id ? cells[id] : null;
+  act(() => {
+    fireEvent.pointerMove(window);
+  });
+};
+
+const setup = () => {
+  const onChange = jest.fn();
+  const view = renderHook(() =>
+    useSceneClipBrackets({
+      boardId: BOARD,
+      onOpenDraft: jest.fn(),
+      onChange
+    })
+  );
+  const cell = (id: string) => view.result.current.cells.get(id)!;
+  const action = (id: string, key: string) =>
+    cell(id).actions.find((entry) => entry.key === key)!;
+  return { ...view, onChange, cell, action };
+};
+
+const drag = (
+  view: ReturnType<typeof setup>,
+  id: string,
+  edge: "start" | "end"
+) => {
+  act(() => {
+    view.cell(id).onResizeStart(edge, {} as React.PointerEvent);
+  });
+};
+
+const release = () => {
+  act(() => {
+    fireEvent.pointerUp(window);
+  });
+};
+
+describe("useSceneClipBrackets", () => {
+  beforeEach(() => {
+    const store = useStoryboardStore.getState();
+    store.ensureBoard(BOARD);
+    store.setScreenplay(BOARD, {
+      type: "screenplay",
+      id: "sp",
+      title: "",
+      shots: Array.from({ length: 7 }, (_, index) => shot(index))
+    });
+    store.setSceneClip(BOARD, {
+      id: "c1",
+      prompt: "",
+      shot_ids: ["s0", "s1", "s2"]
+    });
+    cells = {};
+    under = null;
+    for (let index = 0; index < 7; index++) {
+      const element = document.createElement("div");
+      element.dataset.bracketShotId = `s${index}`;
+      document.body.appendChild(element);
+      cells[`s${index}`] = element;
+    }
+    document.elementFromPoint = () => under;
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    useStoryboardStore.getState().removeBoard(BOARD);
+  });
+
+  it("saves a dragged end once, on release", () => {
+    const view = setup();
+    drag(view, "s2", "end");
+    moveTo("s1");
+    expect(savedRuns()).toEqual(["s0 s1 s2"]);
+    release();
+
+    expect(savedRuns()).toEqual(["s0 s1"]);
+    expect(view.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("drags the start inward", () => {
+    const view = setup();
+    drag(view, "s0", "start");
+    moveTo("s1");
+    release();
+
+    expect(savedRuns()).toEqual(["s1 s2"]);
+  });
+
+  it("stops a run at five shots and keeps at least two", () => {
+    const view = setup();
+    drag(view, "s2", "end");
+    moveTo("s6");
+    release();
+    expect(savedRuns()).toEqual(["s0 s1 s2 s3 s4"]);
+
+    drag(view, "s4", "end");
+    moveTo("s0");
+    release();
+    expect(savedRuns()).toEqual(["s0 s1"]);
+  });
+
+  it("keeps the last shot under the pointer when released outside", () => {
+    const view = setup();
+    drag(view, "s2", "end");
+    moveTo("s1");
+    moveTo(null);
+    release();
+
+    expect(savedRuns()).toEqual(["s0 s1"]);
+  });
+
+  it("saves nothing after Escape or an unmoved handle", () => {
+    const view = setup();
+    drag(view, "s2", "end");
+    moveTo("s4");
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    release();
+    drag(view, "s2", "end");
+    release();
+
+    expect(savedRuns()).toEqual(["s0 s1 s2"]);
+    expect(view.onChange).not.toHaveBeenCalled();
+  });
+
+  it("splits a run and joins it again from the menu", () => {
+    const view = setup();
+    act(() => view.action("s0", "split-2").onSelect());
+    expect(savedRuns()).toEqual(["s0 s1", "s2"]);
+
+    act(() => view.action("s0", "join").onSelect());
+    expect(savedRuns()).toEqual(["s0 s1 s2"]);
+  });
+
+  it("resizes from the keyboard", () => {
+    const view = setup();
+    act(() => view.cell("s2").onResizeStep("end", 1));
+    expect(savedRuns()).toEqual(["s0 s1 s2 s3"]);
+
+    act(() => view.cell("s0").onResizeStep("start", 1));
+    expect(savedRuns()).toEqual(["s1 s2 s3"]);
+  });
+});
