@@ -450,7 +450,9 @@ async function renderMedia(
   context: ProcessingContext,
   req: Omit<GenerationRequest, "origin" | "persist">,
   namePrefix: string,
-  mime?: string
+  mime?: string,
+  /** Lets another client find this render and cancel it. */
+  requestId?: string
 ): Promise<
   | { assetId: string; uri: string; generationId: string; output: unknown }
   | ToolError
@@ -462,7 +464,10 @@ async function renderMedia(
   const result = await context.runGeneration({
     ...req,
     id,
-    origin: { surface: "capability" },
+    origin: {
+      surface: "capability",
+      ...(requestId && { request_id: requestId })
+    },
     persist
   });
   const asset = result.assets[0];

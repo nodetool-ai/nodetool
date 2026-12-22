@@ -213,4 +213,94 @@ describe("edit_storyboard_clip_range", () => {
       status: "failed"
     });
   });
+
+  const ran = async (context: ReturnType<typeof ctx>) => {
+    const added = await invoke(context, { action: "add", comment: "x" });
+    const editId = added["edit_id"] as string;
+    const result = await invoke(context, { action: "run", edit_id: editId });
+    return { editId, result };
+  };
+
+  it("keeps the earlier result when another run fails", async () => {
+    const context = ctx();
+    const { editId } = await ran(context);
+    const first = (await owner()).clip_edits?.[0]?.result_asset_id;
+    context.runProviderPrediction.mockRejectedValue(new Error("quota"));
+    const again = await invoke(context, { action: "run", edit_id: editId });
+    expect(again["error"]).toContain("quota");
+    const edit = (await owner()).clip_edits?.[0];
+    expect(edit).toMatchObject({
+      status: "ready",
+      result_asset_id: first,
+      failure_reason: expect.stringContaining("quota")
+    });
+    expect(edit?.run).toBeUndefined();
+  });
+
+  it("fits a paid answer again without paying, after a failed fit", async () => {
+    const context = ctx();
+    context.runProviderPrediction.mockResolvedValue(
+      new Uint8Array([1, 2, 3])
+    );
+    const { editId, result } = await ran(context);
+    expect(result["error"]).toBeDefined();
+    const failed = (await owner()).clip_edits?.[0];
+    expect(failed).toMatchObject({
+      status: "failed",
+      run: { range_seconds: 2, raw_asset_id: expect.any(String) }
+    });
+    // The stored answer reads back whole this time.
+    stored.set(failed!.run!.raw_asset_id as string, answer);
+    const fitted = await invoke(context, { action: "run", edit_id: editId });
+    expect(fitted).toMatchObject({ ok: true, status: "ready" });
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops an edit a killed process left rendering", async () => {
+    const context = ctx();
+    const added = await invoke(context, { action: "add", comment: "x" });
+    const row = await Storyboard.findById(boardId);
+    const document = row!.toDocument();
+    const stuck = document.shots[0]!.clip_edits![0]!;
+    stuck.status = "rendering";
+    stuck.run = {
+      request_id: "gone",
+      started_at: new Date().toISOString(),
+      source_edit_ids: [],
+      slice_seconds: 2,
+      offset_seconds: 0,
+      range_seconds: 2
+    };
+    row!.document = JSON.stringify(document);
+    await row!.save();
+
+    const refused = await invoke(context, {
+      action: "run",
+      edit_id: added["edit_id"]
+    });
+    expect(refused["error"]).toContain("stop");
+    const stopped = await invoke(context, {
+      action: "stop",
+      edit_id: added["edit_id"]
+    });
+    expect(stopped).toMatchObject({ ok: true, status: "failed" });
+  });
+
+  it("warns when a result was made without an overlapping kept edit", async () => {
+    const context = ctx();
+    const first = await ran(context);
+    const second = await ran(context);
+    await invoke(context, { action: "keep", edit_id: first.editId });
+    const listed = (await invoke(context, { action: "list" })) as {
+      edits: Array<{ edit_id: string; warning?: string }>;
+    };
+    expect(
+      listed.edits.find((e) => e.edit_id === second.editId)?.warning
+    ).toContain(first.editId);
+    const kept = await invoke(context, {
+      action: "keep",
+      edit_id: second.editId
+    });
+    expect(kept["warning"]).toContain(first.editId);
+  });
 });

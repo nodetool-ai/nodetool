@@ -215,7 +215,7 @@ export const EDIT_CLIP_RANGE_SCHEMA: JsonSchema = {
     storyboard_id: { type: "string", description: "Storyboard id." },
     action: {
       type: "string",
-      enum: ["list", "add", "run", "keep", "discard"],
+      enum: ["list", "add", "run", "stop", "keep", "discard"],
       description: "What to do with the range edits of one clip."
     },
     target: {
@@ -226,7 +226,7 @@ export const EDIT_CLIP_RANGE_SCHEMA: JsonSchema = {
     },
     edit_id: {
       type: "string",
-      description: "The edit to run, keep or discard (from add or list)."
+      description: "The edit to run, stop, keep or discard (from add or list)."
     },
     comment: {
       type: "string",
@@ -260,6 +260,12 @@ export const EDIT_CLIP_RANGE_SCHEMA: JsonSchema = {
       description:
         "run: a model with the video_to_video task (from find_model). " +
         "Defaults to the edit's or the board's video model."
+    },
+    render_again: {
+      type: "boolean",
+      description:
+        "run: pay for a new render when an earlier answer waits to be fitted. " +
+        "Without it 'run' only fits that answer, at no cost."
     }
   },
   required: ["storyboard_id", "action", "target"]
@@ -270,7 +276,7 @@ export const editStoryboardClipRangeSpec: CapabilitySpec = {
   description:
     "Fix part of a shot's rendered clip and keep the rest. 'add' records a " +
     "range and what to change, 'run' sends only that range to a video editing " +
-    "model (this spends money), 'keep' composes the result into the clip as a " +
+    "model (this spends money), 'stop' ends a running edit, 'keep' composes the result into the clip as a " +
     "new version with the original sound and length, 'discard' drops the edit " +
     "and takes a kept one out again. 'list' shows the edits and each shot's " +
     "window. The original clip is never lost.",
