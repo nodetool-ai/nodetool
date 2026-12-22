@@ -6,7 +6,7 @@ import StopRoundedIcon from "@mui/icons-material/StopRounded";
 
 import DockPanelHeader from "../../../dock/DockPanelHeader";
 import {
-  Box, BORDER_RADIUS, Caption, CONTROL, Divider, EditorButton, EmptyState, FlexColumn, FlexRow, FONT_SIZE_SANS, getSpacingPx, ScrollArea,
+  Box, BORDER_RADIUS, Caption, CONTROL, ToolbarDivider, EditorButton, EmptyState, FlexColumn, FlexRow, FONT_SIZE_SANS, getSpacingPx, ScrollArea,
   SPACING, Text, TYPOGRAPHY
 } from "../../../ui_primitives";
 import { GAME_PROFILER_OTHER_ENTITIES, type GameProfileCapture, type GameProfiler } from "./gameProfiler";
@@ -136,7 +136,7 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
         {view.capturing ? t("i18n-next2.profiler.stop") : t("i18n-next2.profiler.record")}
       </EditorButton>
       {viewingCapture && <EditorButton onClick={() => setLiveOver(capture)} sx={{ height: CONTROL.height.sm, color: "text.secondary" }}>{t("i18n-next2.profiler.live")}</EditorButton>}
-      <Divider orientation="vertical" flexItem sx={{ mx: SPACING.xs, my: SPACING.xs }} />
+      <ToolbarDivider />
       <EditorButton disabled={view.capturing || empty} onClick={exportProfile} sx={{ height: CONTROL.height.sm }}>{t("i18n-next2.profiler.exportJson")}</EditorButton>
       <EditorButton disabled={!profiler} onClick={() => { profiler?.clear(); refresh(); }}
         sx={{ height: CONTROL.height.sm, color: "text.secondary" }}>{t("i18n-next2.profiler.clear")}</EditorButton>
