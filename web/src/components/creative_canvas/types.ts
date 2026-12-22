@@ -80,6 +80,11 @@ export interface TextItem extends CanvasItemBase {
 export interface NoteItem extends CanvasItemBase {
   type: "note";
   content: string;
+  /**
+   * The spot on the parent item this note talks about, as fractions of the
+   * parent's size, so it survives a resize. Only set with `parentId`.
+   */
+  pin?: { x: number; y: number };
 }
 
 export interface FrameItem extends CanvasItemBase {
@@ -95,6 +100,8 @@ export interface InkItem extends CanvasItemBase {
   points: [number, number][];
   /** Optional stroke color; defaults to red. */
   color?: InkColor;
+  /** Words typed right after the stroke. They belong to it. */
+  text?: string;
 }
 
 /** A reserved output place, filled when its result arrives. */
@@ -199,6 +206,13 @@ export interface CanvasDocument {
   items: CanvasItem[];
   relationships: CanvasRelationship[];
   requests: GenerationRequest[];
+  /**
+   * Short number for each item and arrow, by id. Kept apart from the undo
+   * snapshots and never reused, so "7" means the same thing for the life of
+   * the canvas.
+   */
+  tags: Record<string, number>;
+  nextTag: number;
   viewport: { x: number; y: number; zoom: number };
 }
 

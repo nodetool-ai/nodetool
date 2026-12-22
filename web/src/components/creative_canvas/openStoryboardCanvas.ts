@@ -4,12 +4,43 @@
  */
 
 import { createServerCanvas, saveServerCanvas } from "./canvasPersistence";
-import type { CanvasDocument, StoryboardStripItem } from "./types";
+import { newId } from "./layout";
+import type { CanvasDocument, CreatedBy, StoryboardStripItem } from "./types";
 import {
   creationProjectId,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+
+export const DEFAULT_STORYBOARD_STRIP_WIDTH = 960;
+export const DEFAULT_STORYBOARD_STRIP_HEIGHT = 420;
+
+export interface CreateStoryboardStripItemOptions {
+  storyboardId: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  sceneId?: string;
+  focusShotId?: string;
+  createdBy?: CreatedBy;
+}
+
+/** Build a live `storyboard-strip` canvas item with shared defaults. */
+export const createStoryboardStripItem = (
+  options: CreateStoryboardStripItemOptions
+): StoryboardStripItem => ({
+  id: newId(),
+  type: "storyboard-strip",
+  x: options.x ?? 80,
+  y: options.y ?? 80,
+  width: options.width ?? DEFAULT_STORYBOARD_STRIP_WIDTH,
+  height: options.height ?? DEFAULT_STORYBOARD_STRIP_HEIGHT,
+  createdBy: options.createdBy ?? "user",
+  storyboardId: options.storyboardId,
+  ...(options.sceneId ? { sceneId: options.sceneId } : {}),
+  ...(options.focusShotId ? { focusShotId: options.focusShotId } : {})
+});
 
 export interface OpenStoryboardOnCanvasOptions {
   storyboardId: string;
@@ -36,18 +67,11 @@ export const openStoryboardOnCanvas = async (
     projectId: resolvedProjectId
   });
 
-  const stripItem: StoryboardStripItem = {
-    id: crypto.randomUUID(),
-    type: "storyboard-strip",
-    x: 80,
-    y: 80,
-    width: 960,
-    height: 420,
-    createdBy: "user",
+  const stripItem = createStoryboardStripItem({
     storyboardId,
-    ...(sceneId ? { sceneId } : {}),
-    ...(shotId ? { focusShotId: shotId } : {})
-  };
+    sceneId,
+    focusShotId: shotId
+  });
 
   const doc: CanvasDocument = {
     ...created.doc,

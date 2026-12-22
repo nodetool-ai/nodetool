@@ -11,20 +11,24 @@
 import React, { memo, useMemo, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
-import type { ImageRef, Shot } from "@nodetool-ai/protocol";
+import type { Shot } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
-import { persistStoryboard } from "./StoryboardStripNode";
+import { SHOT_STILL_HEIGHT } from "./layout";
+import { placeInShot } from "./placeInShot";
 import type { StoryboardShotItem, StoryboardStripItem } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
 import {
   BORDER_RADIUS,
   Box,
   Caption,
   FlexColumn,
+  FlexRow,
   MOTION,
   ResponsiveImage,
   SPACING,
@@ -57,12 +61,17 @@ const shotKeyframeLocator = (shot: Shot | undefined): string | null => {
 const formatShotNumber = (index: number): string => String(index + 1).padStart(2, "0");
 
 const StoryboardShotNodeInner = ({
+  id,
   data,
   selected
 }: NodeProps<CanvasNode>): React.ReactElement => {
   const item = data.item as StoryboardShotItem;
   const theme = useTheme();
   const [dragOver, setDragOver] = useState(false);
+
+  const canvasDropTarget = useCreativeCanvas((state) => state.dropTargetShotId === id);
+  const projectId = useCreativeCanvas((state) => state.projectId);
+  const isDropTarget = dragOver || canvasDropTarget;
 
   const board = useStoryboardStore((state) => state.boards[item.storyboardId]);
   const shot = useMemo(
@@ -109,15 +118,20 @@ const StoryboardShotNodeInner = ({
   };
 
   const applyKeyframeAsset = (assetId: string): void => {
-    const keyframe: ImageRef = {
-      type: "image",
-      asset_id: assetId,
-      uri: assetLocator(assetId)
-    };
-    useStoryboardStore
-      .getState()
-      .setShotKeyframe(item.storyboardId, item.shotId, keyframe);
-    void persistStoryboard(item.storyboardId);
+    void placeInShot({
+      storyboardId: item.storyboardId,
+      shotId: item.shotId,
+      source: { kind: "asset", assetId },
+      projectId,
+      shotNodeId: id
+    }).catch((err: unknown) => {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: getErrorMessage(err, "Could not update shot still")
+      });
+    });
   };
 
   const handleDrop = (event: React.DragEvent): void => {
@@ -140,10 +154,11 @@ const StoryboardShotNodeInner = ({
     }
   };
 
-  const outlineColor =
-    picked || approved
+  const outlineColor = isDropTarget
+    ? theme.vars.palette.primary.main
+    : picked || approved
       ? theme.vars.palette.success.main
-      : selected || dragOver
+      : selected
         ? theme.vars.palette.primary.main
         : focused
           ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.65)`
@@ -152,6 +167,7 @@ const StoryboardShotNodeInner = ({
   return (
     <Box
       data-testid={`storyboard-shot-node-${item.shotId}`}
+      data-drop-target={isDropTarget ? "true" : undefined}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -181,33 +197,35 @@ const StoryboardShotNodeInner = ({
           borderRadius: BORDER_RADIUS.sm,
           bgcolor: theme.vars.palette.background.default,
           border: `1px solid ${
-            dragOver || selected
+            isDropTarget || selected
               ? theme.vars.palette.primary.main
               : theme.vars.palette.divider
           }`,
           outline:
             outlineColor !== "transparent"
-              ? `${picked || approved ? 3 : 2}px solid ${outlineColor}`
+              ? `${isDropTarget || picked || approved ? 3 : 2}px solid ${outlineColor}`
               : "none",
-          outlineOffset: picked || approved ? 3 : 1,
+          outlineOffset: isDropTarget ? 2 : picked || approved ? 3 : 1,
+          boxShadow: isDropTarget
+            ? `0 0 0 4px rgb(${theme.vars.palette.primary.mainChannel} / 0.28)`
+            : "none",
           overflow: "hidden",
           boxSizing: "border-box",
-          opacity: setAside ? 0.32 : 1,
-          filter: setAside ? "grayscale(0.9)" : "none",
+          opacity: setAside && !isDropTarget ? 0.32 : 1,
+          filter: setAside && !isDropTarget ? "grayscale(0.9)" : "none",
           transition: MOTION.all,
           ...reducedMotion({ transition: MOTION.none })
         }}
       >
-        <Box
+        <FlexRow
+          align="center"
+          justify="center"
           sx={{
             position: "relative",
             width: "100%",
-            height: 108,
+            height: SHOT_STILL_HEIGHT,
             flexShrink: 0,
             bgcolor: theme.vars.palette.grey[900],
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
             overflow: "hidden"
           }}
         >
@@ -221,6 +239,33 @@ const StoryboardShotNodeInner = ({
             />
           ) : (
             <Caption color="secondary">{`Shot ${badge}`}</Caption>
+          )}
+
+          {isDropTarget && (
+            <FlexRow
+              align="center"
+              justify="center"
+              sx={{
+                position: "absolute",
+                inset: 0,
+                bgcolor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.24)`,
+                pointerEvents: "none"
+              }}
+            >
+              <Box
+                sx={{
+                  px: SPACING.md,
+                  py: SPACING.xs,
+                  borderRadius: BORDER_RADIUS.pill,
+                  bgcolor: theme.vars.palette.primary.main,
+                  color: theme.vars.palette.primary.contrastText
+                }}
+              >
+                <Text size="smaller" weight={600} color="inherit">
+                  {locator ? "Replace still" : "Place still"}
+                </Text>
+              </Box>
+            </FlexRow>
           )}
 
           {/* Shot index badge */}
@@ -282,7 +327,7 @@ const StoryboardShotNodeInner = ({
               </Text>
             </Box>
           ) : null}
-        </Box>
+        </FlexRow>
 
         <FlexColumn sx={{ px: SPACING.sm, py: SPACING.xs, flex: 1, justifyContent: "center" }}>
           <Text size="smaller" weight={500} lineClamp={2} title={caption}>

@@ -16,44 +16,19 @@ import {
 import { useTheme } from "@mui/material/styles";
 
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { arrowGeometry, type Rect } from "./layout";
 import type { RelationshipType } from "./types";
-import { BORDER_RADIUS, Box, SPACING, Text } from "../ui_primitives";
+import { BORDER_RADIUS, Box, SPACING, Text, Z_INDEX } from "../ui_primitives";
 
 export type CanvasEdgeData = { kind: RelationshipType; label?: string };
 export type CanvasEdge = Edge<CanvasEdgeData>;
 
-const center = (node: InternalNode): { x: number; y: number; w: number; h: number } => {
-  const w = node.measured.width ?? 0;
-  const h = node.measured.height ?? 0;
-  return {
-    x: node.internals.positionAbsolute.x + w / 2,
-    y: node.internals.positionAbsolute.y + h / 2,
-    w,
-    h
-  };
-};
-
-/** Point where the line from the box centre towards (tx, ty) leaves the box. */
-const borderPoint = (
-  box: { x: number; y: number; w: number; h: number },
-  tx: number,
-  ty: number,
-  gap: number
-): { x: number; y: number } => {
-  const dx = tx - box.x;
-  const dy = ty - box.y;
-  if (dx === 0 && dy === 0) {
-    return { x: box.x, y: box.y };
-  }
-  const sx = box.w / 2 / Math.abs(dx || 1e-9);
-  const sy = box.h / 2 / Math.abs(dy || 1e-9);
-  const s = Math.min(sx, sy);
-  const len = Math.hypot(dx, dy);
-  return {
-    x: box.x + dx * s + (dx / len) * gap,
-    y: box.y + dy * s + (dy / len) * gap
-  };
-};
+const nodeRect = (node: InternalNode): Rect => ({
+  x: node.internals.positionAbsolute.x,
+  y: node.internals.positionAbsolute.y,
+  width: node.measured.width ?? 0,
+  height: node.measured.height ?? 0
+});
 
 const RelationshipEdgeView = ({
   id,
@@ -81,22 +56,13 @@ const RelationshipEdgeView = ({
   if (!sourceNode || !targetNode) {
     return null;
   }
-  const a = center(sourceNode);
-  const b = center(targetNode);
-  const start = borderPoint(a, b.x, b.y, 8);
-  const end = borderPoint(b, a.x, a.y, 8);
   const history = data?.kind === "derived_from";
-
-  // A gentle curve reads as hand placed and keeps parallel arrows apart.
-  const mx = (start.x + end.x) / 2;
-  const my = (start.y + end.y) / 2;
-  const nx = -(end.y - start.y) * 0.12;
-  const ny = (end.x - start.x) * 0.12;
-  const cx = mx + (history ? 0 : nx);
-  const cy = my + (history ? 0 : ny);
-  const path = `M ${start.x} ${start.y} Q ${cx} ${cy} ${end.x} ${end.y}`;
-  const labelX = (start.x + 2 * cx + end.x) / 4;
-  const labelY = (start.y + 2 * cy + end.y) / 4;
+  const { start, control, end, label } = arrowGeometry(
+    nodeRect(sourceNode),
+    nodeRect(targetNode),
+    history ? 0 : undefined
+  );
+  const path = `M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`;
 
   const stroke = history
     ? theme.vars.palette.text.secondary
@@ -133,13 +99,19 @@ const RelationshipEdgeView = ({
             onDoubleClick={() => !history && setEditing(true)}
             sx={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
               pointerEvents: "all",
+              // The line is painted in its own raised layer.
+              zIndex: Z_INDEX.dropdown,
               px: SPACING.sm,
               py: SPACING.micro,
               borderRadius: BORDER_RADIUS.sm,
-              bgcolor: theme.vars.palette.background.default,
-              color: history ? theme.vars.palette.text.secondary : theme.vars.palette.error.main
+              bgcolor: theme.vars.palette.background.paper,
+              border: `1px solid ${history ? theme.vars.palette.divider : stroke}`,
+              color:
+                history || !data?.label
+                  ? theme.vars.palette.text.secondary
+                  : theme.vars.palette.text.primary
             }}
           >
             {editing ? (

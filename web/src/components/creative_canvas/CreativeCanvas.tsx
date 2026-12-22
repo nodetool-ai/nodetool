@@ -28,7 +28,9 @@ import {
   PromptComposer,
   SelectionBar
 } from "./CanvasSelectionUi";
+import { CanvasTagLayer } from "./CanvasTagLayer";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { Z_ORDER } from "./canvasCapture";
 import { openLinkedItemInTab } from "./LinkedNodeView";
 import {
   SCENE_LANE_PADDING_X,
@@ -38,27 +40,33 @@ import {
   persistStoryboard
 } from "./StoryboardStripNode";
 import { isInlineEditableLinked } from "./linkedEdits";
-import { addImageFiles, groupSelection, loadSampleBoard, setDecision } from "./commands";
+import { addImageFiles, groupSelection, loadSampleBoard, pinNoteAt, setDecision } from "./commands";
 import { dropNodeToolPayload } from "./dropHandler";
-import { absoluteRect, boundsOf, contains, newId } from "./layout";
-import type { CanvasItem, NoteItem, StoryboardStripItem, TextItem } from "./types";
+import { absoluteRect, boundsOf, contains, newId, shotAtPoint } from "./layout";
+import { placeInShot, type ShotStillSource } from "./placeInShot";
+import type {
+  CanvasItem,
+  ImageItem,
+  LinkedItem,
+  NoteItem,
+  StoryboardStripItem,
+  TextItem
+} from "./types";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { getErrorMessage } from "../../utils/errorHandling";
 import { Box, FlexColumn, FlexRow, MOTION, SPACING, Text, Z_INDEX, reducedMotion } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
 
-const Z_ORDER: Record<CanvasItem["type"], number> = {
-  frame: 0,
-  "storyboard-strip": 0,
-  image: 1,
-  svg: 1,
-  linked: 1,
-  "storyboard-shot": 1,
-  slot: 1,
-  text: 2,
-  note: 2,
-  ink: 3
-};
+/** Items a note can be pinned to. On a group or a strip it is a loose note. */
+const PINNABLE = new Set<CanvasItem["type"]>([
+  "image",
+  "svg",
+  "linked",
+  "storyboard-shot",
+  "slot"
+]);
 
 /** Agent items land one after another, once the cursor has reached them. */
 const FRESH_LEAD_MS = 200;
@@ -88,13 +96,18 @@ const freshItemSx = {
   // Agent strokes are drawn, not dropped in. `pathLength` is 1 on the path.
   "& .react-flow__node-ink.agent-fresh path": {
     strokeDasharray: 1,
-    animation: "canvas-ink-in 700ms ease both",
+    animation: `canvas-ink-in ${MOTION.slow} both`,
     animationDelay: "var(--fresh-delay)",
     ...reducedMotion({ animation: "none", strokeDasharray: "none" })
   }
 } as const;
 
-const toNode = (item: CanvasItem, selected: boolean, freshOrder?: number): CanvasNode => {
+const toNode = (
+  item: CanvasItem,
+  selected: boolean,
+  freshOrder?: number,
+  dimmed?: boolean
+): CanvasNode => {
   const autoHeight = item.type === "text" || item.type === "note";
   return {
     id: item.id,
@@ -104,17 +117,39 @@ const toNode = (item: CanvasItem, selected: boolean, freshOrder?: number): Canva
     data: { item },
     width: item.width,
     height: autoHeight ? undefined : item.height,
+    // Without a known size React Flow hides the node until it has measured it
+    // again. That is one frame per new line of text, in which the hidden field
+    // loses the keys typed and sometimes the focus.
+    measured: autoHeight ? { width: item.width, height: item.height } : undefined,
     selected,
     zIndex: Z_ORDER[item.type],
     className: freshOrder === undefined ? undefined : "agent-fresh",
     style: {
       ...(item.type === "ink" ? { pointerEvents: "none" } : undefined),
+      ...(dimmed ? { opacity: 0.55 } : undefined),
       ...(freshOrder === undefined ? undefined : freshStyle(freshOrder))
     },
     // Notes and text are edited in place, so a drag must not start on a click
     // inside an active editor; the textarea itself carries `nodrag`.
     draggable: true
   };
+};
+
+const isDroppablePicture = (item: CanvasItem | undefined): item is ImageItem | LinkedItem =>
+  Boolean(
+    item &&
+      (item.type === "image" ||
+        (item.type === "linked" &&
+          item.kind === "asset" &&
+          Boolean(item.contentType?.startsWith("image/"))))
+  );
+
+const dragClientPoint = (event: MouseEvent | TouchEvent): { x: number; y: number } | null => {
+  if ("clientX" in event) {
+    return { x: event.clientX, y: event.clientY };
+  }
+  const touch = event.changedTouches[0] ?? event.touches[0];
+  return touch ? { x: touch.clientX, y: touch.clientY } : null;
 };
 
 const isEditableTarget = (target: EventTarget | null): boolean =>
@@ -129,6 +164,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const relationships = useCreativeCanvas((state) => state.relationships);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const freshItems = useCreativeCanvas((state) => state.freshItems);
+  const dropTargetShotId = useCreativeCanvas((state) => state.dropTargetShotId);
   const tool = useCreativeCanvas((state) => state.tool);
   const viewport = useCreativeCanvas((state) => state.viewport);
   const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
@@ -136,7 +172,11 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const [prefill, setPrefill] = useState<{ prompt: string; count: number } | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [draggingPictureId, setDraggingPictureId] = useState<string | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const frameDrag = useRef<Map<string, string[]>>(new Map());
+  const pictureDragOrigin = useRef<{ id: string; x: number; y: number } | null>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const [initialViewport] = useState(viewport);
 
@@ -152,8 +192,15 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       }
       return Z_ORDER[a.type] - Z_ORDER[b.type];
     });
-    return ordered.map((item) => toNode(item, selectedSet.has(item.id), freshItems[item.id]));
-  }, [items, selectedSet, freshItems]);
+    return ordered.map((item) =>
+      toNode(
+        item,
+        selectedSet.has(item.id),
+        freshItems[item.id],
+        draggingPictureId === item.id && dropTargetShotId !== null
+      )
+    );
+  }, [items, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
 
   const edges = useMemo<CanvasEdge[]>(
     () =>
@@ -264,14 +311,31 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     }
   }, []);
 
+  const dragFlowPoint = useCallback(
+    (
+      event: MouseEvent | TouchEvent,
+      item: CanvasItem,
+      allItems: readonly CanvasItem[]
+    ): { x: number; y: number } => {
+      const client = dragClientPoint(event);
+      if (client) {
+        return screenToFlowPosition(client);
+      }
+      const rect = absoluteRect(item, allItems);
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    },
+    [screenToFlowPosition]
+  );
+
   const onNodeDragStart = useCallback(
-    (_event: MouseEvent | TouchEvent, _node: CanvasNode, dragged: CanvasNode[]) => {
+    (_event: MouseEvent | TouchEvent, node: CanvasNode, dragged: CanvasNode[]) => {
       const state = store.getState();
       state.checkpoint();
+      state.setDropTargetShotId(null);
       frameDrag.current.clear();
-      const draggedIds = new Set(dragged.map((node) => node.id));
-      for (const node of dragged) {
-        const item = state.items.find((candidate) => candidate.id === node.id);
+      const draggedIds = new Set(dragged.map((n) => n.id));
+      for (const n of dragged) {
+        const item = state.items.find((candidate) => candidate.id === n.id);
         if (item?.type !== "frame") {
           continue;
         }
@@ -288,15 +352,86 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           .map((candidate) => candidate.id);
         frameDrag.current.set(item.id, inside);
       }
+
+      if (dragged.length === 1) {
+        const single = state.items.find((candidate) => candidate.id === node.id);
+        if (isDroppablePicture(single)) {
+          pictureDragOrigin.current = { id: single.id, x: single.x, y: single.y };
+          setDraggingPictureId(single.id);
+          return;
+        }
+      }
+      pictureDragOrigin.current = null;
+      setDraggingPictureId(null);
     },
     [store]
   );
 
-  const onNodeDragStop = useCallback(
-    (_event: MouseEvent | TouchEvent, node: CanvasNode) => {
-      frameDrag.current.clear();
+  const onNodeDrag = useCallback(
+    (event: MouseEvent | TouchEvent, node: CanvasNode, dragged: CanvasNode[]) => {
+      const origin = pictureDragOrigin.current;
       const state = store.getState();
+      if (!origin || origin.id !== node.id || dragged.length !== 1) {
+        if (state.dropTargetShotId !== null) {
+          state.setDropTargetShotId(null);
+        }
+        return;
+      }
       const draggedItem = state.items.find((candidate) => candidate.id === node.id);
+      if (!isDroppablePicture(draggedItem)) {
+        state.setDropTargetShotId(null);
+        return;
+      }
+      const point = dragFlowPoint(event, draggedItem, state.items);
+      const hit = shotAtPoint(state.items, point);
+      state.setDropTargetShotId(hit?.id ?? null);
+    },
+    [store, dragFlowPoint]
+  );
+
+  const onNodeDragStop = useCallback(
+    (event: MouseEvent | TouchEvent, node: CanvasNode, dragged: CanvasNode[]) => {
+      frameDrag.current.clear();
+      const origin = pictureDragOrigin.current;
+      pictureDragOrigin.current = null;
+      setDraggingPictureId(null);
+
+      const state = store.getState();
+      const hadDropTarget = state.dropTargetShotId !== null;
+      state.setDropTargetShotId(null);
+
+      const draggedItem = state.items.find((candidate) => candidate.id === node.id);
+      if (origin && origin.id === node.id && dragged.length === 1 && isDroppablePicture(draggedItem)) {
+        const moved = Math.hypot(draggedItem.x - origin.x, draggedItem.y - origin.y) >= 2;
+        if (hadDropTarget || moved) {
+          const point = dragFlowPoint(event, draggedItem, state.items);
+          const targetShot = shotAtPoint(state.items, point);
+          if (targetShot) {
+            state.revertDrag({ [origin.id]: { x: origin.x, y: origin.y } });
+            const source: ShotStillSource =
+              draggedItem.type === "image"
+                ? { kind: "image-item", item: draggedItem }
+                : { kind: "asset", assetId: draggedItem.refId, linkedItemId: draggedItem.id };
+            void placeInShot({
+              storyboardId: targetShot.storyboardId,
+              shotId: targetShot.shotId,
+              source,
+              projectId: state.projectId,
+              canvasStore: store,
+              shotNodeId: targetShot.id
+            }).catch((err: unknown) => {
+              useNotificationStore.getState().addNotification({
+                type: "error",
+                alert: true,
+                dismissable: true,
+                content: getErrorMessage(err, "Could not place image in shot")
+              });
+            });
+            return;
+          }
+        }
+      }
+
       if (!draggedItem || draggedItem.type !== "storyboard-shot") {
         return;
       }
@@ -352,7 +487,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         });
       }
     },
-    [store]
+    [store, dragFlowPoint]
   );
 
   const onDelete = useCallback(
@@ -391,6 +526,22 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         return;
       }
       state.setComposerOpen(false);
+    },
+    [store, createTextAt, screenToFlowPosition]
+  );
+
+  const onNodeClick = useCallback(
+    (event: React.MouseEvent, node: CanvasNode) => {
+      const { tool: active } = store.getState();
+      if (active !== "text" && active !== "note") {
+        return;
+      }
+      const at = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      if (active === "note" && PINNABLE.has(node.data.item.type)) {
+        pinNoteAt(store, node.id, at);
+      } else {
+        createTextAt(active, at);
+      }
     },
     [store, createTextAt, screenToFlowPosition]
   );
@@ -438,7 +589,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     (_event: React.MouseEvent, node: CanvasNode) => {
       const state = store.getState();
       const item = node.data.item;
-      if (item.type === "text" || item.type === "note") {
+      if (item.type === "text" || item.type === "note" || item.type === "ink") {
         state.setEditing(item.id);
       } else if (item.type === "linked") {
         if (isInlineEditableLinked(item)) {
@@ -488,6 +639,24 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     },
     [store, screenToFlowPosition]
   );
+
+  // The agent gets a picture of exactly this much canvas.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) {
+      return;
+    }
+    const measure = (): void =>
+      store.getState().setFrame({
+        width: box.clientWidth,
+        height: box.clientHeight,
+        dark: isDarkMode
+      });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [store, isDarkMode]);
 
   // Let the agent drive this board through the ui_canvas_* tools.
   useEffect(() => {
@@ -543,6 +712,14 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         return;
       }
       const state = store.getState();
+      // A note that just opened may not have the keyboard yet; its first
+      // letters must not switch tools.
+      if (state.editingId) {
+        if (event.key === "Escape") {
+          state.setEditing(null);
+        }
+        return;
+      }
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       if (mod && key === "z") {
@@ -632,8 +809,11 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
 
   return (
     <Box
+      ref={boxRef}
       sx={{
         ...freshItemSx,
+        // A picture takes a pin under the note tool; elsewhere text starts.
+        ...(tool === "note" && { "& .react-flow__node": { cursor: "crosshair" } }),
         position: "relative",
         flex: 1,
         minHeight: 0,
@@ -666,8 +846,12 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
+        onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
+        onNodeMouseEnter={(_event, node) => setHoveredId(node.id)}
+        onNodeMouseLeave={() => setHoveredId(null)}
         onPaneClick={onPaneClick}
         onDelete={onDelete}
         onMoveStart={(event) => {
@@ -702,6 +886,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           color={`rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.12)`}
         />
         <SelectionBar onOpenComposer={openComposer} />
+        <CanvasTagLayer hoveredId={hoveredId} />
         <AgentPresenceLayer />
         <PromptComposer prefill={prefill} onClose={() => store.getState().setComposerOpen(false)} />
       </ReactFlow>

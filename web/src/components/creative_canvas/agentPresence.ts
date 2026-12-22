@@ -18,7 +18,8 @@ export const withAgentPresence = (
   handler: CanvasAgentHandler
 ): CanvasAgentHandler => {
   const pointAt = (payload: unknown): void => {
-    const ids = itemsNamedIn(payload, store.getState().items);
+    const { items, tags } = store.getState();
+    const ids = itemsNamedIn(payload, items, tags);
     if (ids.length > 0) {
       store.getState().setAgentTarget(ids);
     }
@@ -54,6 +55,7 @@ export const withAgentPresence = (
   return {
     getState: handler.getState,
     viewItems: wrap(handler.viewItems),
+    viewArea: handler.viewArea,
     exportItems: wrap(handler.exportItems),
     addImages: wrap(handler.addImages),
     addSvg: wrap(handler.addSvg),

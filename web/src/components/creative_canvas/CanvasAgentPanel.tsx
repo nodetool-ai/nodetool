@@ -7,8 +7,9 @@
 import { memo, useCallback, useEffect, useMemo } from "react";
 import { isModelSelected, type UiDocumentRef } from "@nodetool-ai/protocol";
 
-import AssistantChatPanel from "../chat/assistant/AssistantChatPanel";
+import AssistantChatPanel, { type PrepareMessage } from "../chat/assistant/AssistantChatPanel";
 import type { ChatAutoSend } from "../chat/containers/ChatView";
+import { VIEW_HEADER, buildAgentView } from "./agentView";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { isThreadBusy } from "./useAgentActivity";
 import { getThreadRuntime } from "../../core/chat/threadRuntime";
@@ -89,6 +90,42 @@ const CanvasAgentPanel = (): React.ReactElement => {
     return ids.length > 0 ? { item_ids: ids } : null;
   }, [store]);
 
+  // Every message carries the board, also one typed in this panel. A message
+  // from the board has its picture already, taken when the person sent it.
+  const prepareMessage = useCallback<PrepareMessage>(
+    async (message) => {
+      const content = message.content;
+      if (!Array.isArray(content)) {
+        return message;
+      }
+      const texts = content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+      // Edit and Retry send the first message again, with its picture.
+      if (texts.some((text) => text.startsWith(VIEW_HEADER))) {
+        return message;
+      }
+      const state = store.getState();
+      const turn = state.agentTurn;
+      const fromBoard = turn?.phase === "sending" && turn.view && texts.includes(turn.prompt);
+      const pending = fromBoard && turn.view ? turn.view : buildAgentView(state);
+      if (!fromBoard) {
+        state.markSeen();
+      }
+      const view = await pending;
+      return {
+        ...message,
+        content: [
+          ...content,
+          ...view.images.map((uri) => ({
+            type: "image_url" as const,
+            image: { type: "image" as const, uri }
+          })),
+          { type: "text" as const, text: view.facts }
+        ]
+      };
+    },
+    [store]
+  );
+
   const handleThreadId = useCallback(
     (threadId: string | null) => {
       store.getState().setAgentThreadId(threadId);
@@ -102,6 +139,7 @@ const CanvasAgentPanel = (): React.ReactElement => {
       focused={focused}
       getSelection={getSelection}
       onThreadId={handleThreadId}
+      prepareMessage={prepareMessage}
       autoSend={autoSend}
       welcomeTitle="Work on the board together"
       welcomeBody="Select images or notes and ask. The agent reads your selection, your marks and your picks, and answers on the canvas."

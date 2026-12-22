@@ -8,6 +8,9 @@ import type { StoreApi } from "zustand";
 import { isFullResourceId, isShortResourceId, shortResourceId } from "@nodetool-ai/protocol";
 
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
+import { viewCapture } from "./agentView";
+import { boardRegion, captureBoard, itemRegion, toJpeg, visibleRegion } from "./canvasCapture";
+import { idForTag } from "./canvasRemarks";
 import { containingFrame, groupItems } from "./commands";
 import { runGeneration } from "./generation";
 import {
@@ -16,7 +19,6 @@ import {
   GRID_GAP,
   absoluteRect,
   boundsOf,
-  contains,
   estimateTextHeight,
   fitSize,
   newId,
@@ -24,7 +26,7 @@ import {
   placeItemBeside,
   type Rect
 } from "./layout";
-import { getMedia, getMediaUrl, loadImage, putMediaWithUrl } from "./mediaStore";
+import { getMedia, loadImage, putMediaWithUrl } from "./mediaStore";
 import { sanitizeSvg } from "./SvgNodeView";
 import {
   REFERENCE_ROLES,
@@ -36,7 +38,6 @@ import {
   type ImageItem,
   type InkColor,
   type InkItem,
-  type LinkedItem,
   type LinkedResourceKind,
   type NoteItem,
   type ReferenceRole,
@@ -50,7 +51,6 @@ import { sceneOrder } from "../../lib/storyboard/sceneOrder";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
-import { assetLocator } from "../../utils/mediaRef";
 
 export interface CanvasPlacement {
   /** Items to place next to. Defaults to the selection, then the viewport. */
@@ -73,6 +73,8 @@ export interface CanvasCardInput {
 export interface CanvasAgentHandler {
   getState: (scope: "selection" | "all") => CanvasStateSnapshot;
   viewItems: (itemIds: string[]) => Promise<{ dataUrl: string; order: string[] }>;
+  /** The canvas as the person sees it, or all of it. */
+  viewArea: (area: "visible" | "board") => Promise<{ dataUrl: string }>;
   exportItems: (itemIds: string[]) => Promise<{ item_id: string; asset_id: string }[]>;
   addImages: (args: {
     images: { image: string; caption?: string }[];
@@ -131,6 +133,8 @@ interface SceneSummary {
 }
 
 interface ItemSummary {
+  /** The number that names this item in pictures and messages. */
+  tag?: number;
   id: string;
   type: CanvasItem["type"];
   x: number;
@@ -145,6 +149,8 @@ interface ItemSummary {
   reason?: string;
   frame_id?: string;
   attached_to?: string;
+  /** The spot on the parent a pinned note talks about, as fractions of it. */
+  pin?: { x: number; y: number };
   asset_id?: string;
   used_in_shot?: { storyboard_id: string; shot_id: string; scene_id?: string };
   linked_kind?: LinkedResourceKind;
@@ -172,7 +178,7 @@ export interface CanvasStateSnapshot {
   scope: "selection" | "all";
   selection: string[];
   items: ItemSummary[];
-  arrows: { id: string; source: string; target: string; label?: string }[];
+  arrows: { tag?: number; id: string; source: string; target: string; label?: string }[];
   history: { source: string; target: string; role?: string }[];
   requests: { id: string; prompt: string; inputs: GenerationInput[]; frame_id: string; result_ids: string[] }[];
   note: string;
@@ -275,6 +281,7 @@ const rectDistance = (a: Rect, b: Rect): number => {
 const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary => {
   const rect = absoluteRect(item, state.items);
   const summary: ItemSummary = {
+    tag: state.tags[item.id],
     id: item.id,
     type: item.type,
     x: round(rect.x),
@@ -313,6 +320,10 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
     case "text":
     case "note":
       summary.content = item.content;
+      if (item.type === "note" && item.pin) {
+        summary.attached_to = item.parentId;
+        summary.pin = item.pin;
+      }
       break;
     case "frame":
       summary.title = item.title;
@@ -320,6 +331,7 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
     case "ink":
       summary.attached_to = item.parentId;
       summary.color = item.color;
+      summary.content = item.text;
       break;
     case "slot":
       summary.pending = !item.error;
@@ -348,8 +360,12 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
   return summary;
 };
 
-/** Resolve a full item id or a unique 12-character short prefix. */
+/** Resolve an item number, a full item id or a unique 12-character prefix. */
 const findItem = (state: CreativeCanvasState, id: string): CanvasItem | undefined => {
+  const named = idForTag(state, id);
+  if (named !== null) {
+    return state.items.find((candidate) => candidate.id === named);
+  }
   const exact = state.items.find((candidate) => candidate.id === id);
   if (exact) {
     return exact;
@@ -371,7 +387,7 @@ const findItem = (state: CreativeCanvasState, id: string): CanvasItem | undefine
 const requireItem = (state: CreativeCanvasState, id: string): CanvasItem => {
   const item = findItem(state, id);
   if (!item) {
-    throw new Error(`No item "${id}" on this canvas. Call ui_canvas_get_state for the current ids.`);
+    throw new Error(`No item "${id}" on this canvas. Call ui_canvas_get_state for the current item numbers.`);
   }
   return item;
 };
@@ -393,14 +409,6 @@ const requireDecidable = (
     throw new Error(`Item "${id}" is a ${item.type}, not an image, svg, or storyboard shot.`);
   }
   return item;
-};
-
-const INK_HEX: Record<InkColor, string> = {
-  red: "#e5484d",
-  amber: "#f59e0b",
-  blue: "#3b82f6",
-  white: "#ffffff",
-  black: "#111111"
 };
 
 const CIRCLE_SEGMENTS = 36;
@@ -509,60 +517,10 @@ const shapeToStrokes = (
   }
 };
 
-/** Draw an image, linked image, or storyboard shot with its attached ink. */
-const renderItemWithInk = async (
-  state: CreativeCanvasState,
-  item: ImageItem | LinkedItem | StoryboardShotItem,
-  ctx: CanvasRenderingContext2D,
-  box: Rect
-): Promise<void> => {
-  let url: string | null = null;
-  if (item.type === "image") {
-    url =
-      (await getMediaUrl(item.mediaKey)) ??
-      (item.assetId ? await resolveMediaUri(assetLocator(item.assetId)) : null);
-  } else if (item.type === "linked") {
-    url = await resolveMediaUri(assetLocator(item.refId));
-  } else {
-    const shot = useStoryboardStore
-      .getState()
-      .boards[item.storyboardId]?.shots.find((candidate) => candidate.id === item.shotId);
-    const locator = shot?.keyframe?.asset_id
-      ? assetLocator(shot.keyframe.asset_id)
-      : shot?.keyframe?.uri;
-    url = locator ? await resolveMediaUri(locator) : null;
-  }
-  if (!url) {
-    return;
-  }
-  const img = await loadImage(url);
-  ctx.drawImage(img, box.x, box.y, box.width, box.height);
-  const sx = box.width / item.width;
-  const sy = box.height / item.height;
-  ctx.lineWidth = Math.max(2, 4 * sx);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  for (const ink of state.items) {
-    if (ink.type !== "ink" || ink.parentId !== item.id || ink.points.length < 2) {
-      continue;
-    }
-    ctx.strokeStyle = INK_HEX[ink.color ?? "red"];
-    ctx.beginPath();
-    ink.points.forEach(([px, py], index) => {
-      const x = box.x + (ink.x + px) * sx;
-      const y = box.y + (ink.y + py) * sy;
-      if (index === 0) {
-        ctx.moveTo(x, y);
-      } else {
-        ctx.lineTo(x, y);
-      }
-    });
-    ctx.stroke();
-  }
-};
-
 const MAX_VIEW_ITEMS = 6;
-const SHEET_CELL = 384;
+/** Pixels per item for one, two, and three or more items. */
+const VIEW_CELL = [1024, 768, 512];
+const SHEET_GAP = 8;
 
 export const createCanvasAgentHandler = (
   store: StoreApi<CreativeCanvasState>,
@@ -645,9 +603,9 @@ export const createCanvasAgentHandler = (
             selected.has(item.id) ||
             (item.parentId !== undefined && selected.has(item.parentId)) ||
             frames.has(item.id) ||
+            relConnected.has(item.id) ||
             (item.type === "storyboard-strip" &&
               (linkedStoryboardIds.has(item.storyboardId) ||
-                relConnected.has(item.id) ||
                 (selectionBounds !== null &&
                   rectDistance(selectionBounds, absoluteRect(item, state.items)) <=
                     NEARBY_STRIP_DISTANCE)))
@@ -664,7 +622,7 @@ export const createCanvasAgentHandler = (
         items: items.map((item) => summarize(state, item)),
         arrows: state.relationships
           .filter((rel) => rel.type === "annotation" && relevant(rel))
-          .map(({ id, source, target, label }) => ({ id, source, target, label })),
+          .map(({ id, source, target, label }) => ({ tag: state.tags[id], id, source, target, label })),
         history: state.relationships
           .filter((rel) => rel.type === "derived_from" && relevant(rel))
           .map(({ source, target, label }) => ({ source, target, role: label })),
@@ -678,72 +636,62 @@ export const createCanvasAgentHandler = (
             result_ids: request.slotIds
           })),
         note:
-          "Positions are board units, for reading layout only. Ink items are the user's hand-drawn marks on the image they are attached to; view the image to see them. Arrows are the user's annotations: they never run anything."
+          "Positions are board units, for reading layout only. Ink items are hand-drawn marks on the item they are attached to; `created_by` says whose, and `content` holds the words typed with a stroke. View the item to see them. Arrows are the user's annotations: they never run anything."
       };
     },
 
     viewItems: async (itemIds) => {
       const state = store.getState();
-      const seen = new Set<string>();
-      const images: Array<ImageItem | LinkedItem | StoryboardShotItem> = [];
-      const isViewableLinked = (item: CanvasItem): item is LinkedItem =>
-        item.type === "linked" && item.kind === "asset" && Boolean(item.contentType?.startsWith("image/"));
-      const isViewable = (item: CanvasItem): item is ImageItem | LinkedItem | StoryboardShotItem =>
-        item.type === "image" || item.type === "storyboard-shot" || isViewableLinked(item);
-      const addImage = (img: ImageItem | LinkedItem | StoryboardShotItem): void => {
-        if (!seen.has(img.id) && images.length < MAX_VIEW_ITEMS) {
-          seen.add(img.id);
-          images.push(img);
-        }
-      };
+      const items: CanvasItem[] = [];
       for (const rawId of itemIds) {
         const item = requireItem(state, rawId);
-        if (isViewable(item)) {
-          addImage(item);
-        } else if (item.type === "ink" && item.parentId) {
-          const parent = findItem(state, item.parentId);
-          if (parent && isViewable(parent)) {
-            addImage(parent);
-          }
-        } else if (item.type === "frame") {
-          for (const candidate of state.items) {
-            if (isViewable(candidate) && contains(item, absoluteRect(candidate, state.items))) {
-              addImage(candidate);
-            }
-          }
+        const parent = item.type === "ink" && item.parentId ? findItem(state, item.parentId) : undefined;
+        const shown = parent ?? item;
+        if (!items.includes(shown) && items.length < MAX_VIEW_ITEMS) {
+          items.push(shown);
         }
       }
-      if (images.length === 0) {
-        throw new Error("Pass at least one image item id (or an ink mark / frame containing images).");
+      if (items.length === 0) {
+        throw new Error("Pass at least one item id.");
       }
-      const columns = Math.min(images.length, 3);
-      const rows = Math.ceil(images.length / columns);
-      const label = 28;
-      const canvas = document.createElement("canvas");
-      canvas.width = columns * SHEET_CELL;
-      canvas.height = rows * (SHEET_CELL + label);
-      const ctx = canvas.getContext("2d");
+      const views = [];
+      const cell = VIEW_CELL[Math.min(items.length, VIEW_CELL.length) - 1];
+      for (const item of items) {
+        views.push(
+          await captureBoard(state, { region: itemRegion(state, item), maxEdge: cell, maxScale: 6 })
+        );
+      }
+      const order = items.map((item) => item.id);
+      if (views.length === 1) {
+        return { dataUrl: toJpeg(views[0]), order };
+      }
+      const columns = Math.min(views.length, 3);
+      const sheet = document.createElement("canvas");
+      sheet.width = columns * (cell + SHEET_GAP) - SHEET_GAP;
+      sheet.height = Math.ceil(views.length / columns) * (cell + SHEET_GAP) - SHEET_GAP;
+      const ctx = sheet.getContext("2d");
       if (!ctx) {
         throw new Error("Canvas 2D is unavailable.");
       }
-      ctx.fillStyle = "#111";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      for (const [index, image] of images.entries()) {
-        const col = index % columns;
-        const row = Math.floor(index / columns);
-        const size = fitSize(image.width, image.height, SHEET_CELL - 8);
-        const box = {
-          x: col * SHEET_CELL + (SHEET_CELL - size.width) / 2,
-          y: row * (SHEET_CELL + label) + label + (SHEET_CELL - size.height) / 2,
-          width: size.width,
-          height: size.height
-        };
-        await renderItemWithInk(state, image, ctx, box);
-        ctx.fillStyle = "#fff";
-        ctx.font = "600 16px Inter, sans-serif";
-        ctx.fillText(`${index + 1} · ${image.id.slice(0, 12)}`, col * SHEET_CELL + 8, row * (SHEET_CELL + label) + 20);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+      views.forEach((picture, index) => {
+        ctx.drawImage(
+          picture,
+          (index % columns) * (cell + SHEET_GAP) + (cell - picture.width) / 2,
+          Math.floor(index / columns) * (cell + SHEET_GAP) + (cell - picture.height) / 2
+        );
+      });
+      return { dataUrl: toJpeg(sheet), order };
+    },
+
+    viewArea: async (area) => {
+      const state = store.getState();
+      const region = area === "board" ? boardRegion(state) : visibleRegion(state);
+      if (!region) {
+        throw new Error("The canvas is empty or not on screen, so there is nothing to look at.");
       }
-      return { dataUrl: canvas.toDataURL("image/jpeg", 0.85), order: images.map((image) => image.id) };
+      return { dataUrl: toJpeg(await captureBoard(state, viewCapture(state, region))) };
     },
 
     exportItems: async (itemIds) => {
@@ -868,7 +816,8 @@ export const createCanvasAgentHandler = (
         shape,
         target ? { width: target.width, height: target.height } : undefined
       );
-      const strokeColor: InkColor = color ?? "red";
+      // Red is the user's pen, so the two hands stay apart in a picture.
+      const strokeColor: InkColor = color ?? "blue";
       const inkItems: InkItem[] = strokes.map((pts) => {
         const xs = pts.map((p) => p[0]);
         const ys = pts.map((p) => p[1]);
@@ -1098,9 +1047,23 @@ export const createCanvasAgentHandler = (
 
     removeItems: (itemIds) => {
       const state = store.getState();
-      const resolvedIds = itemIds.map((id) => requireItem(state, id).id);
-      state.removeItems(resolvedIds);
-      return resolvedIds;
+      const arrowIds: string[] = [];
+      const resolvedIds: string[] = [];
+      for (const id of itemIds) {
+        const named = idForTag(state, id) ?? id;
+        if (state.relationships.some((rel) => rel.id === named)) {
+          arrowIds.push(named);
+        } else {
+          resolvedIds.push(requireItem(state, id).id);
+        }
+      }
+      if (resolvedIds.length > 0) {
+        state.removeItems(resolvedIds);
+      }
+      if (arrowIds.length > 0) {
+        state.removeRelationships(arrowIds);
+      }
+      return [...resolvedIds, ...arrowIds];
     }
   };
 };

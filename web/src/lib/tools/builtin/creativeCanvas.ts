@@ -11,8 +11,8 @@ import { REFERENCE_ROLES } from "../../../components/creative_canvas/types";
  * Frontend tools for the creative canvas prototype: a free board of images,
  * text, notes, groups, ink and arrows that the user and the agent share.
  *
- * Every tool takes `canvas_id`. Items are addressed by the ids that
- * `ui_canvas_get_state` returns. Placement is semantic: pass `beside` item ids
+ * Every tool takes `canvas_id`. Items are addressed by the number the user and
+ * the agent both see on them, or by the id `ui_canvas_get_state` returns. Placement is semantic: pass `beside` item ids
  * and the board lays items out without overlapping what is there.
  */
 
@@ -20,14 +20,14 @@ const canvasIdParam = z
   .string()
   .describe("Id of the open creative canvas. The ui_context block names it.");
 
-const itemIdsParam = z.array(z.string()).min(1).describe("Canvas item ids from ui_canvas_get_state.");
+const itemIdsParam = z.array(z.string()).min(1).describe("Item numbers as shown on the canvas picture, such as \"7\", or ids from ui_canvas_get_state.");
 
 const placementParam = z
   .object({
     beside: z
       .array(z.string())
       .optional()
-      .describe("Item ids to place next to. Default: the user's selection, else the visible area."),
+      .describe("Item numbers or ids to place next to. Default: the user's selection, else the visible area."),
     direction: z.enum(["right", "below"]).optional().describe("Default right.")
   })
   .optional();
@@ -35,7 +35,7 @@ const placementParam = z
 FrontendToolRegistry.register({
   name: "ui_canvas_get_state",
   description:
-    "Read the creative canvas: every item (image, svg, text, note, frame, ink, pending slot) with its id, title, caption or text, decision status and reason, the frame it sits in, the user's arrows with labels, which images were derived from which (with the role each input played), earlier requests, and the current selection. `scope` selection (default) returns the selected items, their ink and their frames; `all` returns the whole board.",
+    "Read the creative canvas: every item (image, svg, text, note, frame, ink, pending slot) with its number (`tag`), id, title, caption or text, decision status and reason, the frame it sits in, the user's arrows with labels, which images were derived from which (with the role each input played), earlier requests, and the current selection. `scope` selection (default) returns the selected items, their ink, pinned notes and frames, and the notes their arrows lead to; `all` returns the whole board.",
   parameters: z.object({
     canvas_id: canvasIdParam,
     scope: z.enum(["selection", "all"]).optional()
@@ -48,14 +48,26 @@ FrontendToolRegistry.register({
 FrontendToolRegistry.register({
   name: "ui_canvas_view_items",
   description:
-    "See up to six image items as one contact sheet, numbered in the order given, with the user's ink marks (circles, crossings-out, writing) drawn on top as the user sees them. Call it before interpreting marks or judging results. Returns the order of ids on the sheet.",
-  parameters: z.object({ canvas_id: canvasIdParam, item_ids: itemIdsParam }),
-  async execute({ canvas_id, item_ids }) {
+    "Look at the canvas. Each message from the user already carries a picture of what they see; call this to look closer, to look elsewhere, or to check your own work after you place something. Pass `item_ids` for a close view of up to six items with the marks on them, or `area` for the visible canvas (default) or the whole board. Yellow numbers name the items.",
+  parameters: z.object({
+    canvas_id: canvasIdParam,
+    item_ids: itemIdsParam.optional(),
+    area: z.enum(["visible", "board"]).optional().describe("Used when item_ids is not given. Default visible.")
+  }),
+  async execute({ canvas_id, item_ids, area }) {
+    if (!item_ids) {
+      const { dataUrl } = await getCanvasAgentHandler(canvas_id).viewArea(area ?? "visible");
+      return {
+        ok: true,
+        note: "The canvas with its item numbers.",
+        image_content: { uri: dataUrl, mimeType: "image/jpeg" }
+      };
+    }
     const { dataUrl, order } = await getCanvasAgentHandler(canvas_id).viewItems(item_ids);
     return {
       ok: true,
       order,
-      note: "Contact sheet: cell N shows the Nth id in `order`. Red strokes are the user's ink.",
+      note: "Views from left to right, then down, in the order of `order`. Red strokes are the user's.",
       image_content: { uri: dataUrl, mimeType: "image/jpeg" }
     };
   }
@@ -165,9 +177,9 @@ FrontendToolRegistry.register({
     target_id: z
       .string()
       .optional()
-      .describe("Optional item id to draw onto so the stroke moves with that item."),
+      .describe("Optional item number or id to draw onto so the stroke moves with that item."),
     shape: drawShapeParam,
-    color: z.enum(["red", "amber", "blue", "white", "black"]).optional().describe("Stroke color. Default red."),
+    color: z.enum(["blue", "amber", "white", "black"]).optional().describe("Stroke color. Default blue. Red is the user's pen."),
     label: z.string().optional().describe("Optional short note placed beside the mark.")
   }),
   async execute({ canvas_id, target_id, shape, color, label }) {
@@ -317,7 +329,7 @@ FrontendToolRegistry.register({
 FrontendToolRegistry.register({
   name: "ui_canvas_remove_items",
   description:
-    "Delete items from the canvas, with their ink and arrows. Only when the user asked for removal; prefer ui_canvas_set_decision set_aside to keep alternatives.",
+    "Delete items or arrows from the canvas. An item takes its ink, pinned notes and arrows with it. Only when the user asked for removal; prefer ui_canvas_set_decision set_aside to keep alternatives.",
   parameters: z.object({ canvas_id: canvasIdParam, item_ids: itemIdsParam }),
   async execute({ canvas_id, item_ids }) {
     return { ok: true, removed: getCanvasAgentHandler(canvas_id).removeItems(item_ids) };

@@ -3,8 +3,10 @@
  */
 
 import type { StoreApi } from "zustand";
+import type { ImageRef, Scene, Screenplay, Shot, StoryboardBeat } from "@nodetool-ai/protocol";
 
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
+import { beatsToShots } from "./beatsToShots";
 import {
   FRAME_HEADER,
   FRAME_PADDING,
@@ -13,10 +15,26 @@ import {
   boundsOf,
   contains,
   fitSize,
-  newId
+  newId,
+  placeItemBeside,
+  placePinnedNote
 } from "./layout";
 import { loadImage, putMediaWithUrl } from "./mediaStore";
+import { createStoryboardStripItem } from "./openStoryboardCanvas";
+import { ensureImageAssetId, invalidateStoryboardQueries } from "./placeInShot";
+import { computeStripLayout, storyboardShotNodeId } from "./StoryboardStripNode";
+import { boardToDocument } from "../../hooks/storyboard/useStoryboardServerSync";
+import { newDocumentId } from "../../lib/newDocumentId";
 import { useAssetStore } from "../../stores/AssetStore";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import {
+  blankStoryboardFields,
+  useStoryboardStore,
+  type StoryboardBoard
+} from "../../stores/storyboard/StoryboardStore";
+import { creationProjectId } from "../../stores/WorkspaceTabsStore";
+import { trpcClient } from "../../trpc/client";
+import { assetLocator } from "../../utils/mediaRef";
 import type {
   CanvasItem,
   CanvasRelationship,
@@ -26,6 +44,7 @@ import type {
   ImageItem,
   NoteItem,
   StoryboardShotItem,
+  StoryboardStripItem,
   TextItem
 } from "./types";
 
@@ -59,6 +78,45 @@ export const groupItems = (
   };
   state.addItems([frame]);
   return frame.id;
+};
+
+const PINNED_NOTE_SIZE = { width: 220, height: 72 };
+
+/** Pin an empty note to a spot on an item, given in board units, and edit it. */
+export const pinNoteAt = (
+  store: Store,
+  itemId: string,
+  at: { x: number; y: number }
+): string | null => {
+  const state = store.getState();
+  const parent = state.items.find((item) => item.id === itemId);
+  if (!parent) {
+    return null;
+  }
+  const rect = absoluteRect(parent, state.items);
+  const place = placePinnedNote(
+    parent,
+    { x: at.x - rect.x, y: at.y - rect.y },
+    PINNED_NOTE_SIZE,
+    state.items,
+    state.relationships
+  );
+  const note: NoteItem = {
+    id: newId(),
+    type: "note",
+    parentId: parent.id,
+    pin: { x: (at.x - rect.x) / rect.width, y: (at.y - rect.y) / rect.height },
+    x: place.x - rect.x,
+    y: place.y - rect.y,
+    ...PINNED_NOTE_SIZE,
+    content: "",
+    createdBy: "user"
+  };
+  state.addItems([note]);
+  state.setSelection([note.id]);
+  state.setEditing(note.id);
+  state.setTool("select");
+  return note.id;
 };
 
 export const groupSelection = (store: Store): void => {
@@ -287,4 +345,202 @@ export const addImageFiles = async (
     store.getState().setSelection(created.map((item) => item.id));
   }
   return created.map((item) => item.id);
+};
+
+export interface MakeStoryboardResult {
+  storyboardId: string;
+  stripId: string;
+  shotCount: number;
+}
+
+/**
+ * Turn the selected row of beats (cards, frames, stills, and attached notes)
+ * into a live storyboard placed below the selection. Loose beat cards stay on
+ * the wall untouched as the record of the idea.
+ */
+export const makeStoryboardFromSelection = async (
+  store: Store
+): Promise<MakeStoryboardResult | null> => {
+  const initial = store.getState();
+  const selectedIds = [...initial.selectedIds];
+  const draft = beatsToShots(
+    {
+      items: initial.items,
+      relationships: initial.relationships,
+      title: initial.title
+    },
+    selectedIds
+  );
+  if (draft.shots.length === 0) {
+    return null;
+  }
+
+  const resolvedProjectId = initial.projectId ?? creationProjectId();
+
+  const resolvedAssetByItemId = new Map<string, string>();
+  const newlyUploadedAssetByItemId = new Map<string, string>();
+  for (const beat of draft.shots) {
+    const still = beat.still;
+    if (!still || resolvedAssetByItemId.has(still.id)) {
+      continue;
+    }
+    if (still.type === "image") {
+      const hadAsset = Boolean(still.assetId);
+      const assetId = await ensureImageAssetId(still, resolvedProjectId);
+      resolvedAssetByItemId.set(still.id, assetId);
+      if (!hadAsset) {
+        newlyUploadedAssetByItemId.set(still.id, assetId);
+      }
+    } else {
+      resolvedAssetByItemId.set(still.id, still.refId);
+    }
+  }
+
+  const boardId = newDocumentId();
+  const sceneId = newDocumentId();
+  const boardTitle = draft.title === "Untitled storyboard" ? "" : draft.title;
+  const scene: Scene = {
+    type: "scene",
+    id: sceneId,
+    slugline: boardTitle
+  };
+
+  const shots: Shot[] = draft.shots.map((beat) => {
+    const assetId = beat.still ? resolvedAssetByItemId.get(beat.still.id) : undefined;
+    const keyframe: ImageRef | undefined = assetId
+      ? {
+          type: "image",
+          uri: assetLocator(assetId),
+          asset_id: assetId
+        }
+      : undefined;
+    return {
+      type: "shot",
+      id: newDocumentId(),
+      index: beat.index,
+      action: beat.action,
+      status: keyframe ? "keyframe_ready" : "planned",
+      scene_id: sceneId,
+      ...(beat.slug ? { slug: beat.slug } : {}),
+      ...(beat.notes ? { notes: beat.notes } : {}),
+      ...(keyframe ? { keyframe, keyframe_versions: [keyframe] } : {})
+    };
+  });
+
+  const beats: StoryboardBeat[] = shots.map((shot, idx) => ({
+    id: `beat_${newDocumentId()}`,
+    label: shot.slug?.trim() || `Beat ${idx + 1}`,
+    line: shot.action,
+    shot_id: shot.id
+  }));
+
+  const screenplay: Screenplay = {
+    type: "screenplay",
+    id: newDocumentId(),
+    title: draft.title,
+    shots,
+    scenes: [scene]
+  };
+
+  const board: StoryboardBoard = {
+    ...blankStoryboardFields(),
+    id: boardId,
+    screenplay,
+    shots,
+    beats,
+    title: boardTitle,
+    updatedAt: Date.now()
+  };
+
+  const created = await trpcClient.storyboards.create.mutate({
+    id: boardId,
+    name: draft.title || "Untitled storyboard",
+    projectId: resolvedProjectId,
+    document: boardToDocument(board)
+  });
+
+  const sbStore = useStoryboardStore.getState();
+  sbStore.loadBoard(boardId, board);
+  sbStore.setServerRevision(boardId, created.updatedAt);
+  invalidateStoryboardQueries(boardId);
+
+  const latest = store.getState();
+  const selectionRects = latest.items
+    .filter((item) => selectedIds.includes(item.id) && item.type !== "ink")
+    .map((item) => absoluteRect(item, latest.items));
+  const anchor = boundsOf(selectionRects) ?? { x: 80, y: 80, width: 0, height: 0 };
+
+  const draftStrip = createStoryboardStripItem({
+    storyboardId: boardId,
+    x: anchor.x,
+    y: anchor.y
+  });
+  const initialLayout = computeStripLayout(draftStrip, board);
+  const placed = placeItemBeside(
+    anchor,
+    { width: initialLayout.width, height: initialLayout.height },
+    latest.items,
+    "below"
+  );
+  const stripItem: StoryboardStripItem = {
+    ...draftStrip,
+    x: placed.x,
+    y: placed.y,
+    width: initialLayout.width,
+    height: initialLayout.height
+  };
+  const stripLayout = computeStripLayout(stripItem, board);
+
+  const relationships: CanvasRelationship[] = [];
+  for (let i = 0; i < draft.shots.length; i++) {
+    const shotNodeId = storyboardShotNodeId(stripItem.id, shots[i].id);
+    const seen = new Set<string>();
+    for (const sourceId of draft.shots[i].sourceIds) {
+      if (seen.has(sourceId)) {
+        continue;
+      }
+      seen.add(sourceId);
+      relationships.push({
+        id: newId(),
+        source: sourceId,
+        target: shotNodeId,
+        type: "derived_from",
+        label: draft.shots[i].still?.id === sourceId ? "still" : "beat"
+      });
+    }
+  }
+
+  latest.checkpoint();
+  store.setState((current) => ({
+    revision: current.revision + 1,
+    items: [
+      ...current.items.map((item) => {
+        if (item.type === "image") {
+          const uploadedAssetId = newlyUploadedAssetByItemId.get(item.id);
+          if (uploadedAssetId && !item.assetId) {
+            return { ...item, assetId: uploadedAssetId };
+          }
+        }
+        return item;
+      }),
+      stripItem,
+      ...stripLayout.shots
+    ],
+    relationships: [...current.relationships, ...relationships],
+    selectedIds: [stripItem.id],
+    composerOpen: false
+  }));
+
+  useNotificationStore.getState().addNotification({
+    type: "success",
+    alert: true,
+    dismissable: true,
+    content: `Created storyboard with ${shots.length} shot${shots.length === 1 ? "" : "s"}.`
+  });
+
+  return {
+    storyboardId: boardId,
+    stripId: stripItem.id,
+    shotCount: shots.length
+  };
 };

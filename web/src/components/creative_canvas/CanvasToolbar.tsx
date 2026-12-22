@@ -36,7 +36,7 @@ const TOOLS: { tool: CanvasTool; label: string; key: string; icon: React.ReactNo
   { tool: "select", label: "Select", key: "V", icon: <NearMeOutlinedIcon /> },
   { tool: "hand", label: "Pan", key: "H", icon: <PanToolOutlinedIcon /> },
   { tool: "text", label: "Text", key: "T", icon: <TitleIcon /> },
-  { tool: "note", label: "Note", key: "N", icon: <StickyNote2OutlinedIcon /> },
+  { tool: "note", label: "Note: click a picture to pin it there", key: "N", icon: <StickyNote2OutlinedIcon /> },
   { tool: "pen", label: "Pen: circle, cross out, write", key: "P", icon: <GestureIcon /> },
   { tool: "arrow", label: "Arrow", key: "A", icon: <ArrowOutwardIcon /> }
 ];

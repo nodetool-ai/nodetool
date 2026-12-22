@@ -9,10 +9,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import type { ImageRef, Shot } from "@nodetool-ai/protocol";
+import type { Shot } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import { getMedia, useMediaUrl } from "./mediaStore";
+import { useMediaUrl } from "./mediaStore";
+import { placeInShot } from "./placeInShot";
 import type { ImageItem, StoryboardStripItem } from "./types";
 import {
   BORDER_RADIUS,
@@ -28,21 +29,10 @@ import {
   Text,
   type SelectOption
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import { trpc, trpcClient } from "../../trpc/client";
-import {
-  sameMediaRef,
-  useStoryboardStore
-} from "../../stores/storyboard/StoryboardStore";
-import {
-  boardToDocument,
-  responseToBoard
-} from "../../hooks/storyboard/useStoryboardServerSync";
-import {
-  flushStoryboardSave,
-  hasStoryboardSaver
-} from "../../hooks/storyboard/storyboardSaveRegistry";
-import { useAssetStore } from "../../stores/AssetStore";
-import { useNotificationStore } from "../../stores/NotificationStore";
+import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { responseToBoard } from "../../hooks/storyboard/useStoryboardServerSync";
 import { assetLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { getErrorMessage } from "../../utils/errorHandling";
@@ -68,7 +58,6 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
   const canvasStore = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
   const projectId = useCreativeCanvas((state) => state.projectId);
-  const utils = trpc.useUtils();
 
   const stripItem = useMemo(
     () =>
@@ -273,110 +262,13 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      let resolvedAssetId = image.assetId;
-      if (!resolvedAssetId) {
-        const blob = await getMedia(image.mediaKey);
-        if (!blob) {
-          throw new Error("Selected canvas image data is unavailable.");
-        }
-        const ext = blob.type === "image/jpeg" ? "jpg" : "png";
-        const file = new File([blob], `canvas-image-${image.id}.${ext}`, {
-          type: blob.type || "image/png"
-        });
-        const asset = await useAssetStore
-          .getState()
-          .createAsset(file, undefined, undefined, undefined, "file", projectId);
-        resolvedAssetId = asset.id;
-      }
-
-      const keyframeRef: ImageRef = {
-        type: "image",
-        uri: assetLocator(resolvedAssetId),
-        asset_id: resolvedAssetId
-      };
-
-      const sbStore = useStoryboardStore.getState();
-      if (!sbStore.getBoard(selectedStoryboardId)) {
-        const res = await trpcClient.storyboards.get.query({
-          id: selectedStoryboardId
-        });
-        sbStore.loadBoard(selectedStoryboardId, responseToBoard(res));
-        sbStore.setServerRevision(selectedStoryboardId, res.updatedAt);
-      }
-
-      sbStore.appendShotKeyframeVersion(
-        selectedStoryboardId,
-        selectedShotId,
-        keyframeRef
-      );
-
-      const updatedShot = useStoryboardStore
-        .getState()
-        .getBoard(selectedStoryboardId)
-        ?.shots.find((shot) => shot.id === selectedShotId);
-      const versions =
-        updatedShot?.keyframe_versions ??
-        (updatedShot?.keyframe ? [updatedShot.keyframe] : []);
-      const versionIndex = versions.findIndex((version) =>
-        sameMediaRef(version, keyframeRef)
-      );
-      if (versionIndex >= 0) {
-        useStoryboardStore
-          .getState()
-          .acceptKeyframeVersion(
-            selectedStoryboardId,
-            selectedShotId,
-            versionIndex
-          );
-      }
-
-      if (hasStoryboardSaver(selectedStoryboardId)) {
-        const saveResult = await flushStoryboardSave(selectedStoryboardId);
-        if (!saveResult.ok) {
-          throw new Error(saveResult.error);
-        }
-      } else {
-        const updatedBoard = useStoryboardStore
-          .getState()
-          .getBoard(selectedStoryboardId);
-        if (updatedBoard) {
-          const baseUpdatedAt =
-            useStoryboardStore.getState().serverRevisions[selectedStoryboardId];
-          const saved = await trpcClient.storyboards.update.mutate({
-            id: selectedStoryboardId,
-            ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
-            name: updatedBoard.title || "Untitled storyboard",
-            document: boardToDocument(updatedBoard),
-            timelineId: updatedBoard.timelineId
-          });
-          useStoryboardStore
-            .getState()
-            .setServerRevision(selectedStoryboardId, saved.updatedAt);
-        }
-      }
-
-      void utils.storyboards.get.invalidate({ id: selectedStoryboardId });
-      void utils.storyboards.list.invalidate();
-
-      canvasStore.getState().updateItem(image.id, {
-        assetId: resolvedAssetId,
-        status: "approved",
-        usedInShot: {
-          storyboardId: selectedStoryboardId,
-          shotId: selectedShotId,
-          ...(selectedShot?.scene_id ? { sceneId: selectedShot.scene_id } : {})
-        }
-      } as Partial<ImageItem>);
-
-      useNotificationStore.getState().addNotification({
-        type: "success",
-        alert: true,
-        dismissable: true,
-        content: selectedShot
-          ? `Updated ${formatShotLabel(selectedShot)} with canvas image.`
-          : "Updated shot keyframe with canvas image."
+      await placeInShot({
+        storyboardId: selectedStoryboardId,
+        shotId: selectedShotId,
+        source: { kind: "image-item", item: image },
+        projectId,
+        canvasStore
       });
-
       onClose();
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Could not update shot keyframe"));
@@ -386,14 +278,9 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
   }, [
     selectedStoryboardId,
     selectedShotId,
-    image.assetId,
-    image.mediaKey,
-    image.id,
+    image,
     projectId,
-    utils.storyboards.get,
-    utils.storyboards.list,
     canvasStore,
-    selectedShot,
     onClose
   ]);
 
@@ -470,17 +357,16 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
               <Text size="small" weight={600} color="secondary">
                 Before · Current keyframe
               </Text>
-              <Box
+              <FlexRow
+                align="center"
+                justify="center"
                 sx={{
                   aspectRatio: "16 / 9",
                   width: "100%",
                   borderRadius: BORDER_RADIUS.md,
                   overflow: "hidden",
                   border: `1px solid ${theme.vars.palette.divider}`,
-                  bgcolor: theme.vars.palette.background.default,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center"
+                  bgcolor: theme.vars.palette.background.default
                 }}
               >
                 {selectedShot?.keyframe ? (
@@ -493,24 +379,23 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
                 ) : (
                   <Caption color="secondary">No keyframe yet</Caption>
                 )}
-              </Box>
+              </FlexRow>
             </FlexColumn>
 
             <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
               <Text size="small" weight={600} color="primary">
                 After · Canvas image
               </Text>
-              <Box
+              <FlexRow
+                align="center"
+                justify="center"
                 sx={{
                   aspectRatio: "16 / 9",
                   width: "100%",
                   borderRadius: BORDER_RADIUS.md,
                   overflow: "hidden",
                   border: `1px solid ${theme.vars.palette.primary.main}`,
-                  bgcolor: theme.vars.palette.background.default,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center"
+                  bgcolor: theme.vars.palette.background.default
                 }}
               >
                 {image.assetId ? (
@@ -530,7 +415,7 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
                 ) : (
                   <Caption color="secondary">Loading preview…</Caption>
                 )}
-              </Box>
+              </FlexRow>
             </FlexColumn>
           </FlexRow>
         )}
@@ -540,9 +425,15 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
         </Caption>
 
         {error && (
-          <Text size="small" color="error">
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "Failed to place canvas image into storyboard shot",
+              errorText: error
+            }}
+          >
             {error}
-          </Text>
+          </ErrorBanner>
         )}
       </FlexColumn>
     </Dialog>

@@ -1,6 +1,6 @@
 /**
  * Pen and arrow input. Ink attaches to the image or note under the stroke and
- * moves with it. An arrow connects two items; released over empty space it
+ * moves with it, and words typed right after a stroke belong to it. An arrow connects two items; released over empty space it
  * ends in a new note. Neither ever approves, deletes or generates anything.
  */
 
@@ -13,6 +13,16 @@ import { INK_WIDTH, inkPath } from "./CanvasNodes";
 import { absoluteRect, newId, type Rect } from "./layout";
 import type { CanvasItem, InkItem, NoteItem } from "./types";
 import { Box, Z_INDEX } from "../ui_primitives";
+
+const MARKABLE: CanvasItem["type"][] = [
+  "image",
+  "svg",
+  "linked",
+  "storyboard-shot",
+  "note",
+  "slot"
+];
+const ARROW_ENDS: CanvasItem["type"][] = [...MARKABLE, "text", "frame"];
 
 const pointIn = (rect: Rect, x: number, y: number): boolean =>
   x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
@@ -66,15 +76,7 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
       return;
     }
     const items = store.getState().items;
-    const from = hitTest(items, point[0], point[1], [
-      "image",
-      "linked",
-      "storyboard-shot",
-      "text",
-      "note",
-      "slot",
-      "frame"
-    ]);
+    const from = hitTest(items, point[0], point[1], ARROW_ENDS);
     if (from) {
       setArrow({ from: from.id, start: point, end: point });
     }
@@ -92,7 +94,7 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     }
   };
 
-  const finishStroke = (points: [number, number][]): void => {
+  const finishStroke = (points: [number, number][], pointerType: string): void => {
     if (points.length < 2) {
       return;
     }
@@ -103,13 +105,7 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     const minY = Math.min(...ys);
     const width = Math.max(1, Math.max(...xs) - minX);
     const height = Math.max(1, Math.max(...ys) - minY);
-    const parent = hitTest(state.items, minX + width / 2, minY + height / 2, [
-      "image",
-      "linked",
-      "storyboard-shot",
-      "note",
-      "slot"
-    ]);
+    const parent = hitTest(state.items, minX + width / 2, minY + height / 2, MARKABLE);
     const parentRect = parent ? absoluteRect(parent, state.items) : null;
     const ink: InkItem = {
       id: newId(),
@@ -123,6 +119,11 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
       createdBy: "user"
     };
     state.addItems([ink]);
+    // Keys typed now are the words of this stroke. A finger has no keyboard
+    // ready, and opening one after every stroke would cover the picture.
+    if (pointerType !== "touch") {
+      state.setEditing(ink.id);
+    }
   };
 
   const finishArrow = (current: NonNullable<typeof arrow>): void => {
@@ -131,15 +132,7 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     if (Math.hypot(ex - current.start[0], ey - current.start[1]) < 12) {
       return;
     }
-    const target = hitTest(state.items, ex, ey, [
-      "image",
-      "linked",
-      "storyboard-shot",
-      "text",
-      "note",
-      "slot",
-      "frame"
-    ]);
+    const target = hitTest(state.items, ex, ey, ARROW_ENDS);
     if (target && target.id !== current.from) {
       state.addRelationship({ id: newId(), source: current.from, target: target.id, type: "annotation" });
       return;
@@ -162,9 +155,9 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     }
   };
 
-  const onPointerUp = (): void => {
+  const onPointerUp = (event: React.PointerEvent): void => {
     if (stroke) {
-      finishStroke(stroke);
+      finishStroke(stroke, event.pointerType);
       setStroke(null);
     }
     if (arrow) {

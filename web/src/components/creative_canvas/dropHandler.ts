@@ -8,7 +8,8 @@ import type { StoreApi } from "zustand";
 
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
 import { GRID_GAP, newId } from "./layout";
-import type { CanvasItem, LinkedItem, LinkedResourceKind, StoryboardStripItem } from "./types";
+import { createStoryboardStripItem } from "./openStoryboardCanvas";
+import type { CanvasItem, LinkedItem, LinkedResourceKind } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
 import type { Asset } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -219,17 +220,13 @@ export const dropNodeToolPayload = async (
         });
         const kind = doc ? documentKindFromProjectDoc(doc.type) : null;
         if (doc && kind === "storyboard") {
-          const strip: StoryboardStripItem = {
-            id: newId(),
-            type: "storyboard-strip",
-            storyboardId: doc.ref,
-            x: at.x,
-            y: at.y,
-            width: 960,
-            height: 420,
-            createdBy: "user"
-          };
-          pushItem(strip);
+          pushItem(
+            createStoryboardStripItem({
+              storyboardId: doc.ref,
+              x: at.x,
+              y: at.y
+            })
+          );
           break;
         }
         if (doc && kind) {

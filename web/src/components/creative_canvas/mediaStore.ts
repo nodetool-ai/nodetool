@@ -100,6 +100,10 @@ export const useMediaUrl = (key: string | undefined): string | null => {
 export const loadImage = (url: string): Promise<HTMLImageElement> =>
   new Promise((resolve, reject) => {
     const img = new Image();
+    // Media on another origin would taint the canvas it is drawn into.
+    if (/^https?:/i.test(url)) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Could not load image ${url}`));
     img.src = url;

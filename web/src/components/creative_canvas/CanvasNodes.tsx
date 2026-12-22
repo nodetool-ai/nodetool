@@ -12,6 +12,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { retrySlot } from "./generation";
+import { WORDS_GAP, WORDS_HEIGHT, pinLine, strokeWordsBox, type WordsSide } from "./layout";
 import { useMediaUrl } from "./mediaStore";
 import { LinkedNodeView } from "./LinkedNodeView";
 import { SvgNodeView } from "./SvgNodeView";
@@ -198,13 +199,12 @@ const EditableBody = ({ id, content, placeholder, fontSize }: EditableBodyProps)
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (editing) {
-      setDraft(content);
-      requestAnimationFrame(() => {
-        ref.current?.focus();
-        ref.current?.select();
-      });
+    if (!editing) {
+      return;
     }
+    setDraft(content);
+    ref.current?.focus();
+    ref.current?.select();
   }, [editing, content]);
 
   const finish = useCallback(() => {
@@ -292,20 +292,52 @@ const NoteNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Reac
   const theme = useTheme();
   const { onResizeStart } = useResizeCommands();
   const byAgent = item.createdBy === "agent";
+  const parent = useCreativeCanvas((state) =>
+    item.pin ? state.items.find((candidate) => candidate.id === item.parentId) : undefined
+  );
+  const line = pinLine(item, parent);
   return (
     <Box
       sx={{
+        position: "relative",
         width: "100%",
         minHeight: "100%",
         p: SPACING.lg,
         borderRadius: BORDER_RADIUS.sm,
         bgcolor: byAgent ? theme.vars.palette.background.paper : theme.vars.palette.warning.light,
-        color: byAgent ? theme.vars.palette.text.primary : theme.vars.palette.warning.contrastText,
+        // Black on amber in both themes: white would be too faint to read.
+        color: byAgent ? theme.vars.palette.text.primary : theme.vars.palette.common.black,
         border: byAgent ? `1px solid ${theme.vars.palette.primary.main}` : "none",
         boxShadow: theme.shadows[4],
         boxSizing: "border-box"
       }}
     >
+      {line && (
+        <svg
+          aria-hidden
+          width={1}
+          height={1}
+          style={{ position: "absolute", top: 0, left: 0, overflow: "visible", pointerEvents: "none" }}
+        >
+          <line
+            x1={line.from.x}
+            y1={line.from.y}
+            x2={line.to.x}
+            y2={line.to.y}
+            stroke={theme.vars.palette.warning.light}
+            strokeWidth={2}
+          />
+          <circle
+            data-testid="note-pin"
+            cx={line.to.x}
+            cy={line.to.y}
+            r={6}
+            fill={theme.vars.palette.warning.light}
+            stroke={theme.vars.palette.common.black}
+            strokeWidth={2}
+          />
+        </svg>
+      )}
       {byAgent && (
         <Text size="smaller" weight={600} color={theme.vars.palette.primary.main} sx={{ mb: SPACING.xs }}>
           Agent
@@ -320,7 +352,7 @@ const NoteNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Reac
         handleStyle={RESIZE_HANDLE_STYLE}
       />
       <HiddenHandles />
-      <EditableBody id={id} content={item.content} placeholder="Note" fontSize="var(--fontSizeNormal)" />
+      <EditableBody id={id} content={item.content} placeholder={item.pin ? "What should change here?" : "Note"} fontSize="var(--fontSizeNormal)" />
     </Box>
   );
 };
@@ -410,12 +442,119 @@ const resolveInkStroke = (theme: Theme, color?: InkColor): string => {
   }
 };
 
+const WORDS_HINT = "What should change?";
+
+const WORDS_POSITION: Record<WordsSide, React.CSSProperties> = {
+  right: { left: `calc(100% + ${WORDS_GAP}px)`, top: "50%", transform: "translateY(-50%)" },
+  left: { right: `calc(100% + ${WORDS_GAP}px)`, top: "50%", transform: "translateY(-50%)" },
+  below: { top: `calc(100% + ${WORDS_GAP}px)`, left: "50%", transform: "translateX(-50%)" },
+  above: { bottom: `calc(100% + ${WORDS_GAP}px)`, left: "50%", transform: "translateX(-50%)" }
+};
+
+/** The words of a stroke, beside it. Open right after the stroke is drawn. */
+const InkWords = ({ item, color }: { item: InkItem; color: string }): React.ReactElement | null => {
+  const theme = useTheme();
+  const store = useCreativeCanvasStoreApi();
+  const editing = useCreativeCanvas((state) => state.editingId === item.id);
+  const side = useCreativeCanvas((state) =>
+    item.text || state.editingId === item.id ? strokeWordsBox(item, state.items).side : "right"
+  );
+  const [draft, setDraft] = useState(item.text ?? "");
+  const ref = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!editing) {
+      return;
+    }
+    setDraft(item.text ?? "");
+    ref.current?.focus();
+    ref.current?.select();
+  }, [editing, item.text]);
+
+  if (!editing && !item.text) {
+    return null;
+  }
+  const commit = (): void => {
+    const text = draft.trim();
+    if (text !== (item.text ?? "")) {
+      store.getState().updateItem(item.id, { text: text || undefined } as Partial<CanvasItem>);
+    }
+    // The next stroke may already have opened its own words.
+    if (store.getState().editingId === item.id) {
+      store.getState().setEditing(null);
+    }
+  };
+  return (
+    <Box
+      className="nodrag nopan"
+      onDoubleClick={(event: React.MouseEvent) => {
+        event.stopPropagation();
+        store.getState().setEditing(item.id);
+      }}
+      sx={{
+        position: "absolute",
+        ...WORDS_POSITION[side],
+        height: WORDS_HEIGHT,
+        display: "flex",
+        alignItems: "center",
+        boxSizing: "border-box",
+        px: SPACING.sm,
+        borderRadius: BORDER_RADIUS.sm,
+        pointerEvents: "all",
+        whiteSpace: "nowrap",
+        bgcolor: theme.vars.palette.background.paper,
+        border: `1px solid ${color}`,
+        color: theme.vars.palette.text.primary
+      }}
+    >
+      {editing ? (
+        <Box
+          component="input"
+          ref={ref}
+          aria-label="Words for this stroke"
+          value={draft}
+          size={Math.max(draft.length, draft ? 1 : WORDS_HINT.length)}
+          placeholder={WORDS_HINT}
+          onChange={(event: React.ChangeEvent<HTMLInputElement>) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event: React.KeyboardEvent) => {
+            event.stopPropagation();
+            if (event.key === "Enter" || event.key === "Escape") {
+              commit();
+              if (event.key === "Escape") {
+                store.getState().setTool("select");
+              }
+            }
+          }}
+          sx={{
+            border: "none",
+            outline: "none",
+            background: "transparent",
+            color: "inherit",
+            font: "inherit",
+            p: SPACING.none,
+            fontSize: "var(--fontSizeSmall)",
+            fontWeight: 500,
+            fieldSizing: "content",
+            "&::placeholder": { color: theme.vars.palette.text.secondary, opacity: 1, fontWeight: 400 }
+          }}
+        />
+      ) : (
+        <Text size="small" weight={500} color="inherit">
+          {item.text}
+        </Text>
+      )}
+    </Box>
+  );
+};
+
 const InkNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
   const item = data.item as InkItem;
   const theme = useTheme();
   const d = inkPath(item.points);
   const strokeColor = resolveInkStroke(theme, item.color);
   return (
+    <Box sx={{ position: "relative", width: item.width, height: item.height }}>
     <svg
       width={item.width}
       height={item.height}
@@ -443,6 +582,8 @@ const InkNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElem
         style={{ pointerEvents: "visibleStroke", cursor: "pointer" }}
       />
     </svg>
+    <InkWords item={item} color={strokeColor} />
+    </Box>
   );
 };
 

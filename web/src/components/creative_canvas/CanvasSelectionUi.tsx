@@ -4,8 +4,8 @@
  * runs until the person chooses an action that states its output count.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { NodeToolbar, Position } from "@xyflow/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { NodeToolbar, Position, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
@@ -26,15 +26,36 @@ import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { CanvasAgentAlerts, CanvasAgentStatus } from "./CanvasAgentOverlay";
-import { compareSelection, containingFrame, groupSelection, setDecision } from "./commands";
+import { CanvasViewPreview } from "./CanvasViewPreview";
+import { askAgent } from "./agentView";
+import { TAG_HEIGHT } from "./canvasCapture";
+import { collectRemarks, resolveShotInfo, tagOf } from "./canvasRemarks";
+import {
+  CAPTION_SPACE,
+  absoluteRect,
+  bestComposerPlace,
+  boundsOf,
+  composerPlaces,
+  type Rect
+} from "./layout";
+import { canMakeStoryboardFromSelection } from "./beatsToShots";
+import {
+  compareSelection,
+  containingFrame,
+  groupSelection,
+  makeStoryboardFromSelection,
+  setDecision
+} from "./commands";
 import { openLinkedItemInTab } from "./LinkedNodeView";
 import { isThreadBusy } from "./useAgentActivity";
 import { isInlineEditableLinked, isVisualLinked } from "./linkedEdits";
 import { useMediaUrl } from "./mediaStore";
 import { UseInShotDialog } from "./UseInShotDialog";
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
-import { isModelSelected, type Shot } from "@nodetool-ai/protocol";
+import { getErrorMessage } from "../../utils/errorHandling";
+import { isModelSelected } from "@nodetool-ai/protocol";
 import {
   REFERENCE_ROLES,
   type CanvasItem,
@@ -66,49 +87,6 @@ import { useInStudio } from "../../studio/StudioContext";
 import ModelChip from "../chat/composer/ModelChip";
 
 const DEFAULT_ROLES: ReferenceRole[] = ["subject", "style", "lighting", "composition"];
-
-interface ResolvedShotInfo {
-  label: string;
-  locator: string | null;
-  assetId?: string;
-}
-
-const resolveShotInfo = (
-  board: { shots: Shot[] } | undefined,
-  item: StoryboardShotItem
-): ResolvedShotInfo => {
-  const shots = board?.shots ?? [];
-  const index = shots.findIndex((candidate) => candidate.id === item.shotId);
-  const shot = index >= 0 ? shots[index] : undefined;
-  const numberLabel = index >= 0 ? `Shot ${String(index + 1).padStart(2, "0")}` : "Shot";
-  const slug = shot?.slug?.trim() || shot?.action?.trim();
-  const label = slug ? `${numberLabel} · ${slug}` : numberLabel;
-  const assetId = shot?.keyframe?.asset_id ?? undefined;
-  const locator = assetId
-    ? assetLocator(assetId)
-    : shot?.keyframe?.uri
-      ? shot.keyframe.uri
-      : null;
-  return { label, locator, assetId };
-};
-
-const formatPromptItem = (item: CanvasItem, index: number, role?: ReferenceRole): string => {
-  const roleSuffix = role ? `, role: ${role}` : "";
-  if (item.type === "linked") {
-    return `${index + 1}. ${item.id} (linked ${item.kind}, ref_id: ${item.refId}${item.shotId ? `, shot_id: ${item.shotId}` : ""}${roleSuffix})`;
-  }
-  if (item.type === "storyboard-shot") {
-    const board = useStoryboardStore.getState().boards[item.storyboardId];
-    const { label, assetId } = resolveShotInfo(board, item);
-    const assetPart = assetId ? `, asset_id: ${assetId}` : "";
-    return `${index + 1}. ${item.id} (storyboard-shot "${label}", storyboard_id: ${item.storyboardId}, shot_id: ${item.shotId}${assetPart}${roleSuffix})`;
-  }
-  if (item.type === "svg") {
-    const titlePart = item.title ? ` "${item.title}"` : "";
-    return `${index + 1}. ${item.id} (svg${titlePart}${roleSuffix})`;
-  }
-  return `${index + 1}. ${item.id} (${item.type}${roleSuffix})`;
-};
 
 const openStoryboardItemInTab = (item: StoryboardShotItem): void => {
   const board = useStoryboardStore.getState().boards[item.storyboardId];
@@ -142,13 +120,22 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
   const store = useCreativeCanvasStoreApi();
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const items = useCreativeCanvas((state) => state.items);
+  const relationships = useCreativeCanvas((state) => state.relationships);
   const tool = useCreativeCanvas((state) => state.tool);
   const editingId = useCreativeCanvas((state) => state.editingId);
   const [useInShotImage, setUseInShotImage] = useState<ImageItem | null>(null);
+  const [makingStoryboard, setMakingStoryboard] = useState(false);
 
   const selected = useMemo(
     () => items.filter((item) => selectedIds.includes(item.id)),
     [items, selectedIds]
+  );
+  const single = selected.length === 1 ? selected[0] : undefined;
+  const canMakeStoryboard = useMemo(
+    () =>
+      (selected.length > 1 || single?.type === "frame") &&
+      canMakeStoryboardFromSelection({ items, relationships }, selectedIds),
+    [selected.length, single?.type, items, relationships, selectedIds]
   );
   const visibleIds = selected.filter((item) => item.type !== "ink").map((item) => item.id);
   if (visibleIds.length === 0 || tool !== "select" || editingId) {
@@ -161,7 +148,6 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
     ) : null;
   }
 
-  const images = selected.filter((item): item is ImageItem => item.type === "image");
   const visualItems = selected.filter(
     (item): item is ImageItem | StoryboardShotItem =>
       item.type === "image" || item.type === "storyboard-shot"
@@ -171,7 +157,6 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
       item.type === "image" || item.type === "linked" || item.type === "svg"
   );
   const texts = selected.filter((item) => item.type === "text" || item.type === "note");
-  const single = selected.length === 1 ? selected[0] : undefined;
   const allVisual = visualItems.length === selected.length;
   const allDecidable = decidable.length === selected.length;
   const picked =
@@ -179,33 +164,43 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
   const setAside =
     decidable.length > 0 && decidable.every((item) => item.status === "set_aside");
 
+  const handleMakeStoryboard = (): void => {
+    if (makingStoryboard) {
+      return;
+    }
+    setMakingStoryboard(true);
+    void makeStoryboardFromSelection(store)
+      .catch((err: unknown) => {
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: getErrorMessage(err, "Could not create storyboard")
+        });
+      })
+      .finally(() => {
+        setMakingStoryboard(false);
+      });
+  };
+
   const vary = (): void => {
-    if (single?.type === "storyboard-shot") {
-      const board = useStoryboardStore.getState().boards[single.storyboardId];
-      const { label, assetId } = resolveShotInfo(board, single);
-      const assetPart = assetId ? `, asset_id: ${assetId}` : "";
-      store.getState().sendToAgent(
-        `Create 3 variations of the selected storyboard shot "${label}" (${single.id}, storyboard_id: ${single.storyboardId}, shot_id: ${single.shotId}${assetPart}) (role: subject). Keep the subject consistent and place the 3 results beside it on the canvas with short captions explaining how each differs.`
+    if (single) {
+      askAgent(
+        store,
+        `Create 3 variations of item ${tagOf(store.getState(), single.id)}. Keep the subject consistent and place the 3 results beside it on the canvas with short captions explaining how each differs.`
       );
-      return;
     }
-    const target = single?.type === "linked" ? single : images[0];
-    if (!target) {
-      return;
-    }
-    store.getState().sendToAgent(
-      `Create 3 variations of the selected ${target.type === "linked" ? `linked ${target.kind} (${target.id}, ref_id: ${target.refId})` : `image (${target.id})`} (role: subject). Keep the subject consistent and place the 3 results beside it on the canvas with short captions explaining how each differs.`
-    );
   };
   const illustrate = (): void => {
-    store.getState().sendToAgent(
-      `Illustrate the selected text (${texts[0].id}) as 3 image options and place them beside it on the canvas with short captions.`
+    askAgent(
+      store,
+      `Illustrate the text in item ${tagOf(store.getState(), texts[0].id)} as 3 image options and place them beside it on the canvas with short captions.`
     );
   };
 
   return (
     <>
-      <NodeToolbar nodeId={visibleIds} isVisible position={Position.Top} offset={16}>
+      <NodeToolbar nodeId={visibleIds} isVisible position={Position.Top} offset={TAG_HEIGHT + 8}>
       <FloatingToolbar aria-label="Selection actions" className="nodrag nopan">
         <ToolbarIconButton
           icon={<AutoAwesomeIcon />}
@@ -336,6 +331,14 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
           </>
         )}
         <Divider orientation="vertical" flexItem />
+        {canMakeStoryboard && (
+          <ToolbarIconButton
+            icon={<MovieOutlinedIcon />}
+            tooltip={makingStoryboard ? "Making storyboard…" : "Make storyboard"}
+            disabled={makingStoryboard}
+            onClick={handleMakeStoryboard}
+          />
+        )}
         {selected.length > 1 && (
           <ToolbarIconButton
             icon={<SelectAllIcon />}
@@ -418,15 +421,15 @@ const ReasonField = ({
 const InputChip = ({
   item,
   role,
-  index,
   onCycle
 }: {
   item: CanvasItem;
   role: ReferenceRole;
-  index: number;
   onCycle: () => void;
 }): React.ReactElement => {
   const theme = useTheme();
+  // The same number as on the canvas, so both name one picture one way.
+  const tag = useCreativeCanvas((state) => state.tags[item.id]);
   const url = useMediaUrl(item.type === "image" ? item.mediaKey : undefined);
   const storyboardBoard = useStoryboardStore((state) =>
     item.type === "storyboard-shot" ? state.boards[item.storyboardId] : undefined
@@ -496,7 +499,7 @@ const InputChip = ({
           }}
         >
           <Text size="smaller" weight={600}>
-            {index + 1}
+            {tag}
           </Text>
         </Box>
       </Box>
@@ -559,17 +562,12 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
     if (!text) {
       return;
     }
-    const parts = [text];
-    if (selection.length > 0) {
-      const inputsList = selection
-        .map((item, index) => formatPromptItem(item, index, roles[index]))
-        .join(", ");
-      parts.push(`Inputs: ${inputsList}.`);
-    }
-    parts.push(
-      `Generate ${count} still${count > 1 ? "s" : ""} and place the result${count > 1 ? "s" : ""} on the canvas beside the inputs with short captions.`
+    askAgent(
+      store,
+      `${text}\n\nGenerate ${count} still${count > 1 ? "s" : ""} and place the result${count > 1 ? "s" : ""} on the canvas beside the inputs with short captions.`,
+      text,
+      { roles: Object.fromEntries(selection.map((item, index) => [item.id, roles[index]])) }
     );
-    store.getState().sendToAgent(parts.join("\n\n"), text);
     onClose();
   };
 
@@ -605,7 +603,6 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
             <InputChip
               key={item.id}
               item={item}
-              index={index}
               role={roles[index]}
               onCycle={() =>
                 setRoles((current) =>
@@ -624,11 +621,9 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
         component="textarea"
         ref={ref}
         value={prompt}
-        rows={3}
+        rows={2}
         placeholder={
-          selection.length > 0
-            ? "Keep her face and coat. Light from the laundromat. Three versions."
-            : "Describe what to make"
+          selection.length > 0 ? "What should change?" : "Describe what to make"
         }
         onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setPrompt(event.target.value)}
         onKeyDown={(event: React.KeyboardEvent) => {
@@ -651,6 +646,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
           lineHeight: 1.45
         }}
       />
+      <CanvasViewPreview />
       <FlexRow sx={{ alignItems: "center", gap: SPACING.md }}>
         <FlexRow sx={{ gap: SPACING.micro }}>
           {[1, 2, 3, 4].map((n) => (
@@ -658,6 +654,8 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
               key={n}
               component="button"
               type="button"
+              aria-label={`${n} still${n > 1 ? "s" : ""}`}
+              aria-pressed={n === count}
               onClick={() => setCount(n)}
               sx={{
                 width: 28,
@@ -667,7 +665,9 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
                 bgcolor: n === count ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)` : "transparent",
                 color: theme.vars.palette.text.primary,
                 cursor: "pointer",
-                font: "inherit"
+                font: "inherit",
+                fontSize: "var(--fontSizeSmall)",
+                "&:hover": { borderColor: theme.vars.palette.primary.main }
               }}
             >
               {n}
@@ -675,7 +675,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
           ))}
         </FlexRow>
         <Text size="smaller" color="secondary" sx={{ flex: 1 }}>
-          {`${count} still${count > 1 ? "s" : ""} · agent`}
+          {count > 1 ? "stills" : "still"}
         </Text>
         <ToolbarIconButton
           icon={<ArrowUpwardIcon />}
@@ -690,7 +690,84 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
   );
 };
 
-/** Composer anchored under the selection, or docked when nothing is selected. */
+/**
+ * Puts the composer beside the selection, where it hides none of the notes
+ * that go with the request. The side is chosen once and then kept, so the
+ * composer follows the canvas without a jump.
+ */
+const AnchoredComposer = ({
+  selection,
+  children
+}: {
+  selection: CanvasItem[];
+  children: React.ReactNode;
+}): React.ReactElement => {
+  const items = useCreativeCanvas((state) => state.items);
+  const relationships = useCreativeCanvas((state) => state.relationships);
+  const tags = useCreativeCanvas((state) => state.tags);
+  const frame = useCreativeCanvas((state) => state.frame);
+  const { x, y, zoom } = useViewport();
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [place, setPlace] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) {
+      return;
+    }
+    const measure = (): void => setSize({ width: box.offsetWidth, height: box.offsetHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  const toScreen = (item: CanvasItem): Rect => {
+    const rect = absoluteRect(item, items);
+    const caption = "caption" in item && item.caption ? CAPTION_SPACE : 0;
+    return {
+      x: rect.x * zoom + x,
+      y: rect.y * zoom + y,
+      width: rect.width * zoom,
+      height: (rect.height + caption) * zoom
+    };
+  };
+  const ids = selection.map((item) => item.id);
+  const notes = collectRemarks({ items, relationships, tags }, ids).notes;
+  const target = boundsOf(selection.map(toScreen));
+  const space =
+    size && target ? { target, remarks: notes.map(toScreen), size, frame } : null;
+
+  // Chosen while rendering, once the size is known, so the composer is never
+  // painted in a place it then leaves.
+  if (place === null && space) {
+    const known = new Set([...ids, ...notes.map((note) => note.id)]);
+    const others = items
+      .filter((item) => !known.has(item.id) && item.type !== "ink" && item.type !== "frame")
+      .map(toScreen);
+    setPlace(bestComposerPlace({ ...space, others }));
+  }
+
+  const at = space && place !== null ? composerPlaces(space)[place] : null;
+  return (
+    <Box
+      ref={ref}
+      sx={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        zIndex: Z_INDEX.sticky,
+        opacity: at ? 1 : 0
+      }}
+      style={{ transform: at ? `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)` : undefined }}
+    >
+      {children}
+    </Box>
+  );
+};
+
+/** Composer beside the selection, or docked when nothing is selected. */
 export const PromptComposer = ({ prefill, onClose }: ComposerProps): React.ReactElement | null => {
   const open = useCreativeCanvas((state) => state.composerOpen);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
@@ -708,9 +785,9 @@ export const PromptComposer = ({ prefill, onClose }: ComposerProps): React.React
     );
   }
   return (
-    <NodeToolbar nodeId={selection.map((item) => item.id)} isVisible position={Position.Bottom} offset={selection.some((item) => item.type === "image" && item.caption) ? 56 : 16}>
-      <ComposerBody key={key} prefill={prefill} onClose={onClose} selection={selection} />
-    </NodeToolbar>
+    <AnchoredComposer key={key} selection={selection}>
+      <ComposerBody prefill={prefill} onClose={onClose} selection={selection} />
+    </AnchoredComposer>
   );
 };
 
@@ -729,6 +806,7 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
   const { model, setModel } = useThreadModel(threadId);
   const draft = useCreativeCanvas((state) => state.agentDraft);
   const setDraft = store.getState().setAgentDraft;
+  const focused = useCreativeCanvas((state) => state.composerFocused);
   const { status } = useThreadRuntime(threadId);
   const busy = isThreadBusy(status);
   const working = useCreativeCanvas((state) => state.agentTurn !== null) || busy;
@@ -752,15 +830,8 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
     if (!text) {
       return;
     }
-    const parts = [text];
-    if (selection.length > 0) {
-      const inputsList = selection
-        .map((item, index) => formatPromptItem(item, index))
-        .join(", ");
-      parts.push(`Selected items: ${inputsList}.`);
-    }
     setDraft("");
-    store.getState().sendToAgent(parts.join("\n\n"), text);
+    askAgent(store, text);
   };
 
   return (
@@ -777,6 +848,12 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
         gap: SPACING.sm
       }}
       onKeyDown={(event: React.KeyboardEvent) => event.stopPropagation()}
+      onFocus={() => store.getState().setComposerFocused(true)}
+      onBlur={(event: React.FocusEvent) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          store.getState().setComposerFocused(false);
+        }
+      }}
     >
       <CanvasAgentAlerts />
       {/* One surface: the agent's status line above the input it answers to. */}
@@ -791,6 +868,11 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
         }}
       >
       <CanvasAgentStatus />
+      {!composerOpen && (focused || draft.trim() !== "") && (
+        <Box sx={{ pl: SPACING.lg, pr: SPACING.md, pt: SPACING.sm }}>
+          <CanvasViewPreview />
+        </Box>
+      )}
       {!composerOpen && <FlexRow
         sx={{ alignItems: "center", gap: SPACING.sm, pl: SPACING.lg, pr: SPACING.md, py: SPACING.sm }}
       >
@@ -840,11 +922,10 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
           }}
         />
         {!hideModelPicker && (
-          <Box
+          <FlexRow
             className="nodrag nopan"
+            align="center"
             sx={{
-              display: "flex",
-              alignItems: "center",
               minWidth: 0,
               maxWidth: 160,
               flexShrink: 1
@@ -861,7 +942,7 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
                 onPick: setModel
               }}
             />
-          </Box>
+          </FlexRow>
         )}
         <ToolbarIconButton
           icon={<ForumOutlinedIcon />}

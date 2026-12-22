@@ -34,6 +34,7 @@ export const useAgentActivity = (): LiveAgent => {
   const threadId = useCreativeCanvas((state) => state.agentThreadId);
   const turn = useCreativeCanvas((state) => state.agentTurn);
   const items = useCreativeCanvas((state) => state.items);
+  const tags = useCreativeCanvas((state) => state.tags);
   const runtime = useThreadRuntime(threadId);
   const messages = useGlobalChatStore((state) =>
     threadId ? state.messageCache[threadId] : undefined
@@ -44,8 +45,8 @@ export const useAgentActivity = (): LiveAgent => {
 
   // Until the new message lands, the newest turn in the thread is the old one.
   const activity = useMemo(
-    () => deriveActivity(sending ? undefined : messages, busy, items),
-    [messages, sending, busy, items]
+    () => deriveActivity(sending ? undefined : messages, busy, items, tags),
+    [messages, sending, busy, items, tags]
   );
 
   return {

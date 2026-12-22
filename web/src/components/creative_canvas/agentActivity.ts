@@ -10,6 +10,7 @@ import { mediaPredictionLabel } from "../../core/chat/mediaPrediction";
 import { stripThoughtContent } from "../../core/chat/thoughtContent";
 import { parseThoughtContent } from "../chat/utils/messageUtils";
 import { toolCallPhrase } from "../chat/message/toolCallPhrase";
+import { parseTag } from "./canvasRemarks";
 import type { AgentTurn } from "./CreativeCanvasStore";
 import type { CanvasItem } from "./types";
 
@@ -55,6 +56,9 @@ export const bareToolName = (name: string): string => name.split("__").pop() ?? 
 const PHRASES: Record<string, (args: Args) => [string, string]> = {
   ui_canvas_get_state: () => ["Reading the board", "Read the board"],
   ui_canvas_view_items: (a) => {
+    if (!Array.isArray(a.item_ids)) {
+      return ["Looking at the canvas", "Looked at the canvas"];
+    }
     const what = plural(count(a.item_ids), "item");
     return [`Looking at ${what}`, `Looked at ${what}`];
   },
@@ -139,6 +143,11 @@ const isErrorResult = (result: unknown): boolean =>
 
 const MAX_STRINGS = 200;
 
+/** Fields a person reads: a "3" in them is a word, not an item number. */
+const PROSE_KEYS = new Set([
+  "text", "content", "label", "title", "caption", "prompt", "reason", "role", "note"
+]);
+
 const collectStrings = (value: unknown, into: Set<string>): void => {
   if (into.size >= MAX_STRINGS) {
     return;
@@ -151,7 +160,11 @@ const collectStrings = (value: unknown, into: Set<string>): void => {
   } else if (Array.isArray(value)) {
     value.forEach((entry) => collectStrings(entry, into));
   } else if (isRecord(value)) {
-    Object.values(value).forEach((entry) => collectStrings(entry, into));
+    for (const [key, entry] of Object.entries(value)) {
+      if (!(PROSE_KEYS.has(key) && typeof entry === "string" && parseTag(entry) !== null)) {
+        collectStrings(entry, into);
+      }
+    }
   }
 };
 
@@ -177,16 +190,23 @@ const identities = (item: CanvasItem): string[] => {
  * The board items a tool payload names, by item id or by the linked resource
  * it edits, so `edit_storyboard` points at the strip that shows that board.
  */
-export const itemsNamedIn = (payload: unknown, items: CanvasItem[]): string[] => {
+export const itemsNamedIn = (
+  payload: unknown,
+  items: CanvasItem[],
+  tags: Record<string, number> = {}
+): string[] => {
   const named = new Set<string>();
   collectStrings(payload, named);
   if (named.size === 0) {
     return [];
   }
-  const matches = items.filter((item) =>
-    identities(item).some(
-      (id) => named.has(id) || (id.length === 32 && named.has(id.slice(0, SHORT_ID_LENGTH)))
-    )
+  const numbers = new Set([...named].map(parseTag));
+  const matches = items.filter(
+    (item) =>
+      (tags[item.id] !== undefined && numbers.has(tags[item.id])) ||
+      identities(item).some(
+        (id) => named.has(id) || (id.length === 32 && named.has(id.slice(0, SHORT_ID_LENGTH)))
+      )
   );
   // A call that names a shot also names its board; the shot is where work happens.
   const shots = matches.filter((item) => item.type === "storyboard-shot");
@@ -199,7 +219,8 @@ export const itemsNamedIn = (payload: unknown, items: CanvasItem[]): string[] =>
 export const deriveActivity = (
   messages: Message[] | undefined,
   isRunning: boolean,
-  items: CanvasItem[]
+  items: CanvasItem[],
+  tags: Record<string, number> = {}
 ): AgentActivity => {
   if (!messages || messages.length === 0) {
     return EMPTY_ACTIVITY;
@@ -242,12 +263,12 @@ export const deriveActivity = (
       const result = results.get(id);
       const status = isErrorResult(result) ? "error" : finished ? "done" : "running";
       // A call's result names what it made; its arguments name what it read.
-      const made = itemsNamedIn(result, items);
+      const made = itemsNamedIn(result, items, tags);
       activity.steps.push({
         id,
         label: stepLabel(call, status === "running"),
         status,
-        itemIds: made.length > 0 ? made : itemsNamedIn(call.args, items)
+        itemIds: made.length > 0 ? made : itemsNamedIn(call.args, items, tags)
       });
     });
   });

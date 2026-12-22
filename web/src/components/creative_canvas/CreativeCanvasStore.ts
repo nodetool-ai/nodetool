@@ -37,6 +37,16 @@ export interface AgentTurn {
   display: string;
   phase: "sending" | "running";
   startedAt: number;
+  /** The board as the person saw it when they sent this. */
+  view?: Promise<AgentView>;
+}
+
+/** What goes to the agent beside the typed text. */
+export interface AgentView {
+  /** Items, remarks and changes in words, keyed by the numbers in the picture. */
+  facts: string;
+  /** Data URLs: the visible canvas first, then close views. */
+  images: string[];
 }
 
 export interface CreativeCanvasState extends CanvasDocument {
@@ -65,11 +75,23 @@ export interface CreativeCanvasState extends CanvasDocument {
   freshItems: Record<string, number>;
   /** The view follows the agent until the person moves it. */
   followAgent: boolean;
+  /** Size and theme of the canvas on screen, for the picture the agent gets. */
+  frame: { width: number; height: number; dark: boolean };
+  /** The person can keep the picture out of a request. */
+  sendPicture: boolean;
+  /** The bottom composer has focus, so the item numbers show. */
+  composerFocused: boolean;
+  /** The board at the last request, to tell the agent what changed since. */
+  lastSeen: Pick<Snapshot, "items" | "relationships"> | null;
+  /** Transient `storyboard-shot` node id currently targeted by a dragged canvas picture. */
+  dropTargetShotId: string | null;
   past: Snapshot[];
   future: Snapshot[];
 
   /** Push the current document onto the undo stack. */
   checkpoint: () => void;
+  /** Restore dragged positions and pop the matching drag checkpoint without adding an undo step. */
+  revertDrag: (positions: Record<string, { x: number; y: number }>) => void;
   addItems: (items: CanvasItem[], relationships?: CanvasRelationship[]) => void;
   updateItem: (id: string, patch: Partial<CanvasItem>, history?: boolean) => void;
   /** Apply live position changes during a drag; call `checkpoint` first. */
@@ -107,7 +129,7 @@ export interface CreativeCanvasState extends CanvasDocument {
   setAgentThreadId: (threadId: string | null) => void;
   setAgentDraft: (draft: string) => void;
   /** Send, or queue behind the running turn. `display` is the typed text. */
-  sendToAgent: (prompt: string, display?: string) => void;
+  sendToAgent: (prompt: string, display?: string, view?: Promise<AgentView>) => void;
   /** The chat accepted the request. */
   agentTurnDelivered: (turnId: string) => void;
   /** The request never reached the agent: say why and give the text back. */
@@ -122,6 +144,12 @@ export interface CreativeCanvasState extends CanvasDocument {
   markFresh: (ids: string[]) => void;
   clearFresh: (ids: string[]) => void;
   setFollowAgent: (follow: boolean) => void;
+  setFrame: (frame: CreativeCanvasState["frame"]) => void;
+  setSendPicture: (send: boolean) => void;
+  setComposerFocused: (focused: boolean) => void;
+  setDropTargetShotId: (shotNodeId: string | null) => void;
+  /** Remember the board as it is now, as what the agent has seen. */
+  markSeen: () => void;
   setTitle: (title: string) => void;
   setViewport: (viewport: CanvasDocument["viewport"]) => void;
   undo: () => void;
@@ -142,6 +170,8 @@ export const emptyDocument = (id: string, projectId?: string): CanvasDocument =>
   items: [],
   relationships: [],
   requests: [],
+  tags: {},
+  nextTag: 1,
   viewport: { x: 0, y: 0, zoom: 1 }
 });
 
@@ -154,8 +184,29 @@ export const serializeDocument = (state: CreativeCanvasState): CanvasDocument =>
   items: state.items,
   relationships: state.relationships,
   requests: state.requests,
+  tags: state.tags,
+  nextTag: state.nextTag,
   viewport: state.viewport
 });
+
+/** Give a number to every item and arrow that has none. Null when none do. */
+const assignTags = (
+  state: Pick<CanvasDocument, "items" | "relationships" | "tags" | "nextTag">
+): Pick<CanvasDocument, "tags" | "nextTag"> | null => {
+  const untagged = [
+    ...state.items,
+    ...state.relationships.filter((rel) => rel.type === "annotation")
+  ].filter(({ id }) => state.tags[id] === undefined);
+  if (untagged.length === 0) {
+    return null;
+  }
+  const tags = { ...state.tags };
+  let nextTag = state.nextTag;
+  for (const { id } of untagged) {
+    tags[id] = nextTag++;
+  }
+  return { tags, nextTag };
+};
 
 /** Ids plus every ink item attached to them, recursively. */
 const withAttached = (items: CanvasItem[], ids: string[]): Set<string> => {
@@ -175,8 +226,8 @@ const withAttached = (items: CanvasItem[], ids: string[]): Set<string> => {
 
 export const createCreativeCanvasStore = (
   doc: CanvasDocument
-): StoreApi<CreativeCanvasState> =>
-  createStore<CreativeCanvasState>()((set, get) => {
+): StoreApi<CreativeCanvasState> => {
+  const store = createStore<CreativeCanvasState>()((set, get) => {
     const snapshot = (): Snapshot => {
       const { items, relationships, requests } = get();
       return { items, relationships, requests };
@@ -192,6 +243,7 @@ export const createCreativeCanvasStore = (
 
     return {
       ...doc,
+      ...assignTags(doc),
       selectedIds: [],
       tool: "select",
       editingId: null,
@@ -207,6 +259,11 @@ export const createCreativeCanvasStore = (
       agentTargetIds: [],
       freshItems: {},
       followAgent: true,
+      frame: { width: 0, height: 0, dark: true },
+      sendPicture: true,
+      composerFocused: false,
+      lastSeen: null,
+      dropTargetShotId: null,
       past: [],
       future: [],
 
@@ -214,6 +271,14 @@ export const createCreativeCanvasStore = (
         set((state) => ({
           past: [...state.past, snapshot()].slice(-HISTORY_LIMIT),
           future: []
+        })),
+
+      revertDrag: (positions) =>
+        set((state) => ({
+          items: state.items.map((item) =>
+            positions[item.id] ? { ...item, ...positions[item.id] } : item
+          ),
+          past: state.past.length > 0 ? state.past.slice(0, -1) : state.past
         })),
 
       addItems: (items, relationships = []) =>
@@ -403,15 +468,23 @@ export const createCreativeCanvasStore = (
       setComposerOpen: (composerOpen) => set({ composerOpen }),
       setAgentOpen: (agentOpen) => set({ agentOpen }),
       setSaveStatus: (saveStatus) => set({ saveStatus }),
-      setAgentThreadId: (agentThreadId) => set({ agentThreadId }),
+      // Another conversation has not seen this board.
+      setAgentThreadId: (agentThreadId) =>
+        set((state) =>
+          // The first message creates the thread, which is not a change of thread.
+          state.agentThreadId === null || state.agentThreadId === agentThreadId
+            ? { agentThreadId }
+            : { agentThreadId, lastSeen: null }
+        ),
       setAgentDraft: (agentDraft) => set({ agentDraft }),
-      sendToAgent: (prompt, display = prompt) => {
+      sendToAgent: (prompt, display = prompt, view) => {
         const turn: AgentTurn = {
           id: newId(),
           prompt,
           display,
           phase: "sending",
-          startedAt: Date.now()
+          startedAt: Date.now(),
+          view
         };
         if (get().agentTurn) {
           set((state) => ({ composerOpen: false, agentQueue: [...state.agentQueue, turn] }));
@@ -443,6 +516,7 @@ export const createCreativeCanvasStore = (
             agentQueue: [],
             agentSendError: reason,
             agentTargetIds: [],
+            lastSeen: null,
             agentDraft: joinDrafts([
               state.agentTurn.display,
               ...state.agentQueue.map((turn) => turn.display),
@@ -489,6 +563,16 @@ export const createCreativeCanvasStore = (
           set({ followAgent });
         }
       },
+      setFrame: (frame) => set({ frame }),
+      setSendPicture: (sendPicture) => set({ sendPicture }),
+      setComposerFocused: (composerFocused) => set({ composerFocused }),
+      setDropTargetShotId: (dropTargetShotId) => {
+        if (get().dropTargetShotId !== dropTargetShotId) {
+          set({ dropTargetShotId });
+        }
+      },
+      markSeen: () =>
+        set(({ items, relationships }) => ({ lastSeen: { items, relationships } })),
       setTitle: (title) => set((state) => ({ title, revision: state.revision + 1 })),
       setViewport: (viewport) => set({ viewport }),
 
@@ -521,6 +605,18 @@ export const createCreativeCanvasStore = (
       }
     };
   });
+  // Items reach the board on many paths; numbering them here covers them all.
+  store.subscribe((state, previous) => {
+    if (state.items === previous.items && state.relationships === previous.relationships) {
+      return;
+    }
+    const assigned = assignTags(state);
+    if (assigned) {
+      store.setState({ ...assigned, revision: state.revision + 1 });
+    }
+  });
+  return store;
+};
 
 export const CreativeCanvasStoreContext =
   createContext<StoreApi<CreativeCanvasState> | null>(null);
