@@ -214,6 +214,59 @@ describe("syncShotClipToTimeline", () => {
     );
   });
 
+  it("keeps a covered shot on its owner's clip after a revision race", async () => {
+    seedBoard("tl-1");
+    useStoryboardStore
+      .getState()
+      .upsertShot("board-1", renderedShot("shot-1", 0, []));
+    useStoryboardStore.getState().upsertShot("board-1", {
+      type: "shot",
+      id: "shot-2",
+      index: 1,
+      action: "covered",
+      status: "rendered",
+      covered_by: { shot_id: "shot-1", start_seconds: 2, end_seconds: 4 }
+    });
+    useStoryboardStore.getState().setShotClip("board-1", "shot-1", {
+      type: "video",
+      asset_id: "new-clip"
+    });
+    getQuery.mockResolvedValue({
+      id: "tl-1",
+      updatedAt: "rev-2",
+      tracks: [track],
+      clips: [
+        shotClip({
+          storyboardShotId: "shot-2",
+          inPointMs: 2000,
+          outPointMs: 4000,
+          startMs: 2000,
+          durationMs: 2000
+        })
+      ],
+      markers: []
+    });
+    updateMutate
+      .mockRejectedValueOnce({
+        data: { apiCode: "ALREADY_EXISTS" },
+        message: "revision conflict"
+      })
+      .mockResolvedValueOnce({});
+
+    expect(
+      await syncShotClipToTimeline("board-1", "shot-2", "new-clip")
+    ).toBe(true);
+    expect(updateMutate.mock.calls[1][0].document.clips[0]).toEqual(
+      expect.objectContaining({
+        currentAssetId: "new-clip",
+        inPointMs: 2000,
+        outPointMs: 4000,
+        startMs: 2000,
+        durationMs: 2000
+      })
+    );
+  });
+
   it("no-ops when the board has no linked timeline", async () => {
     seedBoard(null);
     const result = await syncShotClipToTimeline(

@@ -49,6 +49,24 @@ export function invalidateTimelineGetQuery(id: string): void {
   });
 }
 
+/**
+ * The asset a shot plays now. A covered shot holds no clip of its own and
+ * plays a window of its owner's. `fallback` stands for a shot the store does
+ * not hold.
+ */
+function selectedClipAsset(
+  boardId: string,
+  shotId: string,
+  fallback: string
+): string | null | undefined {
+  const shots = useStoryboardStore.getState().getBoard(boardId)?.shots;
+  const shot = shots?.find((candidate) => candidate.id === shotId);
+  if (!shot) return fallback;
+  if (shot.clip) return shot.clip.asset_id;
+  const ownerId = shot.covered_by?.shot_id;
+  return shots?.find((candidate) => candidate.id === ownerId)?.clip?.asset_id;
+}
+
 export async function syncShotClipToTimeline(
   boardId: string,
   shotId: string,
@@ -60,14 +78,9 @@ export async function syncShotClipToTimeline(
     return false;
   }
   for (let attempt = 0; attempt < 3; attempt++) {
-    const selectedShot =
-      attempt > 0
-        ? useStoryboardStore
-            .getState()
-            .getBoard(boardId)
-            ?.shots.find((shot) => shot.id === shotId)
-        : undefined;
-    const activeAssetId = selectedShot ? selectedShot.clip?.asset_id : assetId;
+    // After a lost revision race the selection may have moved on again.
+    const activeAssetId =
+      attempt > 0 ? selectedClipAsset(boardId, shotId, assetId) : assetId;
     if (!activeAssetId) return false;
     try {
       const sequence = await trpcClient.timeline.get.query({ id: timelineId });
