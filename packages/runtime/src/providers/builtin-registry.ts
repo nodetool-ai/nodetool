@@ -242,6 +242,11 @@ registerBuiltinProvider(
   { REVE_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.IMAGINEART,
+  () => import("./imagineart-provider.js").then((m) => m.ImagineArtProvider),
+  { IMAGINE_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.ATLASCLOUD,
   () => import("./atlascloud-provider.js").then((m) => m.AtlasCloudProvider),
   { ATLASCLOUD_API_KEY: "" }

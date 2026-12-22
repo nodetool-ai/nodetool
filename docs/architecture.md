@@ -175,7 +175,7 @@ Model providers share one interface (`BaseProvider` in `packages/runtime/src/pro
 | Kind | Providers |
 |------|-----------|
 | **Cloud text and multimodal** | OpenAI, Anthropic, Google Gemini, xAI, DeepSeek, Mistral, Groq, Cerebras, Cohere, Alibaba Cloud, GMI Cloud, Moonshot, MiniMax, Together |
-| **Media and model hosts** | FAL, Replicate, Hugging Face, Kie.ai, AtlasCloud, ElevenLabs, Topaz, Reve, Higgsfield |
+| **Media and model hosts** | FAL, Replicate, Hugging Face, Kie.ai, AtlasCloud, ElevenLabs, Topaz, Reve, ImagineArt, Higgsfield |
 | **Routers** | OpenRouter, Requesty, Opper, API Route, Cheaper Inference, Runcrate, Standard Compute, UberLLM, Morse, Atlara, bf16.ai |
 | **Local and self-hosted** | Ollama, LM Studio, vLLM, llama.cpp, and Python-bridge providers such as MLX |
 | **Agent and OAuth backends** | Claude Agent SDK, Codex |

@@ -497,6 +497,7 @@ export { DeepgramProvider } from "./deepgram-provider.js";
 export { AssemblyAIProvider } from "./assemblyai-provider.js";
 export { TopazProvider } from "./topaz-provider.js";
 export { ReveProvider } from "./reve-provider.js";
+export { ImagineArtProvider } from "./imagineart-provider.js";
 export { AtlasCloudProvider } from "./atlascloud-provider.js";
 export { AkiProvider } from "./aki-provider.js";
 export { MeshyProvider } from "./meshy-provider.js";

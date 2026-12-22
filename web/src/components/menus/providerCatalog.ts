@@ -673,6 +673,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://api.reve.com/"
   },
   {
+    key: "IMAGINE_API_KEY",
+    providerId: PROVIDER_IDS.IMAGINEART,
+    name: "ImagineArt",
+    description: "Image and video generation with ImagineArt 2.0 and Happy Wan.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://docs.imagine.art/api/generations"
+  },
+  {
     key: "MESHY_API_KEY",
     providerId: PROVIDER_IDS.MESHY,
     name: "Meshy",
