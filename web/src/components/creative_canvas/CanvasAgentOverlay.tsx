@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useReactFlow } from "@xyflow/react";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import CloseIcon from "@mui/icons-material/Close";
+import CloseIcon from "@mui/icons-material/CloseOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";

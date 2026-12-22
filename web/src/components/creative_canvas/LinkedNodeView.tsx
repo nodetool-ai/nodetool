@@ -12,7 +12,7 @@ import { useTheme } from "@mui/material/styles";
 import LinkIcon from "@mui/icons-material/Link";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/Close";
+import CloseIcon from "@mui/icons-material/CloseOutlined";
 import type { Shot } from "@nodetool-ai/protocol";
 import { embedKindFromContentType } from "@nodetool-ai/protocol";
 

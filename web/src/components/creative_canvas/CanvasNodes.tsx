@@ -8,7 +8,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useTheme, type Theme } from "@mui/material/styles";
-import CloseIcon from "@mui/icons-material/Close";
+import CloseIcon from "@mui/icons-material/CloseOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
