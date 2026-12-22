@@ -15,6 +15,7 @@
  * web, agents, and nodes one contract to share.
  */
 
+import type { ClipComposition, ClipEdit } from "./clip-edits.js";
 import { z } from "zod";
 
 import type { ImageRef, Provider, VideoRef } from "./api-types.js";
@@ -462,6 +463,8 @@ export interface MediaEditTakeMetadata {
 
 export type ClipVersion = VersionRef<VideoRef> & {
   mediaEdit?: MediaEditTakeMetadata;
+  /** Set when this version was composed from a base clip and its kept edits. */
+  composed_from?: ClipComposition;
 };
 
 /** A render model remembered on one shot for fast re-renders. */
@@ -718,6 +721,11 @@ export interface Shot {
    * several shots. Null or absent means the shot renders its own.
    */
   covered_by?: ShotCoverage | null;
+  /**
+   * Repairs of time ranges in this shot's rendered clips, in layer order. Each
+   * names the base clip it belongs to. See `clip-edits.ts`.
+   */
+  clip_edits?: ClipEdit[];
 }
 
 /**

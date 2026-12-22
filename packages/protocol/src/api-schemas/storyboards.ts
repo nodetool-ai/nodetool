@@ -40,6 +40,41 @@ const shotModelRef = z.object({
   name: z.string().optional()
 });
 
+// Mirrors `ClipEdit` in `clip-edits.ts`: a repair of a time range in a clip.
+export const clipEditMark = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("stroke"),
+    points: z.array(z.tuple([z.number(), z.number()])),
+    text: z.string().optional()
+  }),
+  z.object({
+    kind: z.literal("note"),
+    x: z.number(),
+    y: z.number(),
+    text: z.string()
+  })
+]);
+export const clipEdit = z
+  .object({
+    id: z.string(),
+    base_asset_id: z.string(),
+    start_seconds: z.number().min(0),
+    end_seconds: z.number().positive(),
+    frame_seconds: z.number().min(0),
+    comment: z.string(),
+    marks: z.array(clipEditMark),
+    instruction: z.string().optional(),
+    frame_asset_id: z.string().nullable().optional(),
+    send_frame: z.boolean().optional(),
+    model: shotModelRef.optional(),
+    source_asset_id: z.string().optional(),
+    result_asset_id: z.string().nullable().optional(),
+    status: z.enum(["open", "rendering", "ready", "kept", "failed"]),
+    failure_reason: z.string().optional(),
+    created_by: z.enum(["user", "agent"])
+  })
+  .passthrough();
+
 /** Authored box of an element, normalized to the canvas (top-left origin). Values may leave 0..1 to bleed off an edge. */
 export const graphicsFrame = z.object({
   box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
@@ -184,6 +219,8 @@ export const storyboardShot = z
     clip: mediaRef.nullable().optional(),
     keyframe_versions: z.array(mediaRef).optional(),
     clip_versions: z.array(mediaRef).optional(),
+    /** Repairs of time ranges in this shot's rendered clips. */
+    clip_edits: z.array(clipEdit).optional(),
     still_model: shotModelRef.optional(),
     clip_model: shotModelRef.optional(),
     /** Ordered ids of the linked script's lines this shot covers. */
