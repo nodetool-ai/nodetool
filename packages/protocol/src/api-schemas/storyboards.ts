@@ -850,3 +850,49 @@ export const installExampleStoryboardInput = z.object({
 export type InstallExampleStoryboardInput = z.infer<
   typeof installExampleStoryboardInput
 >;
+
+/** A range edit's video as `composeClip` takes it. */
+export const composeClipInput = z.object({
+  storyboardId: z.string().min(1),
+  baseAssetId: z.string().min(1),
+  /** `clipEditSegments` of the base clip and the kept edits. */
+  segments: z
+    .array(
+      z.object({
+        asset_id: z.string().min(1),
+        in_seconds: z.number().min(0),
+        duration_seconds: z.number().positive(),
+        edit_id: z.string().nullable()
+      })
+    )
+    .min(1)
+    .max(200),
+  /** The video of every edit the segments name, with its range's length. */
+  results: z
+    .array(
+      z.object({
+        asset_id: z.string().min(1),
+        range_seconds: z.number().positive()
+      })
+    )
+    .max(100)
+});
+export type ComposeClipInput = z.infer<typeof composeClipInput>;
+
+export const fitClipEditInput = z.object({
+  storyboardId: z.string().min(1),
+  /** The video the model returned. */
+  assetId: z.string().min(1),
+  /** How long the slice sent to the model was. */
+  sliceSeconds: z.number().positive(),
+  /** Where the edited range starts inside the slice. */
+  offsetSeconds: z.number().min(0),
+  durationSeconds: z.number().positive()
+});
+export type FitClipEditInput = z.infer<typeof fitClipEditInput>;
+
+export const clipMediaOutput = z.object({
+  assetId: z.string(),
+  durationSeconds: z.number()
+});
+export type ClipMediaOutput = z.infer<typeof clipMediaOutput>;
