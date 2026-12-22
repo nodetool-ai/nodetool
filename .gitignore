@@ -140,3 +140,8 @@ nodetool-debug/
 /.metrics/
 /target/
 .code-health/
+
+# Local server state; server.instance.json holds the instance secret
+/server.instance.json
+/server.instance.lock
+/writer.lock
