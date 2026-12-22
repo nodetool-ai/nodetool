@@ -23264,5 +23264,38 @@
       "ai": "IA",
       "shot": "Inquadratura"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "Un'inquadratura in questa clip di scena protegge le sue risorse di origine.",
+    "batchSceneClips_one": "{{count}} clip di scena",
+    "batchSceneClips_other": "{{count}} clip di scena",
+    "batchSceneClips_many": "{{count}} clip di scena",
+    "batchSingleShots_one": "{{count}} inquadratura singola",
+    "batchSingleShots_other": "{{count}} inquadrature singole",
+    "batchSingleShots_many": "{{count}} inquadrature singole",
+    "batchBlocked": "Non renderizzate: {{shots}}. {{reason}}",
+    "sceneModel": "Modello per clip di scena",
+    "length_one": "{{count}} inquadratura · {{duration}}",
+    "length_other": "{{count}} inquadrature · {{duration}}",
+    "length_many": "{{count}} inquadrature · {{duration}}",
+    "automatic": "automatica",
+    "startHandle": "Sposta l'inizio di questa clip di scena (tasti freccia)",
+    "endHandle": "Sposta la fine di questa clip di scena (tasti freccia)",
+    "menu": "Azioni della clip di scena",
+    "open": "Impostazioni e render…",
+    "addPrevious": "Includi l'inquadratura precedente",
+    "addNext": "Includi l'inquadratura successiva",
+    "removeFirst": "Rimuovi la prima inquadratura",
+    "removeLast": "Rimuovi l'ultima inquadratura",
+    "splitAfter": "Dividi dopo l'inquadratura {{number}}",
+    "joinNext": "Unisci alle inquadrature successive",
+    "group": "Raggruppa con l'inquadratura successiva",
+    "leadsTo": "Porta all'inquadratura successiva…",
+    "leadsToLabel": "Come l'inquadratura {{number}} porta alla successiva",
+    "play": "Riproduci clip di scena",
+    "stop": "Ferma",
+    "openClip": "Apri la clip all'inquadratura {{number}}",
+    "label": "Clip di scena: {{length}}, {{status}}",
+    "renderAlone": "Renderizza solo questa inquadratura"
   }
 }

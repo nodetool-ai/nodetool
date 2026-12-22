@@ -50,6 +50,7 @@ const mockMoveShot = jest.fn();
 const mockSetSetup = jest.fn();
 const mockSetStylePreset = jest.fn();
 const mockSetImageModel = jest.fn();
+const mockSetSceneClip = jest.fn();
 const mockSetVideoModel = jest.fn();
 jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
   useBoard: () => ({
@@ -115,7 +116,10 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
     }),
     {
       // A batch render reads each shot as its turn comes.
-      getState: () => ({ getBoard: () => ({ shots: mockShots }) })
+      getState: () => ({
+        getBoard: () => ({ shots: mockShots }),
+        setSceneClip: mockSetSceneClip
+      })
     }
   ),
   useStoryboardCanUndo: () => false,

@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "Shot"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "A shot in this scene clip protects its source assets.",
+    "batchSceneClips_one": "{{count}} scene clip",
+    "batchSceneClips_other": "{{count}} scene clips",
+    "batchSingleShots_one": "{{count}} single shot",
+    "batchSingleShots_other": "{{count}} single shots",
+    "batchBlocked": "Not rendered: {{shots}}. {{reason}}",
+    "sceneModel": "Scene clip model",
+    "length_one": "{{count}} shot · {{duration}}",
+    "length_other": "{{count}} shots · {{duration}}",
+    "automatic": "automatic",
+    "startHandle": "Move the start of this scene clip (arrow keys)",
+    "endHandle": "Move the end of this scene clip (arrow keys)",
+    "menu": "Scene clip actions",
+    "open": "Settings and render…",
+    "addPrevious": "Include the previous shot",
+    "addNext": "Include the next shot",
+    "removeFirst": "Remove the first shot",
+    "removeLast": "Remove the last shot",
+    "splitAfter": "Split after shot {{number}}",
+    "joinNext": "Join with the next shots",
+    "group": "Group with the next shot",
+    "leadsTo": "Leads to the next shot…",
+    "leadsToLabel": "How shot {{number}} leads into the next",
+    "play": "Play scene clip",
+    "stop": "Stop",
+    "openClip": "Open clip at shot {{number}}",
+    "label": "Scene clip: {{length}}, {{status}}",
+    "renderAlone": "Render this shot alone"
   }
 }

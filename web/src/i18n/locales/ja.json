@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "ショット"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "このシーンクリップのショットは素材を保護しています。",
+    "batchSceneClips_one": "シーンクリップ {{count}} 件",
+    "batchSceneClips_other": "シーンクリップ {{count}} 件",
+    "batchSingleShots_one": "単独ショット {{count}} 件",
+    "batchSingleShots_other": "単独ショット {{count}} 件",
+    "batchBlocked": "レンダリングされません: {{shots}}。{{reason}}",
+    "sceneModel": "シーンクリップのモデル",
+    "length_one": "{{count}} ショット · {{duration}}",
+    "length_other": "{{count}} ショット · {{duration}}",
+    "automatic": "自動",
+    "startHandle": "シーンクリップの開始位置を移動（矢印キー）",
+    "endHandle": "シーンクリップの終了位置を移動（矢印キー）",
+    "menu": "シーンクリップの操作",
+    "open": "設定とレンダリング…",
+    "addPrevious": "前のショットを含める",
+    "addNext": "次のショットを含める",
+    "removeFirst": "最初のショットを外す",
+    "removeLast": "最後のショットを外す",
+    "splitAfter": "ショット {{number}} の後で分割",
+    "joinNext": "次のショット群と結合",
+    "group": "次のショットとグループ化",
+    "leadsTo": "次のショットへのつなぎ…",
+    "leadsToLabel": "ショット {{number}} から次へのつなぎ方",
+    "play": "シーンクリップを再生",
+    "stop": "停止",
+    "openClip": "ショット {{number}} でクリップを開く",
+    "label": "シーンクリップ: {{length}}、{{status}}",
+    "renderAlone": "このショットだけレンダリング"
   }
 }

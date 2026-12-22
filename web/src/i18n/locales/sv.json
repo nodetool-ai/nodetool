@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "Tagning"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "En tagning i det här scenklippet skyddar sina källfiler.",
+    "batchSceneClips_one": "{{count}} scenklipp",
+    "batchSceneClips_other": "{{count}} scenklipp",
+    "batchSingleShots_one": "{{count}} enskild tagning",
+    "batchSingleShots_other": "{{count}} enskilda tagningar",
+    "batchBlocked": "Inte renderat: {{shots}}. {{reason}}",
+    "sceneModel": "Modell för scenklipp",
+    "length_one": "{{count}} tagning · {{duration}}",
+    "length_other": "{{count}} tagningar · {{duration}}",
+    "automatic": "automatiskt",
+    "startHandle": "Flytta början av scenklippet (piltangenter)",
+    "endHandle": "Flytta slutet av scenklippet (piltangenter)",
+    "menu": "Åtgärder för scenklipp",
+    "open": "Inställningar och rendering…",
+    "addPrevious": "Ta med föregående tagning",
+    "addNext": "Ta med nästa tagning",
+    "removeFirst": "Ta bort första tagningen",
+    "removeLast": "Ta bort sista tagningen",
+    "splitAfter": "Dela efter tagning {{number}}",
+    "joinNext": "Slå ihop med nästa tagningar",
+    "group": "Gruppera med nästa tagning",
+    "leadsTo": "Leder till nästa tagning…",
+    "leadsToLabel": "Hur tagning {{number}} leder till nästa",
+    "play": "Spela upp scenklippet",
+    "stop": "Stoppa",
+    "openClip": "Öppna klippet vid tagning {{number}}",
+    "label": "Scenklipp: {{length}}, {{status}}",
+    "renderAlone": "Rendera bara denna tagning"
   }
 }

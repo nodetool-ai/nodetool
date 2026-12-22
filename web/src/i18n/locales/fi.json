@@ -22917,5 +22917,35 @@
       "ai": "Tekoäly",
       "shot": "Otos"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "Tämän kohtausleikkeen otos suojaa lähdetiedostonsa.",
+    "batchSceneClips_one": "{{count}} kohtausleike",
+    "batchSceneClips_other": "{{count}} kohtausleikettä",
+    "batchSingleShots_one": "{{count}} yksittäinen otos",
+    "batchSingleShots_other": "{{count}} yksittäistä otosta",
+    "batchBlocked": "Ei renderöity: {{shots}}. {{reason}}",
+    "sceneModel": "Kohtausleikkeen malli",
+    "length_one": "{{count}} otos · {{duration}}",
+    "length_other": "{{count}} otosta · {{duration}}",
+    "automatic": "automaattinen",
+    "startHandle": "Siirrä kohtausleikkeen alkua (nuolinäppäimet)",
+    "endHandle": "Siirrä kohtausleikkeen loppua (nuolinäppäimet)",
+    "menu": "Kohtausleikkeen toiminnot",
+    "open": "Asetukset ja renderöinti…",
+    "addPrevious": "Lisää edellinen otos",
+    "addNext": "Lisää seuraava otos",
+    "removeFirst": "Poista ensimmäinen otos",
+    "removeLast": "Poista viimeinen otos",
+    "splitAfter": "Jaa otoksen {{number}} jälkeen",
+    "joinNext": "Yhdistä seuraaviin otoksiin",
+    "group": "Ryhmitä seuraavan otoksen kanssa",
+    "leadsTo": "Johtaa seuraavaan otokseen…",
+    "leadsToLabel": "Miten otos {{number}} johtaa seuraavaan",
+    "play": "Toista kohtausleike",
+    "stop": "Pysäytä",
+    "openClip": "Avaa leike otoksesta {{number}}",
+    "label": "Kohtausleike: {{length}}, {{status}}",
+    "renderAlone": "Renderöi vain tämä otos"
   }
 }

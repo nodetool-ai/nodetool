@@ -37,9 +37,14 @@ export const sceneClipStatus = (
   if (owner.status === "clip_generating") {
     return "rendering";
   }
+  const inRun = new Set(clip.shot_ids);
   return owner.clip &&
     !owner.covered_by &&
-    rest.every((shot) => shot.covered_by?.shot_id === owner.id)
+    rest.every((shot) => shot.covered_by?.shot_id === owner.id) &&
+    // A shot outside the run still cut from this clip means the run changed.
+    !shots.some(
+      (shot) => shot.covered_by?.shot_id === owner.id && !inRun.has(shot.id)
+    )
     ? "rendered"
     : "planned";
 };
@@ -84,7 +89,12 @@ export const sceneClipsInGroup = (
 ): SceneClipDirection[] => {
   const position = new Map(groupShots.map((shot, index) => [shot.id, index]));
   return clips
-    .filter((clip) => clip.shot_ids.some((id) => position.has(id)))
+    .filter(
+      (clip) =>
+        // A one-shot entry only keeps its shot out of automatic groups.
+        clip.shot_ids.length >= SCENE_CLIP_MIN_SHOTS &&
+        clip.shot_ids.some((id) => position.has(id))
+    )
     .sort(
       (a, b) =>
         Math.min(...a.shot_ids.map((id) => position.get(id) ?? Infinity)) -
@@ -104,7 +114,11 @@ export const newSceneClipShotIds = (
   if (groupShots.length < SCENE_CLIP_MIN_SHOTS) {
     return [];
   }
-  const taken = new Set(clips.flatMap((clip) => clip.shot_ids));
+  const taken = new Set(
+    clips
+      .filter((clip) => clip.shot_ids.length >= SCENE_CLIP_MIN_SHOTS)
+      .flatMap((clip) => clip.shot_ids)
+  );
   let run: Shot[] = [];
   for (const shot of groupShots) {
     if (taken.has(shot.id)) {

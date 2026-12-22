@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "शॉट"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "इस दृश्य क्लिप का एक शॉट अपनी स्रोत फ़ाइलें सुरक्षित रखता है।",
+    "batchSceneClips_one": "{{count}} दृश्य क्लिप",
+    "batchSceneClips_other": "{{count}} दृश्य क्लिप",
+    "batchSingleShots_one": "{{count}} अकेला शॉट",
+    "batchSingleShots_other": "{{count}} अकेले शॉट",
+    "batchBlocked": "रेंडर नहीं हुए: {{shots}}. {{reason}}",
+    "sceneModel": "दृश्य क्लिप मॉडल",
+    "length_one": "{{count}} शॉट · {{duration}}",
+    "length_other": "{{count}} शॉट · {{duration}}",
+    "automatic": "स्वचालित",
+    "startHandle": "इस दृश्य क्लिप की शुरुआत खिसकाएँ (तीर कुंजियाँ)",
+    "endHandle": "इस दृश्य क्लिप का अंत खिसकाएँ (तीर कुंजियाँ)",
+    "menu": "दृश्य क्लिप क्रियाएँ",
+    "open": "सेटिंग और रेंडर…",
+    "addPrevious": "पिछला शॉट जोड़ें",
+    "addNext": "अगला शॉट जोड़ें",
+    "removeFirst": "पहला शॉट हटाएँ",
+    "removeLast": "आख़िरी शॉट हटाएँ",
+    "splitAfter": "शॉट {{number}} के बाद विभाजित करें",
+    "joinNext": "अगले शॉट्स से जोड़ें",
+    "group": "अगले शॉट के साथ समूह बनाएँ",
+    "leadsTo": "अगले शॉट की ओर…",
+    "leadsToLabel": "शॉट {{number}} अगले में कैसे जाता है",
+    "play": "दृश्य क्लिप चलाएँ",
+    "stop": "रोकें",
+    "openClip": "शॉट {{number}} पर क्लिप खोलें",
+    "label": "दृश्य क्लिप: {{length}}, {{status}}",
+    "renderAlone": "केवल यह शॉट रेंडर करें"
   }
 }

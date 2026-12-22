@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "Shot"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "Een shot in deze scèneclip beschermt zijn bronbestanden.",
+    "batchSceneClips_one": "{{count}} scèneclip",
+    "batchSceneClips_other": "{{count}} scèneclips",
+    "batchSingleShots_one": "{{count}} los shot",
+    "batchSingleShots_other": "{{count}} losse shots",
+    "batchBlocked": "Niet gerenderd: {{shots}}. {{reason}}",
+    "sceneModel": "Model voor scèneclips",
+    "length_one": "{{count}} shot · {{duration}}",
+    "length_other": "{{count}} shots · {{duration}}",
+    "automatic": "automatisch",
+    "startHandle": "Begin van deze scèneclip verplaatsen (pijltjestoetsen)",
+    "endHandle": "Einde van deze scèneclip verplaatsen (pijltjestoetsen)",
+    "menu": "Acties voor scèneclip",
+    "open": "Instellingen en renderen…",
+    "addPrevious": "Vorig shot toevoegen",
+    "addNext": "Volgend shot toevoegen",
+    "removeFirst": "Eerste shot verwijderen",
+    "removeLast": "Laatste shot verwijderen",
+    "splitAfter": "Splitsen na shot {{number}}",
+    "joinNext": "Samenvoegen met de volgende shots",
+    "group": "Groeperen met het volgende shot",
+    "leadsTo": "Leidt naar het volgende shot…",
+    "leadsToLabel": "Hoe shot {{number}} overgaat in het volgende",
+    "play": "Scèneclip afspelen",
+    "stop": "Stoppen",
+    "openClip": "Clip openen bij shot {{number}}",
+    "label": "Scèneclip: {{length}}, {{status}}",
+    "renderAlone": "Alleen dit shot renderen"
   }
 }

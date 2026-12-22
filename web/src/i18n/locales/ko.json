@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "샷"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "이 장면 클립의 샷은 원본 자산을 보호합니다.",
+    "batchSceneClips_one": "장면 클립 {{count}}개",
+    "batchSceneClips_other": "장면 클립 {{count}}개",
+    "batchSingleShots_one": "단일 샷 {{count}}개",
+    "batchSingleShots_other": "단일 샷 {{count}}개",
+    "batchBlocked": "렌더링 안 됨: {{shots}}. {{reason}}",
+    "sceneModel": "장면 클립 모델",
+    "length_one": "샷 {{count}}개 · {{duration}}",
+    "length_other": "샷 {{count}}개 · {{duration}}",
+    "automatic": "자동",
+    "startHandle": "장면 클립의 시작 이동(화살표 키)",
+    "endHandle": "장면 클립의 끝 이동(화살표 키)",
+    "menu": "장면 클립 작업",
+    "open": "설정 및 렌더링…",
+    "addPrevious": "이전 샷 포함",
+    "addNext": "다음 샷 포함",
+    "removeFirst": "첫 번째 샷 제외",
+    "removeLast": "마지막 샷 제외",
+    "splitAfter": "샷 {{number}} 뒤에서 나누기",
+    "joinNext": "다음 샷들과 합치기",
+    "group": "다음 샷과 묶기",
+    "leadsTo": "다음 샷으로 이어지는 방식…",
+    "leadsToLabel": "샷 {{number}}이(가) 다음으로 이어지는 방식",
+    "play": "장면 클립 재생",
+    "stop": "중지",
+    "openClip": "샷 {{number}}에서 클립 열기",
+    "label": "장면 클립: {{length}}, {{status}}",
+    "renderAlone": "이 샷만 렌더링"
   }
 }

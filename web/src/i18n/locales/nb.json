@@ -22917,5 +22917,35 @@
       "ai": "KI",
       "shot": "Bildeutsnitt"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "En innstilling i dette sceneklippet beskytter kildefilene sine.",
+    "batchSceneClips_one": "{{count}} sceneklipp",
+    "batchSceneClips_other": "{{count}} sceneklipp",
+    "batchSingleShots_one": "{{count}} enkeltinnstilling",
+    "batchSingleShots_other": "{{count}} enkeltinnstillinger",
+    "batchBlocked": "Ikke rendret: {{shots}}. {{reason}}",
+    "sceneModel": "Modell for sceneklipp",
+    "length_one": "{{count}} innstilling · {{duration}}",
+    "length_other": "{{count}} innstillinger · {{duration}}",
+    "automatic": "automatisk",
+    "startHandle": "Flytt starten på sceneklippet (piltaster)",
+    "endHandle": "Flytt slutten på sceneklippet (piltaster)",
+    "menu": "Handlinger for sceneklipp",
+    "open": "Innstillinger og rendring…",
+    "addPrevious": "Ta med forrige innstilling",
+    "addNext": "Ta med neste innstilling",
+    "removeFirst": "Fjern første innstilling",
+    "removeLast": "Fjern siste innstilling",
+    "splitAfter": "Del etter innstilling {{number}}",
+    "joinNext": "Slå sammen med neste innstillinger",
+    "group": "Grupper med neste innstilling",
+    "leadsTo": "Leder til neste innstilling…",
+    "leadsToLabel": "Hvordan innstilling {{number}} leder til neste",
+    "play": "Spill av sceneklipp",
+    "stop": "Stopp",
+    "openClip": "Åpne klippet ved innstilling {{number}}",
+    "label": "Sceneklipp: {{length}}, {{status}}",
+    "renderAlone": "Rendre bare denne innstillingen"
   }
 }

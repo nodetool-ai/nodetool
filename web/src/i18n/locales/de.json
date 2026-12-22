@@ -22917,5 +22917,35 @@
       "ai": "KI",
       "shot": "Einstellung"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "Eine Einstellung in diesem Szenenclip schützt ihre Quelldateien.",
+    "batchSceneClips_one": "{{count}} Szenenclip",
+    "batchSceneClips_other": "{{count}} Szenenclips",
+    "batchSingleShots_one": "{{count}} einzelne Einstellung",
+    "batchSingleShots_other": "{{count}} einzelne Einstellungen",
+    "batchBlocked": "Nicht gerendert: {{shots}}. {{reason}}",
+    "sceneModel": "Modell für Szenenclips",
+    "length_one": "{{count}} Einstellung · {{duration}}",
+    "length_other": "{{count}} Einstellungen · {{duration}}",
+    "automatic": "automatisch",
+    "startHandle": "Anfang dieses Szenenclips verschieben (Pfeiltasten)",
+    "endHandle": "Ende dieses Szenenclips verschieben (Pfeiltasten)",
+    "menu": "Aktionen für Szenenclip",
+    "open": "Einstellungen und Rendern…",
+    "addPrevious": "Vorherige Einstellung aufnehmen",
+    "addNext": "Nächste Einstellung aufnehmen",
+    "removeFirst": "Erste Einstellung entfernen",
+    "removeLast": "Letzte Einstellung entfernen",
+    "splitAfter": "Nach Einstellung {{number}} teilen",
+    "joinNext": "Mit den nächsten Einstellungen verbinden",
+    "group": "Mit nächster Einstellung gruppieren",
+    "leadsTo": "Führt zur nächsten Einstellung…",
+    "leadsToLabel": "Wie Einstellung {{number}} in die nächste übergeht",
+    "play": "Szenenclip abspielen",
+    "stop": "Stopp",
+    "openClip": "Clip bei Einstellung {{number}} öffnen",
+    "label": "Szenenclip: {{length}}, {{status}}",
+    "renderAlone": "Diese Einstellung einzeln rendern"
   }
 }

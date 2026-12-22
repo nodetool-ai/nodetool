@@ -22917,5 +22917,35 @@
       "ai": "AI",
       "shot": "镜头"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "此场景片段中的镜头保护其源素材。",
+    "batchSceneClips_one": "{{count}} 个场景片段",
+    "batchSceneClips_other": "{{count}} 个场景片段",
+    "batchSingleShots_one": "{{count}} 个单独镜头",
+    "batchSingleShots_other": "{{count}} 个单独镜头",
+    "batchBlocked": "未渲染：{{shots}}。{{reason}}",
+    "sceneModel": "场景片段模型",
+    "length_one": "{{count}} 个镜头 · {{duration}}",
+    "length_other": "{{count}} 个镜头 · {{duration}}",
+    "automatic": "自动",
+    "startHandle": "移动场景片段的起点（方向键）",
+    "endHandle": "移动场景片段的终点（方向键）",
+    "menu": "场景片段操作",
+    "open": "设置并渲染…",
+    "addPrevious": "纳入上一个镜头",
+    "addNext": "纳入下一个镜头",
+    "removeFirst": "移除第一个镜头",
+    "removeLast": "移除最后一个镜头",
+    "splitAfter": "在镜头 {{number}} 后拆分",
+    "joinNext": "与后面的镜头合并",
+    "group": "与下一个镜头编组",
+    "leadsTo": "衔接到下一个镜头…",
+    "leadsToLabel": "镜头 {{number}} 如何衔接下一个",
+    "play": "播放场景片段",
+    "stop": "停止",
+    "openClip": "在镜头 {{number}} 处打开片段",
+    "label": "场景片段：{{length}}，{{status}}",
+    "renderAlone": "仅渲染此镜头"
   }
 }

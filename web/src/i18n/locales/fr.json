@@ -23264,5 +23264,38 @@
       "ai": "IA",
       "shot": "Plan"
     }
+  },
+  "sceneClipBracket": {
+    "protected": "Un plan de ce clip de scène protège ses fichiers source.",
+    "batchSceneClips_one": "{{count}} clip de scène",
+    "batchSceneClips_other": "{{count}} clips de scène",
+    "batchSceneClips_many": "{{count}} clips de scène",
+    "batchSingleShots_one": "{{count}} plan seul",
+    "batchSingleShots_other": "{{count}} plans seuls",
+    "batchSingleShots_many": "{{count}} plans seuls",
+    "batchBlocked": "Non rendu : {{shots}}. {{reason}}",
+    "sceneModel": "Modèle de clip de scène",
+    "length_one": "{{count}} plan · {{duration}}",
+    "length_other": "{{count}} plans · {{duration}}",
+    "length_many": "{{count}} plans · {{duration}}",
+    "automatic": "automatique",
+    "startHandle": "Déplacer le début de ce clip de scène (flèches)",
+    "endHandle": "Déplacer la fin de ce clip de scène (flèches)",
+    "menu": "Actions du clip de scène",
+    "open": "Réglages et rendu…",
+    "addPrevious": "Inclure le plan précédent",
+    "addNext": "Inclure le plan suivant",
+    "removeFirst": "Retirer le premier plan",
+    "removeLast": "Retirer le dernier plan",
+    "splitAfter": "Scinder après le plan {{number}}",
+    "joinNext": "Joindre aux plans suivants",
+    "group": "Grouper avec le plan suivant",
+    "leadsTo": "Mène au plan suivant…",
+    "leadsToLabel": "Comment le plan {{number}} mène au suivant",
+    "play": "Lire le clip de scène",
+    "stop": "Arrêter",
+    "openClip": "Ouvrir le clip au plan {{number}}",
+    "label": "Clip de scène : {{length}}, {{status}}",
+    "renderAlone": "Rendre ce plan seul"
   }
 }
