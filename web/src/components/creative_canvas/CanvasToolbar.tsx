@@ -10,6 +10,7 @@ import TitleIcon from "@mui/icons-material/Title";
 import StickyNote2OutlinedIcon from "@mui/icons-material/StickyNote2Outlined";
 import GestureIcon from "@mui/icons-material/Gesture";
 import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
@@ -43,9 +44,13 @@ const TOOLS: { tool: CanvasTool; label: string; key: string; icon: React.ReactNo
 
 interface CanvasToolbarProps {
   onAddImages: (files: File[]) => void;
+  onGenerateImage: () => void;
 }
 
-export const CanvasToolbar = ({ onAddImages }: CanvasToolbarProps): React.ReactElement => {
+export const CanvasToolbar = ({
+  onAddImages,
+  onGenerateImage
+}: CanvasToolbarProps): React.ReactElement => {
   const store = useCreativeCanvasStoreApi();
   const tool = useCreativeCanvas((state) => state.tool);
   const title = useCreativeCanvas((state) => state.title);
@@ -99,6 +104,13 @@ export const CanvasToolbar = ({ onAddImages }: CanvasToolbarProps): React.ReactE
           />
         ))}
         <Divider flexItem />
+        <ToolbarIconButton
+          icon={<AutoAwesomeIcon />}
+          tooltip="Generate image"
+          shortcut={["Enter"]}
+          tooltipPlacement="right"
+          onClick={onGenerateImage}
+        />
         <ToolbarIconButton
           icon={<AddPhotoAlternateOutlinedIcon />}
           tooltip="Add images"

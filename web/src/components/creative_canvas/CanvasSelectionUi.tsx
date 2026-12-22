@@ -4,15 +4,17 @@
  * runs until the person chooses an action that states its output count.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NodeToolbar, Position, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
+import AspectRatioIcon from "@mui/icons-material/CropOriginal";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import BlockIcon from "@mui/icons-material/Block";
 import BrushIcon from "@mui/icons-material/Brush";
 import CompareIcon from "@mui/icons-material/Compare";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import DisplaySettingsIcon from "@mui/icons-material/DisplaySettings";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MergeTypeIcon from "@mui/icons-material/MergeType";
@@ -29,7 +31,7 @@ import { CanvasAgentAlerts, CanvasAgentStatus } from "./CanvasAgentOverlay";
 import { CanvasViewPreview } from "./CanvasViewPreview";
 import { askAgent } from "./agentView";
 import { TAG_HEIGHT } from "./canvasCapture";
-import { collectRemarks, resolveShotInfo, tagOf } from "./canvasRemarks";
+import { collectRemarks, resolveShotInfo } from "./canvasRemarks";
 import {
   CAPTION_SPACE,
   absoluteRect,
@@ -46,12 +48,24 @@ import {
   makeStoryboardFromSelection,
   setDecision
 } from "./commands";
+import {
+  cancelCanvasGenerations,
+  isVisualGenerationInput,
+  runImageGeneration,
+  type GenerateImageModel
+} from "./generation";
 import { openLinkedItemInTab } from "./LinkedNodeView";
 import { isThreadBusy } from "./useAgentActivity";
 import { isInlineEditableLinked, isVisualLinked } from "./linkedEdits";
 import { useMediaUrl } from "./mediaStore";
 import { UseInShotDialog } from "./UseInShotDialog";
+import useMediaGenerationStore, {
+  type AspectRatioOption,
+  type ImageResolution
+} from "../../stores/MediaGenerationStore";
+import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { getErrorMessage } from "../../utils/errorHandling";
@@ -81,10 +95,18 @@ import {
 } from "../ui_primitives";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { assetLocator } from "../../utils/mediaRef";
+import type { ImageModel } from "../../stores/ApiTypes";
 import useGlobalChatStore, { useThreadRuntime } from "../../stores/GlobalChatStore";
 import useThreadModel from "../../hooks/chat/useThreadModel";
+import { useImageModelsByProvider } from "../../hooks/useModelsByProvider";
+import { useModelAvailability } from "../../hooks/useModelAvailability";
+import { pickSeedModel } from "../../hooks/useSeedDefaultModels";
 import { useInStudio } from "../../studio/StudioContext";
-import ModelChip from "../chat/composer/ModelChip";
+import ModelChip, { type ModelPickerHandle } from "../chat/composer/ModelChip";
+import OptionChip from "../chat/composer/OptionChip";
+import type { MediaOption } from "../chat/composer/MediaOptionMenu";
+import { buildImageModelOptions } from "../chat/composer/imageModelOptions";
+import { imageModelPatch } from "../chat/composer/modelSelection";
 
 const DEFAULT_ROLES: ReferenceRole[] = ["subject", "style", "lighting", "composition"];
 
@@ -110,6 +132,163 @@ const usableSelection = (items: CanvasItem[], ids: string[]): CanvasItem[] =>
         item.type === "note")
   );
 
+const toGenerateModel = (
+  model: { id?: string | null; provider?: string | null; name?: string | null } | null | undefined
+): GenerateImageModel | null => {
+  if (!model?.id || !model.provider) {
+    return null;
+  }
+  const ref: GenerateImageModel = { provider: model.provider, id: model.id };
+  if (model.name) {
+    ref.name = model.name;
+  }
+  return ref;
+};
+
+const sameSavedModel = (
+  listed: { id: string; provider?: string | null },
+  saved: { id: string; provider?: string }
+): boolean =>
+  listed.id === saved.id &&
+  (!saved.provider ||
+    (listed.provider ?? "").toLowerCase() === saved.provider.toLowerCase());
+
+/**
+ * Seeds `MediaGenerationStore` (`image` or `imageEdit`) once from the user's
+ * Settings `image_model` default when available for the task, falling back to
+ * the first available provider model. Never overwrites a model already chosen.
+ */
+const useSeedCanvasImageModel = (
+  hasVisualInputs: boolean
+): { hasCatalogModels: boolean } => {
+  const task = hasVisualInputs ? "image_to_image" : "text_to_image";
+  const hasModel = useMediaGenerationStore((state) =>
+    hasVisualInputs ? state.imageEdit.model !== null : state.image.model !== null
+  );
+  const imageDefault = useModelPreferencesStore((state) => state.defaults["image_model"]);
+  const { models, isLoading } = useImageModelsByProvider({ task });
+  const getAvailability = useModelAvailability();
+
+  useEffect(() => {
+    if (hasModel || isLoading || models.length === 0) {
+      return;
+    }
+    const mediaState = useMediaGenerationStore.getState();
+    const current = hasVisualInputs ? mediaState.imageEdit : mediaState.image;
+    if (current.model) {
+      return;
+    }
+    const isAvailable = (candidate: ImageModel): boolean =>
+      getAvailability(candidate).available;
+    const fromDefault = imageDefault?.id
+      ? models.find(
+          (candidate) =>
+            sameSavedModel(candidate, imageDefault) &&
+            (!hasVisualInputs || isAvailable(candidate))
+        )
+      : undefined;
+    const pick = fromDefault ?? pickSeedModel(models, isAvailable);
+    if (!pick) {
+      return;
+    }
+    if (hasVisualInputs) {
+      mediaState.setImageEditParams(imageModelPatch(pick, mediaState.imageEdit));
+    } else {
+      mediaState.setImageParams(imageModelPatch(pick, mediaState.image));
+    }
+  }, [hasModel, isLoading, models, imageDefault, getAvailability, hasVisualInputs]);
+
+  return { hasCatalogModels: models.length > 0 };
+};
+
+interface CanvasImageSettings {
+  task: "image_to_image" | "text_to_image";
+  model: GenerateImageModel | null;
+  modelLabel: string;
+  aspectRatio: string;
+  resolution: ImageResolution;
+  aspectOptions: AspectRatioOption[];
+  resolutionOptions: MediaOption<ImageResolution>[];
+  hasCatalogModels: boolean;
+  setModel: (picked: ImageModel) => void;
+  setAspectRatio: (aspectRatio: string) => void;
+  setResolution: (resolution: ImageResolution) => void;
+}
+
+/**
+ * Shared image-model state for canvas direct generation, synced with
+ * `MediaGenerationStore`.
+ */
+const useCanvasImageSettings = (hasVisualInputs: boolean): CanvasImageSettings => {
+  const task = hasVisualInputs ? "image_to_image" : "text_to_image";
+  const { hasCatalogModels } = useSeedCanvasImageModel(hasVisualInputs);
+
+  const params = useMediaGenerationStore((state) =>
+    hasVisualInputs ? state.imageEdit : state.image
+  );
+
+  const setModel = useCallback(
+    (picked: ImageModel) => {
+      const mediaState = useMediaGenerationStore.getState();
+      if (hasVisualInputs) {
+        mediaState.setImageEditParams(imageModelPatch(picked, mediaState.imageEdit));
+      } else {
+        mediaState.setImageParams(imageModelPatch(picked, mediaState.image));
+      }
+    },
+    [hasVisualInputs]
+  );
+
+  const setAspectRatio = useCallback(
+    (aspectRatio: string) => {
+      const mediaState = useMediaGenerationStore.getState();
+      if (hasVisualInputs) {
+        mediaState.setImageEditParams({ aspectRatio });
+      } else {
+        mediaState.setImageParams({ aspectRatio });
+      }
+    },
+    [hasVisualInputs]
+  );
+
+  const setResolution = useCallback(
+    (resolution: ImageResolution) => {
+      const mediaState = useMediaGenerationStore.getState();
+      if (hasVisualInputs) {
+        mediaState.setImageEditParams({ resolution });
+      } else {
+        mediaState.setImageParams({ resolution });
+      }
+    },
+    [hasVisualInputs]
+  );
+
+  const { aspectOptions, resolutionOptions } = useMemo(
+    () => buildImageModelOptions(params.model),
+    [params.model]
+  );
+
+  return {
+    task,
+    model: toGenerateModel(params.model),
+    modelLabel: params.model?.name || params.model?.id || (hasVisualInputs ? "Edit model" : "Image model"),
+    aspectRatio: params.aspectRatio,
+    resolution: params.resolution,
+    aspectOptions,
+    resolutionOptions,
+    hasCatalogModels,
+    setModel,
+    setAspectRatio,
+    setResolution
+  };
+};
+
+/** Mounted only when a selection action needs a default image model seeded. */
+const CanvasImageModelSeeder = ({ hasVisualInputs }: { hasVisualInputs: boolean }): null => {
+  useSeedCanvasImageModel(hasVisualInputs);
+  return null;
+};
+
 /* ----------------------------------------------------------- action bar */
 
 interface SelectionBarProps {
@@ -123,6 +302,8 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
   const relationships = useCreativeCanvas((state) => state.relationships);
   const tool = useCreativeCanvas((state) => state.tool);
   const editingId = useCreativeCanvas((state) => state.editingId);
+  const hasImageModel = useMediaGenerationStore((state) => state.image.model !== null);
+  const hasEditModel = useMediaGenerationStore((state) => state.imageEdit.model !== null);
   const [useInShotImage, setUseInShotImage] = useState<ImageItem | null>(null);
   const [makingStoryboard, setMakingStoryboard] = useState(false);
 
@@ -184,27 +365,67 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
   };
 
   const vary = (): void => {
-    if (single) {
-      askAgent(
-        store,
-        `Create 3 variations of item ${tagOf(store.getState(), single.id)}. Keep the subject consistent and place the 3 results beside it on the canvas with short captions explaining how each differs.`
-      );
+    if (!single) {
+      return;
     }
+    const prompt = "Create a variation keeping the subject consistent";
+    const editParams = useMediaGenerationStore.getState().imageEdit;
+    const model = toGenerateModel(editParams.model);
+    if (isVisualGenerationInput(single) && model) {
+      runImageGeneration(store, {
+        prompt,
+        inputs: [{ itemId: single.id, role: "subject" }],
+        count: 3,
+        model,
+        aspectRatio: editParams.aspectRatio,
+        resolution: editParams.resolution
+      });
+      return;
+    }
+    onOpenComposer({ prompt, count: 3 });
   };
   const illustrate = (): void => {
-    askAgent(
-      store,
-      `Illustrate the text in item ${tagOf(store.getState(), texts[0].id)} as 3 image options and place them beside it on the canvas with short captions.`
-    );
+    const sourceText = texts[0];
+    if (!sourceText || (sourceText.type !== "text" && sourceText.type !== "note")) {
+      return;
+    }
+    const prompt = sourceText.content.trim() || "Illustrate this beat";
+    const imageParams = useMediaGenerationStore.getState().image;
+    const model = toGenerateModel(imageParams.model);
+    if (model) {
+      runImageGeneration(store, {
+        prompt,
+        inputs: [{ itemId: sourceText.id, role: "reference" }],
+        count: 3,
+        model,
+        aspectRatio: imageParams.aspectRatio,
+        resolution: imageParams.resolution
+      });
+      return;
+    }
+    onOpenComposer({ prompt, count: 3 });
   };
+
+  const canSeedVary =
+    !hasEditModel &&
+    Boolean(
+      single &&
+        (single.type === "image" ||
+          single.type === "storyboard-shot" ||
+          (single.type === "linked" && isVisualLinked(single)))
+    );
+  const canSeedIllustrate =
+    !hasImageModel && Boolean(single && (single.type === "text" || single.type === "note"));
 
   return (
     <>
+      {canSeedVary && <CanvasImageModelSeeder hasVisualInputs />}
+      {canSeedIllustrate && <CanvasImageModelSeeder hasVisualInputs={false} />}
       <NodeToolbar nodeId={visibleIds} isVisible position={Position.Top} offset={TAG_HEIGHT + 8}>
       <FloatingToolbar aria-label="Selection actions" className="nodrag nopan">
         <ToolbarIconButton
           icon={<AutoAwesomeIcon />}
-          tooltip="Ask"
+          tooltip="Generate image"
           shortcut={["Enter"]}
           variant="primary"
           onClick={() => onOpenComposer()}
@@ -351,7 +572,10 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
           icon={<DeleteOutlineIcon />}
           tooltip="Delete"
           shortcut={["Delete"]}
-          onClick={() => store.getState().removeItems(selectedIds)}
+          onClick={() => {
+            cancelCanvasGenerations(selectedIds);
+            store.getState().removeItems(selectedIds);
+          }}
         />
       </FloatingToolbar>
       {(single?.type === "image" || single?.type === "svg") &&
@@ -453,7 +677,7 @@ const InputChip = ({
           height: 56,
           borderRadius: BORDER_RADIUS.sm,
           overflow: "hidden",
-          bgcolor: theme.vars.palette.grey[800],
+          bgcolor: theme.vars.palette.background.default,
           p: hasVisualFill ? 0 : SPACING.xs,
           pt: hasVisualFill ? 0 : SPACING.xl,
           boxSizing: "border-box"
@@ -538,17 +762,24 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
   const [count, setCount] = useState(prefill?.count ?? 3);
   const [roles, setRoles] = useState<ReferenceRole[]>(() =>
     selection.map((item, index) =>
-      item.type === "image" || item.type === "storyboard-shot"
+      isVisualGenerationInput(item)
         ? DEFAULT_ROLES[index % DEFAULT_ROLES.length]
         : "reference"
     )
   );
   const ref = useRef<HTMLTextAreaElement>(null);
+  const modelPickerRef = useRef<ModelPickerHandle>(null);
   const requests = useCreativeCanvas((state) => state.requests);
   const frame = useCreativeCanvas((state) =>
     selection.length > 0 ? containingFrame(state, selection[0].id) : undefined
   );
   const thread = frame ? requests.filter((request) => request.frameId === frame.id) : [];
+
+  const hasVisualInputs = useMemo(
+    () => selection.some((item) => isVisualGenerationInput(item)),
+    [selection]
+  );
+  const imageSettings = useCanvasImageSettings(hasVisualInputs);
 
   useEffect(() => {
     requestAnimationFrame(() => {
@@ -562,12 +793,29 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
     if (!text) {
       return;
     }
-    askAgent(
-      store,
-      `${text}\n\nGenerate ${count} still${count > 1 ? "s" : ""} and place the result${count > 1 ? "s" : ""} on the canvas beside the inputs with short captions.`,
-      text,
-      { roles: Object.fromEntries(selection.map((item, index) => [item.id, roles[index]])) }
-    );
+    if (!imageSettings.model) {
+      if (imageSettings.hasCatalogModels) {
+        modelPickerRef.current?.open();
+      } else {
+        openProviderOnboarding({
+          capability: "text_to_image",
+          stepCapabilities: hasVisualInputs ? ["image_to_image"] : undefined,
+          reason: "Connect an image provider to generate stills on the canvas."
+        });
+      }
+      return;
+    }
+    runImageGeneration(store, {
+      prompt: text,
+      inputs: selection.map((item, index) => ({
+        itemId: item.id,
+        role: roles[index] ?? "reference"
+      })),
+      count,
+      model: imageSettings.model,
+      aspectRatio: imageSettings.aspectRatio,
+      resolution: imageSettings.resolution
+    });
     onClose();
   };
 
@@ -575,7 +823,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
     <FlexColumn
       className="nodrag nopan nowheel"
       sx={{
-        width: 440,
+        width: 460,
         gap: SPACING.md,
         p: SPACING.lg,
         borderRadius: BORDER_RADIUS.lg,
@@ -623,7 +871,9 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
         value={prompt}
         rows={2}
         placeholder={
-          selection.length > 0 ? "What should change?" : "Describe what to make"
+          hasVisualInputs
+            ? "Describe what to change or generate from these references…"
+            : "Describe the image to generate…"
         }
         onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setPrompt(event.target.value)}
         onKeyDown={(event: React.KeyboardEvent) => {
@@ -646,7 +896,38 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
           lineHeight: 1.45
         }}
       />
-      <CanvasViewPreview />
+      <FlexRow sx={{ alignItems: "center", gap: SPACING.xs, flexWrap: "wrap" }}>
+        <ModelChip
+          icon={<ImageOutlinedIcon fontSize="small" />}
+          label={imageSettings.modelLabel}
+          title={hasVisualInputs ? "Edit model" : "Image model"}
+          picker={{
+            kind: "image",
+            task: imageSettings.task,
+            onPick: imageSettings.setModel
+          }}
+          openRef={modelPickerRef}
+        />
+        <OptionChip
+          menu="aspect"
+          icon={<AspectRatioIcon fontSize="small" />}
+          label={imageSettings.aspectRatio}
+          title="Aspect ratio"
+          value={imageSettings.aspectRatio}
+          options={imageSettings.aspectOptions}
+          onChange={imageSettings.setAspectRatio}
+        />
+        <OptionChip
+          menu="option"
+          header="Image Resolution"
+          icon={<DisplaySettingsIcon fontSize="small" />}
+          label={imageSettings.resolution}
+          title="Resolution"
+          value={imageSettings.resolution}
+          options={imageSettings.resolutionOptions}
+          onChange={imageSettings.setResolution}
+        />
+      </FlexRow>
       <FlexRow sx={{ alignItems: "center", gap: SPACING.md }}>
         <FlexRow sx={{ gap: SPACING.micro }}>
           {[1, 2, 3, 4].map((n) => (
@@ -678,8 +959,8 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
           {count > 1 ? "stills" : "still"}
         </Text>
         <ToolbarIconButton
-          icon={<ArrowUpwardIcon />}
-          tooltip="Send to agent"
+          icon={<AutoAwesomeIcon />}
+          tooltip={`Generate ${count} still${count > 1 ? "s" : ""}`}
           shortcut={["Enter"]}
           variant="primary"
           disabled={!prompt.trim()}

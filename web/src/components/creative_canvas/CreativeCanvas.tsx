@@ -33,6 +33,7 @@ import { CanvasToolbar } from "./CanvasToolbar";
 import { Z_ORDER } from "./canvasCapture";
 import { openLinkedItemInTab } from "./LinkedNodeView";
 import {
+  CanvasLinkedStoryboards,
   SCENE_LANE_PADDING_X,
   SHOT_PITCH,
   STRIP_BODY_PADDING,
@@ -42,6 +43,7 @@ import {
 import { isInlineEditableLinked } from "./linkedEdits";
 import { addImageFiles, groupSelection, loadSampleBoard, pinNoteAt, setDecision } from "./commands";
 import { dropNodeToolPayload } from "./dropHandler";
+import { cancelCanvasGenerations, cancelSlotGeneration } from "./generation";
 import { absoluteRect, boundsOf, contains, newId, shotAtPoint } from "./layout";
 import { placeInShot, type ShotStillSource } from "./placeInShot";
 import type {
@@ -181,6 +183,17 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const [initialViewport] = useState(viewport);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const stripBoardIds = useMemo(() => {
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const item of items) {
+      if (item.type === "storyboard-strip" && !seen.has(item.storyboardId)) {
+        seen.add(item.storyboardId);
+        ids.push(item.storyboardId);
+      }
+    }
+    return ids;
+  }, [items]);
   const nodes = useMemo(() => {
     const ordered = [...items].sort((a, b) => {
       // Parents must precede children for React Flow.
@@ -494,11 +507,28 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     ({ nodes: deletedNodes, edges: deletedEdges }: { nodes: CanvasNode[]; edges: CanvasEdge[] }) => {
       const state = store.getState();
       if (deletedNodes.length > 0) {
+        for (const deletedNode of deletedNodes) {
+          if (deletedNode.data.item.type === "slot") {
+            cancelSlotGeneration(deletedNode.id);
+          }
+        }
         state.removeItems(deletedNodes.map((node) => node.id));
       }
       if (deletedEdges.length > 0) {
         state.removeRelationships(deletedEdges.map((edge) => edge.id));
       }
+    },
+    [store]
+  );
+
+  // Abort any in-flight direct image generations when this canvas unmounts.
+  useEffect(
+    () => () => {
+      const slotIds = store
+        .getState()
+        .items.filter((item) => item.type === "slot")
+        .map((item) => item.id);
+      cancelCanvasGenerations(slotIds);
     },
     [store]
   );
@@ -891,8 +921,12 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         <PromptComposer prefill={prefill} onClose={() => store.getState().setComposerOpen(false)} />
       </ReactFlow>
 
+      <CanvasLinkedStoryboards boardIds={stripBoardIds} />
       <CanvasInkLayer />
-      <CanvasToolbar onAddImages={(files) => void addImageFiles(store, files, dropPoint())} />
+      <CanvasToolbar
+        onAddImages={(files) => void addImageFiles(store, files, dropPoint())}
+        onGenerateImage={() => openComposer()}
+      />
       <CanvasBottomComposer />
 
       {items.length === 0 && (
@@ -910,7 +944,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
             Show NodeTool what you mean
           </Text>
           <Text size="normal" color="secondary">
-            Drop or paste images, double-click to write, or press Enter to describe something.
+            Drop or paste images, double-click to write, or press Enter to generate images.
           </Text>
           <FlexRow sx={{ gap: SPACING.md, pointerEvents: "auto" }}>
             <EditorButton onClick={() => void sample()} disabled={loadingSample}>

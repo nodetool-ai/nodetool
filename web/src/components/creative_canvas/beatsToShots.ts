@@ -952,14 +952,19 @@ export const beatsToShots = (
 
     const mergedNotes = dedupeLines(noteLines);
 
-    return {
+    const draftShot: DraftShotFromBeat = {
       index,
-      ...(slug ? { slug } : {}),
       action,
-      ...(mergedNotes.length > 0 ? { notes: mergedNotes.join("\n") } : {}),
       still: bucket.still,
       sourceIds: bucket.sourceIds
     };
+    if (slug) {
+      draftShot.slug = slug;
+    }
+    if (mergedNotes.length > 0) {
+      draftShot.notes = mergedNotes.join("\n");
+    }
+    return draftShot;
   });
 
   // Fallback title from an unselected frame that encloses all ordered beats.

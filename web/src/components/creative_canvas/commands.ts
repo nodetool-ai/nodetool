@@ -414,17 +414,25 @@ export const makeStoryboardFromSelection = async (
           asset_id: assetId
         }
       : undefined;
-    return {
+    const shot: Shot = {
       type: "shot",
       id: newDocumentId(),
       index: beat.index,
       action: beat.action,
       status: keyframe ? "keyframe_ready" : "planned",
-      scene_id: sceneId,
-      ...(beat.slug ? { slug: beat.slug } : {}),
-      ...(beat.notes ? { notes: beat.notes } : {}),
-      ...(keyframe ? { keyframe, keyframe_versions: [keyframe] } : {})
+      scene_id: sceneId
     };
+    if (beat.slug) {
+      shot.slug = beat.slug;
+    }
+    if (beat.notes) {
+      shot.notes = beat.notes;
+    }
+    if (keyframe) {
+      shot.keyframe = keyframe;
+      shot.keyframe_versions = [keyframe];
+    }
+    return shot;
   });
 
   const beats: StoryboardBeat[] = shots.map((shot, idx) => ({

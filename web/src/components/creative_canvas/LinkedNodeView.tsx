@@ -313,7 +313,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "video") {
     return (
-      <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.grey[900] }}>
+      <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
         <VideoPlayer locator={locator} label={liveTitle} />
       </Box>
     );
@@ -343,7 +343,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "model3d") {
     return (
-      <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.grey[900] }}>
+      <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
         {resolved.url ? <LazyModel3DViewer url={resolved.url} compact /> : <LoadingSpinner size="small" />}
       </Box>
     );
@@ -403,7 +403,7 @@ const LinkedSketchBody = ({
 
   if (document) {
     return (
-      <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.grey[900], pointerEvents: "none" }}>
+      <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper, pointerEvents: "none" }}>
         <Suspense fallback={<LoadingSpinner size="small" />}>
           <LazySketchRenderer document={document} ariaLabel={item.title ?? "Sketch"} />
         </Suspense>
@@ -447,7 +447,7 @@ const LinkedTimelineBody = ({
 
   if (sequence) {
     return (
-      <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.grey[900], overflow: "hidden" }}>
+      <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper, overflow: "hidden" }}>
         <Suspense fallback={<LoadingSpinner size="small" />}>
           <LazyTimelineRenderer sequence={sequence} ariaLabel={item.title ?? "Timeline"} showMetadata />
         </Suspense>
@@ -514,7 +514,7 @@ const LinkedStoryboardBody = ({
     const media = shot ? shotMediaLocator(shot) : null;
     if (media?.isVideo) {
       return (
-        <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.grey[900] }}>
+        <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
           <VideoPlayer locator={media.locator} label={shotTitle} />
         </Box>
       );
@@ -567,15 +567,14 @@ const LinkedStoryboardBody = ({
           {shots.slice(0, 6).map((shot, idx) => {
             const media = shotMediaLocator(shot);
             return (
-              <Box
+              <FlexRow
                 key={shot.id}
+                align="center"
+                justify="center"
                 sx={{
                   borderRadius: BORDER_RADIUS.xs,
                   overflow: "hidden",
-                  bgcolor: theme.vars.palette.grey[900],
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center"
+                  bgcolor: theme.vars.palette.background.default
                 }}
               >
                 {media && !media.isVideo ? (
@@ -589,7 +588,7 @@ const LinkedStoryboardBody = ({
                 ) : (
                   <Caption color="secondary">{`${idx + 1}`}</Caption>
                 )}
-              </Box>
+              </FlexRow>
             );
           })}
         </Box>
@@ -938,7 +937,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): Rea
             px: SPACING.sm,
             py: SPACING.micro,
             borderRadius: BORDER_RADIUS.pill,
-            bgcolor: picked ? theme.vars.palette.success.main : theme.vars.palette.grey[700],
+            bgcolor: picked ? theme.vars.palette.success.main : theme.vars.palette.background.paper,
             color: picked ? theme.vars.palette.success.contrastText : theme.vars.palette.text.primary
           }}
         >

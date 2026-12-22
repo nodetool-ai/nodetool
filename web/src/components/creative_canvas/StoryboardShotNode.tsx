@@ -225,7 +225,7 @@ const StoryboardShotNodeInner = ({
             width: "100%",
             height: SHOT_STILL_HEIGHT,
             flexShrink: 0,
-            bgcolor: theme.vars.palette.grey[900],
+            bgcolor: theme.vars.palette.background.paper,
             overflow: "hidden"
           }}
         >
@@ -298,7 +298,7 @@ const StoryboardShotNodeInner = ({
                 bgcolor:
                   picked || approved
                     ? theme.vars.palette.success.main
-                    : theme.vars.palette.grey[700],
+                    : theme.vars.palette.background.paper,
                 color:
                   picked || approved
                     ? theme.vars.palette.success.contrastText

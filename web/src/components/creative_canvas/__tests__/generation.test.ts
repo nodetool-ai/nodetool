@@ -1,0 +1,497 @@
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import type { Shot } from "@nodetool-ai/protocol";
+
+import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
+import {
+  buildCanvasGenerationPrompt,
+  cancelSlotGeneration,
+  isVisualGenerationInput,
+  retrySlot,
+  runImageGeneration
+} from "../generation";
+import { loadImage } from "../mediaStore";
+import { ensureImageAssetId } from "../placeInShot";
+import type {
+  FrameItem,
+  ImageItem,
+  InkItem,
+  NoteItem,
+  SlotItem,
+  StoryboardShotItem,
+  TextItem
+} from "../types";
+import { rpcRequest } from "../../../lib/websocket/rpcRequest";
+import { queryClient } from "../../../queryClient";
+import {
+  blankStoryboardFields,
+  useStoryboardStore
+} from "../../../stores/storyboard/StoryboardStore";
+import { resolveMediaUri } from "../../../utils/resolveMediaUri";
+import { asMock } from "../../../test-utils/doubles";
+
+jest.mock("../../../lib/websocket/rpcRequest", () => ({
+  rpcRequest: jest.fn()
+}));
+
+jest.mock("../placeInShot", () => ({
+  ensureImageAssetId: jest.fn()
+}));
+
+jest.mock("../mediaStore", () => ({
+  loadImage: jest.fn()
+}));
+
+jest.mock("../../../utils/resolveMediaUri", () => ({
+  resolveMediaUri: jest.fn()
+}));
+
+const rpcRequestMock = asMock(rpcRequest);
+const ensureImageAssetIdMock = asMock(ensureImageAssetId);
+const loadImageMock = asMock(loadImage);
+const resolveMediaUriMock = asMock(resolveMediaUri);
+
+const hex = (ch: string): string => ch.repeat(32);
+
+const flushAsync = async (turns = 6): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+};
+
+const makeImage = (id: string, patch: Partial<ImageItem> = {}): ImageItem => ({
+  id,
+  type: "image",
+  x: 100,
+  y: 100,
+  width: 240,
+  height: 160,
+  mediaKey: `media-${id}`,
+  createdBy: "user",
+  ...patch
+});
+
+const defaultModel = {
+  provider: "fal",
+  id: "fal-ai/flux-2-pro",
+  name: "Flux 2 Pro"
+};
+
+describe("canvas direct image generation", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
+    resolveMediaUriMock.mockResolvedValue("https://assets.example/generated.png");
+    loadImageMock.mockResolvedValue({ width: 1408, height: 768 } as HTMLImageElement);
+    ensureImageAssetIdMock.mockImplementation(async (image: ImageItem) =>
+      image.assetId ?? hex("9")
+    );
+  });
+
+  it("reserves aspect-matched slots and fills each via generate_media for text-to-image", async () => {
+    const invalidateSpy = jest
+      .spyOn(queryClient, "invalidateQueries")
+      .mockResolvedValue(undefined);
+    const assetIds = [hex("a"), hex("b"), hex("c")];
+    let callIndex = 0;
+    rpcRequestMock.mockImplementation(async () => ({
+      asset_ids: [assetIds[callIndex++]]
+    }));
+
+    const store = createCreativeCanvasStore({
+      ...emptyDocument("board-1"),
+      projectId: "proj-1"
+    });
+
+    const request = runImageGeneration(store, {
+      prompt: "Lonely laundromat at 3am",
+      inputs: [],
+      count: 3,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+
+    expect(request.kind).toBe("image");
+    expect(request.model).toEqual(defaultModel);
+    expect(request.aspectRatio).toBe("16:9");
+    expect(request.resolution).toBe("1K");
+    expect(request.slotIds).toHaveLength(3);
+
+    // Slots appear immediately with landscape (16:9) geometry inside a new frame.
+    const reservedSlots = store
+      .getState()
+      .items.filter((item): item is SlotItem => item.type === "slot");
+    expect(reservedSlots).toHaveLength(3);
+    for (const slot of reservedSlots) {
+      expect(slot.width).toBeGreaterThan(slot.height);
+    }
+
+    await flushAsync();
+
+    expect(rpcRequestMock).toHaveBeenCalledTimes(3);
+    const seeds = new Set<number>();
+    for (const call of rpcRequestMock.mock.calls) {
+      const [command, payload] = call as [string, Record<string, unknown>];
+      expect(command).toBe("generate_media");
+      expect(payload.mode).toBe("image");
+      expect(payload.provider).toBe("fal");
+      expect(payload.model).toBe("fal-ai/flux-2-pro");
+      expect(payload.prompt).toBe("Lonely laundromat at 3am");
+      expect(payload.aspect_ratio).toBe("16:9");
+      expect(payload.resolution).toBe("1K");
+      expect(payload.variations).toBe(1);
+      expect(payload.project_id).toBe("proj-1");
+      expect(payload.source_asset_id).toBeUndefined();
+      expect(typeof payload.seed).toBe("number");
+      seeds.add(payload.seed as number);
+    }
+    expect(seeds.size).toBe(3);
+
+    const images = store
+      .getState()
+      .items.filter((item): item is ImageItem => item.type === "image");
+    expect(images).toHaveLength(3);
+    expect(images.map((image) => image.assetId)).toEqual(assetIds);
+    for (const image of images) {
+      expect(image.mediaKey).toBe("");
+      expect(image.status).toBe("candidate");
+      expect(image.requestId).toBe(request.id);
+      expect(image.createdBy).toBe("user");
+      expect(image.width).toBeGreaterThan(image.height);
+    }
+    expect(invalidateSpy).toHaveBeenCalled();
+    invalidateSpy.mockRestore();
+  });
+
+  it("uploads local references once, orders visual inputs by role, and folds notes and remarks into the prompt", async () => {
+    const uploadedSubjectId = hex("1");
+    const styleAssetId = hex("2");
+    const lightingAssetId = hex("3");
+    const generatedAssetId = hex("4");
+
+    ensureImageAssetIdMock.mockImplementation(async (image: ImageItem) =>
+      image.assetId ?? uploadedSubjectId
+    );
+    rpcRequestMock.mockResolvedValue({ asset_ids: [generatedAssetId] });
+
+    const styleImg = makeImage("img-style", { assetId: styleAssetId, x: 40, y: 40 });
+    const subjectImg = makeImage("img-subject", { x: 320, y: 40 });
+    const lightingImg = makeImage("img-lighting", { assetId: lightingAssetId, x: 600, y: 40 });
+    const beatNote: NoteItem = {
+      id: "note-beat",
+      type: "note",
+      x: 40,
+      y: 260,
+      width: 220,
+      height: 100,
+      content: "Fluorescent flicker overhead",
+      createdBy: "user"
+    };
+    const pinnedNote: NoteItem = {
+      id: "note-pin",
+      type: "note",
+      x: 180,
+      y: 20,
+      width: 180,
+      height: 80,
+      parentId: "img-subject",
+      pin: { x: 0.5, y: 0.5 },
+      content: "calm for too long",
+      createdBy: "user"
+    };
+    const inkStroke: InkItem = {
+      id: "ink-1",
+      type: "ink",
+      x: 20,
+      y: 20,
+      width: 80,
+      height: 80,
+      parentId: "img-subject",
+      points: [
+        [0, 0],
+        [60, 60]
+      ],
+      text: "this washer is the villain",
+      createdBy: "user"
+    };
+    const arrowNote: TextItem = {
+      id: "text-arrow",
+      type: "text",
+      x: 320,
+      y: 260,
+      width: 220,
+      height: 40,
+      content: "Keep the puddle reflection",
+      createdBy: "user"
+    };
+
+    const store = createCreativeCanvasStore({
+      ...emptyDocument("board-2"),
+      items: [
+        styleImg,
+        subjectImg,
+        lightingImg,
+        beatNote,
+        pinnedNote,
+        inkStroke,
+        arrowNote
+      ],
+      relationships: [
+        {
+          id: "rel-arrow",
+          source: "text-arrow",
+          target: "img-subject",
+          type: "annotation"
+        }
+      ]
+    });
+
+    runImageGeneration(store, {
+      prompt: "Make the door swing open by itself",
+      inputs: [
+        { itemId: "img-style", role: "style" },
+        { itemId: "img-lighting", role: "lighting" },
+        { itemId: "img-subject", role: "subject" },
+        { itemId: "note-beat", role: "reference" }
+      ],
+      count: 2,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+
+    await flushAsync();
+
+    // The local subject image was uploaded once and shared across both slots.
+    const subjectUploads = ensureImageAssetIdMock.mock.calls.filter(
+      (call) => (call[0] as ImageItem).id === "img-subject"
+    );
+    expect(subjectUploads).toHaveLength(1);
+    const updatedSubject = store
+      .getState()
+      .items.find((item) => item.id === "img-subject") as ImageItem;
+    expect(updatedSubject.assetId).toBe(uploadedSubjectId);
+
+    expect(rpcRequestMock).toHaveBeenCalledTimes(2);
+    const [, payload] = rpcRequestMock.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.mode).toBe("image_edit");
+    expect(payload.source_asset_id).toBe(uploadedSubjectId);
+    expect(payload.reference_images).toEqual([
+      { type: "image", asset_id: styleAssetId },
+      { type: "image", asset_id: lightingAssetId }
+    ]);
+
+    const sentPrompt = payload.prompt as string;
+    expect(sentPrompt).toContain("Make the door swing open by itself");
+    expect(sentPrompt).toContain("Fluorescent flicker overhead");
+    expect(sentPrompt).toContain("calm for too long");
+    expect(sentPrompt).toContain("this washer is the villain");
+    expect(sentPrompt).toContain("Keep the puddle reflection");
+    expect(sentPrompt).toContain(
+      "Reference roles: image 1 = subject, image 2 = style, image 3 = lighting."
+    );
+  });
+
+  it("extracts keyframe asset_id from a storyboard-shot input for image_edit", async () => {
+    const boardId = hex("d");
+    const shotAssetId = hex("e");
+    const outAssetId = hex("f");
+    const shot: Shot = {
+      type: "shot",
+      id: "shot-1",
+      index: 0,
+      action: "Washer opens",
+      status: "keyframe_ready",
+      keyframe: {
+        type: "image",
+        uri: `asset://${shotAssetId}`,
+        asset_id: shotAssetId
+      }
+    };
+    useStoryboardStore.getState().loadBoard(boardId, {
+      ...blankStoryboardFields(),
+      title: "Laundry",
+      shots: [shot]
+    });
+
+    rpcRequestMock.mockResolvedValue({ asset_ids: [outAssetId] });
+
+    const shotNode: StoryboardShotItem = {
+      id: "sbshot:strip-1:shot-1",
+      type: "storyboard-shot",
+      storyboardId: boardId,
+      shotId: "shot-1",
+      stripId: "strip-1",
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 150,
+      createdBy: "user"
+    };
+    expect(isVisualGenerationInput(shotNode)).toBe(true);
+
+    const store = createCreativeCanvasStore({
+      ...emptyDocument("board-3"),
+      items: [shotNode]
+    });
+
+    runImageGeneration(store, {
+      prompt: "Push in closer on the open door",
+      inputs: [{ itemId: shotNode.id, role: "subject" }],
+      count: 1,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+
+    await flushAsync();
+
+    expect(rpcRequestMock).toHaveBeenCalledTimes(1);
+    const [, payload] = rpcRequestMock.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.mode).toBe("image_edit");
+    expect(payload.source_asset_id).toBe(shotAssetId);
+  });
+
+  it("appends a follow-up row inside the existing generated frame", async () => {
+    rpcRequestMock.mockResolvedValue({ asset_ids: [hex("5")] });
+
+    const store = createCreativeCanvasStore(emptyDocument("board-4"));
+    const first = runImageGeneration(store, {
+      prompt: "First pass",
+      inputs: [],
+      count: 2,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+    await flushAsync();
+
+    const frameBefore = store
+      .getState()
+      .items.find((item): item is FrameItem => item.id === first.frameId);
+    expect(frameBefore).toBeDefined();
+    const firstImageId = first.slotIds[0];
+
+    const second = runImageGeneration(store, {
+      prompt: "Warmer shadows",
+      inputs: [{ itemId: firstImageId, role: "subject" }],
+      count: 2,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+
+    expect(second.frameId).toBe(first.frameId);
+    const frames = store.getState().items.filter((item) => item.type === "frame");
+    expect(frames).toHaveLength(1);
+    const frameAfter = frames[0];
+    expect(frameAfter.height).toBeGreaterThan(frameBefore!.height);
+  });
+
+  it("isolates per-slot errors, redacts secrets, and retries only the failed slot", async () => {
+    const goodAsset = hex("6");
+    const retryAsset = hex("7");
+    let call = 0;
+    rpcRequestMock.mockImplementation(async () => {
+      call += 1;
+      if (call === 1) {
+        return { asset_ids: [goodAsset] };
+      }
+      if (call === 2) {
+        throw new Error("Unauthorized with key sk-1234567890abcdefghijklmnop");
+      }
+      return { asset_ids: [retryAsset] };
+    });
+
+    const store = createCreativeCanvasStore(emptyDocument("board-5"));
+    const request = runImageGeneration(store, {
+      prompt: "Rainy neon alley",
+      inputs: [],
+      count: 2,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+
+    await flushAsync();
+
+    const firstItem = store.getState().items.find((item) => item.id === request.slotIds[0]);
+    const secondItem = store.getState().items.find((item) => item.id === request.slotIds[1]);
+    expect(firstItem?.type).toBe("image");
+    expect((firstItem as ImageItem).assetId).toBe(goodAsset);
+    expect(secondItem?.type).toBe("slot");
+    expect((secondItem as SlotItem).error).toBeDefined();
+    expect((secondItem as SlotItem).error).not.toContain("sk-1234567890abcdefghijklmnop");
+
+    retrySlot(store, request.slotIds[1]);
+    // Error clears immediately when retry begins.
+    const retryingSlot = store
+      .getState()
+      .items.find((item) => item.id === request.slotIds[1]) as SlotItem;
+    expect(retryingSlot.error).toBeUndefined();
+
+    await flushAsync();
+
+    expect(rpcRequestMock).toHaveBeenCalledTimes(3);
+    const filledSecond = store
+      .getState()
+      .items.find((item) => item.id === request.slotIds[1]) as ImageItem;
+    expect(filledSecond.type).toBe("image");
+    expect(filledSecond.assetId).toBe(retryAsset);
+  });
+
+  it("aborts the RPC signal on cancelSlotGeneration without recording an error", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    let rejectRpc: ((reason: unknown) => void) | undefined;
+
+    rpcRequestMock.mockImplementation(
+      (_command: string, _payload: unknown, _timeout?: number, signal?: AbortSignal) => {
+        capturedSignal = signal;
+        return new Promise((_resolve, reject) => {
+          rejectRpc = reject;
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Request cancelled", "AbortError"));
+          });
+        });
+      }
+    );
+
+    const store = createCreativeCanvasStore(emptyDocument("board-6"));
+    const request = runImageGeneration(store, {
+      prompt: "Long render",
+      inputs: [],
+      count: 1,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+
+    await flushAsync(2);
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    cancelSlotGeneration(request.slotIds[0]);
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(rejectRpc).toBeDefined();
+
+    await flushAsync();
+
+    const slot = store.getState().items.find((item) => item.id === request.slotIds[0]) as SlotItem;
+    expect(slot.type).toBe("slot");
+    expect(slot.error).toBeUndefined();
+  });
+
+  it("builds a fallback prompt when only visual references are supplied", () => {
+    const store = createCreativeCanvasStore({
+      ...emptyDocument("board-7"),
+      items: [makeImage("img-1", { assetId: hex("a") })]
+    });
+    const prompt = buildCanvasGenerationPrompt(
+      "   ",
+      store.getState(),
+      [{ itemId: "img-1", role: "subject" }],
+      [{ role: "subject" }]
+    );
+    expect(prompt).toBe("Generate an image");
+  });
+});

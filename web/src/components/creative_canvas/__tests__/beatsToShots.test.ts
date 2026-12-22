@@ -116,13 +116,18 @@ const arrow = (
   target: string,
   type: CanvasRelationship["type"] = "annotation",
   label?: string
-): CanvasRelationship => ({
-  id,
-  source,
-  target,
-  type,
-  ...(label ? { label } : {})
-});
+): CanvasRelationship => {
+  const relationship: CanvasRelationship = {
+    id,
+    source,
+    target,
+    type
+  };
+  if (label) {
+    relationship.label = label;
+  }
+  return relationship;
+};
 
 describe("beatsToShots", () => {
   it("orders a horizontal row left to right even with vertical jitter", () => {

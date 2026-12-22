@@ -8,10 +8,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useTheme, type Theme } from "@mui/material/styles";
+import CloseIcon from "@mui/icons-material/Close";
 import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import { retrySlot } from "./generation";
+import { cancelSlotGeneration, retrySlot } from "./generation";
 import { WORDS_GAP, WORDS_HEIGHT, pinLine, strokeWordsBox, type WordsSide } from "./layout";
 import { useMediaUrl } from "./mediaStore";
 import { LinkedNodeView } from "./LinkedNodeView";
@@ -32,6 +33,7 @@ import {
   BORDER_RADIUS,
   Box,
   FlexColumn,
+  FlexRow,
   MagicGenerationFill,
   MOTION,
   ResponsiveImage,
@@ -75,7 +77,7 @@ const useResizeCommands = (): { onResizeStart: () => void } => {
 
 /* ---------------------------------------------------------------- image */
 
-const ImageNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
   const item = data.item as ImageItem;
   const theme = useTheme();
   const url = useMediaUrl(item.mediaKey);
@@ -128,7 +130,7 @@ const ImageNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Rea
             sx={{ width: "100%", height: "100%", pointerEvents: "none" }}
           />
         ) : (
-          <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.grey[800] }} />
+          <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }} />
         )}
       </Box>
       {(picked || approved || setAside) && (
@@ -143,7 +145,7 @@ const ImageNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Rea
             bgcolor:
               picked || approved
                 ? theme.vars.palette.success.main
-                : theme.vars.palette.grey[700],
+                : theme.vars.palette.background.paper,
             color:
               picked || approved
                 ? theme.vars.palette.success.contrastText
@@ -601,7 +603,7 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
         height: "100%",
         borderRadius: BORDER_RADIUS.sm,
         overflow: "hidden",
-        bgcolor: theme.vars.palette.grey[900]
+        bgcolor: theme.vars.palette.background.paper
       }}
     >
       <HiddenHandles />
@@ -609,19 +611,43 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
         <FlexColumn
           sx={{ width: "100%", height: "100%", alignItems: "center", justifyContent: "center", gap: SPACING.md, p: SPACING.lg }}
         >
-          <Text size="small" color="error" sx={{ textAlign: "center" }}>
+          <Text size="small" color="error" sx={{ textAlign: "center" }} lineClamp={4}>
             {item.error}
           </Text>
-          <ToolbarIconButton
-            icon={<RefreshIcon />}
-            tooltip="Retry this one"
-            nodrag
-            onClick={() => retrySlot(store, id)}
-          />
+          <FlexRow sx={{ gap: SPACING.xs }}>
+            <ToolbarIconButton
+              icon={<RefreshIcon />}
+              tooltip="Retry this one"
+              nodrag
+              onClick={() => retrySlot(store, id)}
+            />
+            <ToolbarIconButton
+              icon={<CloseIcon />}
+              tooltip="Remove"
+              nodrag
+              onClick={() => store.getState().removeItems([id])}
+            />
+          </FlexRow>
         </FlexColumn>
       ) : (
         <>
           <MagicGenerationFill borderRadius={BORDER_RADIUS.sm} />
+          <Box
+            className="nodrag nopan"
+            sx={{ position: "absolute", top: SPACING.xs, right: SPACING.xs }}
+          >
+            <ToolbarIconButton
+              icon={<CloseIcon />}
+              tooltip="Cancel generation"
+              size="small"
+              nodrag
+              onClick={(event) => {
+                event.stopPropagation();
+                cancelSlotGeneration(id);
+                store.getState().removeItems([id]);
+              }}
+            />
+          </Box>
           <Text
             size="smaller"
             color="secondary"

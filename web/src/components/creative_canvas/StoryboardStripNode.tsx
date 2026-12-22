@@ -27,11 +27,13 @@ import {
 } from "../../stores/storyboard/StoryboardStore";
 import {
   boardToDocument,
-  responseToBoard
+  responseToBoard,
+  useStoryboardServerSync
 } from "../../hooks/storyboard/useStoryboardServerSync";
 import {
   flushStoryboardSave,
-  hasStoryboardSaver
+  hasStoryboardSaver,
+  subscribeStoryboardSavers
 } from "../../hooks/storyboard/storyboardSaveRegistry";
 import { sceneOrder, type SceneGroup } from "../../lib/storyboard/sceneOrder";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
@@ -657,3 +659,52 @@ const StoryboardStripNodeInner = ({
 
 export const StoryboardStripNode = memo(StoryboardStripNodeInner);
 StoryboardStripNode.displayName = "StoryboardStripNode";
+
+const CanvasBoardWriter = ({ boardId }: { boardId: string }): null => {
+  useStoryboardServerSync(boardId);
+  return null;
+};
+
+const CanvasBoardSyncSession = ({
+  boardId
+}: {
+  boardId: string;
+}): React.ReactElement | null => {
+  // Only take sync ownership once the board is known to exist on the server,
+  // so a deleted board is never recreated empty.
+  const hasServerRevision = useStoryboardStore((state) =>
+    Boolean(state.serverRevisions[boardId])
+  );
+  const [writer, setWriter] = useState(() => !hasStoryboardSaver(boardId));
+
+  useEffect(() => {
+    if (writer) {
+      return;
+    }
+    const takeOverWhenFree = (): void => {
+      if (!hasStoryboardSaver(boardId)) {
+        setWriter(true);
+      }
+    };
+    takeOverWhenFree();
+    return subscribeStoryboardSavers(takeOverWhenFree);
+  }, [writer, boardId]);
+
+  return writer && hasServerRevision ? <CanvasBoardWriter boardId={boardId} /> : null;
+};
+
+/**
+ * Keeps every storyboard shown in a `storyboard-strip` on this canvas synced
+ * with server updates (such as agent edits) when no storyboard tab already
+ * owns that board's saver.
+ */
+export const CanvasLinkedStoryboards = memo(
+  ({ boardIds }: { boardIds: readonly string[] }): React.ReactElement => (
+    <>
+      {boardIds.map((boardId) => (
+        <CanvasBoardSyncSession key={boardId} boardId={boardId} />
+      ))}
+    </>
+  )
+);
+CanvasLinkedStoryboards.displayName = "CanvasLinkedStoryboards";

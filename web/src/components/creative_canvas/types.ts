@@ -195,6 +195,11 @@ export interface GenerationRequest {
   frameId: string;
   slotIds: string[];
   createdAt: number;
+  /** Direct `generate_media` request ("image") vs local mock ("simulate"). */
+  kind?: "image" | "simulate";
+  model?: { provider: string; id: string; name?: string };
+  aspectRatio?: string;
+  resolution?: string;
 }
 
 export interface CanvasDocument {

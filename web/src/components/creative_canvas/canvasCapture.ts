@@ -242,7 +242,7 @@ const pictureUrl = async (item: CanvasItem): Promise<string | null> => {
     return svgUrl(item);
   }
   if (item.type === "image") {
-    const local = await getMediaUrl(item.mediaKey);
+    const local = item.mediaKey ? await getMediaUrl(item.mediaKey) : null;
     return local ?? (item.assetId ? resolveMediaUri(assetLocator(item.assetId)) : null);
   }
   if (item.type === "storyboard-shot" || (item.type === "linked" && linkedShot(item))) {

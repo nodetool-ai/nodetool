@@ -332,4 +332,257 @@ describe("placeInShot", () => {
       })
     ).rejects.toThrow("Target shot was not found");
   });
+
+  describe("CAS concurrency and stale-revision recovery (F1 & F2)", () => {
+    interface FakeServerState {
+      revision: number;
+      name: string;
+      shots: Shot[];
+    }
+
+    const createCasServer = (initialShots: Shot[]) => {
+      const server: FakeServerState = {
+        revision: 1,
+        name: "Laundry",
+        shots: initialShots.map((shot) => ({ ...shot }))
+      };
+      const baseUpdatedAtCalls: Array<string | undefined> = [];
+
+      const toResponse = () => ({
+        id: boardId,
+        name: server.name,
+        document: {
+          screenplay: null,
+          shots: server.shots.map((shot) => ({ ...shot })),
+          brief: "",
+          style: "",
+          entityIds: [],
+          aspectRatio: "16:9",
+          setupStage: "done",
+          genre: "",
+          directorModel: null,
+          imageModel: null,
+          videoModel: null
+        },
+        timelineId: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: `rev-${server.revision}`
+      });
+
+      const wireMocks = (onBeforeAccept?: (callIndex: number) => Promise<void> | void) => {
+        let callIndex = 0;
+        getQuery.mockImplementation(async () => toResponse());
+        updateMutate.mockImplementation(
+          async (input: {
+            baseUpdatedAt?: string;
+            name?: string;
+            document?: { shots?: Shot[] };
+          }) => {
+            const currentCall = ++callIndex;
+            baseUpdatedAtCalls.push(input.baseUpdatedAt);
+            if (onBeforeAccept) {
+              await onBeforeAccept(currentCall);
+            }
+            const expected = `rev-${server.revision}`;
+            if (input.baseUpdatedAt && input.baseUpdatedAt !== expected) {
+              throw new Error(
+                "Storyboard was modified since last read (optimistic concurrency conflict)"
+              );
+            }
+            server.revision += 1;
+            if (input.name) {
+              server.name = input.name;
+            }
+            if (input.document?.shots) {
+              server.shots = input.document.shots.map((shot) => ({ ...shot }));
+            }
+            return toResponse();
+          }
+        );
+      };
+
+      return { server, baseUpdatedAtCalls, wireMocks };
+    };
+
+    it("serializes two rapid drops on the same board so both stills persist without CAS loss (F1)", async () => {
+      const initialShots = [makeShot("shot-1", 0), makeShot("shot-2", 1)];
+      const { server, baseUpdatedAtCalls, wireMocks } = createCasServer(initialShots);
+
+      let releaseFirstSave!: () => void;
+      const firstSaveStarted = new Promise<void>((resolve) => {
+        wireMocks(async (call) => {
+          if (call === 1) {
+            resolve();
+            await new Promise<void>((done) => {
+              releaseFirstSave = done;
+            });
+          }
+        });
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      const firstDrop = placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-1",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      await firstSaveStarted;
+
+      const secondDrop = placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: thirdAssetId },
+        notify: false
+      });
+
+      releaseFirstSave();
+      await Promise.all([firstDrop, secondDrop]);
+
+      expect(baseUpdatedAtCalls).toEqual(["rev-1", "rev-2"]);
+      expect(server.revision).toBe(3);
+      expect(server.shots.find((s) => s.id === "shot-1")?.keyframe?.asset_id).toBe(
+        newAssetId
+      );
+      expect(server.shots.find((s) => s.id === "shot-2")?.keyframe?.asset_id).toBe(
+        thirdAssetId
+      );
+      const clientBoard = useStoryboardStore.getState().getBoard(boardId);
+      expect(clientBoard?.shots.find((s) => s.id === "shot-1")?.keyframe?.asset_id).toBe(
+        newAssetId
+      );
+      expect(clientBoard?.shots.find((s) => s.id === "shot-2")?.keyframe?.asset_id).toBe(
+        thirdAssetId
+      );
+      expect(useStoryboardStore.getState().serverRevisions[boardId]).toBe("rev-3");
+    });
+
+    it("reloads and retries cleanly after an external agent edit causes a CAS conflict (F2)", async () => {
+      const initialShots = [makeShot("shot-1", 0), makeShot("shot-2", 1)];
+      const { server, baseUpdatedAtCalls, wireMocks } = createCasServer(initialShots);
+      wireMocks();
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      // Agent edits the storyboard on the server while no storyboard tab is open.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, { action: "Agent revised opening action" }),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2, { action: "Agent added closing shot" })
+      ];
+
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      // First attempt saw rev-1 conflict, reloaded rev-2, and saved cleanly as rev-3.
+      expect(baseUpdatedAtCalls).toEqual(["rev-1", "rev-2"]);
+      expect(server.revision).toBe(3);
+      expect(server.shots).toHaveLength(3);
+      expect(server.shots[0].action).toBe("Agent revised opening action");
+      expect(server.shots[1].keyframe?.asset_id).toBe(newAssetId);
+      expect(useStoryboardStore.getState().serverRevisions[boardId]).toBe("rev-3");
+
+      // A subsequent drop succeeds on the first try.
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-1",
+        source: { kind: "asset", assetId: thirdAssetId },
+        notify: false
+      });
+
+      expect(baseUpdatedAtCalls).toEqual(["rev-1", "rev-2", "rev-3"]);
+      expect(server.shots[0].keyframe?.asset_id).toBe(thirdAssetId);
+      expect(server.shots[1].keyframe?.asset_id).toBe(newAssetId);
+    });
+
+    it("rolls back local state on non-CAS save errors so the screen does not diverge from the server", async () => {
+      const initialShots = [makeShot("shot-1", 0)];
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      updateMutate.mockRejectedValueOnce(new Error("Internal server error"));
+
+      await expect(
+        placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-1",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        })
+      ).rejects.toThrow("Internal server error");
+
+      const shot = useStoryboardStore
+        .getState()
+        .getBoard(boardId)
+        ?.shots.find((s) => s.id === "shot-1");
+      expect(shot?.keyframe).toBeUndefined();
+      expect(useStoryboardStore.getState().serverRevisions[boardId]).toBe("rev-1");
+    });
+
+    it("leaves store synced to latest server revision when CAS retries are exhausted (F2)", async () => {
+      const initialShots = [makeShot("shot-1", 0)];
+      const { server, wireMocks } = createCasServer(initialShots);
+      wireMocks();
+
+      // Advance server before every single update call to force persistent conflict.
+      const baseUpdateImpl = updateMutate.getMockImplementation();
+      updateMutate.mockImplementation(async (input) => {
+        server.revision += 1;
+        return baseUpdateImpl!(input);
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await expect(
+        placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-1",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        })
+      ).rejects.toThrow("modified since last read");
+
+      // Store holds the reloaded server revision (no unsaved still) so a later drop works.
+      const latestRevision = `rev-${server.revision}`;
+      expect(useStoryboardStore.getState().serverRevisions[boardId]).toBe(latestRevision);
+      expect(
+        useStoryboardStore.getState().getBoard(boardId)?.shots[0].keyframe
+      ).toBeUndefined();
+
+      // Restore normal server behavior; next drop succeeds immediately.
+      wireMocks();
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-1",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+      expect(server.shots[0].keyframe?.asset_id).toBe(newAssetId);
+    });
+  });
 });
