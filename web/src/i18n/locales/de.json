@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} Anfragen · geschätzt {{cost}}{{partial, select, true { ({{pricedCount}} mit Preis)} other {}}}",
       "requestCountUnpriced": "{{count}} Anfragen · Preis nicht verfügbar",
       "providerPricingNote": "Die Preise stammen vom ausgewählten Anbieter und können sich ändern.",
-      "clipPartTag": "Teil {{position}} von {{count}} · {{window}}",
       "downloadFailed": "Storyboard konnte nicht heruntergeladen werden: {{error}}",
       "undoTooltip": "Rückgängig",
       "redoTooltip": "Wiederholen",

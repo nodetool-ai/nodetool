@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} 요청 · 예상 가격은 {{cost}}{{partial, select, true { ({{pricedCount}})} 기타 {}}}",
       "requestCountUnpriced": "{{count}} 요청 · 가격을 알 수 없음",
       "providerPricingNote": "가격은 선택한 제공업체에 의해 결정되며 변경될 수 있습니다.",
-      "clipPartTag": "{{count}}의 부품 {{position}} · {{window}}",
       "downloadFailed": "스토리보드를 다운로드할 수 없습니다: {{error}}",
       "undoTooltip": "실행 취소",
       "redoTooltip": "다시 실행",

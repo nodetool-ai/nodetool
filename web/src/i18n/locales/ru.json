@@ -11489,7 +11489,6 @@
       "requestCost": "Запросов: {{count}} · примерно {{cost}}{{partial, select, true { (с ценой: {{pricedCount}})} other {}}}",
       "requestCountUnpriced": "Запросов: {{count}} · цены недоступны",
       "providerPricingNote": "Цены предоставляются выбранным провайдером и могут меняться.",
-      "clipPartTag": "Часть {{position}} из {{count}} · {{window}}",
       "downloadFailed": "Не удалось скачать раскадровку: {{error}}",
       "undoTooltip": "Отменить",
       "redoTooltip": "Повторить",

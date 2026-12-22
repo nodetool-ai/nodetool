@@ -20,6 +20,7 @@ import { placeInShot } from "./placeInShot";
 import type { StoryboardShotItem, StoryboardStripItem } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useSceneClipPlaybackStore } from "../../stores/storyboard/SceneClipPlaybackStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
@@ -93,6 +94,17 @@ const StoryboardShotNodeInner = ({
     );
     return strip?.focusShotId === item.shotId;
   });
+
+  // While the shot's window of a scene clip plays, the strip's player shows
+  // through this node in place of the still.
+  const playing = useSceneClipPlaybackStore(
+    (state) =>
+      state.playback?.surfaceId === item.stripId &&
+      state.playback.currentShotId === item.shotId
+  );
+  const openPlayingClip = useSceneClipPlaybackStore((state) =>
+    playing ? state.playback?.open : undefined
+  );
 
   const setAside = item.status === "set_aside";
   const picked = item.status === "picked";
@@ -168,6 +180,8 @@ const StoryboardShotNodeInner = ({
     <Box
       data-testid={`storyboard-shot-node-${item.shotId}`}
       data-drop-target={isDropTarget ? "true" : undefined}
+      data-bracket-shot-id={item.shotId}
+      data-playing={playing ? "true" : undefined}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -195,7 +209,9 @@ const StoryboardShotNodeInner = ({
           width: "100%",
           height: "100%",
           borderRadius: BORDER_RADIUS.sm,
-          bgcolor: theme.vars.palette.background.default,
+          bgcolor: playing
+            ? "transparent"
+            : theme.vars.palette.background.default,
           border: `1px solid ${
             isDropTarget || selected
               ? theme.vars.palette.primary.main
@@ -220,16 +236,20 @@ const StoryboardShotNodeInner = ({
         <FlexRow
           align="center"
           justify="center"
+          onClick={openPlayingClip}
           sx={{
             position: "relative",
             width: "100%",
             height: SHOT_STILL_HEIGHT,
             flexShrink: 0,
-            bgcolor: theme.vars.palette.background.paper,
-            overflow: "hidden"
+            bgcolor: playing
+              ? "transparent"
+              : theme.vars.palette.background.paper,
+            overflow: "hidden",
+            cursor: playing ? "pointer" : undefined
           }}
         >
-          {locator ? (
+          {playing ? null : locator ? (
             <ResponsiveImage
               locator={locator}
               preferThumbnail

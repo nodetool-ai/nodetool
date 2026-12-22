@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} リクエスト · 推定 {{cost}}{{partial, select, true { ({{pricedCount}} 価格)} その他 {}}}",
       "requestCountUnpriced": "{{count}} リクエスト · 価格設定不可",
       "providerPricingNote": "価格は選択したプロバイダーからのものであり、変更される場合があります。",
-      "clipPartTag": "{{count}} のパート {{position}} · {{window}}",
       "downloadFailed": "絵コンテをダウンロードできませんでした: {{error}}",
       "undoTooltip": "元に戻す",
       "redoTooltip": "やり直し",

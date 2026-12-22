@@ -11489,7 +11489,6 @@
       "requestCost": "{{count}} żądań · szacunkowa {{cost}}{{partial, select, true { ({{pricedCount}} cena)} inne {}}}",
       "requestCountUnpriced": "{{count}} żądania · ceny niedostępne",
       "providerPricingNote": "Ceny pochodzą od wybranego dostawcy i mogą ulec zmianie.",
-      "clipPartTag": "Część {{position}} z {{count}} · {{window}}",
       "downloadFailed": "Nie można pobrać scenorysu: {{error}}",
       "undoTooltip": "Cofnij",
       "redoTooltip": "Powtórz",

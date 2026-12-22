@@ -1,7 +1,6 @@
 import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 import {
   newSceneClipShotIds,
-  sceneClipParts,
   sceneClipRangeLabel,
   sceneClipStatus
 } from "../sceneClips";
@@ -40,19 +39,6 @@ describe("sceneClipStatus", () => {
       )
     ).toBe("rendering");
     expect(sceneClipStatus(shots, clip("x", ["a", "c"]))).toBe("broken");
-  });
-});
-
-describe("sceneClipParts", () => {
-  it("gives each shot of a run its position and window", () => {
-    const parts = sceneClipParts(shots, [clip("x", ["b", "c", "d"])]);
-    expect(parts.get("c")).toEqual({
-      clipId: "x",
-      position: 2,
-      count: 3,
-      window: "2-4s"
-    });
-    expect(parts.has("a")).toBe(false);
   });
 });
 

@@ -11326,7 +11326,6 @@
       "requestCost": "{{count}} richieste · stima {{cost}}{{partial, select, true { ({{pricedCount}} prezzo)} altro {}}}",
       "requestCountUnpriced": "{{count}} richieste · prezzo non disponibile",
       "providerPricingNote": "I prezzi provengono dal fornitore selezionato e possono cambiare.",
-      "clipPartTag": "Parte {{position}} di {{count}} · {{window}}",
       "downloadFailed": "Impossibile scaricare lo storyboard: {{error}}",
       "undoTooltip": "Annulla",
       "redoTooltip": "Rifare",

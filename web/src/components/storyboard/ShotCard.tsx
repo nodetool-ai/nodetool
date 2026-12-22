@@ -30,7 +30,6 @@ import {
   MagicGenerationFill,
   ProgressBar,
   ResponsiveImage,
-  StatusPill,
   Text,
   VideoPlayer,
   BORDER_RADIUS,
@@ -67,11 +66,8 @@ interface ShotCardProps {
    * from the linked script's takes or the shot's own value.
    */
   durationSeconds?: number;
-  /**
-   * This shot's part of a scene clip, as `Clip 2/3 · 4-9s`. The board
-   * resolves scene clips, so the card is told its part.
-   */
-  sceneClipTag?: string;
+  /** The shot is in a scene clip group, whose bracket sits under the card. */
+  inSceneClip?: boolean;
   /**
    * The board values a version's render record is compared against, for the
    * stale marker on the pill. Passed in from where the board's models, style
@@ -158,7 +154,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
   shot,
   caption,
   durationSeconds,
-  sceneClipTag,
+  inSceneClip,
   renderContext,
   selected,
   onSelect,
@@ -393,6 +389,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       }}
     >
       <FlexColumn
+        className="shot-card-media"
         align="center"
         justify="center"
         sx={{
@@ -480,6 +477,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           readOnly={readOnly}
           onPlay={onPlay ? handlePlay : undefined}
           onEdit={onEdit}
+          renderAlone={inSceneClip}
         />
         <ShotStatusPill
           shot={shot}
@@ -532,15 +530,6 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
                 {formatDuration(durationSeconds * 1000)}
               </Caption>
             </>
-          )}
-          {sceneClipTag && (
-            <StatusPill
-              tone="neutral"
-              data-testid="shot-scene-clip-tag"
-              sx={{ borderColor: CLIP_COLOR }}
-            >
-              {sceneClipTag}
-            </StatusPill>
           )}
         </FlexRow>
         <Text

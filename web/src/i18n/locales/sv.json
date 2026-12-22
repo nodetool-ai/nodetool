@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} förfrågningar · uppskattat {{cost}}{{partial, select, true { ({{pricedCount}} prissatt)} annan {}}}",
       "requestCountUnpriced": "{{count}} förfrågningar · prissättning inte tillgänglig",
       "providerPricingNote": "Priserna kommer från den valda leverantören och kan ändras.",
-      "clipPartTag": "Del {{position}} av {{count}} · {{window}}",
       "downloadFailed": "Kunde inte ladda ner storyboard: {{error}}",
       "undoTooltip": "Ångra",
       "redoTooltip": "Gör om",

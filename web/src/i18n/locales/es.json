@@ -11326,7 +11326,6 @@
       "requestCost": "{{count}} solicitudes · precio estimado {{cost}}{{partial, select, true { ({{pricedCount}})} otro {}}}",
       "requestCountUnpriced": "{{count}} solicitudes · precios no disponibles",
       "providerPricingNote": "Los precios provienen del proveedor seleccionado y pueden cambiar.",
-      "clipPartTag": "Parte {{position}} de {{count}} · {{window}}",
       "downloadFailed": "No se pudo descargar el guión gráfico: {{error}}",
       "undoTooltip": "Deshacer",
       "redoTooltip": "Rehacer",

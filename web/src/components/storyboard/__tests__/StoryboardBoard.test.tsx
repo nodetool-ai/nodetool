@@ -96,7 +96,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
     }) => T
   ) =>
     selector({
-      boards: { "board-1": boardModels },
+      boards: { "board-1": { ...boardModels, shots: mockShots } },
       setTitle: jest.fn(),
       setBrief: jest.fn(),
       setStyle: jest.fn(),
@@ -286,7 +286,7 @@ jest.mock("../ShotCard", () => ({
   default: ({
     shot,
     caption,
-    sceneClipTag,
+    inSceneClip,
     selected,
     onSelect,
     draggable,
@@ -299,7 +299,7 @@ jest.mock("../ShotCard", () => ({
   }: {
     shot: Shot;
     caption?: string;
-    sceneClipTag?: string;
+    inSceneClip?: boolean;
     renderContext?: import("@nodetool-ai/protocol").BoardRenderContext | null;
     selected?: boolean;
     onSelect?: (id: string, event?: React.MouseEvent) => void;
@@ -314,7 +314,7 @@ jest.mock("../ShotCard", () => ({
       data-testid="shot-card"
       data-shot-id={shot.id}
       data-caption={caption}
-      data-scene-clip={sceneClipTag}
+      data-scene-clip={inSceneClip ? "yes" : undefined}
       // The board owns deriving this and handing it to every card; without it
       // a stale still shows no marker and nothing else would notice.
       data-stale={
@@ -1259,14 +1259,14 @@ describe("StoryboardBoard scene clips", () => {
     renderBoard(jest.fn());
     const headers = screen.getAllByRole("group", { name: /^Scene \d$/ });
     expect(
-      within(headers[0]).queryByRole("button", { name: /scene clip/i })
+      within(headers[0]).queryByRole("button", { name: "Scene clip…" })
     ).not.toBeInTheDocument();
     expect(
-      within(headers[1]).getByRole("button", { name: /scene clip/i })
+      within(headers[1]).getByRole("button", { name: "Scene clip…" })
     ).toBeInTheDocument();
   });
 
-  it("names a saved scene clip in its header and tags its cards", () => {
+  it("names a saved scene clip in its header and brackets its cards", () => {
     mockShots = [makeShot("s1"), makeShot("s2"), makeShot("s3")];
     boardModels = {
       ...boardModels,
@@ -1279,7 +1279,8 @@ describe("StoryboardBoard scene clips", () => {
     const tags = screen
       .getAllByTestId("shot-card")
       .map((card) => card.getAttribute("data-scene-clip"));
-    expect(tags).toEqual([null, "Part 1 of 2 · 0-5s", "Part 2 of 2 · 5-10s"]);
+    expect(tags).toEqual([null, "yes", "yes"]);
+    expect(screen.getAllByTestId("scene-clip-bracket")).toHaveLength(2);
   });
 });
 

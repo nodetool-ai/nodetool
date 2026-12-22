@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} requests · estimated {{cost}}{{partial, select, true { ({{pricedCount}} priced)} other {}}}",
       "requestCountUnpriced": "{{count}} requests · pricing unavailable",
       "providerPricingNote": "Prices come from the selected provider and may change.",
-      "clipPartTag": "Part {{position}} of {{count}} · {{window}}",
       "downloadFailed": "Could not download storyboard: {{error}}",
       "undoTooltip": "Undo",
       "redoTooltip": "Redo",

@@ -8,7 +8,14 @@
  * `StoryboardShotItem` node via `syncStoryboardShots`.
  */
 
-import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState
+} from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
@@ -52,6 +59,25 @@ import {
   Text,
   ToolbarIconButton
 } from "../ui_primitives";
+import {
+  SceneClipBracket,
+  SceneClipGroupHint,
+  SCENE_CLIP_BRACKET_HEIGHT
+} from "../storyboard/SceneClipBracket";
+import SceneClipStage from "../storyboard/SceneClipStage";
+import {
+  useSceneClipBrackets,
+  type SceneClipBrackets,
+  type SceneClipDraft
+} from "../storyboard/useSceneClipBrackets";
+import { SHOT_STILL_HEIGHT } from "./layout";
+
+const SceneClipDialog = React.lazy(
+  () => import("../storyboard/SceneClipDialog")
+);
+
+/** The strip and lane borders a child shot node does not sit inside. */
+const LANE_BORDER_OFFSET = 2;
 
 const hiddenHandleSx = {
   opacity: 0,
@@ -138,7 +164,12 @@ export const computeStripLayout = (
   for (const { group, sceneNumber } of visibleGroups) {
     const sceneKey = group.sceneId ?? UNSCENED_KEY;
     const collapsed = collapsedSet.has(sceneKey);
-    const laneHeight = collapsed ? 0 : SCENE_LANE_HEIGHT;
+    // Two shots can render as one scene clip, whose bracket sits under them.
+    const laneHeight = collapsed
+      ? 0
+      : group.shots.length > 1
+        ? SCENE_LANE_HEIGHT + SCENE_CLIP_BRACKET_HEIGHT
+        : SCENE_LANE_HEIGHT;
     const height = SCENE_HEADER_HEIGHT + laneHeight;
     const top = currentY;
     const laneTop = top + SCENE_HEADER_HEIGHT;
@@ -230,6 +261,7 @@ interface SceneLaneHeaderProps {
   onToggleCollapse: (sceneKey: string) => void;
   onUpdateScene: (sceneId: string, patch: { slugline?: string; lighting?: string }) => void;
   onAddShotToScene: (afterShotId: string | null) => void;
+  brackets: SceneClipBrackets;
 }
 
 const SceneLaneHeader = memo(
@@ -237,7 +269,8 @@ const SceneLaneHeader = memo(
     scene,
     onToggleCollapse,
     onUpdateScene,
-    onAddShotToScene
+    onAddShotToScene,
+    brackets
   }: SceneLaneHeaderProps): React.ReactElement => {
     const theme = useTheme();
     const [editingSlugline, setEditingSlugline] = useState(false);
@@ -363,11 +396,67 @@ const SceneLaneHeader = memo(
         {!collapsed && (
           <Box
             sx={{
-              height: SCENE_LANE_HEIGHT,
+              position: "relative",
+              height: scene.laneHeight,
               flexShrink: 0,
               pointerEvents: "none"
             }}
-          />
+          >
+            {group.shots.map((shot, col) => {
+              const cell = brackets.cells.get(shot.id);
+              const groupShot = brackets.groupable.get(shot.id);
+              const left =
+                SCENE_LANE_PADDING_X + col * SHOT_PITCH - LANE_BORDER_OFFSET;
+              return (
+                <React.Fragment key={shot.id}>
+                  {(cell || groupShot) && (
+                    <Box
+                      data-bracket-shot-id={shot.id}
+                      className="nodrag nopan"
+                      sx={{
+                        position: "absolute",
+                        left,
+                        top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT,
+                        width: SHOT_WIDTH,
+                        pointerEvents: "auto"
+                      }}
+                    >
+                      {cell ? (
+                        <SceneClipBracket {...cell} overhang={SHOT_GAP / 2} />
+                      ) : groupShot ? (
+                        <SceneClipGroupHint onGroup={groupShot} />
+                      ) : null}
+                    </Box>
+                  )}
+                </React.Fragment>
+              );
+            })}
+            {brackets.stage &&
+              group.shots.some(
+                (shot) => shot.id === brackets.stage?.currentShotId
+              ) && (
+                // Under the shot node, which clears its still while this plays.
+                <Box
+                  key="scene-clip-stage"
+                  sx={{
+                    position: "absolute",
+                    left:
+                      SCENE_LANE_PADDING_X -
+                      LANE_BORDER_OFFSET +
+                      group.shots.findIndex(
+                        (shot) => shot.id === brackets.stage?.currentShotId
+                      ) *
+                        SHOT_PITCH,
+                    top: SCENE_LANE_PADDING_Y - LANE_BORDER_OFFSET,
+                    width: SHOT_WIDTH,
+                    height: SHOT_STILL_HEIGHT,
+                    pointerEvents: "auto"
+                  }}
+                >
+                  <SceneClipStage {...brackets.stage} />
+                </Box>
+              )}
+          </Box>
         )}
       </FlexColumn>
     );
@@ -431,6 +520,20 @@ const StoryboardStripNodeInner = ({
   );
 
   const layout = useMemo(() => computeStripLayout(item, board), [item, board]);
+
+  const [sceneClipDraft, setSceneClipDraft] = useState<SceneClipDraft | null>(
+    null
+  );
+  const persistSceneClips = useCallback(
+    () => void persistStoryboard(item.storyboardId),
+    [item.storyboardId]
+  );
+  const brackets = useSceneClipBrackets({
+    boardId: item.storyboardId,
+    surfaceId: id,
+    onOpenDraft: setSceneClipDraft,
+    onChange: persistSceneClips
+  });
 
   // Reconcile child `StoryboardShotItem` nodes and strip bounds whenever the
   // board, scene collapse state, or visible shots change.
@@ -648,11 +751,35 @@ const StoryboardStripNodeInner = ({
                 onToggleCollapse={handleToggleCollapse}
                 onUpdateScene={handleUpdateScene}
                 onAddShotToScene={handleAddShot}
+                brackets={brackets}
               />
             ))
           )}
         </FlexColumn>
       </FlexColumn>
+      {sceneClipDraft && (
+        // A portal's events still bubble to the node through React.
+        <Box
+          className="nodrag nopan"
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <Suspense fallback={null}>
+            <SceneClipDialog
+              boardId={item.storyboardId}
+              sceneShots={sceneClipDraft.sceneShots}
+              clip={sceneClipDraft.clip}
+              saved={sceneClipDraft.saved}
+              onClose={() => {
+                setSceneClipDraft(null);
+                persistSceneClips();
+              }}
+            />
+          </Suspense>
+        </Box>
+      )}
     </Box>
   );
 };

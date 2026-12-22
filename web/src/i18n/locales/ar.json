@@ -11815,7 +11815,6 @@
       "requestCost": "{{count}} طلب · يقدر {{cost}} {{partial, select, true { ({{pricedCount}} مسعرة)} أخرى {}}}",
       "requestCountUnpriced": "{{count}} طلب · التسعير غير متوفر",
       "providerPricingNote": "الأسعار تأتي من المزود المحدد وقد تتغير.",
-      "clipPartTag": "الجزء {{position}} من {{count}} · {{window}}",
       "downloadFailed": "لا يمكن تحميل القصة المصورة: {{error}}",
       "undoTooltip": "تراجع",
       "redoTooltip": "إعادة",

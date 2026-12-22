@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} forespørsler · estimert {{cost}}{{partial, select, true { ({{pricedCount}} priset)} andre {}}}",
       "requestCountUnpriced": "{{count}} forespørsler · priser ikke tilgjengelig",
       "providerPricingNote": "Prisene kommer fra den valgte leverandøren og kan endres.",
-      "clipPartTag": "Del {{position}} av {{count}} · {{window}}",
       "downloadFailed": "Kunne ikke laste ned storyboard: {{error}}",
       "undoTooltip": "Angre",
       "redoTooltip": "Gjenta",

@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} अनुरोध {{cost}}{{partial, select, true { ({{pricedCount}} Price of the slam.",
       "requestCountUnpriced": "{{count}} अनुरोध · मूल्य निर्धारण अनुपलब्ध",
       "providerPricingNote": "मूल्य चयनित प्रदाता से आते हैं और बदल सकते हैं।",
-      "clipPartTag": "भाग {{position}} of {{count}} · · · · · · · · · · · · · · · · · · · · · · · · {{window}}",
       "downloadFailed": "स्टोरीबोर्ड डाउनलोड नहीं कर सकता: {{error}}",
       "undoTooltip": "Undo",
       "redoTooltip": "रेडो",

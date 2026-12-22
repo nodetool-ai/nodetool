@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} verzoeken · geschatte {{cost}}{{partial, select, true { ({{pricedCount}} geprijsd)} andere {}}}",
       "requestCountUnpriced": "{{count}} verzoeken · prijzen niet beschikbaar",
       "providerPricingNote": "Prijzen zijn afkomstig van de geselecteerde aanbieder en kunnen veranderen.",
-      "clipPartTag": "Deel {{position}} van {{count}} · {{window}}",
       "downloadFailed": "Kan storyboard niet downloaden: {{error}}",
       "undoTooltip": "Ongedaan maken",
       "redoTooltip": "Opnieuw uitvoeren",

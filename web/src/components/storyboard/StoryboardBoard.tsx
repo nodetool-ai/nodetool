@@ -110,6 +110,7 @@ import {
   UndoRedoButtons,
   BORDER_RADIUS,
   SPACING,
+  SPACING_PX,
   Z_INDEX,
   type DocumentBarRender,
   type DocumentBarSlots,
@@ -166,17 +167,20 @@ import BoardStyleDialog from "./BoardStyleDialog";
 import EntityStillModelWarning from "./EntityStillModelWarning";
 import SceneHeader from "./SceneHeader";
 import SceneClipControls from "./SceneClipControls";
-import {
-  newSceneClipShotIds,
-  sceneClipParts,
-  sceneClipsInGroup
-} from "./sceneClips";
+import { newSceneClipShotIds, sceneClipsInGroup } from "./sceneClips";
 import ScriptLinkControl, {
   ScriptLinkNotices,
   useScriptLinkAction
 } from "./ScriptLinkControl";
 import { useStoryboardSaveStatus } from "../../stores/storyboard/StoryboardSaveStatusStore";
 import ShotCard from "./ShotCard";
+import { SceneClipBracket, SceneClipGroupHint } from "./SceneClipBracket";
+import SceneClipStage from "./SceneClipStage";
+import SceneClipStageOverlay from "./SceneClipStageOverlay";
+import {
+  useSceneClipBrackets,
+  type SceneClipDraft
+} from "./useSceneClipBrackets";
 import { shotPreviewClip } from "./ShotActions";
 import { shotWorkflowMedia } from "./shotWorkflowMedia";
 import BoardActionsMenu from "./BoardActionsMenu";
@@ -735,20 +739,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const sceneClips =
     useStoryboardStore((state) => state.boards[boardId]?.sceneClips) ??
     NO_SCENE_CLIPS;
-  const sceneClipTags = useMemo(() => {
-    const tags = new Map<string, string>();
-    for (const [shotId, part] of sceneClipParts(shots, sceneClips)) {
-      tags.set(
-        shotId,
-        t("screens4_20.storyboardBoard.clipPartTag", {
-          position: part.position,
-          count: part.count,
-          window: part.window
-        })
-      );
-    }
-    return tags;
-  }, [shots, sceneClips, t]);
   const sceneClipsByGroup = useMemo(
     () =>
       new Map(
@@ -759,11 +749,8 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       ),
     [sceneGroups, sceneClips]
   );
-  const [sceneClipDialog, setSceneClipDialog] = useState<{
-    sceneShots: Shot[];
-    clip: SceneClipDirection;
-    saved: boolean;
-  } | null>(null);
+  const [sceneClipDialog, setSceneClipDialog] =
+    useState<SceneClipDraft | null>(null);
   const openSceneClip = useCallback(
     (sceneId: string | null, clip: SceneClipDirection | null) => {
       const group = sceneGroups.find((g) => g.sceneId === sceneId);
@@ -790,8 +777,32 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     [sceneGroups, sceneClipsByGroup]
   );
   const closeSceneClip = useCallback(() => setSceneClipDialog(null), []);
+  const brackets = useSceneClipBrackets({
+    boardId,
+    readOnly,
+    onOpenDraft: setSceneClipDialog
+  });
+  // How many cards fit a row, so a bracket that wraps can say it continues.
+  const [gridColumns, setGridColumns] = useState(0);
 
   const hasShots = shots.length > 0;
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const measure = (): void => {
+      const group = grid.querySelector<HTMLElement>('[role="group"]');
+      const tracks = group
+        ? getComputedStyle(group).gridTemplateColumns.split(" ")
+        : [];
+      setGridColumns(tracks.length);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [hasShots, view]);
   const hasAnyClip = useMemo(
     () => shots.some((shot) => Boolean(shotPreviewClip(shot))),
     [shots]
@@ -2968,6 +2979,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                         aria-label={t("screens4_20.storyboardBoard.sceneGroupLabel", { number: group.number })}
                         sx={{
                           ...shotGridSx,
+                          position: "relative",
                           minWidth: 0,
                           width: "100%"
                         }}
@@ -2990,36 +3002,78 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                             )
                           }
                         />
-                        {group.shots.map((shot) => (
-                          <Box key={shot.id} sx={shotSlotSx}>
-                            <ShotCard
-                              boardId={boardId}
-                              shot={shot}
-                              caption={captions.card.get(shot.id)}
-                              durationSeconds={durations.get(shot.id)}
-                              sceneClipTag={sceneClipTags.get(shot.id)}
-                              renderContext={renderContext}
-                              selected={selectedShotIdSet.has(shot.id)}
-                              onSelect={handleSelectShot}
-                              onPlay={handlePlayShot}
-                              readOnly={readOnly}
-                              draggable={!readOnly && !directing && !searching}
-                              dropTarget={shot.id === dropTargetId}
-                              onDragStart={handleDragStart}
-                              onDragEnter={handleDragEnter}
-                              onDragEnd={handleDragEnd}
-                              onDrop={handleDrop}
-                              onEdit={readOnly ? undefined : handleEditShot}
-                            />
-                            {!readOnly && !directing && !searching && (
-                              <ShotInsertPoint
-                                afterShotId={shot.id}
-                                label={captions.search.get(shot.id) ?? ""}
-                                onInsert={handleInsertShot}
+                        {group.shots.map((shot, index) => {
+                          // A filtered or rewriting grid has gaps a bracket
+                          // cannot span.
+                          const bracketed = !directing && !searching;
+                          const cell = bracketed
+                            ? brackets.cells.get(shot.id)
+                            : undefined;
+                          const groupShot = bracketed
+                            ? brackets.groupable.get(shot.id)
+                            : undefined;
+                          const column =
+                            gridColumns > 0 ? index % gridColumns : -1;
+                          return (
+                            <Box
+                              key={shot.id}
+                              data-bracket-shot-id={shot.id}
+                              sx={shotSlotSx}
+                            >
+                              <ShotCard
+                                boardId={boardId}
+                                shot={shot}
+                                caption={captions.card.get(shot.id)}
+                                durationSeconds={durations.get(shot.id)}
+                                inSceneClip={cell !== undefined}
+                                renderContext={renderContext}
+                                selected={selectedShotIdSet.has(shot.id)}
+                                onSelect={handleSelectShot}
+                                onPlay={handlePlayShot}
+                                readOnly={readOnly}
+                                draggable={
+                                  !readOnly && !directing && !searching
+                                }
+                                dropTarget={shot.id === dropTargetId}
+                                onDragStart={handleDragStart}
+                                onDragEnter={handleDragEnter}
+                                onDragEnd={handleDragEnd}
+                                onDrop={handleDrop}
+                                onEdit={readOnly ? undefined : handleEditShot}
                               />
-                            )}
-                          </Box>
-                        ))}
+                              {cell ? (
+                                <SceneClipBracket
+                                  {...cell}
+                                  overhang={SPACING_PX.xl / 2}
+                                  continuedBefore={!cell.first && column === 0}
+                                  continuedAfter={
+                                    !cell.last && column === gridColumns - 1
+                                  }
+                                />
+                              ) : groupShot ? (
+                                <SceneClipGroupHint onGroup={groupShot} />
+                              ) : null}
+                              {!readOnly && !directing && !searching && (
+                                <ShotInsertPoint
+                                  afterShotId={shot.id}
+                                  label={captions.search.get(shot.id) ?? ""}
+                                  onInsert={handleInsertShot}
+                                />
+                              )}
+                            </Box>
+                          );
+                        })}
+                        {brackets.stage &&
+                          group.shots.some(
+                            (shot) => shot.id === brackets.stage?.currentShotId
+                          ) && (
+                            <SceneClipStageOverlay
+                              key="scene-clip-stage"
+                              shotId={brackets.stage.currentShotId}
+                            >
+                              <SceneClipStage {...brackets.stage} />
+                            </SceneClipStageOverlay>
+                          )}
                         {isLastGroup && !readOnly && !directing && !searching && (
                           <Box
                             component="button"

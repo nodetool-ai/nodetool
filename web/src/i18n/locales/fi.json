@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} pyyntöä · arviolta {{cost}}{{partial, select, true { ({{pricedCount}} hinnoiteltu)} other {}}}",
       "requestCountUnpriced": "{{count}} pyyntöä · hinnoittelu ei saatavilla",
       "providerPricingNote": "Hinnat tulevat valitulta palveluntarjoajalta ja voivat muuttua.",
-      "clipPartTag": "Osa {{position}}/{{count}} · {{window}}",
       "downloadFailed": "Kuvakäsikirjoituksen lataaminen epäonnistui: {{error}}",
       "undoTooltip": "Kumoa",
       "redoTooltip": "Tee uudelleen",

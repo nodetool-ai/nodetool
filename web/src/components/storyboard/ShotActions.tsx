@@ -88,6 +88,8 @@ interface ShotActionsProps {
   placement?: "hover" | "inline";
   /** Plays the storyboard slideshow starting from this shot. */
   onPlay?: () => void;
+  /** The shot is part of a scene clip, so its own render says so. */
+  renderAlone?: boolean;
   /** Opens the shot's editor. Without it there is no edit action. */
   onEdit?: (shotId: string, focus: "fields" | "dialogue") => void;
   /** Called after the shot is deleted, for a surface that showed it. */
@@ -106,6 +108,7 @@ const swallowEvent = (event: React.SyntheticEvent): void => {
 const hiddenInputSx = { display: "none" } as const;
 
 const ShotActionsInner: React.FC<ShotActionsProps> = ({
+  renderAlone,
   boardId,
   shot,
   readOnly,
@@ -436,6 +439,9 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
             : undefined
         }
         onRenderClip={showMenuRenderClip ? handleRenderClip : undefined}
+        renderClipLabel={
+          renderAlone ? t("sceneClipBracket.renderAlone") : undefined
+        }
         renderClipDisabled={clipNeedsStill}
         renderDisabled={isGenerating}
         onStopGeneration={!readOnly && isGenerating ? handleStopGeneration : undefined}

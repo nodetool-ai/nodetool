@@ -11163,7 +11163,6 @@
       "requestCost": "{{count}} 个请求 · 预计 {{cost}}{{partial, select, true {（其中 {{pricedCount}} 个已计价）} other {}}}",
       "requestCountUnpriced": "{{count}} 个请求 · 暂无价格信息",
       "providerPricingNote": "价格由所选服务商提供，可能会发生变化。",
-      "clipPartTag": "第 {{position}} 部分，共 {{count}} 部分 · {{window}}",
       "downloadFailed": "无法下载故事板：{{error}}",
       "undoTooltip": "撤销",
       "redoTooltip": "重做",
