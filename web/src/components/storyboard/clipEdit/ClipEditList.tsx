@@ -56,6 +56,8 @@ const ClipEditListInner: React.FC<ClipEditListProps> = ({
             selected={edit.id === selectedId}
             aria-current={edit.id === selectedId}
             onClick={() => onSelect(edit.id)}
+            // The selected background marks the row on its own.
+            sx={{ borderLeftColor: "transparent" }}
           >
             <FlexRow
               align="center"

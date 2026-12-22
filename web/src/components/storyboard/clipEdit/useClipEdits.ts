@@ -18,10 +18,12 @@ import {
   approveClipEditFrame,
   changeClipEdit,
   discardClipEdit,
+  finishClipEdit,
   keepClipEdit,
   proposeClipEditFrame,
   runClipEdit,
   skipClipEditFrame,
+  stopClipEdit,
   writeClipEditInstruction,
   type ClipEditTarget
 } from "../../../stores/storyboard/clipEditActions";
@@ -87,6 +89,8 @@ export const clipEditActions = {
   approveFrame: approveClipEditFrame,
   skipFrame: skipClipEditFrame,
   run: runClipEdit,
+  finish: finishClipEdit,
+  stop: stopClipEdit,
   keep: keepClipEdit,
   discard: discardClipEdit,
   applyKept: applyKeptClipEdits

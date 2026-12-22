@@ -71,6 +71,20 @@ export const clipEdit = z
     result_asset_id: z.string().nullable().optional(),
     status: z.enum(["open", "rendering", "ready", "kept", "failed"]),
     failure_reason: z.string().optional(),
+    source_edit_ids: z.array(z.string()).optional(),
+    run: z
+      .object({
+        request_id: z.string(),
+        started_at: z.string(),
+        source_asset_id: z.string().optional(),
+        source_edit_ids: z.array(z.string()),
+        slice_seconds: z.number().positive(),
+        offset_seconds: z.number().min(0),
+        range_seconds: z.number().positive(),
+        raw_asset_id: z.string().optional()
+      })
+      .passthrough()
+      .optional(),
     created_by: z.enum(["user", "agent"])
   })
   .passthrough();

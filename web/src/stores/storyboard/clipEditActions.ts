@@ -6,6 +6,11 @@
 
 import {
   assertProductionGenerationAllowed,
+  awaitsClipEditRun,
+  CLIP_EDIT_STOPPED,
+  clipEditAwaitsFit,
+  endedClipEditRun,
+  overlappingKeptEditIds,
   clipBaseAssetId,
   clipComposeRequest,
   clipCompositionOf,
@@ -23,6 +28,7 @@ import {
   removeClipEdit,
   type ClipEdit,
   type ClipEditMark,
+  type ClipEditRun,
   type ClipVersion,
   type Shot,
   type ShotModelRef
@@ -41,6 +47,7 @@ import { syncShotClipToTimeline } from "./timelineSync";
 import {
   cancelClipEditJobs,
   clearClipEditFrame,
+  fitClipEditRun,
   startClipEditJob,
   useClipEditJobStore
 } from "./ClipEditJobStore";
@@ -115,6 +122,12 @@ export type ClipEditChange = Partial<
   >
 >;
 
+/** The request the server may still be working on for an edit. */
+const pendingRunId = (edit: ClipEdit): string | undefined =>
+  edit.status === "rendering" && !edit.run?.raw_asset_id
+    ? edit.run?.request_id
+    : undefined;
+
 /**
  * Change an edit that is not kept. A new range or new words make the earlier
  * result or the earlier instruction and frame out of date.
@@ -135,6 +148,10 @@ export const changeClipEdit = (
   const wordsChanged = differs("comment");
   const patch: Partial<ClipEdit> = { ...change };
   if (wordsChanged || pictureChanged) {
+    // An answer not yet fitted belongs to the old words.
+    if (clipEditAwaitsFit(edit)) {
+      patch.run = undefined;
+    }
     patch.instruction = undefined;
     patch.frame_asset_id = null;
     cancelClipEditJobs(editId, "frame");
@@ -143,8 +160,10 @@ export const changeClipEdit = (
   if (rangeChanged) {
     patch.status = "open";
     patch.result_asset_id = null;
+    patch.source_edit_ids = undefined;
+    patch.run = undefined;
     patch.failure_reason = undefined;
-    cancelClipEditJobs(editId, "video");
+    cancelClipEditJobs(editId, "video", pendingRunId(edit));
   }
   writeEdits(target, (edits) => patchClipEdit(edits, editId, patch));
 };
@@ -231,10 +250,7 @@ export const proposeClipEditFrame = async (
       boardId: target.boardId,
       shotId: target.shotId,
       editId,
-      step: "frame",
-      sliceSeconds: 0,
-      offsetSeconds: 0,
-      rangeSeconds: 0
+      step: "frame"
     },
     {
       mode: "image_edit",
@@ -394,7 +410,7 @@ export const discardClipEdit = (
 ): Promise<void> =>
   inTurn(target, async () => {
     const edit = editOf(target, editId);
-    cancelClipEditJobs(editId);
+    cancelClipEditJobs(editId, undefined, pendingRunId(edit));
     clearClipEditFrame(editId);
     if (edit.status === "kept" && clipEditIsCurrent(shotOf(target), edit)) {
       const rest = removeClipEdit(shotOf(target).clip_edits ?? [], editId);
@@ -469,15 +485,41 @@ export const runClipEdit = async (
     provider: model.provider,
     ...(model.name && { name: model.name })
   };
+  const requestId = crypto.randomUUID();
+  const slice = clipEditSlice(
+    edit,
+    clipSeconds,
+    minClipSeconds(model.durations)
+  );
+  const run: ClipEditRun = {
+    request_id: requestId,
+    started_at: new Date().toISOString(),
+    source_edit_ids: overlappingKeptEditIds(
+      shot.clip_edits ?? [],
+      edit.base_asset_id,
+      edit,
+      editId
+    ),
+    slice_seconds: slice.endSeconds - slice.startSeconds,
+    offset_seconds: slice.offsetSeconds,
+    range_seconds: edit.end_seconds - edit.start_seconds
+  };
+  // The earlier result stays until this run lands.
   writeEdits(target, (edits) =>
     patchClipEdit(edits, editId, {
       status: "rendering",
       model: modelRef,
       send_frame: sendFrame,
-      result_asset_id: null,
+      run,
       failure_reason: undefined
     })
   );
+  // Stopped, discarded or given a new range while the source was composed.
+  const awaited = (): boolean =>
+    awaitsClipEditRun(
+      shotOf(target).clip_edits?.find((e) => e.id === editId),
+      requestId
+    );
   try {
     const edits = shotOf(target).clip_edits ?? [];
     let sourceAssetId = edit.base_asset_id;
@@ -493,11 +535,6 @@ export const runClipEdit = async (
               clipSeconds
             );
     }
-    const slice = clipEditSlice(
-      edit,
-      clipSeconds,
-      minClipSeconds(model.durations)
-    );
     const window = {
       startMs: Math.round(slice.startSeconds * 1000),
       endMs: Math.round(slice.endSeconds * 1000)
@@ -527,36 +564,75 @@ export const runClipEdit = async (
           })
       })
     );
-    // Gone or replaced while the source was being composed.
-    if (
-      shotOf(target).clip_edits?.find((e) => e.id === editId)?.status !==
-      "rendering"
-    ) {
+    if (!awaited()) {
       return;
     }
     writeEdits(target, (list) =>
-      patchClipEdit(list, editId, { source_asset_id: sourceAssetId })
+      patchClipEdit(list, editId, {
+        run: { ...run, source_asset_id: sourceAssetId }
+      })
     );
     await startClipEditJob(
       {
-        requestId: crypto.randomUUID(),
+        requestId,
         boardId: target.boardId,
         shotId: target.shotId,
         editId,
-        step: "video",
-        sliceSeconds: slice.endSeconds - slice.startSeconds,
-        offsetSeconds: slice.offsetSeconds,
-        rangeSeconds: edit.end_seconds - edit.start_seconds
+        step: "video"
       },
       data
     );
   } catch (error) {
-    writeEdits(target, (list) =>
-      patchClipEdit(list, editId, {
-        status: "failed",
-        failure_reason: error instanceof Error ? error.message : String(error)
-      })
-    );
+    if (awaited()) {
+      writeEdits(target, (list) =>
+        patchClipEdit(
+          list,
+          editId,
+          endedClipEditRun(
+            editOf(target, editId),
+            error instanceof Error ? error.message : String(error)
+          )
+        )
+      );
+    }
     throw error;
   }
+};
+
+/** Stop a running edit. An earlier result stays. */
+export const stopClipEdit = (target: ClipEditTarget, editId: string): void => {
+  const edit = editOf(target, editId);
+  if (edit.status !== "rendering") {
+    return;
+  }
+  cancelClipEditJobs(editId, "video", pendingRunId(edit));
+  writeEdits(target, (edits) =>
+    patchClipEdit(edits, editId, endedClipEditRun(edit, CLIP_EDIT_STOPPED))
+  );
+};
+
+/**
+ * Fit a paid answer that could not be fitted before. It costs nothing: no
+ * model runs.
+ */
+export const finishClipEdit = async (
+  target: ClipEditTarget,
+  editId: string
+): Promise<void> => {
+  const edit = editOf(target, editId);
+  const run = edit.run;
+  if (!run?.raw_asset_id || !clipEditAwaitsFit(edit)) {
+    return;
+  }
+  writeEdits(target, (edits) =>
+    patchClipEdit(edits, editId, {
+      status: "rendering",
+      failure_reason: undefined
+    })
+  );
+  await fitClipEditRun(
+    { ...target, editId },
+    run.request_id,
+    run.raw_asset_id
+  );
 };

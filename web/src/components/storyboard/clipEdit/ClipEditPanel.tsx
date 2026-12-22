@@ -7,6 +7,8 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  CLIP_EDIT_STOPPED,
+  clipEditAwaitsFit,
   clipEditPrompt,
   clipEditSlice,
   minClipSeconds,
@@ -63,6 +65,11 @@ export interface ClipEditPanelProps {
   onSkipFrame: () => void;
   onSendFrame: (send: boolean) => void;
   onRun: () => void;
+  /** Fit a paid answer that could not be fitted before. */
+  onFinish: () => void;
+  onStop: () => void;
+  /** The result was made without a kept edit, or with a removed one. */
+  conflict: { covers: string[]; removed: string[] } | null;
   onKeep: () => void;
   onDiscard: () => void;
 }
@@ -97,6 +104,9 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
   onSkipFrame,
   onSendFrame,
   onRun,
+  onFinish,
+  onStop,
+  conflict,
   onKeep,
   onDiscard
 }) => {
@@ -106,6 +116,11 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
   const status = edit?.status ?? "open";
   const editable = status === "open" || status === "failed";
   const hasWords = Boolean(edit && clipEditPrompt(edit));
+  const awaitsFit = Boolean(edit && clipEditAwaitsFit(edit));
+  const failure =
+    edit?.failure_reason === CLIP_EDIT_STOPPED
+      ? t("storyboardClipEdit.stopped")
+      : edit?.failure_reason;
   const takesFrame =
     videoModel?.supported_tasks?.includes("video_to_video_reference") === true;
   const sendFrame = takesFrame && (edit?.send_frame ?? true);
@@ -166,8 +181,33 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
         </FlexColumn>
       )}
 
-      {edit && status === "failed" && edit.failure_reason && (
-        <AlertBanner severity="error">{edit.failure_reason}</AlertBanner>
+      {edit && status === "failed" && failure && (
+        <AlertBanner severity="error">{failure}</AlertBanner>
+      )}
+      {edit && status === "ready" && failure && (
+        <AlertBanner severity="warning">
+          {t("storyboardClipEdit.retryFailed", { reason: failure })}
+        </AlertBanner>
+      )}
+      {conflict && (
+        <AlertBanner severity="warning">
+          {t(
+            `storyboardClipEdit.${
+              status === "kept"
+                ? conflict.covers.length > 0
+                  ? "overlapKeptCovers"
+                  : "overlapKeptRemoved"
+                : conflict.covers.length > 0
+                  ? "overlapCovers"
+                  : "overlapRemoved"
+            }`
+          )}
+        </AlertBanner>
+      )}
+      {awaitsFit && (
+        <Caption color="secondary">
+          {t("storyboardClipEdit.finishNote")}
+        </Caption>
       )}
 
       {edit && editable && (
@@ -196,6 +236,11 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
             <Caption color="secondary" data-testid="clip-frame-cost">
               {money("Still", imageModel, STILL_RESOLUTION, undefined)}
             </Caption>
+            {videoModel && !takesFrame && (
+              <Caption color="secondary">
+                {t("storyboardClipEdit.frameCheckOnly")}
+              </Caption>
+            )}
             {frameError && (
               <AlertBanner severity="error">{frameError}</AlertBanner>
             )}
@@ -283,16 +328,27 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
               </Caption>
             )}
             <FlexRow gap={SPACING.sm} wrap>
+              {awaitsFit && (
+                <EditorButton
+                  variant="contained"
+                  color="primary"
+                  onClick={onFinish}
+                >
+                  {t("storyboardClipEdit.tryAgain")}
+                </EditorButton>
+              )}
               <EditorButton
-                variant="contained"
+                variant={awaitsFit ? "outlined" : "contained"}
                 color="primary"
                 onClick={onRun}
                 disabled={!videoModel || !hasWords || Boolean(proposal)}
                 loading={preparing}
               >
-                {status === "failed"
-                  ? t("storyboardClipEdit.tryAgain")
-                  : t("storyboardClipEdit.renderRange")}
+                {awaitsFit
+                  ? t("storyboardClipEdit.renderAgain")
+                  : status === "failed"
+                    ? t("storyboardClipEdit.tryAgain")
+                    : t("storyboardClipEdit.renderRange")}
               </EditorButton>
               <EditorButton variant="text" color="error" onClick={onDiscard}>
                 {t("storyboardClipEdit.discard")}
@@ -306,6 +362,9 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
         <FlexRow gap={SPACING.md} align="center" wrap>
           <LoadingSpinner size="small" />
           <Text size="small">{t("storyboardClipEdit.renderingRange")}</Text>
+          <EditorButton variant="outlined" onClick={onStop}>
+            {t("storyboardClipEdit.stop")}
+          </EditorButton>
           <EditorButton variant="text" color="error" onClick={onDiscard}>
             {t("storyboardClipEdit.discard")}
           </EditorButton>
@@ -329,17 +388,23 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
             </ToggleOption>
           </ToggleGroup>
           {status === "ready" && (
-            <Caption color="secondary" data-testid="clip-range-cost">
-              {t("storyboardClipEdit.retryCost", {
-                cost: money("Clip", videoModel, CLIP_RESOLUTION, sliceSeconds)
-              })}
-            </Caption>
+            <FlexColumn gap={SPACING.micro}>
+              <Caption color="secondary">
+                {t("storyboardClipEdit.retryCost")}
+              </Caption>
+              <Caption color="secondary" data-testid="clip-range-cost">
+                {money("Clip", videoModel, CLIP_RESOLUTION, sliceSeconds)}
+              </Caption>
+            </FlexColumn>
           )}
           <FlexRow gap={SPACING.sm} wrap>
             {status === "ready" && (
               <>
+                {/* With a conflict or an unfitted answer, another try leads. */}
                 <EditorButton
-                  variant="contained"
+                  variant={
+                    conflict || awaitsFit ? "outlined" : "contained"
+                  }
                   color="primary"
                   onClick={onKeep}
                   loading={preparing}
@@ -347,12 +412,22 @@ const ClipEditPanelInner: React.FC<ClipEditPanelProps> = ({
                   {t("storyboardClipEdit.keep")}
                 </EditorButton>
                 <EditorButton
-                  variant="outlined"
-                  onClick={onRun}
-                  disabled={!videoModel || preparing}
+                  variant={conflict || awaitsFit ? "contained" : "outlined"}
+                  color="primary"
+                  onClick={awaitsFit ? onFinish : onRun}
+                  disabled={(!awaitsFit && !videoModel) || preparing}
                 >
                   {t("storyboardClipEdit.tryAgain")}
                 </EditorButton>
+                {awaitsFit && (
+                  <EditorButton
+                    variant="text"
+                    onClick={onRun}
+                    disabled={!videoModel || preparing}
+                  >
+                    {t("storyboardClipEdit.renderAgain")}
+                  </EditorButton>
+                )}
               </>
             )}
             <EditorButton

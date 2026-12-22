@@ -59,8 +59,42 @@ export interface ClipEdit {
   /** The changed range alone, exactly as long as the range. */
   result_asset_id?: string | null;
   status: ClipEditStatus;
+  /**
+   * Why the last run stopped. A `ready` edit can carry it: its earlier result
+   * stays when a retry fails.
+   */
   failure_reason?: string;
+  /**
+   * The kept edits the source of `result_asset_id` held where they overlap
+   * the range.
+   */
+  source_edit_ids?: string[];
+  /** The request behind a result that has not landed yet. */
+  run?: ClipEditRun;
   created_by: "user" | "agent";
+}
+
+/**
+ * One run of the video model. It is stored on the edit so a run survives a
+ * reload, another browser or a killed process.
+ */
+export interface ClipEditRun {
+  /** The RPC request id of the generation. */
+  request_id: string;
+  /** ISO time the run started. */
+  started_at: string;
+  /** Set once the source is cut. */
+  source_asset_id?: string;
+  source_edit_ids: string[];
+  /** The slice sent to the model, and where the range sits in it. */
+  slice_seconds: number;
+  offset_seconds: number;
+  range_seconds: number;
+  /**
+   * The model's answer, paid for and not yet fitted to the range. Fitting it
+   * again is free.
+   */
+  raw_asset_id?: string;
 }
 
 /** What a composed clip version was built from. */

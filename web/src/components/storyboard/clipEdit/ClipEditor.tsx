@@ -17,6 +17,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  clipEditOverlapConflict,
   clipShotWindowAt,
   clipShotWindows,
   type ClipEdit,
@@ -525,6 +526,22 @@ const ClipEditorInner: React.FC<ClipEditorProps> = ({
     });
   }, [selected, paidStep, target, clipSeconds]);
 
+  const finish = useCallback(() => {
+    if (!selected) {
+      return;
+    }
+    setCompare(null);
+    void paidStep(selected.id, () =>
+      clipEditActions.finish(target, selected.id)
+    );
+  }, [selected, paidStep, target]);
+
+  const stop = useCallback(() => {
+    if (selected) {
+      clipEditActions.stop(target, selected.id);
+    }
+  }, [selected, target]);
+
   const still = atFrame && !playing && !comparing ? proposal : null;
   const undoable =
     selected !== null &&
@@ -726,6 +743,11 @@ const ClipEditorInner: React.FC<ClipEditorProps> = ({
                   }
                 }}
                 onRun={run}
+                onFinish={finish}
+                onStop={stop}
+                conflict={
+                  selected ? clipEditOverlapConflict(edits, selected) : null
+                }
                 onKeep={keep}
                 onDiscard={discard}
               />

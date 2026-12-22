@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   clipComposeRequest,
+  clipEditAwaitsFit,
+  endedClipEditRun,
   clipEditPrompt,
   clipEditSlice,
   clipHoldsKeptEdits,
@@ -123,5 +125,32 @@ describe("clipEditPrompt", () => {
     expect(
       clipEditPrompt({ comment: "x", marks: [], instruction: " Remove the cup. " })
     ).toBe("Remove the cup.");
+  });
+});
+
+describe("a run that ends without a result", () => {
+  const run = {
+    request_id: "r",
+    started_at: "2026-01-01T00:00:00.000Z",
+    source_edit_ids: [],
+    slice_seconds: 2,
+    offset_seconds: 0,
+    range_seconds: 2
+  };
+
+  it("keeps an earlier result and a paid answer", () => {
+    expect(
+      endedClipEditRun({ result_asset_id: "earlier", run }, "no")
+    ).toEqual({ status: "ready", failure_reason: "no", run: undefined });
+    const unfitted = { ...run, raw_asset_id: "raw" };
+    expect(endedClipEditRun({ run: unfitted }, "no")).toEqual({
+      status: "failed",
+      failure_reason: "no",
+      run: unfitted
+    });
+    expect(clipEditAwaitsFit({ status: "failed", run: unfitted })).toBe(true);
+    expect(clipEditAwaitsFit({ status: "rendering", run: unfitted })).toBe(
+      false
+    );
   });
 });

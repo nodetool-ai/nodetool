@@ -17,11 +17,14 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
     }
   }
 }));
-const mockLookup = jest.fn(async (_ids: readonly string[]) => new Map());
+const mockLookup = jest.fn(
+  async (_ids: readonly string[], _onFailure?: () => void) => new Map()
+);
 jest.mock("../../../lib/websocket/lookupGenerations", () => ({
   __esModule: true,
   isSettled: (status: string) => status !== "running",
-  lookupGenerations: (ids: readonly string[]) => mockLookup(ids)
+  lookupGenerations: (ids: readonly string[], onFailure?: () => void) =>
+    mockLookup(ids, onFailure)
 }));
 jest.mock("../../../lib/websocket/generationWatch", () => ({
   watchGeneration: () => () => {}
@@ -46,7 +49,12 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-import type { ClipEdit, Shot } from "@nodetool-ai/protocol";
+import {
+  CLIP_EDIT_STOPPED,
+  clipEditOverlapConflict,
+  type ClipEdit,
+  type Shot
+} from "@nodetool-ai/protocol";
 import { useStoryboardStore } from "../StoryboardStore";
 import {
   __resetClipEditJobsForTests,
@@ -58,9 +66,11 @@ import {
   approveClipEditFrame,
   changeClipEdit,
   discardClipEdit,
+  finishClipEdit,
   keepClipEdit,
   proposeClipEditFrame,
   runClipEdit,
+  stopClipEdit,
   writeClipEditInstruction
 } from "../clipEditActions";
 
@@ -176,7 +186,7 @@ it("cuts the range from the base clip and leaves the shot alone", async () => {
   });
   expect(edit(id)).toMatchObject({
     status: "rendering",
-    source_asset_id: "base",
+    run: { request_id: sent()[0].request_id, source_asset_id: "base" },
     send_frame: true
   });
 
@@ -236,7 +246,10 @@ it("keeps into a composed version and cuts an overlapping range from it", async 
   const second = add(3, 5);
   await run(second);
   expect(sent()[1].data.source_asset_id).toBe("composed-1");
-  expect(edit(second).source_asset_id).toBe("composed-1");
+  expect(edit(second).run).toMatchObject({
+    source_asset_id: "composed-1",
+    source_edit_ids: [first]
+  });
 
   const third = add(7, 8);
   await run(third);
@@ -360,4 +373,183 @@ it("lands a result from the generation row after a reload", async () => {
     result_asset_id: "fitted-raw"
   });
   expect(useClipEditJobStore.getState().jobs).toEqual({});
+});
+
+const fail = (index: number, message: string): void => {
+  const { request_id } = sent()[index];
+  handlers.get(request_id)?.({
+    type: "rpc_response",
+    request_id,
+    error: { message }
+  });
+};
+
+const cancelled = (): string[] =>
+  send.mock.calls
+    .map(([message]) => message)
+    .filter((message) => message.command === "cancel_generation")
+    .flatMap((message) => message.data.request_ids);
+
+/** A reload, or another browser: the document stays, the local jobs do not. */
+const forgetJobs = (): void => {
+  __resetClipEditJobsForTests();
+  handlers.clear();
+};
+
+const ageRun = (editId: string): void => {
+  useStoryboardStore.getState().setShotClipEdits(BOARD, SHOT, (edits) =>
+    edits.map((e) =>
+      e.id === editId && e.run
+        ? {
+            ...e,
+            run: { ...e.run, started_at: "2026-01-01T00:00:00.000Z" }
+          }
+        : e
+    )
+  );
+};
+
+const ready = async (editId: string, index: number): Promise<void> => {
+  await run(editId);
+  await reply(index, `raw-${index}`);
+};
+
+it("keeps the earlier result while a retry runs, and when it fails", async () => {
+  const id = add(2, 4);
+  await ready(id, 0);
+  await run(id);
+  expect(edit(id)).toMatchObject({
+    status: "rendering",
+    result_asset_id: "fitted-raw-0"
+  });
+  fail(1, "Provider said no");
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-0",
+    failure_reason: "Provider said no"
+  });
+  expect(edit(id).run).toBeUndefined();
+});
+
+it("keeps the earlier result when a retry is stopped", async () => {
+  const id = add(2, 4);
+  await ready(id, 0);
+  await run(id);
+  stopClipEdit(target, id);
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-0",
+    failure_reason: CLIP_EDIT_STOPPED
+  });
+  expect(cancelled()).toEqual([sent()[1].request_id]);
+  await reply(1, "late");
+  expect(edit(id).result_asset_id).toBe("fitted-raw-0");
+});
+
+it("drops the result when the range changes", async () => {
+  const id = add(2, 4);
+  await ready(id, 0);
+  changeClipEdit(target, id, { end_seconds: 5 });
+  expect(edit(id)).toMatchObject({ status: "open", result_asset_id: null });
+});
+
+it("repeats only the fit after a failed one", async () => {
+  mockFit.mockRejectedValueOnce(new Error("Server restarted"));
+  const id = add(2, 4);
+  await ready(id, 0);
+  expect(edit(id)).toMatchObject({
+    status: "failed",
+    failure_reason: "Server restarted",
+    run: {
+      raw_asset_id: "raw-0",
+      slice_seconds: 2,
+      offset_seconds: 0,
+      range_seconds: 2
+    }
+  });
+
+  await finishClipEdit(target, id);
+
+  expect(sent()).toHaveLength(1);
+  expect(mockFit).toHaveBeenLastCalledWith(
+    expect.objectContaining({ assetId: "raw-0", durationSeconds: 2 })
+  );
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-0"
+  });
+  expect(edit(id).run).toBeUndefined();
+});
+
+it("recovers a run from the edit when the local job is gone", async () => {
+  const id = add(2, 4);
+  await run(id);
+  const { request_id } = sent()[0];
+  forgetJobs();
+  mockLookup.mockResolvedValue(
+    new Map([[request_id, { status: "completed", assetIds: ["raw"] }]])
+  );
+
+  await reattachClipEditJobs(BOARD);
+
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw"
+  });
+});
+
+it("shows a run with no record anywhere as stopped", async () => {
+  const id = add(2, 4);
+  await run(id);
+  forgetJobs();
+  ageRun(id);
+  mockLookup.mockResolvedValue(new Map());
+
+  await reattachClipEditJobs(BOARD);
+
+  expect(edit(id)).toMatchObject({
+    status: "failed",
+    failure_reason: CLIP_EDIT_STOPPED
+  });
+  expect(useClipEditJobStore.getState().jobs).toEqual({});
+});
+
+it("leaves a run rendering when the server cannot be asked", async () => {
+  const id = add(2, 4);
+  await run(id);
+  forgetJobs();
+  ageRun(id);
+  mockLookup.mockImplementation(async (_ids, onFailure) => {
+    onFailure?.();
+    return new Map();
+  });
+
+  await reattachClipEditJobs(BOARD);
+
+  expect(edit(id).status).toBe("rendering");
+});
+
+it("warns when a result would hide or still shows another kept edit", async () => {
+  const conflict = (editId: string) =>
+    clipEditOverlapConflict(shot().clip_edits ?? [], edit(editId));
+  const a = add(2, 4);
+  await ready(a, 0);
+  const b = add(3, 5);
+  await ready(b, 1);
+  expect(conflict(b)).toBeNull();
+
+  await keepClipEdit(target, a, 10);
+  expect(conflict(a)).toBeNull();
+  expect(conflict(b)).toEqual({ covers: [a], removed: [] });
+
+  // Keep stays possible, and the warning with it.
+  await keepClipEdit(target, b, 10);
+  expect(conflict(b)).toEqual({ covers: [a], removed: [] });
+  expect(conflict(a)).toBeNull();
+
+  const c = add(2.5, 3.5);
+  await ready(c, 2);
+  expect(conflict(c)).toBeNull();
+  await discardClipEdit(target, a, 10);
+  expect(conflict(c)).toEqual({ covers: [], removed: [a] });
 });

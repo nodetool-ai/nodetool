@@ -12,6 +12,7 @@ import {
   type ClipComposition,
   type ClipEdit,
   type ClipEditMark,
+  type ClipEditRun,
   type ClipEditSegment
 } from "./clip-edits.js";
 
@@ -93,6 +94,94 @@ export const overlapsKeptEdit = (
   keptClipEdits(edits, baseAssetId).some(
     (edit) => edit.id !== editId && overlaps(edit, range)
   );
+
+/** `failure_reason` of a run the creator stopped, or that was lost. */
+export const CLIP_EDIT_STOPPED = "Stopped.";
+
+/** The kept edits under `range`: what a source cut there must hold. */
+export const overlappingKeptEditIds = (
+  edits: readonly ClipEdit[],
+  baseAssetId: string,
+  range: Range,
+  editId: string
+): string[] =>
+  keptClipEdits(edits, baseAssetId)
+    .filter((edit) => edit.id !== editId && overlaps(edit, range))
+    .map((edit) => edit.id);
+
+/**
+ * What an edit's result was made without, or with too much of:
+ * - `covers`: kept edits it would hide, because its source did not hold them;
+ * - `removed`: edits its source held that are no longer kept, so it still
+ *   shows their change.
+ * Null when the result matches the kept edits, or there is no result.
+ */
+export const clipEditOverlapConflict = (
+  edits: readonly ClipEdit[],
+  edit: ClipEdit
+): { covers: string[]; removed: string[] } | null => {
+  if (
+    !edit.result_asset_id ||
+    (edit.status !== "ready" && edit.status !== "kept")
+  ) {
+    return null;
+  }
+  // A kept edit covers only what is under it; a later one checks itself.
+  const index = edits.findIndex((candidate) => candidate.id === edit.id);
+  const under =
+    edit.status === "kept" && index >= 0 ? edits.slice(0, index) : edits;
+  const held = edit.source_edit_ids ?? [];
+  const covers = overlappingKeptEditIds(
+    under,
+    edit.base_asset_id,
+    edit,
+    edit.id
+  ).filter((id) => !held.includes(id));
+  const kept = new Set(
+    keptClipEdits(edits, edit.base_asset_id).map((candidate) => candidate.id)
+  );
+  const removed = held.filter((id) => !kept.has(id));
+  return covers.length > 0 || removed.length > 0 ? { covers, removed } : null;
+};
+
+/** Whether a paid answer waits for the free fit step. */
+export const clipEditAwaitsFit = (
+  edit: Pick<ClipEdit, "status" | "run">
+): boolean =>
+  edit.status !== "rendering" && Boolean(edit.run?.raw_asset_id);
+
+/**
+ * A run that ended without a result. An earlier result stays, and so does a
+ * paid answer that only needs fitting.
+ */
+export const endedClipEditRun = (
+  edit: Pick<ClipEdit, "result_asset_id" | "run">,
+  reason: string
+): Partial<ClipEdit> => ({
+  status: edit.result_asset_id ? "ready" : "failed",
+  failure_reason: reason,
+  run: edit.run?.raw_asset_id ? edit.run : undefined
+});
+
+/** The fitted result of a run replaces the earlier one. */
+export const landedClipEditRun = (
+  run: ClipEditRun,
+  resultAssetId: string
+): Partial<ClipEdit> => ({
+  status: "ready",
+  result_asset_id: resultAssetId,
+  source_asset_id: run.source_asset_id,
+  source_edit_ids: run.source_edit_ids,
+  run: undefined,
+  failure_reason: undefined
+});
+
+/** Whether the run that `requestId` started is still the one awaited. */
+export const awaitsClipEditRun = (
+  edit: Pick<ClipEdit, "status" | "run"> | undefined,
+  requestId: string
+): boolean =>
+  edit?.status === "rendering" && edit.run?.request_id === requestId;
 
 export const clipCompositionOf = (
   edits: readonly ClipEdit[],
