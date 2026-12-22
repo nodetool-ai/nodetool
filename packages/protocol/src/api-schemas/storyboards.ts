@@ -7,7 +7,7 @@ import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 import { cameraFromSentence, screenplayReferences, shotGraphicsElements } from "../schema-rules/storyboards.js";
 import { cameraPresetIdsSchema } from "../creative.js";
 import type { Screenplay, Shot, StoryboardBeat } from "../creative.js";
-import { SCENE_CLIP_MAX_SHOTS, SCENE_CLIP_MIN_SHOTS } from "../one-take.js";
+import { SCENE_CLIP_MAX_SHOTS } from "../one-take.js";
 import {
   creativeContext,
   productionRequirement,
@@ -644,12 +644,13 @@ export const oneTakeDirection = z.object({
 export type OneTakeDirectionSchema = z.infer<typeof oneTakeDirection>;
 
 // Mirrors `SceneClipDirection` in `one-take.ts`: a run of 2 to 5 consecutive
-// shots rendered as one clip.
+// shots rendered as one clip. A one-shot entry renders nothing: it keeps that
+// shot out of automatic groups (`scene-clip-groups.ts`).
 export const sceneClipDirection = oneTakeDirection.extend({
   id: z.string(),
   shot_ids: z
     .array(z.string())
-    .min(SCENE_CLIP_MIN_SHOTS)
+    .min(1)
     .max(SCENE_CLIP_MAX_SHOTS),
   reference_shot_ids: z.array(z.string()).nullable().optional(),
   reference_entity_ids: z.array(z.string()).nullable().optional()

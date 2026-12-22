@@ -35,7 +35,11 @@ import {
   mediaEditTakeMetadata,
   withResolvedMediaEditReferences
 } from "@nodetool-ai/timeline";
-import { currentRenderInputs, stampRenderInputs } from "@nodetool-ai/protocol";
+import {
+  clipCoveragePatches,
+  currentRenderInputs,
+  stampRenderInputs
+} from "@nodetool-ai/protocol";
 import {
   globalWebSocketManager,
   type WebSocketMessage
@@ -1241,55 +1245,8 @@ export const coveringOneTakeJob = (
       job.oneTake?.steps.some((step) => step.shot_id === shotId) === true
   );
 
-/**
- * The shot patches that split a landed one-take or scene clip back onto the
- * board. The owning shot keeps the clip and drops any coverage of its own.
- * Every other shot in `steps` names the owner with its window and gives up
- * its selected clip, because a shot with a clip of its own never plays its
- * coverage. Its takes stay in `clip_versions`.
- *
- * A shot outside `steps` that was covered by one of the run's shots loses
- * that coverage: the owner's old clip was replaced, and any other shot in
- * the run no longer has a clip to cut from. Without this, rendering shots
- * 3-4 as a scene clip would leave shot 5 playing a window of a clip that no
- * longer contains it.
- */
-export const oneTakeCoveragePatches = (
-  shots: readonly Shot[],
-  ownerShotId: string,
-  steps: readonly OneTakeStep[]
-): Array<{ shotId: string; patch: Partial<Shot> }> => {
-  const runIds = new Set([ownerShotId, ...steps.map((step) => step.shot_id)]);
-  const patches: Array<{ shotId: string; patch: Partial<Shot> }> = [];
-  if (shots.find((shot) => shot.id === ownerShotId)?.covered_by) {
-    patches.push({ shotId: ownerShotId, patch: { covered_by: null } });
-  }
-  for (const step of steps) {
-    const shot = shots.find((candidate) => candidate.id === step.shot_id);
-    if (!shot || shot.id === ownerShotId) {
-      continue;
-    }
-    const patch: Partial<Shot> = {
-      covered_by: {
-        shot_id: ownerShotId,
-        start_seconds: step.start_seconds,
-        end_seconds: step.end_seconds
-      }
-    };
-    if (shot.clip) {
-      patch.clip = null;
-      patch.clip_versions = shot.clip_versions ?? [shot.clip];
-    }
-    patches.push({ shotId: shot.id, patch });
-  }
-  for (const shot of shots) {
-    const coveringId = shot.covered_by?.shot_id;
-    if (coveringId && !runIds.has(shot.id) && runIds.has(coveringId)) {
-      patches.push({ shotId: shot.id, patch: { covered_by: null } });
-    }
-  }
-  return patches;
-};
+/** The shot patches that split a landed one take or scene clip onto the board. */
+export const oneTakeCoveragePatches = clipCoveragePatches;
 
 const coverBoardWithOneTake = (
   boardId: string,
