@@ -37,6 +37,7 @@ skill for the spine.
 
 | The structure question | Skill |
 |---|---|
+| What the conflict is, how the hook opens, where a person or product changes, for any film type | `/film-story-structure` |
 | Ad beats: hook, escalation, timecodes, VO discipline | `/commercial-beat-sheet` |
 | A product page URL in, a finished cut and its cost out | `/launch-commercial` |
 | A 30–120s explanation with a claim per beat | `/explainer-storyboard` |

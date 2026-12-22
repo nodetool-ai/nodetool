@@ -1,6 +1,6 @@
 ---
 name: film-story-structure
-description: "Write or repair the story under a film before any image is made: find the conflict, choose a narrative form, build beats that each change something, write the emotional turn, then break beats into shots. Use when turning an idea into a script, beat sheet or concept options for a scene, short film, ad, social video, documentary or brand film, on a storyboard or a canvas, or when a script or board looks good but feels flat, has no stakes, or reads as a list of events."
+description: "Write or repair the story under a film before any image is made: find the conflict, choose a narrative form, tie the hook to the character's normal state, build beats that each change something, write the emotional turn, then break beats into shots that frame and hold the reaction. Use when turning an idea into a script, beat sheet or concept options for a scene, short film, ad, social video, documentary or brand film, on a storyboard or a canvas, or when a script or board looks good but feels flat, has no stakes, or reads as a list of events."
 ---
 
 # Story structure → beats and shots
@@ -32,6 +32,9 @@ When a later pass exposes a story problem, go back and fix it there.
 
 ## Pass 1: concept
 
+Work from the user's prompt. Its material sets the film type, the tone, the base
+pace and how the camera behaves. Do not lay a house style over it.
+
 Write three lines:
 
 - **Conflict**: who or what wants something, and what stands in the way. It
@@ -48,13 +51,15 @@ Write three lines:
 | In medias res | The situation explains itself, or the runtime is very short |
 | Parallel | Two worlds, forces or times say more side by side |
 
-If the idea has no conflict, offer two or three that fit it and let the user
+If the prompt holds no conflict, offer two or three that fit it and let the user
 choose. If the user asked you to decide, choose one and say why.
 
 Some pieces run on something else: a mood film on tension or contrast, a
 product film on curiosity about how a thing works. That is a valid choice.
-Name the engine and the change, and do not invent a villain. In a documentary,
-use only conflict and quotes that the material contains.
+Name the engine and the change, and do not invent a villain. When a product or a
+process is at the centre, run the same line without a person: starting state, a
+concrete test, an effect the viewer can see. In a documentary, use only conflict
+and quotes that the material contains.
 
 ## Pass 2: beats
 
@@ -71,20 +76,43 @@ Sound:        The hum stops before the door moves.
 **Link test.** Join each beat to the one before it with THEREFORE or BUT. If only
 AND THEN fits, the beat is decoration: cut it, merge it, or give it a cause.
 
+**Opening.** Keep the hook the format asks for, and tie it to the **before**:
+what the person is doing, and how they feel about it, while things are still
+normal. There are two ways in:
+
+- Start the hook inside the before, with the first disturbance already in it.
+- Start the hook on a sharp moment of the conflict, then cut straight back to
+  the before.
+
+Keep the before short and specific. One action in one place can be enough. The
+viewer measures every later change against it.
+
+**Pressure.** The conflict has to force the person to act. They hesitate, hit a
+limit, lose control for a moment, look for a way out, or change their approach on
+purpose. If they only watch the problem, there is no reaction to film.
+
 **Turn.** When a person carries the film, write the moment the feeling
 changes, not only the two states around it:
 
 1. They still act from the first feeling.
 2. Something lands, and that behaviour stops working.
 3. The break: a short, physical, visible interruption. A hand stops halfway.
-4. New behaviour comes out of the break.
+4. New behaviour comes out of the break. Stay with them long enough to see it.
 
 "She is calm, then scared" skips steps 2 and 3. One film needs one or two
 turns of this weight, not one per beat.
 
 ## Pass 3: shots
 
-Give each beat one to four shots. Choose how the viewer meets the event:
+Give each beat one to four shots. Let the camera follow the pressure:
+
+| Part | Frame |
+|---|---|
+| Before | Wide or medium wide. Person, place and normal state in one look |
+| Conflict | Size, angle or movement changes as the pressure grows. The cause (a detail, a sound, another person) and the action each read clearly |
+| Reaction | Medium close-up to a loose close-up. The face and every change in it are visible, and shoulders, posture, light and some of the place stay in frame |
+
+Then choose how the viewer meets the event. Let the moment decide the order:
 
 | Order | Effect |
 |---|---|
@@ -96,7 +124,12 @@ Give each beat one to four shots. Choose how the viewer meets the event:
 
 - Change size or angle between neighbouring shots unless the repeat has a
   purpose. Put that purpose in the shot's `notes`.
-- Protect the turn. It gets the closest or the longest shot, or both.
+- Protect the turn. Frame it as a reaction and hold it until the change is
+  complete. An extreme close-up loses the posture and the place, so keep it for
+  a detail.
+- Change the pace inside the film. Cut tighter, or move person and camera more,
+  as the conflict tightens. Then stop for the reaction. A fast piece needs that
+  hold too, so give the shot the `duration_seconds` for it.
 - Let sound lead or trail the cut: a sound before its picture warns, a line
   held over a reaction gives it meaning. Silence before the turn is a cue.
 - Write what the camera and microphone record. Feelings go in `notes`.
@@ -118,12 +151,19 @@ can choose to render anyway.
 ## Check the story
 
 1. Can the conflict, or the named engine, be said in one sentence?
-2. Does every beat change something, linked by THEREFORE or BUT?
-3. Is the turn a visible physical moment?
-4. Would the film lose something in plain chronological order? If not, use it.
-5. Do neighbouring shots differ, or repeat on purpose?
-6. Do script, references and stills agree on place, props, wardrobe and light?
+2. Does the hook lead into the conflict, and does the before make the starting
+   state clear?
+3. Does the pressure force the person to act, or do they only watch?
+4. Does every beat change something, linked by THEREFORE or BUT?
+5. Is the turn a visible physical moment? Is the face readable in a medium
+   close-up to loose close-up, and is the shot long enough for the change?
+6. Would the film lose something in plain chronological order? If not, use it.
+7. Do neighbouring shots differ, or repeat on purpose?
+8. Do script, references and stills agree on place, props, wardrobe and light?
    Look at the stills to answer this. Do not trust the prompt.
+
+In a film without a person, ask 3 and 5 of the subject: is it put to a concrete
+test, and is the effect visible for long enough?
 
 Report only real problems, and quote the evidence: "Shot 2 says desk lamp, the
 still shows a bedside lamp." If nothing fails, say so in one line. Do not
@@ -149,7 +189,7 @@ invent a weakness to look balanced, and do not praise your own options.
 
 Idea: *A woman does laundry at night. A washer opens by itself.*
 
-**Before.** She loads a washer. She waits. The door opens. Foam spills. The
+**First draft.** She loads a washer. She waits. The door opens. Foam spills. The
 room floods. Every link is AND THEN, and she only watches.
 
 **Concept.** Conflict: she wants to finish and leave, and the machine will not
@@ -160,11 +200,15 @@ because each attempt to regain control makes it worse.
 
 | Beat | What happens | Changes | Link |
 |---|---|---|---|
-| 1 Routine | She folds in exact quarters while one washer runs | — → control | |
+| 1 Routine | She folds in exact quarters while one washer runs. Behind her, the latch of an empty one clicks | — → control | |
 | 2 The door | An empty washer swings open behind her | control → doubt | BUT |
 | 3 The fix | She shuts it, hard, and goes back to folding | doubt → forced control | THEREFORE |
 | 4 The turn | It opens again, and foam reaches her shoe | forced control → fear | BUT |
 | 5 The exit | She leaves the laundry and backs to the street door. It is locked | fear → trapped | THEREFORE, BUT |
+
+**The opening, beat 1.** The hook starts inside the before. The exact folding
+shows who she is tonight, and the click is the first disturbance. The viewer
+hears it before she does.
 
 **The turn, beat 4.** She keeps folding, faster. The hum stops. Her hands stop
 with the sleeve half folded. She does not turn around. She looks down at her
@@ -175,7 +219,7 @@ shoe, then lets go of the shirt.
 | Shot | `camera.framing` | `motion` | `notes` |
 |---|---|---|---|
 | 4a | close-up, hands | She folds two sleeves fast. On the third, her hands stop halfway | Sound leads: the hum cuts out before the hands stop |
-| 4b | medium close-up | She holds still for three seconds, then looks down once | Held on purpose. This is the turn |
+| 4b | medium close-up | She holds still for three seconds, then looks down once | Held on purpose. This is the turn. Her shoulders and the row of washers stay in frame |
 | 4c | low insert, floor | Foam slides around her shoe and keeps moving | Cause after reaction |
 
 The reaction comes first, so the viewer waits with her to learn what she heard.
