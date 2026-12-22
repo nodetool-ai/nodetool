@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "请为这些镜头渲染静帧，或为角色或场景添加参考图像。",
     "protected": "此场景片段中的镜头保护其源素材。",
     "batchSceneClips_one": "{{count}} 个场景片段",
     "batchSceneClips_other": "{{count}} 个场景片段",

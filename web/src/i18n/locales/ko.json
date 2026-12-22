@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "이 숏의 스틸을 렌더링하거나 출연자 또는 장소에 참조 이미지를 추가하세요.",
     "protected": "이 장면 클립의 샷은 원본 자산을 보호합니다.",
     "batchSceneClips_one": "장면 클립 {{count}}개",
     "batchSceneClips_other": "장면 클립 {{count}}개",

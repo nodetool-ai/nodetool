@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Render stills voor deze shots, of geef een personage of locatie een referentiebeeld.",
     "protected": "Een shot in deze scèneclip beschermt zijn bronbestanden.",
     "batchSceneClips_one": "{{count}} scèneclip",
     "batchSceneClips_other": "{{count}} scèneclips",

@@ -1,6 +1,11 @@
-import type { Entity, Shot } from "@nodetool-ai/protocol";
+import {
+  SCENE_CLIP_NO_IMAGE_BLOCKER,
+  type Entity,
+  type Shot
+} from "@nodetool-ai/protocol";
 
 import { planSceneClipBatch } from "../sceneClipBatch";
+import { planSceneClip } from "../useRenderSceneClip";
 import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
 
 jest.mock("../../../utils/modelUnitPricing", () => ({
@@ -102,5 +107,64 @@ describe("planSceneClipBatch", () => {
     });
     expect(batch.render).toEqual([]);
     expect(batch.blocked).toEqual([]);
+  });
+
+  const still = (id: string): Partial<Shot> => ({
+    keyframe: { type: "image", asset_id: `still-${id}` }
+  });
+  const stillShots = () => [shot("a", 0, still("a")), shot("b", 1, still("b"))];
+  const references = (batch: ReturnType<typeof plan>) =>
+    planSceneClip(
+      board(stillShots()),
+      batch.render[0].send,
+      []
+    )?.compiled.references.map((reference) => reference.asset_id);
+
+  it("sends the stills when no entity has an image and nothing is chosen", () => {
+    const batch = plan(stillShots(), { library: [] });
+    expect(batch.blocked).toEqual([]);
+    expect(references(batch)).toEqual(["still-a", "still-b"]);
+  });
+
+  it("sends the entity images when the run has them", () => {
+    const batch = plan(stillShots());
+    expect(
+      planSceneClip(
+        board(stillShots()),
+        batch.render[0].send,
+        [hero]
+      )?.compiled.references.map((reference) => reference.asset_id)
+    ).toEqual(["hero-image"]);
+  });
+
+  it("keeps an explicit entities choice blocked", () => {
+    const shots = stillShots();
+    const batch = plan(shots, {
+      library: [],
+      board: {
+        ...board(shots),
+        sceneClips: [
+          {
+            id: "s",
+            prompt: "",
+            shot_ids: ["a", "b"],
+            reference_source: "entities"
+          }
+        ]
+      }
+    });
+    expect(batch.blocked[0].blockers).toEqual([
+      "Give an entity on the board a reference image first."
+    ]);
+  });
+
+  it("names both ways out when there is no image at all", () => {
+    const batch = plan([shot("a", 0), shot("b", 1)], { library: [] });
+    expect(batch.blocked[0].blockers).toEqual([SCENE_CLIP_NO_IMAGE_BLOCKER]);
+  });
+
+  it("decides no fallback before the library has loaded", () => {
+    const batch = plan(stillShots(), { library: undefined });
+    expect(batch.render).toEqual([]);
   });
 });

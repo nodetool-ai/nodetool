@@ -583,8 +583,9 @@ export const renderStoryboardSceneClipsSpec: CapabilitySpec = {
     "name its shots in `targets`. The first shot gets the clip and the others " +
     "are covered by their time window in it. The answer lists blocked groups " +
     "and `single_shot_ids`, which need render_storyboard_clips. Reference " +
-    "images are the board's entity images unless the board says stills. Each " +
-    "render costs money: use dry_run to see the groups first.",
+    "images are the board's entity images, or the shot stills when no entity " +
+    "has one, unless a source was chosen. Each render costs money: use " +
+    "dry_run to see the groups first.",
   inputSchema: RENDER_SCENE_CLIPS_SCHEMA,
   category: "write",
   userMessage: (params) =>

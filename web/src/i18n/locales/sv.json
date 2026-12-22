@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Rendera stillbilder för de här tagningarna, eller ge en rollfigur eller plats en referensbild.",
     "protected": "En tagning i det här scenklippet skyddar sina källfiler.",
     "batchSceneClips_one": "{{count}} scenklipp",
     "batchSceneClips_other": "{{count}} scenklipp",

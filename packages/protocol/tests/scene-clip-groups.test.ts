@@ -3,9 +3,10 @@ import {
   SCENE_CLIP_PROTECTED_ISSUE,
   clipCoveragePatches,
   sceneClipDurationFor,
-  sceneClipGroups
+  sceneClipGroups,
+  sceneClipReferenceSource
 } from "../src/scene-clip-groups.js";
-import type { Shot } from "../src/creative.js";
+import type { Entity, Shot } from "../src/creative.js";
 
 const shot = (id: string, index: number, patch: Partial<Shot> = {}): Shot => ({
   type: "shot",
@@ -154,5 +155,48 @@ describe("clipCoveragePatches", () => {
       covered_by: { shot_id: "s0", start_seconds: 3, end_seconds: 6 }
     });
     expect(patches[1].patch).toEqual({ covered_by: null });
+  });
+});
+
+describe("sceneClipReferenceSource", () => {
+  const run: Shot[] = ["a", "b"].map((id, index) => ({
+    type: "shot",
+    id,
+    index,
+    action: "Mira waves",
+    status: "planned",
+    keyframe: { type: "image", asset_id: `still-${id}` }
+  }));
+  const entity = (images: number): Entity => ({
+    type: "entity",
+    id: "e1",
+    kind: "character",
+    name: "Mira",
+    descriptor: "",
+    tags: [],
+    reference_images: images
+      ? [{ type: "image", asset_id: "portrait" }]
+      : []
+  });
+
+  it("falls back to stills when the entities give no image", () => {
+    expect(sceneClipReferenceSource(run, {}, [])).toBe("stills");
+    expect(sceneClipReferenceSource(run, {}, [entity(0)])).toBe("stills");
+  });
+
+  it("keeps the default when an entity has an image", () => {
+    expect(sceneClipReferenceSource(run, {}, [entity(1)])).toBeNull();
+  });
+
+  it("leaves a choice alone", () => {
+    expect(
+      sceneClipReferenceSource(run, { reference_source: "entities" }, [])
+    ).toBe("entities");
+    expect(
+      sceneClipReferenceSource(run, { reference_shot_ids: ["a"] }, [])
+    ).toBeNull();
+    expect(
+      sceneClipReferenceSource(run, { reference_entity_ids: [] }, [])
+    ).toBeNull();
   });
 });

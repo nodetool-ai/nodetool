@@ -3518,7 +3518,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "render_storyboard_scene_clips",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "00b71cf925d9",
+    contract: "9313c85b0c22",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboard-scene-clips.test.ts",

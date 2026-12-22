@@ -24306,6 +24306,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "أنشئ صورًا ثابتة لهذه اللقطات، أو أضف صورة مرجعية إلى شخصية أو موقع.",
     "protected": "إحدى لقطات مقطع المشهد هذا تحمي ملفاتها المصدرية.",
     "batchSceneClips_one": "مقاطع المشاهد: {{count}}",
     "batchSceneClips_other": "مقاطع المشاهد: {{count}}",

@@ -24,7 +24,7 @@ import {
   planSceneClip,
   resolveSceneClipSettings,
   sceneClipBlockers,
-  sceneClipCast
+  sceneClipPlanEntities
 } from "./useRenderSceneClip";
 import { oneTakeMaxSeconds, type OneTakeCatalogModel } from "./useRenderOneTake";
 
@@ -119,7 +119,11 @@ export function planSceneClipBatch(input: SceneClipBatchInput): SceneClipBatch {
       offered.catalogModel?.durations
     );
     const settings = resolveSceneClipSettings(board, send, catalog, remembered);
-    const plan = planSceneClip(board, send, sceneClipCast(board, send, library));
+    const plan = planSceneClip(
+      board,
+      send,
+      sceneClipPlanEntities(board, send, library)
+    );
     const blockers = sceneClipBlockers(board, send, plan, settings);
     if (blockers.length > 0 || !plan || !settings.model) {
       batch.blocked.push({ group, blockers });

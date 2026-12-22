@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "इन शॉट के स्टिल रेंडर करें, या किसी पात्र या स्थान को संदर्भ छवि दें।",
     "protected": "इस दृश्य क्लिप का एक शॉट अपनी स्रोत फ़ाइलें सुरक्षित रखता है।",
     "batchSceneClips_one": "{{count}} दृश्य क्लिप",
     "batchSceneClips_other": "{{count}} दृश्य क्लिप",

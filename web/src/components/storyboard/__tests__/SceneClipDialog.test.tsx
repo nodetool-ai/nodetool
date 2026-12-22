@@ -220,13 +220,33 @@ describe("SceneClipDialog", () => {
     );
   });
 
-  it("sends no stills when the board sets no reference source", () => {
+  it("sends no stills by default when the cast has an image", () => {
+    mockEntities = [
+      // SAFETY: the dialog reads only the entity's id, kind, name and reference_images.
+      {
+        id: "loc-1",
+        kind: "location",
+        name: "Rooftop",
+        reference_images: [{ asset_id: "loc-image" }]
+      } as unknown as Entity
+    ];
+    useStoryboardStore.getState().setEntityIds(BOARD, ["loc-1"]);
     useStoryboardStore.getState().setOneTake(BOARD, { prompt: "" });
     renderDialog();
     expect(screen.getByTestId("scene-clip-still-s2")).toHaveAttribute(
       "aria-pressed",
       "false"
     );
+  });
+
+  it("shows the stills as chosen when nothing is set and no entity has an image", () => {
+    useStoryboardStore.getState().setOneTake(BOARD, { prompt: "" });
+    renderDialog();
+    expect(screen.getByTestId("scene-clip-still-s2")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: /^Render/ })).toBeEnabled();
   });
 
   it("offers no prompt field", () => {

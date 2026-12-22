@@ -11,7 +11,11 @@ import {
   compileSceneClip,
   sceneClipDurationFor,
   sceneClipGroups,
-  sceneClipStatus
+  sceneClipReferenceChosen,
+  sceneClipReferenceSource,
+  sceneClipRun,
+  sceneClipStatus,
+  SCENE_CLIP_NO_IMAGE_BLOCKER
 } from "@nodetool-ai/protocol";
 import type {
   ClipVersion,
@@ -372,20 +376,29 @@ export function createRenderStoryboardSceneClips(
           prompt: "",
           shot_ids: group.shot_ids
         };
-        const direction: SceneClipDirection = {
+        const choice: SceneClipDirection = {
           ...base,
           reference_source:
             base.reference_source ?? doc.one_take?.reference_source ?? null
+        };
+        const cast = library.filter(
+          (entity) =>
+            (doc.entityIds ?? []).includes(entity.id) ||
+            choice.reference_entity_ids?.includes(entity.id)
+        );
+        const direction: SceneClipDirection = {
+          ...choice,
+          reference_source: sceneClipReferenceSource(
+            sceneClipRun(doc.shots, choice.shot_ids).shots,
+            choice,
+            cast
+          )
         };
         const compileWith = (duration: number | null): CompiledOneTake =>
           compileSceneClip(
             doc.shots,
             { ...direction, duration_seconds: duration },
-            library.filter(
-              (entity) =>
-                (doc.entityIds ?? []).includes(entity.id) ||
-                direction.reference_entity_ids?.includes(entity.id)
-            ),
+            cast,
             {
               scenes: doc.screenplay?.scenes,
               style: doc.style
@@ -401,9 +414,11 @@ export function createRenderStoryboardSceneClips(
         const count = compiled.references.length;
         if (count === 0) {
           blockers.push(
-            compiled.reference_source === "entities"
-              ? "Give an entity on the board a reference image first."
-              : "Render a still for at least one shot."
+            !sceneClipReferenceChosen(choice)
+              ? SCENE_CLIP_NO_IMAGE_BLOCKER
+              : compiled.reference_source === "entities"
+                ? "Give an entity on the board a reference image first."
+                : "Render a still for at least one shot."
           );
         } else if (count > MAX_REFERENCE_IMAGES) {
           blockers.push(

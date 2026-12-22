@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Render stills for these shots, or give a cast or location entry a reference image.",
     "protected": "A shot in this scene clip protects its source assets.",
     "batchSceneClips_one": "{{count}} scene clip",
     "batchSceneClips_other": "{{count}} scene clips",

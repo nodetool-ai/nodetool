@@ -4,7 +4,10 @@
  */
 
 import type { TFunction } from "i18next";
-import { SCENE_CLIP_PROTECTED_ISSUE } from "@nodetool-ai/protocol";
+import {
+  SCENE_CLIP_NO_IMAGE_BLOCKER,
+  SCENE_CLIP_PROTECTED_ISSUE
+} from "@nodetool-ai/protocol";
 
 import { SCENE_CLIP_NO_REFERENCE_BLOCKER } from "../../hooks/storyboard/useRenderSceneClip";
 
@@ -36,6 +39,9 @@ export const sceneClipBlockerText = (
   }
   if (blocker === "Give an entity on the board a reference image first.") {
     return t("screens4_14.storyboard.sceneClip.blockers.addEntityImage");
+  }
+  if (blocker === SCENE_CLIP_NO_IMAGE_BLOCKER) {
+    return t("sceneClipBracket.noImages");
   }
   if (blocker === SCENE_CLIP_PROTECTED_ISSUE) {
     return t("sceneClipBracket.protected");

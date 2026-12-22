@@ -23265,6 +23265,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Générez les images fixes de ces plans ou ajoutez une image de référence à un personnage ou un lieu.",
     "protected": "Un plan de ce clip de scène protège ses fichiers source.",
     "batchSceneClips_one": "{{count}} clip de scène",
     "batchSceneClips_other": "{{count}} clips de scène",

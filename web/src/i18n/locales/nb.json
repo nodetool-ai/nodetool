@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Render stillbilder for disse innstillingene, eller gi en rollefigur eller et sted et referansebilde.",
     "protected": "En innstilling i dette sceneklippet beskytter kildefilene sine.",
     "batchSceneClips_one": "{{count}} sceneklipp",
     "batchSceneClips_other": "{{count}} sceneklipp",

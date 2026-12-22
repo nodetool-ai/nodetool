@@ -17,9 +17,16 @@ import {
   ONE_TAKE_DEFAULT_SHOT_SECONDS,
   SCENE_CLIP_MAX_SHOTS,
   SCENE_CLIP_MIN_SHOTS,
+  oneTakeReferences,
   sceneClipRun
 } from "./one-take.js";
-import type { OneTakeStep, SceneClipDirection } from "./one-take.js";
+import type {
+  OneTakeDirection,
+  OneTakeReferenceSource,
+  OneTakeStep,
+  SceneClipDirection
+} from "./one-take.js";
+import type { Entity } from "./creative.js";
 import { assertProductionGenerationAllowed } from "./production-authoring.js";
 
 /** The longest group assumed when the video model declares no durations. */
@@ -291,4 +298,42 @@ export const sceneClipStatus = (
     )
     ? "rendered"
     : "planned";
+};
+
+/** Said when a run has neither entity images nor stills to send. */
+export const SCENE_CLIP_NO_IMAGE_BLOCKER =
+  "Render stills for these shots, or give a cast or location entity a reference image.";
+
+type ReferenceChoice = Pick<
+  OneTakeDirection,
+  "reference_source" | "reference_shot_ids" | "reference_entity_ids"
+>;
+
+/** Whether the creator picked a reference source or the images themselves. */
+export const sceneClipReferenceChosen = (choice: ReferenceChoice): boolean =>
+  Boolean(
+    choice.reference_source ||
+      choice.reference_shot_ids ||
+      choice.reference_entity_ids
+  );
+
+/**
+ * The reference source a scene clip sends. With nothing chosen, the run's
+ * stills step in when its entities give no image; otherwise the choice (or the
+ * default, as null) stands.
+ */
+export const sceneClipReferenceSource = (
+  runShots: readonly Shot[],
+  choice: ReferenceChoice,
+  entities: readonly Entity[]
+): OneTakeReferenceSource | null => {
+  if (sceneClipReferenceChosen(choice)) {
+    return choice.reference_source ?? null;
+  }
+  const fromEntities = oneTakeReferences({
+    shots: [...runShots],
+    oneTake: { prompt: "", reference_source: "entities" },
+    entities
+  });
+  return fromEntities.length > 0 ? null : "stills";
 };

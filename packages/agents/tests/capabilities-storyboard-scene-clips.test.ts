@@ -158,10 +158,41 @@ describe("render_storyboard_scene_clips", () => {
     expect(context.runProviderPrediction).not.toHaveBeenCalled();
   });
 
-  it("reports a group it cannot send instead of dropping it", async () => {
-    const board = await makeBoard([shot("s1", 0), shot("s2", 1)], {
-      one_take: undefined
-    });
+  const noChoice = { one_take: undefined };
+  const entitiesChoice = {
+    one_take: { prompt: "", reference_source: "entities" }
+  };
+  const noStill = { keyframe: null, status: "planned" as const };
+
+  it("sends the stills when nothing is chosen and no entity has an image", async () => {
+    const board = await makeBoard([shot("s1", 0), shot("s2", 1)], noChoice);
+    const context = ctx();
+
+    const answer = await render(context, { storyboard_id: board.id });
+
+    expect(answer).toMatchObject({ rendered: 1, blocked: [] });
+  });
+
+  it("keeps an explicit entities choice blocked", async () => {
+    const board = await makeBoard(
+      [shot("s1", 0), shot("s2", 1)],
+      entitiesChoice
+    );
+    const context = ctx();
+
+    const answer = await render(context, { storyboard_id: board.id });
+
+    expect(answer.blocked[0]?.blockers).toEqual([
+      "Give an entity on the board a reference image first."
+    ]);
+    expect(context.runProviderPrediction).not.toHaveBeenCalled();
+  });
+
+  it("names both ways out when there is no image at all", async () => {
+    const board = await makeBoard(
+      [shot("s1", 0, noStill), shot("s2", 1, noStill)],
+      noChoice
+    );
     const context = ctx();
 
     const answer = await render(context, { storyboard_id: board.id });
@@ -169,7 +200,9 @@ describe("render_storyboard_scene_clips", () => {
     expect(answer.blocked).toEqual([
       {
         shot_ids: ["s1", "s2"],
-        blockers: ["Give an entity on the board a reference image first."]
+        blockers: [
+          "Render stills for these shots, or give a cast or location entity a reference image."
+        ]
       }
     ]);
     expect(context.runProviderPrediction).not.toHaveBeenCalled();

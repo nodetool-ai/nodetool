@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Rendere Standbilder für diese Einstellungen oder gib einer Figur oder einem Ort ein Referenzbild.",
     "protected": "Eine Einstellung in diesem Szenenclip schützt ihre Quelldateien.",
     "batchSceneClips_one": "{{count}} Szenenclip",
     "batchSceneClips_other": "{{count}} Szenenclips",

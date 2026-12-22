@@ -23612,6 +23612,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Wyrenderuj kadry dla tych ujęć albo dodaj obraz referencyjny postaci lub lokacji.",
     "protected": "Ujęcie w tym klipie sceny chroni swoje pliki źródłowe.",
     "batchSceneClips_one": "{{count}} klip sceny",
     "batchSceneClips_other": "{{count}} klipu sceny",

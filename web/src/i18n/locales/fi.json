@@ -22918,6 +22918,7 @@
     }
   },
   "sceneClipBracket": {
+    "noImages": "Renderöi näille otoksille still-kuvat tai lisää hahmolle tai paikalle viitekuva.",
     "protected": "Tämän kohtausleikkeen otos suojaa lähdetiedostonsa.",
     "batchSceneClips_one": "{{count}} kohtausleike",
     "batchSceneClips_other": "{{count}} kohtausleikettä",
