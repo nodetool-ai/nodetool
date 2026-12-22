@@ -170,7 +170,11 @@ import BoardStyleDialog from "./BoardStyleDialog";
 import EntityStillModelWarning from "./EntityStillModelWarning";
 import SceneHeader from "./SceneHeader";
 import SceneClipControls from "./SceneClipControls";
-import { newSceneClipShotIds, sceneClipsInGroup } from "./sceneClips";
+import {
+  newSceneClipShotIds,
+  sceneClipStatus,
+  sceneClipsInGroup
+} from "./sceneClips";
 import ScriptLinkControl, {
   ScriptLinkNotices,
   useScriptLinkAction
@@ -3002,10 +3006,16 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                                 sceneId={group.sceneId}
                                 sceneShots={group.shots}
                                 boardShots={shots}
-                                clips={
+                                clips={(
                                   sceneClipsByGroup.get(group.sceneId) ??
                                   NO_SCENE_CLIPS
-                                }
+                                ).filter(
+                                  // A bracketed clip says its run and status
+                                  // under the cards, and opens from its menu.
+                                  (clip) =>
+                                    searching ||
+                                    sceneClipStatus(shots, clip) === "broken"
+                                )}
                                 onOpen={openSceneClip}
                               />
                             )
@@ -3035,6 +3045,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                                 caption={captions.card.get(shot.id)}
                                 durationSeconds={durations.get(shot.id)}
                                 inSceneClip={cell !== undefined}
+                                inRenderedSceneClip={cell?.status === "rendered"}
                                 renderContext={renderContext}
                                 selected={selectedShotIdSet.has(shot.id)}
                                 onSelect={handleSelectShot}

@@ -68,6 +68,8 @@ interface ShotCardProps {
   durationSeconds?: number;
   /** The shot is in a scene clip group, whose bracket sits under the card. */
   inSceneClip?: boolean;
+  /** That bracket shows a rendered clip. */
+  inRenderedSceneClip?: boolean;
   /**
    * The board values a version's render record is compared against, for the
    * stale marker on the pill. Passed in from where the board's models, style
@@ -155,6 +157,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
   caption,
   durationSeconds,
   inSceneClip,
+  inRenderedSceneClip,
   renderContext,
   selected,
   onSelect,
@@ -482,6 +485,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
         <ShotStatusPill
           shot={shot}
           renderContext={shotRenderContext}
+          hideCovered={inRenderedSceneClip}
           sx={{
             position: "absolute",
             right: SPACING.md,

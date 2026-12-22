@@ -1266,16 +1266,15 @@ describe("StoryboardBoard scene clips", () => {
     ).toBeInTheDocument();
   });
 
-  it("names a saved scene clip in its header and brackets its cards", () => {
+  it("brackets a saved scene clip's cards in place of a header chip", () => {
     mockShots = [makeShot("s1"), makeShot("s2"), makeShot("s3")];
     boardModels = {
       ...boardModels,
       sceneClips: [{ id: "clip-1", prompt: "", shot_ids: ["s2", "s3"] }]
     };
     renderBoard(jest.fn());
-    expect(
-      screen.getByRole("button", { name: "Open scene clip for Shots 2–3, status: not rendered" })
-    ).toBeInTheDocument();
+    // The bracket says what the header chip said.
+    expect(screen.queryByTestId("scene-clip-button")).not.toBeInTheDocument();
     const tags = screen
       .getAllByTestId("shot-card")
       .map((card) => card.getAttribute("data-scene-clip"));
