@@ -375,22 +375,11 @@ jest.mock("../ShotEditPanel", () => ({
     </div>
   )
 }));
-// The clip editor has its own suite; here only what the board hands it matters.
-jest.mock("../clipEdit", () => ({
-  ClipEditor: (props: {
-    boardId: string;
-    ownerShotId: string;
-    atSeconds?: number;
-    onClose: () => void;
-  }) => (
-    <div
-      data-testid="clip-editor"
-      data-opened={`${props.boardId} ${props.ownerShotId} ${props.atSeconds}`}
-    >
-      <button type="button" onClick={props.onClose}>
-        Close clip
-      </button>
-    </div>
+// The scene clip dialog has its own suite; here only what the board hands it matters.
+jest.mock("../SceneClipDialog", () => ({
+  __esModule: true,
+  default: ({ clip }: { clip: { shot_ids: string[] } }) => (
+    <div data-testid="scene-clip-dialog">{clip.shot_ids.join(" ")}</div>
   )
 }));
 // The real preview mounts the timeline compositor — not viable under jsdom.
@@ -1300,7 +1289,7 @@ describe("StoryboardBoard scene clips", () => {
     expect(screen.getAllByTestId("scene-clip-bracket")).toHaveLength(2);
   });
 
-  const renderedSceneClip = (): void => {
+  it("opens a rendered clip in its scene clip dialog", async () => {
     mockShots = [
       {
         ...makeShot("s1"),
@@ -1317,38 +1306,15 @@ describe("StoryboardBoard scene clips", () => {
       ...boardModels,
       sceneClips: [{ id: "clip-1", prompt: "", shot_ids: ["s1", "s2"] }]
     };
-  };
-
-  it("opens the range editor on the owner's clip at the pressed shot", async () => {
-    renderedSceneClip();
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
     await user.click(
       screen.getByRole("button", { name: "Open clip at shot 2" })
     );
-    expect(await screen.findByTestId("clip-editor")).toHaveAttribute(
-      "data-opened",
-      "board-1 s1 3"
+    expect(await screen.findByTestId("scene-clip-dialog")).toHaveTextContent(
+      "s1 s2"
     );
-
-    await user.click(screen.getByRole("button", { name: "Close clip" }));
-    expect(screen.queryByTestId("clip-editor")).not.toBeInTheDocument();
-  });
-
-  it("does not offer the range editor on a read-only board", async () => {
-    renderedSceneClip();
-    const user = userEvent.setup();
-    render(
-      <ThemeProvider theme={mockTheme}>
-        <StoryboardBoard boardId="board-1" readOnly />
-      </ThemeProvider>
-    );
-
-    await user.click(
-      screen.getByRole("button", { name: "Open clip at shot 2" })
-    );
-    expect(screen.queryByTestId("clip-editor")).not.toBeInTheDocument();
   });
 });
 

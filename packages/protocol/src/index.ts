@@ -48,6 +48,7 @@ export * from "./video-accessories.js";
 export * from "./shot-prompt.js";
 export * from "./one-take.js";
 export * from "./clip-edits.js";
+export * from "./clip-takes.js";
 export * from "./scene-clip-groups.js";
 export * from "./clip-edit-actions.js";
 export * from "./render-record.js";

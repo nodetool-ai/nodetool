@@ -16,7 +16,8 @@ export type CanvasItemType =
   | "slot"
   | "linked"
   | "storyboard-strip"
-  | "storyboard-shot";
+  | "storyboard-shot"
+  | "take";
 
 export type LinkedResourceKind =
   | "asset"
@@ -149,6 +150,21 @@ export interface StoryboardShotItem extends CanvasItemBase {
   reason?: string;
 }
 
+/**
+ * One take of a shot's clip. The take, its notes and which one is in the film
+ * live in the storyboard; this card only names it.
+ */
+export interface TakeItem extends CanvasItemBase {
+  type: "take";
+  storyboardId: string;
+  /** The shot that owns the clip. */
+  shotId: string;
+  /** The rendered take. */
+  assetId?: string;
+  /** `ClipVersion.take.id`, for a card made before its render finished. */
+  takeId?: string;
+}
+
 export type CanvasItem =
   | ImageItem
   | SvgItem
@@ -159,7 +175,8 @@ export type CanvasItem =
   | SlotItem
   | LinkedItem
   | StoryboardStripItem
-  | StoryboardShotItem;
+  | StoryboardShotItem
+  | TakeItem;
 
 export type RelationshipType = "annotation" | "derived_from";
 

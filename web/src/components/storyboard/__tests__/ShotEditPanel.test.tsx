@@ -22,19 +22,6 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
-jest.mock("../clipEdit", () => ({
-  ClipEditor: ({
-    ownerShotId,
-    atSeconds
-  }: {
-    ownerShotId: string;
-    atSeconds?: number;
-  }) => (
-    <div data-testid="clip-editor-stub">
-      {ownerShotId} {atSeconds ?? "start"}
-    </div>
-  )
-}));
 jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
@@ -509,50 +496,6 @@ describe("ShotEditPanel overflow actions", () => {
     expect(generateClipMock).toHaveBeenCalledWith(
       BOARD,
       expect.objectContaining({ action: "A lighthouse at dawn" })
-    );
-  });
-
-  it("opens the range editor from the overflow menu", async () => {
-    seed([
-      baseShot({
-        status: "rendered",
-        clip: { type: "video", uri: "asset://clip-1", asset_id: "clip-1" }
-      })
-    ]);
-    renderPanel();
-
-    await openOverflow();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Edit part of the clip…" })
-    );
-
-    expect(screen.getByTestId("clip-editor-stub")).toHaveTextContent(
-      "shot-1 start"
-    );
-  });
-
-  it("opens the editor on the clip that covers the shot, at its window", async () => {
-    seed([
-      baseShot({
-        status: "rendered",
-        clip: { type: "video", uri: "asset://clip-1", asset_id: "clip-1" }
-      }),
-      baseShot({
-        id: "shot-2",
-        index: 1,
-        status: "rendered",
-        covered_by: { shot_id: "shot-1", start_seconds: 4, end_seconds: 8 }
-      })
-    ]);
-    renderPanel({ shotId: "shot-2" });
-
-    await openOverflow();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Edit part of the clip…" })
-    );
-
-    expect(screen.getByTestId("clip-editor-stub")).toHaveTextContent(
-      "shot-1 4"
     );
   });
 });

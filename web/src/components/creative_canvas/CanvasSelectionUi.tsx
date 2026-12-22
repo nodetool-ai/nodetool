@@ -23,6 +23,7 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import SelectAllIcon from "@mui/icons-material/SelectAll";
 import ShuffleIcon from "@mui/icons-material/Shuffle";
 import StopRoundedIcon from "@mui/icons-material/StopRounded";
+import VideoLibraryIcon from "@mui/icons-material/VideoLibraryOutlined";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 
@@ -58,6 +59,8 @@ import { openLinkedItemInTab } from "./LinkedNodeView";
 import { isThreadBusy } from "./useAgentActivity";
 import { isInlineEditableLinked, isVisualLinked } from "./linkedEdits";
 import { useMediaUrl } from "./mediaStore";
+import { clipOwnerOf } from "./takes";
+import { useShowTakes } from "./useShowTakes";
 import { UseInShotDialog } from "./UseInShotDialog";
 import useMediaGenerationStore, {
   type AspectRatioOption,
@@ -69,7 +72,7 @@ import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { getErrorMessage } from "../../utils/errorHandling";
-import { isModelSelected } from "@nodetool-ai/protocol";
+import { clipTakesOf, isModelSelected } from "@nodetool-ai/protocol";
 import {
   REFERENCE_ROLES,
   type CanvasItem,
@@ -318,7 +321,10 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
       canMakeStoryboardFromSelection({ items, relationships }, selectedIds),
     [selected.length, single?.type, items, relationships, selectedIds]
   );
-  const visibleIds = selected.filter((item) => item.type !== "ink").map((item) => item.id);
+  // A take carries its own controls.
+  const visibleIds = selected
+    .filter((item) => item.type !== "ink" && item.type !== "take")
+    .map((item) => item.id);
   if (visibleIds.length === 0 || tool !== "select" || editingId) {
     return useInShotImage ? (
       <UseInShotDialog
@@ -549,6 +555,7 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
               tooltip="Open in storyboard"
               onClick={() => openStoryboardItemInTab(single)}
             />
+            <ShowTakesButton item={single} />
           </>
         )}
         <Divider orientation="vertical" flexItem />
@@ -590,6 +597,26 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
       )}
     </>
   );
+};
+
+/** Shown when the shot plays from a rendered clip. */
+const ShowTakesButton = ({
+  item
+}: {
+  item: StoryboardShotItem;
+}): React.ReactElement | null => {
+  const showTakes = useShowTakes();
+  const hasTakes = useStoryboardStore((state) => {
+    const owner = clipOwnerOf(state.boards[item.storyboardId]?.shots ?? [], item.shotId);
+    return owner !== undefined && clipTakesOf(owner).length > 0;
+  });
+  return hasTakes ? (
+    <ToolbarIconButton
+      icon={<VideoLibraryIcon />}
+      tooltip="Show the takes of this clip"
+      onClick={() => showTakes(item.storyboardId, item.shotId)}
+    />
+  ) : null;
 };
 
 const ReasonField = ({

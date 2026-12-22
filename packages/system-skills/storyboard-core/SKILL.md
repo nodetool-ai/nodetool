@@ -118,6 +118,10 @@ Follow this order: **idea → beat sheet → references → storyboard → still
    video, which looks better than one clip per still. Then call
    `render_storyboard_clips` for the `single_shot_ids` it returns. Reuse prior
    authorization instead of asking again.
+   To repair a rendered scene clip, call it again with one of its shots in
+   `targets` and a `direction` that states what must be seen. This renders a
+   new take. Read the user's notes in `take_notes` on the shot first. The take
+   waits in `clip_versions` until the user picks it.
 8. **Revise one shot:** `revise_storyboard_clip {target, instruction}`. Needs an
    existing clip; it is video-to-video and touches no other shot.
 9. **Cut.** `assemble_storyboard_timeline`, then `validate_timeline`. Re-running
@@ -306,7 +310,7 @@ Work with no editor open. Shot `target` = shot id, 0-based index as a string, or
 | `edit_storyboard` | `storyboard_id`, `ops[]` — see below, `expected_revision?` (refused if the board changed since that revision) |
 | `direct_storyboard` | `storyboard_id`, `redirect?`, `shot_count?` (default 6), `provider?`, `model?` — the Director writes scenes and shots from the board's brief, genre and style; set the brief with `set_setup` first. Renders nothing |
 | `render_storyboard_stills` | `storyboard_id`, `targets?`, `provider?`, `model?`, `style?`, `stale_only?`, `concurrency?` |
-| `render_storyboard_scene_clips` | `storyboard_id`, `targets?`, `provider?`, `model?`, `resolution?`, `max_seconds?`, `dry_run?`, `concurrency?` |
+| `render_storyboard_scene_clips` | `storyboard_id`, `targets?`, `direction?` (a new take of one rendered clip), `provider?`, `model?`, `resolution?`, `max_seconds?`, `dry_run?`, `concurrency?` |
 | `render_storyboard_clips` | `storyboard_id`, `targets?`, `provider?`, `model?`, `resolution?`, `mode?` (`keyframe`\|`direct`\|`reference`), `stale_only?`, `concurrency?` |
 | `revise_storyboard_clip` | `storyboard_id`, `target`, `instruction`, `provider?`, `model?` |
 | `assemble_storyboard_timeline` | `storyboard_id`, `name?`, `fps?` (default 30) |

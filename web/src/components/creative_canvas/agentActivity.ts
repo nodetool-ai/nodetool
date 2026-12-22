@@ -179,6 +179,8 @@ const identities = (item: CanvasItem): string[] => {
       return item.shotId ? [item.id, item.shotId] : [item.id, item.refId];
     case "storyboard-shot":
       return [item.id, item.shotId];
+    case "take":
+      return item.assetId ? [item.id, item.assetId] : [item.id];
     case "storyboard-strip":
       return item.sceneId ? [item.id, item.storyboardId, item.sceneId] : [item.id, item.storyboardId];
     default:

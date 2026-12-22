@@ -30,10 +30,12 @@ import type {
   Shot,
   ShotStatus,
   StoryboardBeat,
+  TakeNote,
   VideoRef
 } from "@nodetool-ai/protocol";
 import {
   boardEntityIdsWithShots,
+  clipCoveragePatches,
   SCENE_CLIP_MIN_SHOTS
 } from "@nodetool-ai/protocol";
 import {
@@ -338,6 +340,12 @@ interface StoryboardStoreState {
     shotId: string,
     update: (edits: readonly ClipEdit[]) => ClipEdit[]
   ) => void;
+  /** Change the notes on a shot's takes. Outside undo history, like edits. */
+  setShotTakeNotes: (
+    boardId: string,
+    shotId: string,
+    update: (notes: readonly TakeNote[]) => TakeNote[]
+  ) => void;
   setShotClip: (boardId: string, shotId: string, clip: VideoRef) => void;
   /** Append an inactive still candidate without changing the current still. */
   appendShotKeyframeVersion: (
@@ -568,7 +576,11 @@ const withLiveTransient = (
     // Range edits are run results, not authoring history.
     const edits =
       live.clip_edits !== s.clip_edits ? { clip_edits: live.clip_edits } : null;
-    return status || edits ? { ...s, ...status, ...edits } : s;
+    const notes =
+      live.take_notes !== s.take_notes ? { take_notes: live.take_notes } : null;
+    return status || edits || notes
+      ? { ...s, ...status, ...edits, ...notes }
+      : s;
   })
 });
 
@@ -1791,6 +1803,23 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       )
     ),
 
+  setShotTakeNotes: (boardId, shotId, update) =>
+    set((state) =>
+      withBoard(
+        state,
+        boardId,
+        (b) => {
+          const target = b.shots.find((s) => s.id === shotId);
+          return target
+            ? patchShot(b, shotId, {
+                take_notes: update(target.take_notes ?? [])
+              })
+            : null;
+        },
+        false
+      )
+    ),
+
   setShotClip: (boardId, shotId, clip) =>
     set((state) =>
       withBoard(state, boardId, (b) => {
@@ -1956,7 +1985,14 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ) {
             return null;
           }
-          return patchShot(b, shotId, { clip, status: "rendered" });
+          // A take rendered for several shots brings their windows back.
+          const patches = clip.covers
+            ? clipCoveragePatches(b.shots, shotId, clip.covers)
+            : [];
+          return patches.reduce(
+            (next, { shotId: id, patch }) => patchShot(next, id, patch),
+            patchShot(b, shotId, { clip, status: "rendered" })
+          );
         },
         false
       )

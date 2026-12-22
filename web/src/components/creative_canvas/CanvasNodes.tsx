@@ -18,6 +18,7 @@ import { useMediaUrl } from "./mediaStore";
 import { LinkedNodeView } from "./LinkedNodeView";
 import { SvgNodeView } from "./SvgNodeView";
 import { StoryboardShotNode } from "./StoryboardShotNode";
+import { TakeNode } from "./TakeNode";
 import { StoryboardStripNode } from "./StoryboardStripNode";
 import type {
   CanvasItem,
@@ -671,5 +672,6 @@ export const canvasNodeTypes = {
   slot: memo(SlotNodeView),
   linked: LinkedNodeView,
   "storyboard-strip": StoryboardStripNode,
-  "storyboard-shot": StoryboardShotNode
+  "storyboard-shot": StoryboardShotNode,
+  take: TakeNode
 };

@@ -149,6 +149,48 @@ describe("render_storyboard_scene_clips", () => {
     expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
   });
 
+  it("renders a new take beside the clip in the film", async () => {
+    const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+    const context = ctx();
+    await render(context, { storyboard_id: board.id });
+    const before = (await read(board.id)).shots;
+
+    const answer = await render(context, {
+      storyboard_id: board.id,
+      targets: ["s2"],
+      direction: "The clock lies flat."
+    });
+
+    expect(answer).toMatchObject({ rendered: 1, blocked: [] });
+    const request = context.runProviderPrediction.mock.calls[1][0] as {
+      params: { prompt: string };
+    };
+    expect(request.params.prompt).toContain("The clock lies flat.");
+    const [first, second] = (await read(board.id)).shots;
+    expect(first.clip?.asset_id).toBe(before[0].clip?.asset_id);
+    expect(second.covered_by).toEqual(before[1].covered_by);
+    expect(first.clip_versions).toHaveLength(2);
+    expect(first.clip_versions?.[1]).toMatchObject({
+      take: {
+        from_asset_id: before[0].clip?.asset_id,
+        direction: "The clock lies flat."
+      },
+      covers: [{ shot_id: "s1" }, { shot_id: "s2" }]
+    });
+  });
+
+  it("refuses a direction without a rendered clip to take again", async () => {
+    const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+    const context = ctx();
+    const answer = await render(context, {
+      storyboard_id: board.id,
+      targets: ["s1"],
+      direction: "Slower."
+    });
+    expect(answer).toMatchObject({ error: expect.stringContaining("direction") });
+    expect(context.runProviderPrediction).not.toHaveBeenCalled();
+  });
+
   it("plans without spending on a dry run", async () => {
     const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
     const context = ctx();

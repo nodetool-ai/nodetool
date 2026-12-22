@@ -186,7 +186,6 @@ import SceneClipStage from "./SceneClipStage";
 import SceneClipStageOverlay from "./SceneClipStageOverlay";
 import {
   useSceneClipBrackets,
-  type OpenSceneClipArgs,
   type SceneClipDraft
 } from "./useSceneClipBrackets";
 import { shotPreviewClip } from "./ShotActions";
@@ -197,9 +196,6 @@ import StoryboardSlideshow from "./StoryboardSlideshow";
 import ShotEditPanel from "./ShotEditPanel";
 import OneTakePanel from "./OneTakePanel";
 const SceneClipDialog = React.lazy(() => import("./SceneClipDialog"));
-const ClipEditor = React.lazy(() =>
-  import("./clipEdit").then((module) => ({ default: module.ClipEditor }))
-);
 import ShotInsertPoint, { SHOT_INSERT_POINT_CLASS } from "./ShotInsertPoint";
 import { searchSceneGroups } from "./shotSearch";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
@@ -788,13 +784,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     [sceneGroups, sceneClipsByGroup]
   );
   const closeSceneClip = useCallback(() => setSceneClipDialog(null), []);
-  const [openClip, setOpenClip] = useState<OpenSceneClipArgs | null>(null);
-  const closeClip = useCallback(() => setOpenClip(null), []);
   const brackets = useSceneClipBrackets({
     boardId,
     readOnly,
-    onOpenDraft: setSceneClipDialog,
-    onOpenClip: readOnly ? undefined : setOpenClip
+    onOpenDraft: setSceneClipDialog
   });
   // How many cards fit a row, so a bracket that wraps can say it continues.
   const [gridColumns, setGridColumns] = useState(0);
@@ -3147,12 +3140,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 saved={sceneClipDialog.saved}
                 onClose={closeSceneClip}
               />
-            </Suspense>
-          )}
-
-          {openClip && (
-            <Suspense fallback={null}>
-              <ClipEditor {...openClip} onClose={closeClip} />
             </Suspense>
           )}
         </FlexColumn>

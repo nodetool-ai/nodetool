@@ -28,6 +28,7 @@ import {
 } from "./layout";
 import { getMedia, loadImage, putMediaWithUrl } from "./mediaStore";
 import { sanitizeSvg } from "./SvgNodeView";
+import { describeTake } from "./takes";
 import {
   REFERENCE_ROLES,
   type CanvasItem,
@@ -356,6 +357,15 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
     case "storyboard-shot":
       summarizeStoryboardShot(state, item, summary);
       break;
+    case "take":
+      summary.storyboard_id = item.storyboardId;
+      summary.shot_id = item.shotId;
+      summary.asset_id = item.assetId;
+      summary.content = describeTake(
+        item,
+        useStoryboardStore.getState().boards[item.storyboardId]
+      );
+      break;
   }
   return summary;
 };
@@ -579,7 +589,7 @@ export const createCanvasAgentHandler = (
           selectedRects.push(absoluteRect(candidate, state.items));
           if (candidate.type === "image" && candidate.usedInShot) {
             linkedStoryboardIds.add(candidate.usedInShot.storyboardId);
-          } else if (candidate.type === "storyboard-shot") {
+          } else if (candidate.type === "storyboard-shot" || candidate.type === "take") {
             linkedStoryboardIds.add(candidate.storyboardId);
           } else if (
             candidate.type === "linked" &&

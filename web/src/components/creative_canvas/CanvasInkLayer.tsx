@@ -11,6 +11,8 @@ import { useTheme } from "@mui/material/styles";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { INK_WIDTH, inkPath } from "./CanvasNodes";
 import { absoluteRect, newId, type Rect } from "./layout";
+import { persistStoryboard } from "./StoryboardStripNode";
+import { strokeOnTake } from "./takes";
 import type { CanvasItem, InkItem, NoteItem } from "./types";
 import { Box, Z_INDEX } from "../ui_primitives";
 
@@ -49,7 +51,7 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const tool = useCreativeCanvas((state) => state.tool);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition } = useReactFlow();
   const { x: vx, y: vy, zoom } = useViewport();
   const layerRef = useRef<HTMLDivElement>(null);
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
@@ -105,6 +107,27 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     const minY = Math.min(...ys);
     const width = Math.max(1, Math.max(...xs) - minX);
     const height = Math.max(1, Math.max(...ys) - minY);
+    const take = hitTest(state.items, minX + width / 2, minY + height / 2, [...MARKABLE, "take"]);
+    if (take?.type === "take") {
+      const noteId = strokeOnTake(
+        take,
+        points.map(([x, y]): [number, number] => {
+          const p = flowToScreenPosition({ x, y });
+          return [p.x, p.y];
+        })
+      );
+      if (noteId) {
+        void persistStoryboard(take.storyboardId);
+        // This layer lies over the card's own controls. Its pen stays on for
+        // more strokes.
+        state.setTool("select");
+        if (pointerType !== "touch") {
+          state.setEditing(noteId);
+        }
+      }
+      // Loose ink would stay behind when the take moves or plays on.
+      return;
+    }
     const parent = hitTest(state.items, minX + width / 2, minY + height / 2, MARKABLE);
     const parentRect = parent ? absoluteRect(parent, state.items) : null;
     const ink: InkItem = {

@@ -70,6 +70,9 @@ const PINNABLE = new Set<CanvasItem["type"]>([
   "slot"
 ]);
 
+/** Items whose height follows their content. */
+const MEASURES_ITSELF = new Set<CanvasItem["type"]>(["text", "note", "take"]);
+
 /** Agent items land one after another, once the cursor has reached them. */
 const FRESH_LEAD_MS = 200;
 const FRESH_STAGGER_MS = 90;
@@ -110,7 +113,7 @@ const toNode = (
   freshOrder?: number,
   dimmed?: boolean
 ): CanvasNode => {
-  const autoHeight = item.type === "text" || item.type === "note";
+  const autoHeight = MEASURES_ITSELF.has(item.type);
   return {
     id: item.id,
     type: item.type,
@@ -183,11 +186,14 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const [initialViewport] = useState(viewport);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const stripBoardIds = useMemo(() => {
+  const storyboardIds = useMemo(() => {
     const seen = new Set<string>();
     const ids: string[] = [];
     for (const item of items) {
-      if (item.type === "storyboard-strip" && !seen.has(item.storyboardId)) {
+      if (
+        (item.type === "storyboard-strip" || item.type === "take") &&
+        !seen.has(item.storyboardId)
+      ) {
         seen.add(item.storyboardId);
         ids.push(item.storyboardId);
       }
@@ -215,6 +221,11 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     );
   }, [items, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
 
+  // A take always shows which take it came from.
+  const takeIds = useMemo(
+    () => new Set(items.filter((item) => item.type === "take").map((item) => item.id)),
+    [items]
+  );
   const edges = useMemo<CanvasEdge[]>(
     () =>
       relationships
@@ -222,7 +233,8 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           (rel) =>
             rel.type === "annotation" ||
             selectedSet.has(rel.source) ||
-            selectedSet.has(rel.target)
+            selectedSet.has(rel.target) ||
+            (takeIds.has(rel.source) && takeIds.has(rel.target))
         )
         .map((rel) => ({
           id: rel.id,
@@ -243,7 +255,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           },
           zIndex: Z_INDEX.dropdown
         })),
-    [relationships, selectedSet, selectedEdgeIds, theme]
+    [relationships, selectedSet, selectedEdgeIds, takeIds, theme]
   );
 
   const onNodesChange = useCallback(
@@ -285,7 +297,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
             continue;
           }
           const { width, height } = change.dimensions;
-          if ((item.type === "text" || item.type === "note") && !change.resizing) {
+          if (MEASURES_ITSELF.has(item.type) && !change.resizing) {
             if (typeof height === "number" && height > 0) {
               state.setMeasuredHeight(change.id, height);
             }
@@ -563,7 +575,8 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const onNodeClick = useCallback(
     (event: React.MouseEvent, node: CanvasNode) => {
       const { tool: active } = store.getState();
-      if (active !== "text" && active !== "note") {
+      // A take writes notes on its own picture.
+      if ((active !== "text" && active !== "note") || node.data.item.type === "take") {
         return;
       }
       const at = screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -921,7 +934,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         <PromptComposer prefill={prefill} onClose={() => store.getState().setComposerOpen(false)} />
       </ReactFlow>
 
-      <CanvasLinkedStoryboards boardIds={stripBoardIds} />
+      <CanvasLinkedStoryboards boardIds={storyboardIds} />
       <CanvasInkLayer />
       <CanvasToolbar
         onAddImages={(files) => void addImageFiles(store, files, dropPoint())}

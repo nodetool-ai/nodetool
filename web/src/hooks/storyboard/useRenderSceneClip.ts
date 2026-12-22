@@ -13,7 +13,8 @@
  *
  * The request text is compiled from the shots alone, with no creator prompt,
  * so a re-render sends the same direction. The creator controls the rest
- * through the reference images the clip stores.
+ * through the reference images the clip stores. A new take adds the direction
+ * written from the notes on the take before it.
  *
  * The clip lands on the run's first shot and every other shot in the run is
  * covered by its window, so the preview, the slideshow and the timeline play
@@ -27,9 +28,11 @@ import {
   sceneClipReferenceChosen,
   sceneClipReferenceSource,
   sceneClipRun,
-  sceneClipShotAllowed
+  sceneClipShotAllowed,
+  withTakeDirection
 } from "@nodetool-ai/protocol";
 import type {
+  ClipTakeOrigin,
   Entity,
   OneTakeDirection,
   SceneClipDirection,
@@ -202,7 +205,10 @@ interface UseRenderSceneClipResult {
   /** The entities this clip can send. */
   cast: Entity[];
   /** Renders `clip` against the board as it is now. Rejects while blocked. */
-  renderSceneClip: (clip: SceneClipDirection) => Promise<void>;
+  renderSceneClip: (
+    clip: SceneClipDirection,
+    take?: ClipTakeOrigin
+  ) => Promise<void>;
 }
 
 /**
@@ -211,7 +217,7 @@ interface UseRenderSceneClipResult {
  */
 export const useSceneClipSender = (
   boardId: string
-): ((clip: SceneClipDirection) => Promise<void>) => {
+): ((clip: SceneClipDirection, take?: ClipTakeOrigin) => Promise<void>) => {
   const { data: library } = useEntities();
   const { models: catalog } = useVideoModelsByProvider();
   const byTask = useLastModelStore((state) => state.byTask);
@@ -219,7 +225,10 @@ export const useSceneClipSender = (
   const { startOneTakeClip } = useGenerateShot();
 
   return useCallback(
-    async (sendClip: SceneClipDirection): Promise<void> => {
+    async (
+      sendClip: SceneClipDirection,
+      take?: ClipTakeOrigin
+    ): Promise<void> => {
       // Read the board at send time, not the render that built a plan.
       const stored = useStoryboardStore.getState().getBoard(boardId);
       // Audio-timed shots render as long as their takes, as a single shot does.
@@ -260,8 +269,16 @@ export const useSceneClipSender = (
       await startOneTakeClip(
         boardId,
         firstShot,
-        oneTakeRequestData(compiled, sendSettings, model),
-        { steps: compiled.steps }
+        oneTakeRequestData(
+          {
+            ...compiled,
+            prompt: withTakeDirection(compiled.prompt, take?.direction ?? "")
+          },
+          sendSettings,
+          model
+        ),
+        { steps: compiled.steps },
+        take
       );
     },
     [boardId, catalog, library, byTask, byKind, startOneTakeClip]

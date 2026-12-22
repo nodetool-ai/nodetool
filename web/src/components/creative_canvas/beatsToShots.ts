@@ -76,7 +76,8 @@ const isBeatEligible = (item: CanvasItem): boolean =>
   item.type !== "ink" &&
   item.type !== "slot" &&
   item.type !== "storyboard-strip" &&
-  item.type !== "storyboard-shot";
+  item.type !== "storyboard-shot" &&
+  item.type !== "take";
 
 const centerOf = (rect: Rect): { x: number; y: number } => ({
   x: rect.x + rect.width / 2,

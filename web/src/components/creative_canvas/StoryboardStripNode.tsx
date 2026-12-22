@@ -68,19 +68,15 @@ import {
 import SceneClipStage from "../storyboard/SceneClipStage";
 import {
   useSceneClipBrackets,
-  type OpenSceneClipArgs,
   type SceneClipBrackets,
   type SceneClipDraft
 } from "../storyboard/useSceneClipBrackets";
 import { SHOT_STILL_HEIGHT } from "./layout";
+import { useCanvasBoard } from "./useCanvasBoard";
+import { useShowTakes } from "./useShowTakes";
 
 const SceneClipDialog = React.lazy(
   () => import("../storyboard/SceneClipDialog")
-);
-const ClipEditor = React.lazy(() =>
-  import("../storyboard/clipEdit").then((module) => ({
-    default: module.ClipEditor
-  }))
 );
 
 /** The strip and lane borders a child shot node does not sit inside. */
@@ -480,46 +476,7 @@ const StoryboardStripNodeInner = ({
   const item = data.item as StoryboardStripItem;
   const theme = useTheme();
   const canvasStore = useCreativeCanvasStoreApi();
-  const board = useStoryboardStore((state) => state.boards[item.storyboardId]);
-  const [loading, setLoading] = useState(!board);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  // Hydrate the storyboard into `useStoryboardStore` if it isn't loaded yet.
-  useEffect(() => {
-    const existing = useStoryboardStore.getState().boards[item.storyboardId];
-    if (existing) {
-      setLoading(false);
-      setLoadError(null);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    trpcClient.storyboards.get
-      .query({ id: item.storyboardId })
-      .then((res) => {
-        if (cancelled) {
-          return;
-        }
-        const store = useStoryboardStore.getState();
-        if (!store.boards[item.storyboardId]) {
-          store.loadBoard(item.storyboardId, responseToBoard(res));
-          store.setServerRevision(item.storyboardId, res.updatedAt);
-        }
-        setLoading(false);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        console.error("Failed to load storyboard for strip node:", error);
-        setLoadError("Storyboard unavailable");
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [item.storyboardId]);
+  const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
 
   const allGroups = useMemo(
     () => (board ? sceneOrder(board.shots, board.screenplay?.scenes) : []),
@@ -531,7 +488,7 @@ const StoryboardStripNodeInner = ({
   const [sceneClipDraft, setSceneClipDraft] = useState<SceneClipDraft | null>(
     null
   );
-  const [openClip, setOpenClip] = useState<OpenSceneClipArgs | null>(null);
+  const showTakes = useShowTakes();
   const persistSceneClips = useCallback(
     () => void persistStoryboard(item.storyboardId),
     [item.storyboardId]
@@ -540,7 +497,7 @@ const StoryboardStripNodeInner = ({
     boardId: item.storyboardId,
     surfaceId: id,
     onOpenDraft: setSceneClipDraft,
-    onOpenClip: setOpenClip,
+    onOpenClip: ({ boardId, ownerShotId }) => showTakes(boardId, ownerShotId),
     onChange: persistSceneClips
   });
 
@@ -766,7 +723,7 @@ const StoryboardStripNodeInner = ({
           )}
         </FlexColumn>
       </FlexColumn>
-      {(sceneClipDraft || openClip) && (
+      {sceneClipDraft && (
         // A portal's events still bubble to the node through React.
         <Box
           className="nodrag nopan"
@@ -776,27 +733,16 @@ const StoryboardStripNodeInner = ({
           onPointerDown={(event) => event.stopPropagation()}
         >
           <Suspense fallback={null}>
-            {sceneClipDraft && (
-              <SceneClipDialog
-                boardId={item.storyboardId}
-                sceneShots={sceneClipDraft.sceneShots}
-                clip={sceneClipDraft.clip}
-                saved={sceneClipDraft.saved}
-                onClose={() => {
-                  setSceneClipDraft(null);
-                  persistSceneClips();
-                }}
-              />
-            )}
-            {openClip && (
-              <ClipEditor
-                {...openClip}
-                onClose={() => {
-                  setOpenClip(null);
-                  persistSceneClips();
-                }}
-              />
-            )}
+            <SceneClipDialog
+              boardId={item.storyboardId}
+              sceneShots={sceneClipDraft.sceneShots}
+              clip={sceneClipDraft.clip}
+              saved={sceneClipDraft.saved}
+              onClose={() => {
+                setSceneClipDraft(null);
+                persistSceneClips();
+              }}
+            />
           </Suspense>
         </Box>
       )}
@@ -843,7 +789,7 @@ const CanvasBoardSyncSession = ({
 };
 
 /**
- * Keeps every storyboard shown in a `storyboard-strip` on this canvas synced
+ * Keeps every storyboard behind a strip or a take on this canvas synced
  * with server updates (such as agent edits) when no storyboard tab already
  * owns that board's saver.
  */

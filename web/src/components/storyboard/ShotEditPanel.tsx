@@ -73,7 +73,6 @@ import ShotStillModifyPanel, {
 import ShotScriptPanel from "./ShotScriptPanel";
 import ShotPromptPreview from "./ShotPromptPreview";
 import ShotRenderDialog from "./ShotRenderDialog";
-import { ClipEditor } from "./clipEdit";
 import { TransformWithWorkflowView } from "../assets/TransformWithWorkflowDialog";
 import {
   transformSourceFromRef,
@@ -307,7 +306,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
   const [stillModifyMode, setStillModifyMode] =
     useState<StillModifyMode | null>(null);
-  const [clipEditorOpen, setClipEditorOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const shots = useStoryboardStore(
@@ -350,11 +348,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   }, [boardId, shotId]);
 
   const shot = shots.find((s) => s.id === shotId);
-  // A range is edited on the clip, which belongs to the shot that covers this one.
-  const coveredById = shot?.covered_by?.shot_id;
-  const clipOwner = coveredById
-    ? shots.find((s) => s.id === coveredById)
-    : shot;
   const scene = useMemo(
     () => scenes.find((s) => s.id === shot?.scene_id) ?? null,
     [scenes, shot?.scene_id]
@@ -1300,21 +1293,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           )
         )}
         <MenuItemPrimitive
-          label={t("storyboardClipEdit.entry")}
-          secondary={
-            !clipOwner?.clip
-              ? t(
-                  "i18n-cont-storyboard-04.storyboard.shotInspector.renderClipFirst"
-                )
-              : undefined
-          }
-          disabled={readOnly || generating || !clipOwner?.clip}
-          onClick={() => {
-            setMenuAnchor(null);
-            setClipEditorOpen(true);
-          }}
-        />
-        <MenuItemPrimitive
           label={t("screens4_16.shotEditPanel.moveEarlier")}
           dividerBefore
           onClick={() => handleNudge("up")}
@@ -1365,15 +1343,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           shot={stillRenderShot}
           step="still"
           onClose={closeStillRender}
-        />
-      )}
-
-      {clipEditorOpen && clipOwner && (
-        <ClipEditor
-          boardId={boardId}
-          ownerShotId={clipOwner.id}
-          atSeconds={shot.covered_by?.start_seconds}
-          onClose={() => setClipEditorOpen(false)}
         />
       )}
 

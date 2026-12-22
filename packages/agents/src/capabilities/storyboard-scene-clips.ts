@@ -15,9 +15,12 @@ import {
   sceneClipReferenceSource,
   sceneClipRun,
   sceneClipStatus,
+  takeNotesOf,
+  withTakeDirection,
   SCENE_CLIP_NO_IMAGE_BLOCKER
 } from "@nodetool-ai/protocol";
 import type {
+  ClipTakeOrigin,
   ClipVersion,
   CompiledOneTake,
   Entity,
@@ -92,7 +95,34 @@ interface PlannedClip {
   model: string;
   aspectRatio: string;
   resolution: string;
+  /** Set when this is a new take, which waits beside the clip in the film. */
+  take?: ClipTakeOrigin;
 }
+
+/**
+ * The rendered scene clip the targets play from, for a new take of it. A take
+ * covers the same shots as the clip, whatever the automatic groups are now.
+ */
+const renderedRun = (
+  shots: readonly Shot[],
+  targets: readonly Shot[]
+): { owner: Shot; shot_ids: string[] } | ToolError => {
+  const owners = new Set(
+    targets.map((shot) => shot.covered_by?.shot_id ?? shot.id)
+  );
+  const [ownerId] = owners;
+  const owner = shots.find((shot) => shot.id === ownerId);
+  const covered = shots
+    .filter((shot) => shot.covered_by?.shot_id === ownerId)
+    .map((shot) => shot.id);
+  if (owners.size !== 1 || !owner?.clip || covered.length === 0) {
+    return {
+      error:
+        "`direction` makes a new take of one rendered scene clip. Name a shot of that clip in `targets`."
+    };
+  }
+  return { owner, shot_ids: [owner.id, ...covered] };
+};
 
 const isError = (value: unknown): value is ToolError =>
   typeof value === "object" &&
@@ -162,7 +192,10 @@ async function renderClip(
 
   const generationId = randomUUID();
   const params = {
-    prompt: planned.compiled.prompt,
+    prompt: withTakeDirection(
+      planned.compiled.prompt,
+      planned.take?.direction ?? ""
+    ),
     reference_images: images,
     aspect_ratio: planned.aspectRatio,
     resolution: planned.resolution,
@@ -180,7 +213,7 @@ async function renderClip(
       document_id: storyboardId,
       target_type: "storyboard_clip",
       target_id: planned.ownerShotId,
-      selected: true
+      selected: !planned.take
     }
   });
   const asset = result.assets[0];
@@ -193,7 +226,9 @@ async function renderClip(
   const clip: ClipVersion = {
     type: "video",
     asset_id: asset.asset_id,
-    uri: asset.uri
+    uri: asset.uri,
+    covers: planned.compiled.steps,
+    ...(planned.take && { take: planned.take })
   };
   if (result.output instanceof Uint8Array) {
     const length = mp4DurationSeconds(result.output);
@@ -207,18 +242,23 @@ async function renderClip(
     const doc = row.toDocument() as BoardDoc;
     const owner = doc.shots.find((shot) => shot.id === planned.ownerShotId);
     if (!owner) break;
+    // A new take waits until someone picks it, so the clip in the film and the
+    // shots that play from it stay as they are.
+    const waits = Boolean(planned.take && owner.clip);
     const patches = new Map<string, Partial<Shot>>(
-      clipCoveragePatches(
-        doc.shots,
-        planned.ownerShotId,
-        planned.compiled.steps
-      ).map(({ shotId, patch }) => [shotId, patch])
+      waits
+        ? []
+        : clipCoveragePatches(
+            doc.shots,
+            planned.ownerShotId,
+            planned.compiled.steps
+          ).map(({ shotId, patch }) => [shotId, patch])
     );
     const { failure_reason: _cleared, ...rest } = owner;
     const landed: Shot = {
       ...rest,
       ...patches.get(owner.id),
-      clip,
+      clip: waits ? owner.clip : clip,
       clip_versions: [
         ...(owner.clip_versions ?? (owner.clip ? [owner.clip] : [])),
         clip
@@ -288,7 +328,28 @@ export function createRenderStoryboardSceneClips(
           shot.production?.media_strategy !== "still_motion_graphics"
       );
       if (isError(selected)) return selected;
-      const targetIds = new Set(selected.map((shot) => shot.id));
+      const words =
+        typeof params["direction"] === "string"
+          ? params["direction"].trim()
+          : "";
+      const rerun = words
+        ? renderedRun(doc.shots, targeted ? selected : [])
+        : null;
+      if (rerun && isError(rerun)) return rerun;
+      const filmClipId = rerun?.owner.clip?.asset_id ?? "";
+      const take: ClipTakeOrigin | undefined = rerun
+        ? {
+            id: crypto.randomUUID(),
+            from_asset_id: filmClipId,
+            note_ids: takeNotesOf(rerun.owner, filmClipId).map(
+              (note) => note.id
+            ),
+            direction: words
+          }
+        : undefined;
+      const targetIds = new Set(
+        rerun ? rerun.shot_ids : selected.map((shot) => shot.id)
+      );
 
       const entities = await host.loadBoardEntities(context, doc);
       const library = [...entities];
@@ -337,13 +398,25 @@ export function createRenderStoryboardSceneClips(
         await host.scriptLines(run, row, doc)
       );
 
-      const groups = sceneClipGroups(shots, doc.scene_clips, {
-        maxSeconds,
-        ...(targeted && {
-          replaceShotIds: targetIds,
-          onlyShotIds: targetIds
-        })
-      });
+      const groups: SceneClipGroup[] = rerun
+        ? [
+            {
+              id: rerun.owner.id,
+              shot_ids: rerun.shot_ids,
+              clip:
+                doc.scene_clips?.find(
+                  (clip) => clip.shot_ids.join() === rerun.shot_ids.join()
+                ) ?? null,
+              issue: null
+            }
+          ]
+        : sceneClipGroups(shots, doc.scene_clips, {
+            maxSeconds,
+            ...(targeted && {
+              replaceShotIds: targetIds,
+              onlyShotIds: targetIds
+            })
+          });
 
       const plans: PlannedClip[] = [];
       const blocked: { shot_ids: string[]; blockers: string[] }[] = [];
@@ -473,6 +546,7 @@ export function createRenderStoryboardSceneClips(
           clip: base,
           compiled,
           ownerShotId,
+          take,
           provider: chosen.provider,
           model: chosen.model,
           aspectRatio:
@@ -513,6 +587,7 @@ export function createRenderStoryboardSceneClips(
       const results = new Array<Record<string, unknown>>(plans.length);
       const outcomes: ShotRenderOutcome[] = [];
       let next = 0;
+      let rendered = 0;
       const worker = async (): Promise<void> => {
         while (next < plans.length) {
           const index = next++;
@@ -534,9 +609,13 @@ export function createRenderStoryboardSceneClips(
             shot_ids: plan.group.shot_ids,
             ok: true,
             asset_id: result.assetId,
+            ...(plan.take && { waits_for_pick: true }),
             generation_id: result.generationId,
             duration_seconds: plan.compiled.duration_seconds
           };
+          rendered++;
+          // A take that waits does not reach the timeline.
+          if (plan.take) continue;
           outcomes.push({
             shotId: plan.ownerShotId,
             index: doc.shots.findIndex((shot) => shot.id === plan.ownerShotId),
@@ -565,8 +644,8 @@ export function createRenderStoryboardSceneClips(
       );
       return {
         ...summary,
-        rendered: outcomes.length,
-        failed: plans.length - outcomes.length,
+        rendered,
+        failed: plans.length - rendered,
         results,
         ...(synced.length > 0 && {
           timeline_id: row.timeline_id,

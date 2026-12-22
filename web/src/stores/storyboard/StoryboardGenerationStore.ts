@@ -21,6 +21,7 @@ import type {
   ClipVersion,
   ImageRef,
   KeyframeVersion,
+  ClipTakeOrigin,
   OneTakeStep,
   RenderInputs,
   Shot,
@@ -84,6 +85,8 @@ export interface ShotGenerationOperation {
   acceptedShotStatus?: ShotStatus;
   production?: CompiledProductionCandidate;
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 export interface ShotJobState {
@@ -117,6 +120,8 @@ export interface ShotJobState {
   production?: CompiledProductionCandidate;
   /** Set when this clip is a whole-board one-take render. */
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 /** Persistent request-level outcome shown by the batch receipt. */
@@ -152,6 +157,8 @@ export interface DirectShotJobContext {
   acceptedShotStatus?: ShotStatus;
   production?: CompiledProductionCandidate;
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 /**
@@ -172,6 +179,8 @@ export interface PendingShotJob {
   acceptedShotStatus?: ShotStatus;
   production?: CompiledProductionCandidate;
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 /** The wire shape of a `generate_media` reply. */
@@ -490,6 +499,9 @@ export const useStoryboardGenerationStore =
               if (job.oneTake) {
                 row.oneTake = job.oneTake;
               }
+              if (job.take) {
+                row.take = job.take;
+              }
               if (job.production) {
                 row.production = job.production;
                 nextProductionJobs[job.jobId] = row;
@@ -577,6 +589,9 @@ export const useStoryboardGenerationStore =
           if (operation?.oneTake) {
             jobState.oneTake = operation.oneTake;
           }
+          if (operation?.take) {
+            jobState.take = operation.take;
+          }
           const requestRecord: ShotRequestRecord = {
             ...jobState,
             batchId: batchId ?? production?.identity.batchId ?? jobId,
@@ -610,6 +625,9 @@ export const useStoryboardGenerationStore =
           }
           if (jobState.oneTake) {
             pending.oneTake = jobState.oneTake;
+          }
+          if (jobState.take) {
+            pending.take = jobState.take;
           }
           set((state) => {
             const nextShotJobs = {
@@ -763,7 +781,11 @@ export const useStoryboardGenerationStore =
                 );
             }
             notifyShotFailure(updated);
-          } else if (status === "failed" && !existing.mediaEdit) {
+          } else if (
+            status === "failed" &&
+            !existing.mediaEdit &&
+            !existing.take
+          ) {
             useStoryboardStore
               .getState()
               .setShotStatus(
@@ -773,7 +795,8 @@ export const useStoryboardGenerationStore =
                 updated.errorMessage
               );
             notifyShotFailure(updated);
-          } else if (status === "failed" && existing.mediaEdit) {
+          } else if (status === "failed") {
+            // A revision or a new take that fails leaves the shot as it was.
             const shot = useStoryboardStore
               .getState()
               .getBoard(existing.boardId)
@@ -1296,6 +1319,9 @@ const settleShotAsset = (
     if (renderInputs) {
       candidate.render_inputs = renderInputs;
     }
+    if (context.take) {
+      candidate.take = context.take;
+    }
     const batchHasTake = storyboard
       .getBoard(context.boardId)
       ?.shots.find((item) => item.id === context.shotId)
@@ -1312,10 +1338,11 @@ const settleShotAsset = (
       ?.shots.find((item) => item.id === context.shotId);
     if (!shot) return;
     // A new render's first finished take becomes the shot's clip. Further
-    // variations from the same batch remain takes until the creator chooses.
+    // variations from the same batch remain takes until the creator chooses,
+    // and so does a new take of the clip the creator watched.
     if (
       candidate.asset_id &&
-      (!shot.clip || !batchHasTake)
+      (!shot.clip || (!batchHasTake && !context.take))
     ) {
       storyboard.setShotClip(context.boardId, context.shotId, candidate);
       void syncShotClipToTimeline(
@@ -1409,10 +1436,21 @@ const settleShotAsset = (
   if (renderInputs) {
     clip.render_inputs = renderInputs;
   }
+  if (context.oneTake) {
+    clip.covers = context.oneTake.steps;
+  }
+  if (context.take) {
+    clip.take = context.take;
+  }
   storyboard.appendShotClipVersion(context.boardId, context.shotId, clip);
   const shot = storyboard
     .getBoard(context.boardId)
     ?.shots.find((item) => item.id === context.shotId);
+  if (shot?.clip && context.take) {
+    // The new take waits beside the clip until the creator picks it.
+    storyboard.setShotStatus(context.boardId, context.shotId, "rendered");
+    return;
+  }
   if (shot) {
     // A new render becomes the shot's clip. Earlier clips stay as takes.
     if (clip.asset_id) {
@@ -1623,7 +1661,8 @@ export const reattachBoardJobs = async (boardId: string): Promise<void> => {
         mediaEdit: job.mediaEdit,
         acceptedShotStatus: job.acceptedShotStatus,
         production: job.production,
-        oneTake: job.oneTake
+        oneTake: job.oneTake,
+        take: job.take
       };
       if (outcome && isSettled(outcome.status)) {
         // The row settled while this client was away. Land it from the row:

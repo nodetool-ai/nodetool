@@ -35,7 +35,11 @@ export const drawCanvasPicture = async (
   // The capture reads a linked storyboard from the store.
   const boardIds = new Set<string>();
   for (const item of doc.items) {
-    if (item.type === "storyboard-strip" || item.type === "storyboard-shot") {
+    if (
+      item.type === "storyboard-strip" ||
+      item.type === "storyboard-shot" ||
+      item.type === "take"
+    ) {
       boardIds.add(item.storyboardId);
     } else if (item.type === "linked" && item.kind === "shot") {
       boardIds.add(item.refId);

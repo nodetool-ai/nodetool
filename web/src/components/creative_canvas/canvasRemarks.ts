@@ -17,6 +17,7 @@ import type {
   StoryboardShotItem,
   TextItem
 } from "./types";
+import { describeTake } from "./takes";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { assetLocator } from "../../utils/mediaRef";
 
@@ -121,6 +122,12 @@ const describeItem = (item: CanvasItem): string => {
       if (assetId) {
         parts.push(`asset_id ${assetId}`);
       }
+      break;
+    }
+    case "take": {
+      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      parts.push(describeTake(item, board));
+      parts.push(`storyboard_id ${item.storyboardId}`, `shot_id ${item.shotId}`);
       break;
     }
   }

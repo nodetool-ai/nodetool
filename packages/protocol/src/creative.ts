@@ -16,6 +16,8 @@
  */
 
 import type { ClipComposition, ClipEdit } from "./clip-edits.js";
+import type { ClipTakeOrigin, TakeNote } from "./clip-takes.js";
+import type { OneTakeStep } from "./one-take.js";
 import { z } from "zod";
 
 import type { ImageRef, Provider, VideoRef } from "./api-types.js";
@@ -465,6 +467,13 @@ export type ClipVersion = VersionRef<VideoRef> & {
   mediaEdit?: MediaEditTakeMetadata;
   /** Set when this version was composed from a base clip and its kept edits. */
   composed_from?: ClipComposition;
+  /** Set when this version is a new take of an earlier one. */
+  take?: ClipTakeOrigin;
+  /**
+   * The shots this version holds, when it was rendered for several. Picking it
+   * again puts these windows back on the shots.
+   */
+  covers?: OneTakeStep[];
 };
 
 /** A render model remembered on one shot for fast re-renders. */
@@ -726,6 +735,8 @@ export interface Shot {
    * names the base clip it belongs to. See `clip-edits.ts`.
    */
   clip_edits?: ClipEdit[];
+  /** What to change in a next take, written on moments of this shot's takes. */
+  take_notes?: TakeNote[];
 }
 
 /**

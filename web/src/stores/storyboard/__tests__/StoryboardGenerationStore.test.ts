@@ -263,6 +263,86 @@ describe("direct generation responses (generate_media rpc)", () => {
   });
 });
 
+describe("a new take of a clip", () => {
+  const take = {
+    id: "take-2",
+    from_asset_id: "clip-1",
+    note_ids: ["n1"],
+    direction: "The clock lies flat."
+  };
+  const steps = [
+    { shot_id: "own", start_seconds: 0, end_seconds: 4 },
+    { shot_id: "next", start_seconds: 4, end_seconds: 9 }
+  ];
+  const takeContext = {
+    ...context("own", "clip"),
+    take,
+    oneTake: { steps }
+  } as unknown as DirectShotJobContext;
+  const first = {
+    type: "video" as const,
+    uri: "asset://clip-1",
+    asset_id: "clip-1"
+  };
+  const owner = (): Shot =>
+    useStoryboardStore.getState().getBoard(BOARD)!.shots.find(
+      (shot) => shot.id === "own"
+    )!;
+
+  beforeEach(() => {
+    (syncShotClipToTimeline as jest.Mock).mockClear();
+    seedShot("own");
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      ...owner(),
+      status: "rendered",
+      clip: first,
+      clip_versions: [first]
+    } as Shot);
+    useStoryboardGenerationStore
+      .getState()
+      .registerJob(
+        "own",
+        BOARD,
+        "req-take",
+        "clip",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { data: {}, take }
+      );
+  });
+
+  it("waits beside the clip in the film, with where it came from", () => {
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      result: { asset_ids: ["clip-2"] }
+    } as never);
+
+    expect(owner().clip?.asset_id).toBe("clip-1");
+    expect(owner().status).toBe("rendered");
+    expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-1",
+      "clip-2"
+    ]);
+    expect(owner().clip_versions?.[1]).toMatchObject({ take, covers: steps });
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+  });
+
+  it("leaves the shot rendered when the take fails", () => {
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      error: "The provider refused the prompt"
+    } as never);
+
+    expect(owner().clip?.asset_id).toBe("clip-1");
+    expect(owner().status).toBe("rendered");
+    expect(owner().clip_versions).toHaveLength(1);
+  });
+});
+
 describe("production candidate responses", () => {
   const candidatesFor = (shotId: string): CompiledProductionCandidate[] =>
     compileProductionCandidates({

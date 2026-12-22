@@ -25,6 +25,7 @@ import {
   strokeWordsBox
 } from "./layout";
 import { getMediaUrl, loadImage } from "./mediaStore";
+import { describeTake } from "./takes";
 import type { CanvasItem, InkColor, InkItem, LinkedItem, SvgItem } from "./types";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { assetLocator } from "../../utils/mediaRef";
@@ -76,6 +77,7 @@ export const Z_ORDER: Record<CanvasItem["type"], number> = {
   svg: 1,
   linked: 1,
   "storyboard-shot": 1,
+  take: 1,
   slot: 1,
   text: 2,
   note: 2,
@@ -484,6 +486,14 @@ const drawItem = (
         rect.width - 12,
         { size: 12, color: colors.text, weight: 500, maxLines: 2 }
       );
+      break;
+    }
+    case "take": {
+      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      drawPanel(ctx, rect, colors.board, colors.border);
+      drawText(ctx, describeTake(item, board), rect.x + 16, rect.y + 16, rect.width - 32, {
+        size: 16, color: colors.text, weight: 500, maxLines: 12
+      });
       break;
     }
     case "svg": {

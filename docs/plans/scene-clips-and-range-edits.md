@@ -2,8 +2,39 @@
 
 A single still rendered into a clip gives weak video. The storyboard therefore
 plans in shots and renders in **scene clips**: 2 to 5 neighboring shots of one
-scene in one video. A bad moment is repaired by a **range edit**: the range goes
-to a video editing model and comes back into the same clip.
+scene in one video. A bad moment is repaired by a **new take**: the creator
+writes notes on the clip and renders the whole clip again.
+
+The first design repaired a moment with a **range edit** (Track B). It needs a
+video editing model, a range, an approved frame and a composed clip. Takes
+replaced it because they need one button and any video model. The range editor
+has no entry in the UI. Its code and its agent tool stay until takes prove
+themselves in real work. Then they are deleted.
+
+## Takes
+
+- **T1, data.** A take is an entry in `Shot.clip_versions` of the shot that owns
+  the clip. `take` says which take, notes and direction it came from. `covers`
+  holds the shot windows, so a pick can restore them. Notes are in
+  `Shot.take_notes` and stay with their take. Types and pure functions are in
+  [`clip-takes.ts`](../../packages/protocol/src/clip-takes.ts).
+- **T2, canvas.** The open action of a bracket, or "Show the takes of this clip"
+  on a shot, puts the takes in a row under the storyboard. A card holds ids only
+  and reads the storyboard, so it cannot be out of date.
+- **T3, notes.** Pause, then draw or write on the picture. A note keeps its time.
+  The canvas pen works on a take too.
+- **T4, direction.** A language model reads the marked frames, the words and the
+  prompt, and writes the direction. The creator changes it and sees the price
+  before the render. The video model gets the direction and never the marks.
+  Without a language model, the notes stand as written.
+- **T5, pick.** A new take never replaces the clip in the film. "Use this take"
+  does, for the storyboard and the timeline.
+- **T6, agent.** `render_storyboard_scene_clips` takes a `direction` and renders
+  a new take of one scene clip.
+
+A take is a new render, so good moments change too. A cut between two takes in
+the timeline is the next step for that. The agent has no take of a single shot
+yet.
 
 ## Shared contract
 
@@ -33,7 +64,7 @@ to a video editing model and comes back into the same clip.
 6. The canvas storyboard row shows the same brackets from the same component.
 7. The agent can render scene clips with a headless tool.
 
-## Track B: range edit
+## Track B: range edit (not in the UI)
 
 1. Pause the clip, draw or write on the frame. The range starts as the window of
    the current shot. Handles change it.

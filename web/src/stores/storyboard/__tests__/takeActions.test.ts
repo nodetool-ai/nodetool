@@ -1,0 +1,187 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Takes: where a note goes, what a pick changes, and what the direction is
+ * with and without a language model.
+ */
+
+jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
+  globalWebSocketManager: {
+    ensureConnection: jest.fn().mockResolvedValue(undefined),
+    subscribe: jest.fn().mockReturnValue(() => {}),
+    send: jest.fn()
+  }
+}));
+const mockModel: { current: { provider: string; id: string } | null } = {
+  current: null
+};
+jest.mock("../../GlobalChatStore", () => ({
+  __esModule: true,
+  default: { getState: () => ({ selectedModel: mockModel.current }) }
+}));
+const mockRpc = jest.fn();
+jest.mock("../../../lib/websocket/rpcRequest", () => ({
+  rpcRequest: (...args: unknown[]) => mockRpc(...args)
+}));
+jest.mock("../timelineSync", () => ({
+  syncShotClipToTimeline: jest.fn().mockResolvedValue(true)
+}));
+
+import type { ClipVersion, Shot } from "@nodetool-ai/protocol";
+import { useStoryboardStore } from "../StoryboardStore";
+import {
+  changeTakeNote,
+  markTake,
+  pickTake,
+  writeTakeDirection
+} from "../takeActions";
+import { syncShotClipToTimeline } from "../timelineSync";
+
+const BOARD = "board-takes";
+const target = { boardId: BOARD, shotId: "own" };
+
+const take = (id: string, patch: Partial<ClipVersion> = {}): ClipVersion => ({
+  type: "video",
+  uri: `asset://${id}`,
+  asset_id: id,
+  covers: [
+    { shot_id: "own", start_seconds: 0, end_seconds: 4 },
+    { shot_id: "next", start_seconds: 4, end_seconds: 9 }
+  ],
+  ...patch
+});
+
+const shots = (): Shot[] =>
+  useStoryboardStore.getState().getBoard(BOARD)?.shots ?? [];
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockModel.current = null;
+  useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
+  const store = useStoryboardStore.getState();
+  store.ensureBoard(BOARD);
+  store.upsertShot(BOARD, {
+    type: "shot",
+    id: "own",
+    index: 0,
+    action: "a",
+    status: "rendered",
+    clip: take("t1"),
+    clip_versions: [
+      take("t1"),
+      take("t2", {
+        covers: [
+          { shot_id: "own", start_seconds: 0, end_seconds: 5 },
+          { shot_id: "next", start_seconds: 5, end_seconds: 10 }
+        ]
+      })
+    ]
+  });
+  store.upsertShot(BOARD, {
+    type: "shot",
+    id: "next",
+    index: 1,
+    action: "b",
+    status: "rendered",
+    covered_by: { shot_id: "own", start_seconds: 4, end_seconds: 9 }
+  });
+});
+
+describe("markTake", () => {
+  it("puts marks of the same moment in one note, and another moment in its own", () => {
+    const first = markTake(target, "t1", 2);
+    const again = markTake(target, "t1", 2.02, {
+      kind: "note",
+      x: 0.5,
+      y: 0.5,
+      text: "here"
+    });
+    const later = markTake(target, "t1", 3);
+
+    expect(again).toBe(first);
+    expect(later).not.toBe(first);
+    expect(shots()[0].take_notes).toHaveLength(2);
+    expect(shots()[0].take_notes?.[0].marks).toHaveLength(1);
+  });
+});
+
+describe("pickTake", () => {
+  it("puts the take in the film for every shot that plays from it", async () => {
+    await pickTake(target, "t2");
+
+    expect(shots()[0].clip?.asset_id).toBe("t2");
+    expect(shots()[1].covered_by).toEqual({
+      shot_id: "own",
+      start_seconds: 5,
+      end_seconds: 10
+    });
+    expect(
+      (syncShotClipToTimeline as jest.Mock).mock.calls.map((call) => call[1])
+    ).toEqual(["own", "next"]);
+  });
+});
+
+describe("writeTakeDirection", () => {
+  const input = {
+    prompt: "A kitchen at dawn.",
+    clipSeconds: 9,
+    pictures: new Map<string, string>()
+  };
+  const withNote = (): string => {
+    const id = markTake(target, "t1", 2);
+    changeTakeNote(target, id, { text: "the clock must lie flat" });
+    return id;
+  };
+
+  it("keeps the creator's words when no model is set", async () => {
+    withNote();
+    const result = await writeTakeDirection(target, take("t1"), input);
+    expect(mockRpc).not.toHaveBeenCalled();
+    expect(result.written).toBe(false);
+    expect(result.text).toContain("the clock must lie flat");
+  });
+
+  it("hands the model the prompt, the words and the marked picture", async () => {
+    mockModel.current = { provider: "fake", id: "writer" };
+    mockRpc.mockResolvedValue({ text: " The clock lies flat. " });
+    const id = withNote();
+    const result = await writeTakeDirection(target, take("t1"), {
+      ...input,
+      pictures: new Map([[id, "data:image/jpeg;base64,MARKED"]])
+    });
+    expect(result).toEqual({ text: "The clock lies flat.", written: true });
+    const sent = JSON.stringify(mockRpc.mock.calls[0]);
+    expect(sent).toContain("A kitchen at dawn.");
+    expect(sent).toContain("the clock must lie flat");
+    expect(sent).toContain("base64,MARKED");
+  });
+
+  it("falls back to the creator's words when the model fails", async () => {
+    mockModel.current = { provider: "fake", id: "writer" };
+    mockRpc.mockRejectedValue(new Error("offline"));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    withNote();
+    const result = await writeTakeDirection(target, take("t1"), input);
+    warn.mockRestore();
+    expect(result.written).toBe(false);
+    expect(result.text).toContain("the clock must lie flat");
+  });
+
+  it("asks no model when nothing was noted", async () => {
+    mockModel.current = { provider: "fake", id: "writer" };
+    const result = await writeTakeDirection(
+      target,
+      take("t1", {
+        take: {
+          id: "x",
+          from_asset_id: "t0",
+          note_ids: [],
+          direction: "Slower."
+        }
+      }),
+      input
+    );
+    expect(mockRpc).not.toHaveBeenCalled();
+    expect(result).toEqual({ text: "Slower.", written: true });
+  });
+});

@@ -178,6 +178,15 @@ export const RENDER_SCENE_CLIPS_SCHEMA: JsonSchema = {
       description:
         "Longest automatic group in seconds. Defaults to the model's longest duration."
     },
+    direction: {
+      type: "string",
+      description:
+        "Render a new take of one rendered scene clip. Name a shot of it in " +
+        "`targets`. State what must be seen, by shot and time. It is added to " +
+        "the clip's prompt and wins over it. Repeat the direction of the last " +
+        "take when it must stay. The take waits beside the clip until the user " +
+        "picks it."
+    },
     dry_run: {
       type: "boolean",
       description: "Return the groups and their blockers without rendering."
@@ -657,7 +666,8 @@ export const renderStoryboardSceneClipsSpec: CapabilitySpec = {
     "2 to 5 shots, so the video model makes the transitions. Prefer this to " +
     "render_storyboard_clips. Saved scene clips are kept and the other free " +
     "shots are grouped automatically. A rendered group is skipped unless you " +
-    "name its shots in `targets`. The first shot gets the clip and the others " +
+    "name its shots in `targets`. `direction` renders a new take of a rendered " +
+    "clip, which waits for the user's pick. The first shot gets the clip and the others " +
     "are covered by their time window in it. The answer lists blocked groups " +
     "and `single_shot_ids`, which need render_storyboard_clips. Reference " +
     "images are the board's entity images, or the shot stills when no entity " +

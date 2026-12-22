@@ -34,6 +34,28 @@ const mediaRef = z
   })
   .passthrough();
 
+// Mirrors `ClipVersion`: a rendered clip that can say which take it came from.
+const clipVersionRef = mediaRef.extend({
+  take: z
+    .object({
+      id: z.string(),
+      from_asset_id: z.string(),
+      note_ids: z.array(z.string()),
+      direction: z.string()
+    })
+    .passthrough()
+    .optional(),
+  covers: z
+    .array(
+      z.object({
+        shot_id: z.string(),
+        start_seconds: z.number(),
+        end_seconds: z.number()
+      })
+    )
+    .optional()
+});
+
 const shotModelRef = z.object({
   id: z.string(),
   provider: z.string(),
@@ -54,6 +76,17 @@ export const clipEditMark = z.discriminatedUnion("kind", [
     text: z.string()
   })
 ]);
+// Mirrors `TakeNote` in `clip-takes.ts`.
+export const takeNote = z
+  .object({
+    id: z.string(),
+    take_asset_id: z.string(),
+    seconds: z.number().min(0),
+    text: z.string(),
+    marks: z.array(clipEditMark),
+    created_by: z.enum(["user", "agent"])
+  })
+  .passthrough();
 export const clipEdit = z
   .object({
     id: z.string(),
@@ -230,11 +263,13 @@ export const storyboardShot = z
     graphics: storyboardShotGraphics.optional(),
     duration_seconds: z.number().optional(),
     keyframe: mediaRef.nullable().optional(),
-    clip: mediaRef.nullable().optional(),
+    clip: clipVersionRef.nullable().optional(),
     keyframe_versions: z.array(mediaRef).optional(),
-    clip_versions: z.array(mediaRef).optional(),
+    clip_versions: z.array(clipVersionRef).optional(),
     /** Repairs of time ranges in this shot's rendered clips. */
     clip_edits: z.array(clipEdit).optional(),
+    /** What to change in a next take, on moments of this shot's takes. */
+    take_notes: z.array(takeNote).optional(),
     still_model: shotModelRef.optional(),
     clip_model: shotModelRef.optional(),
     /** Ordered ids of the linked script's lines this shot covers. */
