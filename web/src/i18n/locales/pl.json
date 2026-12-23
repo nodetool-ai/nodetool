@@ -9830,8 +9830,8 @@
           "tooltip": "Przejdź do platformy Standard Compute, aby uzyskać klucz API"
         },
         "UBERLLM_API_KEY": {
-          "button": "Zdobądź klucz API UberLLM",
-          "tooltip": "Przejdź do platformy UberLLM, aby uzyskać klucz API"
+          "button": "Zdobądź klucz API MartLLM",
+          "tooltip": "Przejdź do platformy MartLLM, aby uzyskać klucz API"
         },
         "MORSE_API_KEY": {
           "button": "Zdobądź klucz API Morse",

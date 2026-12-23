@@ -9548,8 +9548,8 @@
           "tooltip": "Siirry Standard Computen API-avainsivulle"
         },
         "UBERLLM_API_KEY": {
-          "button": "Hanki UberLLM API-avain",
-          "tooltip": "Siirry UberLLM:n API-avainsivulle"
+          "button": "Hanki MartLLM API-avain",
+          "tooltip": "Siirry MartLLM:n API-avainsivulle"
         },
         "MORSE_API_KEY": {
           "button": "Hanki Morse API-avain",

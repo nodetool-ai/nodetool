@@ -222,7 +222,7 @@ const SETTING_LINKS: Record<string, string> = {
   API_ROUTE_API_KEY: "https://www.api-route.com/api-keys",
   RUNCRATE_API_KEY: "https://runcrate.ai/dashboard/api-keys",
   STANDARDCOMPUTE_API_KEY: "https://standardcompute.com/dashboard/api-keys",
-  UBERLLM_API_KEY: "https://martllm.com/signup?ref=agent:nodetool",
+  UBERLLM_API_KEY: "https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys",
   MORSE_API_KEY: "https://console.trymorse.ai",
   ATLARA_API_KEY: "https://cloud.atlara.ai",
   BF16_API_KEY: "https://bf16.ai/dashboard/keys",

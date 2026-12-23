@@ -9834,8 +9834,8 @@
           "tooltip": "Перейти на страницу API-ключей Standard Compute"
         },
         "UBERLLM_API_KEY": {
-          "button": "Получить API-ключ UberLLM",
-          "tooltip": "Перейти на страницу API-ключей UberLLM"
+          "button": "Получить API-ключ MartLLM",
+          "tooltip": "Перейти на страницу API-ключей MartLLM"
         },
         "MORSE_API_KEY": {
           "button": "Получить API-ключ Morse",

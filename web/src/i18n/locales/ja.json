@@ -9544,8 +9544,8 @@
           "tooltip": "Standard Compute プラットフォームに移動して API キーを取得します"
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM API キーを取得する",
-          "tooltip": "UberLLM プラットフォームに移動して API キーを取得します"
+          "button": "MartLLM API キーを取得する",
+          "tooltip": "MartLLM プラットフォームに移動して API キーを取得します"
         },
         "MORSE_API_KEY": {
           "button": "Morse API キーを取得する",

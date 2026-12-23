@@ -9548,8 +9548,8 @@
           "tooltip": "前往 Standard Compute API 密钥页面"
         },
         "UBERLLM_API_KEY": {
-          "button": "获取 UberLLM API 密钥",
-          "tooltip": "前往 UberLLM API 密钥页面"
+          "button": "获取 MartLLM API 密钥",
+          "tooltip": "前往 MartLLM API 密钥页面"
         },
         "MORSE_API_KEY": {
           "button": "获取 Morse API 密钥",

@@ -9548,8 +9548,8 @@
           "tooltip": "Go to Standard Compute API keys page"
         },
         "UBERLLM_API_KEY": {
-          "button": "Get UberLLM API key",
-          "tooltip": "Go to UberLLM API keys page"
+          "button": "Get MartLLM API key",
+          "tooltip": "Go to MartLLM API keys page"
         },
         "MORSE_API_KEY": {
           "button": "Get Morse API key",
