@@ -61,6 +61,8 @@ describe("daemon third-party notices", () => {
     expect(glib).toMatchObject({ name: "glib2 2.56.4", text: "LGPL text" });
     expect(glib.note).toContain("libgio-2.0.so.0, libglib-2.0.so.0");
     expect(glib.note).toContain("glib2-2.56.4.src.rpm");
+    const blkid = linuxLibraryNotices(["libblkid.so.1"], args => args[0] === "-ql" ? "/none" : "libblkid\t2.32.1\tLGPLv2+\tutil-linux-2.32.1.src.rpm");
+    expect(blkid[0].text).toContain("GNU LESSER GENERAL PUBLIC LICENSE");
     expect(() => linuxLibraryNotices(["libbare.so.1"], query)).toThrow("No license text for bare (LGPLv2+)");
   });
 
