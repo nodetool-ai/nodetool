@@ -41,8 +41,10 @@ mkdirSync(app);
 mkdirSync(data);
 const tarballs = {};
 for (const [name, folder] of [[CLIENT, "daemon-client"], [platformPackage, `daemon-${target}`]]) {
-  const packed = runReleaseCommand("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", work], { cwd: join(ROOT, "packages", folder) });
-  tarballs[name] = `file:${join(work, JSON.parse(packed)[0].filename).replaceAll("\\", "/")}`;
+  const [packed] = JSON.parse(runReleaseCommand("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", work], { cwd: join(ROOT, "packages", folder) }));
+  tarballs[name] = `file:${join(work, packed.filename).replaceAll("\\", "/")}`;
+  const largest = packed.files.toSorted((a, b) => b.size - a.size).slice(0, 5).map(file => `${file.path} ${file.size}`);
+  console.log(`${name} unpacks to ${packed.unpackedSize} bytes. Largest: ${largest.join(", ")}`);
 }
 writeFileSync(join(app, "package.json"), JSON.stringify({
   private: true,
