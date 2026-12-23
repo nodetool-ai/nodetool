@@ -116,6 +116,7 @@ packages/replicate-nodes/src/generated/
 # Written by scripts/release/daemon-packages.mjs for a release
 packages/daemon-darwin-*/
 packages/daemon-linux-*/
+packages/daemon-win32-*/
 .codegpt
 __plans__
 .memory

@@ -10,7 +10,10 @@ import { publishOrder, workspaceDeps } from "../publish-packages.mjs";
 
 const REPO = resolve(import.meta.dirname, "../..");
 const TARGETS = JSON.parse(readFileSync(join(REPO, "packages/daemon-client/platforms.json"), "utf8"));
-const FILES = ["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate", "modules/descriptors.json", "modules/migrate.bin"];
+const filesOf = target => [
+  ...["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate"].map(name => target.startsWith("win32") ? `${name}.exe` : name),
+  "modules/descriptors.json", "modules/migrate.bin"
+];
 const roots = [];
 afterEach(() => { for (const root of roots.splice(0)) { rmSync(root, { recursive: true, force: true }); } });
 
@@ -24,7 +27,7 @@ function fixture(targets = TARGETS) {
   const bundles = join(root, "bundles");
   for (const target of targets) {
     mkdirSync(join(bundles, `nodetool-daemon-${target}`, "modules"), { recursive: true });
-    for (const file of FILES) { writeFileSync(join(bundles, `nodetool-daemon-${target}`, file), file, { mode: 0o644 }); }
+    for (const file of filesOf(target)) { writeFileSync(join(bundles, `nodetool-daemon-${target}`, file), file, { mode: 0o644 }); }
   }
   return { root, bundles };
 }
@@ -60,7 +63,7 @@ describe("daemon platform packages", () => {
     const packed = spawnSync("npm", ["pack", "--json", "--ignore-scripts"], { cwd: join(root, "packages/daemon-linux-x64"), encoding: "utf8" });
     expect(packed.status, packed.stderr).toBe(0);
     const [{ files }] = JSON.parse(packed.stdout);
-    for (const file of FILES) { expect(files.map(entry => entry.path)).toContain(`bin/${file}`); }
+    for (const file of filesOf("linux-x64")) { expect(files.map(entry => entry.path)).toContain(`bin/${file}`); }
     expect(statSync(join(root, "packages/daemon-linux-x64/bin/nodetool-daemon")).mode & 0o111).toBe(0o111);
     expect(files.find(entry => entry.path === "bin/nodetool-migrate").mode & 0o111).toBe(0o111);
   });
