@@ -9471,8 +9471,8 @@
           "tooltip": "API 키를 받으려면 Standard Compute 플랫폼으로 이동하세요."
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM API 키 받기",
-          "tooltip": "API 키를 받으려면 UberLLM 플랫폼으로 이동하세요."
+          "button": "MartLLM API 키 받기",
+          "tooltip": "API 키를 받으려면 MartLLM 플랫폼으로 이동하세요."
         },
         "MORSE_API_KEY": {
           "button": "Morse API 키 받기",

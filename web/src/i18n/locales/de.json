@@ -9475,8 +9475,8 @@
           "tooltip": "Zur Standard Compute-API-Schlüsselseite"
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM-API-Schlüssel abrufen",
-          "tooltip": "Zur UberLLM-API-Schlüsselseite"
+          "button": "MartLLM-API-Schlüssel abrufen",
+          "tooltip": "Zur MartLLM-API-Schlüsselseite"
         },
         "MORSE_API_KEY": {
           "button": "Morse-API-Schlüssel abrufen",

@@ -9471,8 +9471,8 @@
           "tooltip": "Ga naar het Standard Compute-platform om uw API-sleutel op te halen"
         },
         "UBERLLM_API_KEY": {
-          "button": "Verkrijg de UberLLM API-sleutel",
-          "tooltip": "Ga naar het UberLLM-platform om uw API-sleutel op te halen"
+          "button": "Verkrijg de MartLLM API-sleutel",
+          "tooltip": "Ga naar het MartLLM-platform om uw API-sleutel op te halen"
         },
         "MORSE_API_KEY": {
           "button": "Verkrijg de Morse API-sleutel",

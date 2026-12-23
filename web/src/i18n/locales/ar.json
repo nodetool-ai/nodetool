@@ -10039,8 +10039,8 @@
           "tooltip": "انتقل إلى صفحة مفاتيح الحوسبة القياسية API."
         },
         "UBERLLM_API_KEY": {
-          "button": "احصل على مفتاح UberLLM API",
-          "tooltip": "انتقل إلى صفحة المفاتيح UberLLM API"
+          "button": "احصل على مفتاح MartLLM API",
+          "tooltip": "انتقل إلى صفحة المفاتيح MartLLM API"
         },
         "MORSE_API_KEY": {
           "button": "احصل على مفتاح مورس API",
