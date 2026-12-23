@@ -167,10 +167,10 @@ void send(const std::shared_ptr<session::ServerSession>& session, net::Request r
 // streams from it, with no overall timeout, so a large video can take as long
 // as it needs.
 Op<std::string> post(const std::shared_ptr<session::ServerSession>& session, std::string fields, std::string file,
-                     std::string contentType) {
+                     std::string contentType, bool replace = false) {
     net::Request request;
     request.method = "POST";
-    request.url = net::resolveRedirectUrl(session->baseUrl(), "/api/assets");
+    request.url = net::resolveRedirectUrl(session->baseUrl(), replace ? "/api/assets/replace" : "/api/assets");
     request.priority = Priority::Interactive;
     request.maxRedirects = 0;
     request.maxResponseBytes = std::uint64_t{64} << 20U;
@@ -250,13 +250,16 @@ Op<std::string> post(const std::shared_ptr<session::ServerSession>& session, std
 
 namespace assets {
 
-std::shared_ptr<Assets> server(std::shared_ptr<session::ServerSession> session) {
+std::shared_ptr<Assets> server(std::shared_ptr<session::ServerSession> session, std::weak_ptr<rows::Rows> rows) {
     return server(
         [session](std::string procedure, std::string input, bool mutation) {
             return session->callTrpc(std::move(procedure), std::move(input), mutation);
         },
         [session](std::string fields, std::string file, std::string contentType) {
             return post(session, std::move(fields), std::move(file), std::move(contentType));
+        }, std::move(rows),
+        [session](std::string fields, std::string file, std::string contentType) {
+            return post(session, std::move(fields), std::move(file), std::move(contentType), true);
         });
 }
 

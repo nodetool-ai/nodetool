@@ -22,6 +22,9 @@ struct EditResult {
 
 using TypedEdit = std::function<EditResult(const schema::Root&, const QJsonObject& payload)>;
 
+// Reject unchanged or invalid roots before a caller records history or publishes an edit.
+schema::Root validatedEdit(const schema::Root& before, const EditResult& result);
+
 // Entity lookups in a root.
 std::optional<std::size_t> findClipIndex(const schema::Root& root, const QString& id);
 const schema::TimelineClip* findClip(const schema::Root& root, const QString& id);
@@ -62,6 +65,12 @@ QString mediaKey(const schema::TimelineClip& clip);
 schema::Document parseAndNormalizeDocument(const QJsonObject& raw);
 // The same normalization on a decoded document.
 schema::Document normalizeDocument(schema::Document doc);
+
+// Decode only the incoming wire row and retain equal subtrees from its previous box.
+schema::Box<schema::TimelineClip> decodeClipRow(const QJsonObject& row,
+                                                const schema::Box<schema::TimelineClip>* previous);
+schema::Box<schema::TimelineTrack> decodeTrackRow(QJsonObject row,
+                                                  const schema::Box<schema::TimelineTrack>* previous);
 
 // Incremental JSON->Root reconciliation from a known previous (prevRoot, prevRaw).
 // Reuses unchanged clips, tracks, markers and sub-objects without re-parsing them.

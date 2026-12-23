@@ -7,6 +7,7 @@
 #include "edit/ClipGestureController.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/StructureEdits.h"
+#include "edit/ServiceEditSequence.h"
 #include "edit/keyframes/Keyframes.h"
 #include "edit/sourceEdit/SourceViewerState.h"
 #include "scene/TimeRemap.h"
@@ -175,7 +176,10 @@ bool extendEditToPlayhead(ClipGestureController& gestures, bool next) {
         moves.push_back(move);
     }
     if (moves.empty()) return false;
-    const auto before = gestures.timeline()->clipsJson();
+    auto& timeline = *gestures.timeline();
+    const auto before = timeline.clipsJson();
+    const bool service = timeline.documentServiceActive();
+    ServiceEditSequence sequence(timeline.root());
     const auto edgeOf = [&](const Move& move) {
         for (const auto& c : doc.clips) {
             if (clipId(c) == move.left) return clipEndMs(c);
@@ -188,16 +192,36 @@ bool extendEditToPlayhead(ClipGestureController& gestures, bool next) {
         // A linked partner on an earlier track may have moved this edge already.
         if (std::abs(edgeOf(move) - move.edge) > AT_EDGE_MS) continue;
         const double delta = now - move.edge;
-        if (!move.left.isEmpty() && !move.right.isEmpty()) {
-            doc.clips = rollClipEdge(doc, move.left, "end", delta, sourceCapOf(gestures, move.left), linked);
-        } else if (!move.left.isEmpty()) {
-            doc.clips = trimClipEnd(doc, move.left, delta, sourceCapOf(gestures, move.left), linked);
+        const bool roll = !move.left.isEmpty() && !move.right.isEmpty();
+        const bool out = !move.left.isEmpty();
+        const auto id = out ? move.left : move.right;
+        const auto cap = out ? sourceCapOf(gestures, id) : std::nullopt;
+        if (service) {
+            QJsonObject payload;
+            payload.insert("clipId", id);
+            payload.insert("linked", linked);
+            payload.insert("deltaMs", out ? delta : -delta);
+            if (roll) { payload.insert("edge", "end"); }
+            if (cap) { payload.insert("maxSourceDurationMs", *cap); }
+            const auto name = roll ? QStringLiteral("rollClipEdge") :
+                out ? QStringLiteral("trimClipEnd") : QStringLiteral("trimClipStart");
+            if (sequence.append(name, payload)) {
+                doc.clips.clear();
+                for (const auto& clip : sequence.root()->clips) { doc.clips.push_back(clip->toJson()); }
+            }
+            continue;
+        }
+        if (roll) {
+            doc.clips = rollClipEdge(doc, id, "end", delta, cap, linked);
+        } else if (out) {
+            doc.clips = trimClipEnd(doc, id, delta, cap, linked);
         } else {
-            doc.clips = trimClipStart(doc, move.right, -delta, linked);
+            doc.clips = trimClipStart(doc, id, -delta, linked);
         }
     }
-    gestures.timeline()->commitEdit(next ? QStringLiteral("Extend next edit") : QStringLiteral("Extend previous edit"), before,
-                                    structure::clipsToJson(doc.clips));
+    const auto label = next ? QStringLiteral("Extend next edit") : QStringLiteral("Extend previous edit");
+    if (service) { return sequence.commit(timeline, label); }
+    timeline.commitEdit(label, before, structure::clipsToJson(doc.clips));
     return true;
 }
 bool trimEditByFrames(ClipGestureController& gestures, double frames, const QVariantMap& context) {
@@ -223,13 +247,25 @@ bool slideSelection(ClipGestureController& gestures, double frames, const QVaria
             delta = frameStepMs(clipStartMs(c), frames, gestures.timeline()->fps()) - clipStartMs(c);
         }
     }
+    auto& timeline = *gestures.timeline();
+    const bool service = timeline.documentServiceActive();
+    ServiceEditSequence sequence(timeline.root());
     IdSet moved;
     for (const auto& id : gestures.selection()) {
         if (moved.contains(id)) continue;
-        doc.clips = slideClip(doc, id, delta, gestures.linkedSelection());
+        if (service) {
+            QJsonObject payload;
+            payload.insert("clipId", id);
+            payload.insert("deltaMs", delta);
+            payload.insert("linked", gestures.linkedSelection());
+            sequence.append(QStringLiteral("slideClip"), payload);
+        } else {
+            doc.clips = slideClip(doc, id, delta, gestures.linkedSelection());
+        }
         moved.merge(moveUnitIds(doc.clips, {id}, gestures.linkedSelection()));
     }
-    gestures.timeline()->commitEdit(QStringLiteral("Slide clip"), before, structure::clipsToJson(doc.clips), SLIDE_MERGE_ID, autoRepeat(context));
+    if (service) { return sequence.commit(timeline, QStringLiteral("Slide clip")); }
+    timeline.commitEdit(QStringLiteral("Slide clip"), before, structure::clipsToJson(doc.clips), SLIDE_MERGE_ID, autoRepeat(context));
     return true;
 }
 // Increase / Decrease Clip Volume: the selected sounding clips, one undo entry
@@ -523,9 +559,9 @@ const bool registered = [] {
             return false;
         }},
         {"clearAllMarkers", "Clear all markers", "Playback", [](C g, V) {
-            if (g.timeline()->markersJson().isEmpty()) return false;
-            g.timeline()->applyEdit("clearAllMarkers", {});
-            return true;
+            QJsonArray ids;
+            for (const auto& marker : g.timeline()->root()->markers) { ids.append(marker.id); }
+            return !ids.isEmpty() && g.timeline()->applyEdit("markers.remove", {{"ids", ids}}) != 0;
         }},
         {"expandAllTracks", "Expand all tracks (again: restore)", "Zoom & view", [](C g, V) { return zoomAllTracks(g, nt::ui::MAX_VERTICAL_ZOOM); }},
         {"minimizeAllTracks", "Minimize all tracks (again: restore)", "Zoom & view", [](C g, V) { return zoomAllTracks(g, nt::ui::MIN_VERTICAL_ZOOM); }},

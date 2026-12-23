@@ -6,17 +6,23 @@ import NodeTool.Storyboard
 import NodeTool.Script
 
 // One script in a document tab of a host app. The host supplies the
-// controller (see StoryWorkspace.h), and this view keeps the drafts.
+// controller (see StoryWorkspace.h), and this view keeps the editor.workspace.
 // Voicing needs the timeline app, so this view edits the text only.
 Ui.Surface {
     id: editor
     variant: Ui.Surface.Canvas
     objectName: "scriptDocumentEditor"
     required property var controller
-    readonly property alias workspace: drafts
-    readonly property var resource: drafts.resource || ({})
+    property StoryWorkspace suppliedWorkspace: null
+    readonly property StoryWorkspace workspace: suppliedWorkspace || drafts
+    function openDocumentService(port: int, token: string): bool {
+        return editor.workspace.openDocumentService(port, token)
+    }
+    readonly property var resource: editor.workspace.resource || ({})
     readonly property var rows: resource.document && resource.document.sections ? ScriptLines.rows(resource) : []
-    StoryWorkspace { id: drafts; objectName: "scriptDrafts"; controller: editor.controller }
+    readonly property var orphanDraftIds: Object.keys(workspace.scriptTextDrafts).filter(
+        id => !rows.some(row => row.kind === "line" && row.id === id))
+    StoryWorkspace { id: drafts; objectName: "scriptDrafts"; controller: editor.suppliedWorkspace ? null : editor.controller }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Ui.Metrics.lg
@@ -32,22 +38,46 @@ Ui.Surface {
                 Accessible.role: Accessible.Heading
             }
             Ui.Text {
-                text: drafts.dirty ? "Edited" : "Saved"
+                text: editor.workspace.dirty ? "Edited" : editor.workspace.serviceMode ? "Shared session" : "Saved"
                 role: Ui.Typography.SansCaption
-                tone: drafts.dirty ? Ui.Text.Warning : Ui.Text.Secondary
+                tone: editor.workspace.dirty ? Ui.Text.Warning : Ui.Text.Secondary
             }
             Ui.EditorButton {
                 objectName: "scriptSave"
-                text: "Save"
+                text: editor.workspace.serviceMode ? "Save to project" : "Save"
                 variant: Ui.EditorButton.Primary
-                enabled: drafts.dirty && !editor.controller.busy
-                onClicked: drafts.save()
+                visible: !editor.workspace.serviceMode || editor.workspace.projectSaveEnabled
+                enabled: editor.workspace.dirty && !editor.controller.busy && (!editor.workspace.serviceMode ||
+                    (editor.workspace.serviceCanEdit && Object.keys(editor.workspace.scriptTextDrafts).length === 0))
+                onClicked: editor.workspace.save()
+            }
+            Ui.EditorButton {
+                text: "Undo"
+                visible: editor.workspace.serviceMode
+                enabled: editor.workspace.canUndo
+                onClicked: editor.workspace.undo()
+            }
+            Ui.EditorButton {
+                text: "Redo"
+                visible: editor.workspace.serviceMode
+                enabled: editor.workspace.canRedo
+                onClicked: editor.workspace.redo()
+            }
+            Ui.EditorButton {
+                text: "Discard unconfirmed edit"
+                visible: editor.workspace.serviceEditsRetained
+                onClicked: editor.workspace.discardRetainedServiceEdits()
+            }
+            Ui.EditorButton {
+                text: "Reconnect"
+                visible: editor.workspace.serviceMode && !editor.workspace.serviceAvailable
+                onClicked: editor.workspace.reconnectDocumentService()
             }
         }
         Ui.Text {
             Layout.fillWidth: true
             visible: text !== ""
-            text: drafts.error || editor.controller.error || ""
+            text: editor.workspace.error || editor.controller.error || ""
             tone: Ui.Text.Error
             wrapMode: Text.Wrap
         }
@@ -70,6 +100,7 @@ Ui.Surface {
                 required property var modelData
                 width: lines.width
                 spacing: Ui.Metrics.xs
+                readonly property bool hasSharedDraft: editor.workspace.serviceMode && editor.workspace.scriptTextDrafts[modelData.id] !== undefined
                 Ui.Text {
                     visible: row.modelData.kind === "section" || !!row.modelData.showSpeaker
                     text: row.modelData.kind === "section" ? row.modelData.title : row.modelData.speakerName
@@ -79,10 +110,47 @@ Ui.Surface {
                 Ui.TextArea {
                     visible: row.modelData.kind === "line"
                     width: parent.width
-                    value: row.modelData.text || ""
+                    value: row.hasSharedDraft ? editor.workspace.scriptTextDrafts[row.modelData.id] : row.modelData.text || ""
                     accessibleName: "Line text"
-                    enabled: !editor.controller.busy
-                    onValueCommitted: next => drafts.replaceResource(ScriptLines.setLineText(drafts.resource, row.modelData.id, next))
+                    enabled: editor.workspace.serviceMode ? editor.workspace.serviceCanEdit || editing : !editor.controller.busy
+                    onValuePreviewed: next => {
+                        if (editor.workspace.serviceMode) editor.workspace.stageScriptText(row.modelData.id, next)
+                    }
+                    onValueCommitted: next => {
+                        if (editor.workspace.serviceMode) editor.workspace.submitScriptText(row.modelData.id)
+                        else editor.workspace.replaceResource(ScriptLines.setLineText(editor.workspace.resource, row.modelData.id, next))
+                    }
+                }
+                Row {
+                    visible: row.hasSharedDraft
+                    spacing: Ui.Metrics.sm
+                    Ui.EditorButton {
+                        text: "Submit line"
+                        enabled: editor.workspace.serviceCanEdit
+                        onClicked: editor.workspace.submitScriptText(row.modelData.id)
+                    }
+                    Ui.EditorButton {
+                        text: "Discard line draft"
+                        onClicked: editor.workspace.discardScriptText(row.modelData.id)
+                    }
+                }
+            }
+        }
+        Repeater {
+            model: editor.orphanDraftIds
+            delegate: RowLayout {
+                id: orphan
+                required property string modelData
+                Layout.fillWidth: true
+                Ui.TextArea {
+                    Layout.fillWidth: true
+                    readOnly: true
+                    accessibleName: "Draft text from a removed line"
+                    value: editor.workspace.scriptTextDrafts[orphan.modelData] || ""
+                }
+                Ui.EditorButton {
+                    text: "Discard line draft"
+                    onClicked: editor.workspace.discardScriptText(orphan.modelData)
                 }
             }
         }
@@ -90,8 +158,11 @@ Ui.Surface {
             objectName: "scriptAddLine"
             text: "Add line"
             density: Ui.EditorButton.Compact
-            enabled: !!editor.resource.id && !editor.controller.busy
-            onClicked: drafts.replaceResource(ScriptLines.addLine(drafts.resource))
+            enabled: !!editor.resource.id && (editor.workspace.serviceMode ? editor.workspace.serviceCanEdit : !editor.controller.busy)
+            onClicked: {
+                if (editor.workspace.serviceMode) editor.workspace.editScript("addScriptLine", {})
+                else editor.workspace.replaceResource(ScriptLines.addLine(editor.workspace.resource))
+            }
         }
     }
 }

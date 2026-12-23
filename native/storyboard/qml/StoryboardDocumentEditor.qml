@@ -11,6 +11,9 @@ Ui.Surface {
     objectName: "storyboardDocumentEditor"
     required property var controller
     readonly property alias workspace: drafts
+    function openDocumentService(port: int, token: string): bool {
+        return drafts.openDocumentService(port, token)
+    }
     StoryWorkspace { id: drafts; objectName: "storyboardDrafts"; controller: editor.controller }
     QtObject {
         id: renders

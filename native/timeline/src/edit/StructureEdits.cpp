@@ -1,6 +1,7 @@
 #include "edit/StructureEdits.h"
 
 #include "edit/MusicTypedClip.h"
+#include "edit/SplitSelectionEdit.h"
 
 #include "music/MusicPlan.h"
 
@@ -429,6 +430,39 @@ bool splitRefused(const Clip& clip, double atMs) {
 
 std::pair<Clip, Clip> splitClip(const Clip& clip, double atMs, double bpm, const QString& crossing, double gridOffsetMs) {
     return mclip::splitClip(clip, atMs, bpm, crossing, gridOffsetMs);
+}
+
+app::EditResult splitAtTime(const schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
+    const auto id = payload.value(u"clipId").toString();
+    const DocIndex index(root);
+    if (!index.editable(id, true, false)) { return {}; }
+    const auto out = splitClipsLinkAware(workOf(root), payload.value(u"atMs").toDouble(), {id},
+                                         mediaOwnerIds(*root), tempoBpm(*root),
+                                         payload.value(u"crossing").toString(QStringLiteral("shorten")), 0);
+    return {rootOf(root, out), {}};
+}
+
+app::EditResult splitSelectedAtPlayhead(const schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
+    const DocIndex index(root);
+    const auto selected = selectionIds(payload);
+    const IdSet selectedSet(selected.begin(), selected.end());
+    const double timeMs = payload.value(u"timeMs").toDouble();
+    QStringList requested;
+    for (std::size_t i = 0; i < index.clipCount(); ++i) {
+        const auto& clip = index.clipAt(i);
+        const bool wanted = selectedSet.empty() ? !index.lockedTrackIds().count(clip.trackIdOr()) : selectedSet.count(clip.id) > 0;
+        if (wanted && timeMs > clip.startMsOr() && timeMs < clipEndMs(clip)) { requested.append(clip.id); }
+    }
+    const IdSet targets = index.editableTargets(IdSet(requested.begin(), requested.end()), true, false);
+    QStringList targetList;
+    for (const auto& id : requested) {
+        if (targets.count(id)) { targetList.append(id); }
+    }
+    const auto out = splitClipsLinkAware(workOf(root), timeMs, targetList, mediaOwnerIds(*root), tempoBpm(*root),
+                                         payload.value(u"crossing").toString(QStringLiteral("shorten")), 0);
+    return {rootOf(root, out), {}};
 }
 
 IdSet splitTargetIds(const Work& work, double atMs, const QStringList& targetIds, const IdSet& mediaOwners) {

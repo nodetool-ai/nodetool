@@ -14,7 +14,7 @@ Controls.Control {
     id: root
     objectName: "timelineEditor"
     property QtObject documentSession: typeof nativeSession !== "undefined" ? nativeSession : null
-    readonly property bool canSaveDocument: !timeline.readOnly && !saveInProgress && !(saver && (saver.conflict || saver.saving)) && (cloudSaver !== null || (documentSession !== null ? documentSession.canSave : saver !== null))
+    readonly property bool canSaveDocument: !timeline.documentServiceActive && !timeline.readOnly && !saveInProgress && !(saver && (saver.conflict || saver.saving)) && (cloudSaver !== null || (documentSession !== null ? documentSession.canSave : saver !== null))
     property bool saveInProgress: false
     property string manualSaveError: ""
     property bool manualSaved: false

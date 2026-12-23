@@ -65,7 +65,7 @@ function(nt_model_tests)
 
     # Change notification costs of TimelineModel edits.
     qt_add_executable(tst_timelinemodel tests/tst_timelinemodel.cpp
-        src/midi/PianoRollController.h src/midi/PianoRollController.cpp
+        src/midi/PianoRollController.h src/midi/PianoRollController.cpp src/midi/MidiNoteRegistrations.cpp
         src/music/MusicPanelModel.h src/music/MusicPanelModel.cpp
         src/music/MusicSelection.h src/music/MusicSelection.cpp
         src/music/MusicEdits.cpp

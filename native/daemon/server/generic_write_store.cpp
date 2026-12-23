@@ -139,7 +139,7 @@ void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWr
             const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
             RowWriteOutcome out = genericwrite::run(
                 db, database, *registry, activeRoots,
-                genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes},
+                genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes, request.drafts},
                 stagedRegistry, fileHooks);
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
             if (!out.error && !out.replayed) {

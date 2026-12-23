@@ -1004,7 +1004,7 @@ void GenerationController::receive(const QJsonObject& message) {
                 if (previous.value("id") == candidate.value("id")) { known = true; break; }
             }
             if (!known) m_candidates.append(candidate);
-            if (m_job.value("autoApply").toBool() && m_timeline) {
+            if (m_job.value("autoApply").toBool() && !m_job.value("cancelRequested").toBool() && m_timeline) {
                 const auto clipId = m_job.value("clipId").toString();
                 const auto rawClip = clipJson(*m_timeline, clipId);
                 if (!rawClip.isEmpty() && rawClip.value("status").toString() == "draft" &&
@@ -1299,6 +1299,10 @@ void GenerationController::applyExtension(const QString& clipId, const QString& 
 }
 void GenerationController::resolve(const QString& clipId, const QString& takeId, bool applyResult, const QString& timing) {
     if (m_resolving || m_worker || !m_target || !m_timeline) return;
+    if (applyResult && m_timeline->documentServiceActive()) {
+        setError(tr("This document session does not support applying generated takes yet."));
+        return;
+    }
     const auto take = candidate(clipId, takeId);
     bool generatedCandidate = false;
     for (const auto& value : m_candidates) {
@@ -1397,8 +1401,8 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                         if (clip.value(field) != submittedClip.value(field)) { staleEdit = true; break; }
                     }
                 }
-                if (applyResult && (clipLocked(*model, clip) || clip.value("trackId") != sourceClip.value("trackId") ||
-                    clip.value("currentAssetId") != sourceClip.value("currentAssetId") || staleEdit || staleImageSource ||
+                if (applyResult && (model->readOnly() || clipLocked(*model, clip) || clip != sourceClip ||
+                    controller->candidate(clipId, takeId) != take || staleEdit || staleImageSource ||
                     (generatedCandidate && !mediaEdit && !extension && !lineDelivery && !workflow && (clip.value("sourceType") != "generated" ||
                     clip.value("provider") != take.value("provider") || clip.value("model") != take.value("model") ||
                     clip.value("prompt") != take.value("prompt") || clip.value("durationMs") != take.value("durationMs"))))) {

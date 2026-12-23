@@ -76,7 +76,7 @@ public:
     bool canSave() const;
     bool switching() const { return m_switching; }
     QString switchError() const { return m_switchError; }
-    bool canSwitchInPlace() const { return !m_cloudTimeline; }
+    bool canSwitchInPlace() const { return !m_cloudTimeline && !m_model.documentServiceActive(); }
 
     // Flushes the open document, fetches and probes the destination timeline
     // off the UI thread, and swaps it into the open window on success. On any

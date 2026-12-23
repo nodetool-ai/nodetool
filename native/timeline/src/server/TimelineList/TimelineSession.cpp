@@ -43,7 +43,8 @@ TimelineSession::~TimelineSession() {
 }
 
 bool TimelineSession::canSave() const {
-    return m_model.hasDocument() && !m_model.readOnly() && !m_switching && (m_autosave || m_flushLocal);
+    return !m_model.documentServiceActive() && m_model.hasDocument() && !m_model.readOnly() &&
+           !m_switching && (m_autosave || m_flushLocal);
 }
 
 SaveDocumentResult TimelineSession::saveDocument() {
@@ -127,6 +128,7 @@ void TimelineSession::teardownAutosave() {
 }
 
 void TimelineSession::attachInitialServer(const QString& baseUpdatedAt) {
+    if (m_model.documentServiceActive()) { return; }
     if (m_cloudTimeline) {
         return;
     }
@@ -137,6 +139,7 @@ void TimelineSession::attachInitialServer(const QString& baseUpdatedAt) {
 
 void TimelineSession::attachInitialHost(std::shared_ptr<TimelineHost> host, const QString& timelineId,
                                         const QString& baseUpdatedAt) {
+    if (m_model.documentServiceActive()) { return; }
     if (m_cloudTimeline || !host || timelineId.isEmpty()) {
         return;
     }

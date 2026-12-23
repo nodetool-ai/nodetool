@@ -129,15 +129,15 @@ Item {
                     objectName: "musicUndo"
                     text: qsTr("Undo")
                     shortcutText: root.shortcut("undo")
-                    enabled: !!root.timeline && root.timeline.undoStack.canUndo
-                    onTriggered: root.timeline.undoStack.undo()
+                    enabled: !!root.timeline && root.timeline.canUndo
+                    onTriggered: root.timeline.undo()
                 }
                 Ui.MenuItem {
                     objectName: "musicRedo"
                     text: qsTr("Redo")
                     shortcutText: root.shortcut("redo")
-                    enabled: !!root.timeline && root.timeline.undoStack.canRedo
-                    onTriggered: root.timeline.undoStack.redo()
+                    enabled: !!root.timeline && root.timeline.canRedo
+                    onTriggered: root.timeline.redo()
                 }
                 Ui.MenuSeparator {}
                 ActionItem { objectName: "musicEdit_cut"; text: qsTr("Cut"); actionName: "cut" }

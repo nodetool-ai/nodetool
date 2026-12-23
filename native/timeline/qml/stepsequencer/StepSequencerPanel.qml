@@ -57,7 +57,7 @@ Rectangle {
     readonly property alias sequencer: controller
     readonly property QtObject gestures: region ? region.gestures : null
     readonly property PlaybackClock clock: editor ? editor.clock : null
-    readonly property QtObject undoStack: controller.timeline ? controller.timeline.undoStack : null
+    readonly property QtObject timelineHistory: controller.timeline
     readonly property bool editable: controller.editable
     // JSON data from the document, controller, or shared JavaScript API.
     readonly property var rows: controller.rows
@@ -427,8 +427,8 @@ Rectangle {
     function runAction(id) {
         const mode = Modes.effectiveMode(rowById(selectedRowId) || {type: ""}, editMode)
         switch (id) {
-        case "undo": if (undoStack && undoStack.canUndo) undoStack.undo(); return true
-        case "redo": if (undoStack && undoStack.canRedo) undoStack.redo(); return true
+        case "undo": if (timelineHistory && timelineHistory.canUndo) timelineHistory.undo(); return true
+        case "redo": if (timelineHistory && timelineHistory.canRedo) timelineHistory.redo(); return true
         case "clearStep": { const a = selectionArgs(); if (a) op("clear_pattern", Object.assign({scope: "steps"}, a)); return true }
         case "clearRow": if (selectedRowId) clearRow(selectedRowId, ""); return true
         case "clearRowMode": if (selectedRowId) clearRow(selectedRowId, mode); return true

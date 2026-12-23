@@ -79,9 +79,9 @@ Rectangle {
     property alias clipId: controller.clipId
     readonly property ClipGestureController gestures: region ? region.gestures : null
     readonly property PlaybackClock clock: editor ? editor.clock : null
-    readonly property QtObject undoStack: controller.timeline ? controller.timeline.undoStack : null
-    readonly property bool canUndo: !!undoStack && undoStack.canUndo
-    readonly property bool canRedo: !!undoStack && undoStack.canRedo
+    readonly property QtObject timelineHistory: controller.timeline
+    readonly property bool canUndo: !!timelineHistory && timelineHistory.canUndo
+    readonly property bool canRedo: !!timelineHistory && timelineHistory.canRedo
     readonly property bool controllerEditable: controller.editable
     function setRegionParam(key, value) {
         if (!controllerEditable || !controller.timeline) return
@@ -663,8 +663,8 @@ Rectangle {
         const ids = selectedIds
         if (!controller.valid) return
         switch (id) {
-        case "undo": if (undoStack) undoStack.undo(); return
-        case "redo": if (undoStack) undoStack.redo(); return
+        case "undo": if (timelineHistory) timelineHistory.undo(); return
+        case "redo": if (timelineHistory) timelineHistory.redo(); return
         case "copy": if (ids.length > 0) clipboard = selectedNotes(); return
         case "selectAll": selectedIds = allIds(); return
         case "deselectAll": selectedIds = []; return

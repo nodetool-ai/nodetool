@@ -22,8 +22,8 @@ Rectangle {
     function buildEditEntries() {
         const hasUnused = panel.rows.some(r => !r.steps.some(s => s.on))
         return [
-            {id: "undo", label: qsTr("Undo"), shortcut: key("⌘Z"), enabled: !!panel.undoStack && panel.undoStack.canUndo},
-            {id: "redo", label: qsTr("Redo"), shortcut: key("⇧⌘Z"), enabled: !!panel.undoStack && panel.undoStack.canRedo},
+            {id: "undo", label: qsTr("Undo"), shortcut: key("⌘Z"), enabled: !!panel.timelineHistory && panel.timelineHistory.canUndo},
+            {id: "redo", label: qsTr("Redo"), shortcut: key("⇧⌘Z"), enabled: !!panel.timelineHistory && panel.timelineHistory.canRedo},
             {separator: true},
             {id: "cutSteps", label: qsTr("Cut Steps"), shortcut: key("⌘X"), enabled: editable && hasSteps},
             {id: "copySteps", label: qsTr("Copy Steps"), shortcut: key("⌘C"), enabled: hasSteps},

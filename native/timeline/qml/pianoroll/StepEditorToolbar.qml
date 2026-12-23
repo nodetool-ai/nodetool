@@ -67,12 +67,12 @@ Rectangle {
             {
                 id: "undo",
                 label: qsTr("Undo"),
-                enabled: !panel.gestureActive && !!panel.undoStack && panel.undoStack.canUndo
+                enabled: !panel.gestureActive && !!panel.timelineHistory && panel.timelineHistory.canUndo
             },
             {
                 id: "redo",
                 label: qsTr("Redo"),
-                enabled: !panel.gestureActive && !!panel.undoStack && panel.undoStack.canRedo
+                enabled: !panel.gestureActive && !!panel.timelineHistory && panel.timelineHistory.canRedo
             },
             { separator: true },
             {

@@ -301,6 +301,8 @@ private:
     };
     struct Gesture {
         QString kind;  // clip move/trim/slip/slide, track resize/reorder, or marquee
+        QString serviceEdit;
+        QJsonObject servicePayload;
         QString clipId;
         QString edge;  // trim: "start" or "end"
         QString mode;  // trim: "trim", "ripple" or "roll"
@@ -344,6 +346,10 @@ private:
         QVariantMap sectionRangeAtStart;
     };
 
+    QJsonObject editPayload(QJsonObject payload, std::optional<double> maxSourceDurationMs = {}) const;
+    nt::schema::Root resolveDragEdit(const QString& name, const QJsonObject& payload,
+                                    std::optional<double> maxSourceDurationMs = {},
+                                    const nt::schema::Root& baseRoot = {});
     nt::schema::Root resolveEditRoot(const QString& name, QJsonObject payload,
                                      std::optional<double> maxSourceDurationMs = std::nullopt,
                                      const nt::schema::Root& baseRoot = {}) const;
@@ -372,7 +378,7 @@ private:
     QString trackUnderPointer(double sceneX, double sceneY) const;
     SnapCandidates collectSnapCandidates(const nt::edit::IdSet& exclude) const;
     double playheadMs() const;
-    void nudge(double deltaMs, bool merge);
+    bool nudge(const char* units, double amount, bool merge);
     void dropGesture();
     double resizedTrackHeight(const Gesture& g) const;
     std::optional<double> sourceCap(const nt::schema::TimelineClip& clip);
@@ -416,6 +422,7 @@ private:
     // Bumped by a document replacement: older probe results are dropped.
     quint64 m_probeGeneration = 0;
     int m_liveUpdates = 0;
+    bool m_servicePreview = false;
     // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
     mutable std::shared_ptr<const QHash<QString, int>> m_editIndex;
     // native-rules #1: shared_ptr without a comment on why unique ownership is impossible

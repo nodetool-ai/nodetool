@@ -23,6 +23,8 @@ add_library(nodetool_daemon_server STATIC
     daemon.cpp
     asset_directories.cpp
     asset_manage.cpp
+    asset_references.cpp
+    asset_reference_store.cpp
     gap_store.cpp
     grants.cpp
     read_store.cpp

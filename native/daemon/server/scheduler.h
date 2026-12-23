@@ -42,6 +42,7 @@ struct WriteJob {
     std::vector<wire::ChangeEvent> events;
     // Pre-validated file operations for file-bearing SQL batch commits (T3).
     std::vector<filebatch::FileOp> files;
+    std::string payload;
 };
 
 // Orders every job that reaches the write lane. IO thread only: no lock.

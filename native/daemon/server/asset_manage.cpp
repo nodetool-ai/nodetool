@@ -1,5 +1,7 @@
 #include "asset_manage.h"
 
+#include "asset_reference_store.h"
+
 #include "gap_files.h"
 #include "gap_names.h"
 #include "store_common.h"
@@ -33,8 +35,6 @@ using wire::ErrorCode;
 constexpr std::string_view kImportedDir = "Imported";
 // claimFile of project-asset.ts tries this many suffixes.
 constexpr int kMaxFileSuffix = 100000;
-// Asset.getChildren of deleteFolderRecursive reads at most this many children.
-constexpr int kMaxChildren = 10000;
 constexpr std::string_view kFolderUnreachable = "The project folder cannot be reached";
 
 // ---- text ------------------------------------------------------------------
@@ -253,6 +253,7 @@ struct Asset {
     std::optional<std::string> parentId;
     std::string name;
     std::string contentType;
+    std::string updatedAt;
     std::optional<std::string> metadata;
     std::optional<std::string> workspacePath;
     std::optional<std::string> externalPath;
@@ -275,6 +276,7 @@ Asset assetOf(const Row& row) {
     asset.parentId = savesql::optionalText(row, "parent_id");
     asset.name = savesql::textOf(row, "name");
     asset.contentType = savesql::textOf(row, "content_type");
+    asset.updatedAt = savesql::textOf(row, "updated_at");
     asset.metadata = savesql::optionalText(row, "metadata");
     asset.workspacePath = savesql::optionalText(row, "workspace_path");
     asset.externalPath = savesql::optionalText(row, "external_path");
@@ -342,7 +344,7 @@ class Write {
 public:
     Write(sqlite3* db, const fs::path& assetsDir, const GapRequest& request)
         : m_db(db), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params), m_scope(store::Scope::of(request.params)),
-          m_trusted(request.trusted) {}
+          m_trusted(request.trusted), m_drafts(request.drafts.get()) {}
 
     GapOutcome run(std::string_view method);
 
@@ -435,13 +437,20 @@ private:
     std::string createProjectDirectory(const Index& index, const std::string& parent, const std::string& name) const;
     std::string moveProjectDirectory(const std::string& projectId, const std::string& from, const std::string& to);
     std::vector<std::string> deleteProjectDirectory(const DirectoryRef& ref);
-    std::vector<std::string> deleteFolderRecursive(const std::string& folderId, std::set<std::string>& visited);
+    void collectFolderTree(const Asset& folder, std::set<std::string>& visited, std::vector<Asset>& tree);
+    void requireDeletable(const Asset& asset) const;
     void deleteAssetWithObjects(const Asset& asset);
     void deleteDerivedFiles(const Asset& asset, bool withStoredBytes) const;
     void removeEmptyDirectory(const Index& index, const std::string& path) const;
 
     void event(const Asset& asset, wire::Change change, const std::string& updatedAt) {
         m_out.events.push_back(gapnames::eventOf("asset", asset.id, asset.projectId, change, updatedAt, m_userId));
+    }
+    void directoryEvent(const std::string& projectId, const std::string& path, wire::Change change,
+                        const std::string& updatedAt = {}) {
+        if (path.empty()) return;
+        m_out.events.push_back(gapnames::eventOf("asset", directoryFolderId(m_userId, projectId, path),
+                                                 projectId, change, updatedAt, m_userId));
     }
     void answerRow(const std::string& id) {
         m_out.payloadProcedure = "assets.get";
@@ -455,6 +464,7 @@ private:
     const Json& m_params;
     store::Scope m_scope;
     bool m_trusted = false;
+    const DraftAssetReferences* m_drafts;
     GapOutcome m_out;
 };
 
@@ -876,27 +886,24 @@ void Write::deleteAssetWithObjects(const Asset& asset) {
     event(asset, wire::Change::Deleted, {});
 }
 
-// deleteFolderRecursive of the router. `visited` breaks parent cycles.
-std::vector<std::string> Write::deleteFolderRecursive(const std::string& folderId, std::set<std::string>& visited) {
-    if (!visited.insert(folderId).second) return {};
-    std::vector<std::string> deleted;
-    const auto children = selectAssets(m_db, "SELECT * FROM nodetool_assets WHERE user_id = ? AND parent_id = ? ORDER BY created_at DESC, id DESC LIMIT " +
-                                                 std::to_string(kMaxChildren),
-                                       {m_userId, folderId});
-    for (const Asset& child : children) {
-        if (child.isFolder()) {
-            for (std::string& id : deleteFolderRecursive(child.id, visited)) deleted.push_back(std::move(id));
-        } else {
-            deleteAssetWithObjects(child);
-            deleted.push_back(child.id);
-        }
+// Collect child rows before removing any files. `visited` breaks parent cycles.
+void Write::collectFolderTree(const Asset& folder, std::set<std::string>& visited, std::vector<Asset>& tree) {
+    if (!visited.insert(folder.id).second) return;
+    const auto children = selectAssets(m_db, "SELECT * FROM nodetool_assets WHERE user_id = ? AND parent_id = ? ORDER BY created_at DESC, id DESC",
+                                       {m_userId, folder.id});
+    for (const auto& child : children) {
+        if (child.isFolder()) collectFolderTree(child, visited, tree);
+        else tree.push_back(child);
     }
-    if (const auto folder = findAsset(m_db, m_userId, folderId)) {
-        execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {folder->id, m_userId}, "the delete of the folder");
-        event(*folder, wire::Change::Deleted, {});
-        deleted.push_back(folder->id);
+    tree.push_back(folder);
+}
+
+void Write::requireDeletable(const Asset& asset) const {
+    requireScope(asset.projectId, "Asset " + asset.id);
+    refuseSystem(asset);
+    if (asset.hasProjectFile() && !projectRoot(asset.projectId)) {
+        throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
     }
-    return deleted;
 }
 
 // removeEmptyProjectDirectory: the directory leaves when no file is left in
@@ -939,11 +946,20 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) 
     for (const Asset& asset : index.assets) {
         if (isWithinDirectory(directoryOf(index, asset), ref.path)) tree.push_back(&asset);
     }
-    for (const Asset* asset : tree) refuseSystem(*asset);
-    // The rows stay when the folder is away: their files cannot be removed.
-    if (!index.root && std::any_of(tree.begin(), tree.end(), [](const Asset* asset) { return asset->hasProjectFile(); })) {
-        throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
+    AssetReferenceCheck::Ids ids;
+    for (const Asset* asset : tree) {
+        refuseSystem(*asset);
+        if (asset->hasProjectFile() && !index.root) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
+        ids.insert(asset->id);
     }
+    for (const auto& [row, path] : index.folderRows) {
+        if (isWithinDirectory(path, ref.path)) {
+            refuseSystem(row);
+            ids.insert(row.id);
+        }
+    }
+    requireAssetsUnreferenced(m_db, m_userId, ids, m_drafts);
+
     std::vector<std::string> deleted;
     for (const Asset* asset : tree) {
         deleteAssetWithObjects(*asset);
@@ -956,6 +972,11 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) 
         deleted.push_back(row.id);
     }
     removeEmptyDirectory(index, ref.path);
+    const auto path = index.root ? gapnames::pathUnder(index.folder(), ref.path) : std::nullopt;
+    std::error_code ec;
+    if (!path || !fs::exists(fs::symlink_status(*path, ec))) {
+        directoryEvent(ref.projectId, ref.path, wire::Change::Deleted);
+    }
     return deleted;
 }
 
@@ -973,7 +994,9 @@ GapOutcome Write::createFolder() {
     if (listsByDirectory(projectId)) {
         const Index index = loadIndex(projectId);
         const std::string path = createProjectDirectory(index, directoryOfParent(index, parentId), *name);
-        m_out.result = directoryEntry(projectId, path, transport::nowMs());
+        const auto now = transport::nowMs();
+        m_out.result = directoryEntry(projectId, path, now);
+        directoryEvent(projectId, path, wire::Change::Created, gapnames::isoOf(now));
         return std::move(m_out);
     }
     const std::string id = transport::randomHex32();
@@ -1015,6 +1038,9 @@ GapOutcome Write::update() {
     if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
     Asset asset = requireAsset(*id);
     refuseSystem(asset);
+    if (const auto expected = optionalString("expectedUpdatedAt"); expected && *expected != asset.updatedAt) {
+        throw refuse(ErrorCode::Conflict, "Asset changed. Reload it and try again.");
+    }
     const Ordered current = metadataOf(asset.metadata);
     Ordered metadata = current;
     if (withMetadata) {
@@ -1028,7 +1054,15 @@ GapOutcome Write::update() {
             for (const auto& [key, value] : current.items()) if (sent.contains(key)) ordered[key] = sent[key];
         }
         for (const auto& [key, value] : sent.items()) if (!ordered.contains(key)) ordered[key] = value;
-        metadata = asset.isExternal() ? ordered : gapnames::keepOwned(ordered, current, asset.hasProjectFile());
+        if (asset.isExternal()) {
+            for (const char* key : {"external_size", "external_mtime", "collect_path"}) {
+                ordered.erase(key);
+                if (current.is_object() && current.contains(key)) ordered[key] = current[key];
+            }
+            metadata = std::move(ordered);
+        } else {
+            metadata = gapnames::keepOwned(ordered, current, asset.hasProjectFile());
+        }
     }
 
     // applyUpdateFields: inside a project a move names a directory. An asset
@@ -1073,7 +1107,7 @@ GapOutcome Write::update() {
         }
     }
 
-    const std::string updatedAt = store::nowIso();
+    const std::string updatedAt = store::nextIsoAfter(asset.updatedAt);
     const std::optional<std::string> storedMetadata = metadata.is_null() ? std::nullopt : std::optional<std::string>(metadata.dump());
     execute(m_db,
             "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, metadata = ?, workspace_path = ?, updated_at = ? "
@@ -1100,7 +1134,12 @@ GapOutcome Write::updateDirectory(const DirectoryRef& ref) {
     if (!parent) throw refuse(ErrorCode::Validation, "Parent folder not found");
     const std::string target = joinDirectory(*parent, name ? folderNameAsDirectory(*name) : directoryName(ref.path));
     const std::string to = target == ref.path ? ref.path : moveProjectDirectory(ref.projectId, ref.path, target);
-    m_out.result = directoryEntry(ref.projectId, to, 0);
+    const auto now = transport::nowMs();
+    if (to != ref.path) {
+        directoryEvent(ref.projectId, ref.path, wire::Change::Deleted);
+        directoryEvent(ref.projectId, to, wire::Change::Created, gapnames::isoOf(now));
+    }
+    m_out.result = directoryEntry(ref.projectId, to, now);
     return std::move(m_out);
 }
 
@@ -1131,8 +1170,26 @@ GapOutcome Write::remove() {
             deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)});
         } else if (asset.isFolder()) {
             std::set<std::string> visited;
-            deleted = deleteFolderRecursive(asset.id, visited);
+            std::vector<Asset> tree;
+            collectFolderTree(asset, visited, tree);
+            AssetReferenceCheck::Ids ids;
+            for (const auto& member : tree) {
+                requireDeletable(member);
+                ids.insert(member.id);
+            }
+            requireAssetsUnreferenced(m_db, m_userId, ids, m_drafts);
+            for (const auto& member : tree) {
+                if (member.isFolder()) {
+                    execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {member.id, m_userId},
+                            "the delete of the folder");
+                    event(member, wire::Change::Deleted, {});
+                } else {
+                    deleteAssetWithObjects(member);
+                }
+                deleted.push_back(member.id);
+            }
         } else {
+            requireAssetsUnreferenced(m_db, m_userId, {asset.id}, m_drafts);
             deleteAssetWithObjects(asset);
             deleted.push_back(asset.id);
         }
@@ -1275,12 +1332,9 @@ GapOutcome Write::relink() {
 
 } // namespace
 
-bool handles(std::string_view method, const nlohmann::json& params) {
-    if (method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal") return true;
-    if (method != "assets.updateMetadata" || !params.is_object()) return false;
-    if (params.contains("name") || params.contains("parentId") || params.contains("favorite")) return true;
-    const auto id = params.find("id");
-    return id != params.end() && id->is_string() && id->get_ref<const std::string&>().starts_with("dir:");
+bool handles(std::string_view method) {
+    return method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
+           method == "assets.updateMetadata";
 }
 
 GapOutcome run(sqlite3* db, const std::filesystem::path& assetsDir, const GapRequest& request) {

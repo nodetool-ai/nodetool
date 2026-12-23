@@ -1,11 +1,14 @@
 #include "gap_store.h"
 
 #include "asset_manage.h"
+#include "asset_reference_store.h"
 #include "gap_files.h"
 #include "gap_names.h"
+#include "store_common.h"
 
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
+#include "nodetool/protocol/refs.h"
 
 #include <sqlite3.h>
 
@@ -984,6 +987,9 @@ struct GapStore::Shared {
     std::mutex stagedMutex;
     std::map<std::string, GapStore::StagedHandleInfo> stagedRegistry;  // guarded by stagedMutex
 
+    // Gap operations and the separate generic write worker share this registry.
+    const std::shared_ptr<assetmanage::DraftAssetReferences> drafts = std::make_shared<assetmanage::DraftAssetReferences>();
+
     // Worker thread only from here.
     Db db;
     fs::path database;
@@ -1019,7 +1025,6 @@ struct GapStore::Shared {
     }
 
     GapOutcome run(const GapRequest& request);
-    GapOutcome updateMetadata(const GapRequest& request);
     GapOutcome stage(const GapRequest& request);
     GapOutcome importAsset(const GapRequest& request);
     GapOutcome discard(const GapRequest& request);
@@ -1052,8 +1057,31 @@ GapOutcome assetOutcome(const std::string& id, std::string projectId, wire::Chan
 
 GapOutcome GapStore::Shared::run(const GapRequest& request) {
     // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
-    if (assetmanage::handles(request.method, request.params)) return assetmanage::run(db.get(), assetsDir, request);
-    if (request.method == "assets.updateMetadata") return updateMetadata(request);
+    if (request.method == "documents.draft.register" || request.method == "documents.draft.release") {
+        if (!request.trusted) return failed(refuse(ErrorCode::GrantDenied, "Draft asset registration requires a trusted session"));
+        const auto id = stringOf(request.params, "draftId");
+        if (id.empty() || id.size() > 256) return failed(refuse(ErrorCode::Validation, "A draft needs a draftId of at most 256 bytes"));
+        try {
+            if (request.method == "documents.draft.release") {
+                drafts->release(request.connection, id);
+            } else {
+                const auto kind = stringOf(request.params, "kind");
+                if (kind.empty() || !Json::accept(request.payload)) {
+                    return failed(refuse(ErrorCode::Validation, "A draft needs a kind and a JSON document payload"));
+                }
+                auto refs = assetmanage::documentAssetReferences(request.payload, kind == "storyboard");
+                // Look-preset slugs and legacy location names can share these fields.
+                std::erase_if(refs, [](const std::string& ref) { return !protocol::isAssetId(ref); });
+                drafts->replace(db.get(), assetsDir, request.connection, request.userId, id, {refs.begin(), refs.end()});
+            }
+            return {};
+        } catch (const store::Refusal& error) {
+            GapOutcome out;
+            out.error = error.error;
+            return out;
+        }
+    }
+    if (assetmanage::handles(request.method)) return assetmanage::run(db.get(), assetsDir, request);
     if (request.method == "assets.stage") return stage(request);
     if (request.method == "assets.import") return importAsset(request);
     if (request.method == "assets.discard") return discard(request);
@@ -1065,55 +1093,19 @@ GapOutcome GapStore::Shared::run(const GapRequest& request) {
     return failed(refuse(ErrorCode::Unsupported, "unknown method " + request.method, {{"capability", nullptr}}));
 }
 
-// assets.update with expected_metadata (packages/websocket/src/trpc/routers/assets.ts,
-// Asset.saveIfMetadataMatches): the compare and the update in one transaction.
-GapOutcome GapStore::Shared::updateMetadata(const GapRequest& request) {
-    const Json& params = request.params;
-    const std::string id = stringOf(params, "id");
-    if (id.empty() || !params.contains("metadata") || !params["metadata"].is_object() || !params.contains("expectedMetadata")) {
-        return failed(refuse(ErrorCode::Validation, "assets.updateMetadata needs id, expectedMetadata and a metadata object"));
-    }
-    Transaction transaction(db.get());
-    if (!transaction.open()) return failed(refuse(ErrorCode::Busy, "the database is busy"));
-    const auto row = findAsset(db.get(), request.userId, id);
-    if (!row) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
-    if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
-    const Ordered current = metadataOf(row->metadata);
-    // isDeepStrictEqual of the server: the same keys and values, in any key order.
-    if (Json::parse(current.dump()) != params["expectedMetadata"]) {
-        return failed(refuse(ErrorCode::Conflict, "Asset metadata changed. Reload it and try again."));
-    }
-    const Ordered sent = Ordered::parse(params["metadata"].dump(), nullptr, false);
-    // The order of the keys the caller sent is lost in the request header, so
-    // the keys the row has keep their place and new keys follow.
-    Ordered ordered = Ordered::object();
-    if (current.is_object()) {
-        for (const auto& [key, value] : current.items()) if (sent.contains(key)) ordered[key] = sent[key];
-    }
-    for (const auto& [key, value] : sent.items()) if (!ordered.contains(key)) ordered[key] = value;
-    const std::string& resolvedId = row->id;
-    const Ordered next = row->externalPath ? ordered : keepOwned(ordered, current, row->workspacePath.has_value());
-    const std::string updatedAt = nowIso();
-    Statement update(db.get(), "UPDATE nodetool_assets SET metadata = ?, updated_at = ? WHERE id = ? AND user_id = ?");
-    if (!update.text(next.dump()).text(updatedAt).text(resolvedId).text(request.userId).done()) {
-        return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
-    }
-    if (sqlite3_changes(db.get()) <= 0) {
-        return failed(refuse(ErrorCode::NotFound, "Asset not found"));
-    }
-    if (!transaction.commit()) {
-        return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
-    }
-    return assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
-}
-
 // assets.stage (4.8): a staging file in the file system of the target, and its journal entry.
 GapOutcome GapStore::Shared::stage(const GapRequest& request) {
     const Json& params = request.params;
     const std::string name = stringOf(params, "name");
     if (name.empty()) return failed(refuse(ErrorCode::Validation, "assets.stage needs a name"));
-    const auto folder = folderOf(db.get(), request.userId, stringOf(params, "projectId"));
-    if (!folder) return failed(refuse(ErrorCode::NotFound, "the project has no folder on this machine", {{"projectId", stringOf(params, "projectId")}}));
+    std::string projectId = stringOf(params, "projectId");
+    if (const std::string replaceId = stringOf(params, "replaceAssetId"); !replaceId.empty()) {
+        const auto asset = findAsset(db.get(), request.userId, replaceId);
+        if (!asset) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+        projectId = asset->projectId;
+    }
+    const auto folder = folderOf(db.get(), request.userId, projectId);
+    if (!folder) return failed(refuse(ErrorCode::NotFound, "the project has no folder on this machine", {{"projectId", projectId}}));
     if (!Limit::of(params).covers(request.userId, folder->projectId)) return failed(outsideScope("Project " + folder->projectId));
 
     Handle handle;
@@ -1320,11 +1312,11 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     };
     Statement insert(db.get(),
                      "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, duration, "
-                     "metadata, workflow_id, job_id, favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
+                     "metadata, workflow_id, node_id, job_id, favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
     insert.text(handle.handle).text(handle.userId).text(handle.projectId).text(parentId.empty() ? handle.userId : parentId)
         .text(handle.name).text(handle.contentType).text(handle.target).integer(static_cast<std::int64_t>(placed.size))
         .realOrNull(duration)
-        .text(metadata).textOrNull(optional("workflowId")).textOrNull(optional("jobId")).text(now).text(now);
+        .text(metadata).textOrNull(optional("workflowId")).textOrNull(optional("nodeId")).textOrNull(optional("jobId")).text(now).text(now);
     if (!insert.done()) {
         // No row names the file, so the file this call published leaves again,
         // while it is still that file.
@@ -1403,6 +1395,14 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     const auto row = findAsset(db.get(), request.userId, id);
     if (!row) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
     if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
+    if (const auto expected = params.find("expectedUpdatedAt"); expected != params.end()) {
+        if (!expected->is_string()) return failed(refuse(ErrorCode::Validation, "expectedUpdatedAt must be text"));
+        if (*expected != row->updatedAt) return failed(refuse(ErrorCode::Conflict, "Asset changed. Reload it and try again."));
+    }
+    const Ordered currentMetadata = metadataOf(row->metadata);
+    if (currentMetadata.is_object() && currentMetadata.contains("system") && currentMetadata["system"] == true) {
+        return failed(refuse(ErrorCode::Validation, "A shipped style preset cannot be changed"));
+    }
     const auto found = handles.find(stringOf(params, "handle"));
     if (found == handles.end() || found->second.userId != request.userId) {
         return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", stringOf(params, "handle")}}));
@@ -1657,6 +1657,15 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
     int pruned = 0;
     int errors = 0;
     GapOutcome out;
+    const auto recordMissing = [&](const std::string& id) {
+        ++missing;
+        if (!pruneMissing || drafts->references(request.userId, {id})) return;
+        Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
+        if (del.text(id).text(request.userId).done()) {
+            ++pruned;
+            out.events.push_back(eventOf("asset", id, projectId, wire::Change::Deleted, nowIso(), request.userId));
+        }
+    };
     for (const auto& entry : rows) {
         const auto stored = pathUnder(folder->folder, entry.workspacePath);
         if (!stored) {
@@ -1672,26 +1681,12 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             continue;
         }
         if (checked.status == InsideStatus::NotFound) {
-            ++missing;
-            if (pruneMissing) {
-                Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
-                if (del.text(entry.id).text(request.userId).done()) {
-                    ++pruned;
-                    out.events.push_back(eventOf("asset", entry.id, projectId, wire::Change::Deleted, nowIso(), request.userId));
-                }
-            }
+            recordMissing(entry.id);
             continue;
         }
         const gapfiles::FileFactsResult factRes = gapfiles::factsOfChecked(checked.path);
         if (factRes.status == gapfiles::FileFactsStatus::NotFound) {
-            ++missing;
-            if (pruneMissing) {
-                Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
-                if (del.text(entry.id).text(request.userId).done()) {
-                    ++pruned;
-                    out.events.push_back(eventOf("asset", entry.id, projectId, wire::Change::Deleted, nowIso(), request.userId));
-                }
-            }
+            recordMissing(entry.id);
             continue;
         }
         if (factRes.status != gapfiles::FileFactsStatus::Ok || !factRes.facts.regular) {
@@ -2165,7 +2160,8 @@ bool GapStore::serves(std::string_view method) noexcept {
            method == "assets.discard" || method == "assets.localPath" || method == "assets.replaceBytes" ||
            method == "assets.rescan" ||
            method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
-           method == "projects.create" || method == "projects.disposeFolder";
+           method == "projects.create" || method == "projects.disposeFolder" ||
+           method == "documents.draft.register" || method == "documents.draft.release";
 }
 
 std::string GapStore::keyOf(std::string_view method, const nlohmann::json& params) {
@@ -2182,8 +2178,13 @@ std::string GapStore::keyOf(std::string_view method, const nlohmann::json& param
     return "asset:stage";
 }
 
+std::shared_ptr<const assetmanage::DraftAssetReferences> GapStore::drafts() const {
+    return m_shared->drafts;
+}
+
 void GapStore::submit(GapRequest request, std::function<void(GapOutcome)> done) {
     // The closure holds the shared state, never this object (rule 12).
+    request.drafts = m_shared->drafts;
     m_shared->post([weak = std::weak_ptr<Shared>(m_shared), request = std::move(request), done = std::move(done)] {
         if (const auto shared = weak.lock()) done(shared->run(request));
     });
@@ -2193,6 +2194,7 @@ void GapStore::connectionClosed(std::uint64_t connection) {
     m_shared->post([weak = std::weak_ptr<Shared>(m_shared), connection] {
         const auto shared = weak.lock();
         if (!shared) return;
+        shared->drafts->disconnect(connection);
         for (auto it = shared->handles.begin(); it != shared->handles.end();) {
             if (it->second.connection != connection) {
                 ++it;

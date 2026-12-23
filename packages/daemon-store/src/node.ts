@@ -92,3 +92,5 @@ export function daemonStoreOf(
     ...options
   });
 }
+
+export { createAssetConnection, createNativeAssetService, type NativeAssetService } from "./native-assets.js";

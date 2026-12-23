@@ -128,6 +128,8 @@ export const workflowRequestBodySchema = z.object({
 
 /** `POST /api/assets` — the JSON body, or the multipart `json`/`asset` field. */
 export const assetCreateBodySchema = z.object({
+  replace_id: lenientString(),
+  duration: unchecked<number | null>(),
   name: lenientString(),
   content_type: lenientString(),
   parent_id: lenientString(),
