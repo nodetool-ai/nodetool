@@ -48,8 +48,8 @@ jobs:
           matrix=$(jq -cn --argjson targets "$targets" '{
             "darwin-arm64": {os: "macos-15"},
             "darwin-x64": {os: "macos-15-intel"},
-            "linux-arm64": {os: "ubuntu-24.04-arm", image: "quay.io/pypa/manylinux_2_28_aarch64"},
-            "linux-x64": {os: "ubuntu-24.04", image: "quay.io/pypa/manylinux_2_28_x86_64"}
+            "linux-arm64": {os: "ubuntu-24.04-arm", image: "quay.io/pypa/manylinux_2_28_aarch64@sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6"},
+            "linux-x64": {os: "ubuntu-24.04", image: "quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7"}
           } as $runners | {include: [$targets[] | {target: ., image: ""} + ($runners[.] // error("no runner for \(.)"))]}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -84,9 +84,31 @@ jobs:
           sudo xcode-select -s "$xcode/Contents/Developer"
           clang++ --version
 
-      - name: Install Ninja (Linux)
+      # libsecret reads the master key that keytar stored in the desktop
+      # keyring. native/net needs a newer libcurl than AlmaLinux 8 has, so
+      # libcurl is built from pinned source and linked statically.
+      - name: Install the native build dependencies (Linux)
         if: runner.os == 'Linux'
-        run: pipx install ninja==1.13.0
+        env:
+          CURL_VERSION: "8.16.0"
+          CURL_SHA256: 40c8cddbcb6cc6251c03dea423a472a6cea4037be654ba5cf5dec6eb2d22ff1d
+        run: | # zizmor: ignore[github-env]
+          set -euo pipefail
+          dnf install -y libsecret-devel openssl-devel zlib-devel
+          pipx install ninja==1.13.0
+          cd "$(mktemp -d)"
+          curl -sfL --retry 5 -o curl.tar.xz "https://github.com/curl/curl/releases/download/curl-${CURL_VERSION//./_}/curl-$CURL_VERSION.tar.xz"
+          echo "$CURL_SHA256  curl.tar.xz" | sha256sum -c -
+          tar -xJf curl.tar.xz
+          cmake -S "curl-$CURL_VERSION" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/nodetool-curl -DBUILD_SHARED_LIBS=OFF -DBUILD_CURL_EXE=OFF \
+            -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF -DBUILD_TESTING=OFF \
+            -DHTTP_ONLY=ON -DCURL_USE_OPENSSL=ON -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
+            -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF
+          cmake --build build && cmake --install build
+          echo "CMAKE_PREFIX_PATH=/opt/nodetool-curl" >> "$GITHUB_ENV"
+          # Ubuntu's compiler passes this by default. It keeps unused libraries out of the bundle.
+          echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
