@@ -10,7 +10,8 @@
  * the checked-in manifest would install the last released daemon in a checkout.
  *
  * Each bundle is the output of electron/scripts/build-daemon.mjs in a folder
- * named nodetool-daemon-<platform>-<arch>. Run this after bump-version and
+ * named nodetool-daemon-<platform>-<arch>, with the notices that
+ * daemon-notices.mjs adds. Run this after bump-version and
  * before prepare-publish, which pins the "*" ranges written here.
  *
  * Usage:
@@ -20,11 +21,12 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, wr
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { NOTICES_FILE } from "./daemon-notices.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 export const PLATFORMS_FILE = "packages/daemon-client/platforms.json";
 const EXECUTABLES = ["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate"];
-const MODULES = ["modules/descriptors.json", "modules/migrate.bin"];
+const DATA_FILES = ["modules/descriptors.json", "modules/migrate.bin", NOTICES_FILE];
 
 export function daemonPackageName(target) {
   return `@nodetool-ai/daemon-${target}`;
@@ -57,6 +59,8 @@ function readme(target) {
 The native \`nodetool-daemon\` for ${target}, the owner of the local NodeTool
 database. \`@nodetool-ai/daemon-client\` installs this package on a matching
 host and starts the daemon on demand. Do not install it directly.
+
+The licenses of the bundled third-party software are in \`bin/${NOTICES_FILE}\`.
 `;
 }
 
@@ -67,7 +71,7 @@ export function writeDaemonPackages({ bundles, root = ROOT, only }) {
   const targets = only ? [only] : supported;
   // Check every bundle first, so a missing one leaves no partial release set.
   for (const target of targets) {
-    for (const file of [...executablesFor(target), ...MODULES]) {
+    for (const file of [...executablesFor(target), ...DATA_FILES]) {
       const path = join(bundles, `nodetool-daemon-${target}`, file);
       if (!existsSync(path)) { throw new Error(`Daemon bundle file missing: ${path}`); }
     }
