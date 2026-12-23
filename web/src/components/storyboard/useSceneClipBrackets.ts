@@ -593,7 +593,6 @@ export function useSceneClipBrackets({
     durations,
     readOnly,
     playback,
-    windows,
     t,
     number,
     boardId,
