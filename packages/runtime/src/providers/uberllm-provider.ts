@@ -20,8 +20,8 @@ import { classifyListedModel } from "./custom-model-kinds.js";
 // Stryker disable next-line StringLiteral: logger name is diagnostic, not asserted.
 const log = createLogger("nodetool.runtime.providers.uberllm");
 
-const UBERLLM_BASE_URL = "https://api.uberllm.dev/v1";
-const UBERLLM_ORIGIN = "https://api.uberllm.dev/";
+const UBERLLM_BASE_URL = "https://api.martllm.com/v1";
+const UBERLLM_ORIGIN = "https://api.martllm.com/";
 const IMAGE_GENERATIONS_ENDPOINT = "/v1/images/generations";
 
 /** Body of `POST /images/generations`. */
@@ -34,8 +34,9 @@ interface ImageGenerationRequest {
 }
 
 /**
- * UberLLM is an OpenAI-compatible gateway: one key for chat models and for
- * image, video and music models. Its chat `/models` listing rows carry
+ * MartLLM (formerly UberLLM) is an OpenAI-compatible gateway: one key for
+ * chat models and for image, video and music models. Its chat `/models`
+ * listing rows carry
  * `display_name`, `context_length`, `supported_parameters` and
  * `architecture` modalities. `/models?type=image` lists the image models, each
  * with the `endpoints` it serves; the ones on `/v1/images/generations` back
@@ -103,7 +104,7 @@ export class UberLLMProvider extends DiscoveredCompatProvider {
       }
       return models;
     } catch (error) {
-      log.warn("UberLLM model discovery failed", {
+      log.warn("MartLLM model discovery failed", {
         error: error instanceof Error ? error.message : String(error)
       });
       return [];
@@ -140,7 +141,7 @@ export class UberLLMProvider extends DiscoveredCompatProvider {
       }
       return models;
     } catch (error) {
-      log.warn("UberLLM image model discovery failed", {
+      log.warn("MartLLM image model discovery failed", {
         error: error instanceof Error ? error.message : String(error)
       });
       return [];
@@ -149,7 +150,7 @@ export class UberLLMProvider extends DiscoveredCompatProvider {
 
   /**
    * `POST /images/generations` with `response_format: "b64_json"`, so the
-   * picture comes back in the answer. A `url` answer on UberLLM's own host
+   * picture comes back in the answer. A `url` answer on MartLLM's own host
    * is downloaded with the same key; any other host goes through `safeFetch`
    * without it.
    */
@@ -185,7 +186,7 @@ export class UberLLMProvider extends DiscoveredCompatProvider {
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 300);
       throw new Error(
-        `UberLLM image generation failed (${response.status}): ${detail}`
+        `MartLLM image generation failed (${response.status}): ${detail}`
       );
     }
 
@@ -206,6 +207,6 @@ export class UberLLMProvider extends DiscoveredCompatProvider {
       }
       return new Uint8Array(await download.arrayBuffer());
     }
-    throw new Error("UberLLM image generation returned no image data.");
+    throw new Error("MartLLM image generation returned no image data.");
   }
 }

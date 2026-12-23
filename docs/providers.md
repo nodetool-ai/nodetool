@@ -51,7 +51,7 @@ One key reaches models from many companies.
 | [API Route](#api-route) | ✅ | | | | | | |
 | [Runcrate](#runcrate) | ✅ | | | | | | |
 | [Standard Compute](#standard-compute) | ✅ | | | | | | |
-| [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
+| [MartLLM](#martllm) | ✅ | ✅ | | | | | |
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
@@ -239,9 +239,9 @@ Runcrate serves open chat models (DeepSeek, Qwen, GLM, Kimi, gpt-oss and others)
 
 Standard Compute serves open and frontier chat models. Its default model, `StandardCompute`, sends each request to the cheapest enabled model that can handle it, with automatic fallback. Text only. Cloud only, keyed by `STANDARDCOMPUTE_API_KEY`. Get a key at [Standard Compute](https://standardcompute.com/dashboard/api-keys). See the [Standard Compute docs](https://docs.standardcompute.com).
 
-### UberLLM
+### MartLLM
 
-UberLLM serves chat models (Claude, GPT, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [uberllm.dev/models](https://uberllm.dev/models). Get a key at [UberLLM](https://uberllm.dev/signup). See the [UberLLM docs](https://uberllm.dev/docs).
+MartLLM (formerly UberLLM) serves chat models (Claude, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [martllm.com/models](https://martllm.com/models?ref=agent:nodetool). Get a key at [MartLLM](https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys). See the [MartLLM docs](https://martllm.com/docs?ref=agent:nodetool).
 
 ### Morse
 

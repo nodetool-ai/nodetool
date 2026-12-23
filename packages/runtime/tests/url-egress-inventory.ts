@@ -387,16 +387,16 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
 
   {
     file: "packages/runtime/src/providers/uberllm-provider.ts",
-    owner: "UberLLM generated image downloads",
+    owner: "MartLLM generated image downloads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope:
-      "The UberLLM key is sent only to UberLLM's own origin; any other host is fetched through safeFetch without it.",
+      "The MartLLM key is sent only to MartLLM's own origin; any other host is fetched through safeFetch without it.",
     redirects: "checked-per-hop",
     dnsRebinding: "deployment-egress",
     policy: "guarded",
     guardedBy: ["safeFetch"],
-    note: "An image answer that returns a URL instead of b64_json. A URL on UberLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
+    note: "An image answer that returns a URL instead of b64_json. A URL on MartLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
   },
   {
     file: "packages/runtime/src/providers/custom-openai-provider.ts",
