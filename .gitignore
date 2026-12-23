@@ -113,6 +113,9 @@ packages/fal-nodes/src/generated/*
 !packages/fal-nodes/src/generated/fal-node-type-pricing.json
 !packages/fal-nodes/src/generated/fal-unit-pricing.json
 packages/replicate-nodes/src/generated/
+# Written by scripts/release/daemon-packages.mjs for a release
+packages/daemon-darwin-*/
+packages/daemon-linux-*/
 .codegpt
 __plans__
 .memory
