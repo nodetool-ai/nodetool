@@ -117,7 +117,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Replicate files upload | `packages/replicate-nodes/src/replicate-base.ts` | workflow |
 | OpenAI media input | `packages/llm-nodes/src/nodes/openai.ts` | workflow |
 | Together image and endpoint result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
-| UberLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
+| MartLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
 | OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
 | Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
 | Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |

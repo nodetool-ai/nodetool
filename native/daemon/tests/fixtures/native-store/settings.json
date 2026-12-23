@@ -927,8 +927,8 @@
                 {
                   "package_name": "nodetool",
                   "env_var": "UBERLLM_API_KEY",
-                  "group": "UberLLM",
-                  "description": "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup",
+                  "group": "MartLLM",
+                  "description": "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -2631,8 +2631,8 @@
                 {
                   "package_name": "nodetool",
                   "env_var": "UBERLLM_API_KEY",
-                  "group": "UberLLM",
-                  "description": "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup",
+                  "group": "MartLLM",
+                  "description": "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4417,8 +4417,8 @@
                 {
                   "package_name": "nodetool",
                   "env_var": "UBERLLM_API_KEY",
-                  "group": "UberLLM",
-                  "description": "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup",
+                  "group": "MartLLM",
+                  "description": "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool",
                   "enum": null,
                   "value": null,
                   "is_secret": true

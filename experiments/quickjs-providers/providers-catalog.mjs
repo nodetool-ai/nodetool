@@ -381,7 +381,7 @@ export const ALL_PROVIDERS = [
     id: "uberllm",
     exportName: "UberLLMProvider",
     file: "uberllm-provider.js",
-    origin: "https://api.uberllm.dev",
+    origin: "https://api.martllm.com",
     model: "uberllm-chat-1",
     secretKey: "UBERLLM_API_KEY"
   }),
