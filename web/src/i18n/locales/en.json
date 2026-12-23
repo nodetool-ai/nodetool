@@ -22938,8 +22938,9 @@
     "leadsTo": "Leads to the next shot…",
     "leadsToLabel": "How shot {{number}} leads into the next",
     "play": "Play scene clip",
-    "stop": "Stop",
-    "openClip": "Open clip at shot {{number}}",
+    "pause": "Pause",
+    "seek": "Position in the scene clip",
+    "openShort": "Open clip",
     "label": "Scene clip: {{length}}, {{status}}",
     "renderAlone": "Render this shot alone"
   },

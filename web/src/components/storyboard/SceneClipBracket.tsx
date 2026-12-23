@@ -8,6 +8,9 @@
  * next. Where the grid wraps, the line runs past the card without a cap and
  * says it continues.
  *
+ * A rendered run is a player: the line becomes a seek bar over all its shots,
+ * with a play button and the time under its first card.
+ *
  * Presentational: state comes in as props and every change goes out through a
  * callback.
  */
@@ -16,7 +19,7 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import StopIcon from "@mui/icons-material/Stop";
+import PauseIcon from "@mui/icons-material/Pause";
 import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
 
 import {
@@ -47,6 +50,22 @@ export interface SceneClipBracketAction {
   onSelect: () => void;
 }
 
+/** The transport of a rendered run, as one cell sees it. */
+export interface SceneClipBracketPlayer {
+  /** This shot's window in the clip. */
+  startSeconds: number;
+  endSeconds: number;
+  totalSeconds: number;
+  atSeconds: number;
+  playing: boolean;
+  /** The playhead is in this shot's window. */
+  current: boolean;
+  onToggle: () => void;
+  onSeek: (seconds: number) => void;
+  openLabel: string;
+  onOpen: () => void;
+}
+
 export interface SceneClipBracketProps {
   groupId: string;
   status: SceneClipBracketStatus;
@@ -63,11 +82,8 @@ export interface SceneClipBracketProps {
   continuedAfter?: boolean;
   /** How far the line reaches into the gap beside the card, in px. */
   overhang: number;
-  /** Share of this cell's window already played, or null when idle. */
-  progress: number | null;
-  playing: boolean;
-  /** This shot's window is the one playing. */
-  current: boolean;
+  /** Present once the run has a clip. */
+  player?: SceneClipBracketPlayer;
   /** How this shot leads into the next one (`end_state`). */
   transition: string;
   readOnly?: boolean;
@@ -75,15 +91,13 @@ export interface SceneClipBracketProps {
   onTransitionChange: (value: string) => void;
   onResizeStart: (edge: SceneClipEdge, event: React.PointerEvent) => void;
   onResizeStep: (edge: SceneClipEdge, delta: number) => void;
-  /** Present once the run has a clip. */
-  onTogglePlay?: () => void;
-  onOpenClip?: () => void;
 }
 
 /** The height every cell of a bracketed row reserves. */
 export const SCENE_CLIP_BRACKET_HEIGHT = 80;
 
-const TRACK_HEIGHT = 12;
+const TRACK_HEIGHT = SPACING_PX.lg;
+const PLAYER_HEIGHT = SPACING_PX.xl;
 
 const STATUS_COLOR: Record<SceneClipBracketStatus, string> = {
   automatic: "text.secondary",
@@ -178,6 +192,178 @@ const Transition = ({
   );
 };
 
+const clock = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+/** The clip time under the pointer, which may be over another shot's cell. */
+const secondsUnder = (
+  event: React.PointerEvent<HTMLElement>,
+  groupId: string
+): number => {
+  const over = document
+    .elementFromPoint(event.clientX, event.clientY)
+    ?.closest<HTMLElement>("[data-seek-group]");
+  const rail =
+    over?.dataset.seekGroup === groupId ? over : event.currentTarget;
+  const box = rail.getBoundingClientRect();
+  const share = box.width > 0 ? (event.clientX - box.left) / box.width : 0;
+  const start = Number(rail.dataset.seekStart);
+  const end = Number(rail.dataset.seekEnd);
+  return start + Math.max(0, Math.min(1, share)) * (end - start);
+};
+
+const SEEK_STEP_SECONDS = 1;
+
+/** One cell's share of the seek bar. The first cell takes the keyboard. */
+const SeekRail = ({
+  groupId,
+  player,
+  first,
+  last,
+  overhang
+}: {
+  groupId: string;
+  player: SceneClipBracketPlayer;
+  first: boolean;
+  last: boolean;
+  overhang: number;
+}): React.ReactElement => {
+  const { t } = useTranslation();
+  const { startSeconds, endSeconds, totalSeconds, atSeconds } = player;
+  const played = Math.max(
+    0,
+    Math.min(1, (atSeconds - startSeconds) / (endSeconds - startSeconds || 1))
+  );
+  const seek = (event: React.PointerEvent<HTMLElement>): void =>
+    player.onSeek(secondsUnder(event, groupId));
+  const slider = first
+    ? {
+        role: "slider",
+        tabIndex: 0,
+        "aria-label": t("sceneClipBracket.seek"),
+        "aria-valuemin": 0,
+        "aria-valuemax": Math.round(totalSeconds),
+        "aria-valuenow": Math.round(atSeconds),
+        "aria-valuetext": `${clock(atSeconds)} / ${clock(totalSeconds)}`,
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            event.stopPropagation();
+            player.onSeek(
+              atSeconds +
+                (event.key === "ArrowLeft"
+                  ? -SEEK_STEP_SECONDS
+                  : SEEK_STEP_SECONDS)
+            );
+          }
+        }
+      }
+    : {};
+  return (
+    <Box
+      data-testid="scene-clip-seek"
+      data-seek-group={groupId}
+      data-seek-start={startSeconds}
+      data-seek-end={endSeconds}
+      {...slider}
+      onPointerDown={(event: React.PointerEvent<HTMLElement>) => {
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        seek(event);
+      }}
+      onPointerMove={(event: React.PointerEvent<HTMLElement>) => {
+        if (event.buttons === 1) {
+          seek(event);
+        }
+      }}
+      sx={{
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        left: first ? 0 : -overhang,
+        right: last ? 0 : -overhang,
+        display: "flex",
+        alignItems: "center",
+        cursor: "pointer",
+        touchAction: "none",
+        "&:focus-visible": {
+          outline: "2px solid",
+          outlineColor: "primary.main",
+          borderRadius: BORDER_RADIUS.sm
+        }
+      }}
+    >
+      <Box
+        sx={{
+          position: "relative",
+          width: "100%",
+          height: SPACING_PX.sm,
+          bgcolor: "action.disabled",
+          // A gap marks where the next shot starts.
+          borderLeft: first ? 0 : "2px solid",
+          borderColor: "background.default",
+          borderTopLeftRadius: first ? BORDER_RADIUS.sm : 0,
+          borderBottomLeftRadius: first ? BORDER_RADIUS.sm : 0,
+          borderTopRightRadius: last ? BORDER_RADIUS.sm : 0,
+          borderBottomRightRadius: last ? BORDER_RADIUS.sm : 0
+        }}
+      >
+        <Box
+          data-testid="scene-clip-progress"
+          sx={{
+            height: "100%",
+            width: `${played * 100}%`,
+            bgcolor: "primary.main",
+            borderRadius: "inherit"
+          }}
+        />
+        {player.current && (
+          <Box
+            data-testid="scene-clip-playhead"
+            sx={{
+              position: "absolute",
+              top: "50%",
+              left: `${played * 100}%`,
+              width: SPACING_PX.lg,
+              height: SPACING_PX.lg,
+              // The playhead stays inside the bar at both ends.
+              transform: `translate(${first && last ? -100 * played : first ? -50 * played : last ? -50 - 50 * played : -50}%, -50%)`,
+              borderRadius: BORDER_RADIUS.circle,
+              bgcolor: "primary.main",
+              border: "2px solid",
+              borderColor: "background.paper",
+              boxSizing: "border-box",
+              zIndex: Z_INDEX.raised,
+              pointerEvents: "none"
+            }}
+          />
+        )}
+      </Box>
+    </Box>
+  );
+};
+
+/** Both names share one grid cell, so the button keeps its width. */
+const PlayLabel = ({ playing }: { playing: boolean }): React.ReactElement => {
+  const { t } = useTranslation();
+  return (
+    <Box component="span" sx={{ display: "grid", whiteSpace: "nowrap" }}>
+      {(["play", "pause"] as const).map((name) => (
+        <Box
+          key={name}
+          component="span"
+          sx={{
+            gridArea: "1 / 1",
+            visibility: (name === "pause") === playing ? "visible" : "hidden"
+          }}
+        >
+          {t(`sceneClipBracket.${name}`)}
+        </Box>
+      ))}
+    </Box>
+  );
+};
+
 const stop = (event: React.SyntheticEvent): void => event.stopPropagation();
 
 const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
@@ -191,17 +377,13 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
   continuedBefore,
   continuedAfter,
   overhang,
-  progress,
-  playing,
-  current,
+  player,
   transition,
   readOnly,
   actions,
   onTransitionChange,
   onResizeStart,
-  onResizeStep,
-  onTogglePlay,
-  onOpenClip
+  onResizeStep
 }) => {
   const { t } = useTranslation();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -267,47 +449,30 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
       onDoubleClick={stop}
       sx={{ height: SCENE_CLIP_BRACKET_HEIGHT, pt: SPACING.xs, minWidth: 0 }}
     >
-      <Box sx={{ position: "relative", height: TRACK_HEIGHT, flexShrink: 0 }}>
-        <Box sx={trackStyle} />
-        {progress !== null && progress > 0 && (
-          <Box
-            data-testid="scene-clip-progress"
-            sx={{
-              position: "absolute",
-              left: first ? 0 : -overhang,
-              bottom: 0,
-              height: SPACING_PX.xs,
-              width: `calc((100% + ${(first ? 0 : overhang) + (last ? 0 : overhang)}px) * ${progress})`,
-              bgcolor: "primary.main"
-            }}
+      <Box
+        sx={{
+          position: "relative",
+          height: player ? PLAYER_HEIGHT : TRACK_HEIGHT,
+          flexShrink: 0
+        }}
+      >
+        {player ? (
+          // No resize handles here: they read as a second playhead. The menu
+          // has the same actions.
+          <SeekRail
+            groupId={groupId}
+            player={player}
+            first={first}
+            last={last}
+            overhang={overhang}
           />
+        ) : (
+          <>
+            <Box sx={trackStyle} />
+            {!readOnly && first && handle("start")}
+            {!readOnly && last && handle("end")}
+          </>
         )}
-        {onOpenClip && (
-          <Box
-            component="button"
-            type="button"
-            aria-label={t("sceneClipBracket.openClip", { number: shotNumber })}
-            onClick={(event: React.MouseEvent) => {
-              event.stopPropagation();
-              onOpenClip();
-            }}
-            sx={{
-              position: "absolute",
-              inset: 0,
-              p: 0,
-              border: 0,
-              bgcolor: current ? "action.selected" : "transparent",
-              cursor: "pointer",
-              "&:hover": { bgcolor: "action.hover" },
-              "&:focus-visible": {
-                outline: "2px solid",
-                outlineColor: "primary.main"
-              }
-            }}
-          />
-        )}
-        {!readOnly && first && handle("start")}
-        {!readOnly && last && handle("end")}
         {continuedBefore && (
           <Caption
             aria-label={t("sceneClipBracket.label", {
@@ -330,28 +495,49 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
       </Box>
       <FlexRow
         align="center"
-        gap={SPACING.xs}
+        gap={SPACING.sm}
         sx={{ height: SPACING_PX.xxxl, flexShrink: 0, minWidth: 0 }}
       >
-        {named && (
-          <>
-            {onTogglePlay && (
-              <ToolbarIconButton
+        {named &&
+          (player ? (
+            <>
+              <EditorButton
                 size="small"
-                nodrag
-                icon={playing ? <StopIcon /> : <PlayArrowIcon />}
-                tooltip={t(
-                  playing ? "sceneClipBracket.stop" : "sceneClipBracket.play"
-                )}
-                onClick={onTogglePlay}
-              />
-            )}
+                variant="contained"
+                startIcon={player.playing ? <PauseIcon /> : <PlayArrowIcon />}
+                onClick={player.onToggle}
+                sx={{ flexShrink: 0 }}
+              >
+                <PlayLabel playing={player.playing} />
+              </EditorButton>
+              <Caption
+                data-testid="scene-clip-time"
+                sx={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}
+              >
+                {`${clock(player.atSeconds)} / ${clock(player.totalSeconds)}`}
+              </Caption>
+            </>
+          ) : (
             <Caption
               data-testid="scene-clip-bracket-label"
               sx={{ color, whiteSpace: "nowrap" }}
             >
               {`${lengthLabel} · ${statusLabel}`}
             </Caption>
+          ))}
+        {/* A rendered run has its transport on the left and the rest right. */}
+        {(player ? last : named) && (
+          <>
+            {player && (
+              <EditorButton
+                size="small"
+                variant="outlined"
+                onClick={player.onOpen}
+                sx={{ ml: "auto", flexShrink: 0 }}
+              >
+                {player.openLabel}
+              </EditorButton>
+            )}
             <ToolbarIconButton
               size="small"
               nodrag

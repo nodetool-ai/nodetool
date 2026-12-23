@@ -23288,8 +23288,9 @@
     "leadsTo": "Lleva al plano siguiente…",
     "leadsToLabel": "Cómo el plano {{number}} enlaza con el siguiente",
     "play": "Reproducir clip de escena",
-    "stop": "Detener",
-    "openClip": "Abrir el clip en el plano {{number}}",
+    "pause": "Pausar",
+    "seek": "Posición en el clip de escena",
+    "openShort": "Abrir clip",
     "label": "Clip de escena: {{length}}, {{status}}",
     "renderAlone": "Renderizar solo este plano"
   },

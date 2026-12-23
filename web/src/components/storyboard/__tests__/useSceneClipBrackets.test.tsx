@@ -172,6 +172,55 @@ describe("useSceneClipBrackets", () => {
     expect(savedRuns()).toEqual(["s0 s1 s2"]);
   });
 
+  it("plays on from the same place after a pause, and jumps into another shot", () => {
+    const store = useStoryboardStore.getState();
+    const clip = {
+      type: "video" as const,
+      uri: "asset://c",
+      asset_id: "c",
+      duration: 6
+    };
+    act(() => {
+      store.updateShot(BOARD, "s0", { status: "rendered", clip });
+      for (const [index, id] of ["s1", "s2"].entries()) {
+        store.updateShot(BOARD, id, {
+          status: "rendered",
+          covered_by: {
+            shot_id: "s0",
+            start_seconds: 2 * index + 2,
+            end_seconds: 2 * index + 4
+          }
+        });
+      }
+    });
+    const view = setup();
+    const player = (id: string) => view.cell(id).player!;
+
+    act(() => player("s0").onToggle());
+    act(() => view.result.current.stage?.onTimeUpdate(3));
+    act(() => player("s0").onToggle());
+    expect(view.result.current.stage).toMatchObject({
+      paused: true,
+      currentShotId: "s1"
+    });
+    expect(player("s0").atSeconds).toBe(3);
+
+    act(() => player("s0").onToggle());
+    expect(view.result.current.stage).toMatchObject({
+      paused: false,
+      cue: { seconds: 0 }
+    });
+
+    act(() => player("s0").onSeek(5));
+    expect(view.result.current.stage).toMatchObject({
+      cue: { seconds: 5 },
+      currentShotId: "s2"
+    });
+    // The end closes the player, so a drag to the end stops short of it.
+    act(() => player("s0").onSeek(99));
+    expect(view.result.current.stage?.cue.seconds).toBeLessThan(5.9);
+  });
+
   it("resizes from the keyboard", () => {
     const view = setup();
     act(() => view.cell("s2").onResizeStep("end", 1));

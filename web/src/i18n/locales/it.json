@@ -23288,8 +23288,9 @@
     "leadsTo": "Porta all'inquadratura successiva…",
     "leadsToLabel": "Come l'inquadratura {{number}} porta alla successiva",
     "play": "Riproduci clip di scena",
-    "stop": "Ferma",
-    "openClip": "Apri la clip all'inquadratura {{number}}",
+    "pause": "Pausa",
+    "seek": "Posizione nella clip di scena",
+    "openShort": "Apri clip",
     "label": "Clip di scena: {{length}}, {{status}}",
     "renderAlone": "Renderizza solo questa inquadratura"
   },

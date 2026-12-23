@@ -22938,8 +22938,9 @@
     "leadsTo": "다음 샷으로 이어지는 방식…",
     "leadsToLabel": "샷 {{number}}이(가) 다음으로 이어지는 방식",
     "play": "장면 클립 재생",
-    "stop": "중지",
-    "openClip": "샷 {{number}}에서 클립 열기",
+    "pause": "일시정지",
+    "seek": "장면 클립 재생 위치",
+    "openShort": "클립 열기",
     "label": "장면 클립: {{length}}, {{status}}",
     "renderAlone": "이 샷만 렌더링"
   },

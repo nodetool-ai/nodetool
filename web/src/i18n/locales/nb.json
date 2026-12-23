@@ -22938,8 +22938,9 @@
     "leadsTo": "Leder til neste innstilling…",
     "leadsToLabel": "Hvordan innstilling {{number}} leder til neste",
     "play": "Spill av sceneklipp",
-    "stop": "Stopp",
-    "openClip": "Åpne klippet ved innstilling {{number}}",
+    "pause": "Pause",
+    "seek": "Posisjon i sceneklippet",
+    "openShort": "Åpne klippet",
     "label": "Sceneklipp: {{length}}, {{status}}",
     "renderAlone": "Rendre bare denne innstillingen"
   },

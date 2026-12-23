@@ -23638,8 +23638,9 @@
     "leadsTo": "Prowadzi do następnego ujęcia…",
     "leadsToLabel": "Jak ujęcie {{number}} prowadzi do następnego",
     "play": "Odtwórz klip sceny",
-    "stop": "Zatrzymaj",
-    "openClip": "Otwórz klip przy ujęciu {{number}}",
+    "pause": "Wstrzymaj",
+    "seek": "Pozycja w klipie sceny",
+    "openShort": "Otwórz klip",
     "label": "Klip sceny: {{length}}, {{status}}",
     "renderAlone": "Renderuj tylko to ujęcie"
   },

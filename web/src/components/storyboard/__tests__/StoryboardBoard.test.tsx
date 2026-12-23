@@ -1310,7 +1310,7 @@ describe("StoryboardBoard scene clips", () => {
     renderBoard(jest.fn());
 
     await user.click(
-      screen.getByRole("button", { name: "Open clip at shot 2" })
+      screen.getByRole("button", { name: "Open clip" })
     );
     expect(await screen.findByTestId("scene-clip-dialog")).toHaveTextContent(
       "s1 s2"

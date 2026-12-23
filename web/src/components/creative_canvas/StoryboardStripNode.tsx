@@ -497,6 +497,7 @@ const StoryboardStripNodeInner = ({
     boardId: item.storyboardId,
     surfaceId: id,
     onOpenDraft: setSceneClipDraft,
+    openClipLabel: "Takes",
     onOpenClip: ({ boardId, ownerShotId }) => showTakes(boardId, ownerShotId),
     onChange: persistSceneClips
   });

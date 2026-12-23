@@ -22938,8 +22938,9 @@
     "leadsTo": "Führt zur nächsten Einstellung…",
     "leadsToLabel": "Wie Einstellung {{number}} in die nächste übergeht",
     "play": "Szenenclip abspielen",
-    "stop": "Stopp",
-    "openClip": "Clip bei Einstellung {{number}} öffnen",
+    "pause": "Pause",
+    "seek": "Position im Szenenclip",
+    "openShort": "Clip öffnen",
     "label": "Szenenclip: {{length}}, {{status}}",
     "renderAlone": "Diese Einstellung einzeln rendern"
   },

@@ -75,6 +75,8 @@ export interface SceneClipBracketOptions {
    * the clip.
    */
   onOpenClip?: (args: OpenSceneClipArgs) => void;
+  /** Names the button that opens a rendered clip. */
+  openClipLabel?: string;
   /** Called after a change the surface has to persist itself. */
   onChange?: () => void;
 }
@@ -94,8 +96,10 @@ export interface SceneClipBrackets {
   stage: {
     locator: VideoRef;
     currentShotId: string;
+    paused: boolean;
+    cue: { seconds: number };
     onTimeUpdate: (seconds: number) => void;
-    onOpen: () => void;
+    onToggle: () => void;
   } | null;
 }
 
@@ -105,6 +109,9 @@ interface SceneClipDrag {
   /** The run as the drag started, so an unmoved handle saves nothing. */
   from: string;
 }
+
+/** A jump stops short of the end, where playback closes. */
+const END_MARGIN_SECONDS = 0.2;
 
 const NO_SHOTS: readonly Shot[] = [];
 const NO_CLIPS: readonly SceneClipDirection[] = [];
@@ -133,6 +140,7 @@ export function useSceneClipBrackets({
   readOnly,
   onOpenDraft,
   onOpenClip,
+  openClipLabel,
   onChange
 }: SceneClipBracketOptions): SceneClipBrackets {
   const { t, i18n } = useTranslation();
@@ -308,6 +316,8 @@ export function useSceneClipBrackets({
   );
   const play = useSceneClipPlaybackStore((state) => state.play);
   const seek = useSceneClipPlaybackStore((state) => state.seek);
+  const jump = useSceneClipPlaybackStore((state) => state.jump);
+  const togglePaused = useSceneClipPlaybackStore((state) => state.togglePaused);
   const stopPlayback = useSceneClipPlaybackStore((state) => state.stop);
   useEffect(() => () => stopPlayback(surfaceId), [stopPlayback, surfaceId]);
 
@@ -472,14 +482,33 @@ export function useSceneClipBrackets({
         }
       }
 
-      const spans =
-        playing && windows.length > 0
-          ? new Map(windows.map((window) => [window.shot_id, window]))
-          : null;
+      const rendered = status === "rendered" && Boolean(owner.clip);
+      const spans = rendered ? clipShotWindows(shots, owner.id, seconds) : [];
+      const totalSeconds = spans.at(-1)?.end_seconds ?? 0;
+      const at = playing ? (playback?.seconds ?? 0) : 0;
+      const seekTo = (target: number): void => {
+        const to = Math.max(
+          0,
+          Math.min(target, totalSeconds - END_MARGIN_SECONDS)
+        );
+        const shotId = clipShotWindowAt(spans, to)?.shot_id ?? owner.id;
+        if (playing) {
+          jump(to, shotId);
+          return;
+        }
+        play({
+          surfaceId,
+          boardId,
+          groupId: group.id,
+          seconds: to,
+          currentShotId: shotId,
+          paused: false,
+          cue: { seconds: to },
+          toggle: togglePaused
+        });
+      };
       run.forEach((shot, index) => {
-        const span = spans?.get(shot.id);
-        const at = playback?.seconds ?? 0;
-        const rendered = status === "rendered";
+        const span = spans.find((window) => window.shot_id === shot.id);
         result.set(shot.id, {
           groupId: group.id,
           status,
@@ -488,18 +517,23 @@ export function useSceneClipBrackets({
           shotNumber: sceneNumber.get(shot.id) ?? index + 1,
           first: index === 0,
           last: index === run.length - 1,
-          progress: span
-            ? Math.min(
-                1,
-                Math.max(
-                  0,
-                  (at - span.start_seconds) /
-                    (span.end_seconds - span.start_seconds || 1)
-                )
-              )
-            : null,
-          playing,
-          current: playing && playback?.currentShotId === shot.id,
+          player: span
+            ? {
+                startSeconds: span.start_seconds,
+                endSeconds: span.end_seconds,
+                totalSeconds,
+                atSeconds: at,
+                playing: playing && !playback?.paused,
+                current: (playing ? playback?.currentShotId : owner.id) === shot.id,
+                onToggle: () => (playing ? togglePaused() : seekTo(0)),
+                onSeek: seekTo,
+                openLabel: openClipLabel ?? t("sceneClipBracket.openShort"),
+                onOpen: () => {
+                  stopPlayback(surfaceId);
+                  openClip(group, at);
+                }
+              }
+            : undefined,
           transition: shot.end_state ?? "",
           readOnly,
           actions,
@@ -526,39 +560,7 @@ export function useSceneClipBrackets({
             const entry = sceneClipWithRun(entryOf(group), ids);
             save(entry);
             setFocusHandle(`${edge}:${entry.id}`);
-          },
-          onTogglePlay:
-            rendered && owner.clip
-              ? () => {
-                  if (playing) {
-                    stopPlayback(surfaceId);
-                    return;
-                  }
-                  play({
-                    surfaceId,
-                    boardId,
-                    groupId: group.id,
-                    seconds: 0,
-                    currentShotId: owner.id,
-                    open: () => {
-                      const now =
-                        useSceneClipPlaybackStore.getState().playback?.seconds ??
-                        0;
-                      stopPlayback(surfaceId);
-                      openClip(group, now);
-                    }
-                  });
-                }
-              : undefined,
-          onOpenClip: rendered
-            ? () =>
-                openClip(
-                  group,
-                  shot.covered_by?.shot_id === owner.id
-                    ? (shot.covered_by.start_seconds ?? 0)
-                    : 0
-                )
-            : undefined
+          }
         });
       });
     }
@@ -602,19 +604,30 @@ export function useSceneClipBrackets({
     openClip,
     startDrag,
     play,
+    jump,
+    togglePaused,
+    openClipLabel,
     stopPlayback,
     onChange
   ]);
 
   const currentShotId = playback?.currentShotId;
-  const open = playback?.open;
+  const paused = playback?.paused ?? false;
+  const cue = playback?.cue;
   const locator = playingOwner?.clip;
   const stage = useMemo(
     () =>
-      currentShotId && open && locator
-        ? { locator, currentShotId, onTimeUpdate, onOpen: open }
+      currentShotId && cue && locator
+        ? {
+            locator,
+            currentShotId,
+            paused,
+            cue,
+            onTimeUpdate,
+            onToggle: togglePaused
+          }
         : null,
-    [currentShotId, open, locator, onTimeUpdate]
+    [currentShotId, paused, cue, locator, onTimeUpdate, togglePaused]
   );
 
   return { cells, groupable, stage };

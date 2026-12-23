@@ -16,14 +16,21 @@ export interface SceneClipPlayback {
   seconds: number;
   /** The shot whose window is playing. */
   currentShotId: string;
-  /** Opens the clip at the time now playing. */
-  open: () => void;
+  paused: boolean;
+  /** Where the creator last put the playhead. A new object is a new jump. */
+  cue: { seconds: number };
+  /** Pauses the clip, or plays on from the same place. */
+  toggle: () => void;
 }
 
 interface SceneClipPlaybackState {
   playback: SceneClipPlayback | null;
   play: (playback: SceneClipPlayback) => void;
+  /** The clip reached this time by itself. */
   seek: (seconds: number, currentShotId: string) => void;
+  /** The creator moved the playhead here. */
+  jump: (seconds: number, currentShotId: string) => void;
+  togglePaused: () => void;
   stop: (surfaceId?: string) => void;
 }
 
@@ -35,6 +42,27 @@ export const useSceneClipPlaybackStore = create<SceneClipPlaybackState>(
       set((state) =>
         state.playback
           ? { playback: { ...state.playback, seconds, currentShotId } }
+          : state
+      ),
+    jump: (seconds, currentShotId) =>
+      set((state) =>
+        state.playback
+          ? {
+              playback: {
+                ...state.playback,
+                seconds,
+                currentShotId,
+                cue: { seconds }
+              }
+            }
+          : state
+      ),
+    togglePaused: () =>
+      set((state) =>
+        state.playback
+          ? {
+              playback: { ...state.playback, paused: !state.playback.paused }
+            }
           : state
       ),
     stop: (surfaceId) =>

@@ -22938,8 +22938,9 @@
     "leadsTo": "Johtaa seuraavaan otokseen…",
     "leadsToLabel": "Miten otos {{number}} johtaa seuraavaan",
     "play": "Toista kohtausleike",
-    "stop": "Pysäytä",
-    "openClip": "Avaa leike otoksesta {{number}}",
+    "pause": "Tauko",
+    "seek": "Kohta kohtausleikkeessä",
+    "openShort": "Avaa leike",
     "label": "Kohtausleike: {{length}}, {{status}}",
     "renderAlone": "Renderöi vain tämä otos"
   },

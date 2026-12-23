@@ -22938,8 +22938,9 @@
     "leadsTo": "Leder till nästa tagning…",
     "leadsToLabel": "Hur tagning {{number}} leder till nästa",
     "play": "Spela upp scenklippet",
-    "stop": "Stoppa",
-    "openClip": "Öppna klippet vid tagning {{number}}",
+    "pause": "Pausa",
+    "seek": "Position i scenklippet",
+    "openShort": "Öppna klippet",
     "label": "Scenklipp: {{length}}, {{status}}",
     "renderAlone": "Rendera bara denna tagning"
   },

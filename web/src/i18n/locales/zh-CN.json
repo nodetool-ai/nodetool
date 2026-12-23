@@ -22938,8 +22938,9 @@
     "leadsTo": "衔接到下一个镜头…",
     "leadsToLabel": "镜头 {{number}} 如何衔接下一个",
     "play": "播放场景片段",
-    "stop": "停止",
-    "openClip": "在镜头 {{number}} 处打开片段",
+    "pause": "暂停",
+    "seek": "场景片段播放位置",
+    "openShort": "打开片段",
     "label": "场景片段：{{length}}，{{status}}",
     "renderAlone": "仅渲染此镜头"
   },

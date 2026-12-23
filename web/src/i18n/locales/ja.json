@@ -22938,8 +22938,9 @@
     "leadsTo": "次のショットへのつなぎ…",
     "leadsToLabel": "ショット {{number}} から次へのつなぎ方",
     "play": "シーンクリップを再生",
-    "stop": "停止",
-    "openClip": "ショット {{number}} でクリップを開く",
+    "pause": "一時停止",
+    "seek": "シーンクリップの再生位置",
+    "openShort": "クリップを開く",
     "label": "シーンクリップ: {{length}}、{{status}}",
     "renderAlone": "このショットだけレンダリング"
   },

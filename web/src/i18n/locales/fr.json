@@ -23288,8 +23288,9 @@
     "leadsTo": "Mène au plan suivant…",
     "leadsToLabel": "Comment le plan {{number}} mène au suivant",
     "play": "Lire le clip de scène",
-    "stop": "Arrêter",
-    "openClip": "Ouvrir le clip au plan {{number}}",
+    "pause": "Pause",
+    "seek": "Position dans le clip de scène",
+    "openShort": "Ouvrir le clip",
     "label": "Clip de scène : {{length}}, {{status}}",
     "renderAlone": "Rendre ce plan seul"
   },

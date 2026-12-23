@@ -26,9 +26,6 @@ const renderBracket = (props: Partial<SceneClipBracketProps> = {}) => {
           first
           last
           overhang={8}
-          progress={null}
-          playing={false}
-          current={false}
           transition=""
           actions={[
             { key: "split-1", label: "Split", onSelect: callbacks.onSplit }
@@ -91,6 +88,52 @@ describe("SceneClipBracket", () => {
     expect(
       screen.queryByRole("button", { name: /Move the/ })
     ).not.toBeInTheDocument();
+  });
+
+  const player = {
+    startSeconds: 0,
+    endSeconds: 4,
+    totalSeconds: 9,
+    atSeconds: 2,
+    playing: false,
+    current: true,
+    onToggle: jest.fn(),
+    onSeek: jest.fn(),
+    openLabel: "Takes",
+    onOpen: jest.fn()
+  };
+
+  it("shows a rendered run as a player with named controls", async () => {
+    renderBracket({ status: "rendered", player });
+
+    expect(screen.getByTestId("scene-clip-time")).toHaveTextContent(
+      "0:02 / 0:09"
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Play scene clip" })
+    );
+    expect(player.onToggle).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Takes" }));
+    expect(player.onOpen).toHaveBeenCalledTimes(1);
+    // A resize handle would read as a second playhead.
+    expect(
+      screen.queryByRole("button", { name: /Move the/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("seeks from the pointer and the keyboard", () => {
+    document.elementFromPoint = () => null;
+    renderBracket({ status: "rendered", player });
+    const bar = screen.getByRole("slider");
+    bar.getBoundingClientRect = () => ({ left: 100, width: 200 }) as DOMRect;
+
+    // jsdom has no pointer events with a position.
+    fireEvent(
+      bar,
+      new MouseEvent("pointerdown", { bubbles: true, clientX: 250 })
+    );
+    fireEvent.keyDown(bar, { key: "ArrowRight" });
+    expect(player.onSeek.mock.calls).toEqual([[3], [3]]);
   });
 
   it("commits a transition on Enter and drops it on Escape", async () => {

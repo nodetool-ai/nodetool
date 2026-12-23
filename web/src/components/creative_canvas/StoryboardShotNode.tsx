@@ -102,8 +102,8 @@ const StoryboardShotNodeInner = ({
       state.playback?.surfaceId === item.stripId &&
       state.playback.currentShotId === item.shotId
   );
-  const openPlayingClip = useSceneClipPlaybackStore((state) =>
-    playing ? state.playback?.open : undefined
+  const togglePlayingClip = useSceneClipPlaybackStore((state) =>
+    playing ? state.playback?.toggle : undefined
   );
 
   const setAside = item.status === "set_aside";
@@ -236,7 +236,7 @@ const StoryboardShotNodeInner = ({
         <FlexRow
           align="center"
           justify="center"
-          onClick={openPlayingClip}
+          onClick={togglePlayingClip}
           sx={{
             position: "relative",
             width: "100%",
