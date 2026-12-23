@@ -15,6 +15,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineEditor } from "../TimelineEditor";
 import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
+import { useCommandMenuStore } from "../../../stores/CommandMenuStore";
 import { usePanelStore } from "../../../stores/PanelStore";
 import {
   AssetGridStoreProvider,
@@ -175,12 +176,14 @@ const CaptureAssetsStore = () => {
   return null;
 };
 
-const renderEditor = () =>
+const renderEditor = (
+  props?: Partial<React.ComponentProps<typeof TimelineEditor>>
+) =>
   render(
     <ThemeProvider theme={mockTheme}>
       <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
         <CaptureAssetStore />
-        <TimelineEditor />
+        <TimelineEditor {...props} />
       </AssetGridStoreProvider>
       <AssetGridStoreProvider persistKey={ASSETS_ASSET_GRID_STORE_KEY}>
         <CaptureAssetsStore />
@@ -701,6 +704,57 @@ describe("TimelineEditor", () => {
       await userEvent.click(await screen.findByRole("menuitem", { name: "Simple" }));
       expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Simple");
       expect(localStorage.getItem(timelineEditorModeKey(null))).toBe("simple");
+    });
+
+    it("hides assistant toggle, right-pane tab, dock panel, and agent tab requests when hideAssistant is true", async () => {
+      renderEditor({ hideAssistant: true });
+
+      expect(
+        screen.queryByTestId("timeline-assistant-toggle")
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+
+      // Selecting a clip opens Inspector without an Assistant tab.
+      act(() => {
+        useTimelineStore.getState().addTrack("video", "V1");
+        const trackId = useTimelineStore.getState().tracks[0]?.id ?? "t1";
+        useTimelineStore.getState().addClips([
+          makeClip({ id: "c-hide", trackId, name: "Intro", startMs: 0, durationMs: 1500 })
+        ]);
+        useTimelineUIStore.getState().setSelection(["c-hide"]);
+      });
+      expect(screen.getByTestId("timeline-right-pane")).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Inspector" })).toBeInTheDocument();
+      expect(
+        screen.queryByRole("tab", { name: "Assistant" })
+      ).not.toBeInTheDocument();
+
+      // Programmatic agent panel requests do not mount the assistant panel.
+      act(() => {
+        useTimelineUIStore.getState().setPanelTab("agent");
+      });
+      expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+
+      // Switching to Custom (dockable) omits Assistant from the dock and Layout menu.
+      await userEvent.click(screen.getByTestId("timeline-layout-menu"));
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Custom (dockable)" })
+      );
+      expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("tab", { name: "Assistant" })
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId("timeline-layout-menu"));
+      expect(
+        screen.queryByRole("menuitem", { name: "Assistant" })
+      ).not.toBeInTheDocument();
+
+      const commandIds = useCommandMenuStore
+        .getState()
+        .contextGroups.flatMap((group) => group.commands.map((cmd) => cmd.id));
+      expect(commandIds).not.toContain("dock.open.assistant");
+      expect(commandIds).not.toContain("dock.workspace.2");
     });
   });
 });
