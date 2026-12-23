@@ -2,6 +2,9 @@
 /**
  * Install the packed daemon client and the platform package of this host into
  * an empty project, then start the daemon through the client and call it.
+ * The daemon keeps its default idle timeout: on Windows the client connects
+ * through a PowerShell helper that can take over a second to start, so a short
+ * timeout ends the daemon before the first connection.
  * Run daemon-packages.mjs and build @nodetool-ai/daemon-client first. The
  * temporary project is kept, for a look at a failure.
  */
@@ -24,8 +27,7 @@ assert.ok(binary?.includes(${JSON.stringify(join("node_modules", platformPackage
 const client = await DaemonClient.connect({
   dataDir: process.argv[1],
   identity: { kind: "trusted", name: "package-smoke" },
-  want: ["sql.v1", "rows.read.v1", "secrets.v1"],
-  daemonArgs: ["--idle-timeout-ms", "300"]
+  want: ["sql.v1", "rows.read.v1", "secrets.v1"]
 });
 const { result } = await client.call("secrets.list", {});
 await client.close();
