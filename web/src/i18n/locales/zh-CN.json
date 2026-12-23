@@ -20025,7 +20025,27 @@
       "sourceViewLink": "查看链接",
       "sourceEditLink": "编辑链接",
       "sourceDisabled": "{{source}}（已停用）"
-    }
+    },
+    "guest": {
+      "links": "访客链接",
+      "description": "访客链接无需账号即可打开文档。访客输入名称后加入，并显示在下方列表中。撤销链接可阻止新访客加入。",
+      "copyViewLink": "复制访客查看链接",
+      "copyEditLink": "复制访客编辑链接",
+      "thisComputerOnly": "此链接仅在这台电脑上有效。请在服务器上将 NODETOOL_PUBLIC_URL 设为其他人使用的地址。",
+      "chip": "访客",
+      "joinTitle": "加入 {{name}}",
+      "joinDescription": "请输入名称。此文档中的其他人会看到它。",
+      "nameLabel": "你的名称",
+      "join": "加入",
+      "signedInAs": "{{name}}（访客）",
+      "leave": "离开",
+      "unavailable": "此访客链接无效或已被撤销。请向发送者索取新链接。",
+      "removed": "你已无法访问此文档。请联系发送链接的人。",
+      "full": "此链接的访客人数已达上限。请向发送者索取新链接。",
+      "failed": "无法加入。请检查网络连接后重试。",
+      "viewOnlyImage": "你只能查看此图片。在这里所做的更改不会保存。"
+    },
+    "ownerOnly": "无法加载访问列表。只有所有者可以分享此文档。"
   },
   "timelineAutomation": {
     "groups": {

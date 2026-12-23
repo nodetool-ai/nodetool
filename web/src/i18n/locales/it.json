@@ -20345,7 +20345,27 @@
       "sourceViewLink": "link di visualizzazione",
       "sourceEditLink": "link di modifica",
       "sourceDisabled": "{{source}} (disattivato)"
-    }
+    },
+    "guest": {
+      "links": "Link ospite",
+      "description": "Un link ospite apre il documento senza un account. Le persone inseriscono un nome per partecipare e compaiono nell’elenco qui sotto. Revoca il link per bloccare nuovi ospiti.",
+      "copyViewLink": "Copia link ospite di visualizzazione",
+      "copyEditLink": "Copia link ospite di modifica",
+      "thisComputerOnly": "Questo link funziona solo su questo computer. Imposta NODETOOL_PUBLIC_URL sul server con l’indirizzo usato dalle altre persone.",
+      "chip": "Ospite",
+      "joinTitle": "Partecipa a {{name}}",
+      "joinDescription": "Inserisci un nome. Le altre persone in questo documento lo vedono.",
+      "nameLabel": "Il tuo nome",
+      "join": "Partecipa",
+      "signedInAs": "{{name}} (ospite)",
+      "leave": "Esci",
+      "unavailable": "Questo link ospite non è valido o è stato revocato. Chiedine uno nuovo a chi lo ha inviato.",
+      "removed": "Non hai più accesso a questo documento. Contatta chi ti ha inviato il link.",
+      "full": "Questo link ha raggiunto il limite di ospiti. Chiedine uno nuovo a chi lo ha inviato.",
+      "failed": "Impossibile partecipare. Controlla la connessione e riprova.",
+      "viewOnlyImage": "Puoi solo visualizzare questa immagine. Le modifiche non vengono salvate."
+    },
+    "ownerOnly": "Impossibile caricare chi ha accesso. Solo il proprietario può condividere questo documento."
   },
   "timelineAutomation": {
     "groups": {

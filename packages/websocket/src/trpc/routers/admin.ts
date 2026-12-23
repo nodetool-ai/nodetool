@@ -46,6 +46,7 @@ import {
   clearQuota,
   getEffectiveQuota,
   getQuota,
+  GUEST_AUTH_SOURCE,
   getUserAccount,
   listUserAccounts,
   quotaUsage,
@@ -236,6 +237,13 @@ export const adminRouter = router({
               "You cannot remove your own admin role."
             );
           }
+        }
+        if (
+          input.role === "admin" &&
+          (await getUserAccount(input.user_id))?.authSource ===
+            GUEST_AUTH_SOURCE
+        ) {
+          throwApiError(ApiErrorCode.INVALID_INPUT, "A guest cannot be an admin.");
         }
         const account = await updateUserAccount(input.user_id, {
           role: input.role,

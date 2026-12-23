@@ -20025,7 +20025,27 @@
       "sourceViewLink": "Ansichtslink",
       "sourceEditLink": "Bearbeitungslink",
       "sourceDisabled": "{{source}} (deaktiviert)"
-    }
+    },
+    "guest": {
+      "links": "Gastlinks",
+      "description": "Ein Gastlink öffnet das Dokument ohne Konto. Gäste geben einen Namen ein und erscheinen in der Liste unten. Widerrufe den Link, um neue Gäste zu stoppen.",
+      "copyViewLink": "Gastlink zum Ansehen kopieren",
+      "copyEditLink": "Gastlink zum Bearbeiten kopieren",
+      "thisComputerOnly": "Dieser Link funktioniert nur auf diesem Computer. Setze NODETOOL_PUBLIC_URL auf dem Server auf die Adresse, die andere verwenden.",
+      "chip": "Gast",
+      "joinTitle": "{{name}} beitreten",
+      "joinDescription": "Gib einen Namen ein. Andere Personen in diesem Dokument sehen ihn.",
+      "nameLabel": "Dein Name",
+      "join": "Beitreten",
+      "signedInAs": "{{name}} (Gast)",
+      "leave": "Verlassen",
+      "unavailable": "Dieser Gastlink ist ungültig oder wurde widerrufen. Bitte die Person, die ihn gesendet hat, um einen neuen.",
+      "removed": "Du hast keinen Zugriff mehr auf dieses Dokument. Wende dich an die Person, die dir den Link gesendet hat.",
+      "full": "Dieser Link hat die maximale Anzahl an Gästen erreicht. Bitte die Person, die ihn gesendet hat, um einen neuen.",
+      "failed": "Beitritt fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+      "viewOnlyImage": "Du kannst dieses Bild nur ansehen. Änderungen werden nicht gespeichert."
+    },
+    "ownerOnly": "Zugriffe konnten nicht geladen werden. Nur der Eigentümer kann dieses Dokument teilen."
   },
   "timelineAutomation": {
     "groups": {
