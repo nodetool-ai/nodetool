@@ -352,7 +352,7 @@ describe("canvas direct image generation", () => {
     expect(payload.source_asset_id).toBe(shotAssetId);
   });
 
-  it("appends a follow-up row inside the existing generated frame", async () => {
+  it("puts a follow-up in its own frame with its own words, after the first", async () => {
     rpcRequestMock.mockResolvedValue({ asset_ids: [hex("5")] });
 
     const store = createCreativeCanvasStore(emptyDocument("board-4"));
@@ -381,11 +381,15 @@ describe("canvas direct image generation", () => {
       resolution: "1K"
     });
 
-    expect(second.frameId).toBe(first.frameId);
-    const frames = store.getState().items.filter((item) => item.type === "frame");
-    expect(frames).toHaveLength(1);
-    const frameAfter = frames[0];
-    expect(frameAfter.height).toBeGreaterThan(frameBefore!.height);
+    const frameOf = (id: string): FrameItem | undefined =>
+      store
+        .getState()
+        .items.find((item): item is FrameItem => item.id === id);
+    const frameAfter = frameOf(second.frameId)!;
+    expect(frameOf(first.frameId)).toEqual(frameBefore);
+    expect(frameAfter.title).toBe("Warmer shadows");
+    expect(frameAfter.x).toBeGreaterThan(frameBefore!.x + frameBefore!.width);
+    expect(frameAfter.y).toBe(frameBefore!.y);
   });
 
   it("isolates per-slot errors, redacts secrets, and retries only the failed slot", async () => {

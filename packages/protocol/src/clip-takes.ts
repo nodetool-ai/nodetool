@@ -36,6 +36,8 @@ export interface ClipTakeOrigin {
   id: string;
   from_asset_id: string;
   note_ids: string[];
+  /** The still the clip starts from, when it was not the shot's own choice. */
+  still_asset_id?: string;
   /** The words added to the clip's prompt, as the creator approved them. */
   direction: string;
 }

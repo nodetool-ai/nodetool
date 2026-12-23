@@ -1,6 +1,6 @@
 /**
  * Canvas image generation: reserves output slots in a frame beside the inputs
- * (or continues an existing generated group), fires direct `generate_media`
+ * or beside the group they sit in, fires direct `generate_media`
  * RPC calls with distinct seeds so each slot fills independently as it
  * arrives, and supports per-slot retry and cancellation.
  *
@@ -15,14 +15,11 @@ import { collectRemarks, remarkLines } from "./canvasRemarks";
 import { containingFrame } from "./commands";
 import {
   CAPTION_SPACE,
-  FRAME_PADDING,
-  GRID_GAP,
   absoluteRect,
   boundsOf,
   fitSize,
   newId,
-  placeGroupBeside,
-  type GroupLayout
+  placeGroupBeside
 } from "./layout";
 import { loadImage } from "./mediaStore";
 import { mockLatency, renderMockResult, type ResolvedInput } from "./mockGeneration";
@@ -112,49 +109,6 @@ export const isVisualGenerationInput = (item: CanvasItem | undefined): boolean =
     );
   }
   return false;
-};
-
-/**
- * A request whose inputs all sit in one generated group continues that group:
- * the new row goes under the existing results and the frame grows to hold it.
- */
-const followUpLayout = (
-  state: CreativeCanvasState,
-  inputItems: CanvasItem[],
-  count: number,
-  cell: { width: number; height: number }
-): (GroupLayout & { frameId: string }) | null => {
-  if (inputItems.length === 0) {
-    return null;
-  }
-  const frames = inputItems.map((item) => containingFrame(state, item.id));
-  const frame = frames[0];
-  if (!frame || frames.some((candidate) => candidate?.id !== frame.id)) {
-    return null;
-  }
-  if (!state.requests.some((request) => request.frameId === frame.id)) {
-    return null;
-  }
-  const columns = Math.min(count, 4);
-  const rows = Math.ceil(count / columns);
-  const rowStep = cell.height + CAPTION_SPACE + GRID_GAP;
-  const top = frame.y + frame.height - FRAME_PADDING + GRID_GAP;
-  const cells = Array.from({ length: count }, (_, i) => ({
-    x: frame.x + FRAME_PADDING + (i % columns) * (cell.width + GRID_GAP),
-    y: top + Math.floor(i / columns) * rowStep,
-    width: cell.width,
-    height: cell.height
-  }));
-  const width = Math.max(
-    frame.width,
-    FRAME_PADDING * 2 + columns * cell.width + (columns - 1) * GRID_GAP
-  );
-  const height = top - frame.y + rows * rowStep - GRID_GAP + FRAME_PADDING;
-  return {
-    frameId: frame.id,
-    frame: { x: frame.x, y: frame.y, width, height },
-    cells
-  };
 };
 
 interface ResolvedVisualReference {
@@ -482,30 +436,28 @@ const reserveGenerationSlots = (
     .map((input) => state.items.find((item) => item.id === input.itemId))
     .filter((item): item is CanvasItem => Boolean(item));
   const anchor =
-    boundsOf(inputItems.map((item) => absoluteRect(item, state.items))) ?? {
+    boundsOf(
+      // Each request is a step of its own with its own words. A step from an
+      // image in a generated group starts after that group.
+      inputItems.map((item) =>
+        absoluteRect(containingFrame(state, item.id) ?? item, state.items)
+      )
+    ) ?? {
       x: -state.viewport.x / state.viewport.zoom + 80,
       y: -state.viewport.y / state.viewport.zoom + 80,
       width: 0,
       height: 0
     };
 
-  const layout =
-    followUpLayout(state, inputItems, params.count, cellSize) ??
-    placeGroupBeside(anchor, params.count, cellSize, state.items);
-  const existingFrame =
-    "frameId" in layout
-      ? (state.items.find((item) => item.id === layout.frameId) as FrameItem | undefined)
-      : undefined;
+  const layout = placeGroupBeside(anchor, params.count, cellSize, state.items);
   const requestId = newId();
-  const frame: FrameItem = existingFrame
-    ? { ...existingFrame, ...layout.frame }
-    : {
-        id: newId(),
-        type: "frame",
-        ...layout.frame,
-        title: params.prompt,
-        createdBy
-      };
+  const frame: FrameItem = {
+    id: newId(),
+    type: "frame",
+    ...layout.frame,
+    title: params.prompt,
+    createdBy
+  };
   const slots: SlotItem[] = layout.cells.map((cellRect, index) => ({
     id: newId(),
     type: "slot",
@@ -543,14 +495,7 @@ const reserveGenerationSlots = (
     request.resolution = extra.resolution;
   }
 
-  if (existingFrame) {
-    state.addRequest(request, slots, relationships);
-    store.setState((s) => ({
-      items: s.items.map((item) => (item.id === frame.id ? frame : item))
-    }));
-  } else {
-    state.addRequest(request, [frame, ...slots], relationships);
-  }
+  state.addRequest(request, [frame, ...slots], relationships);
 
   return { request, slots };
 };

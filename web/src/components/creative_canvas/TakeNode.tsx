@@ -31,6 +31,7 @@ import {
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
 import { NewTakePanel } from "./NewTakePanel";
+import { rememberFilmTake } from "./shotStory";
 import { persistStoryboard } from "./StoryboardStripNode";
 import {
   shownTake,
@@ -529,6 +530,7 @@ const TakeNodeInner = ({
   const index = board?.shots.findIndex((shot) => shot.id === item.shotId) ?? -1;
   const shot = board?.shots[index];
   const shown = shownTake(item, shot);
+  const draft = Boolean(item.stillAssetId) && !item.takeId && !item.assetId;
   const lastShot = board
     ? index +
       board.shots.filter((other) => other.covered_by?.shot_id === item.shotId)
@@ -547,6 +549,7 @@ const TakeNodeInner = ({
     }
     picking.current = true;
     try {
+      rememberFilmTake(store, item);
       await pickTake(
         { boardId: item.storyboardId, shotId: item.shotId },
         shown.version.asset_id
@@ -586,7 +589,7 @@ const TakeNodeInner = ({
       >
         <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
           <Text size="normal" weight={600}>
-            {shown ? `Take ${shown.number}` : "New take"}
+            {shown ? `Take ${shown.number}` : draft ? "New clip" : "New take"}
           </Text>
           <Caption color="secondary" sx={{ flex: 1 }}>
             {shotLabel}
@@ -605,14 +608,19 @@ const TakeNodeInner = ({
               </Text>
             </FlexRow>
           ) : shown ? (
-            <EditorButton
-              className="nodrag"
-              size="small"
-              variant="outlined"
-              onClick={() => void pick()}
-            >
-              Use this take
-            </EditorButton>
+            <>
+              {item.wasInFilm && (
+                <Caption color="secondary">Was in the film</Caption>
+              )}
+              <EditorButton
+                className="nodrag"
+                size="small"
+                variant="outlined"
+                onClick={() => void pick()}
+              >
+                Use this take
+              </EditorButton>
+            </>
           ) : null}
           <ToolbarIconButton
             className="nodrag"
@@ -641,6 +649,16 @@ const TakeNodeInner = ({
           <Text size="small" color="secondary">
             {loadError ?? "The shot of this take was deleted."}
           </Text>
+        ) : draft ? (
+          <Box className="nodrag nopan" sx={{ cursor: "default" }}>
+            <NewTakePanel
+              item={item}
+              shot={shot}
+              videoUrl={undefined}
+              clipSeconds={0}
+              onClose={() => store.getState().removeItems([id])}
+            />
+          </Box>
         ) : (
           <MissingTake item={item} aspectRatio={board?.aspectRatio} />
         )}

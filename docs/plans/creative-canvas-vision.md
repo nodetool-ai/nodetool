@@ -17,6 +17,25 @@ The creative canvas gives an artist and an agent that same table. The artist
 shows. The agent looks, shows what it understood, and makes. The artist fixes
 one result by hand. The agent learns the fix and carries it through the work.
 
+## The canvas is the process, the storyboard is the state
+
+A storyboard has one place for each shot, so a change hides what was there
+before. The canvas shows how the work got there. These rules follow:
+
+- A card is never replaced. Each result is a new card beside its source.
+- Each step shows its cause: the source, the notes and words on it, the result.
+- A change to an older card starts a branch.
+- A choice for the film is a mark on a card. An older choice stays visible as
+  "Was in shot 1" or "Was in the film".
+- The storyboard keeps its own page and holds the current film.
+
+The first proof is the story of one shot. **Explore on canvas** on a shot with a
+still copies its words, still and clip to a new canvas. From there, the creator
+makes new stills, clips and takes. The code is in
+`web/src/components/creative_canvas/shotStory.ts`. The live storyboard row stays
+on the canvas until this proof is accepted. Then it becomes a link card, and
+existing canvases need a migration.
+
 ## Two minutes at the table
 
 Shot 03 of Midnight Laundry is wrong. The door is lit from the street.

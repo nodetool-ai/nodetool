@@ -1,8 +1,10 @@
 /**
  * Entry point for opening a storyboard, scene, or shot on a new Creative Canvas
- * with a live `storyboard-strip` node pre-populated.
+ * with a live `storyboard-strip` node pre-populated. A shot with a still opens
+ * as the start of its story instead (`shotStory.ts`).
  */
 
+import { startShotStory } from "./shotStory";
 import { createServerCanvas, saveServerCanvas } from "./canvasPersistence";
 import { newId } from "./layout";
 import type { CanvasDocument, CreatedBy, StoryboardStripItem } from "./types";
@@ -74,6 +76,8 @@ export const openStoryboardOnCanvas = async (
     projectId: resolvedProjectId
   });
 
+  const story =
+    board && shotId ? startShotStory(storyboardId, board, shotId) : null;
   const stripItem = createStoryboardStripItem({
     storyboardId,
     sceneId,
@@ -83,7 +87,11 @@ export const openStoryboardOnCanvas = async (
   const doc: CanvasDocument = {
     ...created.doc,
     revision: created.doc.revision + 1,
-    items: [...created.doc.items, stripItem]
+    items: [...created.doc.items, ...(story?.items ?? [stripItem])],
+    relationships: [
+      ...created.doc.relationships,
+      ...(story?.relationships ?? [])
+    ]
   };
 
   await saveServerCanvas(doc, created.updatedAt);

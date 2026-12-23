@@ -59,8 +59,11 @@ import { openLinkedItemInTab } from "./LinkedNodeView";
 import { isThreadBusy } from "./useAgentActivity";
 import { isInlineEditableLinked, isVisualLinked } from "./linkedEdits";
 import { useMediaUrl } from "./mediaStore";
+import { ensureImageAssetId, placeInShot } from "./placeInShot";
+import { addClipDraft, storyShotOf, type StoryShot } from "./shotStory";
 import { clipOwnerOf } from "./takes";
-import { useShowTakes } from "./useShowTakes";
+import { useCanvasBoard } from "./useCanvasBoard";
+import { useRevealCards, useShowTakes } from "./useShowTakes";
 import { UseInShotDialog } from "./UseInShotDialog";
 import useMediaGenerationStore, {
   type AspectRatioOption,
@@ -82,6 +85,7 @@ import {
   type StoryboardShotItem,
   type SvgItem
 } from "./types";
+import { EditorButton } from "../editor_ui";
 import {
   BORDER_RADIUS,
   Box,
@@ -321,6 +325,13 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
       canMakeStoryboardFromSelection({ items, relationships }, selectedIds),
     [selected.length, single?.type, items, relationships, selectedIds]
   );
+  const storyShot = useMemo(
+    () =>
+      single?.type === "image"
+        ? storyShotOf({ items, relationships }, single.id)
+        : null,
+    [single, items, relationships]
+  );
   // A take carries its own controls.
   const visibleIds = selected
     .filter((item) => item.type !== "ink" && item.type !== "take")
@@ -528,10 +539,33 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
             />
             <ToolbarIconButton
               icon={<MovieOutlinedIcon />}
-              tooltip="Use in shot"
+              tooltip={storyShot ? "Use in another shot" : "Use in shot"}
               disabled={!single.assetId && !single.mediaKey}
               onClick={() => setUseInShotImage(single)}
             />
+            {storyShot && (
+              <StoryActions
+                item={single}
+                story={storyShot}
+                onNewStill={() => {
+                  // The words of the notes name the step that they cause.
+                  const { notes, strokes } = collectRemarks(
+                    store.getState(),
+                    [single.id]
+                  );
+                  onOpenComposer({
+                    prompt: [
+                      ...notes.map((note) => note.content),
+                      ...strokes.map((stroke) => stroke.text ?? "")
+                    ]
+                      .map((words) => words.trim())
+                      .filter(Boolean)
+                      .join(". "),
+                    count: 1
+                  });
+                }}
+              />
+            )}
           </>
         )}
         {single?.type === "svg" && (
@@ -595,6 +629,92 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
           onClose={() => setUseInShotImage(null)}
         />
       )}
+    </>
+  );
+};
+
+/** The next steps of a still that belongs to the story of a shot. */
+const StoryActions = ({
+  item,
+  story,
+  onNewStill
+}: {
+  item: ImageItem;
+  story: StoryShot;
+  onNewStill: () => void;
+}): React.ReactElement | null => {
+  const store = useCreativeCanvasStoreApi();
+  const reveal = useRevealCards();
+  const [busy, setBusy] = useState(false);
+  const { board } = useCanvasBoard(story.storyboardId);
+  const shot = board?.shots.find((candidate) => candidate.id === story.shotId);
+  if (!shot) {
+    return null;
+  }
+  const run = (task: () => Promise<void>, failure: string): void => {
+    setBusy(true);
+    void task()
+      .catch((error: unknown) =>
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: getErrorMessage(error, failure)
+        })
+      )
+      .finally(() => setBusy(false));
+  };
+  const projectId = store.getState().projectId;
+  const inShot =
+    Boolean(item.assetId) && shot.keyframe?.asset_id === item.assetId;
+  return (
+    <>
+      <Divider orientation="vertical" flexItem />
+      <EditorButton
+        size="small"
+        disabled={busy || inShot}
+        onClick={() =>
+          run(async () => {
+            await placeInShot({
+              ...story,
+              source: { kind: "image-item", item },
+              projectId,
+              canvasStore: store,
+              notify: false
+            });
+          }, "Could not use this still.")
+        }
+      >
+        {inShot ? `In shot ${shot.index + 1}` : `Use for shot ${shot.index + 1}`}
+      </EditorButton>
+      <EditorButton
+        size="small"
+        variant="outlined"
+        onClick={() => {
+          // A still of a shot has the format of its film.
+          useMediaGenerationStore.getState().setImageEditParams({
+            aspectRatio: board?.aspectRatio ?? "16:9"
+          });
+          onNewStill();
+        }}
+      >
+        New still
+      </EditorButton>
+      <EditorButton
+        size="small"
+        variant="contained"
+        disabled={busy}
+        onClick={() =>
+          run(async () => {
+            const assetId = await ensureImageAssetId(item, projectId);
+            const id = addClipDraft(store, item, assetId, story);
+            store.getState().setSelection([]);
+            reveal([item.id, id]);
+          }, "Could not make a clip from this still.")
+        }
+      >
+        Make clip
+      </EditorButton>
     </>
   );
 };

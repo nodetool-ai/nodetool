@@ -192,6 +192,37 @@ it("renders the new take with the direction as the creator left it", async () =>
   expect(store.getState().items[1]).toMatchObject({ takeId: origin.id });
 });
 
+it("turns a still's card into the clip, and starts the clip from that still", async () => {
+  const store = setup(card({ assetId: undefined, stillAssetId: "still-2" }));
+  expect(screen.getByText("New clip")).toBeInTheDocument();
+  await userEvent.type(
+    screen.getByLabelText("What happens in this clip"),
+    "She turns."
+  );
+  expect(mockSend).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: /^Render clip/ }));
+
+  await waitFor(() => expect(mockSend).toHaveBeenCalled());
+  const origin = mockSend.mock.calls[0][0] as { id: string };
+  expect(origin).toMatchObject({
+    from_asset_id: "still-2",
+    still_asset_id: "still-2",
+    direction: "She turns."
+  });
+  expect(store.getState().items).toEqual([
+    expect.objectContaining({ id: "card", takeId: origin.id })
+  ]);
+});
+
+it("remembers which take leaves the film", async () => {
+  const store = setup(card({ assetId: "t2" }));
+  act(() => store.getState().addItems([card({ id: "first" })]));
+  await userEvent.click(screen.getByRole("button", { name: "Use this take" }));
+  expect(
+    store.getState().items.find((item) => item.id === "first")
+  ).toMatchObject({ wasInFilm: true });
+});
+
 it("says why a card shows no video", () => {
   setup(card({ assetId: "gone" }));
   expect(

@@ -15,6 +15,7 @@ import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasSt
 import { cancelSlotGeneration, retrySlot } from "./generation";
 import { WORDS_GAP, WORDS_HEIGHT, pinLine, strokeWordsBox, type WordsSide } from "./layout";
 import { useMediaUrl } from "./mediaStore";
+import { useCanvasBoard } from "./useCanvasBoard";
 import { LinkedNodeView } from "./LinkedNodeView";
 import { SvgNodeView } from "./SvgNodeView";
 import { StoryboardShotNode } from "./StoryboardShotNode";
@@ -78,6 +79,45 @@ const useResizeCommands = (): { onResizeStart: () => void } => {
 
 /* ---------------------------------------------------------------- image */
 
+/** Whether the image is the still of the shot it was chosen for. */
+const ShotChoiceBadge = ({
+  choice,
+  assetId
+}: {
+  choice: NonNullable<ImageItem["usedInShot"]>;
+  assetId: string | undefined;
+}): React.ReactElement | null => {
+  const theme = useTheme();
+  const { board } = useCanvasBoard(choice.storyboardId);
+  const shot = board?.shots.find((candidate) => candidate.id === choice.shotId);
+  if (!shot) {
+    return null;
+  }
+  const current = Boolean(assetId) && shot.keyframe?.asset_id === assetId;
+  return (
+    <Box
+      sx={{
+        position: "absolute",
+        top: SPACING.md,
+        right: SPACING.md,
+        px: SPACING.sm,
+        py: SPACING.micro,
+        borderRadius: BORDER_RADIUS.pill,
+        bgcolor: current
+          ? theme.vars.palette.success.main
+          : theme.vars.palette.background.paper,
+        color: current
+          ? theme.vars.palette.success.contrastText
+          : theme.vars.palette.text.primary
+      }}
+    >
+      <Text size="smaller" weight={600} color="inherit">
+        {`${current ? "In" : "Was in"} shot ${shot.index + 1}`}
+      </Text>
+    </Box>
+  );
+};
+
 const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
   const item = data.item as ImageItem;
   const theme = useTheme();
@@ -85,7 +125,8 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
   const { onResizeStart } = useResizeCommands();
   const setAside = item.status === "set_aside";
   const picked = item.status === "picked";
-  const approved = item.status === "approved";
+  // An image chosen for a shot says so in its own badge.
+  const approved = item.status === "approved" && !item.usedInShot;
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
@@ -154,9 +195,12 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
           }}
         >
           <Text size="smaller" weight={600} color="inherit">
-            {approved ? (item.usedInShot ? "In shot" : "Approved") : picked ? "Picked" : "Set aside"}
+            {approved ? "Approved" : picked ? "Picked" : "Set aside"}
           </Text>
         </Box>
+      )}
+      {item.usedInShot && (
+        <ShotChoiceBadge choice={item.usedInShot} assetId={item.assetId} />
       )}
       {(item.caption || item.reason) && (
         <FlexColumn

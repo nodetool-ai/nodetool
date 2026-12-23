@@ -116,7 +116,7 @@ const takeCards = (
   );
 
 /** A free place in the row of `beside`, to its right. */
-const placeRight = (beside: Rect, items: readonly CanvasItem[]): Rect => {
+export const placeRight = (beside: Rect, items: readonly CanvasItem[]): Rect => {
   const rect: Rect = {
     x: beside.x + beside.width + TAKE_GAP,
     y: beside.y,
@@ -135,7 +135,7 @@ const placeRight = (beside: Rect, items: readonly CanvasItem[]): Rect => {
   return rect;
 };
 
-const lineBetween = (from: string, to: string): CanvasRelationship => ({
+export const lineBetween = (from: string, to: string): CanvasRelationship => ({
   id: newId(),
   source: from,
   target: to,

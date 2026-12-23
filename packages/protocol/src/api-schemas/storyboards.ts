@@ -41,6 +41,7 @@ const clipVersionRef = mediaRef.extend({
       id: z.string(),
       from_asset_id: z.string(),
       note_ids: z.array(z.string()),
+      still_asset_id: z.string().optional(),
       direction: z.string()
     })
     .passthrough()

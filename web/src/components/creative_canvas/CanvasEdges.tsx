@@ -1,7 +1,7 @@
 /**
  * Relationship edges. Annotation arrows are drawn by the person and carry an
- * optional label. `derived_from` edges record history and appear only while a
- * related item is selected. Neither kind executes anything.
+ * optional label. `derived_from` edges are the history: which card each card
+ * came from. Neither kind executes anything.
  */
 
 import { memo, useEffect, useRef, useState } from "react";

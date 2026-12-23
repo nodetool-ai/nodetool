@@ -59,7 +59,10 @@ export interface ImageItem extends CanvasItemBase {
    * exported for the agent or was placed from an asset.
    */
   assetId?: string;
-  /** Provenance when this image has been committed into a storyboard shot. */
+  /**
+   * The shot this image was chosen for. It stays when another image is chosen
+   * later, so the canvas keeps the choice.
+   */
   usedInShot?: { storyboardId: string; shotId: string; sceneId?: string };
 }
 
@@ -163,6 +166,10 @@ export interface TakeItem extends CanvasItemBase {
   assetId?: string;
   /** `ClipVersion.take.id`, for a card made before its render finished. */
   takeId?: string;
+  /** The still this clip starts from, for a clip made from an image card. */
+  stillAssetId?: string;
+  /** This take was in the film before another one was chosen. */
+  wasInFilm?: boolean;
 }
 
 export type CanvasItem =

@@ -167,6 +167,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
   const relationships = useCreativeCanvas((state) => state.relationships);
+  const requests = useCreativeCanvas((state) => state.requests);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const freshItems = useCreativeCanvas((state) => state.freshItems);
   const dropTargetShotId = useCreativeCanvas((state) => state.dropTargetShotId);
@@ -221,11 +222,19 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     );
   }, [items, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
 
-  // A take always shows which take it came from.
-  const takeIds = useMemo(
-    () => new Set(items.filter((item) => item.type === "take").map((item) => item.id)),
-    [items]
-  );
+  // A step always shows where it came from. A group of results gets one line
+  // from each source, to its first result, until one of them is selected.
+  const laterResults = useMemo(() => {
+    const present = new Set(items.map((item) => item.id));
+    const ids = new Set<string>();
+    for (const request of requests) {
+      const [first, ...rest] = request.slotIds.filter((id) => present.has(id));
+      if (first) {
+        rest.forEach((id) => ids.add(id));
+      }
+    }
+    return ids;
+  }, [items, requests]);
   const edges = useMemo<CanvasEdge[]>(
     () =>
       relationships
@@ -234,7 +243,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
             rel.type === "annotation" ||
             selectedSet.has(rel.source) ||
             selectedSet.has(rel.target) ||
-            (takeIds.has(rel.source) && takeIds.has(rel.target))
+            !laterResults.has(rel.target)
         )
         .map((rel) => ({
           id: rel.id,
@@ -242,7 +251,16 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           target: rel.target,
           type: "relationship",
           selected: selectedEdgeIds.includes(rel.id),
-          data: { kind: rel.type, label: rel.label },
+          data: {
+            kind: rel.type,
+            // The role of an input is a detail. It shows with the selection.
+            label:
+              rel.type === "annotation" ||
+              selectedSet.has(rel.source) ||
+              selectedSet.has(rel.target)
+                ? rel.label
+                : undefined
+          },
           selectable: rel.type === "annotation",
           markerEnd: {
             type: MarkerType.ArrowClosed,
@@ -255,7 +273,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           },
           zIndex: Z_INDEX.dropdown
         })),
-    [relationships, selectedSet, selectedEdgeIds, takeIds, theme]
+    [relationships, selectedSet, selectedEdgeIds, laterResults, theme]
   );
 
   const onNodesChange = useCallback(

@@ -69,7 +69,16 @@ export interface TakeRender {
   send: (origin: ClipTakeOrigin) => Promise<void>;
 }
 
-export const useRenderTake = (boardId: string, shot: Shot): TakeRender => {
+/** A still starts one shot, so a shot in a scene clip cannot use it alone. */
+const IN_SCENE_CLIP =
+  "This shot plays in a scene clip. Take it out of the scene clip in the storyboard first.";
+
+export const useRenderTake = (
+  boardId: string,
+  shot: Shot,
+  /** Start the clip from this still, not from the shot's own settings. */
+  stillAssetId?: string
+): TakeRender => {
   const { t, i18n } = useTranslation();
   const board = useStoryboardStore((state) => state.boards[boardId]);
   const clip = useMemo(() => sceneClipOfOwner(board, shot.id), [board, shot.id]);
@@ -110,12 +119,14 @@ export const useRenderTake = (boardId: string, shot: Shot): TakeRender => {
               scene: sceneForShot(shot, board?.screenplay?.scenes),
               style: board?.style ?? ""
             },
-            shotRenderMode(shot)
+            stillAssetId ? "keyframe" : shotRenderMode(shot)
           ),
-    [clip, scene.plan, shot, board?.screenplay?.scenes, board?.style]
+    [clip, scene.plan, shot, board?.screenplay?.scenes, board?.style, stillAssetId]
   );
 
-  const blocker = clip
+  const blocker = stillAssetId && (clip || shot.covered_by)
+    ? IN_SCENE_CLIP
+    : clip
     ? scene.blockers[0]
       ? sceneClipBlockerText(scene.blockers[0], t, i18n.language)
       : null
@@ -129,7 +140,7 @@ export const useRenderTake = (boardId: string, shot: Shot): TakeRender => {
       const store = useStoryboardStore.getState();
       const now = store.getBoard(boardId);
       const run = sceneClipOfOwner(now, shot.id);
-      if (run) {
+      if (run && !take.still_asset_id) {
         await renderSceneClip(run, take);
         return;
       }
@@ -137,7 +148,12 @@ export const useRenderTake = (boardId: string, shot: Shot): TakeRender => {
       if (!current) {
         throw new Error("This shot no longer exists.");
       }
-      await generateClip(boardId, current, undefined, undefined, { take });
+      await generateClip(boardId, current, undefined, undefined, {
+        take,
+        ...(take.still_asset_id && {
+          inputOverride: { mode: "still", stillAssetId: take.still_asset_id }
+        })
+      });
     },
     [boardId, shot.id, renderSceneClip, generateClip]
   );

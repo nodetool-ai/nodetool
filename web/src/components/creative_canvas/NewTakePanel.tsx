@@ -17,6 +17,7 @@ import { addRenderingTake } from "./takes";
 import type { TakeItem } from "./types";
 import { useRevealCards } from "./useShowTakes";
 import { useRenderTake } from "../../hooks/storyboard/useRenderTake";
+import { useStoryboardGenerationStore } from "../../stores/storyboard/StoryboardGenerationStore";
 import { writeTakeDirection } from "../../stores/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
@@ -36,7 +37,8 @@ import {
 export interface NewTakePanelProps {
   item: TakeItem;
   shot: Shot;
-  take: ClipVersion;
+  /** The take the notes are on. Absent for the first clip from a still. */
+  take?: ClipVersion;
   /** The take's video, resolved, for the frames the notes sit on. */
   videoUrl: string | undefined;
   clipSeconds: number;
@@ -78,11 +80,18 @@ const NewTakePanelInner = ({
   const { i18n } = useTranslation();
   const store = useCreativeCanvasStoreApi();
   const reveal = useRevealCards();
+  // A later take starts from the same still as the clip it repairs.
+  const stillAssetId = item.stillAssetId ?? take?.take?.still_asset_id;
+  const busy = useStoryboardGenerationStore((state) => {
+    const status = state.shotJobs[shot.id]?.status;
+    return status === "queued" || status === "running";
+  });
   const { prompt, modelName, seconds, cost, blocker, send } = useRenderTake(
     item.storyboardId,
-    shot
+    shot,
+    stillAssetId
   );
-  const [direction, setDirection] = useState<string | null>(null);
+  const [direction, setDirection] = useState<string | null>(take ? null : "");
   const [written, setWritten] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,16 +102,20 @@ const NewTakePanelInner = ({
   useEffect(() => {
     const controller = new AbortController();
     const from = opened.current;
+    const watched = from.take;
+    if (!watched) {
+      return;
+    }
     void (async () => {
       try {
         const pictures = await notePictures(
           from.videoUrl,
           from.shot,
-          from.take.asset_id ?? ""
+          watched.asset_id ?? ""
         );
         const result = await writeTakeDirection(
           { boardId: item.storyboardId, shotId: item.shotId },
-          from.take,
+          watched,
           { prompt: from.prompt, clipSeconds: from.clipSeconds, pictures },
           controller.signal
         );
@@ -127,17 +140,23 @@ const NewTakePanelInner = ({
     try {
       await send({
         id: takeId,
-        from_asset_id: take.asset_id ?? "",
-        note_ids: takeNotesOf(shot, take.asset_id ?? "").map((note) => note.id),
-        direction: direction?.trim() ?? ""
+        from_asset_id: take?.asset_id ?? stillAssetId ?? "",
+        note_ids: takeNotesOf(shot, take?.asset_id ?? "").map((note) => note.id),
+        direction: direction?.trim() ?? "",
+        ...(stillAssetId && { still_asset_id: stillAssetId })
       });
+      if (!take) {
+        // This card is the step: it becomes the clip.
+        store.getState().updateItem(item.id, { takeId }, false);
+        return;
+      }
       reveal([item.id, addRenderingTake(store, item, takeId)]);
       onClose();
     } catch (err) {
       setError(getErrorMessage(err, "Could not start the take."));
       setSending(false);
     }
-  }, [send, take.asset_id, shot, direction, store, item, reveal, onClose]);
+  }, [send, take, stillAssetId, shot, direction, store, item, reveal, onClose]);
 
   const price =
     cost === null
@@ -166,10 +185,16 @@ const NewTakePanelInner = ({
           minRows={3}
           maxRows={10}
           size="small"
-          label="Direction for the new take"
-          placeholder="What must be different in this take? Leave it empty to try again with the same prompt."
+          label={take ? "Direction for the new take" : "What happens in this clip"}
+          placeholder={
+            take
+              ? "What must be different in this take? Leave it empty to try again with the same prompt."
+              : (shot.action ?? "")
+          }
           helperText={
-            written
+            !take
+              ? "Added to the shot's own words. You can leave it empty."
+              : written
               ? "Added to the clip's prompt. Change it as you like."
               : "No language model answered, so these are your notes as you wrote them."
           }
@@ -189,6 +214,11 @@ const NewTakePanelInner = ({
           {error}
         </ErrorBanner>
       )}
+      {busy && (
+        <Caption color="secondary">
+          Another clip of this shot is rendering. Wait until it is done.
+        </Caption>
+      )}
       {blocker && <Caption color="warning">{blocker}</Caption>}
       <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
         <Caption color="secondary" sx={{ flex: 1 }}>
@@ -202,10 +232,10 @@ const NewTakePanelInner = ({
         <EditorButton
           size="small"
           variant="contained"
-          disabled={direction === null || sending || blocker !== null}
+          disabled={direction === null || sending || busy || blocker !== null}
           onClick={() => void render()}
         >
-          {price ? `Render take · ${price}` : "Render take"}
+          {[take ? "Render take" : "Render clip", price].filter(Boolean).join(" · ")}
         </EditorButton>
       </FlexRow>
     </FlexColumn>
