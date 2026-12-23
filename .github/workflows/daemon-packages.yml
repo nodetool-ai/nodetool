@@ -112,9 +112,8 @@ jobs:
           echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
           # patchelf 0.18 and later pads a library to its segment alignment, 2 MiB for the
           # x86_64 libraries of AlmaLinux 8, which doubles the size of the package.
-          PIPX_HOME=/opt/nodetool-patchelf PIPX_BIN_DIR=/opt/nodetool-patchelf/bin pipx install patchelf==0.17.2.4
-          /opt/nodetool-patchelf/bin/patchelf --version
-          echo "/opt/nodetool-patchelf/bin" >> "$GITHUB_PATH"
+          pipx install --force patchelf==0.17.2.4
+          patchelf --version | grep -Fx "patchelf 0.17.2"
 
       - name: Install the native build dependencies (Windows)
         if: runner.os == 'Windows'
