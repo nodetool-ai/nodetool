@@ -108,9 +108,13 @@ jobs:
             -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF
           cmake --build build && cmake --install build
           echo "CMAKE_PREFIX_PATH=/opt/nodetool-curl" >> "$GITHUB_ENV"
-          # --as-needed, a default of Ubuntu's compiler, keeps unused libraries out of the
-          # bundle. -s drops the symbol tables, which every CLI install would download.
-          echo "LDFLAGS=-Wl,--as-needed -s" >> "$GITHUB_ENV"
+          # Ubuntu's compiler passes this by default. It keeps unused libraries out of the bundle.
+          echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
+          # patchelf 0.18 and later pads a library to its segment alignment, 2 MiB for the
+          # x86_64 libraries of AlmaLinux 8, which doubles the size of the package.
+          PIPX_HOME=/opt/nodetool-patchelf PIPX_BIN_DIR=/opt/nodetool-patchelf/bin pipx install patchelf==0.17.2.4
+          /opt/nodetool-patchelf/bin/patchelf --version
+          echo "/opt/nodetool-patchelf/bin" >> "$GITHUB_PATH"
 
       - name: Install the native build dependencies (Windows)
         if: runner.os == 'Windows'
