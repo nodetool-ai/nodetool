@@ -1,3 +1,5 @@
+import type { NativeAssetService } from "@nodetool-ai/daemon-store/node";
+import { codeOf } from "@nodetool-ai/daemon-store";
 import { getUserId } from "./lib/http-user-id.js";
 import {
   createServer,
@@ -127,6 +129,8 @@ export { getAssetFileName, getAssetStoragePath };
 type JsonObject = Record<string, unknown>;
 
 export interface HttpApiOptions {
+  /** Asset operations for the owner of the active daemon-backed database. */
+  nativeAssets?: (userId: string) => NativeAssetService | Promise<NativeAssetService> | undefined;
   metadataRoots?: string[];
   metadataMaxDepth?: number;
   userIdHeader?: string;
@@ -1269,6 +1273,40 @@ export async function handleAssetsRoot(
   }
 
   const metadata: Record<string, unknown> = body.metadata ?? {};
+
+  const replace = new URL(request.url).pathname === "/api/assets/replace";
+  if (replace && !body.replace_id) return errorResponse(400, "Replacement requires an asset id");
+  if (!replace && body.replace_id) return errorResponse(400, "Send replacements to /api/assets/replace");
+  const native = await options.nativeAssets?.(userId);
+  const directoryUpload = body.directory !== undefined || directoryOfParentId(body.parent_id, body.project_id) != null;
+  if (native && (body.replace_id || body.content_type === "folder" || (!directoryUpload && (fileBuffer || staged?.file)))) {
+    try {
+      const source = staged?.file ? { path: staged.file.path } : fileBuffer ? { bytes: fileBuffer } : null;
+      if (body.replace_id && !source) return errorResponse(400, "Replacement requires a file");
+      const row = body.replace_id && source
+        ? await native.replaceFile(body.replace_id, source)
+        : source
+          ? await native.importFile(source, {
+              name: body.name,
+              contentType: body.content_type,
+              projectId: body.project_id,
+              parentId: body.parent_id,
+              workflowId: body.workflow_id ?? undefined,
+              nodeId: body.node_id ?? undefined,
+              jobId: body.job_id ?? undefined,
+              metadata,
+              duration: body.duration ?? undefined
+            })
+          : await native.createFolder(body.name, body.project_id, body.parent_id);
+      return jsonResponse(await toAssetResponse(new Asset(row)), { status: 201 });
+    } catch (error) {
+      const code = codeOf(error);
+      const status = code === "not_found" ? 404 : code === "grant_denied" ? 403 :
+        code === "validation" ? 400 : code === "in_use" || code === "conflict" ? 409 : 503;
+      return errorResponse(status, error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (body.replace_id) return errorResponse(501, "Asset replacement requires a daemon-backed server");
 
   // The project comes from the client, and only a project the caller owns is
   // accepted: the file is written into that project's folder.

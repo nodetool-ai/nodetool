@@ -1,4 +1,5 @@
 #include "model/DocumentEdit.h"
+#include "model/DocumentDiff.h"
 
 #include "model/StepPatternValidation.h"
 #include "model/TimelineJson.h"
@@ -909,6 +910,25 @@ nt::Clip projectClip(const schema::TimelineClip& c,
 
 }  // namespace
 
+schema::Box<schema::TimelineClip> decodeClipRow(const QJsonObject& row,
+                                                const schema::Box<schema::TimelineClip>* previous) {
+    auto fresh = normalizeLoadedClip(schema::TimelineClip::fromJson(row));
+    if (!previous) { return schema::Box<schema::TimelineClip>(std::move(fresh)); }
+    if (previous->get() == fresh) { return *previous; }
+    return schema::Box<schema::TimelineClip>(reconcileClipFields(previous->get(), std::move(fresh)));
+}
+
+schema::Box<schema::TimelineTrack> decodeTrackRow(QJsonObject row,
+                                                  const schema::Box<schema::TimelineTrack>* previous) {
+    if (row.value(u"instrument").isObject()) {
+        row.insert(QStringLiteral("instrument"), nt::normalizeMidiInstrument(row.value(u"instrument").toObject()));
+    }
+    auto fresh = schema::TimelineTrack::fromJson(row);
+    if (!previous) { return schema::Box<schema::TimelineTrack>(std::move(fresh)); }
+    if (previous->get() == fresh) { return *previous; }
+    return schema::Box<schema::TimelineTrack>(reconcileTrackFields(previous->get(), std::move(fresh)));
+}
+
 schema::Root parseAndReconcileFromRaw(const schema::Root& prevRoot,
                                       const QJsonObject& prevRaw,
                                       const QJsonObject& nextRaw) {
@@ -958,17 +978,8 @@ schema::Root parseAndReconcileFromRaw(const schema::Root& prevRoot,
             if (found != prevById.cend() && found->first == obj) {
                 boxes.push_back(prevRoot->clips[found->second]);
             } else {
-                schema::TimelineClip fresh = normalizeLoadedClip(schema::TimelineClip::fromJson(obj));
-                if (found != prevById.cend()) {
-                    const auto& oldClip = prevRoot->clips[found->second].get();
-                    if (oldClip == fresh) {
-                        boxes.push_back(prevRoot->clips[found->second]);
-                    } else {
-                        boxes.emplace_back(reconcileClipFields(oldClip, std::move(fresh)));
-                    }
-                } else {
-                    boxes.emplace_back(std::move(fresh));
-                }
+                const auto* previous = found == prevById.cend() ? nullptr : &prevRoot->clips[found->second];
+                boxes.push_back(decodeClipRow(obj, previous));
             }
         }
         parsedClips = allSameInOrder
@@ -1006,21 +1017,8 @@ schema::Root parseAndReconcileFromRaw(const schema::Root& prevRoot,
             if (found != prevById.cend() && found->first == obj) {
                 boxes.push_back(prevRoot->tracks[found->second]);
             } else {
-                if (obj.value(u"instrument").isObject()) {
-                    obj.insert(QStringLiteral("instrument"),
-                               nt::normalizeMidiInstrument(obj.value(u"instrument").toObject()));
-                }
-                schema::TimelineTrack fresh = schema::TimelineTrack::fromJson(obj);
-                if (found != prevById.cend()) {
-                    const auto& oldTrack = prevRoot->tracks[found->second].get();
-                    if (oldTrack == fresh) {
-                        boxes.push_back(prevRoot->tracks[found->second]);
-                    } else {
-                        boxes.emplace_back(reconcileTrackFields(oldTrack, std::move(fresh)));
-                    }
-                } else {
-                    boxes.emplace_back(std::move(fresh));
-                }
+                const auto* previous = found == prevById.cend() ? nullptr : &prevRoot->tracks[found->second];
+                boxes.push_back(decodeTrackRow(std::move(obj), previous));
             }
         }
         parsedTracks = allSameInOrder
@@ -1284,6 +1282,69 @@ QString validateSamplerZones(const schema::List<schema::SamplerZone>& zones) {
         }
     }
     return {};
+}
+
+namespace {
+
+// Structural edits can remove a tracked owner or its track. Retain every
+// unrelated row and clear bindings only when their referenced row disappeared.
+schema::Root pruneRemovedTracking(const schema::Root& before, const schema::Root& after, const ChangeSet& changes) {
+    if (!before || (!before->mediaTracks() && !after->mediaTracks()) ||
+        (!changes.clipsStructural && !changes.documentFields.contains(QStringLiteral("mediaTracks")))) {
+        return after;
+    }
+
+    QSet<QString> remainingClips;
+    for (const auto& clip : after->clips) { remainingClips.insert(clip->id); }
+    QHash<QString, QString> priorOwners;
+    if (before->mediaTracks()) {
+        for (const auto& row : *before->mediaTracks()) { priorOwners.insert(row.id, row.clipIdOr()); }
+    }
+    QSet<QString> existingClips;
+    for (const auto& clip : before->clips) { existingClips.insert(clip->id); }
+
+    schema::Document candidate = *after;
+    QSet<QString> removedTracks;
+    if (after->mediaTracks()) {
+        auto rows = *after->mediaTracks();
+        for (auto i = rows.size(); i > 0; --i) {
+            const auto& row = rows[i - 1];
+            const auto owner = row.clipIdOr();
+            const auto prior = priorOwners.constFind(row.id);
+            const bool existingOrphan = prior != priorOwners.cend() && *prior == owner &&
+                                        !existingClips.contains(owner);
+            priorOwners.remove(row.id);
+            if (!owner.isEmpty() && !remainingClips.contains(owner) && !existingOrphan) {
+                removedTracks.insert(row.id);
+                rows = std::move(rows).erase(i - 1);
+            }
+        }
+        if (rows.identity() != after->mediaTracks()->identity()) {
+            candidate.editCold([&](auto& cold) { cold.mediaTracks = std::move(rows); });
+        }
+    }
+    for (auto it = priorOwners.cbegin(); it != priorOwners.cend(); ++it) { removedTracks.insert(it.key()); }
+    for (std::size_t i = 0; i < candidate.clips.size(); ++i) {
+        const auto& clip = candidate.clips[i].get();
+        if (clip.trackBinding() && removedTracks.contains(clip.trackBinding()->get().trackId)) {
+            auto updated = clip;
+            updated.editCold([](auto& cold) { cold.trackBinding.reset(); });
+            schema::dropExtrasKey(updated.extras, QStringLiteral("trackBinding"));
+            candidate.clips = std::move(candidate.clips).set(i, schema::Box<schema::TimelineClip>(std::move(updated)));
+        }
+    }
+    return candidate == *after ? after : std::make_shared<const schema::Document>(std::move(candidate));
+}
+
+} // namespace
+
+schema::Root validatedEdit(const schema::Root& before, const EditResult& result) {
+    if (!result.root || result.root == before) { return {}; }
+    auto pending = diff(before, result.root);
+    const auto next = pruneRemovedTracking(before, result.root, pending);
+    if (next != result.root) { pending = diff(before, next); }
+    if (!validate(*next, &pending).isEmpty()) { return {}; }
+    return next;
 }
 
 QString validate(const schema::Document& doc, const ChangeSet* changes) {

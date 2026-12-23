@@ -1012,10 +1012,12 @@ nodetool::Op<nodetool::Bytes> AppHost::call(std::string method, std::string json
         nodetool::Completion<nodetool::Bytes> done;
         auto result = done.operation();
         // The reply completes on the client's IO thread. A stop of `result` cancels the request.
+        auto call = method == "assets.updateMetadata" && daemon->supports("assets.manage.v1")
+                        ? daemon->call(std::move(method), std::move(params), std::move(payload))
+                        : nodetool::daemon::callGenericOrLegacy(daemon, daemon->workLane(), std::move(method),
+                                                               std::move(params), std::move(payload));
         nodetool::documents::detail::link(
-            nodetool::daemon::callGenericOrLegacy(daemon, daemon->workLane(), std::move(method), std::move(params),
-                                                  std::move(payload)),
-            done,
+            std::move(call), done,
             [](nodetool::Result<nodetool::daemon::Reply> reply, const nodetool::Completion<nodetool::Bytes>& out) {
                 if (!reply) {
                     out.complete(reply.error());
@@ -1088,7 +1090,7 @@ std::shared_ptr<Assets> localAssets(const std::shared_ptr<AppHost>& host) {
         [weak](std::string_view method) {
             const auto owner = weak.lock();
             return owner && owner->supports(method);
-        });
+        }, host->rows());
 }
 
 }  // namespace
@@ -1115,7 +1117,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         connect.appManifest = options.appManifest;
         connect.appId = options.appId;
         // T13 (v2): generic store + read + change feed capabilities.
-        connect.want = {"store.generic.v1", "rows.replace_refs.v1", "rows.read.v1", "changes.v1"};
+        connect.want = {"store.generic.v1", "rows.replace_refs.v1", "rows.read.v1", "changes.v1", "documents.draft-assets.v1"};
         auto connected = nodetool::daemon::Client::connect(std::move(connect));
         if (!connected) {
             auto err = connected.error();
@@ -1779,7 +1781,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
     host->m_services = std::make_shared<const Services>(
         providersClient(serverResolver(session)),
         (host->m_baseUrl.toString(QUrl::RemoveUserInfo) + QChar(0x1f) + host->m_token).toStdString());
-    host->m_assets = assets::server(session);
+    host->m_assets = assets::server(session, host->m_rows);
     return host;
 }
 

@@ -213,6 +213,83 @@ ConnectOptions fakeOptions(const fs::path& database) {
     return o;
 }
 
+void draftAssetRegistration() {
+    const fs::path dir = freshDir("client-draft-assets");
+    const fs::path database = dir / "nodetool.sqlite3";
+    const std::string draftId = "storyboard-draft";
+    const std::string document = R"({"shots":[]})";
+    const auto capability = [](wire::Welcome& welcome) {
+        welcome.capabilities.emplace_back(wire::capability::kDraftAssetReferences);
+    };
+    {
+        FakeDaemon fake(database, {[](FakeSession& session) {
+            session.welcome();
+            session.serveUntilClosed();
+        }});
+        auto client = okValue(Client::connect(fakeOptions(database)), "connect without draft support");
+        const auto result = client->registerDraftAssets(client->connectionGeneration(), draftId, "storyboard", bytes(document)).wait();
+        require(!result && result.error().code == Errc::Unsupported, "registration requires advertised capability");
+        close(client);
+        const auto outcome = fake.finish();
+        require(outcome.failure.empty() && outcome.seen == std::vector<std::vector<std::string>>{{}}, "unsupported call never sent");
+    }
+    {
+        FakeDaemon fake(database, {
+            [=](FakeSession& session) {
+                session.welcome(capability);
+                std::string payload;
+                const auto registration = session.request(&payload);
+                require(registration.method == "documents.draft.register" &&
+                        registration.params == Json{{"draftId", draftId}, {"kind", "storyboard"}} && payload == document,
+                        "registration sends a draft id, kind and unwrapped document bytes");
+                session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                    wire::toJson(wire::Response{registration.id, Json::object(), std::nullopt})));
+                require(session.request().method == "rows.write", "a pinned save goes out on the registration connection");
+                session.close();
+            },
+            [=](FakeSession& session) {
+                session.welcome(capability);
+                const auto status = session.request();
+                require(status.method == "daemon.status", "an unpinned status request can reopen the connection");
+                session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                    wire::toJson(wire::Response{status.id, Json::object(), std::nullopt})));
+                const auto registration = session.request();
+                require(registration.method == "documents.draft.register", "reconnect must register before other draft requests");
+                session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                    wire::toJson(wire::Response{registration.id, Json::object(), std::nullopt})));
+                const auto release = session.request();
+                require(release.method == "documents.draft.release" && release.params == Json{{"draftId", draftId}},
+                        "release names the draft on the current connection");
+                session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                    wire::toJson(wire::Response{release.id, Json::object(), std::nullopt})));
+                session.waitClosed();
+            },
+        });
+        auto client = okValue(Client::connect(fakeOptions(database)), "connect with draft support");
+        const auto original = client->connectionGeneration();
+        okValue(client->registerDraftAssets(original, draftId, "storyboard", bytes(document)).wait(), "register draft");
+        CallOptions options;
+        options.connectionGeneration = original;
+        const auto save = client->call("rows.write", Json::object(),
+                                       bytes(Json{{"mutationId", hex32()}, {"ops", Json::array()}}.dump()), options).wait();
+        require(!save && save.error().code == Errc::Offline && save.error().subject == "outcome_unknown",
+                "a sent pinned write retains an unknown outcome and cannot be replayed");
+        okValue(client->call("daemon.status").wait(), "reopen connection");
+        require(client->connectionGeneration() > original, "client reconnects with a new generation");
+        const auto staleRelease = client->releaseDraftAssets(original, draftId).wait();
+        require(!staleRelease && staleRelease.error().subject == "connection_changed", "stale release fails locally");
+        const auto current = client->connectionGeneration();
+        okValue(client->registerDraftAssets(current, draftId, "storyboard", bytes(document)).wait(), "re-register draft");
+        okValue(client->releaseDraftAssets(current, draftId).wait(), "release draft");
+        close(client);
+        const auto outcome = fake.finish();
+        require(outcome.failure.empty() && outcome.seen == std::vector<std::vector<std::string>>{
+                    {"documents.draft.register", "rows.write"}, {"daemon.status", "documents.draft.register", "documents.draft.release"}},
+                "only calls on their pinned connection reached the daemon");
+    }
+    fs::remove_all(dir);
+}
+
 enum class Fault : std::uint8_t { BadFrame, BadHeader, Truncated };
 
 // 4.2: a bad frame, a response header that does not parse and EOF inside a
@@ -4950,6 +5027,7 @@ int main(int argc, char** argv) try {
                                  {"last-client-leaves-during-write", lastClientLeavesDuringWrite}, {"many-threads", manyThreads},
                                  {"row-write-not-repeated", rowWriteNotRepeated}, {"protocol-violation", protocolViolation},
                                  {"last-credit-for-interactive", lastCreditForInteractive},
+                                 {"draft-asset-registration", draftAssetRegistration},
                                  {"welcome-protocol-range", welcomeProtocolRange},
                                  {"drain-extends-start-deadline", drainExtendsStartDeadline},
                                  {"script-save-rows-write-fallback", scriptSaveViaRowsWriteAndFallback},

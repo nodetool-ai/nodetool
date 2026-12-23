@@ -2,6 +2,7 @@
 import QtQuick
 import NodeTool.Timeline
 import NodeTool.Storyboard
+import NodeTool.Script
 import NodeTool.UiPrimitives as Ui
 import "../assets/AssetContext.js" as Context
 
@@ -18,6 +19,7 @@ Ui.Surface {
     StoryWorkspaceEditor {
         id: editor
         anchors.fill: parent
+        visible: !drafts.serviceMode
         controller: documents
         workspace: drafts
         mediaBrowser: media
@@ -27,6 +29,11 @@ Ui.Surface {
             const host = Context.editorFor(panel)
             if (host) host.openStoryResource(kind, id)
         }
+    }
+    Loader {
+        anchors.fill: parent
+        active: drafts.serviceMode
+        sourceComponent: ScriptDocumentEditor { controller: documents; suppliedWorkspace: drafts }
     }
     Component.onCompleted: Qt.callLater(() => {
         const host = Context.editorFor(panel)

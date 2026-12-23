@@ -109,6 +109,10 @@ template<class T> Op<T> failedOp(Error error) {
     return op;
 }
 
+Error connectionChanged() {
+    return Error{Errc::Offline, "the pinned daemon connection is no longer active", "connection_changed", false};
+}
+
 bool sameCursor(const std::optional<wire::Cursor>& a, const std::optional<wire::Cursor>& b) {
     if (!a || !b) return !a && !b;
     return a->epoch == b->epoch && a->seq == b->seq;
@@ -137,6 +141,7 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
         Priority priority = Priority::Default;
         Repeat repeat = Repeat::Write;
         std::vector<std::string> requireCapabilities;
+        std::optional<std::uint64_t> connectionGeneration;
         Clock::time_point deadline;
         Completion<Reply> done;
         // Internal requests (subscribe, unsubscribe): runs on the IO thread, outside the mutex.
@@ -311,6 +316,10 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
                 done.complete(std::move(*validationError));
                 return op;
             }
+            if (callOptions.connectionGeneration && (!connected || *callOptions.connectionGeneration != connects)) {
+                done.complete(connectionChanged());
+                return op;
+            }
             if (connected) {
                 if (const auto missing = missingCapabilityLocked(callOptions.requireCapabilities)) {
                     done.complete(Error{Errc::Unsupported,
@@ -326,7 +335,8 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
             }
             Pending entry;
             entry.localId = localId = nextLocalId++;
-            entry.repeat = repeat;
+            entry.repeat = callOptions.connectionGeneration ? Repeat::Write : repeat;
+            entry.connectionGeneration = callOptions.connectionGeneration;
             entry.requireCapabilities = std::move(callOptions.requireCapabilities);
             auto timeout = callOptions.timeout;
             if (timeout.count() <= 0) {
@@ -431,6 +441,11 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
                 }
             }
             if (best == nullptr) break;
+            if (best->connectionGeneration && *best->connectionGeneration != connects) {
+                rejected.emplace_back(std::move(*best), connectionChanged());
+                pending.erase(bestId);
+                continue;
+            }
             if (!best->requireCapabilities.empty()) {
                 if (const auto missing = missingCapabilityLocked(best->requireCapabilities)) {
                     Error err = (best->everSent && best->repeat != Repeat::Read)
@@ -801,9 +816,9 @@ void Client::State::dropConnection(const Error& reason, bool violation) {
         }
         open.clear();
         openBytes = 0;
-        // Subscribe and unsubscribe requests that were not sent yet belong to the old connection too.
+        // Unsent subscriptions and connection-pinned requests belong to the old connection too.
         for (auto it = pending.begin(); it != pending.end();) {
-            if (it->second.repeat == Repeat::Internal) {
+            if (it->second.repeat == Repeat::Internal || it->second.connectionGeneration) {
                 ended.push_back(std::move(it->second));
                 it = pending.erase(it);
             } else {
@@ -821,7 +836,7 @@ void Client::State::dropConnection(const Error& reason, bool violation) {
         : Error{Errc::Offline, "the connection to the NodeTool daemon was lost: " + reason.message, "outcome_unknown", false};
     for (auto& entry : ended) {
         if (entry.finished || entry.repeat == Repeat::Internal) continue;
-        entry.done.complete(outcome);
+        entry.done.complete(entry.connectionGeneration && !entry.everSent ? connectionChanged() : outcome);
     }
 }
 
@@ -1122,6 +1137,26 @@ Client::~Client() {
 
 Op<Reply> Client::call(std::string method, Json params, Bytes payload, CallOptions options) {
     return m_state->call(std::move(method), std::move(params), std::move(payload), options);
+}
+
+std::uint64_t Client::connectionGeneration() const {
+    std::lock_guard lock(m_state->mutex);
+    return m_state->connected ? m_state->connects : 0;
+}
+
+Op<Reply> Client::registerDraftAssets(std::uint64_t generation, std::string draftId, std::string kind, Bytes document) {
+    CallOptions options;
+    options.requireCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
+    options.connectionGeneration = generation;
+    return call("documents.draft.register", {{"draftId", std::move(draftId)}, {"kind", std::move(kind)}},
+                std::move(document), std::move(options));
+}
+
+Op<Reply> Client::releaseDraftAssets(std::uint64_t generation, std::string draftId) {
+    CallOptions options;
+    options.requireCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
+    options.connectionGeneration = generation;
+    return call("documents.draft.release", {{"draftId", std::move(draftId)}}, {}, std::move(options));
 }
 
 Op<SqlQueryResult> Client::sqlQuery(SqlQueryRequest request, CallOptions options) {

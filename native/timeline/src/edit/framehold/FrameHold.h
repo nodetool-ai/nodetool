@@ -5,6 +5,8 @@
 #include <QJsonObject>
 #include <QStringList>
 
+#include <optional>
+
 namespace nt::framehold {
 struct OptionsRequest {
     QStringList clipIds;
@@ -24,6 +26,7 @@ struct TypedResult {
     bool ok() const { return error.isEmpty(); }
 };
 TypedResult addFrameHoldTyped(const nt::schema::Root& root, const QStringList& clipIds, double atMs);
-TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QString& clipId, double atMs, double durationMs);
+TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QString& clipId, double atMs, double durationMs,
+                                        const std::optional<QStringList>& syncLockOffTrackIds = std::nullopt);
 TypedResult setFrameHoldOptionsTyped(const nt::schema::Root& root, const OptionsRequest& request);
 }

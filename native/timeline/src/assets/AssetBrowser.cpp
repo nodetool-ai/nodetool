@@ -547,10 +547,10 @@ void AssetBrowser::refresh() {
                 }
                 nodetool::rows::ListOptions listOpts;
                 listOpts.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
-                const auto response =
-                    ctx.rows->listPage(nodetool::rows::Kind::Asset, std::move(listOpts),
-                                       nodetool::Priority::Interactive)
-                        .wait(ctx.stop);
+                auto page = ctx.assets
+                    ? ctx.assets->search(search.toStdString(), std::move(listOpts), nodetool::Priority::Interactive)
+                    : ctx.rows->listPage(nodetool::rows::Kind::Asset, std::move(listOpts), nodetool::Priority::Interactive);
+                const auto response = std::move(page).wait(ctx.stop);
                 if (!response) { result.error = describeHostError(response.error()); return result; }
                 auto decoded = nodetool::rows::decodeAssetPage(response.value());
                 if (!decoded) { result.error = describeHostError(decoded.error()); return result; }

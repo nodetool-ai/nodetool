@@ -952,7 +952,7 @@ std::optional<std::vector<std::string>> PinnedDir::listEntryNames() const {
     return names;
 }
 
-std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) const {
+std::optional<std::string> PinnedDir::readRegularFile(std::string_view name, std::size_t maxBytes) const {
     if (!valid() || !isPlainChildNameWin(name)) return std::nullopt;
     const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
     if (!dirFinal) return std::nullopt;
@@ -966,6 +966,7 @@ std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) con
     }
     std::string content;
     const std::uint64_t size = (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32U) | info.nFileSizeLow;
+    if (size > maxBytes) return std::nullopt;
     if (size < (64ULL << 20U)) content.reserve(static_cast<std::size_t>(size));
     std::vector<char> buffer(1U << 16U);
     while (true) {
@@ -974,6 +975,7 @@ std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) con
             return std::nullopt;
         }
         if (n == 0) break;
+        if (n > maxBytes - content.size()) return std::nullopt;
         content.append(buffer.data(), n);
     }
     return content;

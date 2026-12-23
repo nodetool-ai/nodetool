@@ -376,7 +376,18 @@ interface ActiveSubscription {
  * event loop that created the client.
  */
 export class DaemonClient {
+  private readonly reconnectListeners = new Set<() => void>();
+
+  /** Re-establish connection-scoped state after a successful reconnect. */
+  onReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => this.reconnectListeners.delete(listener);
+  }
+
   private socket: DaemonSocket | null = null;
+  get connected(): boolean {
+    return !this.closed && this.socket !== null && !this.socket.destroyed;
+  }
   private decoder = new FrameDecoder();
   private welcomeValue: Welcome;
   private capabilitySet: ReadonlySet<string>;
@@ -947,6 +958,7 @@ export class DaemonClient {
       return this.closePromise;
     }
     this.closed = true;
+    this.reconnectListeners.clear();
     clearTimeout(this.reconnectTimer);
     this.stop.abort();
     const error = new DaemonError(ClientErrorCode.closed, "the daemon client is closed");
@@ -1429,6 +1441,13 @@ export class DaemonClient {
     }
     this.backoffMs = BACKOFF_MIN_MS;
     this.adopt(session);
+    if (this.socket === session.socket) {
+      for (const listener of this.reconnectListeners) {
+        queueMicrotask(() => {
+          if (this.reconnectListeners.has(listener) && this.socket === session.socket) listener();
+        });
+      }
+    }
   }
 
   private failWaiting(error: DaemonError): void {
