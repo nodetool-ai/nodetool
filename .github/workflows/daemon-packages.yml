@@ -23,6 +23,9 @@ on:
       - "packages/daemon-client/package.json"
       - "packages/daemon-client/platforms.json"
       - "packages/daemon-client/src/launch.ts"
+      - "native/daemon/licenses/**"
+      - "native/datastore/migrate/build.mjs"
+      - "scripts/release/daemon-notices.mjs"
       - "scripts/release/daemon-packages.mjs"
       - "scripts/release/smoke-daemon-package.mjs"
 
@@ -107,6 +110,7 @@ jobs:
             -DHTTP_ONLY=ON -DCURL_USE_OPENSSL=ON -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
             -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF
           cmake --build build && cmake --install build
+          install -D -m 644 "curl-$CURL_VERSION/COPYING" /opt/nodetool-curl/share/curl/copyright
           echo "CMAKE_PREFIX_PATH=/opt/nodetool-curl" >> "$GITHUB_ENV"
           # Ubuntu's compiler passes this by default. It keeps unused libraries out of the bundle.
           echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
@@ -143,6 +147,11 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: node electron/scripts/build-daemon.mjs --arch "${TARGET#*-}" --verify --out "$PWD/.daemon-bundles/nodetool-daemon-$TARGET"
+
+      - name: Write the third-party notices
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/release/daemon-notices.mjs --target "$TARGET" --bundle ".daemon-bundles/nodetool-daemon-$TARGET"
 
       - name: Write the npm package
         env:
