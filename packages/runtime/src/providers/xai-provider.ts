@@ -3,6 +3,7 @@ import {
   type OpenAICompatProviderOptions
 } from "./openai-compat-provider.js";
 import { bytesToImageDataUri as bytesToDataUri } from "./image-mime.js";
+import { downloadWithRetry, fetchWithRetry } from "./http-transport.js";
 import type {
   ImageModel,
   ImageToImageParams,
@@ -360,9 +361,10 @@ export class XAIProvider extends OpenAICompatProvider {
     const start = Date.now();
 
     for (;;) {
-      const pollResponse = await this._xaiFetch(
+      const pollResponse = await fetchWithRetry(
         `${XAI_BASE_URL}/videos/${requestId}`,
-        { headers: { Authorization: `Bearer ${this.apiKey}` } }
+        { headers: { Authorization: `Bearer ${this.apiKey}` } },
+        { fetchImpl: this._xaiFetch }
       );
       if (!pollResponse.ok) {
         throw new Error(`xAI video poll failed: ${pollResponse.status}`);
@@ -378,11 +380,11 @@ export class XAIProvider extends OpenAICompatProvider {
         if (!url) {
           throw new Error("xAI video result did not contain a video url");
         }
-        const fetched = await this._xaiFetch(url);
-        if (!fetched.ok) {
-          throw new Error(`xAI video fetch failed: ${fetched.status}`);
+        const { response, bytes } = await downloadWithRetry(url, {}, this._xaiFetch);
+        if (!response.ok) {
+          throw new Error(`xAI video fetch failed: ${response.status}`);
         }
-        return new Uint8Array(await fetched.arrayBuffer());
+        return bytes;
       }
       if (data.status === "failed" || data.status === "expired") {
         throw new Error(

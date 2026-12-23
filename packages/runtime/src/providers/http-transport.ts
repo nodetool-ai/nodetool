@@ -124,6 +124,27 @@ export async function fetchWithRetry(
 }
 
 /**
+ * GET a finished, billed result under {@link fetchWithRetry}. The body is read
+ * inside the retry, so a connection that breaks halfway starts the download
+ * again. `bytes` is empty when `response` is not ok.
+ */
+export async function downloadWithRetry(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch
+): Promise<{ response: Response; bytes: Uint8Array }> {
+  let bytes = new Uint8Array();
+  const response = await fetchWithRetry(url, init, {
+    fetchImpl: async (input, requestInit) => {
+      const res = await fetchImpl(input, requestInit);
+      if (res.ok) bytes = new Uint8Array(await res.arrayBuffer());
+      return res;
+    }
+  });
+  return { response, bytes };
+}
+
+/**
  * Terminal states, as the union of every synonym these vendors have been
  * observed to emit. A terminal status a poll loop does not recognize degrades
  * into a timeout, which reports a finished job as a slow one.
