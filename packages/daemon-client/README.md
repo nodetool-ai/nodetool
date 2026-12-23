@@ -60,7 +60,9 @@ await client.close();
   `protocol` and is not sent again. The waiting requests go out on the next
   connection.
 - `close` stops a reconnect that runs, so no daemon starts after it.
-- Windows has no transport yet. `connect` rejects with `unsupported`.
+- On Windows the endpoint is the named pipe `\\.\pipe\nodetool-daemon-<key>`.
+  A PowerShell helper opens it, checks that this user owns it, and carries the
+  bytes.
 
 ## Platform packages
 

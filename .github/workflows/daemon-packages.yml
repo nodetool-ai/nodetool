@@ -49,7 +49,8 @@ jobs:
             "darwin-arm64": {os: "macos-15"},
             "darwin-x64": {os: "macos-15-intel"},
             "linux-arm64": {os: "ubuntu-24.04-arm", image: "quay.io/pypa/manylinux_2_28_aarch64@sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6"},
-            "linux-x64": {os: "ubuntu-24.04", image: "quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7"}
+            "linux-x64": {os: "ubuntu-24.04", image: "quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7"},
+            "win32-x64": {os: "windows-2022"}
           } as $runners | {include: [$targets[] | {target: ., image: ""} + ($runners[.] // error("no runner for \(.)"))]}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -60,7 +61,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # An empty image runs the job on the runner itself (macOS).
+    # An empty image runs the job on the runner itself (macOS, Windows).
     container: ${{ matrix.image }}
     timeout-minutes: 60
     defaults:
@@ -109,6 +110,19 @@ jobs:
           echo "CMAKE_PREFIX_PATH=/opt/nodetool-curl" >> "$GITHUB_ENV"
           # Ubuntu's compiler passes this by default. It keeps unused libraries out of the bundle.
           echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
+
+      - name: Install the native build dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: | # zizmor: ignore[github-env]
+          pipx install ninja==1.13.0
+          vcpkg install curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       - name: Install dependencies
         run: npm ci --ignore-scripts

@@ -8,7 +8,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pack } from "../smoke-packed-cli.mjs";
 import { runReleaseCommand } from "./commands.mjs";
 import { daemonPackageName } from "./daemon-packages.mjs";
 
@@ -38,13 +37,14 @@ const app = join(work, "app");
 const data = join(work, "data");
 mkdirSync(app);
 mkdirSync(data);
-const tarballs = pack([
-  { name: CLIENT, dir: join(ROOT, "packages/daemon-client") },
-  { name: platformPackage, dir: join(ROOT, "packages", `daemon-${target}`) }
-], work);
+const tarballs = {};
+for (const [name, folder] of [[CLIENT, "daemon-client"], [platformPackage, `daemon-${target}`]]) {
+  const packed = runReleaseCommand("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", work], { cwd: join(ROOT, "packages", folder) });
+  tarballs[name] = `file:${join(work, JSON.parse(packed)[0].filename).replaceAll("\\", "/")}`;
+}
 writeFileSync(join(app, "package.json"), JSON.stringify({
   private: true,
-  dependencies: Object.fromEntries(Object.entries(tarballs).map(([name, file]) => [name, `file:${file}`])),
+  dependencies: tarballs,
   // Keeps npm from asking the registry for the unpublished platform package.
   overrides: { [platformPackage]: `$${platformPackage}` }
 }));

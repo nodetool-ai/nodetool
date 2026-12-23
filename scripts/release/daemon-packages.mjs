@@ -24,10 +24,14 @@ import { parseArgs } from "node:util";
 const ROOT = resolve(import.meta.dirname, "../..");
 export const PLATFORMS_FILE = "packages/daemon-client/platforms.json";
 const EXECUTABLES = ["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate"];
-const BUNDLE_FILES = [...EXECUTABLES, "modules/descriptors.json", "modules/migrate.bin"];
+const MODULES = ["modules/descriptors.json", "modules/migrate.bin"];
 
 export function daemonPackageName(target) {
   return `@nodetool-ai/daemon-${target}`;
+}
+
+function executablesFor(target) {
+  return target.startsWith("win32-") ? EXECUTABLES.map(name => `${name}.exe`) : EXECUTABLES;
 }
 
 export function daemonManifest(target, client) {
@@ -63,7 +67,7 @@ export function writeDaemonPackages({ bundles, root = ROOT, only }) {
   const targets = only ? [only] : supported;
   // Check every bundle first, so a missing one leaves no partial release set.
   for (const target of targets) {
-    for (const file of BUNDLE_FILES) {
+    for (const file of [...executablesFor(target), ...MODULES]) {
       const path = join(bundles, `nodetool-daemon-${target}`, file);
       if (!existsSync(path)) { throw new Error(`Daemon bundle file missing: ${path}`); }
     }
@@ -77,7 +81,7 @@ export function writeDaemonPackages({ bundles, root = ROOT, only }) {
     mkdirSync(directory, { recursive: true });
     cpSync(join(bundles, `nodetool-daemon-${target}`), bin, { recursive: true });
     // A workflow artifact does not keep the executable bit.
-    for (const name of EXECUTABLES) { chmodSync(join(bin, name), 0o755); }
+    for (const name of executablesFor(target)) { chmodSync(join(bin, name), 0o755); }
     const lib = join(bin, "lib");
     for (const name of existsSync(lib) ? readdirSync(lib) : []) { chmodSync(join(lib, name), 0o755); }
     writeFileSync(join(directory, "package.json"), `${JSON.stringify(daemonManifest(target, client), null, 2)}\n`);
