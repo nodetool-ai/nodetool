@@ -32,7 +32,8 @@ await client.close();
   reads its launch line, with the limits of the C++ client: a 10 s start
   deadline and 5 launches.
 - The binary is `daemonPath`, then `NODETOOL_DAEMON_PATH`, then the folder of
-  the Node executable. In a sidecar that folder holds the Node runtime, so the
+  the Node executable, then the platform package, then an installed macOS
+  `Nodetool.app`. In a sidecar that folder holds the Node runtime, so the
   sidecar passes `daemonPath` or sets `NODETOOL_DAEMON_PATH`.
 - The daemon gets `/dev/null` as stdin, stdout and stderr, and its status pipe
   as descriptor 3. On macOS it gets no other descriptor. On Linux it also gets
@@ -60,6 +61,20 @@ await client.close();
   connection.
 - `close` stops a reconnect that runs, so no daemon starts after it.
 - Windows has no transport yet. `connect` rejects with `unsupported`.
+
+## Platform packages
+
+`@nodetool-ai/daemon-<platform>-<arch>` holds the daemon in `bin/`.
+[`platforms.json`](platforms.json) lists the published platforms. A release
+adds them to `optionalDependencies`, so npm installs the one that matches the
+host. The checked-in manifest names none: a checkout uses the daemon it builds.
+
+[`daemon-packages.yml`](../../.github/workflows/daemon-packages.yml) builds
+each daemon, and
+[`daemon-packages.mjs`](../../scripts/release/daemon-packages.mjs) writes the
+packages. To add a platform, add it to `platforms.json` and to the runner table
+of the workflow, then
+[register the name on npm](../../.github/workflows/README.md#publish-a-new-package-name).
 
 ## Errors
 

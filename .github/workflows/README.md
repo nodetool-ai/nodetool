@@ -147,6 +147,7 @@ for supply-chain isolation.
 | `opencode.yml` | Interactive assistant on `/oc` comments | none/maintenance | Advisory |
 | `performance-optimization.yaml` | Weekly agent fixes React perf issues (memo, selectors) | none/maintenance | Advisory (`continue-on-error`) |
 | `publish.yaml` | Publish npm packages on a `v*` tag or manual dispatch, or resume a published release | none/maintenance | Required for its own job |
+| `daemon-packages.yml` | Build the native daemon for each npm platform package, install it and start it through `@nodetool-ai/daemon-client`. Called by `publish.yaml` and `packed-core-cli.yml`, and run on pull requests that change the daemon packaging | none/maintenance | Required for its own job |
 | `packed-core-cli.yml` | Install the core-only CLI tarballs and verify workflows, MCP, HTTP startup, codecs and dependency isolation. On pull requests that change a manifest, the lockfile or the packing scripts, and on every push to `main` that changes `packages/**` | 2 | Required for its own job |
 | `quality-assurance.yaml` | Daily agent fixes failing typecheck/lint/tests on `main` | none/maintenance | Advisory (`continue-on-error`) |
 | `quality-guard.yml` | Reusable pre/post quality-gate wrapper. No workflow calls it | none/maintenance | Unused |
@@ -524,6 +525,28 @@ gh workflow run agent-pr-report.yml
 gh workflow run example-smoke-debug.yml
 gh workflow run user-journeys.yml
 ```
+
+## Publish a new package name
+
+npm accepts a trusted publisher only for a package that exists, so `publish.yaml`
+cannot create one. An npm organization owner publishes a placeholder once per
+name, before the first release that contains it. For the daemon packages, with
+npm 11.15 or later:
+
+```bash
+npm login
+for target in $(jq -r '.[]' packages/daemon-client/platforms.json); do
+  name="@nodetool-ai/daemon-$target"
+  dir=$(mktemp -d)
+  echo "{\"name\":\"$name\",\"version\":\"0.0.0\",\"license\":\"MIT\"}" > "$dir/package.json"
+  npm publish "$dir" --access public
+  npm trust github "$name" --file publish.yaml --repo nodetool-ai/nodetool --allow-publish --yes
+done
+```
+
+Then enable **Allow npm dist-tag** in the trusted publisher settings of each
+package on npmjs.com, because the release moves its tags from `staging`.
+A release with a name that is missing on npm fails before the CLI is published.
 
 ## Recover a published release
 

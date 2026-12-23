@@ -46,6 +46,12 @@ npx --package=@nodetool-ai/cli nodetool --help
 
 **Requires Node.js 22 or later.** Check with `node --version`, and install via [nvm](https://github.com/nvm-sh/nvm) if needed.
 
+On macOS and glibc Linux (arm64 and x64), the install includes the native
+`nodetool-daemon`. Local commands and `nodetool serve` start it on demand and
+open the local database through it. It exits after 30 seconds without a client.
+Set `NODETOOL_DAEMON=0` to open the database directly. Other platforms, and
+installs with `--omit=optional`, open it directly unless they find another daemon.
+
 ## Install command features
 
 The default CLI provides the [lean execution commands](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli/README.md):

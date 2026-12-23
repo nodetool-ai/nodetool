@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+/**
+ * Install the packed daemon client and the platform package of this host into
+ * an empty project, then start the daemon through the client and call it.
+ * Run daemon-packages.mjs and build @nodetool-ai/daemon-client first. The
+ * temporary project is kept, for a look at a failure.
+ */
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pack } from "../smoke-packed-cli.mjs";
+import { runReleaseCommand } from "./commands.mjs";
+import { daemonPackageName } from "./daemon-packages.mjs";
+
+const ROOT = resolve(import.meta.dirname, "../..");
+const CLIENT = "@nodetool-ai/daemon-client";
+const target = `${process.platform}-${process.arch}`;
+const platformPackage = daemonPackageName(target);
+
+const PROBE = `
+import assert from "node:assert/strict";
+import { DaemonClient, daemonBinary } from ${JSON.stringify(CLIENT)};
+const binary = daemonBinary();
+assert.ok(binary?.includes(${JSON.stringify(join("node_modules", platformPackage, "bin"))}), "unexpected daemon: " + binary);
+const client = await DaemonClient.connect({
+  dataDir: process.argv[1],
+  identity: { kind: "trusted", name: "package-smoke" },
+  want: ["sql.v1", "rows.read.v1", "secrets.v1"],
+  daemonArgs: ["--idle-timeout-ms", "300"]
+});
+const { result } = await client.call("secrets.list", {});
+await client.close();
+console.log("ok  " + binary + " answered secrets.list with " + JSON.stringify(result));
+`;
+
+const work = mkdtempSync(join(tmpdir(), "nodetool-daemon-package-"));
+const app = join(work, "app");
+const data = join(work, "data");
+mkdirSync(app);
+mkdirSync(data);
+const tarballs = pack([
+  { name: CLIENT, dir: join(ROOT, "packages/daemon-client") },
+  { name: platformPackage, dir: join(ROOT, "packages", `daemon-${target}`) }
+], work);
+writeFileSync(join(app, "package.json"), JSON.stringify({
+  private: true,
+  dependencies: Object.fromEntries(Object.entries(tarballs).map(([name, file]) => [name, `file:${file}`])),
+  // Keeps npm from asking the registry for the unpublished platform package.
+  overrides: { [platformPackage]: `$${platformPackage}` }
+}));
+runReleaseCommand("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: app });
+const env = { ...process.env };
+delete env.NODETOOL_DAEMON_PATH;
+console.log(runReleaseCommand(process.execPath, ["--input-type=module", "-e", PROBE, data], { cwd: app, env }).trim());
