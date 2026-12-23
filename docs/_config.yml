@@ -293,6 +293,7 @@ exclude:
   - project-folders/
   - correlation-design.md
   - app-runs-design.md
+  - editor-packages-design.md
   - workflow-loops.md
   # Internal implementation plans & specs (agentic-worker instructions).
   - plan/video-export.md
