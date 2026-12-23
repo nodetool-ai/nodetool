@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 export const NOTICES_FILE = "THIRD_PARTY_NOTICES.txt";
-/** Texts of components whose release archive or npm package has none. */
+/** Texts of components whose release archive, npm package or RPM has none. */
 const LICENSES = join(ROOT, "native/daemon/licenses");
 const LICENSE_NAME = /^(licen[cs]e|copying|notice|copyright)/i;
 
@@ -85,6 +85,8 @@ export function linuxLibraryNotices(libraries, query = rpm) {
   const missing = [];
   const notices = [...owners].flatMap(([name, { version, license, source, libraries: owned }]) => {
     const files = query(["-ql", name]).split("\n").filter(file => (file.startsWith("/usr/share/licenses/") || LICENSE_NAME.test(basename(file))) && existsSync(file) && statSync(file).isFile());
+    const fallback = join(LICENSES, `${name}.txt`);
+    if (files.length === 0 && existsSync(fallback)) { files.push(fallback); }
     if (files.length === 0) { missing.push(`${name} (${license})`); return []; }
     return [entry(`${name} ${version}`, files, `${owned.join(", ")}\nLicense: ${license}\nUnmodified AlmaLinux 8 library, apart from its library search path. Source package: ${source}`)];
   });
