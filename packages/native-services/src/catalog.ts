@@ -155,7 +155,10 @@ export interface NativeServicesCatalog {
 }
 
 /** Canonical frozen catalog loaded statically from `catalog.json`. */
-export const NATIVE_SERVICES_CATALOG: NativeServicesCatalog = rawCatalog;
+export const NATIVE_SERVICES_CATALOG: NativeServicesCatalog =
+  // SAFETY: `rawCatalog` is `packages/native-services/catalog.json`, validated by
+  // catalog tests. Consumers with `resolveJsonModule: true` widen JSON literals.
+  rawCatalog as NativeServicesCatalog;
 
 /** Filename of the bundled third-party license notices file inside staged bundles. */
 export const NOTICES_FILE: string = NATIVE_SERVICES_CATALOG.noticesFile;

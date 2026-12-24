@@ -22,7 +22,8 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { STAGE_MARKER_FILE } from "../../electron/scripts/stage-daemon.mjs";
+
+export const STAGE_MARKER_FILE = ".nodetool-staged";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
