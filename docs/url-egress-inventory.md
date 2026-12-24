@@ -136,6 +136,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Black Forest Labs FLUX image and video result downloads | `packages/runtime/src/providers/bfl-provider.ts` | provider response |
 | Giky Seedance video result downloads | `packages/runtime/src/providers/giky-provider.ts` | provider response |
 | PixelDojo image and video result downloads | `packages/runtime/src/providers/pixeldojo-provider.ts` | provider response |
+| Studio Router image and video result downloads | `packages/runtime/src/providers/studiorouter-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
 | KIE media input upload | `packages/kie-nodes/src/kie-base.ts` | workflow |
