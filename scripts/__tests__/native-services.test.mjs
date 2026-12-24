@@ -1170,6 +1170,7 @@ describe("native services npm platform packages (O2)", () => {
     );
     expect(runtimeClosure.hasExternalDeps).toBe(false);
     expect(Object.keys(runtimeClosure.tarballs).sort()).toEqual([
+      "@nodetool-ai/daemon-client",
       "@nodetool-ai/native-runtime",
       "@nodetool-ai/native-services",
       "@nodetool-ai/service-runtime"

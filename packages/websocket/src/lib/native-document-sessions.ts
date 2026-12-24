@@ -11,10 +11,11 @@
  *
  * Graceful fallback:
  * - Lazy-imports `@nodetool-ai/document-services/native-session` so bundled
- *   cloud/Docker/Electron artifacts never fail at startup when optional native
- *   binaries are absent.
- * - Returns `{ mode: "fallback" }` when `timeline-document-service` is
- *   unavailable and no-op draft protection when no daemon advertises
+ *   cloud/Docker/Electron artifacts never fail at startup when optional
+ *   `@nodetool-ai/service-runtime` peer or native binaries are absent.
+ * - Returns `{ mode: "fallback" }` when `timeline-document-service` or
+ *   `@nodetool-ai/service-runtime` is unavailable, and no-op draft protection
+ *   when `@nodetool-ai/service-runtime` is absent or no daemon advertises
  *   `documents.draft-assets.v1`.
  */
 
@@ -463,6 +464,14 @@ function unavailableFallbackDraft<TDoc>(): NativeAssetDraftHandle<TDoc> {
     async update() {},
     async release() {}
   };
+}
+
+function isServiceRuntimeUnavailableError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "SERVICE_RUNTIME_UNAVAILABLE"
+  );
 }
 
 /**
@@ -1046,28 +1055,42 @@ export function createNativeDocumentSessionManager(
           return unavailableFallbackDraft<TDoc>();
         }
         const daemon = options.getDaemonClient?.(draftOptions.userId) ?? null;
-        handle = await mod.openNativeAssetDraft({
-          daemon,
-          draftId: internalDraftId,
-          kind: draftOptions.kind,
-          document: draftOptions.document,
-          onError: (error) => {
-            if (draftOptions.onError) {
-              draftOptions.onError(error);
-            } else if (options.onDraftError) {
-              options.onDraftError(error, {
+        try {
+          handle = await mod.openNativeAssetDraft({
+            daemon,
+            draftId: internalDraftId,
+            kind: draftOptions.kind,
+            document: draftOptions.document,
+            onError: (error) => {
+              if (draftOptions.onError) {
+                draftOptions.onError(error);
+              } else if (options.onDraftError) {
+                options.onDraftError(error, {
+                  draftId: draftOptions.draftId,
+                  kind: draftOptions.kind
+                });
+              } else {
+                log.warn("Daemon draft asset re-registration failed", {
+                  draftId: draftOptions.draftId,
+                  kind: draftOptions.kind,
+                  error: error instanceof Error ? error.message : String(error)
+                });
+              }
+            }
+          });
+        } catch (error) {
+          if (isServiceRuntimeUnavailableError(error)) {
+            log.warn(
+              "Optional @nodetool-ai/service-runtime peer unavailable; skipping daemon draft protection",
+              {
                 draftId: draftOptions.draftId,
                 kind: draftOptions.kind
-              });
-            } else {
-              log.warn("Daemon draft asset re-registration failed", {
-                draftId: draftOptions.draftId,
-                kind: draftOptions.kind,
-                error: error instanceof Error ? error.message : String(error)
-              });
-            }
+              }
+            );
+            return unavailableFallbackDraft<TDoc>();
           }
-        });
+          throw error;
+        }
         if (closing) {
           throw new Error("Document session manager is closing");
         }

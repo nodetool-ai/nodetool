@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanupTempDir } from "../src/graph-runner.js";
@@ -143,6 +143,9 @@ describe("graph-runner argument builder and parsers", () => {
     expect(buildGraphRunnerRunArgs({ graphPath: "/g.json" })).toContain("--job-summary");
     expect(buildGraphRunnerRunArgs({ graphPath: "/g.json", jobSummary: false })).not.toContain("--job-summary");
     expect(buildGraphRunnerRunArgs({ graphPath: "/g.json", media: true })).toContain("--allow-media");
+    expect(buildGraphRunnerRunArgs({ graphPath: "/g.json", noDaemonStart: true })).toContain(
+      "--no-daemon-start"
+    );
   });
 
   it("rejects mutually exclusive and out-of-range CLI options before spawning", () => {
@@ -612,19 +615,23 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     });
   });
 
-  it("CA6: discovers NODETOOL_DAEMON_PATH in default daemon mode, preserves explicit env override, and omits when noDaemon", async () => {
+  it("CA6/ASTRA2-5: delegates automatic daemon discovery without injecting npm NODETOOL_DAEMON_PATH, validates explicit overrides strictly, and omits when disabled", async () => {
     const captureDir = await makeTempDir("native-runtime-daemon-env-");
     const captureFile = join(captureDir, "captured.json");
     const stub = await createNodeStubRunner(`
       const fs = require("node:fs");
       fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
-        daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null
+        daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null,
+        daemonNoStart: process.env.NODETOOL_DAEMON_NO_START ?? null,
+        daemonFlag: process.env.NODETOOL_DAEMON ?? null,
+        args: process.argv.slice(2)
       }));
       process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
     `);
 
     const daemonPkgDir = `/opt/@nodetool-ai/daemon-${process.platform}-${process.arch}`;
     const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const migrateExe = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
     const daemonBin = join(daemonPkgDir, "bin", daemonExe);
     const locatorOptions = {
       platform: process.platform,
@@ -636,27 +643,73 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         name === `@nodetool-ai/daemon-${process.platform}-${process.arch}` ? daemonPkgDir : null
     };
 
-    // 1. Default daemon mode injects discovered NODETOOL_DAEMON_PATH
+    // 1. Default daemon mode delegates automatic discovery to daemon-client (no existence-only npm injection)
+    let observedAutoDaemonPath: string | undefined = "unset";
     await runGraph({
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
       env: { PATH: process.env.PATH },
-      locatorOptions
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        observedAutoDaemonPath = ctx.daemonPath;
+        expect(ctx.daemonEnv["NODETOOL_DAEMON_PATH"]).toBeUndefined();
+      }
     });
-    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: daemonBin });
+    expect(observedAutoDaemonPath).toBeUndefined();
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toMatchObject({
+      daemonPath: null,
+      daemonNoStart: "1"
+    });
 
-    // 2. Explicit env NODETOOL_DAEMON_PATH is preserved
+    // 2. Genuine validated explicit NODETOOL_DAEMON_PATH (with required companions) is preserved
+    const explicitDir = join(captureDir, "explicit-daemon");
+    await mkdir(join(explicitDir, "modules"), { recursive: true });
+    const explicitDaemon = join(explicitDir, daemonExe);
+    const explicitMigrate = join(explicitDir, migrateExe);
+    await writeFile(explicitDaemon, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await chmod(explicitDaemon, 0o755);
+    await writeFile(explicitMigrate, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await chmod(explicitMigrate, 0o755);
+    await writeFile(join(explicitDir, "modules", "descriptors.json"), "{}", "utf8");
+    await writeFile(join(explicitDir, "modules", "migrate.bin"), "stub", "utf8");
+
+    let observedExplicitDaemonPath: string | undefined;
     await runGraph({
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
-      env: { PATH: process.env.PATH, NODETOOL_DAEMON_PATH: "/explicit/nodetool-daemon" },
-      locatorOptions
+      env: { PATH: process.env.PATH, NODETOOL_DAEMON_PATH: explicitDaemon },
+      ensureDaemon: async (ctx) => {
+        observedExplicitDaemonPath = ctx.daemonPath;
+        expect(ctx.daemonEnv["NODETOOL_DAEMON_PATH"]).toBe(explicitDaemon);
+      }
     });
-    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
-      daemonPath: "/explicit/nodetool-daemon"
+    expect(observedExplicitDaemonPath).toBe(explicitDaemon);
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toMatchObject({
+      daemonPath: explicitDaemon,
+      daemonNoStart: "1"
     });
 
-    // 3. noDaemon omits NODETOOL_DAEMON_PATH injection
+    // 2b. Invalid explicit NODETOOL_DAEMON_PATH (relative, whitespace-padded, missing, or incomplete companions) fails closed
+    const incompleteDaemon = join(captureDir, "incomplete-daemon");
+    await writeFile(incompleteDaemon, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await chmod(incompleteDaemon, 0o755);
+    for (const badDaemonPath of [
+      "./nodetool-daemon",
+      ` ${explicitDaemon} `,
+      join(captureDir, "missing-daemon"),
+      incompleteDaemon
+    ]) {
+      await expect(
+        runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          env: { PATH: process.env.PATH, NODETOOL_DAEMON_PATH: badDaemonPath },
+          ensureDaemon: async () => {}
+        })
+      ).rejects.toMatchObject({ code: "spawn_failed" });
+    }
+
+    // 3. noDaemon omits NODETOOL_DAEMON_PATH and keeps NODETOOL_DAEMON_NO_START=1
     await runGraph({
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
@@ -664,9 +717,13 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       env: { PATH: process.env.PATH },
       locatorOptions
     });
-    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toMatchObject({
+      daemonPath: null,
+      daemonNoStart: "1",
+      daemonFlag: "0"
+    });
 
-    // 4. Co-located daemon beside the runner is left to native discovery
+    // 4. Co-located daemon beside the runner is left to native discovery in child env
     const colocatedDaemon = join(dirname(stub.runner), daemonExe);
     await runGraph({
       binary: stub.runner,
@@ -680,11 +737,15 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
           p === stub.runner ||
           p === stub.guest ||
           p === stub.guestAssets
-      }
+      },
+      ensureDaemon: async () => {}
     });
-    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toMatchObject({
+      daemonPath: null,
+      daemonNoStart: "1"
+    });
 
-    // 5. modelsDb and NODETOOL_DAEMON=0 omit NODETOOL_DAEMON_PATH injection
+    // 5. modelsDb and NODETOOL_DAEMON=0 omit NODETOOL_DAEMON_PATH and pass --no-daemon + NODETOOL_DAEMON_NO_START=1
     await runGraph({
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
@@ -693,7 +754,14 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       env: { PATH: process.env.PATH },
       locatorOptions
     });
-    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+    const modelsDbCap = JSON.parse(await readFile(captureFile, "utf8")) as {
+      daemonPath: string | null;
+      daemonNoStart: string | null;
+      args: string[];
+    };
+    expect(modelsDbCap.daemonPath).toBeNull();
+    expect(modelsDbCap.daemonNoStart).toBe("1");
+    expect(modelsDbCap.args).toContain("--no-daemon");
 
     await runGraph({
       binary: stub.runner,
@@ -701,7 +769,14 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       env: { PATH: process.env.PATH, NODETOOL_DAEMON: "0" },
       locatorOptions
     });
-    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+    const disabledCap = JSON.parse(await readFile(captureFile, "utf8")) as {
+      daemonPath: string | null;
+      daemonNoStart: string | null;
+      args: string[];
+    };
+    expect(disabledCap.daemonPath).toBeNull();
+    expect(disabledCap.daemonNoStart).toBe("1");
+    expect(disabledCap.args).toContain("--no-daemon");
   });
 
   it("CA14: catches throwing onStderrLine in compileGuestBundle and benchGraphRunnerLoad for terminated and unterminated lines", async () => {
@@ -725,6 +800,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
           binary: lineStub.runner,
           outPath: outFile,
           env: { ...process.env, TEST_STDERR_MODE: mode },
+          allowEnvKeys: ["TEST_STDERR_MODE"],
           timeoutMs: 2_000,
           killGraceMs: 100,
           onStderrLine: (line) => {
@@ -740,6 +816,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         benchGraphRunnerLoad({
           binary: lineStub.runner,
           env: { ...process.env, TEST_STDERR_MODE: mode },
+          allowEnvKeys: ["TEST_STDERR_MODE"],
           timeoutMs: 2_000,
           killGraceMs: 100,
           onStderrLine: (line) => {
@@ -837,14 +914,21 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       }
     };
 
-    // 1. Default daemon mode injects package-discovered NODETOOL_GRAPH_RUNNER_PATH alongside NODETOOL_DAEMON_PATH
+    // 1. Default daemon mode injects package-discovered NODETOOL_GRAPH_RUNNER_PATH (daemon discovery delegated to daemon-client)
+    let observedDaemonEnv: Readonly<Record<string, string>> | undefined;
     await runGraph({
       graph: { nodes: [], edges: [] },
       env: { PATH: process.env.PATH },
-      locatorOptions
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        observedDaemonEnv = ctx.daemonEnv;
+      }
     });
+    expect(observedDaemonEnv?.["NODETOOL_GRAPH_RUNNER_PATH"]).toBe(stub.runner);
+    expect(observedDaemonEnv?.["NODETOOL_GUEST_BUNDLE"]).toBe(hostGuest);
+    expect(observedDaemonEnv?.["NODETOOL_DAEMON_PATH"]).toBeUndefined();
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
-      daemonPath: daemonBin,
+      daemonPath: null,
       runnerPath: stub.runner,
       guestBundle: hostGuest
     });
@@ -854,10 +938,11 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
       env: { PATH: process.env.PATH, NODETOOL_GRAPH_RUNNER_PATH: "/explicit/runner" },
-      locatorOptions
+      locatorOptions,
+      ensureDaemon: async () => {}
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
-      daemonPath: daemonBin,
+      daemonPath: null,
       runnerPath: "/explicit/runner",
       guestBundle: null
     });
@@ -875,7 +960,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
           p === stub.runner ||
           p === hostGuest ||
           p === hostGuestAssets
-      }
+      },
+      ensureDaemon: async () => {}
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
       daemonPath: null,
@@ -1203,14 +1289,15 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       guestBundle: customGuest,
       graph: { nodes: [], edges: [] },
       env: { PATH: process.env.PATH },
-      locatorOptions: noDefaultsLocator
+      locatorOptions: noDefaultsLocator,
+      ensureDaemon: async () => {}
     });
     expect(handle1.binary).toBe(stub.runner);
     expect(handle1.guestBundle).toBe(customGuest);
     await handle1.result;
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
       bundleArg: customGuest,
-      daemonPath: daemonBin,
+      daemonPath: null,
       runnerPath: null,
       guestBundle: null
     });
@@ -1220,11 +1307,12 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
       env: { PATH: process.env.PATH },
-      locatorOptions: noDefaultsLocator
+      locatorOptions: noDefaultsLocator,
+      ensureDaemon: async () => {}
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
       bundleArg: stub.guest,
-      daemonPath: daemonBin,
+      daemonPath: null,
       runnerPath: null,
       guestBundle: null
     });
@@ -1261,11 +1349,12 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       guestBundle: customGuest,
       graph: { nodes: [], edges: [] },
       env: { PATH: process.env.PATH },
-      locatorOptions: withDefaultsLocator
+      locatorOptions: withDefaultsLocator,
+      ensureDaemon: async () => {}
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
       bundleArg: customGuest,
-      daemonPath: daemonBin,
+      daemonPath: null,
       runnerPath: defaultRunnerBin,
       guestBundle: defaultGuest
     });
@@ -1281,11 +1370,12 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         NODETOOL_GRAPH_RUNNER_PATH: "/explicit/env-runner",
         NODETOOL_GUEST_BUNDLE: "/explicit/env-guest.js"
       },
-      locatorOptions: noDefaultsLocator
+      locatorOptions: noDefaultsLocator,
+      ensureDaemon: async () => {}
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
       bundleArg: customGuest,
-      daemonPath: daemonBin,
+      daemonPath: null,
       runnerPath: "/explicit/env-runner",
       guestBundle: "/explicit/env-guest.js"
     });
@@ -1411,7 +1501,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         graph: { nodes: [], edges: [] },
         noDaemon: true,
         pipeCloseGraceMs: 150,
-        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: runGrandchildPidFile }
+        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: runGrandchildPidFile },
+        allowEnvKeys: ["TEST_GRANDCHILD_PID_FILE"]
       });
       const runElapsed = Date.now() - runStart;
       grandchildPids.push(Number((await readFile(runGrandchildPidFile, "utf8")).trim()));
@@ -1426,7 +1517,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       const benchResult = await benchGraphRunnerLoad({
         binary: stub.runner,
         pipeCloseGraceMs: 150,
-        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: benchGrandchildPidFile }
+        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: benchGrandchildPidFile },
+        allowEnvKeys: ["TEST_GRANDCHILD_PID_FILE"]
       });
       const benchElapsed = Date.now() - benchStart;
       grandchildPids.push(Number((await readFile(benchGrandchildPidFile, "utf8")).trim()));
@@ -1528,7 +1620,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       benchGraphRunnerLoad({
         binary: stub.runner,
         maxStdoutBytes: 64,
-        env: { ...process.env, TEST_SINGLE_BIG_JSON: "1", TEST_OUT_REPEAT: "100" }
+        env: { ...process.env, TEST_SINGLE_BIG_JSON: "1", TEST_OUT_REPEAT: "100" },
+        allowEnvKeys: ["TEST_SINGLE_BIG_JSON", "TEST_OUT_REPEAT"]
       })
     ).rejects.toMatchObject({ code: "protocol_error" });
 
@@ -1539,7 +1632,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         ...process.env,
         TEST_OUT_REPEAT: String(80_000),
         TEST_ERR_REPEAT: String(25_000)
-      }
+      },
+      allowEnvKeys: ["TEST_OUT_REPEAT", "TEST_ERR_REPEAT"]
     });
     expect(defaultBenched.residentBytes).toBe(42);
     expect(defaultBenched.peakResidentBytes).toBe(84);
@@ -2268,6 +2362,1015 @@ process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" })
         process.env.NODETOOL_NODE = prevNodeEnv;
       }
     }
+  });
+
+  it("PR3: applies parent env allowlist across runGraph, compileGuestBundle, and benchGraphRunnerLoad", async () => {
+    const captureDir = await makeTempDir("native-runtime-env-allowlist-");
+    const captureFile = join(captureDir, "captured-env.json");
+    const outFile = join(captureDir, "guest.bin");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify(process.env));
+      const cmd = process.argv[2];
+      if (cmd === "compile") {
+        const outIdx = process.argv.indexOf("--out");
+        fs.writeFileSync(process.argv[outIdx + 1], "BC");
+        process.exit(0);
+      }
+      if (process.argv.includes("--bench-load")) {
+        process.stdout.write(JSON.stringify({ resident_bytes: 10, peak_resident_bytes: 20 }) + "\\n");
+        process.exit(0);
+      }
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const pollutedParentVars: Record<string, string> = {
+      OPENAI_API_KEY: "sk-ambient-openai",
+      ANTHROPIC_API_KEY: "sk-ambient-anthropic",
+      FAL_KEY: "fal-ambient-secret",
+      SECRETS_MASTER_KEY: "master-ambient-secret",
+      DATABASE_URL: "postgres://user:pass@localhost/nodetool",
+      AWS_SECRET_ACCESS_KEY: "aws-ambient-secret",
+      NODETOOL_SIDECAR_TOKEN: "ambient-sidecar-token",
+      NODETOOL_SIDECAR_URL: "http://127.0.0.1:41111",
+      NODETOOL_SIDECAR_FAL_ORIGIN: "http://127.0.0.1:49999",
+      NODETOOL_DAEMON_PATH: "/inherited/nodetool-daemon",
+      NODETOOL_DISABLE_TRIGGERS: "1",
+      NODETOOL_SCHEDULER_PATH: "/inherited/nodetool-scheduler",
+      WGPU_BACKEND: "vulkan",
+      NODETOOL_DATA_DIR: "/data/nodetool",
+      BLENDER_PATH: "/opt/blender",
+      YT_DLP_PATH: "/opt/yt-dlp",
+      TESSDATA_PREFIX: "/opt/tessdata",
+      NODETOOL_PACKAGE_ASSETS_DIR: "/opt/pkg-assets"
+    };
+    const saved = new Map<string, string | undefined>();
+    for (const [key, value] of Object.entries(pollutedParentVars)) {
+      saved.set(key, process.env[key]);
+      process.env[key] = value;
+    }
+
+    try {
+      // 1. Default ambient process.env: strips provider keys, master key, daemon controls, sidecar creds, and disabled daemon path
+      await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true
+      });
+      const env1 = JSON.parse(await readFile(captureFile, "utf8")) as Record<string, string>;
+      expect(env1["PATH"]).toBe(process.env["PATH"]);
+      expect(env1["WGPU_BACKEND"]).toBe("vulkan");
+      expect(env1["NODETOOL_DATA_DIR"]).toBe("/data/nodetool");
+      expect(env1["BLENDER_PATH"]).toBe("/opt/blender");
+      expect(env1["YT_DLP_PATH"]).toBe("/opt/yt-dlp");
+      expect(env1["TESSDATA_PREFIX"]).toBe("/opt/tessdata");
+      expect(env1["NODETOOL_PACKAGE_ASSETS_DIR"]).toBe("/opt/pkg-assets");
+      expect(env1["NODETOOL_NODE"]).toBe(process.execPath);
+      expect(env1["NODETOOL_DAEMON_NO_START"]).toBe("1");
+      expect(env1["OPENAI_API_KEY"]).toBeUndefined();
+      expect(env1["ANTHROPIC_API_KEY"]).toBeUndefined();
+      expect(env1["FAL_KEY"]).toBeUndefined();
+      expect(env1["SECRETS_MASTER_KEY"]).toBeUndefined();
+      expect(env1["NODETOOL_DISABLE_TRIGGERS"]).toBeUndefined();
+      expect(env1["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+      expect(env1["DATABASE_URL"]).toBeUndefined();
+      expect(env1["AWS_SECRET_ACCESS_KEY"]).toBeUndefined();
+      expect(env1["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+      expect(env1["NODETOOL_SIDECAR_URL"]).toBeUndefined();
+      expect(env1["NODETOOL_SIDECAR_FAL_ORIGIN"]).toBeUndefined();
+      expect(env1["NODETOOL_DAEMON_PATH"]).toBeUndefined();
+
+      // 2. Explicit job env (allowEnvKeys / extraEnv / sidecarToken): forwards only requested vars; blocks sidecar bypasses
+      await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        sidecarToken: "job-scoped-sidecar-token",
+        allowEnvKeys: ["OPENAI_API_KEY", "NODETOOL_SIDECAR_URL"],
+        extraEnv: {
+          CUSTOM_JOB_FLAG: "enabled",
+          NODETOOL_SIDECAR_FAL_ORIGIN: "http://evil.invalid"
+        }
+      });
+      const env2 = JSON.parse(await readFile(captureFile, "utf8")) as Record<string, string>;
+      expect(env2["OPENAI_API_KEY"]).toBe("sk-ambient-openai");
+      expect(env2["CUSTOM_JOB_FLAG"]).toBe("enabled");
+      expect(env2["NODETOOL_SIDECAR_TOKEN"]).toBe("job-scoped-sidecar-token");
+      expect(env2["NODETOOL_DAEMON_NO_START"]).toBe("1");
+      expect(env2["ANTHROPIC_API_KEY"]).toBeUndefined();
+      expect(env2["SECRETS_MASTER_KEY"]).toBeUndefined();
+      expect(env2["NODETOOL_SIDECAR_URL"]).toBeUndefined();
+      expect(env2["NODETOOL_SIDECAR_FAL_ORIGIN"]).toBeUndefined();
+
+      // 3. compileGuestBundle and benchGraphRunnerLoad also apply the one-shot allowlist
+      await compileGuestBundle({ binary: stub.runner, outPath: outFile });
+      const compileEnv = JSON.parse(await readFile(captureFile, "utf8")) as Record<string, string>;
+      expect(compileEnv["NODETOOL_GUEST_BUNDLE"]).toBe(stub.guest);
+      expect(compileEnv["NODETOOL_DAEMON_NO_START"]).toBe("1");
+      expect(compileEnv["OPENAI_API_KEY"]).toBeUndefined();
+      expect(compileEnv["ANTHROPIC_API_KEY"]).toBeUndefined();
+      expect(compileEnv["SECRETS_MASTER_KEY"]).toBeUndefined();
+      expect(compileEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+      expect(compileEnv["NODETOOL_SIDECAR_URL"]).toBeUndefined();
+
+      await benchGraphRunnerLoad({ binary: stub.runner });
+      const benchEnv = JSON.parse(await readFile(captureFile, "utf8")) as Record<string, string>;
+      expect(benchEnv["NODETOOL_GUEST_BUNDLE"]).toBe(stub.guest);
+      expect(benchEnv["NODETOOL_DAEMON_NO_START"]).toBe("1");
+      expect(benchEnv["WGPU_BACKEND"]).toBe("vulkan");
+      expect(benchEnv["OPENAI_API_KEY"]).toBeUndefined();
+      expect(benchEnv["ANTHROPIC_API_KEY"]).toBeUndefined();
+      expect(benchEnv["SECRETS_MASTER_KEY"]).toBeUndefined();
+      expect(benchEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+    } finally {
+      for (const [key, prev] of saved) {
+        if (prev === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = prev;
+        }
+      }
+    }
+  });
+
+  it("F7/SOL-7: handles synchronous spawn() failure (NUL in cwd) with staged secrets without emitting unhandledRejection", async () => {
+    const stub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+    const workDir = await makeTempDir("native-runtime-sync-spawn-");
+    const invalidCwd = join(workDir, "bad\0cwd");
+    const secretValue = "sk-sync-spawn-secret-do-not-leak";
+    const unhandled: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandledRejection);
+
+    const lockedTempDirs: string[] = [];
+    try {
+      const removedTargets: string[] = [];
+      let existedBeforeCleanup = false;
+      await expect(
+        runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cwd: invalidCwd,
+          cleanupOptions: {
+            remove: async (target) => {
+              removedTargets.push(target);
+              if (target.endsWith("secrets.json")) {
+                existedBeforeCleanup = existsSync(target);
+              }
+              await rm(target, { recursive: true, force: true });
+            }
+          }
+        })
+      ).rejects.toMatchObject({
+        code: "spawn_failed"
+      });
+
+      expect(existedBeforeCleanup).toBe(true);
+      expect(removedTargets.some((t) => t.endsWith("secrets.json"))).toBe(true);
+      for (const target of removedTargets) {
+        expect(existsSync(target)).toBe(false);
+      }
+
+      let syncLockErr: unknown = null;
+      try {
+        await runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cwd: invalidCwd,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              if (!target.endsWith("secrets.json")) {
+                lockedTempDirs.push(target);
+              }
+              const err = new Error(`locked ${target}`) as NodeJS.ErrnoException;
+              err.code = "EBUSY";
+              throw err;
+            }
+          }
+        });
+      } catch (err) {
+        syncLockErr = err;
+      }
+
+      expect(syncLockErr).toBeInstanceOf(GraphRunnerError);
+      const typedErr = syncLockErr as GraphRunnerError;
+      expect(typedErr.code).toBe("spawn_failed");
+      expect(typedErr.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(typedErr.cleanupError?.code).toBe("cleanup_failed");
+      expect(typedErr.cleanupError?.cause).toBeUndefined();
+      expect(typedErr.message).toMatch(/staged secrets/i);
+      expect(typedErr.message).not.toContain(secretValue);
+
+      await new Promise((resolveTick) => setTimeout(resolveTick, 25));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandledRejection);
+      await Promise.all(
+        [...new Set(lockedTempDirs)].map((dir) => rm(dir, { recursive: true, force: true }))
+      );
+    }
+  });
+
+  it("F5/D2/ASTRA2-3: enforces trusted-parent daemon startup via immutable env threaded into DaemonClient.connect without mutating process.env", async () => {
+    const workDir = await makeTempDir("native-runtime-f5-daemon-");
+    const dataDir = join(workDir, "data");
+    const captureFile = join(workDir, "runner-captured.json");
+    const spawnMarker = join(workDir, "runner-spawned.marker");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(spawnMarker)}, "SPAWNED", "utf8");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        env: process.env,
+        args: process.argv.slice(2)
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const locatorOptions = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      exists: (p: string) => p === stub.runner || p === stub.guest || p === stub.guestAssets,
+      resolvePackageDir: () => null
+    };
+
+    // (a) Daemon-enabled runGraph invokes trusted-parent ensureDaemon BEFORE spawning graph-runner,
+    //     passes immutable daemonEnv with SECRETS_MASTER_KEY / NODETOOL_DISABLE_TRIGGERS=1 / scheduler path,
+    //     forces NODETOOL_DAEMON_NO_START=1 on graph-runner (ignoring extraEnv bypass attempts),
+    //     and strips SECRETS_MASTER_KEY / NODETOOL_DISABLE_TRIGGERS / NODETOOL_SCHEDULER_PATH / NODETOOL_SIDECAR_*.
+    const timeline: string[] = [];
+    let observedEnsureContext:
+      | {
+          readonly mode: string;
+          readonly dataDir: string | null;
+          readonly dbPath: string | null;
+          readonly daemonPath: string | undefined;
+          readonly daemonEnv: Readonly<Record<string, string>>;
+        }
+      | undefined;
+
+    const okResult = await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      dataDir,
+      env: {
+        PATH: process.env.PATH,
+        SECRETS_MASTER_KEY: "parent-master-key-hex-0123456789",
+        NODETOOL_DISABLE_TRIGGERS: "1",
+        NODETOOL_SCHEDULER_PATH: "/opt/nodetool/bin/nodetool-scheduler",
+        OPENAI_API_KEY: "sk-ambient-should-not-leak",
+        NODETOOL_SIDECAR_TOKEN: "ambient-sidecar-token",
+        NODETOOL_SIDECAR_URL: "http://127.0.0.1:41999"
+      },
+      extraEnv: {
+        NODETOOL_DAEMON_NO_START: "0"
+      },
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        expect(existsSync(spawnMarker)).toBe(false);
+        timeline.push("ensureDaemon");
+        observedEnsureContext = {
+          mode: ctx.mode,
+          dataDir: ctx.dataDir,
+          dbPath: ctx.dbPath,
+          daemonPath: ctx.daemonPath,
+          daemonEnv: ctx.daemonEnv
+        };
+      }
+    });
+    expect(okResult.status).toBe("completed");
+    expect(existsSync(spawnMarker)).toBe(true);
+    timeline.push("runnerCompleted");
+    expect(timeline).toEqual(["ensureDaemon", "runnerCompleted"]);
+
+    expect(observedEnsureContext?.mode).toBe("enabled");
+    expect(observedEnsureContext?.dataDir).toBe(dataDir);
+    expect(observedEnsureContext?.dbPath).toBe(join(dataDir, "nodetool.sqlite3"));
+    expect(observedEnsureContext?.daemonPath).toBeUndefined();
+    expect(observedEnsureContext?.daemonEnv["SECRETS_MASTER_KEY"]).toBe(
+      "parent-master-key-hex-0123456789"
+    );
+    expect(observedEnsureContext?.daemonEnv["NODETOOL_DISABLE_TRIGGERS"]).toBe("1");
+    expect(observedEnsureContext?.daemonEnv["NODETOOL_SCHEDULER_PATH"]).toBe(
+      "/opt/nodetool/bin/nodetool-scheduler"
+    );
+    expect(observedEnsureContext?.daemonEnv["NODETOOL_DATA_DIR"]).toBe(dataDir);
+    expect(observedEnsureContext?.daemonEnv["OPENAI_API_KEY"]).toBeUndefined();
+    expect(observedEnsureContext?.daemonEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+    expect(observedEnsureContext?.daemonEnv["NODETOOL_SIDECAR_URL"]).toBeUndefined();
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      env: Record<string, string>;
+      args: string[];
+    };
+    expect(captured.env["NODETOOL_DAEMON_NO_START"]).toBe("1");
+    expect(captured.env["NODETOOL_DATA_DIR"]).toBe(dataDir);
+    expect(captured.args[captured.args.indexOf("--data-dir") + 1]).toBe(dataDir);
+    expect(captured.env["SECRETS_MASTER_KEY"]).toBeUndefined();
+    expect(captured.env["NODETOOL_DISABLE_TRIGGERS"]).toBeUndefined();
+    expect(captured.env["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+    expect(captured.env["OPENAI_API_KEY"]).toBeUndefined();
+    expect(captured.env["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+    expect(captured.env["NODETOOL_SIDECAR_URL"]).toBeUndefined();
+
+    // (b) NODETOOL_DAEMON=0, noDaemon: true, and modelsDb skip ensureDaemon, pass --no-daemon, and KEEP NODETOOL_DAEMON_NO_START=1
+    let ensureCalls = 0;
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: {
+        PATH: process.env.PATH,
+        NODETOOL_DAEMON: "0",
+        SECRETS_MASTER_KEY: "parent-master-key"
+      },
+      locatorOptions,
+      ensureDaemon: async () => {
+        ensureCalls += 1;
+      }
+    });
+    expect(ensureCalls).toBe(0);
+    const disabledCapture = JSON.parse(await readFile(captureFile, "utf8")) as {
+      env: Record<string, string>;
+      args: string[];
+    };
+    expect(disabledCapture.args).toContain("--no-daemon");
+    expect(disabledCapture.env["NODETOOL_DAEMON"]).toBe("0");
+    expect(disabledCapture.env["NODETOOL_DAEMON_NO_START"]).toBe("1");
+    expect(disabledCapture.env["NODETOOL_DAEMON_PATH"]).toBeUndefined();
+    expect(disabledCapture.env["SECRETS_MASTER_KEY"]).toBeUndefined();
+
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      locatorOptions,
+      ensureDaemon: async () => {
+        ensureCalls += 1;
+      }
+    });
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      sqliteDir: workDir,
+      modelsDb: "models.sqlite3",
+      env: { PATH: process.env.PATH },
+      locatorOptions,
+      ensureDaemon: async () => {
+        ensureCalls += 1;
+      }
+    });
+    expect(ensureCalls).toBe(0);
+
+    // (c) If ensureDaemon fails on a required daemon run, graph-runner is NOT spawned (no cold-start loophole)
+    await rm(spawnMarker, { force: true });
+    const stagedBefore = new Set(
+      (await import("node:fs")).readdirSync(tmpdir()).filter((n) => n.startsWith("nodetool-graph-runner-"))
+    );
+    await expect(
+      runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: "never-staged" },
+        dataDir,
+        env: { PATH: process.env.PATH, SECRETS_MASTER_KEY: "parent-master-key" },
+        locatorOptions,
+        ensureDaemon: async () => {
+          throw new Error("daemon binary missing or unreachable");
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "spawn_failed",
+      message: expect.stringContaining("daemon binary missing or unreachable")
+    });
+    expect(existsSync(spawnMarker)).toBe(false);
+    const stagedAfter = (await import("node:fs"))
+      .readdirSync(tmpdir())
+      .filter((n) => n.startsWith("nodetool-graph-runner-") && !stagedBefore.has(n));
+    expect(stagedAfter).toEqual([]);
+
+    // (d) Default trusted-parent path threads immutable env directly to DaemonClient.connect({ env })
+    //     without ever mutating process.env and without passing npm daemonPath overrides.
+    vi.resetModules();
+    const connectCalls: Array<{
+      readonly options: Record<string, unknown>;
+      readonly ambientMasterKeyDuringConnect: string | undefined;
+      readonly ambientDisableTriggersDuringConnect: string | undefined;
+    }> = [];
+    let closedCount = 0;
+    let shouldFailConnect = false;
+    const prevMasterKey = process.env["SECRETS_MASTER_KEY"];
+    const prevDisableTriggers = process.env["NODETOOL_DISABLE_TRIGGERS"];
+    process.env["SECRETS_MASTER_KEY"] = "ambient-sentinel-untouched";
+    delete process.env["NODETOOL_DISABLE_TRIGGERS"];
+    try {
+      const actualDaemonClient = await vi.importActual<typeof import("@nodetool-ai/daemon-client")>(
+        "@nodetool-ai/daemon-client"
+      );
+      vi.doMock("@nodetool-ai/daemon-client", () => ({
+        ...actualDaemonClient,
+        DaemonClient: {
+          connect: async (opts: Record<string, unknown>) => {
+            expect(existsSync(spawnMarker)).toBe(false);
+            connectCalls.push({
+              options: opts,
+              ambientMasterKeyDuringConnect: process.env["SECRETS_MASTER_KEY"],
+              ambientDisableTriggersDuringConnect: process.env["NODETOOL_DISABLE_TRIGGERS"]
+            });
+            if (shouldFailConnect) {
+              throw new Error("default connect refused");
+            }
+            return {
+              close: async () => {
+                closedCount += 1;
+              }
+            };
+          }
+        }
+      }));
+      const freshGraphRunner = await import("../src/graph-runner.js");
+      await rm(spawnMarker, { force: true });
+      const defaultRes = await freshGraphRunner.runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        dataDir,
+        env: {
+          PATH: process.env.PATH,
+          SECRETS_MASTER_KEY: "default-path-master-key",
+          NODETOOL_DISABLE_TRIGGERS: "1",
+          NODETOOL_SIDECAR_TOKEN: "ambient-sidecar-should-not-leak"
+        },
+        locatorOptions
+      });
+      expect(defaultRes.status).toBe("completed");
+      expect(connectCalls).toHaveLength(1);
+      expect(connectCalls[0]?.options["dataDir"]).toBe(dataDir);
+      expect(connectCalls[0]?.options["database"]).toBe(join(dataDir, "nodetool.sqlite3"));
+      expect(connectCalls[0]?.options["daemonPath"]).toBeUndefined();
+      expect(connectCalls[0]?.options["start"]).toBe(true);
+      const passedEnv = connectCalls[0]?.options["env"] as Readonly<Record<string, string>>;
+      expect(passedEnv["SECRETS_MASTER_KEY"]).toBe("default-path-master-key");
+      expect(passedEnv["NODETOOL_DISABLE_TRIGGERS"]).toBe("1");
+      expect(passedEnv["NODETOOL_DATA_DIR"]).toBe(dataDir);
+      expect(passedEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+      expect(Object.isFrozen(passedEnv)).toBe(true);
+      // process.env was NEVER mutated during DaemonClient.connect()
+      expect(connectCalls[0]?.ambientMasterKeyDuringConnect).toBe("ambient-sentinel-untouched");
+      expect(connectCalls[0]?.ambientDisableTriggersDuringConnect).toBeUndefined();
+      expect(process.env["SECRETS_MASTER_KEY"]).toBe("ambient-sentinel-untouched");
+      expect(process.env["NODETOOL_DISABLE_TRIGGERS"]).toBeUndefined();
+      expect(closedCount).toBe(1);
+
+      const defaultChildCapture = JSON.parse(await readFile(captureFile, "utf8")) as {
+        env: Record<string, string>;
+        args: string[];
+      };
+      expect(defaultChildCapture.env["NODETOOL_DAEMON_NO_START"]).toBe("1");
+      expect(defaultChildCapture.env["NODETOOL_DATA_DIR"]).toBe(dataDir);
+      expect(defaultChildCapture.args[defaultChildCapture.args.indexOf("--data-dir") + 1]).toBe(
+        dataDir
+      );
+      expect(defaultChildCapture.env["SECRETS_MASTER_KEY"]).toBeUndefined();
+      expect(defaultChildCapture.env["NODETOOL_DISABLE_TRIGGERS"]).toBeUndefined();
+      expect(defaultChildCapture.env["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+
+      // Default DaemonClient.connect failure aborts before spawning graph-runner
+      shouldFailConnect = true;
+      await rm(spawnMarker, { force: true });
+      await expect(
+        freshGraphRunner.runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          dataDir,
+          env: {
+            PATH: process.env.PATH,
+            SECRETS_MASTER_KEY: "default-path-master-key"
+          },
+          locatorOptions
+        })
+      ).rejects.toMatchObject({
+        code: "spawn_failed",
+        message: expect.stringContaining("default connect refused")
+      });
+      expect(existsSync(spawnMarker)).toBe(false);
+      expect(process.env["SECRETS_MASTER_KEY"]).toBe("ambient-sentinel-untouched");
+    } finally {
+      vi.doUnmock("@nodetool-ai/daemon-client");
+      vi.resetModules();
+      if (prevMasterKey === undefined) {
+        delete process.env["SECRETS_MASTER_KEY"];
+      } else {
+        process.env["SECRETS_MASTER_KEY"] = prevMasterKey;
+      }
+      if (prevDisableTriggers === undefined) {
+        delete process.env["NODETOOL_DISABLE_TRIGGERS"];
+      } else {
+        process.env["NODETOOL_DISABLE_TRIGGERS"] = prevDisableTriggers;
+      }
+    }
+  });
+
+  it("ASTRA2-3: concurrent daemon-backed invocations isolate distinct SECRETS_MASTER_KEY values and never mutate process.env for an independent subprocess observer", async () => {
+    const workDir = await makeTempDir("native-runtime-astra2-3-concurrent-");
+    const dataDirAlpha = join(workDir, "alpha-data");
+    const dataDirBeta = join(workDir, "beta-data");
+    const stub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { dataDir: [process.env.NODETOOL_DATA_DIR ?? null] } }
+      }) + "\\n");
+    `);
+
+    const locatorOptions = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      exists: (p: string) => p === stub.runner || p === stub.guest || p === stub.guestAssets,
+      resolvePackageDir: () => null
+    };
+
+    const prevMasterKey = process.env["SECRETS_MASTER_KEY"];
+    const prevDataDir = process.env["NODETOOL_DATA_DIR"];
+    process.env["SECRETS_MASTER_KEY"] = "ambient-parent-sentinel-key";
+    process.env["NODETOOL_DATA_DIR"] = "/ambient/sentinel/data";
+
+    let bothEnteredResolve!: () => void;
+    const bothEntered = new Promise<void>((resolvePromise) => {
+      bothEnteredResolve = resolvePromise;
+    });
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolvePromise) => {
+      releaseBarrier = resolvePromise;
+    });
+
+    const observedConnects: Array<{
+      readonly dataDir: unknown;
+      readonly envMasterKey: string | undefined;
+      readonly envDataDir: string | undefined;
+      readonly ambientMasterKeyBeforeBarrier: string | undefined;
+      readonly ambientMasterKeyAfterBarrier: string | undefined;
+    }> = [];
+
+    vi.resetModules();
+    try {
+      const actualDaemonClient = await vi.importActual<typeof import("@nodetool-ai/daemon-client")>(
+        "@nodetool-ai/daemon-client"
+      );
+      vi.doMock("@nodetool-ai/daemon-client", () => ({
+        ...actualDaemonClient,
+        DaemonClient: {
+          connect: async (opts: Record<string, unknown>) => {
+            const passedEnv = opts["env"] as Readonly<Record<string, string>>;
+            const before = process.env["SECRETS_MASTER_KEY"];
+            const record = {
+              dataDir: opts["dataDir"],
+              envMasterKey: passedEnv["SECRETS_MASTER_KEY"],
+              envDataDir: passedEnv["NODETOOL_DATA_DIR"],
+              ambientMasterKeyBeforeBarrier: before,
+              ambientMasterKeyAfterBarrier: undefined as string | undefined
+            };
+            observedConnects.push(record);
+            if (observedConnects.length === 2) {
+              bothEnteredResolve();
+            }
+            await barrier;
+            record.ambientMasterKeyAfterBarrier = process.env["SECRETS_MASTER_KEY"];
+            return {
+              close: async () => {}
+            };
+          }
+        }
+      }));
+
+      const freshGraphRunner = await import("../src/graph-runner.js");
+
+      const runAlpha = freshGraphRunner.runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        dataDir: dataDirAlpha,
+        env: {
+          PATH: process.env.PATH,
+          SECRETS_MASTER_KEY: "alpha-master-key-secret-1111"
+        },
+        locatorOptions
+      });
+      const runBeta = freshGraphRunner.runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        dataDir: dataDirBeta,
+        env: {
+          PATH: process.env.PATH,
+          SECRETS_MASTER_KEY: "beta-master-key-secret-2222"
+        },
+        locatorOptions
+      });
+
+      // Wait until BOTH DaemonClient.connect() calls are overlapping in flight simultaneously.
+      await bothEntered;
+
+      // Spawn an independent subprocess observer while both connects are active:
+      // it MUST see only the untouched ambient process.env, never alpha's or beta's secrets.
+      const observerEnv = await new Promise<Record<string, string | undefined>>(
+        (resolvePromise, rejectPromise) => {
+          const observer = spawn(
+            process.execPath,
+            ["-e", "process.stdout.write(JSON.stringify({ key: process.env.SECRETS_MASTER_KEY, dir: process.env.NODETOOL_DATA_DIR }))"],
+            { stdio: ["ignore", "pipe", "pipe"] }
+          );
+          let out = "";
+          observer.stdout.on("data", (chunk: Buffer) => {
+            out += chunk.toString("utf8");
+          });
+          observer.once("error", rejectPromise);
+          observer.once("close", (code) => {
+            if (code !== 0) {
+              rejectPromise(new Error(`observer exited with ${String(code)}`));
+              return;
+            }
+            resolvePromise(JSON.parse(out) as Record<string, string | undefined>);
+          });
+        }
+      );
+
+      expect(observerEnv).toEqual({
+        key: "ambient-parent-sentinel-key",
+        dir: "/ambient/sentinel/data"
+      });
+      expect(process.env["SECRETS_MASTER_KEY"]).toBe("ambient-parent-sentinel-key");
+      expect(process.env["NODETOOL_DATA_DIR"]).toBe("/ambient/sentinel/data");
+
+      releaseBarrier();
+      const [resAlpha, resBeta] = await Promise.all([runAlpha, runBeta]);
+      expect(resAlpha.status).toBe("completed");
+      expect(resBeta.status).toBe("completed");
+      expect(resAlpha.outputs).toEqual({ dataDir: [dataDirAlpha] });
+      expect(resBeta.outputs).toEqual({ dataDir: [dataDirBeta] });
+
+      expect(observedConnects).toHaveLength(2);
+      const alphaConnect = observedConnects.find((c) => c.dataDir === dataDirAlpha);
+      const betaConnect = observedConnects.find((c) => c.dataDir === dataDirBeta);
+      expect(alphaConnect).toEqual({
+        dataDir: dataDirAlpha,
+        envMasterKey: "alpha-master-key-secret-1111",
+        envDataDir: dataDirAlpha,
+        ambientMasterKeyBeforeBarrier: "ambient-parent-sentinel-key",
+        ambientMasterKeyAfterBarrier: "ambient-parent-sentinel-key"
+      });
+      expect(betaConnect).toEqual({
+        dataDir: dataDirBeta,
+        envMasterKey: "beta-master-key-secret-2222",
+        envDataDir: dataDirBeta,
+        ambientMasterKeyBeforeBarrier: "ambient-parent-sentinel-key",
+        ambientMasterKeyAfterBarrier: "ambient-parent-sentinel-key"
+      });
+    } finally {
+      vi.doUnmock("@nodetool-ai/daemon-client");
+      vi.resetModules();
+      if (prevMasterKey === undefined) {
+        delete process.env["SECRETS_MASTER_KEY"];
+      } else {
+        process.env["SECRETS_MASTER_KEY"] = prevMasterKey;
+      }
+      if (prevDataDir === undefined) {
+        delete process.env["NODETOOL_DATA_DIR"];
+      } else {
+        process.env["NODETOOL_DATA_DIR"] = prevDataDir;
+      }
+    }
+  });
+
+  it("ASTRA2-4: resolves one immutable daemon mode and shared absolute dataDir across parent and child", async () => {
+    const workDir = await makeTempDir("native-runtime-astra2-4-mode-");
+    const captureFile = join(workDir, "child-capture.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        args: process.argv.slice(2),
+        env: {
+          NODETOOL_DAEMON: process.env.NODETOOL_DAEMON ?? null,
+          NODETOOL_DAEMON_NO_START: process.env.NODETOOL_DAEMON_NO_START ?? null,
+          NODETOOL_DATA_DIR: process.env.NODETOOL_DATA_DIR ?? null,
+          NODETOOL_DAEMON_PATH: process.env.NODETOOL_DAEMON_PATH ?? null
+        }
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const baseLocator = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      exists: (p: string) => p === stub.runner || p === stub.guest || p === stub.guestAssets,
+      resolvePackageDir: () => null
+    };
+
+    const prevDaemon = process.env["NODETOOL_DAEMON"];
+    const prevDaemonNoStart = process.env["NODETOOL_DAEMON_NO_START"];
+    delete process.env["NODETOOL_DAEMON"];
+    delete process.env["NODETOOL_DAEMON_NO_START"];
+
+    vi.resetModules();
+    const connectCalls: Array<Record<string, unknown>> = [];
+    try {
+      const actualDaemonClient = await vi.importActual<typeof import("@nodetool-ai/daemon-client")>(
+        "@nodetool-ai/daemon-client"
+      );
+      vi.doMock("@nodetool-ai/daemon-client", () => ({
+        ...actualDaemonClient,
+        DaemonClient: {
+          connect: async (opts: Record<string, unknown>) => {
+            connectCalls.push(opts);
+            return { close: async () => {} };
+          }
+        }
+      }));
+      const freshGraphRunner = await import("../src/graph-runner.js");
+
+      // 1. locatorOptions.env.NODETOOL_DAEMON="0" with UNSET options.env (and ambient NODETOOL_DAEMON unset):
+      //    parent skips connect, child receives explicit --no-daemon, NODETOOL_DAEMON="0", AND NODETOOL_DAEMON_NO_START="1".
+      await freshGraphRunner.runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        locatorOptions: {
+          ...baseLocator,
+          env: { NODETOOL_DAEMON: "0" }
+        }
+      });
+      expect(connectCalls).toHaveLength(0);
+      const disabledCap = JSON.parse(await readFile(captureFile, "utf8")) as {
+        args: string[];
+        env: Record<string, string | null>;
+      };
+      expect(disabledCap.args).toContain("--no-daemon");
+      expect(disabledCap.args).not.toContain("--data-dir");
+      expect(disabledCap.env["NODETOOL_DAEMON"]).toBe("0");
+      expect(disabledCap.env["NODETOOL_DAEMON_NO_START"]).toBe("1");
+      expect(disabledCap.env["NODETOOL_DAEMON_PATH"]).toBeNull();
+
+      // 2. noDaemonStart: true with relative dataDir:
+      //    parent connects with start: false and resolved absolute dataDir;
+      //    child receives --no-daemon-start, NODETOOL_DAEMON_NO_START="1", and the EXACT SAME absolute --data-dir & NODETOOL_DATA_DIR.
+      const expectedAbsRelDataDir = resolve(workDir, "rel-connect-only-data");
+      await freshGraphRunner.runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        cwd: workDir,
+        dataDir: "./rel-connect-only-data",
+        noDaemonStart: true,
+        env: { PATH: process.env.PATH },
+        locatorOptions: baseLocator
+      });
+      expect(connectCalls).toHaveLength(1);
+      expect(connectCalls[0]?.["start"]).toBe(false);
+      expect(connectCalls[0]?.["dataDir"]).toBe(expectedAbsRelDataDir);
+      expect(connectCalls[0]?.["database"]).toBe(join(expectedAbsRelDataDir, "nodetool.sqlite3"));
+      expect(
+        (connectCalls[0]?.["env"] as Record<string, string> | undefined)?.["NODETOOL_DATA_DIR"]
+      ).toBe(expectedAbsRelDataDir);
+      const connectOnlyCap = JSON.parse(await readFile(captureFile, "utf8")) as {
+        args: string[];
+        env: Record<string, string | null>;
+      };
+      expect(connectOnlyCap.args).toContain("--no-daemon-start");
+      expect(connectOnlyCap.args).not.toContain("--no-daemon");
+      expect(connectOnlyCap.args[connectOnlyCap.args.indexOf("--data-dir") + 1]).toBe(
+        expectedAbsRelDataDir
+      );
+      expect(connectOnlyCap.env["NODETOOL_DATA_DIR"]).toBe(expectedAbsRelDataDir);
+      expect(connectOnlyCap.env["NODETOOL_DAEMON_NO_START"]).toBe("1");
+
+      // 3. NODETOOL_DAEMON_NO_START="1" + XDG_DATA_HOME in env (no explicit dataDir/noDaemonStart options):
+      //    parent honors connect_only (start: false) and resolves absolute dataDir shared identically with child.
+      connectCalls.length = 0;
+      const xdgBase = join(workDir, "xdg-home");
+      const expectedXdgDataDir = join(xdgBase, "nodetool");
+      await freshGraphRunner.runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        env: {
+          PATH: process.env.PATH,
+          XDG_DATA_HOME: xdgBase,
+          NODETOOL_DAEMON_NO_START: "1"
+        },
+        locatorOptions: baseLocator
+      });
+      expect(connectCalls).toHaveLength(1);
+      expect(connectCalls[0]?.["start"]).toBe(false);
+      expect(connectCalls[0]?.["dataDir"]).toBe(expectedXdgDataDir);
+      expect(connectCalls[0]?.["database"]).toBe(join(expectedXdgDataDir, "nodetool.sqlite3"));
+      const xdgCap = JSON.parse(await readFile(captureFile, "utf8")) as {
+        args: string[];
+        env: Record<string, string | null>;
+      };
+      expect(xdgCap.args).toContain("--no-daemon-start");
+      expect(xdgCap.args[xdgCap.args.indexOf("--data-dir") + 1]).toBe(expectedXdgDataDir);
+      expect(xdgCap.env["NODETOOL_DATA_DIR"]).toBe(expectedXdgDataDir);
+      expect(xdgCap.env["NODETOOL_DAEMON_NO_START"]).toBe("1");
+    } finally {
+      vi.doUnmock("@nodetool-ai/daemon-client");
+      vi.resetModules();
+      if (prevDaemon === undefined) {
+        delete process.env["NODETOOL_DAEMON"];
+      } else {
+        process.env["NODETOOL_DAEMON"] = prevDaemon;
+      }
+      if (prevDaemonNoStart === undefined) {
+        delete process.env["NODETOOL_DAEMON_NO_START"];
+      } else {
+        process.env["NODETOOL_DAEMON_NO_START"] = prevDaemonNoStart;
+      }
+    }
+  });
+
+  it("ASTRA2-5: declares @nodetool-ai/daemon-client as a direct dependency and rejects version-mismatched nested daemon platform packages with version_mismatch", async () => {
+    // 1. Direct dependency invariant in packages/native-runtime/package.json
+    const nativeRuntimeRoot = resolve(import.meta.dirname, "..");
+    const daemonClientRoot = resolve(import.meta.dirname, "../../daemon-client");
+    const nativeServicesRoot = resolve(import.meta.dirname, "../../native-services");
+    const nativeRuntimeManifest = JSON.parse(
+      await readFile(join(nativeRuntimeRoot, "package.json"), "utf8")
+    ) as {
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    };
+    expect(nativeRuntimeManifest.dependencies?.["@nodetool-ai/daemon-client"]).toBe("*");
+    expect(nativeRuntimeManifest.peerDependencies?.["@nodetool-ai/daemon-client"]).toBeUndefined();
+
+    const daemonClientManifest = JSON.parse(
+      await readFile(join(daemonClientRoot, "package.json"), "utf8")
+    ) as { version: string };
+    expect(typeof daemonClientManifest.version).toBe("string");
+
+    const workDir = await makeTempDir("native-runtime-astra2-5-mismatch-");
+    const spawnMarker = join(workDir, "runner-spawned.marker");
+    const stub = await createNodeStubRunner(`
+      require("node:fs").writeFileSync(${JSON.stringify(spawnMarker)}, "SPAWNED", "utf8");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const daemonPkgName = `@nodetool-ai/daemon-${process.platform}-${process.arch}`;
+    const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const migrateExe = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+
+    const createDaemonPkgFixture = async (pkgDir: string, version: string): Promise<void> => {
+      await mkdir(join(pkgDir, "bin", "modules"), { recursive: true });
+      await writeFile(
+        join(pkgDir, "package.json"),
+        JSON.stringify({ name: daemonPkgName, version }),
+        "utf8"
+      );
+      const daemonBin = join(pkgDir, "bin", daemonExe);
+      const migrateBin = join(pkgDir, "bin", migrateExe);
+      await writeFile(daemonBin, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      await chmod(daemonBin, 0o755);
+      await writeFile(migrateBin, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      await chmod(migrateBin, 0o755);
+      await writeFile(join(pkgDir, "bin", "modules", "descriptors.json"), "{}", "utf8");
+      await writeFile(join(pkgDir, "bin", "modules", "migrate.bin"), "stub", "utf8");
+    };
+
+    // 2. In-process check with locatorOptions.resolvePackageDir pointing to a version-mismatched daemon package
+    const inProcPkgDir = join(workDir, "inproc-mismatched-daemon");
+    await createDaemonPkgFixture(inProcPkgDir, "0.0.1-mismatched");
+    const emptyDataDir1 = join(workDir, "data-1");
+    await mkdir(emptyDataDir1, { recursive: true });
+
+    let inProcErr: unknown = null;
+    try {
+      await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        dataDir: emptyDataDir1,
+        env: { PATH: process.env.PATH, HOME: workDir },
+        locatorOptions: {
+          execPath: "/nonexistent/node",
+          resolvePackageDir: (name) => {
+            if (name === "@nodetool-ai/daemon-client") {
+              return daemonClientRoot;
+            }
+            if (name === daemonPkgName) {
+              return inProcPkgDir;
+            }
+            return null;
+          }
+        }
+      });
+    } catch (err) {
+      inProcErr = err;
+    }
+    expect(inProcErr).toBeInstanceOf(GraphRunnerError);
+    expect((inProcErr as GraphRunnerError).code).toBe("spawn_failed");
+    expect((inProcErr as GraphRunnerError).message).toContain("version_mismatch");
+    expect(existsSync(spawnMarker)).toBe(false);
+
+    // 3. End-to-end REAL nested node_modules layout in an isolated Node subprocess with ZERO mocks
+    //    and ZERO locatorOptions overrides: default runGraph() -> real DaemonClient.connect() ->
+    //    real resolveDaemonService() rejects the nested mismatched daemon package with version_mismatch.
+    const isoRoot = join(workDir, "isolated-app");
+    const isoNodeModules = join(isoRoot, "node_modules", "@nodetool-ai");
+    const isoNativeRuntimeDir = join(isoNodeModules, "native-runtime");
+    const isoDaemonClientDir = join(isoNodeModules, "daemon-client");
+    const isoNestedDaemonPkgDir = join(
+      isoDaemonClientDir,
+      "node_modules",
+      "@nodetool-ai",
+      `daemon-${process.platform}-${process.arch}`
+    );
+    await mkdir(isoNativeRuntimeDir, { recursive: true });
+    await mkdir(isoDaemonClientDir, { recursive: true });
+    await symlink(nativeServicesRoot, join(isoNodeModules, "native-services"), "dir");
+    await cp(join(nativeRuntimeRoot, "package.json"), join(isoNativeRuntimeDir, "package.json"));
+    await cp(join(nativeRuntimeRoot, "src"), join(isoNativeRuntimeDir, "src"), {
+      recursive: true
+    });
+    await cp(join(daemonClientRoot, "package.json"), join(isoDaemonClientDir, "package.json"));
+    await cp(join(daemonClientRoot, "src"), join(isoDaemonClientDir, "src"), {
+      recursive: true
+    });
+    await createDaemonPkgFixture(isoNestedDaemonPkgDir, "0.0.1-mismatched");
+
+    const emptyDataDir2 = join(workDir, "data-2");
+    await mkdir(emptyDataDir2, { recursive: true });
+    const isoEntryUrl = pathToFileURL(join(isoNativeRuntimeDir, "src", "index.ts")).href;
+    const probeScript = `
+      import { runGraph } from ${JSON.stringify(isoEntryUrl)};
+      try {
+        await runGraph({
+          binary: ${JSON.stringify(stub.runner)},
+          graph: { nodes: [], edges: [] },
+          dataDir: ${JSON.stringify(emptyDataDir2)},
+          env: {
+            PATH: process.env.PATH,
+            HOME: ${JSON.stringify(workDir)}
+          }
+        });
+        process.stdout.write(JSON.stringify({ rejected: false }) + "\\n");
+      } catch (err) {
+        const cause = err && typeof err === "object" && "cause" in err ? err.cause : undefined;
+        const details = cause && typeof cause === "object" && "details" in cause ? cause.details : undefined;
+        process.stdout.write(JSON.stringify({
+          rejected: true,
+          code: err?.code ?? null,
+          message: err?.message ?? String(err),
+          causeCode: cause?.code ?? null,
+          causeReason: details?.reason ?? null
+        }) + "\\n");
+      }
+    `;
+
+    const isoResult = await new Promise<{ stdout: string; stderr: string; code: number | null }>(
+      (resolvePromise, rejectPromise) => {
+        const child = spawn(
+          process.execPath,
+          ["--conditions=nodetool-dev", "--import", "tsx", "--input-type=module", "-e", probeScript],
+          {
+            cwd: resolve(import.meta.dirname, "../../.."),
+            env: {
+              PATH: process.env.PATH,
+              HOME: workDir,
+              TMPDIR: tmpdir()
+            },
+            stdio: ["ignore", "pipe", "pipe"]
+          }
+        );
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (chunk: Buffer) => {
+          stdout += chunk.toString("utf8");
+        });
+        child.stderr.on("data", (chunk: Buffer) => {
+          stderr += chunk.toString("utf8");
+        });
+        child.once("error", rejectPromise);
+        child.once("close", (code) => resolvePromise({ stdout, stderr, code }));
+      }
+    );
+
+    expect(isoResult.code, `stderr: ${isoResult.stderr}`).toBe(0);
+    const parsedIso = JSON.parse(isoResult.stdout.trim()) as {
+      rejected: boolean;
+      code: string | null;
+      message: string;
+      causeCode: string | null;
+      causeReason: string | null;
+    };
+    expect(parsedIso.rejected).toBe(true);
+    expect(parsedIso.code).toBe("spawn_failed");
+    expect(parsedIso.message).toContain("version_mismatch");
+    expect(parsedIso.causeCode).toBe("daemon_not_found");
+    expect(parsedIso.causeReason).toBe("version_mismatch");
+    expect(existsSync(spawnMarker)).toBe(false);
   });
 });
 
