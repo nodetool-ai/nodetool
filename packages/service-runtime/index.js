@@ -126,13 +126,21 @@ async function launch(binary,args,kind,onExit) {
   child.stderr?.resume();
   let resolveDisconnected;
   const disconnected=shared?undefined:new Promise(resolve=>{resolveDisconnected=resolve});
-  child.once("exit",(code,signal)=>{
+  let resolveExitConfirmed;
+  const exitConfirmed=new Promise(resolve=>{resolveExitConfirmed=resolve});
+  let exitSettled=false;
+  const confirmExit=(code,signal)=>{
+    if(exitSettled) return;
+    exitSettled=true;
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
     onExit();
     resolveDisconnected?.({code,signal});
-  });
+    resolveExitConfirmed({code:code??null,signal:signal??null});
+  };
+  child.once("exit",confirmExit);
+  child.once("close",confirmExit);
   const stdout=createInterface({input:child.stdout});
   try {
     const [line]=await deadline(Promise.race([once(stdout,"line"),once(child,"close").then(()=>{throw Error("Service exited during launch")})]));
@@ -140,7 +148,7 @@ async function launch(binary,args,kind,onExit) {
     if(endpoint.persistent!==args.includes("--state")) throw Error("Unexpected persistence mode");
     if(shared){child.stdout.destroy();child.unref()}
     else{child.stdout.resume()}
-    return {child,endpoint,disconnected,exitOnStdinClose};
+    return {child,endpoint,disconnected,exitConfirmed,exitOnStdinClose};
   } catch(error) {
     stdout.close();
     child.stdout?.destroy();
@@ -155,6 +163,9 @@ async function launch(binary,args,kind,onExit) {
       terminationError=err instanceof Error?err:Error(String(err));
     }
     if(terminationError) {
+      if(child.pid===undefined || child.exitCode!==null || child.signalCode!==null) {
+        confirmExit(child.exitCode,child.signalCode);
+      }
       const startupMsg=error instanceof Error?error.message:String(error);
       const combined=Error(
         `${startupMsg} (child termination unconfirmed: ${terminationError.message})`,
@@ -162,6 +173,8 @@ async function launch(binary,args,kind,onExit) {
       );
       combined.terminationError=terminationError;
       combined.startupError=error;
+      combined.terminationUnconfirmed=true;
+      combined.exitConfirmed=exitConfirmed;
       throw combined;
     }
     throw error;
@@ -227,7 +240,7 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
       if(active.disconnected)void active.disconnected.then(remove);
       return active;
     }).catch(err=>{
-      if(useShared || !err?.terminationError)remove();
+      if(useShared || (!err?.terminationUnconfirmed && !err?.terminationError))remove();
       throw err;
     });
   }
@@ -243,7 +256,24 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
       await item.closing;
       return;
     }
-    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose}).then(remove);
+    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose})
+      .then(()=>{
+        if(active.child.pid!==undefined && active.child.exitCode===null && active.child.signalCode===null) {
+          throw Error("Document service child exit was not confirmed");
+        }
+        remove();
+      })
+      .catch(err=>{
+        const terminationError=err instanceof Error?err:Error(String(err));
+        if(active.child.pid===undefined || active.child.exitCode!==null || active.child.signalCode!==null) {
+          remove();
+          throw terminationError;
+        }
+        terminationError.terminationError=terminationError;
+        terminationError.terminationUnconfirmed=true;
+        terminationError.exitConfirmed=active.exitConfirmed;
+        throw terminationError;
+      });
     await item.closing;
   }};
 }

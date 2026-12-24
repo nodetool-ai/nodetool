@@ -1,9 +1,18 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, posix as posixPath, win32 as win32Path } from "node:path";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  posix as posixPath,
+  relative,
+  resolve,
+  sep,
+  win32 as win32Path
+} from "node:path";
 import {
   graphRunnerBinary,
   graphRunnerGuestBundle,
@@ -332,7 +341,7 @@ export interface BenchGraphRunnerLoadOptions extends GraphRunnerLocatorOptions {
 export interface CleanupTempDirOptions {
   readonly maxAttempts?: number;
   readonly baseDelayMs?: number;
-  /** Files inside `dir` to remove explicitly before recursive directory removal. */
+  /** Relative file paths strictly contained inside `dir` to remove explicitly before recursive directory removal. */
   readonly priorityFiles?: readonly string[];
   readonly remove?: (path: string) => Promise<void>;
   readonly removeFile?: (path: string) => Promise<void>;
@@ -893,6 +902,141 @@ interface CleanupTempDirOutcome {
   readonly priorityFilesRemaining: number;
 }
 
+interface ValidatedPriorityFile {
+  readonly targetPath: string;
+  readonly parentSegments: readonly string[];
+}
+
+function parseRelativePrioritySegments(entry: string): readonly string[] {
+  if (typeof entry !== "string" || entry.trim().length === 0) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "priorityFiles entries must be non-empty relative paths inside the staging directory"
+    );
+  }
+  if (entry.includes("\0")) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "priorityFiles entries must not contain NUL bytes"
+    );
+  }
+  if (
+    posixPath.isAbsolute(entry) ||
+    win32Path.isAbsolute(entry) ||
+    /^[a-zA-Z]:/.test(entry)
+  ) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "priorityFiles entries must be relative paths inside the staging directory"
+    );
+  }
+  const segments = entry.split(/[\\/]/);
+  for (const segment of segments) {
+    if (segment.length === 0 || segment === "." || segment === "..") {
+      throw new GraphRunnerError(
+        "invalid_options",
+        "priorityFiles entries must not contain empty, '.', or '..' path segments"
+      );
+    }
+  }
+  return segments;
+}
+
+function resolveContainedPriorityFile(dir: string, entry: string): ValidatedPriorityFile {
+  const segments = parseRelativePrioritySegments(entry);
+  const resolvedDir = resolve(dir);
+  const resolvedTarget = resolve(resolvedDir, ...segments);
+  const rel = relative(resolvedDir, resolvedTarget);
+  if (
+    rel.length === 0 ||
+    rel === ".." ||
+    rel.startsWith(`..${sep}`) ||
+    isAbsolute(rel)
+  ) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "priorityFiles entry escapes the staging directory"
+    );
+  }
+  return {
+    targetPath: join(dir, ...segments),
+    parentSegments: segments.slice(0, -1)
+  };
+}
+
+function pathForLstat(dirPath: string): string {
+  if (/^[a-zA-Z]:[\\/]+$/.test(dirPath)) {
+    return dirPath;
+  }
+  const trimmed = dirPath.replace(/[\\/]+$/, "");
+  return trimmed.length > 0 ? trimmed : dirPath;
+}
+
+async function assertNoSymlinkParents(
+  dir: string,
+  parentSegments: readonly string[]
+): Promise<void> {
+  try {
+    const dirStat = await lstat(pathForLstat(dir));
+    if (dirStat.isSymbolicLink()) {
+      throw new GraphRunnerError(
+        "invalid_options",
+        "Staging directory must not be a symbolic link"
+      );
+    }
+    if (!dirStat.isDirectory()) {
+      throw new GraphRunnerError(
+        "invalid_options",
+        "Staging path must be a directory"
+      );
+    }
+  } catch (error) {
+    if (error instanceof GraphRunnerError) {
+      throw error;
+    }
+    const code = getErrnoCode(error);
+    if (code === "ENOENT") {
+      return;
+    }
+    throw new GraphRunnerError(
+      "invalid_options",
+      `Unable to verify staging directory${code ? ` (${code})` : ""}`
+    );
+  }
+
+  let current = dir;
+  for (const segment of parentSegments) {
+    current = join(current, segment);
+    try {
+      const stat = await lstat(current);
+      if (stat.isSymbolicLink()) {
+        throw new GraphRunnerError(
+          "invalid_options",
+          "priorityFiles entries must not traverse symbolic link parent directories"
+        );
+      }
+      if (!stat.isDirectory()) {
+        throw new GraphRunnerError(
+          "invalid_options",
+          "priorityFiles parent path component inside staging directory is not a directory"
+        );
+      }
+    } catch (error) {
+      if (error instanceof GraphRunnerError) {
+        throw error;
+      }
+      const code = getErrnoCode(error);
+      if (code === "ENOENT") {
+        return;
+      }
+      throw new GraphRunnerError(
+        "invalid_options",
+        `Unable to verify priorityFiles parent directory${code ? ` (${code})` : ""}`
+      );
+    }
+  }
+}
+
 async function removeWithRetry(
   target: string,
   remove: (path: string) => Promise<void>,
@@ -905,6 +1049,9 @@ async function removeWithRetry(
       await remove(target);
       return { ok: true, code: undefined, attempts: attempt };
     } catch (error) {
+      if (error instanceof GraphRunnerError) {
+        throw error;
+      }
       const code = getErrnoCode(error);
       if (
         attempt >= maxAttempts ||
@@ -940,21 +1087,39 @@ async function cleanupTempDirDetailed(
     ((target: string): Promise<void> => rm(target, { force: true }));
   const sleep = options.sleep ?? defaultCleanupSleep;
 
+  const validatedPriorityFiles: ValidatedPriorityFile[] = [];
+  if (options.priorityFiles !== undefined && options.priorityFiles.length > 0) {
+    if (typeof dir !== "string" || dir.trim().length === 0) {
+      throw new GraphRunnerError(
+        "invalid_options",
+        "Staging directory path must be non-empty"
+      );
+    }
+    for (const filePath of options.priorityFiles) {
+      validatedPriorityFiles.push(resolveContainedPriorityFile(dir, filePath));
+    }
+    for (const entry of validatedPriorityFiles) {
+      await assertNoSymlinkParents(dir, entry.parentSegments);
+    }
+  }
+
   let priorityFilesFailed = 0;
   let firstPriorityCode: string | undefined;
-  if (options.priorityFiles !== undefined) {
-    for (const filePath of options.priorityFiles) {
-      const fileResult = await removeWithRetry(
-        filePath,
-        removeFile,
-        sleep,
-        maxAttempts,
-        baseDelayMs
-      );
-      if (!fileResult.ok) {
-        priorityFilesFailed += 1;
-        firstPriorityCode ??= fileResult.code;
-      }
+  for (const entry of validatedPriorityFiles) {
+    const safeRemoveFile = async (target: string): Promise<void> => {
+      await assertNoSymlinkParents(dir, entry.parentSegments);
+      await removeFile(target);
+    };
+    const fileResult = await removeWithRetry(
+      entry.targetPath,
+      safeRemoveFile,
+      sleep,
+      maxAttempts,
+      baseDelayMs
+    );
+    if (!fileResult.ok) {
+      priorityFilesFailed += 1;
+      firstPriorityCode ??= fileResult.code;
     }
   }
 
@@ -1363,6 +1528,11 @@ export async function startGraphRun(
   const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
   const effectiveTimeoutMs = normalizeTimeoutMs(options.timeoutMs);
   const retainMessages = options.retainMessages !== false;
+  if (options.cleanupOptions?.priorityFiles !== undefined) {
+    for (const entry of options.cleanupOptions.priorityFiles) {
+      parseRelativePrioritySegments(entry);
+    }
+  }
   const { baseEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
   const { binary, guestBundle } = requireResolvedRuntime({
     binary: options.binary,
@@ -1373,7 +1543,7 @@ export async function startGraphRun(
   let tempDir: string | null = null;
   let effectiveGraphPath = options.graphPath ?? "";
   let effectiveSecretsPath = options.secretsPath;
-  let stagedSecretsPath: string | null = null;
+  let stagedSecretsRelativePath: string | null = null;
   const hadStagedSecrets = options.secrets !== undefined;
 
   const removeStagedTempDir = async (): Promise<CleanupTempDirOutcome | null> => {
@@ -1381,20 +1551,30 @@ export async function startGraphRun(
       return null;
     }
     const dir = tempDir;
-    const secretFile = stagedSecretsPath;
+    const secretFile = stagedSecretsRelativePath;
     tempDir = null;
-    stagedSecretsPath = null;
+    stagedSecretsRelativePath = null;
     const existingPriority = options.cleanupOptions?.priorityFiles;
     const priorityFiles =
       secretFile !== null
         ? existingPriority !== undefined
-          ? [secretFile, ...existingPriority]
+          ? [secretFile, ...existingPriority.filter((entry) => entry !== secretFile)]
           : [secretFile]
         : existingPriority;
-    return cleanupTempDirDetailed(dir, {
-      ...options.cleanupOptions,
-      priorityFiles
-    });
+    try {
+      return await cleanupTempDirDetailed(dir, {
+        ...options.cleanupOptions,
+        priorityFiles
+      });
+    } catch (error) {
+      if (secretFile !== null) {
+        await cleanupTempDirDetailed(dir, {
+          ...options.cleanupOptions,
+          priorityFiles: [secretFile]
+        }).catch(() => undefined);
+      }
+      throw error;
+    }
   };
 
   let args: string[];
@@ -1413,8 +1593,9 @@ export async function startGraphRun(
         await writeFile(effectiveGraphPath, graphJson, "utf8");
       }
       if (options.secrets !== undefined) {
-        effectiveSecretsPath = join(tempDir, "secrets.json");
-        stagedSecretsPath = effectiveSecretsPath;
+        const secretsFileName = "secrets.json";
+        effectiveSecretsPath = join(tempDir, secretsFileName);
+        stagedSecretsRelativePath = secretsFileName;
         await writeFile(
           effectiveSecretsPath,
           JSON.stringify(options.secrets),

@@ -990,6 +990,8 @@ process.stdout.write(JSON.stringify({
       (err) => {
         assert.match(err.message, /Incompatible document service endpoint/);
         assert.equal(err.terminationError, undefined);
+        assert.equal(err.terminationUnconfirmed, undefined);
+        assert.equal(err.exitConfirmed, undefined);
         return true;
       }
     );
@@ -1086,7 +1088,7 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
   try {
     const mod = await import(pathToFileURL(modulePath).href);
 
-    // 1. Failed termination (kill throws EPERM): preserves startup error and attaches terminationError.
+    // 1. Failed termination (kill throws EPERM): preserves startup error, attaches terminationUnconfirmed + exitConfirmed.
     const killSignals1 = [];
     let fakeChild1 = null;
     globalThis.__ntMockSpawn = () => {
@@ -1098,6 +1100,7 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
       });
       return fakeChild1;
     };
+    let err1 = null;
     await assert.rejects(
       mod.openSharedDocument({
         file: seedFail,
@@ -1106,18 +1109,32 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
         binary: fakeBin
       }),
       (err) => {
+        err1 = err;
         assert.match(err.message, /Incompatible document service endpoint/);
         assert.match(err.message, /child termination unconfirmed/);
         assert.match(err.message, /kill EPERM/);
         assert.match(err.cause?.message ?? "", /Incompatible document service endpoint/);
         assert.match(err.terminationError?.message ?? "", /kill EPERM/);
+        assert.equal(err.terminationUnconfirmed, true);
+        assert.ok(err.exitConfirmed instanceof Promise);
         return true;
       }
     );
     assert.deepEqual(killSignals1, ["SIGTERM", "SIGKILL"]);
+    let err1Exited = false;
+    const err1ExitWatcher = err1.exitConfirmed.then((info) => {
+      err1Exited = true;
+      return info;
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(err1Exited, false, "exitConfirmed must remain pending while child is alive");
+    fakeChild1.exitCode = 0;
+    fakeChild1.emit("exit", 0, null);
+    assert.deepEqual(await err1ExitWatcher, { code: 0, signal: null });
+    assert.equal(err1Exited, true);
 
     // 2. Timed-out termination on a private child: stdin close -> SIGTERM -> SIGKILL -> deadline timeout
-    //    surfaces alongside startup error and holds session slot until child eventually exits.
+    //    surfaces alongside startup error, attaches terminationUnconfirmed + exitConfirmed, and holds session slot until exit.
     const killSignals2 = [];
     let stdinEnded = false;
     let fakeChild2 = null;
@@ -1153,14 +1170,26 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
     assert.deepEqual(killSignals2, ["SIGTERM", "SIGKILL"]);
     t.mock.timers.tick(10_000);
 
+    let err2 = null;
     await assert.rejects(pending, (err) => {
+      err2 = err;
       assert.match(err.message, /Incompatible document service endpoint/);
       assert.match(err.message, /child termination unconfirmed/);
       assert.match(err.message, /Service timeout/);
       assert.match(err.cause?.message ?? "", /Incompatible document service endpoint/);
       assert.match(err.terminationError?.message ?? "", /Service timeout/);
+      assert.equal(err.terminationUnconfirmed, true);
+      assert.ok(err.exitConfirmed instanceof Promise);
       return true;
     });
+
+    let err2Exited = false;
+    const err2ExitWatcher = err2.exitConfirmed.then((info) => {
+      err2Exited = true;
+      return info;
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(err2Exited, false, "exitConfirmed must remain pending until child actually exits");
 
     // While child exit remains unconfirmed, retrying openDocument on the same seed rejects instead of spawning a second child.
     let spawnCount = 0;
@@ -1176,13 +1205,82 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
         shared: false,
         binary: fakeBin
       }),
-      /child termination unconfirmed/
+      (err) => {
+        assert.match(err.message, /child termination unconfirmed/);
+        assert.equal(err.terminationUnconfirmed, true);
+        assert.equal(err.exitConfirmed, err2.exitConfirmed);
+        return true;
+      }
     );
     assert.equal(spawnCount, 0);
+    assert.equal(err2Exited, false);
 
-    // Emit late exit to clear the session entry cleanly.
+    // Emit late exit to resolve exitConfirmed and clear the session entry cleanly.
     fakeChild2.exitCode = 0;
     fakeChild2.emit("exit", 0, null);
+    assert.deepEqual(await err2ExitWatcher, { code: 0, signal: null });
+    assert.equal(err2Exited, true);
+
+    // 3. Unconfirmed termination during handle.release(): attaches terminationUnconfirmed + exitConfirmed
+    //    and resolves exitConfirmed when the child later closes.
+    t.mock.timers.reset();
+    let fakeChild3 = null;
+    globalThis.__ntMockSpawn = () => {
+      const child = new EventEmitter();
+      child.pid = 99_998;
+      child.exitCode = null;
+      child.signalCode = null;
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.unref = () => {};
+      child.kill = () => {
+        const err = new Error("kill EPERM");
+        err.code = "EPERM";
+        throw err;
+      };
+      child.stdin.resume();
+      process.nextTick(() => {
+        child.stdout.write(
+          JSON.stringify({
+            service: "nodetool-document-service",
+            protocolVersion: 2,
+            kind: "timeline",
+            port: 4322,
+            token: "good-proto",
+            persistent: true
+          }) + "\n"
+        );
+      });
+      fakeChild3 = child;
+      return child;
+    };
+    const handle3 = await mod.openDocument({
+      file: seedTimeout,
+      kind: "timeline",
+      state: join(dir, "state-release-fail"),
+      shared: false,
+      binary: fakeBin
+    });
+    let releaseErr = null;
+    await assert.rejects(handle3.release(), (err) => {
+      releaseErr = err;
+      assert.match(err.message, /kill EPERM/);
+      assert.equal(err.terminationUnconfirmed, true);
+      assert.ok(err.exitConfirmed instanceof Promise);
+      return true;
+    });
+    let err3Closed = false;
+    const err3Watcher = releaseErr.exitConfirmed.then((info) => {
+      err3Closed = true;
+      return info;
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(err3Closed, false);
+    fakeChild3.exitCode = 0;
+    fakeChild3.emit("close", 0, null);
+    assert.deepEqual(await err3Watcher, { code: 0, signal: null });
+    assert.equal(err3Closed, true);
   } finally {
     t.mock.timers.reset();
     if (prevMockSpawn === undefined) delete globalThis.__ntMockSpawn;
