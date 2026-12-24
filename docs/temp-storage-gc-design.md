@@ -123,7 +123,7 @@ carries an `asset_id` and that asset row exists. Leave refs without an
 Call the sweep from the 6-hour `runHistoryCleanup` timer in
 `packages/websocket/src/server.ts`, through a new function in
 `packages/websocket/src/storage-retention.ts`. The temp adapter comes from
-`getTempAdapter()` (`packages/websocket/src/lib/storage.ts`). Run one pass at
+`getTempAdapter()` (`packages/asset-services/src/storage.ts`). Run one pass at
 startup, like the history cleanup. Log a failure and continue. A sweep error
 must not stop the server.
 
