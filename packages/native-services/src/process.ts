@@ -22,7 +22,6 @@ import {
   posix as posixPath,
   relative,
   resolve,
-  sep,
   win32 as win32Path
 } from "node:path";
 
@@ -1113,7 +1112,8 @@ function resolveContainedPriorityFile(dirPath: string, entry: string): Validated
   if (
     rel.length === 0 ||
     rel === ".." ||
-    rel.startsWith(`..${sep}`) ||
+    rel.startsWith("../") ||
+    rel.startsWith("..\\") ||
     isAbsolute(rel)
   ) {
     throw new RangeError("priorityFiles entry escapes the staging directory");
