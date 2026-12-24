@@ -76,7 +76,16 @@ struct ProductionCandidateResultAudioWordsItem;
 struct ProductionCandidateResultAudio;
 struct ProductionCandidateResult;
 struct StoryboardShotKeyframe;
-struct StoryboardShotStillModel;
+struct ClipComposition;
+struct StoryboardShotClipTake;
+struct StoryboardShotClipCoversItem;
+struct StoryboardShotClip;
+struct ClipEditMarkStroke;
+struct ClipEditMarkNote;
+struct ClipEditModel;
+struct ClipEditRun;
+struct ClipEdit;
+struct TakeNote;
 struct ProductionSpeechBindingVoice;
 struct ProductionSpeechBinding;
 struct ProductionReferenceBinding;
@@ -118,7 +127,16 @@ struct PatchStoryboardInputDocumentScreenplayShotsItemKeyframeProductionResultAu
 struct PatchStoryboardInputDocumentScreenplayShotsItemKeyframeProductionResultAudio;
 struct PatchStoryboardInputDocumentScreenplayShotsItemKeyframeProductionResult;
 struct PatchStoryboardInputDocumentScreenplayShotsItemKeyframe;
-struct PatchStoryboardInputDocumentScreenplayShotsItemStillModel;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipComposedFrom;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipTake;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipCoversItem;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClip;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemStroke;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemNote;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemModel;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemRun;
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItem;
+struct PatchStoryboardInputDocumentScreenplayShotsItemTakeNotesItem;
 struct PatchStoryboardInputDocumentScreenplayShotsItemProductionSpeechBindingVoice;
 struct PatchStoryboardInputDocumentScreenplayShotsItemProductionSpeechBinding;
 struct PatchStoryboardInputDocumentScreenplayShotsItemProductionReferenceBindingsItem;
@@ -261,6 +279,30 @@ enum class ProductionCandidateResultAudioWordsItemCue {
 };
 std::string_view toJsonString(ProductionCandidateResultAudioWordsItemCue value) noexcept;
 std::optional<ProductionCandidateResultAudioWordsItemCue> fromJsonString_ProductionCandidateResultAudioWordsItemCue(std::string_view value) noexcept;
+
+enum class ClipEditStatus {
+    Open,
+    Rendering,
+    Ready,
+    Kept,
+    Failed,
+};
+std::string_view toJsonString(ClipEditStatus value) noexcept;
+std::optional<ClipEditStatus> fromJsonString_ClipEditStatus(std::string_view value) noexcept;
+
+enum class ClipEditCreatedBy {
+    User,
+    Agent,
+};
+std::string_view toJsonString(ClipEditCreatedBy value) noexcept;
+std::optional<ClipEditCreatedBy> fromJsonString_ClipEditCreatedBy(std::string_view value) noexcept;
+
+enum class TakeNoteCreatedBy {
+    User,
+    Agent,
+};
+std::string_view toJsonString(TakeNoteCreatedBy value) noexcept;
+std::optional<TakeNoteCreatedBy> fromJsonString_TakeNoteCreatedBy(std::string_view value) noexcept;
 
 enum class StoryboardShotDurationSource {
     Audio,
@@ -637,7 +679,98 @@ struct StoryboardShotKeyframe {
     bool operator==(const StoryboardShotKeyframe&) const = default;
 };
 
-struct StoryboardShotStillModel {
+struct ClipComposition {
+    std::string base_asset_id{};
+    std::vector<std::string> edit_ids{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_base_asset_id = 0;
+    static constexpr std::size_t kOmitted_edit_ids = 1;
+    std::bitset<2> omittedFields_{};
+
+    bool operator==(const ClipComposition&) const = default;
+};
+
+struct StoryboardShotClipTake {
+    std::string id{};
+    std::string from_asset_id{};
+    std::vector<std::string> note_ids{};
+    std::optional<std::string> still_asset_id{};
+    std::string direction{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_from_asset_id = 1;
+    static constexpr std::size_t kOmitted_note_ids = 2;
+    static constexpr std::size_t kOmitted_direction = 3;
+    std::bitset<4> omittedFields_{};
+
+    bool operator==(const StoryboardShotClipTake&) const = default;
+};
+
+struct StoryboardShotClipCoversItem {
+    std::string shot_id{};
+    double start_seconds{};
+    double end_seconds{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_shot_id = 0;
+    static constexpr std::size_t kOmitted_start_seconds = 1;
+    static constexpr std::size_t kOmitted_end_seconds = 2;
+    std::bitset<3> omittedFields_{};
+
+    bool operator==(const StoryboardShotClipCoversItem&) const = default;
+};
+
+struct StoryboardShotClip {
+    std::optional<std::string> candidateId{};
+    std::optional<std::string> batchId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::string> variationId{};
+    std::optional<int64_t> variationIndex{};
+    std::optional<ProductionGenerationSnapshot> productionSnapshot{};
+    std::optional<ProductionCandidateResult> productionResult{};
+    std::string type{};
+    std::optional<std::string> uri{};
+    std::optional<Nullable<std::string>> asset_id{};
+    std::optional<ClipComposition> composed_from{};
+    std::optional<StoryboardShotClipTake> take{};
+    std::optional<std::vector<StoryboardShotClipCoversItem>> covers{};
+    std::optional<bool> waits_for_pick{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_type = 0;
+    std::bitset<1> omittedFields_{};
+
+    bool operator==(const StoryboardShotClip&) const = default;
+};
+
+struct ClipEditMarkStroke {
+    std::string kind{};
+    std::vector<std::array<double, 2>> points{};
+    std::optional<std::string> text{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_points = 1;
+    std::bitset<2> omittedFields_{};
+
+    bool operator==(const ClipEditMarkStroke&) const = default;
+};
+
+struct ClipEditMarkNote {
+    std::string kind{};
+    double x{};
+    double y{};
+    std::string text{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_x = 1;
+    static constexpr std::size_t kOmitted_y = 2;
+    static constexpr std::size_t kOmitted_text = 3;
+    std::bitset<4> omittedFields_{};
+
+    bool operator==(const ClipEditMarkNote&) const = default;
+};
+
+using ClipEditMark = std::variant<ClipEditMarkStroke, ClipEditMarkNote, OpaqueJson>;
+
+struct ClipEditModel {
     std::string id{};
     std::string provider{};
     std::optional<std::string> name{};
@@ -646,7 +779,81 @@ struct StoryboardShotStillModel {
     static constexpr std::size_t kOmitted_provider = 1;
     std::bitset<2> omittedFields_{};
 
-    bool operator==(const StoryboardShotStillModel&) const = default;
+    bool operator==(const ClipEditModel&) const = default;
+};
+
+struct ClipEditRun {
+    std::string request_id{};
+    std::string started_at{};
+    std::optional<std::string> source_asset_id{};
+    std::vector<std::string> source_edit_ids{};
+    double slice_seconds{};
+    double offset_seconds{};
+    double range_seconds{};
+    std::optional<std::string> raw_asset_id{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_request_id = 0;
+    static constexpr std::size_t kOmitted_started_at = 1;
+    static constexpr std::size_t kOmitted_source_edit_ids = 2;
+    static constexpr std::size_t kOmitted_slice_seconds = 3;
+    static constexpr std::size_t kOmitted_offset_seconds = 4;
+    static constexpr std::size_t kOmitted_range_seconds = 5;
+    std::bitset<6> omittedFields_{};
+
+    bool operator==(const ClipEditRun&) const = default;
+};
+
+struct ClipEdit {
+    std::string id{};
+    std::string base_asset_id{};
+    double start_seconds{};
+    double end_seconds{};
+    double frame_seconds{};
+    std::string comment{};
+    std::vector<ClipEditMark> marks{};
+    std::optional<std::string> instruction{};
+    std::optional<Nullable<std::string>> frame_asset_id{};
+    std::optional<bool> send_frame{};
+    std::optional<ClipEditModel> model{};
+    std::optional<std::string> source_asset_id{};
+    std::optional<Nullable<std::string>> result_asset_id{};
+    ClipEditStatus status{};
+    std::optional<std::string> failure_reason{};
+    std::optional<std::vector<std::string>> source_edit_ids{};
+    std::optional<ClipEditRun> run{};
+    ClipEditCreatedBy created_by{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_base_asset_id = 1;
+    static constexpr std::size_t kOmitted_start_seconds = 2;
+    static constexpr std::size_t kOmitted_end_seconds = 3;
+    static constexpr std::size_t kOmitted_frame_seconds = 4;
+    static constexpr std::size_t kOmitted_comment = 5;
+    static constexpr std::size_t kOmitted_marks = 6;
+    static constexpr std::size_t kOmitted_status = 7;
+    static constexpr std::size_t kOmitted_created_by = 8;
+    std::bitset<9> omittedFields_{};
+
+    bool operator==(const ClipEdit&) const = default;
+};
+
+struct TakeNote {
+    std::string id{};
+    std::string take_asset_id{};
+    double seconds{};
+    std::string text{};
+    std::vector<ClipEditMark> marks{};
+    TakeNoteCreatedBy created_by{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_take_asset_id = 1;
+    static constexpr std::size_t kOmitted_seconds = 2;
+    static constexpr std::size_t kOmitted_text = 3;
+    static constexpr std::size_t kOmitted_marks = 4;
+    static constexpr std::size_t kOmitted_created_by = 5;
+    std::bitset<6> omittedFields_{};
+
+    bool operator==(const TakeNote&) const = default;
 };
 
 struct ProductionSpeechBindingVoice {
@@ -755,11 +962,13 @@ struct StoryboardShot {
     std::optional<StoryboardShotGraphics> graphics{};
     std::optional<double> duration_seconds{};
     std::optional<Nullable<StoryboardShotKeyframe>> keyframe{};
-    std::optional<Nullable<StoryboardShotKeyframe>> clip{};
+    std::optional<Nullable<StoryboardShotClip>> clip{};
     std::optional<std::vector<StoryboardShotKeyframe>> keyframe_versions{};
-    std::optional<std::vector<StoryboardShotKeyframe>> clip_versions{};
-    std::optional<StoryboardShotStillModel> still_model{};
-    std::optional<StoryboardShotStillModel> clip_model{};
+    std::optional<std::vector<StoryboardShotClip>> clip_versions{};
+    std::optional<std::vector<ClipEdit>> clip_edits{};
+    std::optional<std::vector<TakeNote>> take_notes{};
+    std::optional<ClipEditModel> still_model{};
+    std::optional<ClipEditModel> clip_model{};
     std::optional<std::vector<std::string>> script_line_ids{};
     std::optional<std::string> script_text_snapshot{};
     std::optional<StoryboardShotDurationSource> duration_source{};
@@ -1314,7 +1523,94 @@ struct PatchStoryboardInputDocumentScreenplayShotsItemKeyframe {
     bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemKeyframe&) const = default;
 };
 
-struct PatchStoryboardInputDocumentScreenplayShotsItemStillModel {
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipComposedFrom {
+    std::string base_asset_id{};
+    std::vector<std::string> edit_ids{};
+    static constexpr std::size_t kOmitted_base_asset_id = 0;
+    static constexpr std::size_t kOmitted_edit_ids = 1;
+    std::bitset<2> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipComposedFrom&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipTake {
+    std::string id{};
+    std::string from_asset_id{};
+    std::vector<std::string> note_ids{};
+    std::optional<std::string> still_asset_id{};
+    std::string direction{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_from_asset_id = 1;
+    static constexpr std::size_t kOmitted_note_ids = 2;
+    static constexpr std::size_t kOmitted_direction = 3;
+    std::bitset<4> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipTake&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipCoversItem {
+    std::string shot_id{};
+    double start_seconds{};
+    double end_seconds{};
+    static constexpr std::size_t kOmitted_shot_id = 0;
+    static constexpr std::size_t kOmitted_start_seconds = 1;
+    static constexpr std::size_t kOmitted_end_seconds = 2;
+    std::bitset<3> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipCoversItem&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClip {
+    std::optional<std::string> candidateId{};
+    std::optional<std::string> batchId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::string> variationId{};
+    std::optional<int64_t> variationIndex{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemKeyframeProductionSnapshot> productionSnapshot{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemKeyframeProductionResult> productionResult{};
+    std::string type{};
+    std::optional<std::string> uri{};
+    std::optional<Nullable<std::string>> asset_id{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemClipComposedFrom> composed_from{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemClipTake> take{};
+    std::optional<std::vector<PatchStoryboardInputDocumentScreenplayShotsItemClipCoversItem>> covers{};
+    std::optional<bool> waits_for_pick{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_type = 0;
+    std::bitset<1> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClip&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemStroke {
+    std::string kind{};
+    std::vector<std::array<double, 2>> points{};
+    std::optional<std::string> text{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_points = 1;
+    std::bitset<2> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemStroke&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemNote {
+    std::string kind{};
+    double x{};
+    double y{};
+    std::string text{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_x = 1;
+    static constexpr std::size_t kOmitted_y = 2;
+    static constexpr std::size_t kOmitted_text = 3;
+    std::bitset<4> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemNote&) const = default;
+};
+
+using PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItem = std::variant<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemStroke, PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItemNote, OpaqueJson>;
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemModel {
     std::string id{};
     std::string provider{};
     std::optional<std::string> name{};
@@ -1322,7 +1618,81 @@ struct PatchStoryboardInputDocumentScreenplayShotsItemStillModel {
     static constexpr std::size_t kOmitted_provider = 1;
     std::bitset<2> omittedFields_{};
 
-    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemStillModel&) const = default;
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemModel&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemRun {
+    std::string request_id{};
+    std::string started_at{};
+    std::optional<std::string> source_asset_id{};
+    std::vector<std::string> source_edit_ids{};
+    double slice_seconds{};
+    double offset_seconds{};
+    double range_seconds{};
+    std::optional<std::string> raw_asset_id{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_request_id = 0;
+    static constexpr std::size_t kOmitted_started_at = 1;
+    static constexpr std::size_t kOmitted_source_edit_ids = 2;
+    static constexpr std::size_t kOmitted_slice_seconds = 3;
+    static constexpr std::size_t kOmitted_offset_seconds = 4;
+    static constexpr std::size_t kOmitted_range_seconds = 5;
+    std::bitset<6> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemRun&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItem {
+    std::string id{};
+    std::string base_asset_id{};
+    double start_seconds{};
+    double end_seconds{};
+    double frame_seconds{};
+    std::string comment{};
+    std::vector<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItem> marks{};
+    std::optional<std::string> instruction{};
+    std::optional<Nullable<std::string>> frame_asset_id{};
+    std::optional<bool> send_frame{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemModel> model{};
+    std::optional<std::string> source_asset_id{};
+    std::optional<Nullable<std::string>> result_asset_id{};
+    ClipEditStatus status{};
+    std::optional<std::string> failure_reason{};
+    std::optional<std::vector<std::string>> source_edit_ids{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemRun> run{};
+    ClipEditCreatedBy created_by{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_base_asset_id = 1;
+    static constexpr std::size_t kOmitted_start_seconds = 2;
+    static constexpr std::size_t kOmitted_end_seconds = 3;
+    static constexpr std::size_t kOmitted_frame_seconds = 4;
+    static constexpr std::size_t kOmitted_comment = 5;
+    static constexpr std::size_t kOmitted_marks = 6;
+    static constexpr std::size_t kOmitted_status = 7;
+    static constexpr std::size_t kOmitted_created_by = 8;
+    std::bitset<9> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItem&) const = default;
+};
+
+struct PatchStoryboardInputDocumentScreenplayShotsItemTakeNotesItem {
+    std::string id{};
+    std::string take_asset_id{};
+    double seconds{};
+    std::string text{};
+    std::vector<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemMarksItem> marks{};
+    TakeNoteCreatedBy created_by{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_take_asset_id = 1;
+    static constexpr std::size_t kOmitted_seconds = 2;
+    static constexpr std::size_t kOmitted_text = 3;
+    static constexpr std::size_t kOmitted_marks = 4;
+    static constexpr std::size_t kOmitted_created_by = 5;
+    std::bitset<6> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentScreenplayShotsItemTakeNotesItem&) const = default;
 };
 
 struct PatchStoryboardInputDocumentScreenplayShotsItemProductionSpeechBindingVoice {
@@ -1430,11 +1800,13 @@ struct PatchStoryboardInputDocumentScreenplayShotsItem {
     std::optional<PatchStoryboardInputDocumentScreenplayShotsItemGraphics> graphics{};
     std::optional<double> duration_seconds{};
     std::optional<Nullable<PatchStoryboardInputDocumentScreenplayShotsItemKeyframe>> keyframe{};
-    std::optional<Nullable<PatchStoryboardInputDocumentScreenplayShotsItemKeyframe>> clip{};
+    std::optional<Nullable<PatchStoryboardInputDocumentScreenplayShotsItemClip>> clip{};
     std::optional<std::vector<PatchStoryboardInputDocumentScreenplayShotsItemKeyframe>> keyframe_versions{};
-    std::optional<std::vector<PatchStoryboardInputDocumentScreenplayShotsItemKeyframe>> clip_versions{};
-    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemStillModel> still_model{};
-    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemStillModel> clip_model{};
+    std::optional<std::vector<PatchStoryboardInputDocumentScreenplayShotsItemClip>> clip_versions{};
+    std::optional<std::vector<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItem>> clip_edits{};
+    std::optional<std::vector<PatchStoryboardInputDocumentScreenplayShotsItemTakeNotesItem>> take_notes{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemModel> still_model{};
+    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemClipEditsItemModel> clip_model{};
     std::optional<std::vector<std::string>> script_line_ids{};
     std::optional<std::string> script_text_snapshot{};
     std::optional<StoryboardShotDurationSource> duration_source{};
