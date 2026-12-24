@@ -1,0 +1,65 @@
+{
+  "name": "@nodetool-ai/native-services",
+  "version": "0.8.21",
+  "description": "Zero-dependency catalog, locator, and one-shot process primitives for NodeTool native service binaries",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./catalog": {
+      "nodetool-dev": "./src/catalog.ts",
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
+    },
+    "./locator": {
+      "nodetool-dev": "./src/locator.ts",
+      "types": "./dist/locator.d.ts",
+      "import": "./dist/locator.js",
+      "default": "./dist/locator.js"
+    },
+    "./process": {
+      "nodetool-dev": "./src/process.ts",
+      "types": "./dist/process.d.ts",
+      "import": "./dist/process.js",
+      "default": "./dist/process.js"
+    },
+    "./catalog.json": "./catalog.json",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "typecheck": "node ../../scripts/run-tsc.mjs --noEmit",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "clean": "node -e \"import('node:fs').then(fs => { fs.rmSync('dist', { recursive: true, force: true }); fs.rmSync('tsconfig.tsbuildinfo', { force: true }); })\""
+  },
+  "devDependencies": {
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nodetool-ai/nodetool.git",
+    "directory": "packages/native-services"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "catalog.json",
+    "README.md"
+  ]
+}
