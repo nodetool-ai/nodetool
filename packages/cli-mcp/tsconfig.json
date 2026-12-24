@@ -35,6 +35,9 @@
       "path": "../daemon-client"
     },
     {
+      "path": "../native-services"
+    },
+    {
       "path": "../core-nodes"
     },
     {

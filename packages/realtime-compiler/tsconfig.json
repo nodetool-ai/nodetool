@@ -2,5 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist" },
   "include": ["src"],
-  "references": [{ "path": "../daemon-client" }, { "path": "../protocol" }]
+  "references": [
+    { "path": "../daemon-client" },
+    { "path": "../native-services" },
+    { "path": "../protocol" }
+  ]
 }

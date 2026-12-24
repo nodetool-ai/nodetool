@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,6 +12,9 @@ import {
   graphRunnerGuestBundle,
   isSupportedNativeRuntimePlatform,
   nativeRuntimePlatformPackageName,
+  resolveDocumentService,
+  resolveGraphRunnerRuntime,
+  resolveGraphRunnerService,
   SUPPORTED_NATIVE_RUNTIME_PLATFORMS
 } from "../src/index.js";
 
@@ -260,6 +263,201 @@ describe("native-runtime binary and guest locators", () => {
       expect(JSON.parse(stdout.trim())).toEqual({
         platforms: manifestPlatforms,
         ok: true
+      });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("PR2: resolveGraphRunnerService and resolveDocumentService return typed ResolvedService results", () => {
+    const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
+    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const runner = `${pkgDir}/bin/nodetool-graph-runner`;
+    const docSvc = `${pkgDir}/bin/timeline-document-service`;
+    const guest = `${hostDir}/modules/guest.js`;
+    const guestAssets = `${hostDir}/modules/guest.assets`;
+    const manifests: Record<string, string> = {
+      [`${hostDir}/package.json`]: JSON.stringify({
+        name: "@nodetool-ai/native-runtime",
+        version: "0.8.21"
+      }),
+      [`${pkgDir}/package.json`]: JSON.stringify({
+        name: "@nodetool-ai/native-runtime-linux-x64",
+        version: "0.8.21",
+        protocolVersion: 2
+      })
+    };
+    const files = new Set<string>([
+      runner,
+      docSvc,
+      guest,
+      `${hostDir}/package.json`,
+      `${pkgDir}/package.json`
+    ]);
+    const dirs = new Set<string>([guestAssets]);
+
+    const commonOpts = {
+      platform: "linux" as const,
+      arch: "x64",
+      env: {},
+      execPath: "/usr/bin/node",
+      packageRoot: hostDir,
+      expectedVersion: "0.8.21",
+      isFile: (p: string) => files.has(p),
+      isDirectory: (p: string) => dirs.has(p),
+      isExecutable: (p: string) => p === runner || p === docSvc,
+      readFile: (p: string) => {
+        const text = manifests[p];
+        if (text === undefined) {
+          throw new Error(`ENOENT: ${p}`);
+        }
+        return text;
+      },
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null
+    };
+
+    const foundRunner = resolveGraphRunnerService(undefined, commonOpts);
+    expect(foundRunner).toEqual({
+      status: "found",
+      service: "nodetool-graph-runner",
+      source: "npm-package",
+      executable: runner,
+      installationRoot: pkgDir,
+      version: "0.8.21",
+      protocolVersion: 2,
+      assets: {
+        guestBundle: guest,
+        guestAssets
+      }
+    });
+
+    const foundDoc = resolveDocumentService(undefined, commonOpts);
+    expect(foundDoc).toEqual({
+      status: "found",
+      service: "timeline-document-service",
+      source: "npm-package",
+      executable: docSvc,
+      installationRoot: pkgDir,
+      version: "0.8.21",
+      protocolVersion: 2,
+      assets: {}
+    });
+
+    // Missing companion guestAssets returns invalid (no silent fallthrough)
+    dirs.clear();
+    const missingAssets = resolveGraphRunnerService(undefined, commonOpts);
+    expect(missingAssets.status).toBe("invalid");
+    if (missingAssets.status === "invalid") {
+      expect(missingAssets.reason).toBe("missing_asset");
+    }
+
+    // Host vs platform version mismatch is rejected coherently across helpers
+    dirs.add(guestAssets);
+    manifests[`${hostDir}/package.json`] = JSON.stringify({
+      name: "@nodetool-ai/native-runtime",
+      version: "0.8.20"
+    });
+    const mismatched = resolveGraphRunnerService(undefined, commonOpts);
+    expect(mismatched.status).toBe("invalid");
+    if (mismatched.status === "invalid") {
+      expect(mismatched.reason).toBe("version_mismatch");
+    }
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: hostDir,
+        expectedVersion: "0.8.21",
+        exists: (p) => files.has(p) || dirs.has(p),
+        readFile: commonOpts.readFile,
+        resolvePackageDir: commonOpts.resolvePackageDir
+      })
+    ).toBeNull();
+    expect(
+      resolveGraphRunnerRuntime({
+        locatorOptions: {
+          platform: "linux",
+          arch: "x64",
+          env: {},
+          execPath: "/usr/bin/node",
+          packageRoot: hostDir,
+          expectedVersion: "0.8.21",
+          readFile: commonOpts.readFile,
+          resolvePackageDir: commonOpts.resolvePackageDir
+        }
+      })
+    ).toEqual({ binary: null, guestBundle: null });
+
+    // Unsupported target returns unavailable/unsupported_target
+    const unsupported = resolveDocumentService(undefined, {
+      ...commonOpts,
+      platform: "linux",
+      arch: "arm64"
+    });
+    expect(unsupported.status).toBe("unavailable");
+    if (unsupported.status === "unavailable") {
+      expect(unsupported.reason).toBe("unsupported_target");
+    }
+  });
+
+  it("PR2: extracted single-file server.mjs inlines catalog.json with zero disk reads and no bogus parent-dir guest lookup", async () => {
+    const esbuild = await import("esbuild");
+    const bundled = await esbuild.build({
+      entryPoints: [join(PACKAGE_ROOT, "src", "index.ts")],
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      target: "node20",
+      write: false,
+      metafile: true
+    });
+    const code = bundled.outputFiles[0].text;
+    const inputs = Object.keys(bundled.metafile.inputs).map((file) =>
+      file.replaceAll("\\", "/")
+    );
+    expect(
+      inputs.some((file) =>
+        /(?:^|\/)(?:@nodetool-ai\/)?native-services\/catalog\.json$/.test(file)
+      )
+    ).toBe(true);
+    expect(code).not.toMatch(/readFileSync\([^)]*catalog\.json/);
+    expect(code).not.toMatch(/import\s+[^;]*catalog\.json/);
+
+    const tempDir = await mkdtemp(join(tmpdir(), "native-runtime-extracted-"));
+    try {
+      const backendDir = join(tempDir, "backend");
+      const decoyModulesDir = join(tempDir, "modules");
+      await mkdir(backendDir, { recursive: true });
+      await mkdir(decoyModulesDir, { recursive: true });
+      const decoyGuest = join(decoyModulesDir, "guest.js");
+      await writeFile(decoyGuest, "// decoy parent-dir guest\n", "utf8");
+      const explicitGuest = join(tempDir, "explicit-guest.js");
+      await writeFile(explicitGuest, "// explicit guest\n", "utf8");
+      const bundlePath = join(backendDir, "server.mjs");
+      await writeFile(bundlePath, code, "utf8");
+
+      const { stdout } = await execFileAsync(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `
+        const mod = await import(${JSON.stringify(pathToFileURL(bundlePath).href)});
+        const cleanEnv = { PATH: process.env.PATH };
+        console.log(JSON.stringify({
+          platforms: mod.SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
+          decoyGuest: mod.graphRunnerGuestBundle(undefined, { env: cleanEnv, execPath: "/nonexistent/node" }),
+          explicitGuest: mod.graphRunnerGuestBundle(undefined, { env: { ...cleanEnv, NODETOOL_GUEST_BUNDLE: ${JSON.stringify(explicitGuest)} }, execPath: "/nonexistent/node" }),
+          docUnavailable: mod.resolveDocumentService(undefined, { env: cleanEnv, platform: "linux", arch: "arm64" }).status
+        }));
+        `
+      ]);
+      expect(JSON.parse(stdout.trim())).toEqual({
+        platforms: ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"],
+        decoyGuest: null,
+        explicitGuest,
+        docUnavailable: "unavailable"
       });
     } finally {
       await rm(tempDir, { recursive: true, force: true });

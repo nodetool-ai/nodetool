@@ -40,7 +40,8 @@
         "scripts/**",
         "tsconfig*.json",
         "package.json",
-        "src/**/*.json"
+        "src/**/*.json",
+        "catalog.json"
       ],
       "outputs": ["dist/**", "tsconfig.tsbuildinfo"]
     },

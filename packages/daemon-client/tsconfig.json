@@ -9,5 +9,10 @@
   ],
   "exclude": [
     "dist"
+  ],
+  "references": [
+    {
+      "path": "../native-services"
+    }
   ]
 }

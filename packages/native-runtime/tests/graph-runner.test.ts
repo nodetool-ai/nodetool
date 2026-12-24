@@ -15,6 +15,7 @@ import {
   parseGraphRunnerLine,
   parseGraphRunnerOutput,
   resolveGraphRunnerRuntime,
+  resolveGraphRunnerSidecarNodeEnv,
   runGraph,
   startGraphRun,
   type GraphRunnerMessage
@@ -543,6 +544,40 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     expect(captured.args).not.toContain("--sidecar-token");
     expect(captured.args).not.toContain("super-secret-sidecar-token");
     expect(captured.token).toBe("super-secret-sidecar-token");
+  });
+
+  it("PR2: propagates explicit NODETOOL_NODE to child env and preserves caller override", async () => {
+    const captureDir = await makeTempDir("native-runtime-node-env-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        nodeEnv: process.env.NODETOOL_NODE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    // 1. Unset NODETOOL_NODE -> automatically populated with current Node process.execPath
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      nodeEnv: process.execPath
+    });
+
+    // 2. Explicit NODETOOL_NODE in caller env -> preserved verbatim
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH, NODETOOL_NODE: "/custom/node-runtime" }
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      nodeEnv: "/custom/node-runtime"
+    });
   });
 
   it("CA6: discovers NODETOOL_DAEMON_PATH in default daemon mode, preserves explicit env override, and omits when noDaemon", async () => {
@@ -1991,5 +2026,85 @@ describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
       noDaemon: true
     });
     expect(runResult.status).toBe("completed");
+  });
+});
+
+describe("PR2: resolveGraphRunnerSidecarNodeEnv", () => {
+  it("resolves process Node, prefers bundled Node, preserves explicit NODETOOL_NODE, and refuses Electron without ELECTRON_RUN_AS_NODE=1", () => {
+    // 1. Explicit NODETOOL_NODE override is preserved
+    expect(
+      resolveGraphRunnerSidecarNodeEnv({ NODETOOL_NODE: " /opt/node/bin/node " })
+    ).toEqual({
+      nodeExecutable: "/opt/node/bin/node",
+      requiresRunAsNode: false
+    });
+
+    // 2. Bundled backend runtime/node takes precedence over execPath
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        { NT_BUNDLED_BACKEND_DIR: "/app/backend" },
+        {
+          platform: "linux",
+          execPath: "/usr/bin/electron",
+          versions: { electron: "42.0.0" },
+          isFile: (p) => p === "/app/backend/runtime/node",
+          isExecutable: (p) => p === "/app/backend/runtime/node"
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/app/backend/runtime/node",
+      requiresRunAsNode: false
+    });
+
+    // 3. Electron without ELECTRON_RUN_AS_NODE=1 is refused
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        {},
+        {
+          platform: "darwin",
+          execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          versions: { electron: "42.0.0" },
+          isFile: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).toEqual({
+      nodeExecutable: null,
+      requiresRunAsNode: false
+    });
+
+    // 4. Electron with ELECTRON_RUN_AS_NODE=1 is allowed and flags requiresRunAsNode
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        { ELECTRON_RUN_AS_NODE: "1" },
+        {
+          platform: "darwin",
+          execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          versions: { electron: "42.0.0" },
+          isFile: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+      requiresRunAsNode: true
+    });
+
+    // 5. Standard Node host uses execPath directly
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        {},
+        {
+          platform: "linux",
+          execPath: "/usr/local/bin/node",
+          versions: { node: "24.0.0" },
+          isFile: (p) => p === "/usr/local/bin/node",
+          isExecutable: (p) => p === "/usr/local/bin/node"
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/usr/local/bin/node",
+      requiresRunAsNode: false
+    });
   });
 });

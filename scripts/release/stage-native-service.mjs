@@ -37,15 +37,17 @@ import {
 import { bundleAssetsDir } from "../../native/graph-runner/guest/bundle-assets-build.mjs";
 import { writeGuestNotices } from "../../native/graph-runner/guest/module-build.mjs";
 import { DEFAULT_BUILD_DIRS, DEFAULT_FAMILY_BUILD_DIRS } from "./native-service-notices.mjs";
-import { executablesForTarget, nativeServiceById } from "./native-services.mjs";
+import { executablesForTarget, NATIVE_SERVICES, nativeServiceById, NOTICES_FILE } from "./native-services.mjs";
 
 export { STAGE_MARKER_FILE, swapStagedDirectory, validateStageDir, writeStageMarker };
 
+const DAEMON_SERVICE = nativeServiceById("daemon");
+const NATIVE_RUNTIME_SERVICE = nativeServiceById("native-runtime");
+
 /** Maximum Linux ELF symbol versions allowed per published native service family. */
-export const LINUX_SYMBOL_CEILINGS = Object.freeze({
-  daemon: Object.freeze({ maxGlibc: "2.28", maxGlibcxx: "3.4.25" }),
-  "native-runtime": Object.freeze({ maxGlibc: "2.34", maxGlibcxx: "3.4.29" })
-});
+export const LINUX_SYMBOL_CEILINGS = Object.freeze(
+  Object.fromEntries(NATIVE_SERVICES.map(service => [service.id, service.linuxSymbolCeilings]))
+);
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -125,7 +127,7 @@ const TARGET_SPECS = {
     buildDir: DEFAULT_BUILD_DIRS["graph-runner"],
     target: "nodetool-graph-runner",
     exeBase: "nodetool-graph-runner",
-    osxDeploymentTarget: "15.0",
+    osxDeploymentTarget: NATIVE_RUNTIME_SERVICE.macosMinOs,
     cmakeArgs: () => ["-DBUILD_TESTING=OFF"],
     locate: (buildDir, exe) => [
       path.join(buildDir, exe),
@@ -145,7 +147,7 @@ const TARGET_SPECS = {
     buildDir: DEFAULT_BUILD_DIRS["document-service"],
     target: "timeline-document-service",
     exeBase: "timeline-document-service",
-    osxDeploymentTarget: "15.0",
+    osxDeploymentTarget: NATIVE_RUNTIME_SERVICE.macosMinOs,
     cmakeArgs: () => [
       "-DNT_TIMELINE_DOCUMENT_SERVICE_ONLY=ON",
       "-DNT_TIMELINE_DOCUMENT_SERVICE=ON",
@@ -210,7 +212,7 @@ export function buildTargetCmakeArgs({
     );
   }
   if (platform === "darwin") {
-    configure.push(`-DCMAKE_OSX_DEPLOYMENT_TARGET=${spec.osxDeploymentTarget ?? "11.0"}`);
+    configure.push(`-DCMAKE_OSX_DEPLOYMENT_TARGET=${spec.osxDeploymentTarget ?? DAEMON_SERVICE.macosMinOs}`);
     if (arch) {
       const osxArch = arch === "x64" ? "x86_64" : arch;
       configure.push(`-DCMAKE_OSX_ARCHITECTURES=${osxArch}`);
@@ -324,7 +326,7 @@ export function buildSharedGuestBundle({
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   runner(process.execPath, [path.join(repoRoot, "native/graph-runner/guest/build.mjs"), outFile], { env, cwd: repoRoot });
   const metafilePath = `${outFile}.meta.json`;
-  const noticesPath = path.join(path.dirname(outFile), "THIRD_PARTY_NOTICES.txt");
+  const noticesPath = path.join(path.dirname(outFile), NOTICES_FILE);
   writeGuestNotices({
     metafilePath,
     assetsDir: bundleAssetsDir(outFile),
@@ -511,7 +513,7 @@ export function buildAndStageNativeService({
         platform,
         env,
         expectedArch: arch,
-        maxMinOs: env.NT_MACOS_MAX_MINOS || (service.id === "native-runtime" ? "15.0" : null),
+        maxMinOs: env.NT_MACOS_MAX_MINOS || (service.id === "native-runtime" ? service.macosMinOs : null),
         maxGlibc,
         maxGlibcxx
       });

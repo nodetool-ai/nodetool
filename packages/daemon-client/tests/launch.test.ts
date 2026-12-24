@@ -9,7 +9,8 @@ import {
   daemonPlatformPackageName,
   defaultResolvePackageDirFrom,
   discoverOptionalNativeRuntime,
-  launchDaemon
+  launchDaemon,
+  resolveDaemonService
 } from "../src/launch.js";
 
 const tempDirs: string[] = [];
@@ -513,5 +514,86 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
               : null
       })
     ).toEqual({ PATH: "C:\\Windows\\System32" });
+  });
+});
+
+describe("resolveDaemonService typed locator adapter", () => {
+  it("validates companion assets, expectedVersion, and fail-closed overrides via @nodetool-ai/native-services/locator", () => {
+    const pkgDir = "/nm/@nodetool-ai/daemon-darwin-arm64";
+    const files = new Set<string>([
+      `${pkgDir}/package.json`,
+      `${pkgDir}/bin/nodetool-daemon`,
+      `${pkgDir}/bin/nodetool-migrate`,
+      `${pkgDir}/bin/modules/descriptors.json`,
+      `${pkgDir}/bin/modules/migrate.bin`,
+      "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon",
+      "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-migrate",
+      "/Applications/Nodetool.app/Contents/Resources/daemon/modules/descriptors.json",
+      "/Applications/Nodetool.app/Contents/Resources/daemon/modules/migrate.bin"
+    ]);
+    let manifestText = JSON.stringify({
+      name: "@nodetool-ai/daemon-darwin-arm64",
+      version: "0.8.21"
+    });
+    const baseOpts = {
+      platform: "darwin" as const,
+      arch: "arm64",
+      execPath: "/usr/local/bin/node",
+      env: {},
+      expectedVersion: "0.8.21",
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/daemon-darwin-arm64" ? pkgDir : null,
+      isFile: (p: string) => files.has(p),
+      isExecutable: (p: string) => files.has(p),
+      readFile: (p: string) => {
+        if (p === `${pkgDir}/package.json`) {
+          return manifestText;
+        }
+        throw new Error(`ENOENT: ${p}`);
+      }
+    };
+
+    expect(resolveDaemonService(undefined, baseOpts)).toMatchObject({
+      status: "found",
+      service: "nodetool-daemon",
+      source: "npm-package",
+      executable: `${pkgDir}/bin/nodetool-daemon`,
+      version: "0.8.21",
+      assets: {
+        descriptors: `${pkgDir}/bin/modules/descriptors.json`,
+        migrateBundle: `${pkgDir}/bin/modules/migrate.bin`,
+        migrateBinary: `${pkgDir}/bin/nodetool-migrate`
+      }
+    });
+
+    // Version mismatch returns invalid (never silently falls through to /Applications/Nodetool.app)
+    manifestText = JSON.stringify({
+      name: "@nodetool-ai/daemon-darwin-arm64",
+      version: "0.8.20"
+    });
+    expect(resolveDaemonService(undefined, baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "npm-package",
+      reason: "version_mismatch"
+    });
+
+    // Missing explicit override fails closed without falling through
+    expect(resolveDaemonService("/missing/nodetool-daemon", baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "explicit",
+      reason: "invalid_override"
+    });
+
+    // Missing companion migrate.bin fails closed
+    manifestText = JSON.stringify({
+      name: "@nodetool-ai/daemon-darwin-arm64",
+      version: "0.8.21"
+    });
+    files.delete(`${pkgDir}/bin/modules/migrate.bin`);
+    expect(resolveDaemonService(undefined, baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "npm-package",
+      reason: "missing_asset"
+    });
   });
 });
