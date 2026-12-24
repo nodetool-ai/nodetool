@@ -25,18 +25,235 @@ using Json = nlohmann::json;
 
 namespace {
 
-constexpr std::array<std::string_view, 2> kStrippedDaemonEnvVars{
-    "NODETOOL_SIDECAR_TOKEN",
-    "NODETOOL_SIDECAR_URL",
+constexpr char asciiUpper(char c) noexcept {
+    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+}
+
+bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (asciiUpper(a[i]) != asciiUpper(b[i])) return false;
+    }
+    return true;
+}
+
+bool startsWithIgnoreCaseAscii(std::string_view text, std::string_view prefix) noexcept {
+    if (text.size() < prefix.size()) return false;
+    for (std::size_t i = 0; i < prefix.size(); ++i) {
+        if (asciiUpper(text[i]) != asciiUpper(prefix[i])) return false;
+    }
+    return true;
+}
+
+constexpr bool isAsciiSpace(char c) noexcept {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+std::string_view trimAscii(std::string_view value) noexcept {
+    while (!value.empty() && isAsciiSpace(value.front())) value.remove_prefix(1);
+    while (!value.empty() && isAsciiSpace(value.back())) value.remove_suffix(1);
+    return value;
+}
+
+bool hasSurroundingAsciiWhitespace(std::string_view value) noexcept {
+    return !value.empty() && (isAsciiSpace(value.front()) || isAsciiSpace(value.back()));
+}
+
+// Unified production cold-start daemon environment contract (D3 / F16 / ASTRA-10),
+// matching `DAEMON_COLD_START_ENV_KEYS` in `@nodetool-ai/native-services/process`.
+constexpr auto kAllowedDaemonEnvVars = std::to_array<std::string_view>({
+    // Core OS, user directories, locale, and desktop keyring session
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "XDG_RUNTIME_DIR",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    // TLS certificates, proxy settings, terminal and macOS locale hints
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "NO_COLOR",
+    "__CF_USER_TEXT_ENCODING",
+    // Windows cross-platform compatibility names
+    "SYSTEMROOT",
+    "SystemRoot",
+    "WINDIR",
+    "ComSpec",
+    "COMSPEC",
+    "PATHEXT",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "COMMONPROGRAMFILES",
+    "COMMONPROGRAMFILES(X86)",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "NUMBER_OF_PROCESSORS",
+    "OS",
+    "COMPUTERNAME",
+    "USERNAME",
+    "USERDOMAIN",
+    "USERDOMAIN_ROAMINGPROFILE",
+    "PROCESSOR_ARCHITECTURE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "SYSTEMDRIVE",
+    // NodeTool daemon and durable runtime settings
+    "SECRETS_MASTER_KEY",
+    "NODETOOL_DATA_DIR",
+    "NODETOOL_WORKSPACES_DIR",
+    "PROJECTS_DIR",
+    "VECTORSTORE_DB_PATH",
+    "ASSET_FOLDER",
+    "STORAGE_PATH",
+    "NODETOOL_DISABLE_TRIGGERS",
+    "NODETOOL_LOG_LEVEL",
+    // Validated absolute runtime path overrides (checked by kAbsolutePathDaemonEnvVars)
+    "NODETOOL_SCHEDULER_PATH",
+    "NODETOOL_GRAPH_RUNNER_PATH",
+    "NODETOOL_GRAPH_RUNNER",
+    "NODETOOL_GUEST_BUNDLE",
+    "NODETOOL_DAEMON_PATH",
+    "NODETOOL_NODE",
+    "NT_SIDECAR_SCRIPT",
+    "NT_BUNDLED_BACKEND_DIR",
+    "NODETOOL_FFMPEG_PATH",
+});
+
+constexpr std::array<std::string_view, 1> kAllowedDaemonEnvPrefixes{
+    "LC_",
 };
 
-bool isStrippedDaemonEnvEntry(std::string_view entry) noexcept {
-    const std::size_t eq = entry.find('=');
-    const std::string_view key = eq == std::string_view::npos ? entry : entry.substr(0, eq);
-    for (const std::string_view name : kStrippedDaemonEnvVars) {
-        if (key == name) return true;
+// Runtime executable and asset path overrides requiring validated absolute paths
+// (matching `DAEMON_ABSOLUTE_PATH_ENV_KEYS` in `@nodetool-ai/native-services/process`).
+constexpr auto kAbsolutePathDaemonEnvVars = std::to_array<std::string_view>({
+    "NODETOOL_SCHEDULER_PATH",
+    "NODETOOL_GRAPH_RUNNER_PATH",
+    "NODETOOL_GRAPH_RUNNER",
+    "NODETOOL_GUEST_BUNDLE",
+    "NODETOOL_DAEMON_PATH",
+    "NODETOOL_NODE",
+    "NT_SIDECAR_SCRIPT",
+    "NT_BUNDLED_BACKEND_DIR",
+    "NODETOOL_FFMPEG_PATH",
+});
+
+// Dev, dynamic loader, sanitizer, and test-hook variables gated strictly behind
+// `NODETOOL_DAEMON_ALLOW_DEV_ENV=1` (matching `DAEMON_DEV_LOADER_ENV_KEYS`).
+constexpr auto kDevLoaderDaemonEnvVars = std::to_array<std::string_view>({
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "ASAN_OPTIONS",
+    "UBSAN_OPTIONS",
+    "LSAN_OPTIONS",
+    "TSAN_OPTIONS",
+    "MSAN_OPTIONS",
+    "ASAN_SYMBOLIZER_PATH",
+    "LLVM_SYMBOLIZER_PATH",
+    "NODETOOL_DAEMON_CRASH_RECOVERY_MARKER",
+});
+
+constexpr std::array<std::string_view, 1> kDevLoaderDaemonEnvPrefixes{
+    "NODETOOL_DAEMON_TEST_",
+};
+
+bool isAbsolutePathEnvKey(std::string_view key) noexcept {
+    for (const std::string_view name : kAbsolutePathDaemonEnvVars) {
+        if (equalsIgnoreCaseAscii(key, name)) return true;
     }
     return false;
+}
+
+bool isDevLoaderEnvKey(std::string_view key) noexcept {
+    for (const std::string_view name : kDevLoaderDaemonEnvVars) {
+        if (equalsIgnoreCaseAscii(key, name)) return true;
+    }
+    for (const std::string_view prefix : kDevLoaderDaemonEnvPrefixes) {
+        if (startsWithIgnoreCaseAscii(key, prefix)) return true;
+    }
+    return false;
+}
+
+// Rejects empty values, NUL bytes, leading/trailing whitespace (ASTRA2-18), and
+// non-absolute paths so validation and forwarded values never diverge.
+bool isValidAbsolutePosixPath(std::string_view value) noexcept {
+    if (value.empty() || hasSurroundingAsciiWhitespace(value) || value.find('\0') != std::string_view::npos) {
+        return false;
+    }
+    return value.front() == '/';
+}
+
+bool isAllowedDaemonEnvEntry(std::string_view entry, bool allowDevEnv) noexcept {
+    const std::size_t eq = entry.find('=');
+    if (eq == std::string_view::npos) return false;
+    const std::string_view key = entry.substr(0, eq);
+    const std::string_view value = entry.substr(eq + 1);
+    if (key.empty() || startsWithIgnoreCaseAscii(key, "NODETOOL_SIDECAR_")) return false;
+    if (!allowDevEnv && isDevLoaderEnvKey(key)) return false;
+
+    bool allowed = false;
+    for (const std::string_view name : kAllowedDaemonEnvVars) {
+        if (key == name) {
+            allowed = true;
+            break;
+        }
+    }
+    if (!allowed) {
+        for (const std::string_view prefix : kAllowedDaemonEnvPrefixes) {
+            if (key.starts_with(prefix)) {
+                allowed = true;
+                break;
+            }
+        }
+    }
+    if (!allowed && allowDevEnv) {
+        for (const std::string_view name : kDevLoaderDaemonEnvVars) {
+            if (key == name) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) {
+            for (const std::string_view prefix : kDevLoaderDaemonEnvPrefixes) {
+                if (key.starts_with(prefix)) {
+                    allowed = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!allowed) return false;
+    if (isAbsolutePathEnvKey(key) && !isValidAbsolutePosixPath(value)) return false;
+    return true;
 }
 
 std::vector<std::string> buildDaemonEnvironment() {
@@ -47,9 +264,17 @@ std::vector<std::string> buildDaemonEnvironment() {
     char* const* env = environ;
 #endif
     if (env == nullptr) return out;
+    bool allowDevEnv = false;
     for (char* const* p = env; *p != nullptr; ++p) {
         const std::string_view entry(*p);
-        if (!isStrippedDaemonEnvEntry(entry)) {
+        const std::size_t eq = entry.find('=');
+        if (eq != std::string_view::npos && entry.substr(0, eq) == "NODETOOL_DAEMON_ALLOW_DEV_ENV") {
+            allowDevEnv = trimAscii(entry.substr(eq + 1)) == "1";
+        }
+    }
+    for (char* const* p = env; *p != nullptr; ++p) {
+        const std::string_view entry(*p);
+        if (isAllowedDaemonEnvEntry(entry, allowDevEnv)) {
             out.emplace_back(entry);
         }
     }

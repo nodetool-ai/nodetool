@@ -17,9 +17,10 @@ import {
 import {
   getDefaultUpdateChannel,
   getUpdateChannel,
+  readSettings,
   readSettingsAsync,
 } from "./settings";
-import { isNumber, isObjectLike, isString } from "./typePredicates";
+import { isBoolean, isNumber, isObjectLike, isString } from "./typePredicates";
 import { errorMessage } from "./utils";
 import { isTrustedAppOrigin } from "./windowSecurity";
 
@@ -28,6 +29,8 @@ const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const RELEASES_URL = "https://github.com/nodetool-ai/nodetool/releases";
 const WINDOWS_STOP_RESOURCES_TIMEOUT_MS = 5000;
 const WINDOWS_KILL_GRACE_MS = 500;
+const WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS = 3000;
+const WINDOWS_DAEMON_STATUS_POLL_INTERVAL_MS = 150;
 
 interface CancellableToken {
   cancel(): void;
@@ -1197,6 +1200,26 @@ export interface StopBundledProcessesResult {
   readonly error?: string;
 }
 
+export type InspectedProcessState = "running" | "exited" | "lookup_error";
+
+export interface InspectedProcessInfo {
+  readonly state?: InspectedProcessState;
+  readonly exists: boolean;
+  readonly pid: number;
+  readonly executablePath?: string;
+  readonly creationDate?: string;
+  /** True when OS/CIM inspection itself failed (fails closed on ownership check; never treated as confirmed exit). */
+  readonly lookupFailed?: boolean;
+  readonly error?: string;
+}
+
+export interface GracefulDaemonStopContext {
+  readonly daemonBinary: string;
+  readonly databasePaths: readonly string[];
+  readonly resourcesDir: string;
+  readonly timeoutMs: number;
+}
+
 export interface StopBundledProcessesOptions {
   readonly platform?: NodeJS.Platform;
   readonly isPackaged?: boolean;
@@ -1205,7 +1228,1018 @@ export interface StopBundledProcessesOptions {
   readonly currentPid?: number;
   readonly timeoutMs?: number;
   readonly killGraceMs?: number;
+  readonly daemonStopTimeoutMs?: number;
+  readonly daemonPollIntervalMs?: number;
+  readonly daemonDatabasePaths?: readonly string[];
+  readonly existsSync?: (filePath: string) => boolean;
+  readonly readFileSync?: (filePath: string, encoding: BufferEncoding) => string;
+  readonly canonicalizePath?: (filePath: string) => string;
+  readonly inspectProcess?: (
+    pid: number,
+    timeoutMs: number,
+  ) => Promise<InspectedProcessInfo>;
+  readonly requestGracefulDaemonStop?: (
+    context: GracefulDaemonStopContext,
+  ) => Promise<void>;
   readonly execFile?: typeof execFile;
+}
+
+function resolveBundledDaemonDatabasePaths(
+  env: NodeJS.ProcessEnv,
+  explicitPaths?: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const results: string[] = [];
+  const add = (candidate: string | undefined | null): void => {
+    const trimmed = candidate?.trim();
+    if (!trimmed) {
+      return;
+    }
+    const resolved = path.win32.resolve(trimmed);
+    const key = resolved.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      results.push(resolved);
+    }
+  };
+
+  if (explicitPaths) {
+    for (const candidate of explicitPaths) {
+      add(candidate);
+    }
+    return results;
+  }
+
+  add(env.DB_PATH);
+  try {
+    const settings = readSettings?.();
+    if (isObjectLike(settings) && Array.isArray(settings.vaults)) {
+      for (const entry of settings.vaults) {
+        if (isObjectLike(entry) && isString(entry.dbPath)) {
+          add(entry.dbPath);
+        }
+      }
+    }
+  } catch {
+    // Ignore settings read errors during shutdown.
+  }
+
+  const localAppData = env.LOCALAPPDATA?.trim();
+  if (localAppData) {
+    add(path.win32.join(localAppData, "nodetool", "nodetool.sqlite3"));
+  } else {
+    const userProfile = env.USERPROFILE?.trim();
+    if (userProfile) {
+      add(
+        path.win32.join(
+          userProfile,
+          "AppData",
+          "Local",
+          "nodetool",
+          "nodetool.sqlite3",
+        ),
+      );
+    }
+  }
+
+  return results;
+}
+
+function defaultCanonicalizeWindowsPath(
+  filePath: string,
+  platform: NodeJS.Platform,
+): string {
+  const resolved = path.win32.resolve(filePath);
+  if (platform === "win32" && process.platform === "win32") {
+    try {
+      return path.win32.resolve(fs.realpathSync.native(resolved));
+    } catch {
+      return resolved;
+    }
+  }
+  return resolved;
+}
+
+function isExecutableInsideResourcesDir(
+  executablePath: string | undefined,
+  canonicalResourcesDir: string,
+  canonicalize: (filePath: string) => string,
+): boolean {
+  const trimmed = executablePath?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const canonicalExe = canonicalize(trimmed);
+  const normalizedPrefix = `${canonicalResourcesDir.replace(/[\\/]+$/, "")}\\`.toLowerCase();
+  return canonicalExe.toLowerCase().startsWith(normalizedPrefix);
+}
+
+interface BoundedDaemonCliResult {
+  readonly ok: boolean;
+  readonly notRunning: boolean;
+  readonly timedOut: boolean;
+  readonly stdout: string;
+  readonly error?: string;
+}
+
+function runBoundedDaemonCli(
+  execFileImpl: typeof execFile,
+  daemonBinary: string,
+  args: readonly string[],
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv,
+): Promise<BoundedDaemonCliResult> {
+  return new Promise<BoundedDaemonCliResult>((resolve) => {
+    let settled = false;
+    let child: ReturnType<typeof execFile> | undefined;
+    let timer: NodeJS.Timeout | undefined;
+
+    const finish = (result: BoundedDaemonCliResult): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      try {
+        if (!child?.kill?.("SIGKILL")) {
+          child?.kill?.();
+        }
+      } catch {
+        // Process already exited.
+      }
+      finish({
+        ok: false,
+        notRunning: false,
+        timedOut: true,
+        stdout: "",
+        error: `Timed out after ${timeoutMs}ms`,
+      });
+    }, Math.max(1, timeoutMs));
+    timer.unref?.();
+
+    try {
+      child = execFileImpl(
+        daemonBinary,
+        [...args],
+        {
+          env,
+          windowsHide: true,
+          timeout: Math.max(1, timeoutMs),
+          encoding: "utf8",
+        },
+        (err, stdout, stderr) => {
+          if (settled) {
+            return;
+          }
+          const stdoutStr = isString(stdout) ? stdout : String(stdout ?? "");
+          const stderrStr = isString(stderr) ? stderr : String(stderr ?? "");
+          if (err) {
+            const msg = errorMessage(err);
+            const notRunning =
+              stderrStr.includes("(no_daemon)") || msg.includes("(no_daemon)");
+            finish({
+              ok: false,
+              notRunning,
+              timedOut: false,
+              stdout: stdoutStr,
+              error: stderrStr.trim() || msg,
+            });
+            return;
+          }
+          finish({ ok: true, notRunning: false, timedOut: false, stdout: stdoutStr });
+        },
+      );
+    } catch (spawnErr) {
+      finish({
+        ok: false,
+        notRunning: false,
+        timedOut: false,
+        stdout: "",
+        error: errorMessage(spawnErr),
+      });
+    }
+  });
+}
+
+interface DaemonStatusSnapshot {
+  readonly pid: number;
+  readonly instanceId?: string;
+  readonly draining?: boolean;
+}
+
+function parseDaemonStatusOutput(stdout: string): DaemonStatusSnapshot | null {
+  const cleaned = stdout.replace(/^\uFEFF/, "").trim();
+  if (!cleaned) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(cleaned);
+    if (!isObjectLike(parsed) || Array.isArray(parsed)) {
+      return null;
+    }
+    if (
+      !isNumber(parsed.pid) ||
+      !Number.isInteger(parsed.pid) ||
+      parsed.pid <= 0
+    ) {
+      return null;
+    }
+    const instanceId =
+      isString(parsed.instanceId) && parsed.instanceId.trim().length > 0
+        ? parsed.instanceId.trim()
+        : undefined;
+    return {
+      pid: parsed.pid,
+      instanceId,
+      draining: isBoolean(parsed.draining) ? parsed.draining : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface LockHolderSnapshot {
+  readonly pid: number;
+  readonly instanceId?: string;
+  readonly draining: boolean;
+}
+
+function readLockHolderSnapshot(
+  dbPath: string,
+  readFileSyncImpl: (filePath: string, encoding: BufferEncoding) => string,
+): LockHolderSnapshot | null {
+  try {
+    const lockPath = path.win32.join(path.win32.dirname(dbPath), "writer.lock");
+    const raw = readFileSyncImpl(lockPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObjectLike(parsed) || Array.isArray(parsed)) {
+      return null;
+    }
+    if (
+      isNumber(parsed.pid) &&
+      Number.isInteger(parsed.pid) &&
+      parsed.pid > 0
+    ) {
+      const instanceId =
+        isString(parsed.instanceId) && parsed.instanceId.trim().length > 0
+          ? parsed.instanceId.trim()
+          : undefined;
+      return {
+        pid: parsed.pid,
+        instanceId,
+        draining: parsed.draining === true,
+      };
+    }
+  } catch {
+    // Missing or unreadable lock file means no lock holder was observed.
+  }
+  return null;
+}
+
+/**
+ * Builds the PowerShell command that inspects one live Windows process by PID
+ * via `Win32_Process` with `-ErrorAction Stop` (never `-ErrorAction SilentlyContinue`)
+ * and emits compact UTF-8 JSON with an explicit `state` distinguishing
+ * `"running"`, `"exited"`, and `"lookup_error"` (`ASTRA2-2`).
+ */
+function buildInspectWindowsProcessScript(): string {
+  return [
+    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    "$OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    "$targetPid = [int]$env:NODETOOL_INSPECT_PID",
+    "try { $proc = Get-CimInstance Win32_Process -Filter \"ProcessId = $targetPid\" -ErrorAction Stop | Select-Object -First 1; if (-not $proc) { [PSCustomObject]@{ state = 'exited'; exists = $false; pid = $targetPid } | ConvertTo-Json -Compress } else { $created = if ($proc.CreationDate) { $proc.CreationDate.ToUniversalTime().ToString('o') } else { '' }; [PSCustomObject]@{ state = 'running'; exists = $true; pid = [int]$proc.ProcessId; executablePath = [string]$proc.ExecutablePath; creationDate = $created } | ConvertTo-Json -Compress } } catch { [PSCustomObject]@{ state = 'lookup_error'; exists = $false; pid = $targetPid; error = [string]$_.Exception.Message } | ConvertTo-Json -Compress }",
+  ].join("; ");
+}
+
+function isProcessLookupError(info: InspectedProcessInfo): boolean {
+  return info.state === "lookup_error" || info.lookupFailed === true;
+}
+
+function isProcessConfirmedExited(info: InspectedProcessInfo): boolean {
+  return !isProcessLookupError(info) && (info.state === "exited" || !info.exists);
+}
+
+function parseInspectWindowsProcessOutput(
+  stdout: string,
+  expectedPid: number,
+): InspectedProcessInfo | null {
+  const cleaned = stdout.replace(/^\uFEFF/, "").trim();
+  if (!cleaned) {
+    return null;
+  }
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const candidates = lines.length > 1 ? [cleaned, lines[lines.length - 1]] : [cleaned];
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (!isObjectLike(parsed) || Array.isArray(parsed)) {
+        continue;
+      }
+      const pid =
+        isNumber(parsed.pid) && Number.isInteger(parsed.pid) && parsed.pid > 0
+          ? parsed.pid
+          : expectedPid;
+      const rawState = isString(parsed.state) ? parsed.state : undefined;
+      if (rawState === "lookup_error") {
+        return {
+          state: "lookup_error",
+          exists: false,
+          pid,
+          lookupFailed: true,
+          error: isString(parsed.error) && parsed.error.trim().length > 0 ? parsed.error.trim() : undefined,
+        };
+      }
+      if (rawState === "exited") {
+        return { state: "exited", exists: false, pid };
+      }
+      if (rawState === "running") {
+        return {
+          state: "running",
+          exists: true,
+          pid,
+          executablePath: isString(parsed.executablePath)
+            ? parsed.executablePath
+            : undefined,
+          creationDate:
+            isString(parsed.creationDate) && parsed.creationDate.trim().length > 0
+              ? parsed.creationDate.trim()
+              : undefined,
+        };
+      }
+      if (rawState !== undefined) {
+        continue;
+      }
+      if (!isBoolean(parsed.exists)) {
+        continue;
+      }
+      if (!parsed.exists) {
+        return { state: "exited", exists: false, pid };
+      }
+      return {
+        state: "running",
+        exists: true,
+        pid,
+        executablePath: isString(parsed.executablePath)
+          ? parsed.executablePath
+          : undefined,
+        creationDate:
+          isString(parsed.creationDate) && parsed.creationDate.trim().length > 0
+            ? parsed.creationDate.trim()
+            : undefined,
+      };
+    } catch {
+      // Try next line.
+    }
+  }
+  return null;
+}
+
+function inspectWindowsProcessViaPowerShell(
+  execFileImpl: typeof execFile,
+  powershellPath: string,
+  pid: number,
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv,
+): Promise<InspectedProcessInfo> {
+  const script = buildInspectWindowsProcessScript();
+  const childEnv: NodeJS.ProcessEnv = { ...env };
+  for (const key of Object.keys(childEnv)) {
+    if (key.toLowerCase() === "psmodulepath") {
+      delete childEnv[key];
+    }
+  }
+  childEnv.PSModulePath = "";
+  childEnv.NODETOOL_INSPECT_PID = String(pid);
+
+  return new Promise<InspectedProcessInfo>((resolve) => {
+    let settled = false;
+    let child: ReturnType<typeof execFile> | undefined;
+    let timer: NodeJS.Timeout | undefined;
+
+    const finish = (info: InspectedProcessInfo): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve(info);
+    };
+
+    timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      try {
+        if (!child?.kill?.("SIGKILL")) {
+          child?.kill?.();
+        }
+      } catch {
+        // Process already exited.
+      }
+      finish({
+        state: "lookup_error",
+        exists: false,
+        pid,
+        lookupFailed: true,
+        error: `Timed out inspecting PID ${pid} after ${timeoutMs}ms`,
+      });
+    }, Math.max(1, timeoutMs));
+    timer.unref?.();
+
+    try {
+      child = execFileImpl(
+        powershellPath,
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        {
+          env: childEnv,
+          windowsHide: true,
+          timeout: Math.max(1, timeoutMs),
+          encoding: "utf8",
+        },
+        (err, stdout) => {
+          if (settled) {
+            return;
+          }
+          if (err) {
+            finish({
+              state: "lookup_error",
+              exists: false,
+              pid,
+              lookupFailed: true,
+              error: errorMessage(err),
+            });
+            return;
+          }
+          const stdoutStr = isString(stdout) ? stdout : String(stdout ?? "");
+          const parsed = parseInspectWindowsProcessOutput(stdoutStr, pid);
+          finish(
+            parsed ?? {
+              state: "lookup_error",
+              exists: false,
+              pid,
+              lookupFailed: true,
+              error: "Process inspection returned no structured status",
+            },
+          );
+        },
+      );
+    } catch (spawnErr) {
+      finish({
+        state: "lookup_error",
+        exists: false,
+        pid,
+        lookupFailed: true,
+        error: errorMessage(spawnErr),
+      });
+    }
+  });
+}
+
+function sleepBounded(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, Math.max(1, ms));
+    timer.unref?.();
+  });
+}
+
+interface VerifiedOwnedDaemonProcess {
+  readonly pid: number;
+  readonly instanceId?: string;
+  readonly executablePath: string;
+  readonly creationDate?: string;
+}
+
+type OwnedProcessVerdict = "still_owned" | "exited" | "lookup_error";
+
+function evaluateOwnedProcess(
+  live: InspectedProcessInfo,
+  owner: VerifiedOwnedDaemonProcess,
+  canonicalResourcesDir: string,
+  canonicalize: (filePath: string) => string,
+): OwnedProcessVerdict {
+  if (isProcessLookupError(live)) {
+    return "lookup_error";
+  }
+  if (isProcessConfirmedExited(live)) {
+    return "exited";
+  }
+  if (
+    owner.creationDate &&
+    live.creationDate &&
+    live.creationDate !== owner.creationDate
+  ) {
+    // PID was reused by a newer process, so the original daemon has exited.
+    return "exited";
+  }
+  if (
+    !isExecutableInsideResourcesDir(
+      live.executablePath,
+      canonicalResourcesDir,
+      canonicalize,
+    )
+  ) {
+    // PID now points to an executable outside resources/, so the owned daemon exited.
+    return "exited";
+  }
+  return "still_owned";
+}
+
+type InstanceDrainState =
+  | "no_daemon"
+  | "foreign"
+  | "exited"
+  | "drain_timed_out"
+  | "unsafe_abort";
+
+interface InstanceDrainEntry {
+  readonly dbPath: string;
+  readonly state: InstanceDrainState;
+  readonly pid?: number;
+  readonly instanceId?: string;
+  readonly reason?: string;
+}
+
+interface GracefulDaemonStopOutcome {
+  readonly entries: readonly InstanceDrainEntry[];
+  readonly abortForceTermination: boolean;
+  readonly abortReason?: string;
+  readonly protectedPids: readonly number[];
+}
+
+async function waitForVerifiedOwnedDaemonDrain(options: {
+  readonly dbPath: string;
+  readonly verifiedOwner: VerifiedOwnedDaemonProcess;
+  readonly deadline: number;
+  readonly timeoutMs: number;
+  readonly pollIntervalMs: number;
+  readonly canonicalResourcesDir: string;
+  readonly canonicalizePath: (filePath: string) => string;
+  readonly inspectProcess: (
+    pid: number,
+    timeoutMs: number,
+  ) => Promise<InspectedProcessInfo>;
+}): Promise<InstanceDrainEntry> {
+  const {
+    dbPath,
+    verifiedOwner,
+    deadline,
+    timeoutMs,
+    pollIntervalMs,
+    canonicalResourcesDir,
+    canonicalizePath,
+    inspectProcess,
+  } = options;
+
+  for (;;) {
+    const remainingForPoll = deadline - Date.now();
+    if (remainingForPoll <= 0) {
+      // Revalidate PID + executable path + creation date at deadline expiry;
+      // if CIM lookup itself fails, abort forced termination rather than killing blindly (ASTRA2-2).
+      const revalidated = await inspectProcess(verifiedOwner.pid, 250);
+      const verdict = evaluateOwnedProcess(
+        revalidated,
+        verifiedOwner,
+        canonicalResourcesDir,
+        canonicalizePath,
+      );
+      if (verdict === "exited") {
+        return {
+          dbPath,
+          state: "exited",
+          pid: verifiedOwner.pid,
+          instanceId: verifiedOwner.instanceId,
+        };
+      }
+      if (verdict === "lookup_error") {
+        const reason = `Could not verify drain completion for PID ${verifiedOwner.pid} (${revalidated.error ?? "CIM lookup_error"}); aborting forced process termination`;
+        logMessage(reason, "warn");
+        return {
+          dbPath,
+          state: "unsafe_abort",
+          pid: verifiedOwner.pid,
+          instanceId: verifiedOwner.instanceId,
+          reason,
+        };
+      }
+      logMessage(
+        `Graceful daemon drain timed out after ${timeoutMs}ms for ${dbPath} (PID ${verifiedOwner.pid} still alive); falling back to forced process termination`,
+        "warn",
+      );
+      return {
+        dbPath,
+        state: "drain_timed_out",
+        pid: verifiedOwner.pid,
+        instanceId: verifiedOwner.instanceId,
+      };
+    }
+
+    const live = await inspectProcess(verifiedOwner.pid, remainingForPoll);
+    const verdict = evaluateOwnedProcess(
+      live,
+      verifiedOwner,
+      canonicalResourcesDir,
+      canonicalizePath,
+    );
+    if (verdict === "exited") {
+      return {
+        dbPath,
+        state: "exited",
+        pid: verifiedOwner.pid,
+        instanceId: verifiedOwner.instanceId,
+      };
+    }
+
+    // Both "still_owned" and "lookup_error" keep waiting until confirmed exit or deadline.
+    const remainingBeforeSleep = deadline - Date.now();
+    if (remainingBeforeSleep <= 0) {
+      continue;
+    }
+    await sleepBounded(Math.min(pollIntervalMs, remainingBeforeSleep));
+  }
+}
+
+async function requestBundledDaemonGracefulStop(options: {
+  readonly daemonBinary: string;
+  readonly databasePaths: readonly string[];
+  readonly canonicalResourcesDir: string;
+  readonly currentPid: number;
+  readonly timeoutMs: number;
+  readonly pollIntervalMs: number;
+  readonly env: NodeJS.ProcessEnv;
+  readonly execFile: typeof execFile;
+  readonly readFileSync: (filePath: string, encoding: BufferEncoding) => string;
+  readonly canonicalizePath: (filePath: string) => string;
+  readonly inspectProcess: (
+    pid: number,
+    timeoutMs: number,
+  ) => Promise<InspectedProcessInfo>;
+}): Promise<GracefulDaemonStopOutcome> {
+  const {
+    daemonBinary,
+    databasePaths,
+    canonicalResourcesDir,
+    currentPid,
+    timeoutMs,
+    pollIntervalMs,
+    env,
+    execFile: execFileImpl,
+    readFileSync: readFileSyncImpl,
+    canonicalizePath,
+    inspectProcess,
+  } = options;
+  const deadline = Date.now() + Math.max(1, timeoutMs);
+  const entries: InstanceDrainEntry[] = [];
+  const protectedPids = new Set<number>();
+
+  const buildOutcome = (): GracefulDaemonStopOutcome => {
+    const abortEntry = entries.find((entry) => entry.state === "unsafe_abort");
+    return {
+      entries,
+      abortForceTermination: abortEntry !== undefined,
+      abortReason: abortEntry?.reason,
+      protectedPids: Array.from(protectedPids),
+    };
+  };
+
+  for (const dbPath of databasePaths) {
+    const remainingForInspect = deadline - Date.now();
+    if (remainingForInspect <= 0) {
+      const reason = `Graceful daemon drain deadline expired after ${timeoutMs}ms before inspecting ${dbPath}; aborting forced process termination`;
+      logMessage(reason, "warn");
+      entries.push({ dbPath, state: "unsafe_abort", reason });
+      return buildOutcome();
+    }
+
+    // 1. Read-only live endpoint inspection (NEVER pass --start).
+    const statusRes = await runBoundedDaemonCli(
+      execFileImpl,
+      daemonBinary,
+      ["status", "--database", dbPath],
+      remainingForInspect,
+      env,
+    );
+
+    let targetPid: number | null = null;
+    let targetInstanceId: string | undefined;
+    let alreadyDraining = false;
+
+    if (statusRes.ok) {
+      const snapshot = parseDaemonStatusOutput(statusRes.stdout);
+      if (!snapshot) {
+        const reason = `Live daemon status inspection for ${dbPath} omitted a valid serving PID; aborting forced process termination`;
+        logMessage(reason, "warn");
+        entries.push({ dbPath, state: "unsafe_abort", reason });
+        return buildOutcome();
+      }
+      targetPid = snapshot.pid;
+      targetInstanceId = snapshot.instanceId;
+      alreadyDraining = snapshot.draining === true;
+    } else if (statusRes.notRunning) {
+      // Listener may already be closed while an owned daemon finishes draining SQL;
+      // check writer.lock so we still wait on its PID before any forced kill (F1 / SOL-1).
+      const lockHolder = readLockHolderSnapshot(dbPath, readFileSyncImpl);
+      if (!lockHolder || !lockHolder.draining) {
+        entries.push({ dbPath, state: "no_daemon" });
+        continue;
+      }
+      targetPid = lockHolder.pid;
+      targetInstanceId = lockHolder.instanceId;
+      alreadyDraining = true;
+    } else {
+      // ASTRA2-2: Never silently skip past a status inspection failure or timeout into
+      // blind forced termination; protect any draining writer.lock holder first, then abort.
+      const lockHolder = readLockHolderSnapshot(dbPath, readFileSyncImpl);
+      if (lockHolder && lockHolder.pid !== currentPid) {
+        const remainingForLockInspect = deadline - Date.now();
+        if (remainingForLockInspect > 0) {
+          const lockInspected = await inspectProcess(lockHolder.pid, remainingForLockInspect);
+          if (
+            !isProcessLookupError(lockInspected) &&
+            !isProcessConfirmedExited(lockInspected) &&
+            isExecutableInsideResourcesDir(
+              lockInspected.executablePath,
+              canonicalResourcesDir,
+              canonicalizePath,
+            ) &&
+            lockInspected.executablePath
+          ) {
+            const drainEntry = await waitForVerifiedOwnedDaemonDrain({
+              dbPath,
+              verifiedOwner: {
+                pid: lockHolder.pid,
+                instanceId: lockHolder.instanceId,
+                executablePath: lockInspected.executablePath,
+                creationDate: lockInspected.creationDate,
+              },
+              deadline,
+              timeoutMs,
+              pollIntervalMs,
+              canonicalResourcesDir,
+              canonicalizePath,
+              inspectProcess,
+            });
+            if (drainEntry.state !== "exited") {
+              protectedPids.add(lockHolder.pid);
+            }
+          } else if (isProcessLookupError(lockInspected)) {
+            protectedPids.add(lockHolder.pid);
+          }
+        } else {
+          protectedPids.add(lockHolder.pid);
+        }
+      }
+      const detail = statusRes.timedOut
+        ? `timed out after ${timeoutMs}ms`
+        : statusRes.error ?? "unknown error";
+      const reason = `Live daemon status inspection failed for ${dbPath} (${detail}); aborting forced process termination`;
+      logMessage(reason, "warn");
+      entries.push({
+        dbPath,
+        state: "unsafe_abort",
+        pid: lockHolder?.pid,
+        instanceId: lockHolder?.instanceId,
+        reason,
+      });
+      return buildOutcome();
+    }
+
+    if (targetPid === currentPid) {
+      entries.push({ dbPath, state: "no_daemon" });
+      continue;
+    }
+
+    // 2. Ownership check (F2 / ASTRA-4 / SOL-12 / ASTRA2-2): verify the serving PID's
+    //    canonical executable path is strictly inside the updating installation's resources/.
+    const remainingForOwnerCheck = deadline - Date.now();
+    if (remainingForOwnerCheck <= 0) {
+      const reason = `Graceful daemon ownership verification timed out after ${timeoutMs}ms for ${dbPath} (PID ${targetPid}); aborting forced process termination`;
+      logMessage(reason, "warn");
+      protectedPids.add(targetPid);
+      entries.push({
+        dbPath,
+        state: "unsafe_abort",
+        pid: targetPid,
+        instanceId: targetInstanceId,
+        reason,
+      });
+      return buildOutcome();
+    }
+    const inspected = await inspectProcess(targetPid, remainingForOwnerCheck);
+    if (isProcessLookupError(inspected)) {
+      const reason = `Could not verify process ownership for PID ${targetPid} on ${dbPath} (${inspected.error ?? "CIM lookup_error"}); aborting forced process termination`;
+      logMessage(reason, "warn");
+      protectedPids.add(targetPid);
+      entries.push({
+        dbPath,
+        state: "unsafe_abort",
+        pid: targetPid,
+        instanceId: targetInstanceId,
+        reason,
+      });
+      return buildOutcome();
+    }
+    if (isProcessConfirmedExited(inspected)) {
+      entries.push({
+        dbPath,
+        state: "exited",
+        pid: targetPid,
+        instanceId: targetInstanceId,
+      });
+      continue;
+    }
+    const verifiedExecutable = inspected.executablePath;
+    if (
+      !verifiedExecutable ||
+      !isExecutableInsideResourcesDir(
+        verifiedExecutable,
+        canonicalResourcesDir,
+        canonicalizePath,
+      )
+    ) {
+      logMessage(
+        `Skipping graceful daemon stop for ${dbPath}: serving PID ${targetPid} (${inspected.executablePath ?? "unknown"}) is outside ${canonicalResourcesDir}`,
+        "info",
+      );
+      entries.push({
+        dbPath,
+        state: "foreign",
+        pid: targetPid,
+        instanceId: targetInstanceId,
+      });
+      continue;
+    }
+
+    const verifiedOwner: VerifiedOwnedDaemonProcess = {
+      pid: targetPid,
+      instanceId: targetInstanceId,
+      executablePath: verifiedExecutable,
+      creationDate: inspected.creationDate,
+    };
+
+    // 3. Send instance-bound daemon.stop ONLY to the exact verified owned instance
+    //    (ASTRA2-1: carry --expected-instance-id and --expected-pid; NEVER pass --start).
+    if (!alreadyDraining) {
+      if (!verifiedOwner.instanceId) {
+        const reason = `Live daemon status for ${dbPath} (PID ${verifiedOwner.pid}) omitted instanceId; refusing unbound stop and aborting forced process termination`;
+        logMessage(reason, "warn");
+        protectedPids.add(verifiedOwner.pid);
+        entries.push({
+          dbPath,
+          state: "unsafe_abort",
+          pid: verifiedOwner.pid,
+          reason,
+        });
+        return buildOutcome();
+      }
+      const remainingForStop = deadline - Date.now();
+      if (remainingForStop <= 0) {
+        const reason = `Graceful daemon stop deadline expired before issuing stop for ${dbPath} (PID ${verifiedOwner.pid}); aborting forced process termination`;
+        logMessage(reason, "warn");
+        protectedPids.add(verifiedOwner.pid);
+        entries.push({
+          dbPath,
+          state: "unsafe_abort",
+          pid: verifiedOwner.pid,
+          instanceId: verifiedOwner.instanceId,
+          reason,
+        });
+        return buildOutcome();
+      }
+      const stopRes = await runBoundedDaemonCli(
+        execFileImpl,
+        daemonBinary,
+        [
+          "stop",
+          "--database",
+          dbPath,
+          "--expected-instance-id",
+          verifiedOwner.instanceId,
+          "--expected-pid",
+          String(verifiedOwner.pid),
+        ],
+        remainingForStop,
+        env,
+      );
+      if (stopRes.timedOut) {
+        const revalidated = await inspectProcess(verifiedOwner.pid, 250);
+        const verdict = evaluateOwnedProcess(
+          revalidated,
+          verifiedOwner,
+          canonicalResourcesDir,
+          canonicalizePath,
+        );
+        if (verdict === "lookup_error") {
+          const reason = `Graceful daemon stop timed out and process lookup failed for PID ${verifiedOwner.pid} (${revalidated.error ?? "CIM lookup_error"}); aborting forced process termination`;
+          logMessage(reason, "warn");
+          protectedPids.add(verifiedOwner.pid);
+          entries.push({
+            dbPath,
+            state: "unsafe_abort",
+            pid: verifiedOwner.pid,
+            instanceId: verifiedOwner.instanceId,
+            reason,
+          });
+          return buildOutcome();
+        }
+        if (verdict === "still_owned") {
+          logMessage(
+            `Graceful daemon stop timed out after ${timeoutMs}ms for ${dbPath} (PID ${verifiedOwner.pid} still alive); falling back to forced process termination`,
+            "warn",
+          );
+          entries.push({
+            dbPath,
+            state: "drain_timed_out",
+            pid: verifiedOwner.pid,
+            instanceId: verifiedOwner.instanceId,
+          });
+          continue;
+        }
+        entries.push({
+          dbPath,
+          state: "exited",
+          pid: verifiedOwner.pid,
+          instanceId: verifiedOwner.instanceId,
+        });
+        continue;
+      }
+      if (!stopRes.ok && !stopRes.notRunning) {
+        // ASTRA2-2: NEVER skip past the PID drain loop on non-no_daemon stop failures.
+        // The daemon may already be draining or may have exited and been replaced; wait
+        // on the exact verified PID until confirmed exit or deadline expiry.
+        logMessage(
+          `Graceful daemon stop reported an error for ${dbPath} (PID ${verifiedOwner.pid}: ${stopRes.error ?? "unknown error"}); waiting on verified PID drain before forced termination`,
+          "warn",
+        );
+      }
+    }
+
+    // 4. PID-exit drain wait (F1 / SOL-1 / ASTRA2-2): wait for the exact verified serving
+    //    PID to confirm exit (distinguishing CIM lookup_error from exited) before any force kill.
+    const drainEntry = await waitForVerifiedOwnedDaemonDrain({
+      dbPath,
+      verifiedOwner,
+      deadline,
+      timeoutMs,
+      pollIntervalMs,
+      canonicalResourcesDir,
+      canonicalizePath,
+      inspectProcess,
+    });
+    entries.push(drainEntry);
+    if (drainEntry.state === "unsafe_abort") {
+      protectedPids.add(verifiedOwner.pid);
+      return buildOutcome();
+    }
+  }
+
+  return buildOutcome();
+}
+
+async function runGracefulDaemonStopHookWithTimeout(
+  hook: (context: GracefulDaemonStopContext) => Promise<void>,
+  context: GracefulDaemonStopContext,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  let timedOut = false;
+  const timeoutPromise = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve("timeout");
+    }, Math.max(1, context.timeoutMs));
+    timer.unref?.();
+  });
+  const hookPromise = Promise.resolve()
+    .then(() => hook(context))
+    .then(
+      () => ({ kind: "done" as const }),
+      (err: unknown) => ({ kind: "error" as const, err }),
+    );
+  try {
+    const raceResult = await Promise.race([hookPromise, timeoutPromise]);
+    if (raceResult === "timeout" || timedOut) {
+      logMessage(
+        `Graceful daemon stop timed out after ${context.timeoutMs}ms; falling back to forced process termination`,
+        "warn",
+      );
+    } else if (raceResult.kind === "error") {
+      logMessage(
+        `Graceful daemon stop failed (${errorMessage(raceResult.err)}); falling back to forced process termination`,
+        "warn",
+      );
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function parseWindowsCleanupOutput(stdout: string): {
@@ -1271,8 +2305,10 @@ function parseWindowsCleanupOutput(stdout: string): {
 
 /**
  * Builds the PowerShell command that stops helper processes executing from
- * `$env:NODETOOL_INSTALL_RESOURCES_DIR`, waits up to 2.5s, rechecks surviving
- * processes, and prints compact UTF-8 JSON `{ remainingPids, errors }`.
+ * `$env:NODETOOL_INSTALL_RESOURCES_DIR`, revalidating PID + canonical
+ * `ExecutablePath` + `CreationDate` before each `Stop-Process -Force`, waits
+ * up to 2.5s, rechecks surviving processes, and prints compact UTF-8 JSON
+ * `{ remainingPids, errors }`.
  */
 function buildStopBundledInstallProcessesScript(): string {
   return [
@@ -1281,13 +2317,14 @@ function buildStopBundledInstallProcessesScript(): string {
     "$errors = @()",
     "$prefix = [System.IO.Path]::GetFullPath($env:NODETOOL_INSTALL_RESOURCES_DIR).TrimEnd('\\') + '\\'",
     "$excludePid = [int]$env:NODETOOL_EXCLUDE_PID",
+    "$targets = @()",
     "$targetPids = @()",
-    "try { $procs = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne $excludePid -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) }); $targetPids = @($procs | ForEach-Object { [int]$_.ProcessId }) } catch { $errors += \"enumerate: $($_.Exception.Message)\" }",
-    "foreach ($targetPid in $targetPids) { try { Stop-Process -Id $targetPid -Force -ErrorAction Stop } catch { if (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) { $errors += \"stop $($targetPid): $($_.Exception.Message)\" } } }",
+    "try { $procs = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne $excludePid -and $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath).StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) }); $targets = @($procs | ForEach-Object { [PSCustomObject]@{ Pid = [int]$_.ProcessId; Created = $_.CreationDate } }); $targetPids = @($targets | ForEach-Object { [int]$_.Pid }) } catch { $errors += \"enumerate: $($_.Exception.Message)\" }",
+    "foreach ($target in $targets) { $targetPid = [int]$target.Pid; try { $live = Get-CimInstance Win32_Process -Filter \"ProcessId = $targetPid\" -ErrorAction Stop; if (-not $live -or -not $live.ExecutablePath -or -not [System.IO.Path]::GetFullPath($live.ExecutablePath).StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -or ($target.Created -and $live.CreationDate -and $live.CreationDate -ne $target.Created)) { continue }; Stop-Process -Id $targetPid -Force -ErrorAction Stop } catch { if (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) { $errors += \"stop $($targetPid): $($_.Exception.Message)\" } } }",
     "$deadline = (Get-Date).AddMilliseconds(2500)",
     "while ($targetPids.Count -gt 0 -and (Get-Date) -lt $deadline) { $alive = @($targetPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }); if ($alive.Count -eq 0) { break }; Start-Sleep -Milliseconds 100 }",
     "$remainingPids = @()",
-    "try { $recheck = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne $excludePid -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) }); $remainingPids = @($recheck | ForEach-Object { [int]$_.ProcessId }) } catch { $errors += \"recheck: $($_.Exception.Message)\"; $remainingPids = @($targetPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }) }",
+    "try { $recheck = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne $excludePid -and $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath).StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) }); $remainingPids = @($recheck | ForEach-Object { [int]$_.ProcessId }) } catch { $errors += \"recheck: $($_.Exception.Message)\"; $remainingPids = @($targetPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }) }",
     "[PSCustomObject]@{ remainingPids = @($remainingPids); errors = @($errors) } | ConvertTo-Json -Compress",
   ].join("; ");
 }
@@ -1315,6 +2352,18 @@ async function stopBundledInstallProcessesForUpdate(
   const currentPid = options.currentPid ?? process.pid;
   const timeoutMs = options.timeoutMs ?? WINDOWS_STOP_RESOURCES_TIMEOUT_MS;
   const killGraceMs = options.killGraceMs ?? WINDOWS_KILL_GRACE_MS;
+  const daemonStopTimeoutMs =
+    options.daemonStopTimeoutMs ?? WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS;
+  const daemonPollIntervalMs =
+    options.daemonPollIntervalMs ?? WINDOWS_DAEMON_STATUS_POLL_INTERVAL_MS;
+  const existsSyncImpl = options.existsSync ?? fs.existsSync;
+  const readFileSyncImpl =
+    options.readFileSync ??
+    ((filePath: string, encoding: BufferEncoding) =>
+      fs.readFileSync(filePath, encoding));
+  const canonicalizePathImpl =
+    options.canonicalizePath ??
+    ((filePath: string) => defaultCanonicalizeWindowsPath(filePath, platform));
   const execFileImpl = options.execFile ?? execFile;
 
   const systemRoot =
@@ -1329,7 +2378,80 @@ async function stopBundledInstallProcessesForUpdate(
     "v1.0",
     "powershell.exe",
   );
-  const normalizedResourcesDir = path.win32.resolve(resourcesPath);
+  const normalizedResourcesDir = canonicalizePathImpl(resourcesPath);
+  const bundledDaemonBinary = path.win32.join(
+    normalizedResourcesDir,
+    "daemon",
+    "nodetool-daemon.exe",
+  );
+  const databasePaths = resolveBundledDaemonDatabasePaths(
+    env,
+    options.daemonDatabasePaths,
+  );
+  const inspectProcessImpl =
+    options.inspectProcess ??
+    ((pid: number, inspectTimeoutMs: number) =>
+      inspectWindowsProcessViaPowerShell(
+        execFileImpl,
+        powershellPath,
+        pid,
+        inspectTimeoutMs,
+        env,
+      ));
+
+  // D4 / F1 / F2 / ASTRA2-1 / ASTRA2-2: Inspect live daemon endpoints without
+  // starting a daemon, verify serving PID ownership inside `resources/`, bind
+  // `daemon.stop` to expected instanceId + pid, and wait for confirmed PID exit
+  // (aborting forced termination if ownership/lookup cannot be verified safely).
+  if (options.requestGracefulDaemonStop) {
+    await runGracefulDaemonStopHookWithTimeout(
+      options.requestGracefulDaemonStop,
+      {
+        daemonBinary: bundledDaemonBinary,
+        databasePaths,
+        resourcesDir: normalizedResourcesDir,
+        timeoutMs: daemonStopTimeoutMs,
+      },
+    );
+  } else if (
+    env.NODETOOL_DAEMON !== "0" &&
+    !env.DATABASE_URL?.trim() &&
+    databasePaths.length > 0 &&
+    existsSyncImpl(bundledDaemonBinary)
+  ) {
+    const gracefulOutcome = await requestBundledDaemonGracefulStop({
+      daemonBinary: bundledDaemonBinary,
+      databasePaths,
+      canonicalResourcesDir: normalizedResourcesDir,
+      currentPid,
+      timeoutMs: daemonStopTimeoutMs,
+      pollIntervalMs: daemonPollIntervalMs,
+      env,
+      execFile: execFileImpl,
+      readFileSync: readFileSyncImpl,
+      canonicalizePath: canonicalizePathImpl,
+      inspectProcess: inspectProcessImpl,
+    });
+    if (gracefulOutcome.abortForceTermination) {
+      const error =
+        gracefulOutcome.abortReason ??
+        "Aborted forced process termination because daemon ownership or drain status could not be verified safely";
+      logMessage(
+        `Bundled Windows process cleanup aborted` +
+          (gracefulOutcome.protectedPids.length > 0
+            ? ` (protected PIDs: ${gracefulOutcome.protectedPids.join(", ")})`
+            : "") +
+          `: ${error}`,
+        "warn",
+      );
+      return {
+        ok: false,
+        remainingPids: [...gracefulOutcome.protectedPids],
+        error,
+      };
+    }
+  }
+
   const script = buildStopBundledInstallProcessesScript();
 
   return await new Promise<StopBundledProcessesResult>((resolve) => {
@@ -1761,6 +2883,7 @@ function getUpdateState(): AppUpdateState {
 export {
   WINDOWS_STOP_RESOURCES_TIMEOUT_MS,
   WINDOWS_KILL_GRACE_MS,
+  WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS,
   setupAutoUpdater,
   checkForUpdatesManually,
   quitAndInstallUpdate,
@@ -1775,5 +2898,6 @@ export {
   setBeforeUpdateQuitHandler,
   setUpdateInstallFailedHandler,
   buildStopBundledInstallProcessesScript,
+  buildInspectWindowsProcessScript,
   stopBundledInstallProcessesForUpdate,
 };

@@ -4,11 +4,20 @@
 // second file with NODETOOL_WRITE_WIRE_FIXTURES=1.
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { chmod, mkdir, rm, unlink, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import {
+  buildDaemonColdStartEnv,
+  buildWindowsDaemonWmiEnv,
+  WINDOWS_DAEMON_WMI_ENV_KEYS
+} from "@nodetool-ai/native-services/process";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { discover } from "../src/discovery.js";
+import { endpointFor } from "../src/endpoint.js";
+import { DaemonError } from "../src/errors.js";
 import {
   boundsAfterWelcome,
   boundsBeforeWelcome,
@@ -21,7 +30,27 @@ import {
   type Frame,
   type FrameBounds
 } from "../src/frame.js";
-import { cancelHeader, goodbyeHeader, helloHeader, parseGoodbye, parseResponse, parseWelcome, requestText, WIRE_VERSION, type Hello } from "../src/messages.js";
+import {
+  buildWindowsWmiDaemonEnv,
+  DAEMON_ALLOW_DEV_ENV_VAR,
+  daemonLaunchEnv,
+  filterDaemonColdStartEnv,
+  WINDOWS_WMI_DAEMON_ENV_ALLOWLIST
+} from "../src/launch.js";
+import {
+  cancelHeader,
+  goodbyeHeader,
+  helloHeader,
+  isVersionNewer,
+  parseGoodbye,
+  parseResponse,
+  parseWelcome,
+  requestText,
+  retireHeader,
+  WIRE_VERSION,
+  type Hello
+} from "../src/messages.js";
+import { makeDataDir, startFakeDaemon, type FakeDaemon } from "./fake-daemon.js";
 
 const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), "../../../native/daemon/tests/fixtures/wire");
 
@@ -104,7 +133,8 @@ function typeScriptFrames(): FrameCase[] {
     caseOf("request-unicode", "request", "after_welcome", request(3, "rows.put", 2, { kind: "prediction", row: { name: UNICODE, ok: true, n: null } })),
     caseOf("request-large-id", "request", "after_welcome", request(9007199254740991, "daemon.status", 1, {})),
     caseOf("cancel", "cancel", "before_welcome", encodeFrame({ type: FrameType.cancel, header: cancelHeader(7), payload: empty }, before)),
-    caseOf("goodbye", "goodbye", "after_welcome", encodeFrame({ type: FrameType.goodbye, header: goodbyeHeader("client_exit"), payload: empty }, boundsAfterWelcome()))
+    caseOf("goodbye", "goodbye", "after_welcome", encodeFrame({ type: FrameType.goodbye, header: goodbyeHeader("client_exit"), payload: empty }, boundsAfterWelcome())),
+    caseOf("retire", "retire", "before_welcome", encodeFrame({ type: FrameType.retire, header: retireHeader("1.0.0", "upgrade"), payload: empty }, before))
   ];
 }
 
@@ -195,4 +225,423 @@ describe("frames of the C++ codec", () => {
     expect(parseResponse(header("response-large-id")).id).toBe(9007199254740991);
     expect(byName.get("response-binary-payload")?.payload).toBe(hex(EVERY_BYTE));
   });
+});
+
+interface VersionOrderingCase {
+  readonly name: string;
+  readonly candidate: string;
+  readonly current: string;
+  readonly expectedNewer: boolean;
+}
+
+interface RetireHandoffCase {
+  readonly name: string;
+  readonly clientDaemonVersion: string;
+  readonly startOnDemand: boolean;
+  readonly running: {
+    readonly mode: "compatible" | "incompatible";
+    readonly daemonVersion?: string;
+    readonly instanceId?: string;
+    readonly daemonProtocol?: { readonly min: number; readonly max: number };
+    readonly message?: string;
+  };
+  readonly retireBehavior:
+    | "accept_and_replace"
+    | "refuse_incompatible"
+    | "accept_repeating_old"
+    | "shutting_down_then_eof"
+    | "none";
+  readonly replacement?: {
+    readonly daemonVersion: string;
+    readonly instanceId: string;
+  };
+  readonly expected: {
+    readonly retireCount: number;
+    readonly cppRetireConnection: "same_open_connection" | "new_connection" | "none";
+    readonly tsRetireConnection: "new_connection" | "none";
+    readonly outcome: "connected" | "incompatible";
+    readonly finalDaemonVersion?: string;
+    readonly finalInstanceId?: string;
+  };
+}
+
+interface RetirementDrainFixture {
+  readonly maxRetireAttempts: number;
+  readonly versionOrdering: readonly VersionOrderingCase[];
+  readonly retireHandoff: readonly RetireHandoffCase[];
+  readonly drainRaces: {
+    readonly lostRaceDraining: {
+      readonly holderInstanceId: string;
+      readonly startTimeoutMs: number;
+      readonly releaseLockAfterMs: number;
+      readonly maxLaunches: number;
+      readonly firstLaunchLine: Record<string, unknown>;
+      readonly secondLaunchLine: Record<string, unknown>;
+      readonly expectedTsErrorCode: string;
+      readonly expectedCppErrorSubject: string;
+    };
+  };
+  readonly coldStartEnv: {
+    readonly devModeEnvVar: string;
+    readonly windowsWmiAllowlist: readonly string[];
+    readonly sampleEnv: Readonly<Record<string, string>>;
+    readonly expectedPreserved: readonly string[];
+    readonly expectedStripped: readonly string[];
+    readonly devModeExpectedPreserved: readonly string[];
+    readonly devModeExpectedStripped: readonly string[];
+    readonly windowsSampleEnv: Readonly<Record<string, string>>;
+    readonly windowsExpectedPreserved: readonly string[];
+    readonly windowsExpectedStripped: readonly string[];
+    readonly windowsDevModeExpectedPreserved: readonly string[];
+    readonly windowsDevModeExpectedStripped: readonly string[];
+    readonly windowsWmiExpected: readonly string[];
+    readonly windowsWmiWhitespaceSampleEnv: Readonly<Record<string, string>>;
+    readonly windowsWmiWhitespaceExpected: readonly string[];
+  };
+}
+
+async function stageFakeDaemonCompanions(binaryPath: string): Promise<void> {
+  const dir = dirname(binaryPath);
+  const migrateExe = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+  await mkdir(join(dir, "modules"), { recursive: true });
+  await writeFile(join(dir, "modules", "descriptors.json"), "{}", "utf8");
+  await writeFile(join(dir, "modules", "migrate.bin"), "", "utf8");
+  await writeFile(join(dir, migrateExe), "#!/bin/sh\nexit 0\n", "utf8");
+  if (process.platform !== "win32") {
+    await chmod(join(dir, migrateExe), 0o755);
+  }
+}
+
+describe("cross-language retirement, drain-race, strict SemVer, and cold-start env fixtures (D3, D4, F16, F17, ASTRA2-17, ASTRA2-18)", () => {
+  const fixture = readFixture<RetirementDrainFixture>("retirement-drain-cases.json");
+  const activeFakes: FakeDaemon[] = [];
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(activeFakes.splice(0).map((fake) => fake.close()));
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it("ASTRA2-17: enforces strict SemVer 2.0.0 parsing and numeric prerelease ordering matching C++ discovery.cpp and daemon.cpp", () => {
+    expect(fixture.maxRetireAttempts).toBe(2);
+    for (const tc of fixture.versionOrdering) {
+      expect(isVersionNewer(tc.candidate, tc.current), tc.name).toBe(tc.expectedNewer);
+    }
+  });
+
+  it("F16/ASTRA2-18: aligns production, dev-loader, whitespace-rejection, and 12-var WMI env matrices with @nodetool-ai/native-services/process", () => {
+    const envFx = fixture.coldStartEnv;
+    expect(envFx.devModeEnvVar).toBe(DAEMON_ALLOW_DEV_ENV_VAR);
+    expect([...WINDOWS_WMI_DAEMON_ENV_ALLOWLIST]).toEqual(envFx.windowsWmiAllowlist);
+    expect([...WINDOWS_DAEMON_WMI_ENV_KEYS]).toEqual(envFx.windowsWmiAllowlist);
+
+    // 1. POSIX default production mode (both daemonLaunchEnv and buildDaemonColdStartEnv)
+    const posixProd = daemonLaunchEnv([], {
+      platform: "linux",
+      arch: "x64",
+      env: envFx.sampleEnv,
+      exists: () => false,
+      resolvePackageDir: () => null
+    });
+    const posixProdDirect = buildDaemonColdStartEnv({
+      baseEnv: envFx.sampleEnv,
+      platform: "linux"
+    });
+    expect(posixProd).toEqual(posixProdDirect);
+    for (const key of envFx.expectedPreserved) {
+      expect(posixProd[key], `prod preserved ${key}`).toBe(envFx.sampleEnv[key]);
+    }
+    for (const key of envFx.expectedStripped) {
+      expect(posixProd[key], `prod stripped ${key}`).toBeUndefined();
+    }
+
+    // 2. POSIX explicit dev-loader mode via option and via NODETOOL_DAEMON_ALLOW_DEV_ENV=1
+    const posixDevOpt = daemonLaunchEnv([], {
+      platform: "linux",
+      arch: "x64",
+      env: envFx.sampleEnv,
+      allowDevLoaderEnv: true,
+      exists: () => false,
+      resolvePackageDir: () => null
+    });
+    const posixDevEnv = filterDaemonColdStartEnv(
+      { ...envFx.sampleEnv, [envFx.devModeEnvVar]: "1" },
+      "linux"
+    );
+    const posixDevDirect = buildDaemonColdStartEnv({
+      baseEnv: envFx.sampleEnv,
+      platform: "linux",
+      allowDevLoaderEnv: true
+    });
+    expect(posixDevOpt).toEqual(posixDevDirect);
+    expect(posixDevEnv).toEqual(posixDevDirect);
+    for (const key of envFx.devModeExpectedPreserved) {
+      expect(posixDevOpt[key], `dev preserved ${key}`).toBe(envFx.sampleEnv[key]);
+    }
+    for (const key of envFx.devModeExpectedStripped) {
+      expect(posixDevOpt[key], `dev stripped ${key}`).toBeUndefined();
+    }
+
+    // 3. Windows default production mode + dev-loader mode + 12-var WMI allowlist + ASTRA2-18 whitespace rejection
+    const winProd = daemonLaunchEnv([], {
+      platform: "win32",
+      arch: "x64",
+      env: envFx.windowsSampleEnv,
+      exists: () => false,
+      resolvePackageDir: () => null
+    });
+    for (const key of envFx.windowsExpectedPreserved) {
+      expect(winProd[key], `win prod preserved ${key}`).toBe(envFx.windowsSampleEnv[key]);
+    }
+    for (const key of envFx.windowsExpectedStripped) {
+      expect(winProd[key], `win prod stripped ${key}`).toBeUndefined();
+    }
+
+    const winDev = filterDaemonColdStartEnv(
+      { ...envFx.windowsSampleEnv, [envFx.devModeEnvVar]: "1" },
+      "win32"
+    );
+    for (const key of envFx.windowsDevModeExpectedPreserved) {
+      expect(winDev[key], `win dev preserved ${key}`).toBe(envFx.windowsSampleEnv[key]);
+    }
+    for (const key of envFx.windowsDevModeExpectedStripped) {
+      expect(winDev[key], `win dev stripped ${key}`).toBeUndefined();
+    }
+
+    expect(buildWindowsWmiDaemonEnv(envFx.windowsSampleEnv)).toEqual(envFx.windowsWmiExpected);
+    expect(buildWindowsWmiDaemonEnv(winProd)).toEqual(envFx.windowsWmiExpected);
+    expect([...buildWindowsDaemonWmiEnv(envFx.windowsSampleEnv)]).toEqual(envFx.windowsWmiExpected);
+    expect(buildWindowsWmiDaemonEnv(envFx.windowsWmiWhitespaceSampleEnv)).toEqual(
+      envFx.windowsWmiWhitespaceExpected
+    );
+    expect([...buildWindowsDaemonWmiEnv(envFx.windowsWmiWhitespaceSampleEnv)]).toEqual(
+      envFx.windowsWmiWhitespaceExpected
+    );
+  });
+
+  it.skipIf(process.platform === "win32").each(fixture.retireHandoff.map((tc) => [tc.name, tc] as const))(
+    "retire handoff fixture: %s",
+    async (_name, tc) => {
+      const root = await makeDataDir("wire-retire-fixture");
+      tempDirs.push(root);
+      const dataDir = join(root, "data");
+      const fakeBin = join(root, "fake-daemon.sh");
+      await writeFile(fakeBin, '#!/bin/sh\nprintf \'{"result":"serving"}\\n\' >&3\n', "utf8");
+      await chmod(fakeBin, 0o755);
+      await stageFakeDaemonCompanions(fakeBin);
+
+      const endpoint = await endpointFor(dataDir);
+      const retireHeaders: Record<string, unknown>[] = [];
+      let sawRetireOnNewConnection = false;
+      let sawRetireOnSameConnection = false;
+
+      const makeGoodbyeHeader = (): Record<string, unknown> => {
+        const data: Record<string, unknown> = {};
+        if (tc.running.daemonVersion !== undefined) {
+          data.daemonVersion = tc.running.daemonVersion;
+        }
+        if (tc.running.daemonProtocol) {
+          data.daemon = tc.running.daemonProtocol;
+        }
+        return {
+          code: "incompatible",
+          message: tc.running.message ?? "no common protocol version",
+          retryable: false,
+          data
+        };
+      };
+
+      const startRunning = async (): Promise<FakeDaemon> => {
+        const daemon = await startFakeDaemon({
+          dataDir,
+          ...(tc.running.mode === "compatible"
+            ? {
+                welcome: {
+                  daemon: {
+                    version: tc.running.daemonVersion ?? "0.2.0",
+                    pid: process.pid,
+                    instanceId: tc.running.instanceId ?? "11111111111111111111111111111111"
+                  }
+                }
+              }
+            : { goodbye: makeGoodbyeHeader() }),
+          onRetire: (header, conn) => {
+            retireHeaders.push(header);
+            // TS always sends `retire` before welcome on a newly opened connection.
+            if (conn.socket.bytesWritten === 0) {
+              sawRetireOnNewConnection = true;
+            } else {
+              sawRetireOnSameConnection = true;
+            }
+            if (tc.retireBehavior === "refuse_incompatible") {
+              conn.reply(
+                {
+                  code: "incompatible",
+                  message: "successorVersion is not newer",
+                  retryable: false,
+                  data: { daemonVersion: "0.9.0" }
+                },
+                undefined,
+                FrameType.goodbye
+              );
+              conn.socket.end();
+              return;
+            }
+            if (tc.retireBehavior === "shutting_down_then_eof") {
+              conn.reply(
+                {
+                  code: "shutting_down",
+                  message: "the daemon is shutting down",
+                  retryable: true,
+                  data: { reason: "upgrade" }
+                },
+                undefined,
+                FrameType.goodbye
+              );
+            }
+            void daemon.stop().then(async () => {
+              if (tc.retireBehavior === "accept_repeating_old") {
+                const repeated = await startRunning();
+                activeFakes.push(repeated);
+              } else if (tc.replacement) {
+                const replacement = await startFakeDaemon({
+                  dataDir,
+                  welcome: {
+                    daemon: {
+                      version: tc.replacement.daemonVersion,
+                      pid: process.pid,
+                      instanceId: tc.replacement.instanceId
+                    }
+                  }
+                });
+                activeFakes.push(replacement);
+              }
+              conn.socket.end();
+            });
+          }
+        });
+        return daemon;
+      };
+
+      const initial = await startRunning();
+      activeFakes.push(initial);
+
+      const hello: Hello = {
+        protocol: { min: WIRE_VERSION, max: WIRE_VERSION },
+        client: {
+          name: "wire-fixture-client",
+          version: "",
+          pid: process.pid,
+          daemonVersion: tc.clientDaemonVersion
+        },
+        database: endpoint.database,
+        instance: "a".repeat(32),
+        userId: "1",
+        app: { kind: "trusted", name: "wire-fixture-client" },
+        want: []
+      };
+
+      if (tc.expected.outcome === "connected") {
+        const connected = await discover({
+          endpoint,
+          hello,
+          start: tc.startOnDemand,
+          daemonPath: fakeBin,
+          daemonArgs: [],
+          startTimeoutMs: 5_000,
+          maxLaunches: 5,
+          retireTimeoutMs: 5_000
+        });
+        connected.socket.destroy();
+        expect(connected.welcome.daemon.version).toBe(tc.expected.finalDaemonVersion);
+        if (tc.expected.finalInstanceId) {
+          expect(connected.welcome.daemon.instanceId).toBe(tc.expected.finalInstanceId);
+        }
+      } else {
+        let caught: unknown;
+        try {
+          const connected = await discover({
+            endpoint,
+            hello,
+            start: tc.startOnDemand,
+            daemonPath: fakeBin,
+            daemonArgs: [],
+            startTimeoutMs: 5_000,
+            maxLaunches: 5,
+            retireTimeoutMs: 5_000
+          });
+          connected.socket.destroy();
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(DaemonError);
+        expect((caught as DaemonError).code).toBe("incompatible");
+      }
+
+      expect(retireHeaders).toHaveLength(tc.expected.retireCount);
+      for (const hdr of retireHeaders) {
+        expect(hdr).toEqual({ reason: "upgrade", successorVersion: tc.clientDaemonVersion });
+      }
+      if (tc.expected.tsRetireConnection === "new_connection") {
+        expect(sawRetireOnNewConnection).toBe(true);
+        expect(sawRetireOnSameConnection).toBe(false);
+      } else {
+        expect(sawRetireOnNewConnection).toBe(false);
+        expect(sawRetireOnSameConnection).toBe(false);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "drain race fixture: lost_race draining does not consume maxLaunches or startTimeoutMs",
+    async () => {
+      const race = fixture.drainRaces.lostRaceDraining;
+      const root = await makeDataDir("wire-drain-race");
+      tempDirs.push(root);
+      const dataDir = join(root, "data");
+      const binary = join(root, "fake-drain-daemon.sh");
+      const firstLine = JSON.stringify(race.firstLaunchLine);
+      const secondLine = JSON.stringify(race.secondLaunchLine);
+      await writeFile(
+        binary,
+        `#!/bin/sh\nif [ -e "$(dirname "$0")/launched" ]; then\n  printf '%s\\n' '${secondLine}' >&3\nelse\n  touch "$(dirname "$0")/launched"\n  printf '%s\\n' '${firstLine}' >&3\nfi\n`,
+        "utf8"
+      );
+      await chmod(binary, 0o755);
+      await stageFakeDaemonCompanions(binary);
+
+      const endpoint = await endpointFor(dataDir);
+      const lock = join(endpoint.dbDir, "writer.lock");
+      await writeFile(lock, JSON.stringify({ pid: process.pid, instanceId: race.holderInstanceId }), "utf8");
+      setTimeout(() => void unlink(lock), race.releaseLockAfterMs);
+
+      const hello: Hello = {
+        protocol: { min: WIRE_VERSION, max: WIRE_VERSION },
+        client: { name: "wire-fixture-client", version: "", pid: process.pid, daemonVersion: "0.2.1" },
+        database: endpoint.database,
+        instance: "b".repeat(32),
+        userId: "1",
+        app: { kind: "trusted", name: "wire-fixture-client" },
+        want: []
+      };
+
+      let caught: unknown;
+      try {
+        const connected = await discover({
+          endpoint,
+          hello,
+          start: true,
+          daemonPath: binary,
+          daemonArgs: [],
+          startTimeoutMs: race.startTimeoutMs,
+          maxLaunches: race.maxLaunches
+        });
+        connected.socket.destroy();
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(DaemonError);
+      expect((caught as DaemonError).code).toBe(race.expectedTsErrorCode);
+    }
+  );
 });
