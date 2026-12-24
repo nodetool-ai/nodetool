@@ -1267,7 +1267,6 @@
       "deleteStop": "Eliminar parada"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "No se puede cambiar el diseño guardado.",
@@ -1815,7 +1814,6 @@
       "billingAndSecurity": "El uso de la API se factura directamente con tu proveedor. Las claves están cifradas y se gestionan en Configuración."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versiones",
@@ -6642,7 +6640,6 @@
         "moreStarters_one": "{{count}} más",
         "moreStarters_other": "{{count}} más",
         "pickSkillOrDescribe": "Elija una habilidad para comenzar o simplemente describa lo que desea.",
-        "guidedFlowsRegion": "Comience con un flujo guiado",
         "newProject": "Nuevo proyecto",
         "newProjectHint": "Comience esto en un nuevo proyecto, llamado según su mensaje",
         "newProjectError": "No se pudo crear el proyecto: {{error}}",
@@ -6710,10 +6707,6 @@
             "title": "Agregar un efecto a una foto",
             "description": "Convierte una imagen en un clip de efecto corto"
           }
-        },
-        "allTypes": {
-          "title": "Más formas de empezar",
-          "description": "Ejemplos listos, documentos en blanco, 3D, juegos, guiones, leer en voz alta, habilidades y estudios"
         },
         "recentProjects": {
           "heading": "Proyectos recientes",
@@ -7015,70 +7008,6 @@
     },
     "workflowFormModal": {
       "title": "Configuración del flujo de trabajo"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "No se pudo duplicar el flujo de trabajo: {{error}}",
-      "renameError": "No se pudo cambiar el nombre de \"{{name}}\".",
-      "searchPlaceholder": "Buscar flujos de trabajo",
-      "loading": "Cargando flujos de trabajo",
-      "loadErrorTitle": "No se pudieron cargar los flujos de trabajo",
-      "loadErrorDescription": "Vuelve a intentarlo más tarde.",
-      "retry": "Reintentar",
-      "emptyFavoritesTitle": "No hay flujos de trabajo favoritos",
-      "emptyFavoritesDescription": "Haga clic en el icono de estrella en un flujo de trabajo para agregarlo a sus favoritos.",
-      "noMatchesTitle": "No hay flujos de trabajo coincidentes",
-      "adjustSearchAndTags": "Intente ajustar el término de búsqueda o los filtros de etiquetas.",
-      "adjustSearch": "Pruebe con un término de búsqueda diferente.",
-      "adjustTags": "Intente eliminar algunos filtros de etiquetas.",
-      "noFilterMatches": "Ningún flujo de trabajo coincide con los filtros actuales.",
-      "emptyTitle": "Aún no hay flujos de trabajo",
-      "emptyDescription": "Crea tu primer flujo de trabajo con el botón + de arriba."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Seleccione el flujo de trabajo {{name}}",
-      "openWorkflow": "Abrir flujo de trabajo {{name}}",
-      "workflowName": "Nombre del flujo de trabajo",
-      "renameTooltip": "Haga doble clic para cambiar el nombre",
-      "addFavorite": "Añadir a favoritos",
-      "removeFavorite": "Quitar de favoritos"
-    },
-    "workflowListView": {
-      "today": "hoy",
-      "yesterday": "ayer",
-      "workflowsLabel": "Flujos de trabajo"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filtrar por etiquetas",
-      "deleteSelected_one": "Eliminar {{count}} flujo de trabajo seleccionado",
-      "deleteSelected_other": "Eliminar {{count}} flujos de trabajo seleccionados",
-      "showSelectionCheckboxes": "Mostrar casillas de selección",
-      "hideSelectionCheckboxes": "Ocultar casillas de selección",
-      "showAllWorkflows": "Mostrar todos los flujos de trabajo",
-      "showFavoritesOnly": "Mostrar solo favoritos",
-      "showGraphPreview": "Mostrar vista previa del gráfico",
-      "hideGraphPreview": "Ocultar vista previa del gráfico",
-      "sortBy": "Ordenar por {{field}}",
-      "date": "fecha",
-      "name": "nombre",
-      "sortByDate": "Ordenar por fecha",
-      "sortByName": "Ordenar por nombre",
-      "clearTagFilters": "Borrar todos los filtros de etiquetas",
-      "deleteSelected_many": "Eliminar {{count}} flujos de trabajo seleccionados"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Disparador deshabilitado después de {{count}} fallas consecutivas.",
-      "disabledExpired": "Trigger deshabilitado porque su vencimiento ya pasó.",
-      "disabledRunLimit": "El disparador se deshabilitó porque alcanzó su límite de ejecución.",
-      "disabled": "Gatillo desactivado.",
-      "lastRunFailed": "Disparador armado, pero la última ejecución falló: {{error}}",
-      "armed": "Gatillo armado",
-      "armedCount_one": "{{count}} dispara armado",
-      "armedCount_other": "{{count}} dispara armado",
-      "armedCount_many": "{{count}} dispara armado"
     }
   },
   "pass3_4": {
@@ -15038,26 +14967,8 @@
       }
     },
     "documents": {
-      "title": "Documentos",
-      "subtitle": "Abrir documentos en el proyecto actual.",
-      "search": "Buscar documentos",
-      "loading": "Cargando documentos…",
-      "loadFailureTitle": "No se pudieron cargar los documentos",
-      "loadFailureSummary": "Los documentos del proyecto no se pudieron cargar",
-      "tryAgainLater": "Vuelve a intentarlo más tarde.",
-      "cloudLoadFailure": "No se pudieron listar los documentos de la nube: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool todavía se está iniciando. Vuelve a abrir el documento de la nube en un momento.",
       "cloudWindowSignedOut": "Inicia sesión en NodeTool Cloud para abrir este documento.",
-      "noMatching": "No hay documentos coincidentes",
-      "noMatchingDescription": "Esto busca sólo documentos. Las conversaciones están en Chats y las cargas están en la Biblioteca.",
-      "noDocuments": "Aún no hay documentos",
-      "emptyDescription": "Los flujos de trabajo, archivos de texto y otros documentos creados en este proyecto aparecerán aquí. Las cargas están en la Biblioteca.",
-      "treeLabel": "Documentos del proyecto",
-      "rename": "Cambiar nombre {{name}}",
-      "duplicate": "Duplicado {{name}}",
-      "delete": "Eliminar {{name}}",
-      "renameAction": "Cambiar nombre",
       "collapseGroup": "Contraer {{group}}",
       "expandGroup": "Expandir {{group}}",
       "group": {
@@ -15083,15 +14994,10 @@
         "game": "juego",
         "text": "archivo de texto"
       },
-      "duplicateFailure": "No se pudo duplicar {{name}}: {{error}}",
-      "deleteFailure": "No se pudo eliminar {{name}}: {{error}}",
-      "unknownError": "Error desconocido",
       "deleteConfirmTitle": "¿Eliminar {{type}}?",
       "deleteEntityDescription": "«{{name}}» dejará de ser una referencia. Su recurso se conserva.",
-      "deleteDescription": "\"{{name}}\" se eliminará permanentemente.",
       "deleteAction": "Eliminar",
-      "cancel": "Cancelar",
-      "document": "documento"
+      "cancel": "Cancelar"
     },
     "logs": {
       "title": "Registros",
@@ -18262,29 +18168,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Vídeo sin título",
-        "nameLabel": "Nombre de la línea de tiempo",
-        "copyName": "{{name}} (copia)",
-        "createError": "crear la línea de tiempo",
-        "importError": "importar la línea de tiempo",
-        "duplicateError": "duplicar la línea de tiempo",
-        "newTimeline": "Nueva línea de tiempo",
-        "importTimeline": "Importar línea de tiempo (.zip)",
-        "importTimelineTooltip": "Importar línea de tiempo (.zip o un archivo XML de Premiere comprimido con su contenido multimedia)",
-        "importTimelineArchive": "Importar archivo de línea de tiempo",
-        "imported": "Importado {{name}}",
-        "missingAssets_one": "1 recurso no estaba en el archivo",
-        "missingAssets_other": "{{count}} activos no estaban en el archivo",
-        "missingClips_one": "Se omitió 1 clip porque su medio no estaba en el zip.",
-        "missingClips_other": "Los clips {{count}} se omitieron porque su contenido no estaba en el archivo zip.",
-        "notCarriedOver": "No transferido de Premiere: {{warnings}}",
-        "singular": "línea de tiempo",
-        "plural": "cronogramas",
-        "emptyDescription": "Crea una nueva línea de tiempo de video con el botón + de arriba.",
-        "missingAssets_many": "{{count}} activos no estaban en el archivo",
-        "missingClips_many": "Los clips {{count}} se omitieron porque su contenido no estaba en el archivo zip."
-      },
       "player": {
         "loading": "Secuencia de carga",
         "notFoundTitle": "Secuencia no encontrada",
@@ -20326,7 +20209,6 @@
   "shareDocument": {
     "description": "Cualquier persona que haya iniciado sesión en este servidor y abra un enlace para ver o editar obtiene la función asignada a ese enlace. Los espectadores pueden abrir el documento. Los editores también pueden guardar los cambios. Sólo tú puedes eliminarlo o cambiar quién tiene acceso. Revocar un enlace impide que se unan nuevas personas. Las personas que ya se unieron permanecen en la lista a continuación.",
     "shareAction": "Comparte…",
-    "shareNamed": "Compartir {{name}}",
     "review": {
       "role": "Enlace de revisión",
       "copyLink": "Copiar enlace de revisión",
@@ -21371,9 +21253,6 @@
     "saveFailed": "No se guardó tu preferencia de correo. Inténtalo de nuevo."
   },
   "firstRun": {
-    "ariaLabel": "Empieza con un resultado",
-    "heading": "Crea algo en menos de un minuto",
-    "subline": "Todo viene ya rellenado. Prueba uno y luego cámbialo por tu propia idea.",
     "firstTask": {
       "prompt": "Dame tres ideas para un vídeo de 30 segundos sobre un zorro en la primera nevada, una línea cada una.",
       "actionConnect": "Conectar un modelo y enviar"
@@ -21383,17 +21262,12 @@
       "description": "Un zorro busca la última bellota. Se abre en el diseño, un clic para escribirlo."
     },
     "storyboard": {
-      "title": "Haz el storyboard de un corto",
-      "description": "Un farero y un robot varado. Se abre en el guion, un clic para escribirlo.",
-      "brief": "Un farero encuentra un pequeño robot arrastrado por el mar tras una tormenta y le enseña a mantener la luz encendida."
+      "description": "Un farero y un robot varado. Se abre en el guion, un clic para escribirlo."
     },
     "template": {
       "title": "Ejecuta una plantilla",
-      "description": "Textos publicitarios en tres tonos, con el producto ya escrito. Pulsa Ejecutar.",
-      "descriptionConnect": "Textos publicitarios en tres tonos, con el producto ya escrito. Se ejecuta cuando hay un modelo conectado."
-    },
-    "opening": "Abriendo…",
-    "startFailed": "No se pudo abrir el ejemplo: {{error}}"
+      "description": "Textos publicitarios en tres tonos, con el producto ya escrito. Pulsa Ejecutar."
+    }
   },
   "localAgents": {
     "ariaLabel": "Tus agentes de código",
