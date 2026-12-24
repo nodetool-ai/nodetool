@@ -419,7 +419,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     `);
     const failedResult = await runGraph({
       binary: failing.runner,
-      graph: { nodes: [], edges: [] }
+      graph: { nodes: [], edges: [] },
+      noDaemon: true
     });
     expect(failedResult.status).toBe("failed");
     expect(failedResult.exitCode).toBe(1);
@@ -430,7 +431,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       process.exit(2);
     `);
     await expect(
-      runGraph({ binary: usageErr.runner, graph: { nodes: [], edges: [] } })
+      runGraph({ binary: usageErr.runner, graph: { nodes: [], edges: [] }, noDaemon: true })
     ).rejects.toMatchObject({
       code: "usage_error",
       exitCode: 2
@@ -453,6 +454,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     const abortRun = runGraph({
       binary: sleeper.runner,
       graph: { nodes: [], edges: [] },
+      noDaemon: true,
       signal: controller.signal,
       onMessage: () => controller.abort()
     });
@@ -465,6 +467,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     handleRef = await startGraphRun({
       binary: sleeper.runner,
       graph: { nodes: [], edges: [] },
+      noDaemon: true,
       onMessage: () => {
         void handleRef?.cancel();
       }
@@ -477,6 +480,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       runGraph({
         binary: sleeper.runner,
         graph: { nodes: [], edges: [] },
+        noDaemon: true,
         timeoutMs: 80
       })
     ).rejects.toMatchObject({ code: "timeout" });
