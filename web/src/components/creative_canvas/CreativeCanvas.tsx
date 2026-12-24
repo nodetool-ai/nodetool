@@ -47,6 +47,7 @@ import { cancelCanvasGenerations, cancelSlotGeneration } from "./generation";
 import { absoluteRect, boundsOf, contains, newId, shotAtPoint } from "./layout";
 import { placeInShot, type ShotStillSource } from "./placeInShot";
 import type {
+  CanvasDocument,
   CanvasItem,
   ImageItem,
   LinkedItem,
@@ -114,6 +115,14 @@ const toNode = (
   dimmed?: boolean
 ): CanvasNode => {
   const autoHeight = MEASURES_ITSELF.has(item.type);
+  const style: React.CSSProperties | undefined =
+    item.type === "ink" || dimmed || freshOrder !== undefined
+      ? {
+          ...(item.type === "ink" ? { pointerEvents: "none" } : undefined),
+          ...(dimmed ? { opacity: 0.55 } : undefined),
+          ...(freshOrder === undefined ? undefined : freshStyle(freshOrder))
+        }
+      : undefined;
   return {
     id: item.id,
     type: item.type,
@@ -129,16 +138,28 @@ const toNode = (
     selected,
     zIndex: Z_ORDER[item.type],
     className: freshOrder === undefined ? undefined : "agent-fresh",
-    style: {
-      ...(item.type === "ink" ? { pointerEvents: "none" } : undefined),
-      ...(dimmed ? { opacity: 0.55 } : undefined),
-      ...(freshOrder === undefined ? undefined : freshStyle(freshOrder))
-    },
+    style,
     // Notes and text are edited in place, so a drag must not start on a click
     // inside an active editor; the textarea itself carries `nodrag`.
     draggable: true
   };
 };
+
+interface CachedCanvasNode {
+  item: CanvasItem;
+  selected: boolean;
+  freshOrder: number | undefined;
+  dimmed: boolean;
+  node: CanvasNode;
+}
+
+interface CachedCanvasEdge {
+  rel: CanvasDocument["relationships"][number];
+  selected: boolean;
+  label: string | undefined;
+  markerEnd: CanvasEdge["markerEnd"];
+  edge: CanvasEdge;
+}
 
 const isDroppablePicture = (item: CanvasItem | undefined): item is ImageItem | LinkedItem =>
   Boolean(
@@ -166,31 +187,35 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const isDarkMode = useIsDarkMode();
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
+  const structureVersion = useCreativeCanvas((state) => state.structureVersion);
   const relationships = useCreativeCanvas((state) => state.relationships);
   const requests = useCreativeCanvas((state) => state.requests);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const freshItems = useCreativeCanvas((state) => state.freshItems);
   const dropTargetShotId = useCreativeCanvas((state) => state.dropTargetShotId);
   const tool = useCreativeCanvas((state) => state.tool);
-  const viewport = useCreativeCanvas((state) => state.viewport);
   const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const [prefill, setPrefill] = useState<{ prompt: string; count: number } | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [draggingPictureId, setDraggingPictureId] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const frameDrag = useRef<Map<string, string[]>>(new Map());
   const pictureDragOrigin = useRef<{ id: string; x: number; y: number } | null>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
-  const [initialViewport] = useState(viewport);
+  const nodeCacheRef = useRef<Map<string, CachedCanvasNode>>(new Map());
+  const edgeCacheRef = useRef<Map<string, CachedCanvasEdge>>(new Map());
+  const storyboardIdsRef = useRef<string[]>([]);
+  const [initialViewport] = useState(() => store.getState().viewport);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedEdgeSet = useMemo(() => new Set(selectedEdgeIds), [selectedEdgeIds]);
   const storyboardIds = useMemo(() => {
+    void structureVersion;
     const seen = new Set<string>();
     const ids: string[] = [];
-    for (const item of items) {
+    for (const item of store.getState().items) {
       if (
         (item.type === "storyboard-strip" || item.type === "take") &&
         !seen.has(item.storyboardId)
@@ -199,8 +224,13 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         ids.push(item.storyboardId);
       }
     }
+    const prev = storyboardIdsRef.current;
+    if (prev.length === ids.length && prev.every((id, index) => id === ids[index])) {
+      return prev;
+    }
+    storyboardIdsRef.current = ids;
     return ids;
-  }, [items]);
+  }, [structureVersion, store]);
   const nodes = useMemo(() => {
     const ordered = [...items].sort((a, b) => {
       // Parents must precede children for React Flow.
@@ -212,73 +242,126 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       }
       return Z_ORDER[a.type] - Z_ORDER[b.type];
     });
-    return ordered.map((item) =>
-      toNode(
-        item,
-        selectedSet.has(item.id),
-        freshItems[item.id],
-        draggingPictureId === item.id && dropTargetShotId !== null
-      )
-    );
+    const prevCache = nodeCacheRef.current;
+    const nextCache = new Map<string, CachedCanvasNode>();
+    const result = ordered.map((item) => {
+      const selected = selectedSet.has(item.id);
+      const freshOrder = freshItems[item.id];
+      const dimmed = draggingPictureId === item.id && dropTargetShotId !== null;
+      const cached = prevCache.get(item.id);
+      if (
+        cached &&
+        cached.item === item &&
+        cached.selected === selected &&
+        cached.freshOrder === freshOrder &&
+        cached.dimmed === dimmed
+      ) {
+        nextCache.set(item.id, cached);
+        return cached.node;
+      }
+      const node = toNode(item, selected, freshOrder, dimmed);
+      nextCache.set(item.id, { item, selected, freshOrder, dimmed, node });
+      return node;
+    });
+    nodeCacheRef.current = nextCache;
+    return result;
   }, [items, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
 
   // A step always shows where it came from. A group of results gets one line
   // from each source, to its first result, until one of them is selected.
   const laterResults = useMemo(() => {
-    const present = new Set(items.map((item) => item.id));
+    void structureVersion;
+    const byId = store.getState().itemsById;
     const ids = new Set<string>();
     for (const request of requests) {
-      const [first, ...rest] = request.slotIds.filter((id) => present.has(id));
-      if (first) {
-        rest.forEach((id) => ids.add(id));
+      let sawFirst = false;
+      for (const id of request.slotIds) {
+        if (byId[id] !== undefined) {
+          if (sawFirst) {
+            ids.add(id);
+          } else {
+            sawFirst = true;
+          }
+        }
       }
     }
     return ids;
-  }, [items, requests]);
-  const edges = useMemo<CanvasEdge[]>(
-    () =>
-      relationships
-        .filter(
-          (rel) =>
-            rel.type === "annotation" ||
-            selectedSet.has(rel.source) ||
-            selectedSet.has(rel.target) ||
-            !laterResults.has(rel.target)
-        )
-        .map((rel) => ({
-          id: rel.id,
-          source: rel.source,
-          target: rel.target,
-          type: "relationship",
-          selected: selectedEdgeIds.includes(rel.id),
-          data: {
-            kind: rel.type,
-            // The role of an input is a detail. It shows with the selection.
-            label:
-              rel.type === "annotation" ||
-              selectedSet.has(rel.source) ||
-              selectedSet.has(rel.target)
-                ? rel.label
-                : undefined
-          },
-          selectable: rel.type === "annotation",
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            width: rel.type === "annotation" ? 16 : 12,
-            height: rel.type === "annotation" ? 16 : 12,
-            color:
-              rel.type === "annotation"
-                ? (theme.vars.palette.error.main as string)
-                : (theme.vars.palette.text.secondary as string)
-          },
-          zIndex: Z_INDEX.dropdown
-        })),
-    [relationships, selectedSet, selectedEdgeIds, laterResults, theme]
+  }, [structureVersion, requests, store]);
+
+  const annotationMarker = useMemo(
+    () => ({
+      type: MarkerType.ArrowClosed,
+      width: 16,
+      height: 16,
+      color: theme.vars.palette.error.main as string
+    }),
+    [theme.vars.palette.error.main]
   );
+  const derivedMarker = useMemo(
+    () => ({
+      type: MarkerType.ArrowClosed,
+      width: 12,
+      height: 12,
+      color: theme.vars.palette.text.secondary as string
+    }),
+    [theme.vars.palette.text.secondary]
+  );
+
+  const edges = useMemo<CanvasEdge[]>(() => {
+    const prevCache = edgeCacheRef.current;
+    const nextCache = new Map<string, CachedCanvasEdge>();
+    const result: CanvasEdge[] = [];
+    for (const rel of relationships) {
+      const visible =
+        rel.type === "annotation" ||
+        selectedSet.has(rel.source) ||
+        selectedSet.has(rel.target) ||
+        !laterResults.has(rel.target);
+      if (!visible) {
+        continue;
+      }
+      const selected = selectedEdgeSet.has(rel.id);
+      const label =
+        rel.type === "annotation" ||
+        selectedSet.has(rel.source) ||
+        selectedSet.has(rel.target)
+          ? rel.label
+          : undefined;
+      const markerEnd = rel.type === "annotation" ? annotationMarker : derivedMarker;
+      const cached = prevCache.get(rel.id);
+      if (
+        cached &&
+        cached.rel === rel &&
+        cached.selected === selected &&
+        cached.label === label &&
+        cached.markerEnd === markerEnd
+      ) {
+        nextCache.set(rel.id, cached);
+        result.push(cached.edge);
+        continue;
+      }
+      const edge: CanvasEdge = {
+        id: rel.id,
+        source: rel.source,
+        target: rel.target,
+        type: "relationship",
+        selected,
+        data: { kind: rel.type, label },
+        selectable: rel.type === "annotation",
+        markerEnd,
+        zIndex: Z_INDEX.dropdown
+      };
+      nextCache.set(rel.id, { rel, selected, label, markerEnd, edge });
+      result.push(edge);
+    }
+    edgeCacheRef.current = nextCache;
+    return result;
+  }, [relationships, selectedSet, selectedEdgeSet, laterResults, annotationMarker, derivedMarker]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => {
       const state = store.getState();
+      const byId = state.itemsById;
       const positions: Record<string, { x: number; y: number }> = {};
       let selection: Set<string> | null = null;
       for (const change of changes) {
@@ -292,7 +375,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           continue;
         }
         if (change.type === "position" && change.position) {
-          const item = state.items.find((candidate) => candidate.id === change.id);
+          const item = byId[change.id];
           if (!item) {
             continue;
           }
@@ -303,14 +386,14 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
             const dx = change.position.x - item.x;
             const dy = change.position.y - item.y;
             for (const id of carried) {
-              const child = state.items.find((candidate) => candidate.id === id);
+              const child = byId[id];
               if (child && !positions[id]) {
                 positions[id] = { x: child.x + dx, y: child.y + dy };
               }
             }
           }
         } else if (change.type === "dimensions" && change.dimensions) {
-          const item = state.items.find((candidate) => candidate.id === change.id);
+          const item = byId[change.id];
           if (!item) {
             continue;
           }
@@ -377,27 +460,30 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       state.setDropTargetShotId(null);
       frameDrag.current.clear();
       const draggedIds = new Set(dragged.map((n) => n.id));
-      for (const n of dragged) {
-        const item = state.items.find((candidate) => candidate.id === n.id);
-        if (item?.type !== "frame") {
-          continue;
+      const draggedFrames = dragged
+        .map((n) => state.itemsById[n.id])
+        .filter((item): item is CanvasItem => item?.type === "frame");
+      if (draggedFrames.length > 0) {
+        const rootCandidates = state.items.filter(
+          (candidate) => !candidate.parentId && !draggedIds.has(candidate.id)
+        );
+        for (const item of draggedFrames) {
+          const itemArea = item.width * item.height;
+          const inside: string[] = [];
+          for (const candidate of rootCandidates) {
+            if (
+              contains(item, candidate) &&
+              (candidate.type !== "frame" || candidate.width * candidate.height < itemArea)
+            ) {
+              inside.push(candidate.id);
+            }
+          }
+          frameDrag.current.set(item.id, inside);
         }
-        const inside = state.items
-          .filter(
-            (candidate) =>
-              candidate.id !== item.id &&
-              !candidate.parentId &&
-              !draggedIds.has(candidate.id) &&
-              contains(item, absoluteRect(candidate, state.items)) &&
-              (candidate.type !== "frame" ||
-                candidate.width * candidate.height < item.width * item.height)
-          )
-          .map((candidate) => candidate.id);
-        frameDrag.current.set(item.id, inside);
       }
 
       if (dragged.length === 1) {
-        const single = state.items.find((candidate) => candidate.id === node.id);
+        const single = state.itemsById[node.id];
         if (isDroppablePicture(single)) {
           pictureDragOrigin.current = { id: single.id, x: single.x, y: single.y };
           setDraggingPictureId(single.id);
@@ -420,7 +506,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         }
         return;
       }
-      const draggedItem = state.items.find((candidate) => candidate.id === node.id);
+      const draggedItem = state.itemsById[node.id];
       if (!isDroppablePicture(draggedItem)) {
         state.setDropTargetShotId(null);
         return;
@@ -443,7 +529,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       const hadDropTarget = state.dropTargetShotId !== null;
       state.setDropTargetShotId(null);
 
-      const draggedItem = state.items.find((candidate) => candidate.id === node.id);
+      const draggedItem = state.itemsById[node.id];
       if (origin && origin.id === node.id && dragged.length === 1 && isDroppablePicture(draggedItem)) {
         const moved = Math.hypot(draggedItem.x - origin.x, draggedItem.y - origin.y) >= 2;
         if (hadDropTarget || moved) {
@@ -478,10 +564,9 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       if (!draggedItem || draggedItem.type !== "storyboard-shot") {
         return;
       }
-      const strip = state.items.find(
-        (candidate): candidate is StoryboardStripItem =>
-          candidate.id === draggedItem.stripId && candidate.type === "storyboard-strip"
-      );
+      const stripCandidate = state.itemsById[draggedItem.stripId];
+      const strip: StoryboardStripItem | undefined =
+        stripCandidate?.type === "storyboard-strip" ? stripCandidate : undefined;
       if (!strip) {
         return;
       }
@@ -867,6 +952,50 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   };
 
   const cursor = tool === "text" || tool === "note" ? "text" : tool === "hand" ? "grab" : "default";
+  const flowStyle = useMemo(() => ({ cursor }), [cursor]);
+  const onNodeMouseEnter = useCallback(
+    (_event: React.MouseEvent, node: CanvasNode) => store.getState().setHoveredId(node.id),
+    [store]
+  );
+  const onNodeMouseLeave = useCallback(
+    () => store.getState().setHoveredId(null),
+    [store]
+  );
+  const onMoveStart = useCallback(
+    (event: MouseEvent | TouchEvent | null) => {
+      // Programmatic moves carry no event; a real one takes the camera back.
+      if (event) {
+        store.getState().setFollowAgent(false);
+      }
+    },
+    [store]
+  );
+  const onMoveEnd = useCallback(
+    (_event: MouseEvent | TouchEvent | null, next: CanvasDocument["viewport"]) =>
+      store.getState().setViewport(next),
+    [store]
+  );
+  const onCloseComposer = useCallback(
+    () => store.getState().setComposerOpen(false),
+    [store]
+  );
+  const onAddImages = useCallback(
+    (files: File[]) => void addImageFiles(store, files, dropPoint()),
+    [store, dropPoint]
+  );
+  const onGenerateImage = useCallback(() => openComposer(), [openComposer]);
+  const onPointerMove = useCallback((event: React.PointerEvent) => {
+    lastPointer.current = { x: event.clientX, y: event.clientY };
+  }, []);
+  const onDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    setDragOver((prev) => (prev ? prev : true));
+  }, []);
+  const onDragLeave = useCallback((event: React.DragEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setDragOver(false);
+    }
+  }, []);
 
   return (
     <Box
@@ -882,21 +1011,10 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         outline: dragOver ? `2px dashed ${theme.vars.palette.primary.main}` : "none",
         outlineOffset: -4
       }}
-      onPointerMove={(event: React.PointerEvent) => {
-        lastPointer.current = { x: event.clientX, y: event.clientY };
-      }}
+      onPointerMove={onPointerMove}
       onDoubleClick={onDoubleClick}
-      onDragOver={(event: React.DragEvent) => {
-        event.preventDefault();
-        if (!dragOver) {
-          setDragOver(true);
-        }
-      }}
-      onDragLeave={(event: React.DragEvent) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setDragOver(false);
-        }
-      }}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       <ReactFlow<CanvasNode, CanvasEdge>
@@ -911,17 +1029,12 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         onNodeDragStop={onNodeDragStop}
         onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
-        onNodeMouseEnter={(_event, node) => setHoveredId(node.id)}
-        onNodeMouseLeave={() => setHoveredId(null)}
+        onNodeMouseEnter={onNodeMouseEnter}
+        onNodeMouseLeave={onNodeMouseLeave}
         onPaneClick={onPaneClick}
         onDelete={onDelete}
-        onMoveStart={(event) => {
-          // Programmatic moves carry no event; a real one takes the camera back.
-          if (event) {
-            store.getState().setFollowAgent(false);
-          }
-        }}
-        onMoveEnd={(_event, next) => store.getState().setViewport(next)}
+        onMoveStart={onMoveStart}
+        onMoveEnd={onMoveEnd}
         defaultViewport={initialViewport}
         deleteKeyCode={["Backspace", "Delete"]}
         multiSelectionKeyCode="Shift"
@@ -938,7 +1051,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         maxZoom={4}
         proOptions={{ hideAttribution: true }}
         colorMode={isDarkMode ? "dark" : "light"}
-        style={{ cursor }}
+        style={flowStyle}
       >
         <Background
           variant={BackgroundVariant.Dots}
@@ -947,16 +1060,16 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           color={`rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.12)`}
         />
         <SelectionBar onOpenComposer={openComposer} />
-        <CanvasTagLayer hoveredId={hoveredId} />
+        <CanvasTagLayer />
         <AgentPresenceLayer />
-        <PromptComposer prefill={prefill} onClose={() => store.getState().setComposerOpen(false)} />
+        <PromptComposer prefill={prefill} onClose={onCloseComposer} />
       </ReactFlow>
 
       <CanvasLinkedStoryboards boardIds={storyboardIds} />
       <CanvasInkLayer />
       <CanvasToolbar
-        onAddImages={(files) => void addImageFiles(store, files, dropPoint())}
-        onGenerateImage={() => openComposer()}
+        onAddImages={onAddImages}
+        onGenerateImage={onGenerateImage}
       />
       <CanvasBottomComposer />
 

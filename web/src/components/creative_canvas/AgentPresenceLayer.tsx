@@ -6,7 +6,7 @@
  * leads there; the view itself only follows until the person moves it.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { css, keyframes } from "@emotion/react";
 import { ViewportPortal, useReactFlow, useStore, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
@@ -14,7 +14,8 @@ import NearMeIcon from "@mui/icons-material/NearMe";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { FRAME_HEADER, absoluteRect, boundsOf, placeGroupBeside, type Rect } from "./layout";
-import { useAgentActivity } from "./useAgentActivity";
+import { isThreadBusy, useAgentActivity } from "./useAgentActivity";
+import { useThreadRuntime } from "../../stores/GlobalChatStore";
 import {
   BORDER_RADIUS,
   Box,
@@ -91,7 +92,7 @@ const usePendingMedia = (isWorking: boolean, startedIds: string[]): number => {
   return isWorking ? slots.ids.length : 0;
 };
 
-export const AgentPresenceLayer = (): React.ReactElement | null => {
+const AgentPresenceActive = (): React.ReactElement | null => {
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const { isWorking, needsInput, headline, activity, runtime } = useAgentActivity();
@@ -352,3 +353,19 @@ export const AgentPresenceLayer = (): React.ReactElement | null => {
     </>
   );
 };
+
+/**
+ * Outer presence gate: skips `useViewport()`, `useStore()`, and item
+ * subscriptions entirely while the agent is idle so pan/zoom/drag stay free
+ * of presence re-renders.
+ */
+export const AgentPresenceLayer = memo((): React.ReactElement | null => {
+  const threadId = useCreativeCanvas((state) => state.agentThreadId);
+  const hasTurn = useCreativeCanvas((state) => state.agentTurn !== null);
+  const runtime = useThreadRuntime(threadId);
+  if (!hasTurn && !isThreadBusy(runtime.status)) {
+    return null;
+  }
+  return <AgentPresenceActive />;
+});
+AgentPresenceLayer.displayName = "AgentPresenceLayer";

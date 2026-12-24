@@ -85,6 +85,16 @@ export interface CreativeCanvasState extends CanvasDocument {
   lastSeen: Pick<Snapshot, "items" | "relationships"> | null;
   /** Transient `storyboard-shot` node id currently targeted by a dragged canvas picture. */
   dropTargetShotId: string | null;
+  /** Transient hovered item id for the tag overlay (never persisted). */
+  hoveredId: string | null;
+  /** O(1) item lookup kept in sync with `items` (never persisted). */
+  itemsById: Readonly<Record<string, CanvasItem>>;
+  /**
+   * Increments when item membership or non-geometry metadata changes, but not
+   * on live drag/resize geometry updates. Lets metadata-only subscribers skip
+   * 60fps drag frames.
+   */
+  structureVersion: number;
   past: Snapshot[];
   future: Snapshot[];
 
@@ -148,6 +158,7 @@ export interface CreativeCanvasState extends CanvasDocument {
   setSendPicture: (send: boolean) => void;
   setComposerFocused: (focused: boolean) => void;
   setDropTargetShotId: (shotNodeId: string | null) => void;
+  setHoveredId: (id: string | null) => void;
   /** Remember the board as it is now, as what the agent has seen. */
   markSeen: () => void;
   setTitle: (title: string) => void;
@@ -189,23 +200,34 @@ export const serializeDocument = (state: CreativeCanvasState): CanvasDocument =>
   viewport: state.viewport
 });
 
+/** Index items by id for O(1) lookups in node/overlay selectors. */
+const indexItems = (items: readonly CanvasItem[]): Record<string, CanvasItem> => {
+  const byId: Record<string, CanvasItem> = {};
+  for (const item of items) {
+    byId[item.id] = item;
+  }
+  return byId;
+};
+
 /** Give a number to every item and arrow that has none. Null when none do. */
 const assignTags = (
   state: Pick<CanvasDocument, "items" | "relationships" | "tags" | "nextTag">
 ): Pick<CanvasDocument, "tags" | "nextTag"> | null => {
-  const untagged = [
-    ...state.items,
-    ...state.relationships.filter((rel) => rel.type === "annotation")
-  ].filter(({ id }) => state.tags[id] === undefined);
-  if (untagged.length === 0) {
-    return null;
-  }
-  const tags = { ...state.tags };
+  let tags: Record<string, number> | null = null;
   let nextTag = state.nextTag;
-  for (const { id } of untagged) {
-    tags[id] = nextTag++;
+  for (const item of state.items) {
+    if (state.tags[item.id] === undefined) {
+      tags ??= { ...state.tags };
+      tags[item.id] = nextTag++;
+    }
   }
-  return { tags, nextTag };
+  for (const rel of state.relationships) {
+    if (rel.type === "annotation" && state.tags[rel.id] === undefined) {
+      tags ??= { ...state.tags };
+      tags[rel.id] = nextTag++;
+    }
+  }
+  return tags ? { tags, nextTag } : null;
 };
 
 /** Ids plus every ink item attached to them, recursively. */
@@ -227,18 +249,36 @@ const withAttached = (items: CanvasItem[], ids: string[]): Set<string> => {
 export const createCreativeCanvasStore = (
   doc: CanvasDocument
 ): StoreApi<CreativeCanvasState> => {
+  // True only during live geometry writes (`setPositions`, `setSize`,
+  // `setMeasuredHeight`), which never add/remove items or change tags.
+  let inGeometryUpdate = false;
+  const runGeometryUpdate = (fn: () => void): void => {
+    inGeometryUpdate = true;
+    try {
+      fn();
+    } finally {
+      inGeometryUpdate = false;
+    }
+  };
   const store = createStore<CreativeCanvasState>()((set, get) => {
     const snapshot = (): Snapshot => {
       const { items, relationships, requests } = get();
       return { items, relationships, requests };
     };
     const commit = (patch: Partial<CreativeCanvasState>): void => {
-      set((state) => ({
-        past: [...state.past, snapshot()].slice(-HISTORY_LIMIT),
-        future: [],
-        revision: state.revision + 1,
-        ...patch
-      }));
+      set((state) => {
+        const next: Partial<CreativeCanvasState> = {
+          past: [...state.past, snapshot()].slice(-HISTORY_LIMIT),
+          future: [],
+          revision: state.revision + 1,
+          ...patch
+        };
+        if (patch.items) {
+          next.itemsById = indexItems(patch.items);
+          next.structureVersion = state.structureVersion + 1;
+        }
+        return next;
+      });
     };
 
     return {
@@ -264,6 +304,9 @@ export const createCreativeCanvasStore = (
       composerFocused: false,
       lastSeen: null,
       dropTargetShotId: null,
+      hoveredId: null,
+      itemsById: indexItems(doc.items),
+      structureVersion: 0,
       past: [],
       future: [],
 
@@ -274,12 +317,16 @@ export const createCreativeCanvasStore = (
         })),
 
       revertDrag: (positions) =>
-        set((state) => ({
-          items: state.items.map((item) =>
+        set((state) => {
+          const items = state.items.map((item) =>
             positions[item.id] ? { ...item, ...positions[item.id] } : item
-          ),
-          past: state.past.length > 0 ? state.past.slice(0, -1) : state.past
-        })),
+          );
+          return {
+            items,
+            itemsById: indexItems(items),
+            past: state.past.length > 0 ? state.past.slice(0, -1) : state.past
+          };
+        }),
 
       addItems: (items, relationships = []) =>
         commit({
@@ -288,43 +335,80 @@ export const createCreativeCanvasStore = (
         }),
 
       updateItem: (id, patch, history = true) => {
-        const items = get().items.map((item) =>
-          item.id === id ? ({ ...item, ...patch } as CanvasItem) : item
-        );
+        const current = get().itemsById[id];
+        if (!current) {
+          return;
+        }
+        const updated = { ...current, ...patch } as CanvasItem;
+        const items = get().items.map((item) => (item.id === id ? updated : item));
         if (history) {
           commit({ items });
         } else {
-          set((state) => ({ items, revision: state.revision + 1 }));
+          set((state) => ({
+            items,
+            itemsById: { ...state.itemsById, [id]: updated },
+            structureVersion: state.structureVersion + 1,
+            revision: state.revision + 1
+          }));
         }
       },
 
       setPositions: (positions) =>
-        set((state) => ({
-          revision: state.revision + 1,
-          items: state.items.map((item) =>
-            positions[item.id] ? { ...item, ...positions[item.id] } : item
-          )
-        })),
+        runGeometryUpdate(() => {
+          set((state) => {
+            let changed = false;
+            let nextById: Record<string, CanvasItem> | null = null;
+            const items = state.items.map((item) => {
+              const next = positions[item.id];
+              if (!next || (item.x === next.x && item.y === next.y)) {
+                return item;
+              }
+              changed = true;
+              const moved = { ...item, x: next.x, y: next.y };
+              nextById ??= { ...state.itemsById };
+              nextById[item.id] = moved;
+              return moved;
+            });
+            if (!changed) {
+              return state;
+            }
+            return {
+              revision: state.revision + 1,
+              items,
+              itemsById: nextById ?? state.itemsById
+            };
+          });
+        }),
 
       setSize: (id, width, height) =>
-        set((state) => ({
-          revision: state.revision + 1,
-          items: state.items.map((item) =>
-            item.id === id ? { ...item, width, height } : item
-          )
-        })),
+        runGeometryUpdate(() => {
+          set((state) => {
+            const current = state.itemsById[id];
+            if (!current || (current.width === width && current.height === height)) {
+              return state;
+            }
+            const resized = { ...current, width, height };
+            return {
+              revision: state.revision + 1,
+              items: state.items.map((item) => (item.id === id ? resized : item)),
+              itemsById: { ...state.itemsById, [id]: resized }
+            };
+          });
+        }),
 
       setMeasuredHeight: (id, height) => {
         const measured = Math.ceil(height);
-        const current = get().items.find((item) => item.id === id);
+        const current = get().itemsById[id];
         if (!current || Math.abs(current.height - measured) <= 2) {
           return;
         }
-        set((state) => ({
-          items: state.items.map((item) =>
-            item.id === id ? { ...item, height: measured } : item
-          )
-        }));
+        const resized = { ...current, height: measured };
+        runGeometryUpdate(() => {
+          set((state) => ({
+            items: state.items.map((item) => (item.id === id ? resized : item)),
+            itemsById: { ...state.itemsById, [id]: resized }
+          }));
+        });
       },
 
       removeItems: (ids) => {
@@ -363,12 +447,17 @@ export const createCreativeCanvasStore = (
       fillSlot: (slotId, result) => {
         const replace = (items: CanvasItem[]): CanvasItem[] =>
           items.map((item) => (item.id === slotId ? result : item));
-        set((state) => ({
-          revision: state.revision + 1,
-          items: replace(state.items),
-          past: state.past.map((s) => ({ ...s, items: replace(s.items) })),
-          future: state.future.map((s) => ({ ...s, items: replace(s.items) }))
-        }));
+        set((state) => {
+          const items = replace(state.items);
+          return {
+            revision: state.revision + 1,
+            items,
+            itemsById: indexItems(items),
+            structureVersion: state.structureVersion + 1,
+            past: state.past.map((s) => ({ ...s, items: replace(s.items) })),
+            future: state.future.map((s) => ({ ...s, items: replace(s.items) }))
+          };
+        });
       },
 
       syncStoryboardShots: (stripId, shots, stripSize) => {
@@ -447,10 +536,12 @@ export const createCreativeCanvasStore = (
             ? state.selectedIds.filter((id) => !removedShotIds.has(id))
             : state.selectedIds;
 
-        set({
+        set((current) => ({
           items: nextItems,
+          itemsById: indexItems(nextItems),
+          structureVersion: current.structureVersion + 1,
           selectedIds: nextSelectedIds
-        });
+        }));
       },
 
       setSelection: (ids) => {
@@ -571,6 +662,11 @@ export const createCreativeCanvasStore = (
           set({ dropTargetShotId });
         }
       },
+      setHoveredId: (hoveredId) => {
+        if (get().hoveredId !== hoveredId) {
+          set({ hoveredId });
+        }
+      },
       markSeen: () =>
         set(({ items, relationships }) => ({ lastSeen: { items, relationships } })),
       setTitle: (title) => set((state) => ({ title, revision: state.revision + 1 })),
@@ -584,6 +680,8 @@ export const createCreativeCanvasStore = (
         }
         set((state) => ({
           ...previous,
+          itemsById: indexItems(previous.items),
+          structureVersion: state.structureVersion + 1,
           past: past.slice(0, -1),
           future: [snapshot(), ...state.future],
           revision: state.revision + 1,
@@ -597,6 +695,8 @@ export const createCreativeCanvasStore = (
         }
         set((state) => ({
           ...next,
+          itemsById: indexItems(next.items),
+          structureVersion: state.structureVersion + 1,
           past: [...state.past, snapshot()],
           future: rest,
           revision: state.revision + 1,
@@ -605,14 +705,29 @@ export const createCreativeCanvasStore = (
       }
     };
   });
-  // Items reach the board on many paths; numbering them here covers them all.
+  // Items reach the board on many paths (including direct `store.setState`
+  // writes); numbering and re-indexing here covers them all while skipping
+  // 60fps live geometry updates.
   store.subscribe((state, previous) => {
-    if (state.items === previous.items && state.relationships === previous.relationships) {
+    if (
+      inGeometryUpdate ||
+      (state.items === previous.items && state.relationships === previous.relationships)
+    ) {
       return;
+    }
+    const patch: Partial<CreativeCanvasState> = {};
+    if (state.items !== previous.items && state.itemsById === previous.itemsById) {
+      patch.itemsById = indexItems(state.items);
+      patch.structureVersion = state.structureVersion + 1;
     }
     const assigned = assignTags(state);
     if (assigned) {
-      store.setState({ ...assigned, revision: state.revision + 1 });
+      patch.tags = assigned.tags;
+      patch.nextTag = assigned.nextTag;
+      patch.revision = state.revision + 1;
+    }
+    if (Object.keys(patch).length > 0) {
+      store.setState(patch);
     }
   });
   return store;

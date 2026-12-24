@@ -153,7 +153,7 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
           outlineOffset: 3,
           opacity: setAside ? 0.32 : 1,
           filter: setAside ? "grayscale(0.9)" : "none",
-          transition: MOTION.all,
+          transition: `opacity ${MOTION.fast}, filter ${MOTION.fast}, outline-color ${MOTION.fast}`,
           ...reducedMotion({ transition: MOTION.none })
         }}
       >
@@ -340,7 +340,7 @@ const NoteNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Reac
   const { onResizeStart } = useResizeCommands();
   const byAgent = item.createdBy === "agent";
   const parent = useCreativeCanvas((state) =>
-    item.pin ? state.items.find((candidate) => candidate.id === item.parentId) : undefined
+    item.pin && item.parentId ? state.itemsById[item.parentId] : undefined
   );
   const line = pinLine(item, parent);
   return (
@@ -498,14 +498,32 @@ const WORDS_POSITION: Record<WordsSide, React.CSSProperties> = {
   above: { bottom: `calc(100% + ${WORDS_GAP}px)`, left: "50%", transform: "translateX(-50%)" }
 };
 
-/** The words of a stroke, beside it. Open right after the stroke is drawn. */
-const InkWords = ({ item, color }: { item: InkItem; color: string }): React.ReactElement | null => {
+const InkWordsActive = ({
+  item,
+  color,
+  editing
+}: {
+  item: InkItem;
+  color: string;
+  editing: boolean;
+}): React.ReactElement => {
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
-  const editing = useCreativeCanvas((state) => state.editingId === item.id);
-  const side = useCreativeCanvas((state) =>
-    item.text || state.editingId === item.id ? strokeWordsBox(item, state.items).side : "right"
+  // strokeWordsBox only depends on parent dimensions and sibling strokes on the
+  // same parent, not on unrelated item drag positions.
+  const structureVersion = useCreativeCanvas((state) => state.structureVersion);
+  const parentWidth = useCreativeCanvas((state) =>
+    item.parentId ? state.itemsById[item.parentId]?.width : undefined
   );
+  const parentHeight = useCreativeCanvas((state) =>
+    item.parentId ? state.itemsById[item.parentId]?.height : undefined
+  );
+  const side = useMemo(() => {
+    void structureVersion;
+    void parentWidth;
+    void parentHeight;
+    return strokeWordsBox(item, store.getState().items).side;
+  }, [item, structureVersion, parentWidth, parentHeight, store]);
   const [draft, setDraft] = useState(item.text ?? "");
   const ref = useRef<HTMLInputElement>(null);
 
@@ -518,9 +536,6 @@ const InkWords = ({ item, color }: { item: InkItem; color: string }): React.Reac
     ref.current?.select();
   }, [editing, item.text]);
 
-  if (!editing && !item.text) {
-    return null;
-  }
   const commit = (): void => {
     const text = draft.trim();
     if (text !== (item.text ?? "")) {
@@ -595,10 +610,19 @@ const InkWords = ({ item, color }: { item: InkItem; color: string }): React.Reac
   );
 };
 
+/** The words of a stroke, beside it. Open right after the stroke is drawn. */
+const InkWords = ({ item, color }: { item: InkItem; color: string }): React.ReactElement | null => {
+  const editing = useCreativeCanvas((state) => state.editingId === item.id);
+  if (!editing && !item.text) {
+    return null;
+  }
+  return <InkWordsActive item={item} color={color} editing={editing} />;
+};
+
 const InkNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
   const item = data.item as InkItem;
   const theme = useTheme();
-  const d = inkPath(item.points);
+  const d = useMemo(() => inkPath(item.points), [item.points]);
   const strokeColor = resolveInkStroke(theme, item.color);
   return (
     <Box sx={{ position: "relative", width: item.width, height: item.height }}>

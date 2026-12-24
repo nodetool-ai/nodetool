@@ -4,7 +4,7 @@
  * runs until the person chooses an action that states its output count.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NodeToolbar, Position, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import AspectRatioIcon from "@mui/icons-material/CropOriginal";
@@ -127,10 +127,9 @@ const openStoryboardItemInTab = (item: StoryboardShotItem): void => {
   });
 };
 
-const usableSelection = (items: CanvasItem[], ids: string[]): CanvasItem[] =>
-  items.filter(
-    (item) =>
-      ids.includes(item.id) &&
+const isUsableCanvasItem = (item: CanvasItem | undefined): item is CanvasItem =>
+  Boolean(
+    item &&
       (item.type === "image" ||
         item.type === "svg" ||
         item.type === "storyboard-shot" ||
@@ -138,6 +137,33 @@ const usableSelection = (items: CanvasItem[], ids: string[]): CanvasItem[] =>
         item.type === "text" ||
         item.type === "note")
   );
+
+const usableSelection = (
+  itemsById: Readonly<Record<string, CanvasItem>>,
+  ids: readonly string[]
+): CanvasItem[] => {
+  const result: CanvasItem[] = [];
+  for (const id of ids) {
+    const item = itemsById[id];
+    if (isUsableCanvasItem(item)) {
+      result.push(item);
+    }
+  }
+  return result;
+};
+
+const countUsableSelection = (
+  itemsById: Readonly<Record<string, CanvasItem>>,
+  ids: readonly string[]
+): number => {
+  let count = 0;
+  for (const id of ids) {
+    if (isUsableCanvasItem(itemsById[id])) {
+      count += 1;
+    }
+  }
+  return count;
+};
 
 const toGenerateModel = (
   model: { id?: string | null; provider?: string | null; name?: string | null } | null | undefined
@@ -302,22 +328,32 @@ interface SelectionBarProps {
   onOpenComposer: (prefill?: { prompt: string; count: number }) => void;
 }
 
-export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.ReactElement | null => {
+const ActiveSelectionBar = ({
+  selectedIds,
+  onOpenComposer,
+  onUseInShot
+}: SelectionBarProps & {
+  selectedIds: string[];
+  onUseInShot: (image: ImageItem) => void;
+}): React.ReactElement | null => {
   const store = useCreativeCanvasStoreApi();
-  const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const items = useCreativeCanvas((state) => state.items);
+  const itemsById = useCreativeCanvas((state) => state.itemsById);
   const relationships = useCreativeCanvas((state) => state.relationships);
-  const tool = useCreativeCanvas((state) => state.tool);
-  const editingId = useCreativeCanvas((state) => state.editingId);
   const hasImageModel = useMediaGenerationStore((state) => state.image.model !== null);
   const hasEditModel = useMediaGenerationStore((state) => state.imageEdit.model !== null);
-  const [useInShotImage, setUseInShotImage] = useState<ImageItem | null>(null);
   const [makingStoryboard, setMakingStoryboard] = useState(false);
 
-  const selected = useMemo(
-    () => items.filter((item) => selectedIds.includes(item.id)),
-    [items, selectedIds]
-  );
+  const selected = useMemo(() => {
+    const result: CanvasItem[] = [];
+    for (const id of selectedIds) {
+      const item = itemsById[id];
+      if (item) {
+        result.push(item);
+      }
+    }
+    return result;
+  }, [itemsById, selectedIds]);
   const single = selected.length === 1 ? selected[0] : undefined;
   const canMakeStoryboard = useMemo(
     () =>
@@ -336,14 +372,8 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
   const visibleIds = selected
     .filter((item) => item.type !== "ink" && item.type !== "take")
     .map((item) => item.id);
-  if (visibleIds.length === 0 || tool !== "select" || editingId) {
-    return useInShotImage ? (
-      <UseInShotDialog
-        open
-        image={useInShotImage}
-        onClose={() => setUseInShotImage(null)}
-      />
-    ) : null;
+  if (visibleIds.length === 0) {
+    return null;
   }
 
   const visualItems = selected.filter(
@@ -541,7 +571,7 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
               icon={<MovieOutlinedIcon />}
               tooltip={storyShot ? "Use in another shot" : "Use in shot"}
               disabled={!single.assetId && !single.mediaKey}
-              onClick={() => setUseInShotImage(single)}
+              onClick={() => onUseInShot(single)}
             />
             {storyShot && (
               <StoryActions
@@ -622,6 +652,26 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
       {(single?.type === "image" || single?.type === "svg") &&
         single.status === "picked" && <ReasonField item={single} />}
       </NodeToolbar>
+    </>
+  );
+};
+
+export const SelectionBar = memo(({ onOpenComposer }: SelectionBarProps): React.ReactElement | null => {
+  const selectedIds = useCreativeCanvas((state) => state.selectedIds);
+  const tool = useCreativeCanvas((state) => state.tool);
+  const editingId = useCreativeCanvas((state) => state.editingId);
+  const [useInShotImage, setUseInShotImage] = useState<ImageItem | null>(null);
+  const active = selectedIds.length > 0 && tool === "select" && !editingId;
+
+  return (
+    <>
+      {active && (
+        <ActiveSelectionBar
+          selectedIds={selectedIds}
+          onOpenComposer={onOpenComposer}
+          onUseInShot={setUseInShotImage}
+        />
+      )}
       {useInShotImage && (
         <UseInShotDialog
           open
@@ -631,7 +681,8 @@ export const SelectionBar = ({ onOpenComposer }: SelectionBarProps): React.React
       )}
     </>
   );
-};
+});
+SelectionBar.displayName = "SelectionBar";
 
 /** The next steps of a still that belongs to the story of a shot. */
 const StoryActions = ({
@@ -1195,15 +1246,10 @@ const AnchoredComposer = ({
   );
 };
 
-/** Composer beside the selection, or docked when nothing is selected. */
-export const PromptComposer = ({ prefill, onClose }: ComposerProps): React.ReactElement | null => {
-  const open = useCreativeCanvas((state) => state.composerOpen);
+const OpenPromptComposer = ({ prefill, onClose }: ComposerProps): React.ReactElement => {
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
-  const items = useCreativeCanvas((state) => state.items);
-  const selection = useMemo(() => usableSelection(items, selectedIds), [items, selectedIds]);
-  if (!open) {
-    return null;
-  }
+  const itemsById = useCreativeCanvas((state) => state.itemsById);
+  const selection = useMemo(() => usableSelection(itemsById, selectedIds), [itemsById, selectedIds]);
   const key = `${selectedIds.join(",")}:${prefill?.prompt ?? ""}`;
   if (selection.length === 0) {
     return (
@@ -1219,17 +1265,28 @@ export const PromptComposer = ({ prefill, onClose }: ComposerProps): React.React
   );
 };
 
+/** Composer beside the selection, or docked when nothing is selected. */
+export const PromptComposer = memo(({ prefill, onClose }: ComposerProps): React.ReactElement | null => {
+  const open = useCreativeCanvas((state) => state.composerOpen);
+  if (!open) {
+    return null;
+  }
+  return <OpenPromptComposer prefill={prefill} onClose={onClose} />;
+});
+PromptComposer.displayName = "PromptComposer";
+
 const BOTTOM_EDGE = getSpacingPx(SPACING.xl);
 
 /** Compact floating bottom composer bar anchored at bottom-center. */
-export const CanvasBottomComposer = (): React.ReactElement | null => {
+export const CanvasBottomComposer = memo((): React.ReactElement | null => {
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const composerOpen = useCreativeCanvas((state) => state.composerOpen);
   const agentOpen = useCreativeCanvas((state) => state.agentOpen);
   const threadId = useCreativeCanvas((state) => state.agentThreadId);
-  const selectedIds = useCreativeCanvas((state) => state.selectedIds);
-  const items = useCreativeCanvas((state) => state.items);
+  const selectionCount = useCreativeCanvas((state) =>
+    countUsableSelection(state.itemsById, state.selectedIds)
+  );
   const hideModelPicker = useInStudio();
   const { model, setModel } = useThreadModel(threadId);
   const draft = useCreativeCanvas((state) => state.agentDraft);
@@ -1240,7 +1297,6 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
   const working = useCreativeCanvas((state) => state.agentTurn !== null) || busy;
   const stopGeneration = useGlobalChatStore((state) => state.stopGeneration);
 
-  const selection = useMemo(() => usableSelection(items, selectedIds), [items, selectedIds]);
   const modelLabel = useMemo(() => {
     if (!model || !isModelSelected(model)) {
       return "Select model";
@@ -1249,7 +1305,7 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
   }, [model]);
 
   // With no selection the prompt composer docks here and takes this place.
-  if (composerOpen && selection.length === 0) {
+  if (composerOpen && selectionCount === 0) {
     return null;
   }
 
@@ -1304,7 +1360,7 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
       {!composerOpen && <FlexRow
         sx={{ alignItems: "center", gap: SPACING.sm, pl: SPACING.lg, pr: SPACING.md, py: SPACING.sm }}
       >
-        {selection.length > 0 && (
+        {selectionCount > 0 && (
           <Box
             sx={{
               px: SPACING.sm,
@@ -1316,7 +1372,7 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
             }}
           >
             <Text size="smaller" weight={500} color="inherit">
-              {`${selection.length} selected`}
+              {`${selectionCount} selected`}
             </Text>
           </Box>
         )}
@@ -1325,7 +1381,7 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
           type="text"
           value={draft}
           placeholder={
-            selection.length > 0
+            selectionCount > 0
               ? "Ask about the selection…"
               : "Ask the agent to work on this board…"
           }
@@ -1403,4 +1459,5 @@ export const CanvasBottomComposer = (): React.ReactElement | null => {
       </FlexColumn>
     </FlexColumn>
   );
-};
+});
+CanvasBottomComposer.displayName = "CanvasBottomComposer";

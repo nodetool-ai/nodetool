@@ -4,6 +4,7 @@
  * pointer, so "make 7 warmer" works for both sides.
  */
 
+import { memo, useMemo } from "react";
 import { ViewportPortal, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
@@ -14,36 +15,76 @@ import { BORDER_RADIUS, Box, SPACING, Text } from "../ui_primitives";
 /** React Flow raises a selected node by 1000 inside the viewport. */
 const TAG_Z = 2000;
 
-export const CanvasTagLayer = ({
-  hoveredId
+/**
+ * Active overlay that subscribes to `useViewport()`. Mounted only while tags
+ * are actually shown (composer open/focused or an item hovered) so idle
+ * pan/zoom frames pay zero React re-renders.
+ */
+const CanvasTagOverlay = ({
+  hoveredId,
+  writing
 }: {
   hoveredId: string | null;
+  writing: boolean;
 }): React.ReactElement | null => {
   const theme = useTheme();
   const { x, y, zoom } = useViewport();
   const items = useCreativeCanvas((state) => state.items);
+  const itemsById = useCreativeCanvas((state) => state.itemsById);
   const relationships = useCreativeCanvas((state) => state.relationships);
   const tags = useCreativeCanvas((state) => state.tags);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const frame = useCreativeCanvas((state) => state.frame);
-  const writing = useCreativeCanvas((state) => state.composerOpen || state.composerFocused);
 
-  if (!writing && !hoveredId) {
-    return null;
-  }
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const region = {
     x: -x / zoom,
     y: -y / zoom,
     width: frame.width / zoom,
     height: frame.height / zoom
   };
-  // Strokes and arrows show theirs only under the pointer: people name
-  // pictures, and a number on every mark would hide the work.
-  const named = new Set(items.filter((item) => item.type !== "ink").map((item) => item.id));
-  const selected = new Set(selectedIds);
-  const anchors = tagAnchors({ items, relationships, tags, selectedIds }, region, zoom).filter(
-    (anchor) => anchor.id === hoveredId || (writing && named.has(anchor.id))
-  );
+
+  // When only hovering a single item (not writing), compute only that item's
+  // anchor rather than walking every item and relationship on the board.
+  let anchors;
+  if (!writing && hoveredId) {
+    const hoveredItem = itemsById[hoveredId];
+    if (hoveredItem) {
+      const subset = hoveredItem.parentId && itemsById[hoveredItem.parentId]
+        ? [itemsById[hoveredItem.parentId], hoveredItem]
+        : [hoveredItem];
+      anchors = tagAnchors(
+        { items: subset, relationships: [], tags, selectedIds },
+        region,
+        zoom
+      ).filter((anchor) => anchor.id === hoveredId);
+    } else {
+      anchors = tagAnchors(
+        { items, relationships, tags, selectedIds },
+        region,
+        zoom
+      ).filter((anchor) => anchor.id === hoveredId);
+    }
+  } else {
+    // Strokes and arrows show theirs only under the pointer: people name
+    // pictures, and a number on every mark would hide the work.
+    const named = new Set<string>();
+    for (const item of items) {
+      if (item.type !== "ink") {
+        named.add(item.id);
+      }
+    }
+    anchors = tagAnchors(
+      { items, relationships, tags, selectedIds },
+      region,
+      zoom
+    ).filter((anchor) => anchor.id === hoveredId || (writing && named.has(anchor.id)));
+  }
+
+  if (anchors.length === 0) {
+    return null;
+  }
+
   // Inside the viewport the numbers stay under the composer and toolbars. The
   // scale is undone, so they keep one size at every zoom.
   return (
@@ -86,3 +127,13 @@ export const CanvasTagLayer = ({
     </ViewportPortal>
   );
 };
+
+export const CanvasTagLayer = memo((): React.ReactElement | null => {
+  const writing = useCreativeCanvas((state) => state.composerOpen || state.composerFocused);
+  const hoveredId = useCreativeCanvas((state) => state.hoveredId);
+  if (!writing && !hoveredId) {
+    return null;
+  }
+  return <CanvasTagOverlay hoveredId={hoveredId} writing={writing} />;
+});
+CanvasTagLayer.displayName = "CanvasTagLayer";

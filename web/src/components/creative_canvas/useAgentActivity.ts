@@ -3,7 +3,11 @@
 import { useMemo } from "react";
 
 import { agentHeadline, deriveActivity, type AgentActivity } from "./agentActivity";
-import { useCreativeCanvas, type AgentTurn } from "./CreativeCanvasStore";
+import {
+  useCreativeCanvas,
+  useCreativeCanvasStoreApi,
+  type AgentTurn
+} from "./CreativeCanvasStore";
 import type { ThreadRuntime, ThreadRuntimeStatus } from "../../core/chat/threadRuntime";
 import useGlobalChatStore, { useThreadRuntime } from "../../stores/GlobalChatStore";
 
@@ -31,9 +35,12 @@ export interface LiveAgent {
 }
 
 export const useAgentActivity = (): LiveAgent => {
+  const store = useCreativeCanvasStoreApi();
   const threadId = useCreativeCanvas((state) => state.agentThreadId);
   const turn = useCreativeCanvas((state) => state.agentTurn);
-  const items = useCreativeCanvas((state) => state.items);
+  // deriveActivity only resolves item ids/tags, never x/y geometry, so
+  // subscribing to structureVersion avoids recomputing on 60fps drag frames.
+  const structureVersion = useCreativeCanvas((state) => state.structureVersion);
   const tags = useCreativeCanvas((state) => state.tags);
   const runtime = useThreadRuntime(threadId);
   const messages = useGlobalChatStore((state) =>
@@ -44,10 +51,10 @@ export const useAgentActivity = (): LiveAgent => {
   const sending = turn?.phase === "sending";
 
   // Until the new message lands, the newest turn in the thread is the old one.
-  const activity = useMemo(
-    () => deriveActivity(sending ? undefined : messages, busy, items, tags),
-    [messages, sending, busy, items, tags]
-  );
+  const activity = useMemo(() => {
+    void structureVersion;
+    return deriveActivity(sending ? undefined : messages, busy, store.getState().items, tags);
+  }, [messages, sending, busy, structureVersion, tags, store]);
 
   return {
     threadId,

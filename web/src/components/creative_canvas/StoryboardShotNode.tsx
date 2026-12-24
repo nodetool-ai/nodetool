@@ -17,7 +17,7 @@ import { useCreativeCanvas } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { placeInShot } from "./placeInShot";
-import type { StoryboardShotItem, StoryboardStripItem } from "./types";
+import type { StoryboardShotItem } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useSceneClipPlaybackStore } from "../../stores/storyboard/SceneClipPlaybackStore";
@@ -88,11 +88,8 @@ const StoryboardShotNodeInner = ({
   }, [board?.shots, item.shotId, shot?.index]);
 
   const focused = useCreativeCanvas((state) => {
-    const strip = state.items.find(
-      (candidate): candidate is StoryboardStripItem =>
-        candidate.id === item.stripId && candidate.type === "storyboard-strip"
-    );
-    return strip?.focusShotId === item.shotId;
+    const strip = state.itemsById[item.stripId];
+    return strip?.type === "storyboard-strip" && strip.focusShotId === item.shotId;
   });
 
   // While the shot's window of a scene clip plays, the strip's player shows

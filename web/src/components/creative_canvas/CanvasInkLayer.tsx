@@ -4,7 +4,7 @@
  * ends in a new note. Neither ever approves, deletes or generates anything.
  */
 
-import { useRef, useState } from "react";
+import { memo, useRef } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
@@ -47,25 +47,34 @@ const hitTest = (
       return a.width * a.height - b.width * b.height;
     })[0];
 
-export const CanvasInkLayer = (): React.ReactElement | null => {
+/**
+ * Active drawing surface mounted only when pen or arrow tool is selected.
+ * Mutates the preview SVG path/line directly via refs during pointermove so
+ * 120Hz pen input never triggers React re-renders mid-stroke.
+ */
+const CanvasInkOverlay = ({ tool }: { tool: "pen" | "arrow" }): React.ReactElement => {
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
-  const tool = useCreativeCanvas((state) => state.tool);
   const { screenToFlowPosition, flowToScreenPosition } = useReactFlow();
   const { x: vx, y: vy, zoom } = useViewport();
   const layerRef = useRef<HTMLDivElement>(null);
-  const [stroke, setStroke] = useState<[number, number][] | null>(null);
-  const [arrow, setArrow] = useState<{ from: string; start: [number, number]; end: [number, number] } | null>(null);
-
-  if (tool !== "pen" && tool !== "arrow") {
-    return null;
-  }
+  const pathRef = useRef<SVGPathElement>(null);
+  const lineRef = useRef<SVGLineElement>(null);
+  const strokeRef = useRef<[number, number][] | null>(null);
+  const arrowRef = useRef<{ from: string; start: [number, number]; end: [number, number] } | null>(null);
 
   const toFlow = (event: React.PointerEvent): [number, number] => {
     const p = screenToFlowPosition({ x: event.clientX, y: event.clientY });
     return [p.x, p.y];
   };
   const toScreen = ([x, y]: [number, number]): [number, number] => [x * zoom + vx, y * zoom + vy];
+
+  const clearPreview = (): void => {
+    pathRef.current?.setAttribute("d", "");
+    if (lineRef.current) {
+      lineRef.current.style.display = "none";
+    }
+  };
 
   const onPointerDown = (event: React.PointerEvent): void => {
     if (event.button !== 0) {
@@ -74,25 +83,48 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     (event.target as Element).setPointerCapture(event.pointerId);
     const point = toFlow(event);
     if (tool === "pen") {
-      setStroke([point]);
+      strokeRef.current = [point];
+      if (pathRef.current) {
+        pathRef.current.setAttribute("stroke-width", String(INK_WIDTH * zoom));
+        pathRef.current.setAttribute("d", inkPath([toScreen(point)]));
+      }
       return;
     }
     const items = store.getState().items;
     const from = hitTest(items, point[0], point[1], ARROW_ENDS);
     if (from) {
-      setArrow({ from: from.id, start: point, end: point });
+      arrowRef.current = { from: from.id, start: point, end: point };
+      if (lineRef.current) {
+        const [sx, sy] = toScreen(point);
+        lineRef.current.setAttribute("x1", String(sx));
+        lineRef.current.setAttribute("y1", String(sy));
+        lineRef.current.setAttribute("x2", String(sx));
+        lineRef.current.setAttribute("y2", String(sy));
+        lineRef.current.style.display = "";
+      }
     }
   };
 
   const onPointerMove = (event: React.PointerEvent): void => {
+    const stroke = strokeRef.current;
     if (stroke) {
       const point = toFlow(event);
       const last = stroke[stroke.length - 1];
       if (Math.hypot(point[0] - last[0], point[1] - last[1]) * zoom > 2) {
-        setStroke([...stroke, point]);
+        stroke.push(point);
+        pathRef.current?.setAttribute("d", inkPath(stroke.map(toScreen)));
       }
-    } else if (arrow) {
-      setArrow({ ...arrow, end: toFlow(event) });
+      return;
+    }
+    const arrow = arrowRef.current;
+    if (arrow) {
+      const end = toFlow(event);
+      arrow.end = end;
+      if (lineRef.current) {
+        const [ex, ey] = toScreen(end);
+        lineRef.current.setAttribute("x2", String(ex));
+        lineRef.current.setAttribute("y2", String(ey));
+      }
     }
   };
 
@@ -149,7 +181,7 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
     }
   };
 
-  const finishArrow = (current: NonNullable<typeof arrow>): void => {
+  const finishArrow = (current: { from: string; start: [number, number]; end: [number, number] }): void => {
     const state = store.getState();
     const [ex, ey] = current.end;
     if (Math.hypot(ex - current.start[0], ey - current.start[1]) < 12) {
@@ -179,17 +211,19 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
   };
 
   const onPointerUp = (event: React.PointerEvent): void => {
-    if (stroke) {
-      finishStroke(stroke, event.pointerType);
-      setStroke(null);
+    if (strokeRef.current) {
+      const points = strokeRef.current;
+      strokeRef.current = null;
+      clearPreview();
+      finishStroke(points, event.pointerType);
     }
-    if (arrow) {
-      finishArrow(arrow);
-      setArrow(null);
+    if (arrowRef.current) {
+      const current = arrowRef.current;
+      arrowRef.current = null;
+      clearPreview();
+      finishArrow(current);
     }
   };
-
-  const offset = toScreen;
 
   return (
     <Box
@@ -197,6 +231,11 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={() => {
+        strokeRef.current = null;
+        arrowRef.current = null;
+        clearPreview();
+      }}
       sx={{
         position: "absolute",
         inset: 0,
@@ -206,29 +245,33 @@ export const CanvasInkLayer = (): React.ReactElement | null => {
       }}
     >
       <svg width="100%" height="100%" style={{ display: "block", overflow: "visible" }}>
-        {stroke && (
-          <path
-            d={inkPath(stroke.map(offset))}
-            fill="none"
-            stroke={theme.vars.palette.error.main}
-            strokeWidth={INK_WIDTH * zoom}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-        {arrow && (
-          <line
-            x1={offset(arrow.start)[0]}
-            y1={offset(arrow.start)[1]}
-            x2={offset(arrow.end)[0]}
-            y2={offset(arrow.end)[1]}
-            stroke={theme.vars.palette.error.main}
-            strokeWidth={3}
-            strokeLinecap="round"
-            strokeDasharray="6 6"
-          />
-        )}
+        <path
+          ref={pathRef}
+          d=""
+          fill="none"
+          stroke={theme.vars.palette.error.main}
+          strokeWidth={INK_WIDTH * zoom}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          ref={lineRef}
+          style={{ display: "none" }}
+          stroke={theme.vars.palette.error.main}
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeDasharray="6 6"
+        />
       </svg>
     </Box>
   );
 };
+
+export const CanvasInkLayer = memo((): React.ReactElement | null => {
+  const tool = useCreativeCanvas((state) => state.tool);
+  if (tool !== "pen" && tool !== "arrow") {
+    return null;
+  }
+  return <CanvasInkOverlay tool={tool} />;
+});
+CanvasInkLayer.displayName = "CanvasInkLayer";
