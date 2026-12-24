@@ -32,14 +32,18 @@ export type ServerMultiTenantReason =
   | "multi_tenant_auth_enforced"
   | "multi_tenant_api_users";
 
+/** Whether configured API users (`FileUserManager` / `users.json`) were read reliably. */
+export type ConfiguredUsersStatus = "known" | "unknown";
+
 /** Database backend chosen by `packages/websocket` at server startup. */
-export type ServerDatabaseBackend = "postgres" | "daemon" | "sqlite";
+export type ServerDatabaseBackend = "postgres" | "daemon" | "sqlite" | "unknown";
 
 /** Reason explaining why `selectServerDatabaseBackend` chose its backend. */
 export type ServerDatabaseBackendReason =
   | "postgres_configured"
   | "transient_sqlite"
   | ServerMultiTenantReason
+  | "configured_users_unknown"
   | "daemon_disabled_by_env"
   | "daemon_enabled_by_env"
   | "daemon_binary_available"
@@ -62,6 +66,12 @@ export interface ServerDatabaseBackendInput {
    * Any non-`"1"` user ID or multiple users disable single-user daemon mode.
    */
   readonly apiUserIds: readonly string[];
+  /**
+   * Whether `apiUserIds` came from a reliable read of `users.json` (defaults to `"known"`).
+   * When `"unknown"`, selection reports `{ backend: "unknown", reason: "configured_users_unknown" }`
+   * instead of falsely claiming single-user daemon mode (`ASTRA2-14`).
+   */
+  readonly configuredUsersStatus?: ConfiguredUsersStatus;
   /** Raw `NODETOOL_DAEMON` environment value (`"0"`, `"1"`, or unset). */
   readonly daemonEnv: string | undefined;
   /** Whether a validated `nodetool-daemon` installation is available. */
@@ -167,19 +177,23 @@ export type TriggersBackendMode = "daemon" | "node" | "disabled";
 export type TriggerEligibilityReason =
   | "triggers_disabled_by_env"
   | "daemon_database_inactive"
+  | "configured_users_unknown"
   | "runner_and_guest_available"
   | "runner_or_guest_unavailable";
 
 /** Installed eligibility entry for secrets (incorporating server multi-tenant exclusions). */
 export interface InstalledSecretsEligibility {
-  readonly backend: LocalSecretStoreBackend;
+  readonly backend: LocalSecretStoreBackend | "unknown";
   readonly useDaemon: boolean;
-  readonly reason: LocalSecretStoreBackendReason | ServerMultiTenantReason;
+  readonly reason:
+    | LocalSecretStoreBackendReason
+    | ServerMultiTenantReason
+    | "configured_users_unknown";
 }
 
 /** Installed eligibility entry for trigger scheduling. */
 export interface InstalledTriggersEligibility {
-  readonly backend: TriggersBackendMode;
+  readonly backend: TriggersBackendMode | "unknown";
   readonly reason: TriggerEligibilityReason;
 }
 
@@ -205,7 +219,7 @@ export type ObservedLiveDaemonState = "connected" | "not_running" | "not_inspect
 
 /** Observed database ownership entry. */
 export interface ObservedDatabaseOwnership {
-  readonly backend: ServerDatabaseBackend | "unknown";
+  readonly backend: ServerDatabaseBackend;
   readonly observed: boolean;
   readonly reason:
     | ServerDatabaseBackendReason
@@ -222,6 +236,7 @@ export interface ObservedSecretsOwnership {
   readonly reason:
     | LocalSecretStoreBackendReason
     | ServerMultiTenantReason
+    | "configured_users_unknown"
     | "live_daemon_secrets_v1"
     | "live_daemon_missing_secrets_capability"
     | "live_daemon_not_running"
@@ -235,6 +250,7 @@ export interface ObservedTriggersOwnership {
   readonly reason:
     | "triggers_disabled_by_env"
     | "daemon_database_inactive"
+    | "configured_users_unknown"
     | "live_daemon_triggers_v1"
     | "live_daemon_missing_triggers_capability"
     | "live_daemon_not_running"
@@ -265,6 +281,12 @@ export interface BackendSelectionEvaluationInput {
   readonly enforceAuth?: boolean;
   /** Configured API user IDs (any non-`"1"` user or multiple users disable single-user daemon mode). */
   readonly apiUserIds?: readonly string[];
+  /**
+   * Whether `apiUserIds` came from a reliable read of `users.json` (defaults to `"known"`).
+   * When `"unknown"`, daemon eligibility and ownership report `"unknown"` (`configured_users_unknown`)
+   * instead of falsely claiming single-user daemon mode (`ASTRA2-14`).
+   */
+  readonly configuredUsersStatus?: ConfiguredUsersStatus;
   /** Owner user ID for local secret store evaluation (defaults to `"1"`). */
   readonly userId?: string;
   /** Raw `NODETOOL_DAEMON` environment value. */
@@ -402,6 +424,9 @@ export function selectServerDatabaseBackend(
   }
   if (input.daemonEnv === "0") {
     return { backend: "sqlite", reason: "daemon_disabled_by_env" };
+  }
+  if (input.configuredUsersStatus === "unknown") {
+    return { backend: "unknown", reason: "configured_users_unknown" };
   }
   if (input.daemonEnv === "1") {
     return { backend: "daemon", reason: "daemon_enabled_by_env" };
@@ -542,6 +567,7 @@ export function evaluateBackendSelection(
   const hasSchedulerBinary = input.hasSchedulerBinary ?? input.hasDaemonBinary;
   const hasGraphRunnerWithGuest = input.hasGraphRunnerWithGuest === true;
 
+  const configuredUsersStatus = input.configuredUsersStatus ?? "known";
   const databaseEligibility = selectServerDatabaseBackend({
     postgresDatabaseUrl: input.postgresDatabaseUrl,
     sqliteTransient: input.sqliteTransient,
@@ -549,6 +575,7 @@ export function evaluateBackendSelection(
     oidcMode,
     enforceAuth,
     apiUserIds,
+    configuredUsersStatus,
     daemonEnv: input.daemonEnv,
     hasDaemonBinary: input.hasDaemonBinary
   });
@@ -560,26 +587,63 @@ export function evaluateBackendSelection(
     apiUserIds
   });
 
-  const secretsEligibility: InstalledSecretsEligibility =
-    multiTenantReason !== null
-      ? {
-          backend: "sqlite-encrypted",
-          useDaemon: false,
-          reason: multiTenantReason
-        }
-      : selectLocalSecretStoreBackend({
-          daemonEnv: input.daemonEnv,
-          userId,
-          sqliteTransient: input.sqliteTransient,
-          invalidDatabaseTarget: input.invalidDatabaseTarget,
-          hasDaemonBinary: input.hasDaemonBinary
-        });
+  let secretsEligibility: InstalledSecretsEligibility;
+  if (multiTenantReason !== null) {
+    secretsEligibility = {
+      backend: "sqlite-encrypted",
+      useDaemon: false,
+      reason: multiTenantReason
+    };
+  } else if (input.daemonEnv === "0") {
+    secretsEligibility = {
+      backend: "sqlite-encrypted",
+      useDaemon: false,
+      reason: "daemon_disabled_by_env"
+    };
+  } else if (userId !== LOCAL_DAEMON_OWNER_ID) {
+    secretsEligibility = {
+      backend: "sqlite-encrypted",
+      useDaemon: false,
+      reason: "non_local_user"
+    };
+  } else if (input.invalidDatabaseTarget === true) {
+    secretsEligibility = {
+      backend: "sqlite-encrypted",
+      useDaemon: false,
+      reason: "invalid_database_target"
+    };
+  } else if (input.sqliteTransient) {
+    secretsEligibility = {
+      backend: "sqlite-encrypted",
+      useDaemon: false,
+      reason: "transient_sqlite"
+    };
+  } else if (configuredUsersStatus === "unknown") {
+    secretsEligibility = {
+      backend: "unknown",
+      useDaemon: false,
+      reason: "configured_users_unknown"
+    };
+  } else {
+    secretsEligibility = selectLocalSecretStoreBackend({
+      daemonEnv: input.daemonEnv,
+      userId,
+      sqliteTransient: input.sqliteTransient,
+      invalidDatabaseTarget: input.invalidDatabaseTarget,
+      hasDaemonBinary: input.hasDaemonBinary
+    });
+  }
 
   let triggersEligibility: InstalledTriggersEligibility;
   if (input.disableTriggersEnv === "1") {
     triggersEligibility = {
       backend: "disabled",
       reason: "triggers_disabled_by_env"
+    };
+  } else if (databaseEligibility.backend === "unknown") {
+    triggersEligibility = {
+      backend: "unknown",
+      reason: "configured_users_unknown"
     };
   } else if (databaseEligibility.backend !== "daemon") {
     triggersEligibility = {
@@ -607,7 +671,13 @@ export function evaluateBackendSelection(
         : "not_inspected";
 
   let observedDatabase: ObservedDatabaseOwnership;
-  if (databaseEligibility.backend !== "daemon") {
+  if (databaseEligibility.backend === "unknown") {
+    observedDatabase = {
+      backend: "unknown",
+      observed: false,
+      reason: databaseEligibility.reason
+    };
+  } else if (databaseEligibility.backend !== "daemon") {
     observedDatabase = {
       backend: databaseEligibility.backend,
       observed: true,
@@ -640,7 +710,13 @@ export function evaluateBackendSelection(
   }
 
   let observedSecrets: ObservedSecretsOwnership;
-  if (!secretsEligibility.useDaemon) {
+  if (secretsEligibility.backend === "unknown") {
+    observedSecrets = {
+      backend: "unknown",
+      observed: false,
+      reason: secretsEligibility.reason
+    };
+  } else if (!secretsEligibility.useDaemon) {
     observedSecrets = {
       backend: "sqlite-encrypted",
       observed: true,
@@ -678,6 +754,12 @@ export function evaluateBackendSelection(
       backend: "disabled",
       observed: true,
       reason: "triggers_disabled_by_env"
+    };
+  } else if (databaseEligibility.backend === "unknown") {
+    observedTriggers = {
+      backend: "unknown",
+      observed: false,
+      reason: "configured_users_unknown"
     };
   } else if (databaseEligibility.backend !== "daemon") {
     observedTriggers = {

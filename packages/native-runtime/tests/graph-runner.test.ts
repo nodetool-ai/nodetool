@@ -1703,6 +1703,252 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     }
   });
 
+  it("ASTRA2-11: cleanup_failed and attached cleanupError never retain raw filesystem causes or leak staging paths/secrets.json anywhere in the error tree", async () => {
+    const collectErrorTreeStrings = (root: unknown): string[] => {
+      const seen = new Set<unknown>();
+      const out: string[] = [];
+      const visit = (value: unknown): void => {
+        if (typeof value === "string") {
+          out.push(value);
+          return;
+        }
+        if (value === null || value === undefined || typeof value !== "object") {
+          return;
+        }
+        if (seen.has(value)) {
+          return;
+        }
+        seen.add(value);
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            visit(item);
+          }
+          return;
+        }
+        for (const key of Object.getOwnPropertyNames(value)) {
+          out.push(key);
+          visit((value as Record<string, unknown>)[key]);
+        }
+        for (const val of Object.values(value)) {
+          visit(val);
+        }
+        for (const sym of Object.getOwnPropertySymbols(value)) {
+          visit((value as Record<symbol, unknown>)[sym]);
+        }
+      };
+      visit(root);
+      try {
+        out.push(
+          JSON.stringify(root, (_key, val: unknown) => {
+            if (val instanceof Error) {
+              const snapshot: Record<string, unknown> = {
+                name: val.name,
+                message: val.message,
+                stack: val.stack
+              };
+              for (const prop of Object.getOwnPropertyNames(val)) {
+                snapshot[prop] = (val as unknown as Record<string, unknown>)[prop];
+              }
+              return snapshot;
+            }
+            return val;
+          })
+        );
+      } catch {
+        // Ignore non-serializable cyclic graphs; recursive walk already captured all strings.
+      }
+      return out;
+    };
+
+    const assertRedactedCleanupTree = (
+      error: GraphRunnerError,
+      stagingDir: string,
+      secretValue: string,
+      rawOsMessage: string
+    ): void => {
+      expect(error.cause).toBeUndefined();
+      expect("cause" in error).toBe(false);
+      const strings = collectErrorTreeStrings(error);
+      const stagingName = stagingDir.split(/[\\/]/).filter(Boolean).at(-1)!;
+      for (const forbidden of [
+        stagingDir,
+        stagingName,
+        "secrets.json",
+        secretValue,
+        rawOsMessage
+      ]) {
+        for (const text of strings) {
+          expect(text).not.toContain(forbidden);
+        }
+      }
+    };
+
+    const secretValue = "sk-astra2-11-canary-secret";
+    const createdTempDirs: string[] = [];
+    const okStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { ok: [true] } }
+      }) + "\\n");
+    `);
+    const jobFailStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "node failed"
+      }) + "\\n");
+      process.exit(1);
+    `);
+    const usageFailStub = await createNodeStubRunner(`
+      process.stderr.write("error: bad flag\\n");
+      process.exit(2);
+    `);
+
+    try {
+      // 1. Direct GraphRunnerError("cleanup_failed") on succeeding job exposes only sanitized { code, attempts, failedTargets }
+      let stagingDir1 = "";
+      const rawMsg1 = "RAW_FS_ERR_CANARY_1";
+      let err1: unknown = null;
+      try {
+        await runGraph({
+          binary: okStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              if (!target.endsWith("secrets.json")) {
+                stagingDir1 = target;
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`${rawMsg1}: EBUSY unlink ${target}`) as NodeJS.ErrnoException;
+              err.code = "EBUSY";
+              throw err;
+            }
+          }
+        });
+      } catch (caught) {
+        err1 = caught;
+      }
+      expect(err1).toBeInstanceOf(GraphRunnerError);
+      const cleanupErr1 = err1 as GraphRunnerError;
+      expect(cleanupErr1.code).toBe("cleanup_failed");
+      expect(cleanupErr1.cleanupDetails).toEqual({
+        code: "EBUSY",
+        attempts: 2,
+        failedTargets: ["priority_file", "staging_dir"]
+      });
+      assertRedactedCleanupTree(cleanupErr1, stagingDir1, secretValue, rawMsg1);
+
+      // 2. Failed job result.cleanupError exposes sanitized cleanupDetails and no raw cause
+      let stagingDir2 = "";
+      const rawMsg2 = "RAW_FS_ERR_CANARY_2";
+      const failedRes = await runGraph({
+        binary: jobFailStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: secretValue },
+        noDaemon: true,
+        cleanupOptions: {
+          maxAttempts: 2,
+          baseDelayMs: 1,
+          removeFile: async (target) => {
+            await rm(target, { force: true });
+          },
+          remove: async (target) => {
+            stagingDir2 = target;
+            createdTempDirs.push(target);
+            const err = new Error(`${rawMsg2}: EPERM rmdir ${target}/secrets.json`) as NodeJS.ErrnoException;
+            err.code = "EPERM";
+            throw err;
+          }
+        }
+      });
+      expect(failedRes.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(failedRes.cleanupError?.cleanupDetails).toEqual({
+        code: "EPERM",
+        attempts: 2,
+        failedTargets: ["staging_dir"]
+      });
+      assertRedactedCleanupTree(failedRes.cleanupError!, stagingDir2, secretValue, rawMsg2);
+
+      // 3. Thrown primary GraphRunnerError + attached cleanupError redacts raw filesystem errors and unsanitized errno codes
+      let stagingDir3 = "";
+      const rawMsg3 = "RAW_FS_ERR_CANARY_3";
+      let err3: unknown = null;
+      try {
+        await runGraph({
+          binary: usageFailStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 1,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              if (!target.endsWith("secrets.json")) {
+                stagingDir3 = target;
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`${rawMsg3}: locked ${target}`) as NodeJS.ErrnoException;
+              // Deliberately inject a path into err.code to verify errno sanitization
+              err.code = `${target}/secrets.json`;
+              throw err;
+            }
+          }
+        });
+      } catch (caught) {
+        err3 = caught;
+      }
+      expect(err3).toBeInstanceOf(GraphRunnerError);
+      const primaryErr3 = err3 as GraphRunnerError;
+      expect(primaryErr3.code).toBe("usage_error");
+      expect(primaryErr3.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(primaryErr3.cleanupError?.cleanupDetails).toEqual({
+        code: undefined,
+        attempts: 1,
+        failedTargets: ["priority_file", "staging_dir"]
+      });
+      assertRedactedCleanupTree(primaryErr3.cleanupError!, stagingDir3, secretValue, rawMsg3);
+      for (const text of collectErrorTreeStrings(primaryErr3)) {
+        expect(text).not.toContain(stagingDir3);
+        expect(text).not.toContain("secrets.json");
+        expect(text).not.toContain(rawMsg3);
+        expect(text).not.toContain(secretValue);
+      }
+
+      // 4. Direct construction of GraphRunnerError("cleanup_failed") strips any supplied raw cause
+      const rawFsErr = Object.assign(new Error("EPERM: unlink /tmp/nodetool-graph-runner-xyz/secrets.json"), {
+        code: "EPERM",
+        path: "/tmp/nodetool-graph-runner-xyz/secrets.json"
+      });
+      const directCleanupErr = new GraphRunnerError(
+        "cleanup_failed",
+        "Failed to remove temporary staging directory after 1 attempt(s) (EPERM)",
+        {
+          cause: rawFsErr,
+          cleanupDetails: {
+            code: "EPERM",
+            attempts: 1,
+            failedTargets: ["staging_dir"]
+          }
+        }
+      );
+      assertRedactedCleanupTree(
+        directCleanupErr,
+        "/tmp/nodetool-graph-runner-xyz",
+        secretValue,
+        rawFsErr.message
+      );
+    } finally {
+      await Promise.all(
+        [...new Set(createdTempDirs)].map((dir) => rm(dir, { recursive: true, force: true }))
+      );
+    }
+  });
+
   it("F14/SOL-11: bounds single stdout NDJSON lines with maxLineBytes, terminates on unterminated overflow, and allows valid multi-chunk records", async () => {
     const pidDir = await makeTempDir("native-runtime-line-cap-");
     const overflowPidFile = join(pidDir, "overflow.pid");

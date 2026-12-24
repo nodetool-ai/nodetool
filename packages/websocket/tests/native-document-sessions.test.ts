@@ -77,7 +77,9 @@ describe("NativeDocumentSessionManager", () => {
     expect(await manager.status()).toEqual({
       available: false,
       binaryPath: null,
-      reason: "binary_unavailable"
+      reason: "binary_unavailable",
+      invalidReason: "invalid_override",
+      error: expect.stringContaining(missing)
     });
 
     // Accepts a 12-character short ID prefix and resolves to the canonical full ID.
@@ -89,6 +91,7 @@ describe("NativeDocumentSessionManager", () => {
     expect(opened).toEqual({
       mode: "fallback",
       reason: "binary_unavailable",
+      error: expect.stringContaining(missing),
       kind: "timeline",
       documentId: seq.id,
       baseUpdatedAt: seq.updated_at
@@ -1618,6 +1621,9 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
     const sessionRoot = makeTempDir("nt-ws-astra2-8-sessions-");
     const fakeBin = join(workRoot, "fake-doc-service");
     writeFileSync(fakeBin, "");
+    if (process.platform !== "win32") {
+      chmodSync(fakeBin, 0o755);
+    }
 
     // Bundle real packages/service-runtime/index.js with a controllable spawn hook so
     // this test exercises the real websocket -> document-services -> service-runtime path.
@@ -1648,8 +1654,19 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
               namespace: "stub-nr"
             }));
             build.onLoad({ filter: /.*/, namespace: "stub-nr" }, () => ({
-              contents:
-                'export const documentServiceBinary = () => null; export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;',
+              contents: [
+                'import { accessSync, constants } from "node:fs";',
+                "export const documentServiceBinary = () => null;",
+                "export const isSupportedNativeRuntimePlatform = () => true;",
+                'export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;',
+                "export const resolveDocumentService = (explicit) => {",
+                '  if (typeof explicit === "string" && explicit.length > 0) {',
+                '    if (process.platform !== "win32") accessSync(explicit, constants.X_OK);',
+                '    return { status: "found", service: "timeline-document-service", source: "explicit", executable: explicit, assets: {} };',
+                "  }",
+                '  return { status: "missing", service: "timeline-document-service", source: "none", assets: {}, reason: "not_installed", detail: "missing" };',
+                "};"
+              ].join("\n"),
               loader: "js"
             }));
           }
@@ -1824,6 +1841,13 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
       vi.resetModules();
       vi.doMock("@nodetool-ai/service-runtime", () => ({
         findDocumentBinary: () => fakeBin,
+        resolveDocumentBinary: () => ({
+          status: "found",
+          service: "timeline-document-service",
+          source: "explicit",
+          executable: fakeBin,
+          assets: {}
+        }),
         binaryName: () => "@nodetool-ai/native-runtime-darwin-arm64",
         openDocument: async () => {
           throw rejectedErr;

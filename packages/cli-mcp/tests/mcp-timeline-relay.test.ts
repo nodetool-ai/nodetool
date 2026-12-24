@@ -1018,4 +1018,242 @@ describe("resolveRelayService and relayProcessEnv", () => {
       }
     }
   });
+
+  it("ASTRA2-12: repeated relay install/update preserves user-defined settings and env keys across all 4 MCP clients while clearing obsolete managed keys", async () => {
+    const relay1 = fakeRelay(join("v1", "nodetool-mcp-relay"));
+    const relay2 = fakeRelay(join("v2", "nodetool-mcp-relay"));
+    const serverName = "nodetool-timeline";
+
+    const claudePath = join(home, ".claude.json");
+    const opencodePath = join(home, ".config", "opencode", "opencode.json");
+    const antigravityPath = join(home, ".gemini", "config", "mcp_config.json");
+    const codexPath = join(home, ".codex", "config.toml");
+
+    mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+
+    writeFileSync(
+      claudePath,
+      JSON.stringify({
+        mcpServers: {
+          [serverName]: {
+            type: "stdio",
+            command: "/old/relay",
+            args: ["--old"],
+            timeout: 45000,
+            disabled: true,
+            env: {
+              MY_CUSTOM_FLAG: "keep-claude",
+              NODETOOL_NODE: "/stale/node",
+              ELECTRON_RUN_AS_NODE: "1"
+            }
+          }
+        }
+      })
+    );
+    writeFileSync(
+      opencodePath,
+      JSON.stringify({
+        mcp: {
+          [serverName]: {
+            type: "local",
+            command: ["/old/relay", "--old"],
+            enabled: false,
+            timeout: 30000,
+            environment: {
+              MY_CUSTOM_FLAG: "keep-opencode",
+              NODETOOL_NODE: "/stale/node",
+              ELECTRON_RUN_AS_NODE: "1"
+            }
+          }
+        }
+      })
+    );
+    writeFileSync(
+      antigravityPath,
+      JSON.stringify({
+        mcpServers: {
+          [serverName]: {
+            command: "/old/relay",
+            args: ["--old"],
+            timeoutSeconds: 60,
+            disabled: true,
+            env: {
+              MY_CUSTOM_FLAG: "keep-antigravity",
+              NODETOOL_NODE: "/stale/node",
+              ELECTRON_RUN_AS_NODE: "1"
+            }
+          }
+        }
+      })
+    );
+    writeFileSync(
+      codexPath,
+      [
+        `[mcp_servers.${serverName}]`,
+        'command = "/old/relay"',
+        'args = ["--old"]',
+        "startup_timeout_sec = 45",
+        "disabled = true",
+        "",
+        `[mcp_servers.${serverName}.env]`,
+        'MY_CUSTOM_FLAG = "keep-codex"',
+        'NODETOOL_NODE = "/stale/node"',
+        'ELECTRON_RUN_AS_NODE = "1"',
+        "",
+        "[mcp_servers.other]",
+        'command = "/usr/bin/other"',
+        "",
+        "[mcp_servers.other.env]",
+        'OTHER_VAR = "untouched"',
+        ""
+      ].join("\n")
+    );
+
+    // 1. CLI install updates command/args/NODETOOL_NODE, drops stale ELECTRON_RUN_AS_NODE, and preserves user config.
+    process.env["NODETOOL_NODE"] = process.execPath;
+    expect(
+      await run([
+        "install",
+        "--timeline",
+        "--claude",
+        "--codex",
+        "--opencode",
+        "--antigravity",
+        "--no-verify",
+        "--relay",
+        relay1
+      ])
+    ).toBeUndefined();
+
+    expect(JSON.parse(readFileSync(claudePath, "utf8")).mcpServers[serverName]).toEqual({
+      type: "stdio",
+      command: relay1,
+      args: ["--app", "timeline"],
+      timeout: 45000,
+      disabled: true,
+      env: {
+        MY_CUSTOM_FLAG: "keep-claude",
+        NODETOOL_NODE: process.execPath
+      }
+    });
+    expect(JSON.parse(readFileSync(opencodePath, "utf8")).mcp[serverName]).toEqual({
+      type: "local",
+      command: [relay1, "--app", "timeline"],
+      enabled: false,
+      timeout: 30000,
+      environment: {
+        MY_CUSTOM_FLAG: "keep-opencode",
+        NODETOOL_NODE: process.execPath
+      }
+    });
+    expect(JSON.parse(readFileSync(antigravityPath, "utf8")).mcpServers[serverName]).toEqual({
+      command: relay1,
+      args: ["--app", "timeline"],
+      timeoutSeconds: 60,
+      disabled: true,
+      env: {
+        MY_CUSTOM_FLAG: "keep-antigravity",
+        NODETOOL_NODE: process.execPath
+      }
+    });
+    expect(readNativeRelayEntry("timeline", "codex", home)).toEqual({
+      transport: "stdio",
+      command: relay1,
+      args: ["--app", "timeline"],
+      env: {
+        MY_CUSTOM_FLAG: "keep-codex",
+        NODETOOL_NODE: process.execPath
+      }
+    });
+    const codexAfterFirst = readFileSync(codexPath, "utf8");
+    expect(codexAfterFirst).toContain("startup_timeout_sec = 45");
+    expect(codexAfterFirst).toContain("disabled = true");
+    expect(codexAfterFirst).not.toContain("ELECTRON_RUN_AS_NODE");
+    expect(codexAfterFirst).toContain('OTHER_VAR = "untouched"');
+
+    // 2. Subsequent write when sidecar Node is unavailable clears obsolete NODETOOL_NODE while keeping user keys.
+    const noSidecarNodeOptions = {
+      env: {},
+      sidecarOptions: {
+        platform: "darwin" as const,
+        execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+        versions: { node: "24.0.0", electron: "35.0.0" },
+        isExecutable: () => true
+      }
+    };
+    for (const client of ["claude", "codex", "opencode", "antigravity"] as const) {
+      writeNativeRelayEntry("timeline", client, relay2, home, noSidecarNodeOptions);
+    }
+
+    expect(JSON.parse(readFileSync(claudePath, "utf8")).mcpServers[serverName].env).toEqual({
+      MY_CUSTOM_FLAG: "keep-claude"
+    });
+    expect(JSON.parse(readFileSync(opencodePath, "utf8")).mcp[serverName].environment).toEqual({
+      MY_CUSTOM_FLAG: "keep-opencode"
+    });
+    expect(JSON.parse(readFileSync(antigravityPath, "utf8")).mcpServers[serverName].env).toEqual({
+      MY_CUSTOM_FLAG: "keep-antigravity"
+    });
+    expect(readNativeRelayEntry("timeline", "codex", home)).toEqual({
+      transport: "stdio",
+      command: relay2,
+      args: ["--app", "timeline"],
+      env: { MY_CUSTOM_FLAG: "keep-codex" }
+    });
+  });
+
+  it("ASTRA2-13: Codex relay install, update, and uninstall handle $&, $1, $$ paths and sibling [mcp_servers.other.env]", async () => {
+    const relay1 = fakeRelay(join("dir-$&-$1-$$", "nodetool-mcp-relay"));
+    const relay2 = fakeRelay(join("dir-v2-$&-$1-$$", "nodetool-mcp-relay"));
+    const codexPath = join(home, ".codex", "config.toml");
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    writeFileSync(
+      codexPath,
+      [
+        "[mcp_servers.other]",
+        'command = "/usr/bin/other-mcp"',
+        "",
+        "[mcp_servers.other.env]",
+        'OTHER_FLAG = "stay-intact"',
+        ""
+      ].join("\n")
+    );
+
+    process.env["NODETOOL_NODE"] = process.execPath;
+    expect(
+      await run(["install", "--timeline", "--codex", "--no-verify", "--relay", relay1])
+    ).toBeUndefined();
+    expect(readNativeRelayEntry("timeline", "codex", home)).toEqual({
+      transport: "stdio",
+      command: relay1,
+      args: ["--app", "timeline"],
+      env: { NODETOOL_NODE: process.execPath }
+    });
+
+    // Updating in place must not expand $&, $1, or $$ into previous block contents.
+    expect(
+      await run(["install", "--timeline", "--codex", "--no-verify", "--relay", relay2])
+    ).toBeUndefined();
+    expect(readNativeRelayEntry("timeline", "codex", home)).toEqual({
+      transport: "stdio",
+      command: relay2,
+      args: ["--app", "timeline"],
+      env: { NODETOOL_NODE: process.execPath }
+    });
+
+    const tomlAfterUpdate = readFileSync(codexPath, "utf8");
+    expect(tomlAfterUpdate.match(/# BEGIN NODETOOL MCP nodetool-timeline/g)).toHaveLength(1);
+    expect(tomlAfterUpdate).toContain('OTHER_FLAG = "stay-intact"');
+
+    // Uninstall removes only nodetool-timeline and leaves [mcp_servers.other.env] untouched.
+    expect(await run(["uninstall", "--timeline", "--codex"])).toBeUndefined();
+    expect(readNativeRelayEntry("timeline", "codex", home)).toBeNull();
+    const tomlAfterUninstall = readFileSync(codexPath, "utf8");
+    expect(tomlAfterUninstall).not.toContain("nodetool-timeline");
+    expect(tomlAfterUninstall).toContain("[mcp_servers.other]");
+    expect(tomlAfterUninstall).toContain("[mcp_servers.other.env]");
+    expect(tomlAfterUninstall).toContain('OTHER_FLAG = "stay-intact"');
+  });
 });

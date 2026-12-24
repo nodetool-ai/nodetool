@@ -2102,3 +2102,218 @@ export function resolveSidecarNode(
     detail: "No Node.js runtime found for the provider sidecar; set NODETOOL_NODE"
   };
 }
+
+/** Reason explaining why `readConfiguredUserIdsReadOnly` could not determine configured users. */
+export type ConfiguredUsersReadReason =
+  | "invalid_path"
+  | "unreadable"
+  | "invalid_json"
+  | "invalid_schema";
+
+/** Result returned by `readConfiguredUserIdsReadOnly`. */
+export type ConfiguredUsersReadResult =
+  | {
+      readonly status: "known";
+      readonly userIds: readonly string[];
+    }
+  | {
+      readonly status: "unknown";
+      readonly reason: ConfiguredUsersReadReason;
+    };
+
+/** Options accepted by `readConfiguredUserIdsReadOnly` and `resolveConfiguredUsersFilePath`. */
+export interface ReadConfiguredUserIdsOptions {
+  /** Directory containing `users.json` (used when `usersFile` is unset). */
+  readonly configDir?: string;
+  /** Explicit path to `users.json` (highest precedence). */
+  readonly usersFile?: string;
+  /** Environment variables checked for `USERS_FILE` / `APPDATA` when no path or `configDir` is provided. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Target platform for default `users.json` resolution (defaults to `process.platform`). */
+  readonly platform?: NodeJS.Platform;
+  /** Home directory override for default `users.json` resolution (defaults to `os.homedir()`). */
+  readonly home?: string;
+  /** Injectable synchronous file reader for deterministic tests. */
+  readonly readFile?: (filePath: string) => string;
+}
+
+type UsersJsonPrimitive = string | number | boolean | null;
+
+interface RawConfiguredUserRecord {
+  readonly id?: UsersJsonPrimitive | readonly UsersJsonPrimitive[];
+}
+
+interface RawConfiguredUsersMap {
+  readonly [username: string]:
+    | RawConfiguredUserRecord
+    | UsersJsonPrimitive
+    | readonly UsersJsonPrimitive[]
+    | undefined;
+}
+
+interface RawConfiguredUsersFile {
+  readonly version?: UsersJsonPrimitive;
+  readonly users?: RawConfiguredUsersMap | UsersJsonPrimitive | readonly UsersJsonPrimitive[];
+}
+
+function isStringConfigArg(
+  value: string | ReadConfiguredUserIdsOptions | undefined
+): value is string {
+  return typeof value === "string";
+}
+
+function isPlainUsersFile(
+  value: RawConfiguredUsersFile | UsersJsonPrimitive | readonly UsersJsonPrimitive[] | undefined
+): value is RawConfiguredUsersFile {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPlainUsersMap(
+  value: RawConfiguredUsersMap | UsersJsonPrimitive | readonly UsersJsonPrimitive[] | undefined
+): value is RawConfiguredUsersMap {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPlainUserRecord(
+  value: RawConfiguredUserRecord | UsersJsonPrimitive | readonly UsersJsonPrimitive[] | undefined
+): value is RawConfiguredUserRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isUsersJsonString(
+  value: UsersJsonPrimitive | readonly UsersJsonPrimitive[] | undefined
+): value is string {
+  return typeof value === "string";
+}
+
+function readEnvValueForPlatform(
+  env: Readonly<Record<string, string | undefined>>,
+  key: string,
+  platform: NodeJS.Platform
+): string | undefined {
+  if (platform !== "win32") {
+    return env[key];
+  }
+  const lower = key.toLowerCase();
+  let matched: string | undefined;
+  for (const [entryKey, entryValue] of Object.entries(env)) {
+    if (entryKey.toLowerCase() === lower) {
+      matched = entryValue;
+    }
+  }
+  return matched;
+}
+
+/**
+ * Resolve the `users.json` file path matching `FileUserManager` in
+ * `@nodetool-ai/auth` without creating any file or directory (`ASTRA2-14`).
+ */
+export function resolveConfiguredUsersFilePath(
+  configDirOrOptions?: string | ReadConfiguredUserIdsOptions
+): string | null {
+  if (isStringConfigArg(configDirOrOptions)) {
+    if (configDirOrOptions.trim().length === 0 || configDirOrOptions.includes("\0")) {
+      return null;
+    }
+    return pathOpsFor(process.platform).join(configDirOrOptions, "users.json");
+  }
+  const options = configDirOrOptions ?? {};
+  const platform = options.platform ?? process.platform;
+  const pathOps = pathOpsFor(platform);
+
+  if (options.usersFile !== undefined) {
+    if (options.usersFile.trim().length === 0 || options.usersFile.includes("\0")) {
+      return null;
+    }
+    return options.usersFile;
+  }
+  if (options.configDir !== undefined) {
+    if (options.configDir.trim().length === 0 || options.configDir.includes("\0")) {
+      return null;
+    }
+    return pathOps.join(options.configDir, "users.json");
+  }
+
+  const env = options.env ?? process.env;
+  const envPath = readEnvValueForPlatform(env, "USERS_FILE", platform);
+  if (envPath !== undefined && envPath.length > 0) {
+    if (envPath.trim().length === 0 || envPath.includes("\0")) {
+      return null;
+    }
+    return envPath;
+  }
+
+  const home = options.home ?? homedir();
+  if (platform === "win32") {
+    const appdata = readEnvValueForPlatform(env, "APPDATA", platform);
+    const baseDir =
+      appdata !== undefined && appdata.length > 0
+        ? appdata
+        : pathOps.join(home, "AppData", "Roaming");
+    return pathOps.join(baseDir, "nodetool", "users.json");
+  }
+  return pathOps.join(home, ".config", "nodetool", "users.json");
+}
+
+/**
+ * Read configured API user IDs from `users.json` in strictly read-only mode
+ * (never creates any file or directory, zero extra dependencies), matching
+ * `FileUserManager.listUsers()` in `@nodetool-ai/auth` (`ASTRA2-14`).
+ *
+ * Returns `{ status: "known", userIds: [] }` when `users.json` does not exist
+ * (`ENOENT`), `{ status: "known", userIds }` when parsed cleanly, or
+ * `{ status: "unknown", reason }` when unreadable or corrupt.
+ */
+export function readConfiguredUserIdsReadOnly(
+  configDirOrOptions?: string | ReadConfiguredUserIdsOptions
+): ConfiguredUsersReadResult {
+  const filePath = resolveConfiguredUsersFilePath(configDirOrOptions);
+  if (filePath === null) {
+    return { status: "unknown", reason: "invalid_path" };
+  }
+  const reader =
+    !isStringConfigArg(configDirOrOptions) && configDirOrOptions?.readFile !== undefined
+      ? configDirOrOptions.readFile
+      : (target: string): string => readFileSync(target, "utf8");
+
+  let text: string;
+  try {
+    text = reader(filePath);
+  } catch (error) {
+    const code = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
+    if (code === "ENOENT") {
+      return { status: "known", userIds: [] };
+    }
+    return { status: "unknown", reason: "unreadable" };
+  }
+
+  let parsed: RawConfiguredUsersFile | UsersJsonPrimitive | readonly UsersJsonPrimitive[] | undefined;
+  try {
+    // SAFETY: Non-object values and invalid fields are rejected by the runtime type guards below.
+    parsed = JSON.parse(text) as
+      | RawConfiguredUsersFile
+      | UsersJsonPrimitive
+      | readonly UsersJsonPrimitive[]
+      | undefined;
+  } catch {
+    return { status: "unknown", reason: "invalid_json" };
+  }
+
+  if (!isPlainUsersFile(parsed) || !isPlainUsersMap(parsed.users)) {
+    return { status: "unknown", reason: "invalid_schema" };
+  }
+
+  const userIds: string[] = [];
+  for (const record of Object.values(parsed.users)) {
+    if (
+      !isPlainUserRecord(record) ||
+      !isUsersJsonString(record.id) ||
+      record.id.trim().length === 0
+    ) {
+      return { status: "unknown", reason: "invalid_schema" };
+    }
+    userIds.push(record.id);
+  }
+
+  return { status: "known", userIds };
+}

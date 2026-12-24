@@ -1,13 +1,13 @@
 import {spawn} from "node:child_process";
-import {accessSync,constants,realpathSync,statSync} from "node:fs";
+import {realpathSync} from "node:fs";
 import {dirname,basename,join,resolve} from "node:path";
 import {once} from "node:events";
 import {connect} from "node:net";
 import {createInterface} from "node:readline";
 import {
-  documentServiceBinary,
   isSupportedNativeRuntimePlatform,
-  nativeRuntimePlatformPackageName
+  nativeRuntimePlatformPackageName,
+  resolveDocumentService
 } from "@nodetool-ai/native-runtime";
 import pkg from "./package.json" with { type: "json" };
 const sessions=new Map();
@@ -20,53 +20,63 @@ export function binaryName(platform=process.platform,arch=process.arch) {
   if (!isSupportedNativeRuntimePlatform(platform,arch)) throw Error("Unsupported platform "+name);
   return name;
 }
-function isAbsoluteOverridePath(candidate) {
-  if(!candidate || candidate.includes("\0")) return false;
-  if(process.platform==="win32") {
-    return /^[a-zA-Z]:[\\/]/.test(candidate) || /^\\\\[^\\]+[\\/][^\\]+/.test(candidate);
+export function resolveDocumentBinary(options={}) {
+  const explicit=options?.binary;
+  if(explicit!==undefined && (typeof explicit!=="string" || !explicit.trim())) {
+    return {
+      status:"invalid",
+      service:"timeline-document-service",
+      source:"explicit",
+      executable:typeof explicit==="string"?explicit:undefined,
+      assets:{},
+      reason:"invalid_override",
+      detail:"Explicit timeline-document-service path must be absolute or paired with an absolute invocationDir"
+    };
   }
-  return candidate.startsWith("/");
+  const resolveOpts={expectedVersion:pkg.version};
+  if(options?.invocationDir!==undefined) resolveOpts.invocationDir=options.invocationDir;
+  return resolveDocumentService(explicit,resolveOpts);
 }
-function validateDocumentServiceOverride(override) {
-  if(!isAbsoluteOverridePath(override)) {
-    return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH must be an absolute path"};
-  }
-  try {
-    if(!statSync(override).isFile()) {
-      return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH must point to a regular file"};
+function formatDocumentBinaryError(resolved) {
+  if(resolved.status==="invalid") {
+    if(resolved.source==="explicit") {
+      return Error(`Invalid explicit document service binary (${resolved.reason}): ${resolved.detail}`);
     }
-  } catch {
-    return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH does not exist or is not accessible"};
-  }
-  if(process.platform!=="win32") {
-    try {
-      accessSync(override,constants.X_OK);
-    } catch {
-      return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH is not executable"};
+    if(resolved.source==="env") {
+      return Error(`Invalid NODETOOL_DOCUMENT_SERVICE_PATH override (${resolved.reason}): ${resolved.detail}`);
     }
+    if(resolved.source==="npm-package") {
+      return Error(`Incompatible document service package (${resolved.reason}): ${resolved.detail}`);
+    }
+    return Error(`Invalid document service binary (${resolved.reason}): ${resolved.detail}`);
   }
-  return {ok:true,path:override};
+  if(resolved.reason==="unsupported_target") {
+    return Error(`Unsupported platform ${nativeRuntimePlatformPackageName()}`);
+  }
+  return Error("Incompatible document service package");
 }
-export function findDocumentBinary() {
-  const override=process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
-  if(override) {
-    const validated=validateDocumentServiceOverride(override);
-    return validated.ok?validated.path:null;
+export function findDocumentBinary(binary,options) {
+  const resolveArgs={};
+  if(binary!==undefined) resolveArgs.binary=binary;
+  if(options?.invocationDir!==undefined) resolveArgs.invocationDir=options.invocationDir;
+  const resolved=resolveDocumentBinary(resolveArgs);
+  if(resolved.status==="found") return resolved.executable;
+  if(
+    resolved.status==="invalid" &&
+    resolved.source==="npm-package" &&
+    (resolved.reason==="protocol_mismatch" || resolved.reason==="version_mismatch")
+  ) {
+    throw Error("Incompatible document service package");
   }
-  if(!isSupportedNativeRuntimePlatform()) return null;
-  return documentServiceBinary(undefined,{expectedVersion:pkg.version});
+  return null;
 }
-export function documentBinary() {
-  const override=process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
-  if(override) {
-    const validated=validateDocumentServiceOverride(override);
-    if(!validated.ok) throw Error(`Invalid NODETOOL_DOCUMENT_SERVICE_PATH override: ${validated.reason}`);
-    return validated.path;
-  }
-  binaryName();
-  const resolved=documentServiceBinary(undefined,{expectedVersion:pkg.version});
-  if(!resolved) throw Error("Incompatible document service package");
-  return resolved;
+export function documentBinary(binary,options) {
+  const resolveArgs={};
+  if(binary!==undefined) resolveArgs.binary=binary;
+  if(options?.invocationDir!==undefined) resolveArgs.invocationDir=options.invocationDir;
+  const resolved=resolveDocumentBinary(resolveArgs);
+  if(resolved.status==="found") return resolved.executable;
+  throw formatDocumentBinaryError(resolved);
 }
 export function verifyEndpoint(ep,kind) {
   if(ep?.service!=="nodetool-document-service" || ep.protocolVersion!==2 || ep.kind!==kind ||
@@ -217,13 +227,14 @@ async function launch(binary,args,kind,onExit) {
 }
 // The C++ owner publishes its endpoint only inside a private per-user directory.
 // A live subscription keeps the shared process alive even after its launcher exits.
-export async function openSharedDocument({file,kind="timeline",state,binary}) {
+export async function openSharedDocument({file,kind="timeline",state,binary,invocationDir}) {
   if(!state || !["timeline","storyboard","script"].includes(kind)) throw Error("Persistent session required");
   const input=realpathSync(file);
   const checkpoint=join(realpathSync(dirname(resolve(state))),basename(resolve(state)));
   if(input===checkpoint) throw Error("Use a separate checkpoint");
+  const exe=realpathSync(documentBinary(binary,invocationDir!==undefined?{invocationDir}:undefined));
   const args=["--shared",...(kind==="timeline"?[]:["--"+kind]),input,"--state",checkpoint];
-  const {endpoint}=await launch(realpathSync(binary??documentBinary()),args,kind,()=>{});
+  const {endpoint}=await launch(exe,args,kind,()=>{});
   const owner=await subscribe(endpoint,kind);
   // Drain broadcasts to avoid retaining changes when no editor is attached.
   let closed=false;
@@ -241,10 +252,10 @@ export async function openSharedDocument({file,kind="timeline",state,binary}) {
 
 // Pool handles locally. The C++ process arbitrates all persistent sessions across hosts
 // unless `shared: false` selects a process-owned `--state` child that terminates on release.
-export async function openDocument({file,kind="timeline",state,binary,endpoint,shared}) {
+export async function openDocument({file,kind="timeline",state,binary,invocationDir,endpoint,shared}) {
   if(!["timeline","storyboard","script"].includes(kind)) throw Error("Unknown document kind");
   if(endpoint) {
-    if(file||state||binary||shared!==undefined) throw Error("Attach using endpoint only");
+    if(file||state||binary||invocationDir!==undefined||shared!==undefined) throw Error("Attach using endpoint only");
     return {endpoint:verifyEndpoint(endpoint,kind),release:async()=>{}};
   }
   if(shared===true && !state) throw Error("Persistent session required");
@@ -252,10 +263,10 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
   const checkpoint=state?join(realpathSync(dirname(resolve(state))),basename(resolve(state))):null;
   if(input===checkpoint) throw Error("Use a separate checkpoint");
   const useShared=Boolean(checkpoint) && shared!==false;
-  const exe=realpathSync(binary??documentBinary());
+  const exe=realpathSync(documentBinary(binary,invocationDir!==undefined?{invocationDir}:undefined));
   const key=input;
   let item=sessions.get(key);
-  if(item?.closing){await item.closing;return openDocument({file,kind,state,binary,shared})}
+  if(item?.closing){await item.closing;return openDocument({file,kind,state,binary,invocationDir,shared})}
   if(item && (item.kind!==kind||item.exe!==exe||item.checkpoint!==checkpoint||item.shared!==useShared)) throw Error("Incompatible active session");
   const remove=()=>{if(sessions.get(key)===item)sessions.delete(key)};
   if(!item){

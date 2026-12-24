@@ -15,8 +15,16 @@
  *   unrelated children.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { rm } from "node:fs/promises";
-import { isAbsolute, join, posix as posixPath, win32 as win32Path } from "node:path";
+import { lstat, rm } from "node:fs/promises";
+import {
+  isAbsolute,
+  join,
+  posix as posixPath,
+  relative,
+  resolve,
+  sep,
+  win32 as win32Path
+} from "node:path";
 
 /** Maximum signed 32-bit Node.js timer delay (`2^31 - 1` ms, ~24.8 days). */
 export const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -964,26 +972,28 @@ export async function runOneShotProcess(
   return handle.result;
 }
 
+/** Approved sanitized target classifications exposed on cleanup failures (`ASTRA2-11`). */
+export type CleanupFailureTarget = "priority_file" | "staging_dir";
+
 /** Redacted error produced when temporary directory or staged-secret cleanup exhausts retries. */
 export class CleanupDirectoryError extends Error {
   readonly code: string | undefined;
-  readonly failedFiles: readonly string[];
   readonly attempts: number;
+  readonly failedTargets: readonly CleanupFailureTarget[];
 
   constructor(
     message: string,
     details: {
       readonly code?: string;
-      readonly failedFiles: readonly string[];
       readonly attempts: number;
-      readonly cause?: Error;
+      readonly failedTargets: readonly CleanupFailureTarget[];
     }
   ) {
-    super(message, details.cause !== undefined ? { cause: details.cause } : undefined);
+    super(message);
     this.name = "CleanupDirectoryError";
     this.code = details.code;
-    this.failedFiles = details.failedFiles;
     this.attempts = details.attempts;
+    this.failedTargets = Object.freeze([...details.failedTargets]);
   }
 }
 
@@ -991,13 +1001,13 @@ export class CleanupDirectoryError extends Error {
 export interface CleanupDirectoryResult {
   /** True when the directory (and all staged priority files) were removed or already absent. */
   readonly removed: boolean;
-  /** Redacted basenames (never full paths) of priority files that could not be removed. */
-  readonly failedFiles: readonly string[];
+  /** Approved target classifications that could not be removed (never raw paths or filenames). */
+  readonly failedTargets: readonly CleanupFailureTarget[];
   /** Number of directory removal attempts performed. */
   readonly attempts: number;
-  /** Last errno code observed on failure, if available. */
+  /** Sanitized errno code observed on failure, if available. */
   readonly code?: string;
-  /** Redacted cleanup error when removal failed (never exposes full filesystem paths or secret values). */
+  /** Redacted cleanup error when removal failed (never exposes raw paths, filenames, or raw causes). */
   readonly error?: CleanupDirectoryError;
 }
 
@@ -1012,13 +1022,15 @@ export interface CleanupDirectoryOptions {
   /** Exponential backoff multiplier (default 2). */
   readonly backoffFactor?: number;
   /**
-   * Sensitive staged files (for example `secrets.json`, absolute or relative to `dirPath`)
-   * explicitly unlinked before recursive directory deletion (`F11` / `SOL-8`).
+   * Relative file paths strictly contained inside `dirPath` (for example `secrets.json`
+   * or `nested/token.json`) explicitly unlinked before recursive directory deletion
+   * (`F11` / `SOL-8` / `ASTRA2-10`). Absolute paths, drive-relative paths, NUL bytes,
+   * `.`/`..` traversal segments, and symlinked staging/parent directories are rejected.
    */
   readonly priorityFiles?: readonly string[];
   /**
    * Throw a redacted `CleanupDirectoryError` when removal fails after retries (default `false`;
-   * callers receive `{ removed: false, failedFiles, error }` by default).
+   * callers receive `{ removed: false, failedTargets, attempts, code, error }` by default).
    */
   readonly throwOnFailure?: boolean;
   /** Suppress throwing even when `throwOnFailure` is set (default `false`). */
@@ -1052,11 +1064,129 @@ function defaultSleep(ms: number): Promise<void> {
   });
 }
 
-function redactedFileLabel(filePath: string): string {
-  const normalized = filePath.replaceAll("\\", "/");
-  const idx = normalized.lastIndexOf("/");
-  const base = idx === -1 ? normalized : normalized.slice(idx + 1);
-  return base.length > 0 ? base : "staged-file";
+function sanitizeErrnoCode(code: string | undefined): string | undefined {
+  if (code === undefined) {
+    return undefined;
+  }
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : undefined;
+}
+
+interface ValidatedPriorityFile {
+  readonly targetPath: string;
+  readonly parentSegments: readonly string[];
+}
+
+function parseRelativePrioritySegments(entry: string): readonly string[] {
+  if (entry.trim().length === 0) {
+    throw new RangeError(
+      "priorityFiles entries must be non-empty relative paths inside the staging directory"
+    );
+  }
+  if (entry.includes("\0")) {
+    throw new RangeError("priorityFiles entries must not contain NUL bytes");
+  }
+  if (
+    posixPath.isAbsolute(entry) ||
+    win32Path.isAbsolute(entry) ||
+    /^[a-zA-Z]:/.test(entry)
+  ) {
+    throw new RangeError(
+      "priorityFiles entries must be relative paths inside the staging directory"
+    );
+  }
+  const segments = entry.split(/[\\/]/);
+  for (const segment of segments) {
+    if (segment.length === 0 || segment === "." || segment === "..") {
+      throw new RangeError(
+        "priorityFiles entries must not contain empty, '.', or '..' path segments"
+      );
+    }
+  }
+  return segments;
+}
+
+function resolveContainedPriorityFile(dirPath: string, entry: string): ValidatedPriorityFile {
+  const segments = parseRelativePrioritySegments(entry);
+  const resolvedDir = resolve(dirPath);
+  const resolvedTarget = resolve(resolvedDir, ...segments);
+  const rel = relative(resolvedDir, resolvedTarget);
+  if (
+    rel.length === 0 ||
+    rel === ".." ||
+    rel.startsWith(`..${sep}`) ||
+    isAbsolute(rel)
+  ) {
+    throw new RangeError("priorityFiles entry escapes the staging directory");
+  }
+  return {
+    targetPath: join(dirPath, ...segments),
+    parentSegments: segments.slice(0, -1)
+  };
+}
+
+function pathForLstat(dirPath: string): string {
+  if (/^[a-zA-Z]:[\\/]+$/.test(dirPath)) {
+    return dirPath;
+  }
+  const trimmed = dirPath.replace(/[\\/]+$/, "");
+  return trimmed.length > 0 ? trimmed : dirPath;
+}
+
+async function assertNoSymlinkParents(
+  dirPath: string,
+  parentSegments: readonly string[]
+): Promise<void> {
+  try {
+    const dirStat = await lstat(pathForLstat(dirPath));
+    if (dirStat.isSymbolicLink()) {
+      throw new RangeError("Staging directory must not be a symbolic link");
+    }
+    if (!dirStat.isDirectory()) {
+      throw new RangeError("Staging path must be a directory");
+    }
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw error;
+    }
+    const rawCode = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
+    if (rawCode === "ENOENT") {
+      return;
+    }
+    const safeCode = sanitizeErrnoCode(rawCode);
+    throw new RangeError(
+      `Unable to verify staging directory${safeCode !== undefined ? ` (${safeCode})` : ""}`
+    );
+  }
+
+  let current = dirPath;
+  for (const segment of parentSegments) {
+    current = join(current, segment);
+    try {
+      const stat = await lstat(current);
+      if (stat.isSymbolicLink()) {
+        throw new RangeError(
+          "priorityFiles entries must not traverse symbolic link parent directories"
+        );
+      }
+      if (!stat.isDirectory()) {
+        throw new RangeError(
+          "priorityFiles parent path component inside staging directory is not a directory"
+        );
+      }
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw error;
+      }
+      const rawCode = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
+      if (rawCode === "ENOENT") {
+        return;
+      }
+      const safeCode = sanitizeErrnoCode(rawCode);
+      throw new RangeError(
+        `Unable to verify priorityFiles parent directory${safeCode !== undefined ? ` (${safeCode})` : ""}`
+      );
+    }
+  }
 }
 
 async function removeTargetWithRetry(
@@ -1071,25 +1201,26 @@ async function removeTargetWithRetry(
   readonly removed: boolean;
   readonly attempts: number;
   readonly code?: string;
-  readonly cause?: Error;
 }> {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       await removeFn(target);
       return { removed: true, attempts: attempt };
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      const code = hasErrnoCode(err) ? err.code : undefined;
-      if (code === "ENOENT") {
+      if (error instanceof RangeError) {
+        throw error;
+      }
+      const rawCode = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
+      if (rawCode === "ENOENT") {
         return { removed: true, attempts: attempt };
       }
-      const retryable = code !== undefined && TRANSIENT_CLEANUP_CODES.has(code);
+      const safeCode = sanitizeErrnoCode(rawCode);
+      const retryable = safeCode !== undefined && TRANSIENT_CLEANUP_CODES.has(safeCode);
       if (!retryable || attempt >= maxAttempts) {
         return {
           removed: false,
           attempts: attempt,
-          ...(code !== undefined ? { code } : undefined),
-          cause: err
+          ...(safeCode !== undefined ? { code: safeCode } : undefined)
         };
       }
       const rawDelay = initialDelayMs * backoffFactor ** (attempt - 1);
@@ -1105,9 +1236,10 @@ async function removeTargetWithRetry(
 /**
  * Remove staged priority files and recursively delete a temporary directory,
  * retrying transient file-lock errors (`EPERM`, `EBUSY`, `EACCES`, `ENOTEMPTY`)
- * with referenced retry timers and bounded exponential backoff (`F10`, `F11`).
+ * with referenced retry timers and bounded exponential backoff (`F10`, `F11`,
+ * `ASTRA2-10`, `ASTRA2-11`).
  *
- * Returns structured `{ removed, failedFiles, attempts, code, error }` by default
+ * Returns structured `{ removed, failedTargets, attempts, code, error }` by default
  * and throws a redacted `CleanupDirectoryError` when `throwOnFailure: true`.
  */
 export async function cleanupDirectoryWithRetry(
@@ -1132,6 +1264,9 @@ export async function cleanupDirectoryWithRetry(
           rm(target, opts));
   const sleepFn = options.sleepFn ?? defaultSleep;
 
+  if (dirPath.trim().length === 0 || dirPath.includes("\0")) {
+    throw new RangeError("Staging directory path must be non-empty without NUL bytes");
+  }
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new RangeError("maxAttempts must be an integer >= 1");
   }
@@ -1141,30 +1276,37 @@ export async function cleanupDirectoryWithRetry(
     throw new RangeError("backoffFactor must be a finite number >= 1");
   }
 
-  const failedFiles: string[] = [];
-  let firstPriorityCode: string | undefined;
-  let firstPriorityCause: Error | undefined;
-
-  if (options.priorityFiles !== undefined) {
+  const validatedPriorityFiles: ValidatedPriorityFile[] = [];
+  if (options.priorityFiles !== undefined && options.priorityFiles.length > 0) {
     for (const rawFile of options.priorityFiles) {
-      const targetFile = isAbsolute(rawFile) ? rawFile : join(dirPath, rawFile);
-      const outcome = await removeTargetWithRetry(
-        targetFile,
-        (target) => rmFileFn(target, { force: true }),
-        sleepFn,
-        maxAttempts,
-        initialDelayMs,
-        maxDelayMs,
-        backoffFactor
-      );
-      if (!outcome.removed) {
-        failedFiles.push(redactedFileLabel(rawFile));
-        if (firstPriorityCode === undefined) {
-          firstPriorityCode = outcome.code;
-        }
-        if (firstPriorityCause === undefined) {
-          firstPriorityCause = outcome.cause;
-        }
+      validatedPriorityFiles.push(resolveContainedPriorityFile(dirPath, rawFile));
+    }
+    for (const entry of validatedPriorityFiles) {
+      await assertNoSymlinkParents(dirPath, entry.parentSegments);
+    }
+  }
+
+  let priorityFileFailed = false;
+  let firstPriorityCode: string | undefined;
+
+  for (const entry of validatedPriorityFiles) {
+    const safeRemoveFile = async (target: string): Promise<void> => {
+      await assertNoSymlinkParents(dirPath, entry.parentSegments);
+      await rmFileFn(target, { force: true });
+    };
+    const outcome = await removeTargetWithRetry(
+      entry.targetPath,
+      safeRemoveFile,
+      sleepFn,
+      maxAttempts,
+      initialDelayMs,
+      maxDelayMs,
+      backoffFactor
+    );
+    if (!outcome.removed) {
+      priorityFileFailed = true;
+      if (firstPriorityCode === undefined) {
+        firstPriorityCode = outcome.code;
       }
     }
   }
@@ -1182,25 +1324,25 @@ export async function cleanupDirectoryWithRetry(
   if (dirOutcome.removed) {
     return {
       removed: true,
-      failedFiles: [],
+      failedTargets: [],
       attempts: dirOutcome.attempts
     };
   }
 
+  const failedTargets: CleanupFailureTarget[] = priorityFileFailed
+    ? ["priority_file", "staging_dir"]
+    : ["staging_dir"];
   const effectiveCode = dirOutcome.code ?? firstPriorityCode;
-  const effectiveCause = dirOutcome.cause ?? firstPriorityCause;
   const codeSuffix = effectiveCode !== undefined ? ` (${effectiveCode})` : "";
-  const filesSuffix =
-    failedFiles.length > 0
-      ? `; staged file(s) may remain: ${failedFiles.join(", ")}`
-      : "";
+  const targetDescription = priorityFileFailed
+    ? "priority file(s) and temporary staging directory"
+    : "temporary staging directory";
   const cleanupError = new CleanupDirectoryError(
-    `Failed to remove temporary directory after ${dirOutcome.attempts} attempt(s)${codeSuffix}${filesSuffix}`,
+    `Failed to remove ${targetDescription} after ${dirOutcome.attempts} attempt(s)${codeSuffix}`,
     {
       ...(effectiveCode !== undefined ? { code: effectiveCode } : undefined),
-      failedFiles,
       attempts: dirOutcome.attempts,
-      ...(effectiveCause !== undefined ? { cause: effectiveCause } : undefined)
+      failedTargets
     }
   );
 
@@ -1210,7 +1352,7 @@ export async function cleanupDirectoryWithRetry(
 
   return {
     removed: false,
-    failedFiles,
+    failedTargets,
     attempts: dirOutcome.attempts,
     ...(effectiveCode !== undefined ? { code: effectiveCode } : undefined),
     error: cleanupError
@@ -1442,23 +1584,24 @@ export function isDaemonAbsolutePathEnvKey(key: string): boolean {
 
 /**
  * Return true when `value` is a validated absolute filesystem path for
- * `platform` with no NUL bytes (rejecting relative paths and bare command names).
+ * `platform` with no NUL bytes and no leading or trailing whitespace
+ * (rejecting relative paths, bare command names, and whitespace-padded values;
+ * `ASTRA2-18`).
  */
 export function isValidAbsoluteEnvPath(
   value: string,
   platform: NodeJS.Platform = process.platform
 ): boolean {
-  const trimmed = value.trim();
-  if (trimmed.length === 0 || trimmed.includes("\0")) {
+  if (value.length === 0 || value !== value.trim() || value.includes("\0")) {
     return false;
   }
   if (platform === "win32") {
     return (
-      win32Path.isAbsolute(trimmed) &&
-      (/^[a-zA-Z]:[\\/]/.test(trimmed) || /^\\\\[^\\]+[\\/][^\\]+/.test(trimmed))
+      win32Path.isAbsolute(value) &&
+      (/^[a-zA-Z]:[\\/]/.test(value) || /^\\\\[^\\]+[\\/][^\\]+/.test(value))
     );
   }
-  return posixPath.isAbsolute(trimmed);
+  return posixPath.isAbsolute(value);
 }
 
 function setEnvEntry(
@@ -1531,8 +1674,7 @@ function selectAllowedEnv(
       continue;
     }
     if (validatePaths && isDaemonAbsolutePathEnvKey(key)) {
-      const trimmed = value.trim();
-      if (!isValidAbsoluteEnvPath(trimmed, platform)) {
+      if (!isValidAbsoluteEnvPath(value, platform)) {
         continue;
       }
     }
@@ -1575,7 +1717,7 @@ function applySafeOverrides(
         setEnvEntry(target, key, undefined, caseInsensitive);
         continue;
       }
-      setEnvEntry(target, key, value.trim(), caseInsensitive);
+      setEnvEntry(target, key, value, caseInsensitive);
       continue;
     }
     setEnvEntry(target, key, value, caseInsensitive);
@@ -1642,6 +1784,46 @@ export function buildDaemonColdStartEnv(
   return env;
 }
 
+function readCaseInsensitiveEnvValue(
+  env: Readonly<Record<string, string | undefined>>,
+  key: string
+): string | undefined {
+  const lower = key.toLowerCase();
+  let matched: string | undefined;
+  for (const [entryKey, entryValue] of Object.entries(env)) {
+    if (entryKey.toLowerCase() === lower) {
+      matched = entryValue;
+    }
+  }
+  return matched;
+}
+
+/**
+ * Construct the canonical 12-variable `NAME=value` environment list for the
+ * Windows WMI daemon cold-start fallback path (`WINDOWS_DAEMON_WMI_ENV_KEYS`).
+ *
+ * Applies the exact same `DAEMON_ABSOLUTE_PATH_ENV_KEYS` validation as
+ * `buildDaemonColdStartEnv()` (including rejecting leading/trailing whitespace,
+ * relative paths, bare command names, and NUL bytes) so direct Windows
+ * launches and WMI fallback launches never diverge (`ASTRA2-18`).
+ */
+export function buildWindowsDaemonWmiEnv(
+  baseEnv: Readonly<Record<string, string | undefined>> = process.env
+): readonly string[] {
+  const entries: string[] = [];
+  for (const key of WINDOWS_DAEMON_WMI_ENV_KEYS) {
+    const value = readCaseInsensitiveEnvValue(baseEnv, key);
+    if (value === undefined || value.length === 0) {
+      continue;
+    }
+    if (isDaemonAbsolutePathEnvKey(key) && !isValidAbsoluteEnvPath(value, "win32")) {
+      continue;
+    }
+    entries.push(`${key}=${value}`);
+  }
+  return entries;
+}
+
 /** Options for `buildOneShotServiceEnv`. */
 export interface OneShotServiceEnvOptions {
   /** Parent environment to filter (defaults to `process.env`). */
@@ -1692,7 +1874,7 @@ export function buildOneShotServiceEnv(
     options.nodeBinary !== undefined &&
     isValidAbsoluteEnvPath(options.nodeBinary, platform)
   ) {
-    setEnvEntry(env, "NODETOOL_NODE", options.nodeBinary.trim(), caseInsensitive);
+    setEnvEntry(env, "NODETOOL_NODE", options.nodeBinary, caseInsensitive);
   }
   if (options.sidecarToken !== undefined && options.sidecarToken.length > 0) {
     setEnvEntry(env, "NODETOOL_SIDECAR_TOKEN", options.sidecarToken, caseInsensitive);
@@ -1753,7 +1935,7 @@ export function buildChildToDaemonEnv(
     options.nodeBinary !== undefined &&
     isValidAbsoluteEnvPath(options.nodeBinary, platform)
   ) {
-    setEnvEntry(env, "NODETOOL_NODE", options.nodeBinary.trim(), caseInsensitive);
+    setEnvEntry(env, "NODETOOL_NODE", options.nodeBinary, caseInsensitive);
   }
 
   const hasDatabaseUrl = Boolean(baseEnv["DATABASE_URL"]?.trim());
@@ -1769,7 +1951,7 @@ export function buildChildToDaemonEnv(
     options.daemonPath !== undefined &&
     isValidAbsoluteEnvPath(options.daemonPath, platform)
   ) {
-    setEnvEntry(env, "NODETOOL_DAEMON_PATH", options.daemonPath.trim(), caseInsensitive);
+    setEnvEntry(env, "NODETOOL_DAEMON_PATH", options.daemonPath, caseInsensitive);
   }
 
   return env;

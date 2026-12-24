@@ -2,7 +2,7 @@
 // whose createConnection fails a set number of times.
 
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, rm, unlink, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
@@ -450,4 +450,93 @@ describe("discovery", () => {
       process.chdir(prevCwd);
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "ASTRA2-3: threads immutable per-call env through DaemonClient.connect and discover without mutating process.env",
+    async () => {
+      const root = await makeDataDir("daemon-client-env-thread");
+      dirs.push(root);
+
+      const makeEnvRecordingDaemon = async (name: string): Promise<{
+        binary: string;
+        recordFile: string;
+        dataDir: string;
+      }> => {
+        const sub = join(root, name);
+        const dataDir = join(sub, "data");
+        const binary = join(sub, "nodetool-daemon");
+        const recordFile = join(sub, "observed-env.json");
+        await mkdir(sub, { recursive: true });
+        await writeFile(
+          binary,
+          [
+            `#!${process.execPath}`,
+            'const fs = require("node:fs");',
+            `fs.writeFileSync(${JSON.stringify(recordFile)}, JSON.stringify({`,
+            "  masterKey: process.env.SECRETS_MASTER_KEY ?? null,",
+            "  daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null,",
+            "  sidecarToken: process.env.NODETOOL_SIDECAR_TOKEN ?? null",
+            "}));",
+            'fs.writeSync(3, JSON.stringify({ result: "busy", holder: "env-probe", pid: process.pid }) + "\\n");'
+          ].join("\n"),
+          { encoding: "utf8", mode: 0o755 }
+        );
+        await chmod(binary, 0o755);
+        await stageDaemonCompanions(binary);
+        return { binary, recordFile, dataDir };
+      };
+
+      const targetA = await makeEnvRecordingDaemon("caller-a");
+      const targetB = await makeEnvRecordingDaemon("caller-b");
+
+      const prevMasterKey = process.env.SECRETS_MASTER_KEY;
+      const prevDaemonPath = process.env.NODETOOL_DAEMON_PATH;
+      const envA: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH,
+        SECRETS_MASTER_KEY: "master-key-alpha",
+        NODETOOL_DAEMON_PATH: targetA.binary,
+        NODETOOL_SIDECAR_TOKEN: "should-be-stripped"
+      };
+      const envB: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH,
+        SECRETS_MASTER_KEY: "master-key-beta",
+        NODETOOL_DAEMON_PATH: targetB.binary
+      };
+
+      const [errA, errB] = await Promise.all([
+        DaemonClient.connect({
+          dataDir: targetA.dataDir,
+          identity: { kind: "trusted", name: "caller-a" },
+          daemonArgs: ["--disable-triggers"],
+          env: envA
+        }).catch((err: unknown) => err),
+        DaemonClient.connect({
+          dataDir: targetB.dataDir,
+          identity: { kind: "trusted", name: "caller-b" },
+          daemonArgs: ["--disable-triggers"],
+          env: envB
+        }).catch((err: unknown) => err)
+      ]);
+
+      expect(errA).toBeInstanceOf(DaemonError);
+      expect((errA as DaemonError).code).toBe(ClientErrorCode.writerLocked);
+      expect(errB).toBeInstanceOf(DaemonError);
+      expect((errB as DaemonError).code).toBe(ClientErrorCode.writerLocked);
+
+      expect(JSON.parse(readFileSync(targetA.recordFile, "utf8"))).toEqual({
+        masterKey: "master-key-alpha",
+        daemonPath: targetA.binary,
+        sidecarToken: null
+      });
+      expect(JSON.parse(readFileSync(targetB.recordFile, "utf8"))).toEqual({
+        masterKey: "master-key-beta",
+        daemonPath: targetB.binary,
+        sidecarToken: null
+      });
+
+      // Global process.env must never be mutated during or after concurrent connects.
+      expect(process.env.SECRETS_MASTER_KEY).toBe(prevMasterKey);
+      expect(process.env.NODETOOL_DAEMON_PATH).toBe(prevDaemonPath);
+    }
+  );
 });
