@@ -529,8 +529,7 @@ export function createNativeDocumentSessionManager(
       );
       return;
     }
-    let cleanupPromise!: Promise<void>;
-    cleanupPromise = Promise.resolve(exitConfirmed)
+    const cleanupPromise: Promise<void> = Promise.resolve(exitConfirmed)
       .then(
         () => removeTempDir(tempDir, context),
         (exitError: unknown) => {
