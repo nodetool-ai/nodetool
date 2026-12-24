@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BoundedUtf8Buffer,
@@ -9,15 +10,27 @@ import {
   buildDaemonColdStartEnv,
   buildOneShotServiceEnv,
   clampTimeoutMs,
+  CleanupDirectoryError,
   cleanupDirectoryWithRetry,
   createLinePump,
+  DAEMON_ABSOLUTE_PATH_ENV_KEYS,
+  DAEMON_COLD_START_ENV_KEYS,
+  DAEMON_COLD_START_ENV_KEY_SET,
+  DAEMON_DEV_LOADER_ENV_KEYS,
+  DEFAULT_MAX_LINE_BYTES,
+  isDaemonAbsolutePathEnvKey,
+  isDevLoaderEnvKey,
   isSidecarCredentialEnvKey,
+  isValidAbsoluteEnvPath,
   MAX_TIMEOUT_MS,
   OneShotProcessError,
   runOneShotProcess,
   startOneShotProcess,
   WINDOWS_DAEMON_WMI_ENV_KEYS
 } from "../src/process.js";
+
+const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
+const DIST_PROCESS_URL = pathToFileURL(resolve(TESTS_DIR, "..", "dist", "process.js")).href;
 
 const tempDirs: string[] = [];
 const spawnedGrandchildPids: number[] = [];
@@ -71,9 +84,11 @@ describe("BoundedUtf8Buffer and createLinePump", () => {
     expect(zero.toString()).toBe("");
   });
 
-  it("preserves arbitrary-length NDJSON lines in unbounded mode and caps lines cleanly in bounded mode", () => {
-    const unboundedLines: string[] = [];
-    const pump = createLinePump((line) => unboundedLines.push(line));
+  it("enforces maxLineBytes (default 16 MiB) in createLinePump error mode and caps lines cleanly in truncate mode", () => {
+    expect(DEFAULT_MAX_LINE_BYTES).toBe(16 * 1024 * 1024);
+
+    const streamedLines: string[] = [];
+    const pump = createLinePump((line) => streamedLines.push(line));
     const longPayload = JSON.stringify({ type: "output_update", value: "🚀".repeat(2000) });
     const raw = Buffer.from(`${longPayload}\r\n{"type":"job_update","status":"completed"}\n`, "utf8");
     // Feed in odd byte chunks splitting multi-byte UTF-8 characters.
@@ -81,10 +96,39 @@ describe("BoundedUtf8Buffer and createLinePump", () => {
       pump.push(raw.subarray(i, i + 7));
     }
     pump.flush();
-    expect(unboundedLines).toEqual([
+    expect(pump.overflowed).toBe(false);
+    expect(streamedLines).toEqual([
       longPayload,
       '{"type":"job_update","status":"completed"}'
     ]);
+
+    // Strict error mode drops buffered bytes on overflow, calls onOverflow once, and discards remaining bytes
+    const strictLines: string[] = [];
+    const overflowCalls: Array<{ readonly limit: number; readonly observed: number }> = [];
+    const strictPump = createLinePump(
+      (line) => strictLines.push(line),
+      {
+        maxLineBytes: 16,
+        overflowMode: "error",
+        onOverflow: (limit, observed) => overflowCalls.push({ limit, observed })
+      }
+    );
+    strictPump.push(Buffer.from("0123456789abcdef\r\n", "utf8")); // Exact 16-byte line succeeds
+    expect(strictLines).toEqual(["0123456789abcdef"]);
+    expect(strictPump.overflowed).toBe(false);
+
+    strictPump.push(Buffer.from("1234567890", "utf8"));
+    strictPump.push(Buffer.from("abcdefghij", "utf8")); // Exceeds 16 bytes across chunks
+    strictPump.push(Buffer.from("more-ignored\nnext-ignored\n", "utf8"));
+    strictPump.flush();
+    expect(strictPump.overflowed).toBe(true);
+    expect(overflowCalls).toEqual([{ limit: 16, observed: 20 }]);
+    expect(strictLines).toEqual(["0123456789abcdef"]);
+
+    // Invalid maxLineBytes rejected
+    expect(() => createLinePump(() => {}, { maxLineBytes: 0, overflowMode: "error" })).toThrow(
+      RangeError
+    );
 
     const boundedLines: string[] = [];
     const boundedPump = createLinePump((line) => boundedLines.push(line), 7);
@@ -366,15 +410,106 @@ describe("runOneShotProcess / startOneShotProcess fake-child matrix", () => {
       expect(error).toBeInstanceOf(OneShotProcessError);
     }
   });
+
+  it("never triggers unhandledRejection on synchronous spawn() errors when async cleanup runs before awaiting proc.result (F7)", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const tempDir = await mkdtemp(join(tmpdir(), "native-services-sync-spawn-"));
+      tempDirs.push(tempDir);
+      const secretsFile = join(tempDir, "secrets.json");
+      await writeFile(secretsFile, '{"secret":"top-secret"}', "utf8");
+
+      // NUL byte in cwd triggers a synchronous TypeError inside child_process.spawn().
+      const proc = startOneShotProcess({
+        binary: process.execPath,
+        args: ["-e", "process.exit(0)"],
+        cwd: `${tempDir}\0invalid`
+      });
+      expect(proc.spawned).toBe(false);
+
+      // Perform multi-turn async filesystem cleanup BEFORE awaiting proc.result.
+      await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25));
+      const cleanup = await cleanupDirectoryWithRetry(tempDir, {
+        priorityFiles: [secretsFile]
+      });
+      expect(cleanup.removed).toBe(true);
+      expect(existsSync(tempDir)).toBe(false);
+
+      // Awaiting proc.result must still reject with OneShotProcessError("spawn_failed").
+      await expect(proc.result).rejects.toMatchObject({
+        name: "OneShotProcessError",
+        code: "spawn_failed"
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("terminates child and discards remaining bytes on stdout single-line maxLineBytes overflow even when maxStdoutBytes is 0 (F14)", async () => {
+    const seenLines: string[] = [];
+    const script = [
+      'process.stdout.write(JSON.stringify({ ok: 1 }) + "\\n");',
+      'const chunk = "A".repeat(128);',
+      'const timer = setInterval(() => { process.stdout.write(chunk); }, 5);',
+      'setTimeout(() => { clearInterval(timer); process.exit(0); }, 5000);'
+    ].join("\n");
+
+    const res = await runOneShotProcess({
+      binary: process.execPath,
+      args: ["-e", script],
+      maxStdoutBytes: 0,
+      maxLineBytes: 256,
+      killGraceMs: 150,
+      onStdoutLine: (line) => seenLines.push(line)
+    });
+
+    expect(seenLines).toEqual(['{"ok":1}']);
+    expect(res.terminationReason).toBe("line_overflow");
+    expect(res.lineOverflowed).toBe(true);
+    expect(res.protocolError?.message).toContain("maxLineBytes (256 bytes)");
+    expect(res.stdout).toBe("");
+
+    // Valid multi-chunk UTF-8 record under maxLineBytes succeeds with maxStdoutBytes: 0
+    const validLines: string[] = [];
+    const validPayload = JSON.stringify({ ok: true, emoji: "🚀".repeat(50) });
+    const validRes = await runOneShotProcess({
+      binary: process.execPath,
+      args: [
+        "-e",
+        `const buf = Buffer.from(${JSON.stringify(`${validPayload}\n`)}, "utf8");
+         for (let i = 0; i < buf.length; i += 11) { process.stdout.write(buf.subarray(i, i + 11)); }`
+      ],
+      maxStdoutBytes: 0,
+      maxLineBytes: 1024,
+      onStdoutLine: (line) => validLines.push(line)
+    });
+    expect(validRes.exitCode).toBe(0);
+    expect(validRes.lineOverflowed).toBe(false);
+    expect(validRes.terminationReason).toBe("none");
+    expect(validLines).toEqual([validPayload]);
+
+    expect(() =>
+      startOneShotProcess({
+        binary: process.execPath,
+        args: [],
+        maxLineBytes: 0
+      })
+    ).toThrow(RangeError);
+  });
 });
 
 describe("cleanupDirectoryWithRetry", () => {
-  it("retries transient EBUSY, EPERM, and EACCES with bounded backoff and succeeds", async () => {
+  it("retries transient EBUSY, EPERM, and EACCES with bounded backoff and returns structured outcome", async () => {
     const transient = ["EBUSY", "EPERM", "EACCES"];
     let calls = 0;
     const delays: number[] = [];
 
-    await cleanupDirectoryWithRetry("/tmp/fake-locked-dir", {
+    const result = await cleanupDirectoryWithRetry("/tmp/fake-locked-dir", {
       maxAttempts: 5,
       initialDelayMs: 10,
       maxDelayMs: 25,
@@ -393,13 +528,121 @@ describe("cleanupDirectoryWithRetry", () => {
       }
     });
 
+    expect(result).toEqual({ removed: true, failedFiles: [], attempts: 4 });
     expect(calls).toBe(4);
     expect(delays).toEqual([10, 20, 25]);
   });
 
+  it("unlinks priorityFiles before recursive deletion and returns or throws redacted failures without leaking full paths (F11)", async () => {
+    const order: string[] = [];
+    const okResult = await cleanupDirectoryWithRetry("/tmp/secret-stage-dir", {
+      priorityFiles: ["/tmp/secret-stage-dir/secrets.json", "nested/token.json"],
+      rmFileFn: async (target) => {
+        order.push(`file:${target}`);
+      },
+      rmFn: async (target) => {
+        order.push(`dir:${target}`);
+      }
+    });
+    expect(okResult).toEqual({ removed: true, failedFiles: [], attempts: 1 });
+    expect(order).toEqual([
+      "file:/tmp/secret-stage-dir/secrets.json",
+      `file:${join("/tmp/secret-stage-dir", "nested/token.json")}`,
+      "dir:/tmp/secret-stage-dir"
+    ]);
+
+    // Persistent EBUSY reports structured redacted failure by default (never leaks full dirPath)
+    const secretPath = "/Users/alice/private-tenant/stage-99/secrets.json";
+    const failedResult = await cleanupDirectoryWithRetry("/Users/alice/private-tenant/stage-99", {
+      maxAttempts: 2,
+      priorityFiles: [secretPath],
+      sleepFn: async () => {},
+      rmFileFn: async () => {
+        const err = new Error(`EBUSY: ${secretPath}`) as NodeJS.ErrnoException;
+        err.code = "EBUSY";
+        throw err;
+      },
+      rmFn: async () => {
+        const err = new Error("EBUSY: /Users/alice/private-tenant/stage-99") as NodeJS.ErrnoException;
+        err.code = "EBUSY";
+        throw err;
+      }
+    });
+    expect(failedResult.removed).toBe(false);
+    expect(failedResult.failedFiles).toEqual(["secrets.json"]);
+    expect(failedResult.code).toBe("EBUSY");
+    expect(failedResult.error).toBeInstanceOf(CleanupDirectoryError);
+    expect(failedResult.error?.message).toContain("secrets.json");
+    expect(failedResult.error?.message).toContain("EBUSY");
+    expect(failedResult.error?.message).not.toContain("/Users/alice");
+    expect(failedResult.error?.message).not.toContain("private-tenant");
+
+    // throwOnFailure: true throws the redacted CleanupDirectoryError cleanly
+    await expect(
+      cleanupDirectoryWithRetry("/Users/alice/private-tenant/stage-99", {
+        maxAttempts: 2,
+        priorityFiles: [secretPath],
+        throwOnFailure: true,
+        sleepFn: async () => {},
+        rmFileFn: async () => {
+          const err = new Error("EPERM") as NodeJS.ErrnoException;
+          err.code = "EPERM";
+          throw err;
+        },
+        rmFn: async () => {
+          const err = new Error("EPERM") as NodeJS.ErrnoException;
+          err.code = "EPERM";
+          throw err;
+        }
+      })
+    ).rejects.toSatisfy((error: unknown) => {
+      expect(error).toBeInstanceOf(CleanupDirectoryError);
+      const msg = (error as Error).message;
+      expect(msg).toContain("secrets.json");
+      expect(msg).toContain("EPERM");
+      expect(msg).not.toContain("/Users/alice");
+      return true;
+    });
+  });
+
+  it("keeps cleanup retry timers referenced so short-lived CLI processes complete transient retries before exiting (F10)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "native-services-ref-timer-"));
+    tempDirs.push(dir);
+    await writeFile(join(dir, "secrets.json"), '{"k":"v"}', "utf8");
+
+    const script = [
+      `import { rm } from "node:fs/promises";`,
+      `import { cleanupDirectoryWithRetry } from ${JSON.stringify(DIST_PROCESS_URL)};`,
+      `let tries = 0;`,
+      `const res = await cleanupDirectoryWithRetry(${JSON.stringify(dir)}, {`,
+      `  maxAttempts: 4,`,
+      `  initialDelayMs: 60,`,
+      `  rmFn: async (target, opts) => {`,
+      `    tries += 1;`,
+      `    if (tries === 1) {`,
+      `      const err = new Error("transient busy");`,
+      `      err.code = "EBUSY";`,
+      `      throw err;`,
+      `    }`,
+      `    await rm(target, opts);`,
+      `  }`,
+      `});`,
+      `process.stdout.write(JSON.stringify({ tries, removed: res.removed }) + "\\n");`
+    ].join("\n");
+
+    const run = await runOneShotProcess({
+      binary: process.execPath,
+      args: ["--input-type=module", "-e", script],
+      timeoutMs: 10_000
+    });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout.trim())).toEqual({ tries: 2, removed: true });
+    expect(existsSync(dir)).toBe(false);
+  });
+
   it("treats ENOENT as success, fails fast on non-transient errors, and removes real directories", async () => {
     let enoentCalls = 0;
-    await cleanupDirectoryWithRetry("/tmp/already-gone", {
+    const enoentRes = await cleanupDirectoryWithRetry("/tmp/already-gone", {
       rmFn: async () => {
         enoentCalls += 1;
         const err = new Error("missing") as NodeJS.ErrnoException;
@@ -407,12 +650,14 @@ describe("cleanupDirectoryWithRetry", () => {
         throw err;
       }
     });
+    expect(enoentRes).toEqual({ removed: true, failedFiles: [], attempts: 1 });
     expect(enoentCalls).toBe(1);
 
     let fatalCalls = 0;
     await expect(
       cleanupDirectoryWithRetry("/tmp/read-only", {
         maxAttempts: 5,
+        throwOnFailure: true,
         sleepFn: async () => {},
         rmFn: async () => {
           fatalCalls += 1;
@@ -421,39 +666,34 @@ describe("cleanupDirectoryWithRetry", () => {
           throw err;
         }
       })
-    ).rejects.toThrow("read-only fs");
+    ).rejects.toMatchObject({
+      name: "CleanupDirectoryError",
+      code: "EROFS"
+    });
     expect(fatalCalls).toBe(1);
 
-    // Exhausted retries propagate by default and succeed quietly when bestEffort: true
-    await expect(
-      cleanupDirectoryWithRetry("/tmp/still-busy", {
-        maxAttempts: 2,
-        sleepFn: async () => {},
-        rmFn: async () => {
-          const err = new Error("busy") as NodeJS.ErrnoException;
-          err.code = "EBUSY";
-          throw err;
-        }
-      })
-    ).rejects.toThrow("busy");
+    // Exhausted retries return structured outcome when bestEffort: true (even with throwOnFailure: true)
+    const bestEffortRes = await cleanupDirectoryWithRetry("/tmp/still-busy", {
+      maxAttempts: 2,
+      throwOnFailure: true,
+      bestEffort: true,
+      sleepFn: async () => {},
+      rmFn: async () => {
+        const err = new Error("busy") as NodeJS.ErrnoException;
+        err.code = "EBUSY";
+        throw err;
+      }
+    });
+    expect(bestEffortRes.removed).toBe(false);
+    expect(bestEffortRes.code).toBe("EBUSY");
 
-    await expect(
-      cleanupDirectoryWithRetry("/tmp/still-busy", {
-        maxAttempts: 2,
-        bestEffort: true,
-        sleepFn: async () => {},
-        rmFn: async () => {
-          const err = new Error("busy") as NodeJS.ErrnoException;
-          err.code = "EBUSY";
-          throw err;
-        }
-      })
-    ).resolves.toBeUndefined();
-
-    // Real filesystem cleanup
+    // Real filesystem cleanup with priorityFiles
     const dir = await mkdtemp(join(tmpdir(), "native-services-cleanup-"));
+    const stagedSecret = join(dir, "secrets.json");
+    await writeFile(stagedSecret, '{"api_key":"secret"}', "utf8");
     await writeFile(join(dir, "file.txt"), "data", "utf8");
-    await cleanupDirectoryWithRetry(dir);
+    const realRes = await cleanupDirectoryWithRetry(dir, { priorityFiles: [stagedSecret] });
+    expect(realRes.removed).toBe(true);
     expect(existsSync(dir)).toBe(false);
   });
 });
@@ -586,5 +826,102 @@ describe("per-service environment allowlist builders", () => {
     expect(winEnv["secrets_master_key"]).toBe("win-master");
     expect(winEnv["nodetool_sidecar_token"]).toBeUndefined();
     expect(winEnv["OPENAI_API_KEY"]).toBeUndefined();
+  });
+
+  it("gates dev/loader/sanitizer/test vars behind allowDevLoaderEnv and rejects relative runtime path overrides (F16)", () => {
+    for (const wmiKey of WINDOWS_DAEMON_WMI_ENV_KEYS) {
+      expect(DAEMON_COLD_START_ENV_KEY_SET.has(wmiKey.toUpperCase())).toBe(true);
+    }
+    expect(DAEMON_COLD_START_ENV_KEYS).toContain("SECRETS_MASTER_KEY");
+    expect(DAEMON_COLD_START_ENV_KEYS).toContain("NODETOOL_DISABLE_TRIGGERS");
+    expect(DAEMON_ABSOLUTE_PATH_ENV_KEYS).toContain("NODETOOL_SCHEDULER_PATH");
+    expect(DAEMON_ABSOLUTE_PATH_ENV_KEYS).toContain("NODETOOL_GRAPH_RUNNER_PATH");
+    expect(DAEMON_ABSOLUTE_PATH_ENV_KEYS).toContain("NODETOOL_GUEST_BUNDLE");
+    expect(DAEMON_DEV_LOADER_ENV_KEYS).toContain("LD_LIBRARY_PATH");
+    expect(isDevLoaderEnvKey("LD_LIBRARY_PATH")).toBe(true);
+    expect(isDevLoaderEnvKey("DYLD_FALLBACK_LIBRARY_PATH")).toBe(true);
+    expect(isDevLoaderEnvKey("ASAN_OPTIONS")).toBe(true);
+    expect(isDevLoaderEnvKey("NODETOOL_DAEMON_TEST_KEY_STORE")).toBe(true);
+    expect(isDevLoaderEnvKey("SECRETS_MASTER_KEY")).toBe(false);
+    expect(isDaemonAbsolutePathEnvKey("NODETOOL_SCHEDULER_PATH")).toBe(true);
+    expect(isValidAbsoluteEnvPath("/opt/bin/nodetool-scheduler", "linux")).toBe(true);
+    expect(isValidAbsoluteEnvPath("./nodetool-scheduler", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("nodetool-scheduler", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("/opt/bad\0path", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("C:\\Program Files\\nodetool-daemon.exe", "win32")).toBe(true);
+    expect(isValidAbsoluteEnvPath("C:relative.exe", "win32")).toBe(false);
+    expect(isValidAbsoluteEnvPath("\\drive-relative.exe", "win32")).toBe(false);
+
+    const devAndRelativeEnv: Record<string, string> = {
+      PATH: "/usr/bin:/bin",
+      HOME: "/Users/alice",
+      LC_MESSAGES: "en_US.UTF-8",
+      SECRETS_MASTER_KEY: "master-123",
+      NODETOOL_DISABLE_TRIGGERS: "1",
+      NODETOOL_SCHEDULER_PATH: "./relative-scheduler",
+      NODETOOL_GRAPH_RUNNER_PATH: "bare-graph-runner",
+      NODETOOL_GUEST_BUNDLE: "/opt/valid/guest.bin",
+      LD_LIBRARY_PATH: "/tmp/evil-libs",
+      DYLD_LIBRARY_PATH: "/tmp/evil-dylibs",
+      DYLD_FALLBACK_LIBRARY_PATH: "/tmp/evil-fallback",
+      ASAN_OPTIONS: "detect_leaks=0",
+      UBSAN_OPTIONS: "print_stacktrace=1",
+      LSAN_OPTIONS: "verbosity=1",
+      TSAN_OPTIONS: "halt_on_error=0",
+      NODETOOL_DAEMON_TEST_KEY_STORE: "none",
+      NODETOOL_DAEMON_CRASH_RECOVERY_MARKER: "/tmp/marker",
+      NODETOOL_SIDECAR_TOKEN: "sidecar-secret",
+      OPENAI_API_KEY: "sk-secret"
+    };
+
+    // Default production mode: strips dev/loader/sanitizer/test vars AND rejects relative/bare path overrides
+    const prodEnv = buildDaemonColdStartEnv({
+      baseEnv: devAndRelativeEnv,
+      platform: "linux",
+      allowExtraKeys: ["LD_LIBRARY_PATH", "NODETOOL_DAEMON_TEST_KEY_STORE"],
+      overrides: {
+        ASAN_OPTIONS: "override-blocked",
+        NODETOOL_GUEST_BUNDLE: "../relative-override/guest.js"
+      }
+    });
+    expect(prodEnv["SECRETS_MASTER_KEY"]).toBe("master-123");
+    expect(prodEnv["NODETOOL_DISABLE_TRIGGERS"]).toBe("1");
+    expect(prodEnv["LC_MESSAGES"]).toBe("en_US.UTF-8");
+    expect(prodEnv["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+    expect(prodEnv["NODETOOL_GRAPH_RUNNER_PATH"]).toBeUndefined();
+    // Invalid relative override cleared the previously valid baseEnv entry instead of keeping stale value
+    expect(prodEnv["NODETOOL_GUEST_BUNDLE"]).toBeUndefined();
+    expect(prodEnv["LD_LIBRARY_PATH"]).toBeUndefined();
+    expect(prodEnv["DYLD_LIBRARY_PATH"]).toBeUndefined();
+    expect(prodEnv["DYLD_FALLBACK_LIBRARY_PATH"]).toBeUndefined();
+    expect(prodEnv["ASAN_OPTIONS"]).toBeUndefined();
+    expect(prodEnv["UBSAN_OPTIONS"]).toBeUndefined();
+    expect(prodEnv["LSAN_OPTIONS"]).toBeUndefined();
+    expect(prodEnv["TSAN_OPTIONS"]).toBeUndefined();
+    expect(prodEnv["NODETOOL_DAEMON_TEST_KEY_STORE"]).toBeUndefined();
+    expect(prodEnv["NODETOOL_DAEMON_CRASH_RECOVERY_MARKER"]).toBeUndefined();
+    expect(prodEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+    expect(prodEnv["OPENAI_API_KEY"]).toBeUndefined();
+
+    // Explicit allowDevLoaderEnv: true forwards loader/sanitizer/test vars while keeping sidecar/API/relative-path blocks
+    const devEnv = buildDaemonColdStartEnv({
+      baseEnv: devAndRelativeEnv,
+      platform: "linux",
+      allowDevLoaderEnv: true
+    });
+    expect(devEnv["LD_LIBRARY_PATH"]).toBe("/tmp/evil-libs");
+    expect(devEnv["DYLD_LIBRARY_PATH"]).toBe("/tmp/evil-dylibs");
+    expect(devEnv["DYLD_FALLBACK_LIBRARY_PATH"]).toBe("/tmp/evil-fallback");
+    expect(devEnv["ASAN_OPTIONS"]).toBe("detect_leaks=0");
+    expect(devEnv["UBSAN_OPTIONS"]).toBe("print_stacktrace=1");
+    expect(devEnv["LSAN_OPTIONS"]).toBe("verbosity=1");
+    expect(devEnv["TSAN_OPTIONS"]).toBe("halt_on_error=0");
+    expect(devEnv["NODETOOL_DAEMON_TEST_KEY_STORE"]).toBe("none");
+    expect(devEnv["NODETOOL_DAEMON_CRASH_RECOVERY_MARKER"]).toBe("/tmp/marker");
+    expect(devEnv["NODETOOL_GUEST_BUNDLE"]).toBe("/opt/valid/guest.bin");
+    expect(devEnv["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+    expect(devEnv["NODETOOL_GRAPH_RUNNER_PATH"]).toBeUndefined();
+    expect(devEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+    expect(devEnv["OPENAI_API_KEY"]).toBeUndefined();
   });
 });

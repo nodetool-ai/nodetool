@@ -22,6 +22,12 @@
       "import": "./dist/catalog.js",
       "default": "./dist/catalog.js"
     },
+    "./backend-selection": {
+      "nodetool-dev": "./src/backend-selection.ts",
+      "types": "./dist/backend-selection.d.ts",
+      "import": "./dist/backend-selection.js",
+      "default": "./dist/backend-selection.js"
+    },
     "./locator": {
       "nodetool-dev": "./src/locator.ts",
       "types": "./dist/locator.d.ts",

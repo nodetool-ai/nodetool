@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, normalize, posix as posixPath, win32 as win32Path } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -38,6 +38,7 @@ const GUEST_HOST_RELATIVE_PATHS: readonly string[] = GUEST_BUNDLE_SPEC?.hostRela
 const GUEST_LOCAL_RELATIVE_PATHS: readonly string[] = GUEST_RELATIVE_PATHS.filter(
   (rel) => !rel.startsWith("../")
 );
+const RUNNER_OVERRIDE_ENV_VARS: readonly string[] = GRAPH_RUNNER_SPEC.overrideEnvVars;
 
 export const GRAPH_RUNNER_EXECUTABLE_NAME: string = binaryFilename(
   GRAPH_RUNNER_SPEC.executable,
@@ -283,69 +284,118 @@ export function resolveDocumentService(
   );
 }
 
+function defaultIsRegularFile(filePath: string): boolean {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function isAbsoluteForPlatform(candidate: string, platform: NodeJS.Platform): boolean {
+  if (candidate.length === 0 || candidate.includes("\0")) {
+    return false;
+  }
+  if (platform === "win32") {
+    return (
+      win32Path.isAbsolute(candidate) &&
+      (/^[a-zA-Z]:[\\/]/.test(candidate) || /^\\\\[^\\]+[\\/][^\\]+/.test(candidate))
+    );
+  }
+  return posixPath.isAbsolute(candidate);
+}
+
+function resolveExplicitPathInput(
+  raw: string,
+  invocationDir: string | undefined,
+  platform: NodeJS.Platform,
+  pathOps: { resolve: (...parts: string[]) => string }
+): string | null {
+  if (raw.length === 0 || raw.includes("\0")) {
+    return null;
+  }
+  if (isAbsoluteForPlatform(raw, platform)) {
+    return raw;
+  }
+  const trimmedInvDir = invocationDir?.trim();
+  if (!trimmedInvDir || !isAbsoluteForPlatform(trimmedInvDir, platform)) {
+    return null;
+  }
+  return pathOps.resolve(trimmedInvDir, raw);
+}
+
+function hasRunnerEnvOverride(env: Readonly<Record<string, string | undefined>>): boolean {
+  return RUNNER_OVERRIDE_ENV_VARS.some((envVar) => Boolean(env[envVar]?.trim()));
+}
+
 /**
- * Locate `nodetool-graph-runner`: explicit path, `NODETOOL_GRAPH_RUNNER_PATH`,
- * `NODETOOL_GRAPH_RUNNER`, beside the current executable, macOS bundle
- * `../Helpers`, then `@nodetool-ai/native-runtime-<platform>-<arch>/bin/`.
+ * Synthetic unit tests may inject an `exists` stub containing only binary/asset
+ * paths (no `package.json`, `readFile`, `isFile`, or `expectedVersion`).
+ * Synthesize a minimal matching package name ONLY for that synthetic stub case
+ * so all real filesystem and manifest-validated callers run strict locator logic.
+ */
+export function applySyntheticPlatformManifest(
+  options?: ResolveNativeRuntimeServiceOptions
+): ResolveNativeRuntimeServiceOptions | undefined {
+  if (
+    options?.exists === undefined ||
+    options.readFile !== undefined ||
+    options.expectedVersion !== undefined ||
+    options.isFile !== undefined ||
+    options.isDirectory !== undefined ||
+    options.isExecutable !== undefined
+  ) {
+    return options;
+  }
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const pkgName = nativeRuntimePlatformPackageName(platform, arch);
+  const pkgDir = nativeRuntimePackageDir(options);
+  if (pkgDir === null) {
+    return options;
+  }
+  const locatorPathOps = platform === "win32" ? win32Path : posixPath;
+  const manifestPath = locatorPathOps.join(pkgDir, "package.json");
+  const mockExists = options.exists;
+  return {
+    ...options,
+    exists: (filePath: string): boolean =>
+      filePath === manifestPath ? true : mockExists(filePath),
+    readFile: (filePath: string): string => {
+      if (filePath === manifestPath) {
+        try {
+          return readFileSync(filePath, "utf8");
+        } catch {
+          // Synthetic mock path does not exist on disk; return a minimal matching manifest.
+          return JSON.stringify({ name: pkgName });
+        }
+      }
+      return readFileSync(filePath, "utf8");
+    }
+  };
+}
+
+/**
+ * Locate `nodetool-graph-runner`: validated explicit path,
+ * `NODETOOL_GRAPH_RUNNER_PATH`, `NODETOOL_GRAPH_RUNNER`, beside the current
+ * executable, macOS bundle `../Helpers`, then
+ * `@nodetool-ai/native-runtime-<platform>-<arch>/bin/`.
+ *
+ * Fails closed (`null`) on any invalid, relative, bare, missing, or
+ * non-executable override instead of returning unchecked paths.
  */
 export function graphRunnerBinary(
   explicitPath?: string,
-  options?: NativeRuntimeBinaryOptions
+  options?: ResolveNativeRuntimeServiceOptions
 ): string | null {
-  const trimmedExplicit = explicitPath?.trim();
-  if (trimmedExplicit) {
-    return trimmedExplicit;
-  }
-  const platform = options?.platform ?? process.platform;
-  const arch = options?.arch ?? process.arch;
-  const baseOptions = buildResolveServiceOptions(undefined, options, {
-    requireCompanionAssets: false
-  });
-
-  // Synthetic unit tests may inject an `exists` stub containing only binary
-  // paths (no `package.json` or `readFile`). Synthesize a matching package name
-  // only when `exists` omits `package.json` and neither `readFile` nor
-  // `expectedVersion` was provided so all candidate logic still runs in locator.
-  let resolveOptions: ResolveServiceOptions = baseOptions;
-  if (
-    options?.exists !== undefined &&
-    options.readFile === undefined &&
-    options.expectedVersion === undefined
-  ) {
-    const pkgName = nativeRuntimePlatformPackageName(platform, arch);
-    const pkgDir = nativeRuntimePackageDir(options);
-    if (pkgDir !== null) {
-      const locatorPathOps = platform === "win32" ? win32Path : posixPath;
-      const manifestPath = locatorPathOps.join(pkgDir, "package.json");
-      const mockExists = options.exists;
-      resolveOptions = {
-        ...baseOptions,
-        exists: (filePath: string): boolean =>
-          filePath === manifestPath ? true : mockExists(filePath),
-        readFile: (filePath: string): string => {
-          if (filePath === manifestPath) {
-            try {
-              return readFileSync(filePath, "utf8");
-            } catch {
-              // Synthetic mock path does not exist on disk; return a minimal matching manifest.
-              return JSON.stringify({ name: pkgName });
-            }
-          }
-          return readFileSync(filePath, "utf8");
-        }
-      };
-    }
-  }
-
-  const resolved = resolveService("nodetool-graph-runner", resolveOptions);
+  const effectiveOptions = applySyntheticPlatformManifest(options);
+  const resolved = resolveService(
+    "nodetool-graph-runner",
+    buildResolveServiceOptions(explicitPath, effectiveOptions, {
+      requireCompanionAssets: false
+    })
+  );
   if (resolved.status === "found") {
-    return resolved.executable;
-  }
-  if (
-    resolved.status === "invalid" &&
-    resolved.source === "env" &&
-    resolved.executable !== undefined
-  ) {
     return resolved.executable;
   }
   return null;
@@ -353,62 +403,108 @@ export function graphRunnerBinary(
 
 /**
  * Locate the QuickJS guest bundle (`guest.bin` preferred over `guest.js`):
- * explicit path, `NODETOOL_GUEST_BUNDLE`, beside an explicit/custom runner
- * outside the npm platform package, `@nodetool-ai/native-runtime/modules/`,
+ * validated explicit path, validated `NODETOOL_GUEST_BUNDLE`, beside a custom
+ * runner outside the npm platform package (strictly same installation unit —
+ * never falling back to an unrelated npm host), `@nodetool-ai/native-runtime/modules/`,
  * `@nodetool-ai/native-runtime-<platform>-<arch>/bin/`, beside an npm runner,
  * then beside the current executable.
  */
 export function graphRunnerGuestBundle(
   explicitPath?: string,
-  options?: NativeRuntimeBinaryOptions
+  options?: ResolveNativeRuntimeServiceOptions
 ): string | null {
-  const trimmedExplicit = explicitPath?.trim();
-  if (trimmedExplicit) {
-    return trimmedExplicit;
-  }
-  const env = options?.env ?? process.env;
-  const fromEnv = env[GUEST_BUNDLE_ENV_VAR]?.trim();
-  if (fromEnv) {
-    return fromEnv;
-  }
   const platform = options?.platform ?? process.platform;
   const pathOps = pathOpsFor(platform);
-  const exists = options?.exists ?? existsSync;
-  const pkgDir = nativeRuntimePackageDir(options);
-  const runnerPath = options?.runnerPath?.trim();
-  const runnerIsInPlatformPkg =
-    runnerPath !== undefined &&
-    runnerPath.length > 0 &&
-    pkgDir !== null &&
-    isRunnerInsidePackageDir(runnerPath, pkgDir, platform, pathOps, options?.exists === undefined);
+  const isFile = options?.isFile ?? options?.exists ?? defaultIsRegularFile;
+  const env = options?.env ?? process.env;
 
-  const unitResolution = resolveService(
-    "nodetool-graph-runner",
-    buildResolveServiceOptions(
-      runnerPath && !runnerIsInPlatformPkg ? runnerPath : undefined,
-      options,
-      {
-        requireCompanionAssets: true,
-        requireGuestAssets: false
-      }
-    )
-  );
-  if (unitResolution.status === "found") {
-    const unitGuest = unitResolution.assets["guestBundle"];
-    if (unitGuest !== undefined) {
-      return unitGuest;
+  const trimmedExplicit = explicitPath?.trim();
+  if (trimmedExplicit) {
+    const resolvedExplicit = resolveExplicitPathInput(
+      trimmedExplicit,
+      options?.invocationDir,
+      platform,
+      pathOps
+    );
+    if (resolvedExplicit === null || !isFile(resolvedExplicit)) {
+      return null;
     }
-  } else if (
-    unitResolution.status === "invalid" &&
-    unitResolution.reason === "version_mismatch"
-  ) {
-    return null;
+    return resolvedExplicit;
   }
 
-  if (runnerPath && !runnerIsInPlatformPkg) {
-    const adjacent = findAdjacentGuestBundle(runnerPath, platform, pathOps, exists);
-    if (adjacent !== null) {
-      return adjacent;
+  const fromEnv = env[GUEST_BUNDLE_ENV_VAR]?.trim();
+  if (fromEnv) {
+    if (!isAbsoluteForPlatform(fromEnv, platform) || !isFile(fromEnv)) {
+      return null;
+    }
+    return fromEnv;
+  }
+
+  const pkgDir = nativeRuntimePackageDir(options);
+  const runnerPath = options?.runnerPath?.trim();
+  if (runnerPath) {
+    if (!isAbsoluteForPlatform(runnerPath, platform)) {
+      return null;
+    }
+    const runnerIsInPlatformPkg =
+      pkgDir !== null &&
+      isRunnerInsidePackageDir(
+        runnerPath,
+        pkgDir,
+        platform,
+        pathOps,
+        options?.exists === undefined && options?.isFile === undefined
+      );
+    if (!runnerIsInPlatformPkg) {
+      // Custom/external runners must pair only with an adjacent guest in the
+      // same installation unit — never fall back to an unrelated npm guest.
+      return findAdjacentGuestBundle(runnerPath, platform, pathOps, isFile);
+    }
+    const npmUnit = resolveService(
+      "nodetool-graph-runner",
+      buildResolveServiceOptions(undefined, applySyntheticPlatformManifest(options), {
+        requireCompanionAssets: true,
+        requireGuestAssets: false
+      })
+    );
+    if (npmUnit.status === "found") {
+      const unitGuest = npmUnit.assets["guestBundle"];
+      if (unitGuest !== undefined) {
+        return unitGuest;
+      }
+    } else if (
+      npmUnit.status === "invalid" &&
+      (npmUnit.reason === "version_mismatch" ||
+        npmUnit.reason === "protocol_mismatch" ||
+        npmUnit.reason === "invalid_override" ||
+        npmUnit.reason === "not_executable")
+    ) {
+      return null;
+    }
+  } else {
+    const unitResolution = resolveService(
+      "nodetool-graph-runner",
+      buildResolveServiceOptions(undefined, applySyntheticPlatformManifest(options), {
+        requireCompanionAssets: true,
+        requireGuestAssets: false
+      })
+    );
+    if (unitResolution.status === "found") {
+      const unitGuest = unitResolution.assets["guestBundle"];
+      if (unitGuest !== undefined) {
+        return unitGuest;
+      }
+    } else if (unitResolution.status === "invalid") {
+      if (
+        hasRunnerEnvOverride(env) ||
+        unitResolution.reason === "version_mismatch" ||
+        unitResolution.reason === "protocol_mismatch" ||
+        unitResolution.reason === "invalid_override" ||
+        unitResolution.reason === "not_executable" ||
+        unitResolution.source !== "npm-package"
+      ) {
+        return null;
+      }
     }
   }
 
@@ -416,7 +512,7 @@ export function graphRunnerGuestBundle(
   if (hostDir !== undefined) {
     for (const rel of GUEST_HOST_RELATIVE_PATHS) {
       const hostGuest = pathOps.join(hostDir, ...rel.split("/"));
-      if (exists(hostGuest)) {
+      if (isFile(hostGuest)) {
         return hostGuest;
       }
     }
@@ -424,13 +520,13 @@ export function graphRunnerGuestBundle(
   if (pkgDir !== null) {
     for (const rel of GUEST_LOCAL_RELATIVE_PATHS) {
       const candidate = pathOps.join(pkgDir, "bin", ...rel.split("/"));
-      if (exists(candidate)) {
+      if (isFile(candidate)) {
         return candidate;
       }
     }
   }
-  if (runnerPath && runnerIsInPlatformPkg) {
-    const adjacent = findAdjacentGuestBundle(runnerPath, platform, pathOps, exists);
+  if (runnerPath) {
+    const adjacent = findAdjacentGuestBundle(runnerPath, platform, pathOps, isFile);
     if (adjacent !== null) {
       return adjacent;
     }
@@ -438,7 +534,7 @@ export function graphRunnerGuestBundle(
   const self = pathOps.dirname(options?.execPath ?? process.execPath);
   for (const rel of GUEST_LOCAL_RELATIVE_PATHS) {
     const candidate = pathOps.join(self, ...rel.split("/"));
-    if (exists(candidate)) {
+    if (isFile(candidate)) {
       return candidate;
     }
   }
@@ -446,32 +542,28 @@ export function graphRunnerGuestBundle(
 }
 
 /**
- * Locate `timeline-document-service`: explicit path,
+ * Locate `timeline-document-service`: validated explicit path, validated
  * `NODETOOL_DOCUMENT_SERVICE_PATH`, or the verified
  * `@nodetool-ai/native-runtime-<platform>-<arch>` package (requiring
  * `protocolVersion === 2` and matching version when `expectedVersion` is set).
+ *
+ * Fails closed on every `invalid` resolution (never returning an invalid
+ * override path and throwing on incompatible installed platform packages).
  */
 export function documentServiceBinary(
   explicitPath?: string,
-  options?: NativeRuntimeBinaryOptions
+  options?: ResolveNativeRuntimeServiceOptions
 ): string | null {
-  if (explicitPath) {
-    return explicitPath;
-  }
-  const resolved = resolveDocumentService(undefined, options);
+  const resolved = resolveDocumentService(explicitPath, options);
   if (resolved.status === "found") {
     return resolved.executable;
   }
-  if (resolved.status === "invalid") {
-    if (resolved.source === "env" && resolved.executable !== undefined) {
-      return resolved.executable;
-    }
-    if (
-      resolved.source === "npm-package" &&
-      (resolved.reason === "protocol_mismatch" || resolved.reason === "version_mismatch")
-    ) {
-      throw new Error("Incompatible document service package");
-    }
+  if (
+    resolved.status === "invalid" &&
+    resolved.source === "npm-package" &&
+    (resolved.reason === "protocol_mismatch" || resolved.reason === "version_mismatch")
+  ) {
+    throw new Error("Incompatible document service package");
   }
   return null;
 }

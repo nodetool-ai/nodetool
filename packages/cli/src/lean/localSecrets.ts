@@ -21,6 +21,7 @@ import {
   LOCAL_USER_ID as DAEMON_LOCAL_USER_ID,
   daemonBinary
 } from "@nodetool-ai/daemon-client";
+import { shouldUseDaemonForLocalSecrets } from "@nodetool-ai/native-services/backend-selection";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { decrypt } from "@nodetool-ai/security-core";
 import { isCallable, isNonNullObject } from "./predicates.js";
@@ -41,25 +42,22 @@ export function usesDaemonLocalSecretStore(
   userId: string,
   daemonPath?: string
 ): boolean {
-  if (env.NODETOOL_DAEMON === "0") {
-    return false;
+  let sqliteTransient = false;
+  let invalidDatabaseTarget = false;
+  if (env.NODETOOL_DAEMON !== "0" && userId === DAEMON_LOCAL_USER_ID) {
+    try {
+      sqliteTransient = classifySqliteTarget(getDefaultDbPath(env)).transient;
+    } catch {
+      invalidDatabaseTarget = true;
+    }
   }
-  if (userId !== DAEMON_LOCAL_USER_ID) {
-    return false;
-  }
-  let targetSpec: ReturnType<typeof classifySqliteTarget>;
-  try {
-    targetSpec = classifySqliteTarget(getDefaultDbPath(env));
-  } catch {
-    return false;
-  }
-  if (targetSpec.transient) {
-    return false;
-  }
-  if (env.NODETOOL_DAEMON === "1") {
-    return true;
-  }
-  return daemonBinary(daemonPath, { env }) !== null;
+  return shouldUseDaemonForLocalSecrets({
+    daemonEnv: env.NODETOOL_DAEMON,
+    userId,
+    sqliteTransient,
+    invalidDatabaseTarget,
+    hasDaemonBinary: () => daemonBinary(daemonPath, { env }) !== null
+  });
 }
 
 /**

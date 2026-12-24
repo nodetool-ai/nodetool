@@ -32,6 +32,7 @@ import {
   resolveService,
   resolveSidecarNode,
   type ResolvedService,
+  type ResolvedSidecarNode,
   type ResolveSidecarNodeOptions
 } from "@nodetool-ai/native-services/locator";
 import type {
@@ -107,7 +108,12 @@ export interface McpRelayBinaryOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   env?: NodeJS.ProcessEnv;
+  invocationDir?: string;
+  expectedVersion?: string;
   exists?: (path: string) => boolean;
+  isFile?: (path: string) => boolean;
+  isExecutable?: (path: string) => boolean;
+  readFile?: (path: string) => string;
   resolvePackageDir?: (packageName: string) => string | null;
 }
 
@@ -119,23 +125,54 @@ export function mcpRelayPlatformPackageName(
 }
 
 /**
- * Locate the bundled `nodetool-mcp-relay` binary: explicit path,
+ * Locate the validated bundled `nodetool-mcp-relay` binary: explicit path,
  * `NODETOOL_MCP_RELAY_PATH`, then `@nodetool-ai/daemon-<platform>-<arch>`.
- * Returns null when absent.
+ * Fails closed (`null`) on missing, relative, bare, or non-executable
+ * overrides without falling through to bundled packages.
  */
 export function mcpRelayBinary(
   explicitPath?: string,
   options?: McpRelayBinaryOptions
 ): string | null {
+  const platform = options?.platform ?? process.platform;
+  const arch = options?.arch ?? process.arch;
+  const baseEnv = options?.env ?? process.env;
   const trimmedExplicit = explicitPath?.trim();
-  if (trimmedExplicit) {
-    return trimmedExplicit;
+  const fromEnv = baseEnv["NODETOOL_MCP_RELAY_PATH"]?.trim();
+
+  if (trimmedExplicit || fromEnv) {
+    const resolved = resolveService("nodetool-mcp-relay", {
+      explicitPath: trimmedExplicit || undefined,
+      invocationDir: options?.invocationDir,
+      platform,
+      arch,
+      home: "",
+      env: fromEnv ? { NODETOOL_MCP_RELAY_PATH: fromEnv } : {},
+      resolvePackageDir: () => null,
+      exists: options?.exists,
+      isFile: options?.isFile,
+      isExecutable: options?.isExecutable,
+      readFile: options?.readFile
+    });
+    return resolved.status === "found" ? resolved.executable : null;
   }
-  const fromEnv = (options?.env ?? process.env)["NODETOOL_MCP_RELAY_PATH"]?.trim();
-  if (fromEnv) {
-    return fromEnv;
+
+  if (options?.exists !== undefined) {
+    return daemonBundledBinary(RELAY_NAME, options);
   }
-  return daemonBundledBinary(RELAY_NAME, options);
+
+  const candidate = daemonBundledBinary(RELAY_NAME, {
+    platform,
+    arch,
+    exists: (filePath: string): boolean => {
+      const checkFile = options?.isFile ?? isFile;
+      const checkExec =
+        options?.isExecutable ?? ((p: string): boolean => isExecutable(p, platform));
+      return checkFile(filePath) && checkExec(filePath);
+    },
+    resolvePackageDir: options?.resolvePackageDir
+  });
+  return candidate;
 }
 
 export type RelaySource =
@@ -155,6 +192,8 @@ export interface RelaySearchOptions {
   target?: NativeRelayTargetId;
   /** The `--relay` value. */
   explicit?: string;
+  /** Documented invocation directory used only to resolve a relative explicit `--relay` CLI argument. */
+  invocationDir?: string;
   home: string;
   platform?: NodeJS.Platform;
   arch?: string;
@@ -270,6 +309,19 @@ function checkoutRoots(start: string, nativeDir: string): string[] {
   return roots;
 }
 
+function isAbsoluteForPlatform(candidate: string, platform: NodeJS.Platform): boolean {
+  if (candidate.length === 0 || candidate.includes("\0")) {
+    return false;
+  }
+  if (platform === "win32") {
+    return (
+      win32Path.isAbsolute(candidate) &&
+      (/^[a-zA-Z]:[\\/]/.test(candidate) || /^\\\\[^\\]+[\\/][^\\]+/.test(candidate))
+    );
+  }
+  return posixPath.isAbsolute(candidate);
+}
+
 function collectRelayCandidates(options: RelaySearchOptions): RelayCandidateCollection {
   const target = NATIVE_RELAY_TARGETS[options.target ?? "timeline"];
   const platform = options.platform ?? process.platform;
@@ -287,11 +339,18 @@ function collectRelayCandidates(options: RelaySearchOptions): RelayCandidateColl
   };
   const trimmedExplicit = options.explicit?.trim();
   if (trimmedExplicit) {
-    push(pathOps.resolve(trimmedExplicit), "explicit");
+    if (isAbsoluteForPlatform(trimmedExplicit, platform)) {
+      push(trimmedExplicit, "explicit");
+    } else if (
+      options.invocationDir &&
+      isAbsoluteForPlatform(options.invocationDir.trim(), platform)
+    ) {
+      push(pathOps.resolve(options.invocationDir.trim(), trimmedExplicit), "explicit");
+    }
   }
   const fromEnv = env["NODETOOL_MCP_RELAY_PATH"]?.trim();
-  if (fromEnv) {
-    push(pathOps.resolve(fromEnv), "env");
+  if (fromEnv && isAbsoluteForPlatform(fromEnv, platform)) {
+    push(fromEnv, "env");
   }
   if (platform === "darwin") {
     for (const base of ["/Applications", pathOps.join(options.home, "Applications")]) {
@@ -377,7 +436,7 @@ export function resolveRelayService(options: RelaySearchOptions): ResolvedServic
   };
   return resolveService("nodetool-mcp-relay", {
     explicitPath: options.explicit,
-    invocationDir: process.cwd(),
+    invocationDir: options.invocationDir,
     platform,
     arch,
     home: options.home,
@@ -417,10 +476,9 @@ export function resolveRelay(options: RelaySearchOptions): ResolvedRelay {
 
   const trimmedExplicit = options.explicit?.trim();
   if (trimmedExplicit) {
-    const resolvedPath = pathOps.resolve(trimmedExplicit);
     const resolved = resolveService("nodetool-mcp-relay", {
       explicitPath: trimmedExplicit,
-      invocationDir: process.cwd(),
+      invocationDir: options.invocationDir,
       platform,
       arch,
       home: options.home,
@@ -432,20 +490,26 @@ export function resolveRelay(options: RelaySearchOptions): ResolvedRelay {
     if (resolved.status === "found") {
       return { path: resolved.executable, source: "explicit" };
     }
-    if (resolved.status === "invalid" && resolved.reason === "not_executable") {
-      throw new Error(`--relay ${trimmedExplicit}: file is not executable at ${resolvedPath}`);
+    if (resolved.status === "invalid") {
+      const targetPath = resolved.executable ?? trimmedExplicit;
+      if (resolved.reason === "not_executable") {
+        throw new Error(`--relay ${trimmedExplicit}: file is not executable at ${targetPath}`);
+      }
+      if (resolved.detail.includes("must be absolute")) {
+        throw new Error(`--relay ${trimmedExplicit}: ${resolved.detail}`);
+      }
+      throw new Error(`--relay ${trimmedExplicit}: no file at ${targetPath}`);
     }
-    throw new Error(`--relay ${trimmedExplicit}: no file at ${resolvedPath}`);
+    throw new Error(`--relay ${trimmedExplicit}: no file at ${trimmedExplicit}`);
   }
 
   const fromEnv = env["NODETOOL_MCP_RELAY_PATH"]?.trim();
   if (fromEnv) {
-    const resolvedPath = pathOps.resolve(fromEnv);
     const resolved = resolveService("nodetool-mcp-relay", {
       platform,
       arch,
       home: options.home,
-      env: { ...env, NODETOOL_MCP_RELAY_PATH: resolvedPath },
+      env,
       appTarget: targetId,
       moduleDir,
       resolvePackageDir: () => null
@@ -453,12 +517,19 @@ export function resolveRelay(options: RelaySearchOptions): ResolvedRelay {
     if (resolved.status === "found") {
       return { path: resolved.executable, source: "env" };
     }
-    if (resolved.status === "invalid" && resolved.reason === "not_executable") {
-      throw new Error(
-        `NODETOOL_MCP_RELAY_PATH ${fromEnv}: file is not executable at ${resolvedPath}`
-      );
+    if (resolved.status === "invalid") {
+      const targetPath = resolved.executable ?? fromEnv;
+      if (resolved.reason === "not_executable") {
+        throw new Error(
+          `NODETOOL_MCP_RELAY_PATH ${fromEnv}: file is not executable at ${targetPath}`
+        );
+      }
+      if (resolved.detail.includes("must be an absolute path")) {
+        throw new Error(`NODETOOL_MCP_RELAY_PATH ${fromEnv}: must be an absolute path`);
+      }
+      throw new Error(`NODETOOL_MCP_RELAY_PATH ${fromEnv}: no file at ${targetPath}`);
     }
-    throw new Error(`NODETOOL_MCP_RELAY_PATH ${fromEnv}: no file at ${resolvedPath}`);
+    throw new Error(`NODETOOL_MCP_RELAY_PATH ${fromEnv}: no file at ${fromEnv}`);
   }
 
   const isExeFile = (filePath: string): boolean =>
@@ -531,10 +602,69 @@ export function resolveRelay(options: RelaySearchOptions): ResolvedRelay {
   );
 }
 
+/** Error thrown when `NODETOOL_NODE` or an explicit sidecar Node override fails strict validation. */
+export class RelaySidecarNodeError extends Error {
+  readonly reason: Extract<ResolvedSidecarNode, { readonly status: "invalid" }>["reason"];
+  readonly source: Extract<ResolvedSidecarNode, { readonly status: "invalid" }>["source"];
+  readonly executable?: string;
+
+  constructor(
+    resolved: Extract<ResolvedSidecarNode, { readonly status: "invalid" }>
+  ) {
+    super(
+      `Invalid ${NATIVE_SERVICES_CATALOG.sidecar.nodeEnvVar} (${resolved.reason}): ${resolved.detail}`
+    );
+    this.name = "RelaySidecarNodeError";
+    this.reason = resolved.reason;
+    this.source = resolved.source;
+    if (resolved.executable !== undefined) {
+      this.executable = resolved.executable;
+    }
+  }
+}
+
+export interface RelayLaunchOptions {
+  /** Process environment used to validate/resolve `NODETOOL_NODE` (defaults to `process.env`). */
+  readonly env?: NodeJS.ProcessEnv;
+  /** Optional `resolveSidecarNode()` overrides (for host wrappers and tests). */
+  readonly sidecarOptions?: Omit<ResolveSidecarNodeOptions, "env">;
+}
+
 /**
- * Build a child environment for spawning `nodetool-mcp-relay`, populating
- * `NODETOOL_NODE` from `resolveSidecarNode()` when not already configured so
- * the relay's provider sidecar does not rely on ambient `PATH`.
+ * Resolve ONLY the validated non-secret sidecar runtime environment variables
+ * (`NODETOOL_NODE`, and `ELECTRON_RUN_AS_NODE="1"` when required) through
+ * `resolveSidecarNode()`. Throws `RelaySidecarNodeError` when an explicit or
+ * inherited `NODETOOL_NODE` override is invalid (relative, missing,
+ * non-executable, or Electron without `ELECTRON_RUN_AS_NODE=1`).
+ */
+export function resolveRelayLaunchEnv(
+  options?: RelayLaunchOptions
+): Record<string, string> | undefined {
+  const baseEnv = options?.env ?? process.env;
+  const node = resolveSidecarNode({ ...options?.sidecarOptions, env: baseEnv });
+  if (node.status === "invalid") {
+    throw new RelaySidecarNodeError(node);
+  }
+  if (node.status !== "found") {
+    return undefined;
+  }
+  const nodeEnvVar = NATIVE_SERVICES_CATALOG.sidecar.nodeEnvVar;
+  if (node.requiresRunAsNode) {
+    return {
+      [nodeEnvVar]: node.executable,
+      ELECTRON_RUN_AS_NODE: "1"
+    };
+  }
+  return {
+    [nodeEnvVar]: node.executable
+  };
+}
+
+/**
+ * Build a child environment for spawning `nodetool-mcp-relay`, routing both
+ * explicit and inherited `NODETOOL_NODE` strictly through `resolveSidecarNode()`
+ * so the relay's provider sidecar never executes an unvalidated relative binary
+ * or falls back to ambient `PATH`.
  */
 export function relayProcessEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
@@ -542,15 +672,13 @@ export function relayProcessEnv(
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   const nodeEnvVar = NATIVE_SERVICES_CATALOG.sidecar.nodeEnvVar;
-  if (env[nodeEnvVar]?.trim()) {
-    return env;
-  }
-  const node = resolveSidecarNode({ ...sidecarOptions, env });
-  if (node.status === "found") {
-    env[nodeEnvVar] = node.executable;
-    if (node.requiresRunAsNode) {
-      env["ELECTRON_RUN_AS_NODE"] = "1";
+  const resolvedEnv = resolveRelayLaunchEnv({ env: baseEnv, sidecarOptions });
+  if (resolvedEnv !== undefined) {
+    for (const [key, value] of Object.entries(resolvedEnv)) {
+      env[key] = value;
     }
+  } else {
+    delete env[nodeEnvVar];
   }
   return env;
 }
@@ -560,15 +688,27 @@ export function findRelay(options: RelaySearchOptions): string {
   return resolveRelay(options).path;
 }
 
+/**
+ * Build an `McpLaunch` for `nodetool-mcp-relay`, forwarding ONLY the validated
+ * non-secret `NODETOOL_NODE` (and `ELECTRON_RUN_AS_NODE="1"` if required) from
+ * `relayProcessEnv()` / `resolveSidecarNode()` so persisted client launch
+ * configs work without ambient `PATH` and never persist secrets.
+ */
 export function relayLaunch(
   command: string,
-  target: NativeRelayTargetId = "timeline"
+  target: NativeRelayTargetId = "timeline",
+  options?: RelayLaunchOptions
 ): McpLaunch {
-  return {
+  const launchEnv = resolveRelayLaunchEnv(options);
+  const launch: McpLaunch = {
     transport: "stdio",
     command,
     args: [...NATIVE_RELAY_TARGETS[target].relayArgs]
   };
+  if (launchEnv !== undefined) {
+    launch.env = launchEnv;
+  }
+  return launch;
 }
 
 /** Write a native app relay entry. Returns the config file path. */
@@ -576,11 +716,12 @@ export function writeNativeRelayEntry(
   target: NativeRelayTargetId,
   client: McpClientId,
   command: string,
-  home: string
+  home: string,
+  options?: RelayLaunchOptions
 ): string {
   return writeMcpClientEntry(
     client,
-    relayLaunch(command, target),
+    relayLaunch(command, target, options),
     home,
     NATIVE_RELAY_TARGETS[target].serverName
   );

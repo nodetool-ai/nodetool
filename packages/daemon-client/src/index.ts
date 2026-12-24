@@ -45,6 +45,7 @@ export {
   discoverOptionalNativeRuntime,
   resolveDaemonService,
   type DaemonBinaryOptions,
+  type DiscoverOptionalNativeRuntimeOptions,
   type OptionalNativeRuntimePaths,
   type ResolveDaemonServiceOptions,
   type ResolvedService

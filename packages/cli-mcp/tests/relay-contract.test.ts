@@ -615,25 +615,42 @@ describe("resolveRelay and mcpRelayBinary contract", () => {
     expect(mcpRelayBinary(undefined, { ...opts, exists: () => false })).toBeNull();
   });
 
-  // Legacy unchecked-override baseline: PR2 replaces ONLY this describe block with strict fail-closed validation.
-  describe("legacy PR1 override behavior (superseded by strict locator in PR2)", () => {
-    it("mcpRelayBinary returns trimmed explicit or env override without existence check", () => {
+  // Strict PR2 override validation (supersedes legacy PR1 unchecked-override behavior).
+  describe("strict PR2 override behavior (fail-closed validation)", () => {
+    it("mcpRelayBinary fails closed on missing, relative, or bare explicit/env overrides without falling through", () => {
       const opts = {
         platform: "linux" as const,
         arch: "x64",
         env: {},
-        exists: (candidate: string) => candidate === "/pkg/nodetool-mcp-relay",
+        exists: (candidate: string) =>
+          candidate === "/pkg/nodetool-mcp-relay" ||
+          candidate === "./nodetool-mcp-relay" ||
+          candidate === "nodetool-mcp-relay",
         resolvePackageDir: (name: string) =>
           name === "@nodetool-ai/daemon-linux-x64" ? "/pkg" : null
       };
 
-      expect(mcpRelayBinary(" /missing/explicit ", opts)).toBe("/missing/explicit");
+      expect(mcpRelayBinary(" /missing/explicit ", opts)).toBeNull();
+      expect(mcpRelayBinary("./nodetool-mcp-relay", opts)).toBeNull();
+      expect(mcpRelayBinary("nodetool-mcp-relay", opts)).toBeNull();
       expect(
         mcpRelayBinary("   ", {
           ...opts,
           env: { NODETOOL_MCP_RELAY_PATH: " /missing/env " }
         })
-      ).toBe("/missing/env");
+      ).toBeNull();
+      expect(
+        mcpRelayBinary("   ", {
+          ...opts,
+          env: { NODETOOL_MCP_RELAY_PATH: "./nodetool-mcp-relay" }
+        })
+      ).toBeNull();
+      expect(
+        mcpRelayBinary("   ", {
+          ...opts,
+          env: { NODETOOL_MCP_RELAY_PATH: "nodetool-mcp-relay" }
+        })
+      ).toBeNull();
     });
   });
 });

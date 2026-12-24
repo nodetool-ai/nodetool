@@ -30,6 +30,7 @@ import {
   DaemonClient,
   daemonBinary
 } from "@nodetool-ai/daemon-client";
+import { shouldUseDaemonForLocalDb as shouldUseDaemonForLocalDbPolicy } from "@nodetool-ai/native-services/backend-selection";
 import { hasErrnoCode, isCallable } from "./predicates.js";
 
 /** Local single-user id used across the TS stack. */
@@ -84,16 +85,11 @@ export function isUsingDaemon(): boolean {
 }
 
 function shouldUseDaemonForLocalDb(transient: boolean, daemonPath?: string): boolean {
-  if (transient) {
-    return false;
-  }
-  if (process.env.NODETOOL_DAEMON === "0") {
-    return false;
-  }
-  if (process.env.NODETOOL_DAEMON === "1") {
-    return true;
-  }
-  return daemonBinary(daemonPath) !== null;
+  return shouldUseDaemonForLocalDbPolicy({
+    sqliteTransient: transient,
+    daemonEnv: process.env.NODETOOL_DAEMON,
+    hasDaemonBinary: () => daemonBinary(daemonPath) !== null
+  });
 }
 
 function isEsrchError(cause: unknown): boolean {

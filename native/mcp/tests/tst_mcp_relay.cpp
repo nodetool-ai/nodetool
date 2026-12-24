@@ -629,6 +629,162 @@ process.stdin.resume();
     }
     require(lastPid > 0 && ::kill(lastPid, 0) != 0, "sidecar child process survived relay exit");
 }
+
+// F6/SOL-5: NODETOOL_NODE must be an absolute path (rejecting relative CWD
+// decoys), and ambient PATH fallback requires NODETOOL_ALLOW_PATH_NODE=1 while
+// bundled Node discovery remains intact.
+void sidecarNodeDiscoveryRules() {
+    const std::filesystem::path realNode = findNodeExecutable();
+    if (realNode.empty()) return;
+
+    struct ScopedEnv {
+        std::string name;
+        std::optional<std::string> prev;
+        explicit ScopedEnv(std::string key) : name(std::move(key)) {
+            if (const char* cur = std::getenv(name.c_str()); cur != nullptr) prev = cur;
+        }
+        ~ScopedEnv() {
+            if (prev.has_value()) {
+                (void)::setenv(name.c_str(), prev->c_str(), 1);
+            } else {
+                (void)::unsetenv(name.c_str());
+            }
+        }
+        ScopedEnv(const ScopedEnv&) = delete;
+        ScopedEnv& operator=(const ScopedEnv&) = delete;
+        void set(const std::string& val) const { (void)::setenv(name.c_str(), val.c_str(), 1); }
+        void clear() const { (void)::unsetenv(name.c_str()); }
+    };
+
+    struct ScopedCwd {
+        std::filesystem::path prev;
+        explicit ScopedCwd(const std::filesystem::path& next) : prev(std::filesystem::current_path()) {
+            std::filesystem::current_path(next);
+        }
+        ~ScopedCwd() {
+            std::error_code ec;
+            std::filesystem::current_path(prev, ec);
+        }
+        ScopedCwd(const ScopedCwd&) = delete;
+        ScopedCwd& operator=(const ScopedCwd&) = delete;
+    };
+
+    OwnerLoop loop;
+    const Place place;
+    const std::filesystem::path sandbox = place.dir / (place.app + "-node-rules");
+    struct Cleanup {
+        explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+        Cleanup(const Cleanup&) = delete;
+        Cleanup& operator=(const Cleanup&) = delete;
+        std::filesystem::path dir;
+    } cleanup(sandbox);
+
+    const std::filesystem::path dataDir = sandbox / "data";
+    std::filesystem::create_directories(dataDir);
+    const std::filesystem::path decoyMarker = sandbox / "decoy-ran.txt";
+    const std::filesystem::path decoyNode = sandbox / "node";
+    {
+        std::ofstream out(decoyNode);
+        out << "#!/bin/sh\necho RAN > " << decoyMarker.string() << "\nexit 0\n";
+    }
+    require(::chmod(decoyNode.c_str(), 0700) == 0, "chmod decoy node");
+
+    const std::filesystem::path script = sandbox / "stub-sidecar.mjs";
+    {
+        std::ofstream out(script);
+        out << R"JS(
+import { createServer } from "node:http";
+const token = process.env.NODETOOL_SIDECAR_TOKEN || "";
+const port = Number(process.env.PORT || "0");
+const server = createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (req.headers.authorization !== `Bearer ${token}`) {
+    res.writeHead(401);
+    res.end();
+    return;
+  }
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const result = msg.method === "tools/list"
+    ? { tools: [{ name: "find_model", description: "ok", inputSchema: { type: "object" } }] }
+    : { content: [{ type: "text", text: "ok" }] };
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+});
+server.listen(port, "127.0.0.1");
+const stop = () => server.close(() => process.exit(0));
+process.on("SIGTERM", stop);
+process.stdin.once("end", stop);
+process.stdin.once("close", stop);
+process.stdin.resume();
+)JS";
+    }
+    const std::filesystem::path fakeDaemon = sandbox / "nodetool-daemon";
+    {
+        std::ofstream out(fakeDaemon);
+        out << "#!/bin/sh\nexit 0\n";
+    }
+    require(::chmod(fakeDaemon.c_str(), 0700) == 0, "chmod fake daemon");
+
+    const ScopedEnv nodeEnv("NODETOOL_NODE");
+    const ScopedEnv allowPathEnv("NODETOOL_ALLOW_PATH_NODE");
+    const ScopedEnv backendEnv("NT_BUNDLED_BACKEND_DIR");
+    const ScopedEnv pathEnv("PATH");
+    const ScopedCwd cwdGuard(sandbox);
+
+    const auto callFindModel = [&]() {
+        mcp::SidecarConfig config;
+        config.dataDir = dataDir;
+        config.sidecarScript = script;
+        config.daemonBinary = fakeDaemon;
+        mcp::SidecarTools local(mcp::CachedTools(place.dir, place.app, testSurface()), std::move(config));
+        Client client(loop, place, local);
+        return client.call(1, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+    };
+
+    // 1. Relative NODETOOL_NODE="./node" with executable CWD decoy fails closed and never runs decoy.
+    backendEnv.clear();
+    allowPathEnv.clear();
+    nodeEnv.set("./node");
+    const Json relRes = callFindModel();
+    require(relRes["result"].value("isError", false) == true, "relative NODETOOL_NODE must fail: " + relRes.dump());
+    require(text(relRes).find("absolute") != std::string::npos, "expected absolute-path error: " + text(relRes));
+    require(!std::filesystem::exists(decoyMarker), "relative CWD decoy node must never execute");
+
+    // 2. Unset NODETOOL_NODE without NODETOOL_ALLOW_PATH_NODE=1 refuses ambient PATH fallback.
+    nodeEnv.clear();
+    allowPathEnv.clear();
+    pathEnv.set(realNode.parent_path().string());
+    const Json noPathRes = callFindModel();
+    require(noPathRes["result"].value("isError", false) == true, "ambient PATH fallback must fail without opt-in: " + noPathRes.dump());
+    require(text(noPathRes).find("NODETOOL_ALLOW_PATH_NODE=1") != std::string::npos,
+            "expected opt-in hint in error: " + text(noPathRes));
+
+    // 3. Explicit NODETOOL_ALLOW_PATH_NODE=1 permits ambient PATH fallback in dev runs.
+    allowPathEnv.set("1");
+    const Json allowPathRes = callFindModel();
+    require(allowPathRes["result"].value("isError", false) == false && text(allowPathRes) == "ok",
+            "NODETOOL_ALLOW_PATH_NODE=1 should allow PATH node: " + allowPathRes.dump());
+
+    // 4. Bundled backend runtime/node works without NODETOOL_NODE or NODETOOL_ALLOW_PATH_NODE.
+    allowPathEnv.clear();
+    const std::filesystem::path bundledBackend = sandbox / "bundled-backend";
+    std::filesystem::create_directories(bundledBackend / "runtime");
+    std::filesystem::create_symlink(realNode, bundledBackend / "runtime" / "node");
+    backendEnv.set(bundledBackend.string());
+    const Json bundledRes = callFindModel();
+    require(bundledRes["result"].value("isError", false) == false && text(bundledRes) == "ok",
+            "bundled backend runtime/node should resolve without PATH fallback: " + bundledRes.dump());
+}
 #endif
 
 }  // namespace
@@ -643,6 +799,7 @@ int main() try {
         {"appThatClosesEndsTheCall", appThatClosesEndsTheCall},
 #if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
         {"sidecarServesProviderToolsWithoutApp", sidecarServesProviderToolsWithoutApp},
+        {"sidecarNodeDiscoveryRules", sidecarNodeDiscoveryRules},
 #endif
     };
     int failed = 0;

@@ -328,4 +328,73 @@ describe("a second server name", () => {
   it("rejects a name that is not a bare TOML key", () => {
     expect(() => writeMcpClientEntry("codex", RELAY, home, 'a"b')).toThrow(/Invalid/);
   });
+
+  it("round-trips validated stdio env (NODETOOL_NODE) across all four MCP clients, snippet, and probeMcpLaunch with empty PATH", async () => {
+    const relayWithEnv: McpLaunch = {
+      transport: "stdio",
+      command: "/opt/nt/nodetool-mcp-relay",
+      args: ["--app", "timeline"],
+      env: { NODETOOL_NODE: "/usr/local/bin/node" }
+    };
+
+    for (const client of ["claude", "codex", "opencode", "antigravity"] as const) {
+      writeMcpClientEntry(client, relayWithEnv, home, "nodetool-timeline");
+      expect(readMcpClientEntry(client, home, "nodetool-timeline")).toEqual(relayWithEnv);
+    }
+
+    expect(readJsonFile(join(home, ".claude.json")).mcpServers["nodetool-timeline"].env).toEqual({
+      NODETOOL_NODE: "/usr/local/bin/node"
+    });
+    expect(
+      readJsonFile(join(home, ".config", "opencode", "opencode.json")).mcp["nodetool-timeline"]
+        .environment
+    ).toEqual({
+      NODETOOL_NODE: "/usr/local/bin/node"
+    });
+    expect(
+      readJsonFile(join(home, ".gemini", "config", "mcp_config.json")).mcpServers[
+        "nodetool-timeline"
+      ].env
+    ).toEqual({
+      NODETOOL_NODE: "/usr/local/bin/node"
+    });
+    const toml = readFileSync(join(home, ".codex", "config.toml"), "utf8");
+    expect(toml).toContain("[mcp_servers.nodetool-timeline.env]");
+    expect(toml).toContain('NODETOOL_NODE = "/usr/local/bin/node"');
+
+    // Escapes quotes and backslashes cleanly in Codex TOML env values
+    const winEnvRelay: McpLaunch = {
+      transport: "stdio",
+      command: "C:\\Program Files\\NodeTool\\nodetool-mcp-relay.exe",
+      args: ["--app", "timeline"],
+      env: { NODETOOL_NODE: 'C:\\Program Files\\nodejs\\node.exe' }
+    };
+    writeMcpClientEntry("codex", winEnvRelay, home, "nodetool-timeline");
+    expect(readMcpClientEntry("codex", home, "nodetool-timeline")).toEqual(winEnvRelay);
+
+    expect(JSON.parse(mcpServersSnippet(relayWithEnv))).toEqual({
+      mcpServers: {
+        nodetool: {
+          command: "/opt/nt/nodetool-mcp-relay",
+          args: ["--app", "timeline"],
+          env: { NODETOOL_NODE: "/usr/local/bin/node" }
+        }
+      }
+    });
+
+    // probeMcpLaunch forwards launch.env even when PATH is empty
+    vi.stubEnv("PATH", "");
+    const envProbeLaunch: McpLaunch = {
+      transport: "stdio",
+      command: process.execPath,
+      args: [
+        "-e",
+        "console.error('NODETOOL_NODE=' + (process.env.NODETOOL_NODE || '') + ';PATH=' + (process.env.PATH || '')); process.exit(1)"
+      ],
+      env: { NODETOOL_NODE: process.execPath }
+    };
+    await expect(probeMcpLaunch(envProbeLaunch, 10_000)).rejects.toThrow(
+      `NODETOOL_NODE=${process.execPath};PATH=`
+    );
+  });
 });

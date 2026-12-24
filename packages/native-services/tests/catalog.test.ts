@@ -8,6 +8,7 @@ import {
   FAMILY_IDS,
   familyDescription,
   familyExecutablesForTarget,
+  familyStageProtocolVersions,
   getFamilySpec,
   getServiceSpec,
   isFamilyId,
@@ -21,7 +22,8 @@ import {
   platformKey,
   platformPackageDirName,
   platformPackageName,
-  SERVICE_IDS
+  SERVICE_IDS,
+  serviceStageProtocolVersion
 } from "../src/catalog.js";
 
 const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +47,11 @@ interface ReleaseNativeServiceEntry {
 
 interface ReleaseNativeServicesModule {
   readonly NATIVE_SERVICES: readonly ReleaseNativeServiceEntry[];
+  readonly serviceManifest: (
+    serviceOrId: string,
+    target: string,
+    hostManifest: { readonly version: string; readonly repository: { readonly url: string } }
+  ) => Readonly<Record<string, unknown>>;
   readonly servicePackageName: (serviceOrId: string, target: string) => string;
   readonly servicePackageDirName: (serviceOrId: string, target: string) => string;
   readonly serviceBundleDirName: (serviceOrId: string, target: string) => string;
@@ -179,6 +186,25 @@ describe("@nodetool-ai/native-services catalog", () => {
     });
     expect(getFamilySpec("native-runtime").protocolVersion).toBe(2);
     expect(getServiceSpec("timeline-document-service").protocolVersion).toBe(2);
+    expect(getServiceSpec("nodetool-daemon").wireProtocolVersion).toBe(2);
+    expect(getServiceSpec("nodetool-daemon").protocolVersion).toBeUndefined();
+    expect(getFamilySpec("daemon").manifestExtras).toEqual({});
+    expect(serviceStageProtocolVersion("nodetool-daemon")).toBe(2);
+    expect(serviceStageProtocolVersion("timeline-document-service")).toBe(2);
+    expect(serviceStageProtocolVersion("nodetool-realtime")).toBeUndefined();
+    expect(familyStageProtocolVersions("daemon")).toEqual({ "nodetool-daemon": 2 });
+    expect(familyStageProtocolVersions("native-runtime")).toEqual({
+      "timeline-document-service": 2
+    });
+
+    // Daemon wireProtocolVersion matches WIRE_VERSION in packages/daemon-client/src/messages.ts
+    const daemonMessagesSrc = readFileSync(
+      join(REPO_ROOT, "packages/daemon-client/src/messages.ts"),
+      "utf8"
+    );
+    const wireMatch = /export const WIRE_VERSION\s*=\s*(\d+)/.exec(daemonMessagesSrc);
+    expect(wireMatch?.[1]).toBe("2");
+    expect(getServiceSpec("nodetool-daemon").wireProtocolVersion).toBe(Number(wireMatch?.[1]));
 
     // Companion assets and sidecar metadata
     expect(Object.keys(getServiceSpec("nodetool-daemon").companionAssets).sort()).toEqual([
@@ -228,7 +254,14 @@ describe("@nodetool-ai/native-services catalog", () => {
     expect(manifest.dependencies).toBeUndefined();
     expect(manifest.optionalDependencies).toBeUndefined();
     expect(Object.keys(manifest.exports)).toEqual(
-      expect.arrayContaining([".", "./catalog", "./locator", "./process", "./catalog.json"])
+      expect.arrayContaining([
+        ".",
+        "./catalog",
+        "./backend-selection",
+        "./locator",
+        "./process",
+        "./catalog.json"
+      ])
     );
     expect(manifest.files).toContain("catalog.json");
     expect(manifest.files).toContain("dist");
@@ -246,5 +279,21 @@ describe("@nodetool-ai/native-services catalog", () => {
     expect(distCatalog).not.toMatch(/\brequire\s*\(/);
     expect(distCatalog).not.toMatch(/\bprocess\./);
     expect(distCatalog).toContain("../catalog.json");
+  });
+
+  it("keeps daemon npm platform manifests unchanged when wireProtocolVersion is declared", async () => {
+    const releaseMod = (await import(
+      pathToFileURL(join(REPO_ROOT, "scripts/release/native-services.mjs")).href
+    )) as ReleaseNativeServicesModule;
+    const hostManifest = {
+      version: "0.8.21",
+      repository: { url: "https://github.com/nodetool-ai/nodetool.git" }
+    };
+    const daemonManifest = releaseMod.serviceManifest("daemon", "linux-x64", hostManifest);
+    expect(daemonManifest).not.toHaveProperty("protocolVersion");
+    expect(daemonManifest).not.toHaveProperty("wireProtocolVersion");
+
+    const runtimeManifest = releaseMod.serviceManifest("native-runtime", "linux-x64", hostManifest);
+    expect(runtimeManifest["protocolVersion"]).toBe(2);
   });
 });

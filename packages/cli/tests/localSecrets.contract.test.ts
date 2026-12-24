@@ -75,17 +75,17 @@ const SECRET_STORE_MATRIX_CASES: readonly SecretStoreMatrixCase[] = [
     expectDaemonBinaryCalled: true
   },
   {
-    name: "unset NODETOOL_DAEMON with NODETOOL_DAEMON_PATH returns true without checking disk (F1)",
+    name: "unset NODETOOL_DAEMON with nonexistent NODETOOL_DAEMON_PATH fails closed to false (F1/PR2 strict)",
     envOverrides: { NODETOOL_DAEMON_PATH: "/nonexistent/nodetool-daemon" },
     bundledBinaryPresent: false,
-    expected: true,
+    expected: false,
     expectDaemonBinaryCalled: true
   },
   {
-    name: "unset NODETOOL_DAEMON with explicit daemonPath returns true without checking disk (F1)",
+    name: "unset NODETOOL_DAEMON with nonexistent explicit daemonPath fails closed to false (F1/PR2 strict)",
     daemonPath: "/explicit/nodetool-daemon",
     bundledBinaryPresent: false,
-    expected: true,
+    expected: false,
     expectDaemonBinaryCalled: true
   },
   {

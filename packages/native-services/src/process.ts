@@ -16,7 +16,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { rm } from "node:fs/promises";
-import { StringDecoder } from "node:string_decoder";
+import { isAbsolute, join, posix as posixPath, win32 as win32Path } from "node:path";
 
 /** Maximum signed 32-bit Node.js timer delay (`2^31 - 1` ms, ~24.8 days). */
 export const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -35,6 +35,9 @@ export const DEFAULT_MAX_STDOUT_BYTES = 1024 * 1024;
 
 /** Default maximum stderr bytes retained in the diagnostic tail buffer (256 KiB). */
 export const DEFAULT_MAX_STDERR_BYTES = 256 * 1024;
+
+/** Default maximum UTF-8 bytes allowed for one streamed NDJSON stdout line (16 MiB). */
+export const DEFAULT_MAX_LINE_BYTES = 16 * 1024 * 1024;
 
 /** Default maximum bytes retained per streamed stderr diagnostic line (64 KiB). */
 export const DEFAULT_MAX_STDERR_LINE_BYTES = 64 * 1024;
@@ -162,6 +165,29 @@ export class BoundedUtf8Buffer {
 export interface LinePump {
   push(chunk: Buffer | Uint8Array): void;
   flush(): void;
+  /** True once a single line exceeded `maxLineBytes`. */
+  readonly overflowed: boolean;
+}
+
+/** Configuration options for `createLinePump`. */
+export interface LinePumpOptions {
+  /** Maximum UTF-8 bytes permitted for one line (default `DEFAULT_MAX_LINE_BYTES` = 16 MiB). */
+  readonly maxLineBytes?: number;
+  /**
+   * Overflow policy when one line exceeds `maxLineBytes`:
+   * - `"error"` (default): drop buffered bytes immediately, mark `overflowed`, invoke `onOverflow`,
+   *   and discard all remaining bytes while draining.
+   * - `"truncate"`: trim overflowing lines at `maxLineBytes` on a clean UTF-8 boundary and emit them.
+   */
+  readonly overflowMode?: "error" | "truncate";
+  /** Callback invoked once on single-line overflow in `"error"` mode. */
+  readonly onOverflow?: (maxLineBytes: number, observedBytes: number) => void;
+}
+
+function isNumberInput(
+  value: number | LinePumpOptions | undefined
+): value is number {
+  return typeof value === "number";
 }
 
 function trimTrailingIncompleteUtf8(buf: Buffer): Buffer {
@@ -193,48 +219,144 @@ function trimTrailingIncompleteUtf8(buf: Buffer): Buffer {
 }
 
 /**
- * Create a streaming UTF-8 line pump. Omit `maxLineBytes` for lossless NDJSON
- * stdout streams; set `maxLineBytes` to cap single-line diagnostic memory.
+ * Create a bounded streaming UTF-8 line pump (`F14` / `SOL-11`).
+ *
+ * Defaults to `"error"` mode with `maxLineBytes = 16 MiB`: on single-line
+ * overflow, buffered bytes are dropped immediately, `onOverflow` runs once,
+ * and remaining bytes are discarded while draining. Pass a numeric cap without
+ * `onOverflow` (or `{ overflowMode: "truncate", maxLineBytes }`) for
+ * diagnostic line truncation.
  */
 export function createLinePump(
   onLine: (line: string) => void,
-  maxLineBytes?: number
+  optionsOrMaxLineBytes?: number | LinePumpOptions,
+  onOverflowArg?: (maxLineBytes: number, observedBytes: number) => void
 ): LinePump {
-  if (maxLineBytes === undefined) {
-    const decoder = new StringDecoder("utf8");
-    let buffered = "";
+  let limit: number;
+  let overflowMode: "error" | "truncate";
+  let onOverflow: ((maxLineBytes: number, observedBytes: number) => void) | undefined;
+
+  if (isNumberInput(optionsOrMaxLineBytes)) {
+    limit = optionsOrMaxLineBytes;
+    onOverflow = onOverflowArg;
+    overflowMode = onOverflowArg !== undefined ? "error" : "truncate";
+  } else if (optionsOrMaxLineBytes !== undefined) {
+    limit = optionsOrMaxLineBytes.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
+    onOverflow = optionsOrMaxLineBytes.onOverflow ?? onOverflowArg;
+    overflowMode = optionsOrMaxLineBytes.overflowMode ?? "error";
+  } else {
+    limit = DEFAULT_MAX_LINE_BYTES;
+    onOverflow = onOverflowArg;
+    overflowMode = "error";
+  }
+
+  if (overflowMode === "error") {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new RangeError("maxLineBytes must be a positive integer");
+    }
+    const lineChunks: Buffer[] = [];
+    let lineBytes = 0;
+    let hasOverflowed = false;
+
+    const emitBufferedLine = (): void => {
+      let combined =
+        lineChunks.length === 0
+          ? Buffer.alloc(0)
+          : lineChunks.length === 1 && lineChunks[0] !== undefined
+            ? lineChunks[0]
+            : Buffer.concat(lineChunks, lineBytes);
+      lineChunks.length = 0;
+      lineBytes = 0;
+      if (combined.length > 0 && combined[combined.length - 1] === 0x0d) {
+        combined = combined.subarray(0, combined.length - 1);
+      }
+      onLine(combined.toString("utf8"));
+    };
+
     return {
+      get overflowed(): boolean {
+        return hasOverflowed;
+      },
       push(chunk: Buffer | Uint8Array): void {
-        const searchStart = buffered.length;
+        if (hasOverflowed) {
+          return;
+        }
         const buf = Buffer.isBuffer(chunk)
           ? chunk
           : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-        buffered += decoder.write(buf);
-        let idx = buffered.indexOf("\n", searchStart);
-        while (idx !== -1) {
-          const line = buffered.slice(0, idx).replace(/\r$/, "");
-          buffered = buffered.slice(idx + 1);
-          onLine(line);
-          idx = buffered.indexOf("\n");
+        let offset = 0;
+        while (offset < buf.length) {
+          const nl = buf.indexOf(0x0a, offset);
+          const rawEnd = nl === -1 ? buf.length : nl;
+          const segEnd =
+            nl !== -1 && rawEnd > offset && buf[rawEnd - 1] === 0x0d ? rawEnd - 1 : rawEnd;
+          const segLen = segEnd - offset;
+          // Account for a trailing '\r' that arrived as the final byte of the previous chunk
+          // right before '\n' arrived at the start of this chunk.
+          const trailingCrOnly =
+            nl !== -1 &&
+            segLen === 0 &&
+            lineBytes === limit + 1 &&
+            lineChunks.length > 0 &&
+            lineChunks[lineChunks.length - 1]?.[
+              (lineChunks[lineChunks.length - 1]?.length ?? 1) - 1
+            ] === 0x0d;
+          if (!trailingCrOnly && lineBytes + segLen > limit) {
+            const singleTrailingCr =
+              nl === -1 &&
+              lineBytes + segLen === limit + 1 &&
+              segLen > 0 &&
+              buf[segEnd - 1] === 0x0d;
+            if (!singleTrailingCr) {
+              const observed = lineBytes + segLen;
+              lineChunks.length = 0;
+              lineBytes = 0;
+              hasOverflowed = true;
+              onOverflow?.(limit, observed);
+              return;
+            }
+          }
+          if (segLen > 0) {
+            lineChunks.push(Buffer.from(buf.subarray(offset, segEnd)));
+            lineBytes += segLen;
+          }
+          if (nl !== -1) {
+            emitBufferedLine();
+            if (hasOverflowed) {
+              return;
+            }
+            offset = nl + 1;
+          } else {
+            break;
+          }
         }
       },
       flush(): void {
-        buffered += decoder.end();
-        if (buffered.length > 0) {
-          onLine(buffered.replace(/\r$/, ""));
-          buffered = "";
+        if (hasOverflowed) {
+          return;
+        }
+        if (lineBytes > 0) {
+          if (lineBytes > limit) {
+            const observed = lineBytes;
+            lineChunks.length = 0;
+            lineBytes = 0;
+            hasOverflowed = true;
+            onOverflow?.(limit, observed);
+            return;
+          }
+          emitBufferedLine();
         }
       }
     };
   }
 
-  if (!Number.isInteger(maxLineBytes) || maxLineBytes < 0) {
+  if (!Number.isInteger(limit) || limit < 0) {
     throw new RangeError("maxLineBytes must be a non-negative integer");
   }
-  const limit = maxLineBytes;
   const lineChunks: Buffer[] = [];
   let lineBytes = 0;
   let truncated = false;
+  let everTruncated = false;
 
   const emitLine = (): void => {
     let combined =
@@ -256,6 +378,9 @@ export function createLinePump(
   };
 
   return {
+    get overflowed(): boolean {
+      return everTruncated;
+    },
     push(chunk: Buffer | Uint8Array): void {
       const buf = Buffer.isBuffer(chunk)
         ? chunk
@@ -274,6 +399,7 @@ export function createLinePump(
           }
           if (segLen > remaining) {
             truncated = true;
+            everTruncated = true;
           }
         }
         if (nl !== -1) {
@@ -316,7 +442,13 @@ export class OneShotProcessError extends Error {
 }
 
 /** First recorded reason that triggered process termination. */
-export type TerminationReason = "none" | "abort" | "timeout" | "cancel" | "callback_error";
+export type TerminationReason =
+  | "none"
+  | "abort"
+  | "timeout"
+  | "cancel"
+  | "callback_error"
+  | "line_overflow";
 
 /** Options for `startOneShotProcess` and `runOneShotProcess`. */
 export interface OneShotProcessOptions {
@@ -352,7 +484,9 @@ export interface OneShotProcessOptions {
   readonly maxStdoutBytes?: number;
   /** Maximum stderr tail bytes retained in `result.stderr` (default 256 KiB). */
   readonly maxStderrBytes?: number;
-  /** Lossless streaming stdout line callback (preserves NDJSON messages of any length). */
+  /** Maximum UTF-8 bytes allowed for one streamed stdout line in `onStdoutLine` (default 16 MiB). */
+  readonly maxLineBytes?: number;
+  /** Bounded streaming stdout line callback (terminates child with `line_overflow` if a line exceeds `maxLineBytes`). */
   readonly onStdoutLine?: (line: string) => void;
   /** Bounded streaming stderr diagnostic line callback. */
   readonly onStderrLine?: (line: string) => void;
@@ -377,10 +511,14 @@ export interface OneShotProcessResult {
   readonly timedOut: boolean;
   readonly aborted: boolean;
   readonly cancelled: boolean;
+  /** True when a streamed stdout line exceeded `maxLineBytes` and triggered termination. */
+  readonly lineOverflowed: boolean;
   /** True when lingering inherited stdio pipes were destroyed after the post-`'exit'` cap. */
   readonly pipeCloseTimedOut: boolean;
   /** Error thrown by `onStdoutLine` or `onStderrLine` when `terminationReason === "callback_error"`. */
   readonly callbackError?: Error;
+  /** Protocol error recorded when `lineOverflowed` is true. */
+  readonly protocolError?: Error;
 }
 
 /** Running handle returned by `startOneShotProcess`. */
@@ -419,6 +557,10 @@ function spawnErrorFromError(binary: string, err: Error): OneShotProcessError {
 export function startOneShotProcess(options: OneShotProcessOptions): OneShotProcessHandle {
   const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES;
   const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
+  const maxLineBytes = options.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
+  if (!Number.isInteger(maxLineBytes) || maxLineBytes < 1) {
+    throw new RangeError("maxLineBytes must be a positive integer");
+  }
   const cooperativeGraceMs = validateNonNegativeFinite(
     options.cooperativeGraceMs ?? DEFAULT_COOPERATIVE_GRACE_MS,
     "cooperativeGraceMs"
@@ -451,6 +593,7 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
       timedOut: false,
       aborted: true,
       cancelled: false,
+      lineOverflowed: false,
       pipeCloseTimedOut: false
     };
     return {
@@ -479,10 +622,15 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
     });
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
+    const rejected = Promise.reject(spawnErrorFromError(options.binary, err));
+    // Attach an inert rejection observer so callers performing async cleanup
+    // before awaiting `handle.result` never trigger a premature `unhandledRejection` (F7 / SOL-7).
+    // `rejected` itself stays rejected and rethrows when awaited.
+    void rejected.catch(() => undefined);
     return {
       pid: undefined,
       spawned: false,
-      result: Promise.reject(spawnErrorFromError(options.binary, err)),
+      result: rejected,
       cancel: async (): Promise<void> => {
         // Spawn failed synchronously; nothing running to cancel.
       }
@@ -507,7 +655,9 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
   let terminationReason: TerminationReason = "none";
   let shutdownStarted = false;
   let pipeCloseTimedOut = false;
+  let lineOverflowed = false;
   let callbackError: Error | undefined;
+  let protocolError: Error | undefined;
 
   let timeoutTimer: NodeJS.Timeout | undefined;
   let cooperativeTimer: NodeJS.Timeout | undefined;
@@ -629,31 +779,52 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
     };
 
     const stdoutPump = options.onStdoutLine
-      ? createLinePump((line: string): void => {
-          if (callbackError !== undefined) {
-            return;
+      ? createLinePump(
+          (line: string): void => {
+            if (callbackError !== undefined || lineOverflowed) {
+              return;
+            }
+            try {
+              options.onStdoutLine?.(line);
+            } catch (error) {
+              callbackError = error instanceof Error ? error : new Error(String(error));
+              initiateShutdown("callback_error");
+            }
+          },
+          {
+            maxLineBytes,
+            overflowMode: "error",
+            onOverflow: (limit) => {
+              if (!lineOverflowed) {
+                lineOverflowed = true;
+                protocolError = new Error(
+                  `stdout line exceeded maxLineBytes (${limit} bytes)`
+                );
+                initiateShutdown("line_overflow");
+              }
+            }
           }
-          try {
-            options.onStdoutLine?.(line);
-          } catch (error) {
-            callbackError = error instanceof Error ? error : new Error(String(error));
-            initiateShutdown("callback_error");
-          }
-        })
+        )
       : null;
 
     const stderrPump = options.onStderrLine
-      ? createLinePump((line: string): void => {
-          if (callbackError !== undefined) {
-            return;
+      ? createLinePump(
+          (line: string): void => {
+            if (callbackError !== undefined) {
+              return;
+            }
+            try {
+              options.onStderrLine?.(line);
+            } catch (error) {
+              callbackError = error instanceof Error ? error : new Error(String(error));
+              initiateShutdown("callback_error");
+            }
+          },
+          {
+            maxLineBytes: maxStderrLineBytes,
+            overflowMode: "truncate"
           }
-          try {
-            options.onStderrLine?.(line);
-          } catch (error) {
-            callbackError = error instanceof Error ? error : new Error(String(error));
-            initiateShutdown("callback_error");
-          }
-        }, maxStderrLineBytes)
+        )
       : null;
 
     const finishResolve = (): void => {
@@ -662,7 +833,7 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
       }
       settled = true;
       cleanupAll();
-      if (callbackError === undefined) {
+      if (callbackError === undefined && !lineOverflowed) {
         stdoutPump?.flush();
       }
       if (callbackError === undefined) {
@@ -680,12 +851,11 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
         timedOut: terminationReason === "timeout",
         aborted: terminationReason === "abort",
         cancelled: terminationReason === "cancel",
-        pipeCloseTimedOut
+        lineOverflowed,
+        pipeCloseTimedOut,
+        ...(callbackError !== undefined ? { callbackError } : undefined),
+        ...(protocolError !== undefined ? { protocolError } : undefined)
       };
-      if (callbackError !== undefined) {
-        resolvePromise({ ...baseResult, callbackError });
-        return;
-      }
       resolvePromise(baseResult);
     };
 
@@ -712,6 +882,10 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
     }
 
     child.stdout?.on("data", (chunk: Buffer) => {
+      if (lineOverflowed) {
+        // Keep draining the pipe while discarding remaining bytes after overflow.
+        return;
+      }
       stdoutBuffer.push(chunk);
       if (stdoutPump !== null && callbackError === undefined) {
         stdoutPump.push(chunk);
@@ -761,6 +935,10 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
     });
   });
 
+  // Attach an inert rejection observer on the handle's promise so async setup or
+  // cleanup before `await handle.result` cannot emit a premature `unhandledRejection`.
+  void result.catch(() => undefined);
+
   const cancel = async (graceMs?: number): Promise<void> => {
     if (!settled && !childExited) {
       initiateShutdown("cancel", graceMs);
@@ -786,6 +964,43 @@ export async function runOneShotProcess(
   return handle.result;
 }
 
+/** Redacted error produced when temporary directory or staged-secret cleanup exhausts retries. */
+export class CleanupDirectoryError extends Error {
+  readonly code: string | undefined;
+  readonly failedFiles: readonly string[];
+  readonly attempts: number;
+
+  constructor(
+    message: string,
+    details: {
+      readonly code?: string;
+      readonly failedFiles: readonly string[];
+      readonly attempts: number;
+      readonly cause?: Error;
+    }
+  ) {
+    super(message, details.cause !== undefined ? { cause: details.cause } : undefined);
+    this.name = "CleanupDirectoryError";
+    this.code = details.code;
+    this.failedFiles = details.failedFiles;
+    this.attempts = details.attempts;
+  }
+}
+
+/** Structured outcome returned by `cleanupDirectoryWithRetry`. */
+export interface CleanupDirectoryResult {
+  /** True when the directory (and all staged priority files) were removed or already absent. */
+  readonly removed: boolean;
+  /** Redacted basenames (never full paths) of priority files that could not be removed. */
+  readonly failedFiles: readonly string[];
+  /** Number of directory removal attempts performed. */
+  readonly attempts: number;
+  /** Last errno code observed on failure, if available. */
+  readonly code?: string;
+  /** Redacted cleanup error when removal failed (never exposes full filesystem paths or secret values). */
+  readonly error?: CleanupDirectoryError;
+}
+
 /** Options for `cleanupDirectoryWithRetry`. */
 export interface CleanupDirectoryOptions {
   /** Total attempts including the initial try (default 6). */
@@ -796,12 +1011,27 @@ export interface CleanupDirectoryOptions {
   readonly maxDelayMs?: number;
   /** Exponential backoff multiplier (default 2). */
   readonly backoffFactor?: number;
-  /** When true, suppress errors if removal still fails after all retries (default false). */
+  /**
+   * Sensitive staged files (for example `secrets.json`, absolute or relative to `dirPath`)
+   * explicitly unlinked before recursive directory deletion (`F11` / `SOL-8`).
+   */
+  readonly priorityFiles?: readonly string[];
+  /**
+   * Throw a redacted `CleanupDirectoryError` when removal fails after retries (default `false`;
+   * callers receive `{ removed: false, failedFiles, error }` by default).
+   */
+  readonly throwOnFailure?: boolean;
+  /** Suppress throwing even when `throwOnFailure` is set (default `false`). */
   readonly bestEffort?: boolean;
-  /** Injectable removal implementation for deterministic testing. */
+  /** Injectable directory removal implementation for deterministic testing. */
   readonly rmFn?: (
     target: string,
     opts: { readonly recursive: boolean; readonly force: boolean }
+  ) => Promise<void>;
+  /** Injectable file removal implementation for `priorityFiles` testing. */
+  readonly rmFileFn?: (
+    target: string,
+    opts: { readonly force: boolean }
   ) => Promise<void>;
   /** Injectable async sleep implementation for deterministic testing. */
   readonly sleepFn?: (ms: number) => Promise<void>;
@@ -816,29 +1046,90 @@ const TRANSIENT_CLEANUP_CODES: ReadonlySet<string> = new Set([
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolveSleep) => {
-    const timer = setTimeout(resolveSleep, ms);
-    timer.unref();
+    // Keep cleanup retry timers referenced until cleanup finishes or retries
+    // exhaust so short-lived CLI processes cannot exit before retry removal runs (F10 / ASTRA-7).
+    setTimeout(resolveSleep, ms);
   });
 }
 
+function redactedFileLabel(filePath: string): string {
+  const normalized = filePath.replaceAll("\\", "/");
+  const idx = normalized.lastIndexOf("/");
+  const base = idx === -1 ? normalized : normalized.slice(idx + 1);
+  return base.length > 0 ? base : "staged-file";
+}
+
+async function removeTargetWithRetry(
+  target: string,
+  removeFn: (path: string) => Promise<void>,
+  sleepFn: (ms: number) => Promise<void>,
+  maxAttempts: number,
+  initialDelayMs: number,
+  maxDelayMs: number,
+  backoffFactor: number
+): Promise<{
+  readonly removed: boolean;
+  readonly attempts: number;
+  readonly code?: string;
+  readonly cause?: Error;
+}> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await removeFn(target);
+      return { removed: true, attempts: attempt };
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      const code = hasErrnoCode(err) ? err.code : undefined;
+      if (code === "ENOENT") {
+        return { removed: true, attempts: attempt };
+      }
+      const retryable = code !== undefined && TRANSIENT_CLEANUP_CODES.has(code);
+      if (!retryable || attempt >= maxAttempts) {
+        return {
+          removed: false,
+          attempts: attempt,
+          ...(code !== undefined ? { code } : undefined),
+          cause: err
+        };
+      }
+      const rawDelay = initialDelayMs * backoffFactor ** (attempt - 1);
+      const delayMs = Math.min(maxDelayMs, rawDelay);
+      if (delayMs > 0) {
+        await sleepFn(delayMs);
+      }
+    }
+  }
+  return { removed: false, attempts: maxAttempts };
+}
+
 /**
- * Recursively remove a temporary directory, retrying transient Windows and
- * antivirus file-lock errors (`EPERM`, `EBUSY`, `EACCES`, `ENOTEMPTY`) with
- * bounded exponential backoff.
+ * Remove staged priority files and recursively delete a temporary directory,
+ * retrying transient file-lock errors (`EPERM`, `EBUSY`, `EACCES`, `ENOTEMPTY`)
+ * with referenced retry timers and bounded exponential backoff (`F10`, `F11`).
+ *
+ * Returns structured `{ removed, failedFiles, attempts, code, error }` by default
+ * and throws a redacted `CleanupDirectoryError` when `throwOnFailure: true`.
  */
 export async function cleanupDirectoryWithRetry(
   dirPath: string,
   options: CleanupDirectoryOptions = {}
-): Promise<void> {
+): Promise<CleanupDirectoryResult> {
   const maxAttempts = options.maxAttempts ?? 6;
   const initialDelayMs = options.initialDelayMs ?? 50;
   const maxDelayMs = options.maxDelayMs ?? 1_000;
   const backoffFactor = options.backoffFactor ?? 2;
-  const bestEffort = options.bestEffort === true;
+  const shouldThrow = options.throwOnFailure === true && options.bestEffort !== true;
   const rmFn =
     options.rmFn ??
     ((target: string, opts: { readonly recursive: boolean; readonly force: boolean }): Promise<void> =>
       rm(target, opts));
+  const rmFileFn =
+    options.rmFileFn ??
+    (options.rmFn !== undefined
+      ? (target: string, opts: { readonly force: boolean }): Promise<void> =>
+          rmFn(target, { recursive: false, force: opts.force })
+      : (target: string, opts: { readonly force: boolean }): Promise<void> =>
+          rm(target, opts));
   const sleepFn = options.sleepFn ?? defaultSleep;
 
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
@@ -850,27 +1141,80 @@ export async function cleanupDirectoryWithRetry(
     throw new RangeError("backoffFactor must be a finite number >= 1");
   }
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await rmFn(dirPath, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      const code = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
-      if (code === "ENOENT") {
-        return;
-      }
-      const retryable = code !== undefined && TRANSIENT_CLEANUP_CODES.has(code);
-      if (!retryable || attempt >= maxAttempts) {
-        if (bestEffort) {
-          return;
+  const failedFiles: string[] = [];
+  let firstPriorityCode: string | undefined;
+  let firstPriorityCause: Error | undefined;
+
+  if (options.priorityFiles !== undefined) {
+    for (const rawFile of options.priorityFiles) {
+      const targetFile = isAbsolute(rawFile) ? rawFile : join(dirPath, rawFile);
+      const outcome = await removeTargetWithRetry(
+        targetFile,
+        (target) => rmFileFn(target, { force: true }),
+        sleepFn,
+        maxAttempts,
+        initialDelayMs,
+        maxDelayMs,
+        backoffFactor
+      );
+      if (!outcome.removed) {
+        failedFiles.push(redactedFileLabel(rawFile));
+        if (firstPriorityCode === undefined) {
+          firstPriorityCode = outcome.code;
         }
-        throw error;
+        if (firstPriorityCause === undefined) {
+          firstPriorityCause = outcome.cause;
+        }
       }
-      const rawDelay = initialDelayMs * backoffFactor ** (attempt - 1);
-      const delayMs = Math.min(maxDelayMs, rawDelay);
-      await sleepFn(delayMs);
     }
   }
+
+  const dirOutcome = await removeTargetWithRetry(
+    dirPath,
+    (target) => rmFn(target, { recursive: true, force: true }),
+    sleepFn,
+    maxAttempts,
+    initialDelayMs,
+    maxDelayMs,
+    backoffFactor
+  );
+
+  if (dirOutcome.removed) {
+    return {
+      removed: true,
+      failedFiles: [],
+      attempts: dirOutcome.attempts
+    };
+  }
+
+  const effectiveCode = dirOutcome.code ?? firstPriorityCode;
+  const effectiveCause = dirOutcome.cause ?? firstPriorityCause;
+  const codeSuffix = effectiveCode !== undefined ? ` (${effectiveCode})` : "";
+  const filesSuffix =
+    failedFiles.length > 0
+      ? `; staged file(s) may remain: ${failedFiles.join(", ")}`
+      : "";
+  const cleanupError = new CleanupDirectoryError(
+    `Failed to remove temporary directory after ${dirOutcome.attempts} attempt(s)${codeSuffix}${filesSuffix}`,
+    {
+      ...(effectiveCode !== undefined ? { code: effectiveCode } : undefined),
+      failedFiles,
+      attempts: dirOutcome.attempts,
+      ...(effectiveCause !== undefined ? { cause: effectiveCause } : undefined)
+    }
+  );
+
+  if (shouldThrow) {
+    throw cleanupError;
+  }
+
+  return {
+    removed: false,
+    failedFiles,
+    attempts: dirOutcome.attempts,
+    ...(effectiveCode !== undefined ? { code: effectiveCode } : undefined),
+    error: cleanupError
+  };
 }
 
 const SHARED_OS_ENV_KEYS: readonly string[] = Object.freeze([
@@ -883,6 +1227,7 @@ const SHARED_OS_ENV_KEYS: readonly string[] = Object.freeze([
   "TMP",
   "TEMP",
   "LANG",
+  "LANGUAGE",
   "LC_ALL",
   "LC_CTYPE",
   "TZ",
@@ -890,15 +1235,22 @@ const SHARED_OS_ENV_KEYS: readonly string[] = Object.freeze([
   "XDG_DATA_HOME",
   "XDG_CONFIG_HOME",
   "XDG_CACHE_HOME",
+  "XDG_STATE_HOME",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "XAUTHORITY",
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",
   "HTTP_PROXY",
   "HTTPS_PROXY",
   "NO_PROXY",
+  "ALL_PROXY",
   "http_proxy",
   "https_proxy",
   "no_proxy",
+  "all_proxy",
   "NO_COLOR",
   "__CF_USER_TEXT_ENCODING",
   "SYSTEMROOT",
@@ -913,8 +1265,16 @@ const SHARED_OS_ENV_KEYS: readonly string[] = Object.freeze([
   "PROGRAMDATA",
   "ProgramFiles",
   "ProgramFiles(x86)",
+  "COMMONPROGRAMFILES",
+  "COMMONPROGRAMFILES(X86)",
+  "ALLUSERSPROFILE",
+  "PUBLIC",
   "NUMBER_OF_PROCESSORS",
   "OS",
+  "COMPUTERNAME",
+  "USERNAME",
+  "USERDOMAIN",
+  "USERDOMAIN_ROAMINGPROFILE",
   "PROCESSOR_ARCHITECTURE",
   "HOMEDRIVE",
   "HOMEPATH",
@@ -937,7 +1297,28 @@ export const WINDOWS_DAEMON_WMI_ENV_KEYS: readonly string[] = Object.freeze([
   "NODETOOL_GUEST_BUNDLE"
 ]);
 
-/** Environment variable allowlist for `nodetool-daemon` cold starts. */
+/**
+ * Runtime executable and asset path override variables that MUST hold validated
+ * absolute paths before being forwarded into child environments (`F16` / `ASTRA-10`).
+ */
+export const DAEMON_ABSOLUTE_PATH_ENV_KEYS: readonly string[] = Object.freeze([
+  "NODETOOL_SCHEDULER_PATH",
+  "NODETOOL_GRAPH_RUNNER_PATH",
+  "NODETOOL_GRAPH_RUNNER",
+  "NODETOOL_GUEST_BUNDLE",
+  "NODETOOL_DAEMON_PATH",
+  "NODETOOL_NODE",
+  "NT_SIDECAR_SCRIPT",
+  "NT_BUNDLED_BACKEND_DIR",
+  "NODETOOL_FFMPEG_PATH"
+]);
+
+/** Canonical uppercase set of runtime path override keys requiring absolute-path validation. */
+export const DAEMON_ABSOLUTE_PATH_ENV_KEY_SET: ReadonlySet<string> = new Set(
+  DAEMON_ABSOLUTE_PATH_ENV_KEYS.map((key) => key.toUpperCase())
+);
+
+/** Production environment variable allowlist for `nodetool-daemon` cold starts (`F16`). */
 export const DAEMON_COLD_START_ENV_KEYS: readonly string[] = Object.freeze([
   ...SHARED_OS_ENV_KEYS,
   "SECRETS_MASTER_KEY",
@@ -948,21 +1329,49 @@ export const DAEMON_COLD_START_ENV_KEYS: readonly string[] = Object.freeze([
   "ASSET_FOLDER",
   "STORAGE_PATH",
   "NODETOOL_DISABLE_TRIGGERS",
-  "NODETOOL_SCHEDULER_PATH",
-  "NODETOOL_GRAPH_RUNNER_PATH",
-  "NODETOOL_GUEST_BUNDLE",
-  "NODETOOL_NODE",
-  "NT_SIDECAR_SCRIPT",
-  "NT_BUNDLED_BACKEND_DIR",
-  "NODETOOL_FFMPEG_PATH",
-  "NODETOOL_LOG_LEVEL"
+  "NODETOOL_LOG_LEVEL",
+  ...DAEMON_ABSOLUTE_PATH_ENV_KEYS
+]);
+
+/** Canonical uppercase set of production daemon cold-start allowlist keys. */
+export const DAEMON_COLD_START_ENV_KEY_SET: ReadonlySet<string> = new Set(
+  DAEMON_COLD_START_ENV_KEYS.map((key) => key.toUpperCase())
+);
+
+/** Production environment variable prefixes allowed on `nodetool-daemon` cold starts. */
+export const DAEMON_COLD_START_ENV_PREFIXES: readonly string[] = Object.freeze(["LC_"]);
+
+/**
+ * Development, dynamic loader, sanitizer, and test-hook variables gated strictly
+ * behind `allowDevLoaderEnv: true` (default `false` in production, `F16` / `ASTRA-10`).
+ */
+export const DAEMON_DEV_LOADER_ENV_KEYS: readonly string[] = Object.freeze([
+  "LD_LIBRARY_PATH",
+  "DYLD_LIBRARY_PATH",
+  "DYLD_FALLBACK_LIBRARY_PATH",
+  "ASAN_OPTIONS",
+  "UBSAN_OPTIONS",
+  "LSAN_OPTIONS",
+  "TSAN_OPTIONS",
+  "MSAN_OPTIONS",
+  "ASAN_SYMBOLIZER_PATH",
+  "LLVM_SYMBOLIZER_PATH",
+  "NODETOOL_DAEMON_CRASH_RECOVERY_MARKER"
+]);
+
+/** Canonical uppercase set of dev/loader/sanitizer keys gated by `allowDevLoaderEnv`. */
+export const DAEMON_DEV_LOADER_ENV_KEY_SET: ReadonlySet<string> = new Set(
+  DAEMON_DEV_LOADER_ENV_KEYS.map((key) => key.toUpperCase())
+);
+
+/** Development and test prefixes gated strictly behind `allowDevLoaderEnv: true`. */
+export const DAEMON_DEV_LOADER_ENV_PREFIXES: readonly string[] = Object.freeze([
+  "NODETOOL_DAEMON_TEST_"
 ]);
 
 /** Environment variable allowlist for one-shot services (`nodetool-graph-runner`, `nodetool-realtime`). */
 export const ONE_SHOT_SERVICE_ENV_KEYS: readonly string[] = Object.freeze([
   ...SHARED_OS_ENV_KEYS,
-  "DISPLAY",
-  "WAYLAND_DISPLAY",
   "VK_ICD_FILENAMES",
   "VK_DRIVER_FILES",
   "MESA_GL_VERSION_OVERRIDE",
@@ -975,6 +1384,7 @@ export const ONE_SHOT_SERVICE_ENV_KEYS: readonly string[] = Object.freeze([
   "ASSET_FOLDER",
   "STORAGE_PATH",
   "NODETOOL_DAEMON",
+  "NODETOOL_DAEMON_NO_START",
   "NODETOOL_DAEMON_PATH",
   "NODETOOL_GRAPH_RUNNER_PATH",
   "NODETOOL_GUEST_BUNDLE",
@@ -990,6 +1400,7 @@ export const CHILD_TO_DAEMON_ENV_KEYS: readonly string[] = Object.freeze([
   ...SHARED_OS_ENV_KEYS,
   "NODETOOL_DATA_DIR",
   "NODETOOL_DAEMON",
+  "NODETOOL_DAEMON_NO_START",
   "NODETOOL_DAEMON_PATH",
   "NODETOOL_WORKSPACES_DIR",
   "PROJECTS_DIR",
@@ -1013,6 +1424,41 @@ export type ChildProcessEnv = Record<string, string>;
 /** Return true when `key` is a `NODETOOL_SIDECAR_*` credential or endpoint variable. */
 export function isSidecarCredentialEnvKey(key: string): boolean {
   return key.toUpperCase().startsWith("NODETOOL_SIDECAR_");
+}
+
+/** Return true when `key` is a dev/loader/sanitizer/test variable gated by `allowDevLoaderEnv`. */
+export function isDevLoaderEnvKey(key: string): boolean {
+  const upper = key.toUpperCase();
+  if (DAEMON_DEV_LOADER_ENV_KEY_SET.has(upper)) {
+    return true;
+  }
+  return DAEMON_DEV_LOADER_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+}
+
+/** Return true when `key` is a runtime executable or asset path override requiring absolute-path validation. */
+export function isDaemonAbsolutePathEnvKey(key: string): boolean {
+  return DAEMON_ABSOLUTE_PATH_ENV_KEY_SET.has(key.toUpperCase());
+}
+
+/**
+ * Return true when `value` is a validated absolute filesystem path for
+ * `platform` with no NUL bytes (rejecting relative paths and bare command names).
+ */
+export function isValidAbsoluteEnvPath(
+  value: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.includes("\0")) {
+    return false;
+  }
+  if (platform === "win32") {
+    return (
+      win32Path.isAbsolute(trimmed) &&
+      (/^[a-zA-Z]:[\\/]/.test(trimmed) || /^\\\\[^\\]+[\\/][^\\]+/.test(trimmed))
+    );
+  }
+  return posixPath.isAbsolute(trimmed);
 }
 
 function setEnvEntry(
@@ -1040,18 +1486,30 @@ function selectAllowedEnv(
   baseEnv: Readonly<Record<string, string | undefined>>,
   allowedKeys: readonly string[],
   allowExtraKeys: readonly string[] | undefined,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  options: {
+    readonly allowedPrefixes?: readonly string[];
+    readonly allowDevLoaderEnv?: boolean;
+    readonly validateAbsolutePaths?: boolean;
+  } = {}
 ): ChildProcessEnv {
   const caseInsensitive = platform === "win32";
+  const allowDevLoader = options.allowDevLoaderEnv === true;
+  const validatePaths = options.validateAbsolutePaths !== false;
+  const prefixes = options.allowedPrefixes ?? [];
   const allowSet = new Set<string>();
   for (const key of allowedKeys) {
     allowSet.add(caseInsensitive ? key.toLowerCase() : key);
   }
   if (allowExtraKeys !== undefined) {
     for (const key of allowExtraKeys) {
-      if (!isSidecarCredentialEnvKey(key)) {
-        allowSet.add(caseInsensitive ? key.toLowerCase() : key);
+      if (isSidecarCredentialEnvKey(key)) {
+        continue;
       }
+      if (!allowDevLoader && isDevLoaderEnvKey(key)) {
+        continue;
+      }
+      allowSet.add(caseInsensitive ? key.toLowerCase() : key);
     }
   }
   const entries = new Map<string, string>();
@@ -1060,9 +1518,23 @@ function selectAllowedEnv(
     if (value === undefined || isSidecarCredentialEnvKey(key)) {
       continue;
     }
-    const lookup = caseInsensitive ? key.toLowerCase() : key;
-    if (!allowSet.has(lookup)) {
+    if (!allowDevLoader && isDevLoaderEnvKey(key)) {
       continue;
+    }
+    const lookup = caseInsensitive ? key.toLowerCase() : key;
+    const matchedPrefix = prefixes.some((prefix) =>
+      caseInsensitive
+        ? lookup.startsWith(prefix.toLowerCase())
+        : key.startsWith(prefix)
+    );
+    if (!allowSet.has(lookup) && !matchedPrefix) {
+      continue;
+    }
+    if (validatePaths && isDaemonAbsolutePathEnvKey(key)) {
+      const trimmed = value.trim();
+      if (!isValidAbsoluteEnvPath(trimmed, platform)) {
+        continue;
+      }
     }
     if (caseInsensitive) {
       const previousKey = canonicalKeys.get(lookup);
@@ -1079,14 +1551,31 @@ function selectAllowedEnv(
 function applySafeOverrides(
   target: ChildProcessEnv,
   overrides: Readonly<Record<string, string | undefined>> | undefined,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  options: {
+    readonly allowDevLoaderEnv?: boolean;
+    readonly validateAbsolutePaths?: boolean;
+  } = {}
 ): void {
   if (overrides === undefined) {
     return;
   }
   const caseInsensitive = platform === "win32";
+  const allowDevLoader = options.allowDevLoaderEnv === true;
+  const validatePaths = options.validateAbsolutePaths !== false;
   for (const [key, value] of Object.entries(overrides)) {
     if (isSidecarCredentialEnvKey(key)) {
+      continue;
+    }
+    if (!allowDevLoader && isDevLoaderEnvKey(key)) {
+      continue;
+    }
+    if (validatePaths && isDaemonAbsolutePathEnvKey(key)) {
+      if (value === undefined || !isValidAbsoluteEnvPath(value, platform)) {
+        setEnvEntry(target, key, undefined, caseInsensitive);
+        continue;
+      }
+      setEnvEntry(target, key, value.trim(), caseInsensitive);
       continue;
     }
     setEnvEntry(target, key, value, caseInsensitive);
@@ -1097,8 +1586,15 @@ function applySafeOverrides(
 export interface DaemonColdStartEnvOptions {
   /** Parent environment to filter (defaults to `process.env`). */
   readonly baseEnv?: Readonly<Record<string, string | undefined>>;
-  /** Target platform for case-sensitivity handling (defaults to `process.platform`). */
+  /** Target platform for case-sensitivity and path validation (defaults to `process.platform`). */
   readonly platform?: NodeJS.Platform;
+  /**
+   * Permit dev/loader/sanitizer/test variables (`LD_LIBRARY_PATH`, `DYLD_*`,
+   * `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `LSAN_OPTIONS`, `TSAN_OPTIONS`,
+   * `NODETOOL_DAEMON_TEST_*`, `NODETOOL_DAEMON_CRASH_RECOVERY_MARKER`).
+   * Defaults to `false` in production (`F16` / `ASTRA-10`).
+   */
+  readonly allowDevLoaderEnv?: boolean;
   /** Additional non-sidecar env var names to copy from `baseEnv`. */
   readonly allowExtraKeys?: readonly string[];
   /** Explicit validated overrides applied after filtering (`NODETOOL_SIDECAR_*` always blocked). */
@@ -1106,22 +1602,43 @@ export interface DaemonColdStartEnvOptions {
 }
 
 /**
- * Construct a parent-filtered environment for cold-starting `nodetool-daemon`.
- * Preserves OS essentials, user/runtime paths, and `SECRETS_MASTER_KEY`, while
- * excluding arbitrary parent secrets and all `NODETOOL_SIDECAR_*` variables.
+ * Construct the canonical parent-filtered environment for cold-starting
+ * `nodetool-daemon` (`F16` / `D3`).
+ *
+ * Preserves OS/user/locale essentials, `SECRETS_MASTER_KEY`,
+ * `NODETOOL_DISABLE_TRIGGERS`, and validated absolute runtime path overrides
+ * (`NODETOOL_SCHEDULER_PATH`, `NODETOOL_GRAPH_RUNNER_PATH`,
+ * `NODETOOL_GUEST_BUNDLE`, etc., rejecting relative/bare paths). Strips all
+ * `NODETOOL_SIDECAR_*` (case-insensitive) and unrelated provider API keys, and
+ * gates dev/loader/sanitizer/test variables behind `allowDevLoaderEnv: true`.
  */
 export function buildDaemonColdStartEnv(
   options: DaemonColdStartEnvOptions = {}
 ): ChildProcessEnv {
   const platform = options.platform ?? process.platform;
   const baseEnv = options.baseEnv ?? process.env;
+  const allowDevLoader = options.allowDevLoaderEnv === true;
+  const allowedKeys = allowDevLoader
+    ? [...DAEMON_COLD_START_ENV_KEYS, ...DAEMON_DEV_LOADER_ENV_KEYS]
+    : DAEMON_COLD_START_ENV_KEYS;
+  const allowedPrefixes = allowDevLoader
+    ? [...DAEMON_COLD_START_ENV_PREFIXES, ...DAEMON_DEV_LOADER_ENV_PREFIXES]
+    : DAEMON_COLD_START_ENV_PREFIXES;
   const env = selectAllowedEnv(
     baseEnv,
-    DAEMON_COLD_START_ENV_KEYS,
+    allowedKeys,
     options.allowExtraKeys,
-    platform
+    platform,
+    {
+      allowedPrefixes,
+      allowDevLoaderEnv: allowDevLoader,
+      validateAbsolutePaths: true
+    }
   );
-  applySafeOverrides(env, options.overrides, platform);
+  applySafeOverrides(env, options.overrides, platform, {
+    allowDevLoaderEnv: allowDevLoader,
+    validateAbsolutePaths: true
+  });
   return env;
 }
 
@@ -1139,14 +1656,15 @@ export interface OneShotServiceEnvOptions {
   readonly sidecarToken?: string;
   /** Explicitly granted provider sidecar URL for this job only. */
   readonly sidecarUrl?: string;
-  /** Explicit Node.js runtime path passed via `NODETOOL_NODE`. */
+  /** Explicit validated absolute Node.js runtime path passed via `NODETOOL_NODE`. */
   readonly nodeBinary?: string;
 }
 
 /**
  * Construct a narrow parent-filtered environment for one-shot native services
  * (`nodetool-graph-runner`, `nodetool-realtime`). Excludes `SECRETS_MASTER_KEY`,
- * ambient provider keys, and inherited `NODETOOL_SIDECAR_*` variables unless
+ * `NODETOOL_DISABLE_TRIGGERS`, `NODETOOL_SCHEDULER_PATH`, ambient provider keys,
+ * dev/loader variables, and inherited `NODETOOL_SIDECAR_*` variables unless
  * explicitly granted for this job via `sidecarToken` / `sidecarUrl`.
  */
 export function buildOneShotServiceEnv(
@@ -1159,10 +1677,21 @@ export function buildOneShotServiceEnv(
     baseEnv,
     ONE_SHOT_SERVICE_ENV_KEYS,
     options.allowExtraKeys,
-    platform
+    platform,
+    {
+      allowedPrefixes: DAEMON_COLD_START_ENV_PREFIXES,
+      allowDevLoaderEnv: false,
+      validateAbsolutePaths: true
+    }
   );
-  applySafeOverrides(env, options.overrides, platform);
-  if (options.nodeBinary !== undefined && options.nodeBinary.trim().length > 0) {
+  applySafeOverrides(env, options.overrides, platform, {
+    allowDevLoaderEnv: false,
+    validateAbsolutePaths: true
+  });
+  if (
+    options.nodeBinary !== undefined &&
+    isValidAbsoluteEnvPath(options.nodeBinary, platform)
+  ) {
     setEnvEntry(env, "NODETOOL_NODE", options.nodeBinary.trim(), caseInsensitive);
   }
   if (options.sidecarToken !== undefined && options.sidecarToken.length > 0) {
@@ -1184,9 +1713,9 @@ export interface ChildToDaemonEnvOptions {
   readonly disableDaemon?: boolean;
   /** Allow `SECRETS_MASTER_KEY` when this child is authorized to cold-start the daemon (default `false`). */
   readonly includeMasterKey?: boolean;
-  /** Explicit validated `NODETOOL_DAEMON_PATH` to pass when daemon mode is active. */
+  /** Explicit validated absolute `NODETOOL_DAEMON_PATH` to pass when daemon mode is active. */
   readonly daemonPath?: string;
-  /** Explicit Node.js runtime path passed via `NODETOOL_NODE`. */
+  /** Explicit validated absolute Node.js runtime path passed via `NODETOOL_NODE`. */
   readonly nodeBinary?: string;
   /** Additional non-sidecar env var names to copy from `baseEnv`. */
   readonly allowExtraKeys?: readonly string[];
@@ -1196,9 +1725,10 @@ export interface ChildToDaemonEnvOptions {
 
 /**
  * Construct a parent-filtered environment for child processes that talk to
- * `nodetool-daemon`. Excludes all `NODETOOL_SIDECAR_*` credentials and
- * arbitrary parent secrets, and clears `NODETOOL_DAEMON_PATH` whenever daemon
- * mode is disabled (`disableDaemon`, `NODETOOL_DAEMON=0`, or `DATABASE_URL`).
+ * `nodetool-daemon`. Excludes all `NODETOOL_SIDECAR_*` credentials, dev/loader
+ * variables, and arbitrary parent secrets, validates runtime path overrides as
+ * absolute, and clears `NODETOOL_DAEMON_PATH` whenever daemon mode is disabled
+ * (`disableDaemon`, `NODETOOL_DAEMON=0`, or `DATABASE_URL`).
  */
 export function buildChildToDaemonEnv(
   options: ChildToDaemonEnvOptions = {}
@@ -1209,10 +1739,20 @@ export function buildChildToDaemonEnv(
   const extraKeys = options.includeMasterKey
     ? [...(options.allowExtraKeys ?? []), "SECRETS_MASTER_KEY"]
     : options.allowExtraKeys;
-  const env = selectAllowedEnv(baseEnv, CHILD_TO_DAEMON_ENV_KEYS, extraKeys, platform);
-  applySafeOverrides(env, options.overrides, platform);
+  const env = selectAllowedEnv(baseEnv, CHILD_TO_DAEMON_ENV_KEYS, extraKeys, platform, {
+    allowedPrefixes: DAEMON_COLD_START_ENV_PREFIXES,
+    allowDevLoaderEnv: false,
+    validateAbsolutePaths: true
+  });
+  applySafeOverrides(env, options.overrides, platform, {
+    allowDevLoaderEnv: false,
+    validateAbsolutePaths: true
+  });
 
-  if (options.nodeBinary !== undefined && options.nodeBinary.trim().length > 0) {
+  if (
+    options.nodeBinary !== undefined &&
+    isValidAbsoluteEnvPath(options.nodeBinary, platform)
+  ) {
     setEnvEntry(env, "NODETOOL_NODE", options.nodeBinary.trim(), caseInsensitive);
   }
 
@@ -1225,7 +1765,10 @@ export function buildChildToDaemonEnv(
   if (daemonDisabled) {
     setEnvEntry(env, "NODETOOL_DAEMON", "0", caseInsensitive);
     setEnvEntry(env, "NODETOOL_DAEMON_PATH", undefined, caseInsensitive);
-  } else if (options.daemonPath !== undefined && options.daemonPath.trim().length > 0) {
+  } else if (
+    options.daemonPath !== undefined &&
+    isValidAbsoluteEnvPath(options.daemonPath, platform)
+  ) {
     setEnvEntry(env, "NODETOOL_DAEMON_PATH", options.daemonPath.trim(), caseInsensitive);
   }
 

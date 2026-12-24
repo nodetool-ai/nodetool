@@ -7,8 +7,9 @@ catalog, binary locator, and one-shot process runner primitives.
 
 | Subpath | Runtime | Contents |
 |---|---|---|
-| `@nodetool-ai/native-services/catalog` | Browser and Node (zero `node:` imports) | Static `catalog.json` import, family/service metadata, target helpers |
-| `@nodetool-ai/native-services/locator` | Node | Per-service binary and companion-asset resolution (`ResolvedService`), host-anchored npm package lookup, `resolveSidecarNode()` |
+| `@nodetool-ai/native-services/catalog` | Browser and Node (zero `node:` imports) | Static `catalog.json` import, family/service metadata, stage protocol versions, target helpers |
+| `@nodetool-ai/native-services/backend-selection` | Browser and Node (zero `node:` imports) | Pure backend-selection rules shared across `websocket`, `cli-local`, `cli`, and diagnostics |
+| `@nodetool-ai/native-services/locator` | Node | Per-service binary and companion-asset resolution (`ResolvedService`), host-anchor metadata, `resolveSidecarNode()` |
 | `@nodetool-ai/native-services/process` | Node | `clampTimeoutMs`, `BoundedUtf8Buffer`, `runOneShotProcess`, `startOneShotProcess`, `cleanupDirectoryWithRetry`, and per-service environment allowlist builders |
 | `@nodetool-ai/native-services/catalog.json` | JSON | Declarative inventory read by both TypeScript and release scripts |
 
