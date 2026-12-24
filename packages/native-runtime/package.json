@@ -23,6 +23,7 @@
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
+    "@nodetool-ai/daemon-client": "*",
     "@nodetool-ai/native-services": "*"
   },
   "devDependencies": {

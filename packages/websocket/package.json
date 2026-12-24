@@ -81,6 +81,7 @@
     "@nodetool-ai/pack-core": "*"
   },
   "devDependencies": {
+    "@nodetool-ai/service-runtime": "*",
     "@types/node": "^22.0.0",
     "jose": "^6.2.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -165,13 +166,14 @@
     "api",
     "realtime"
   ],
-  "optionalDependencies": {
-    "@nodetool-ai/service-runtime": "*"
-  },
   "peerDependencies": {
+    "@nodetool-ai/service-runtime": "*",
     "sharp": "^0.35.3"
   },
   "peerDependenciesMeta": {
+    "@nodetool-ai/service-runtime": {
+      "optional": true
+    },
     "sharp": {
       "optional": true
     }

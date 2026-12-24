@@ -591,6 +591,20 @@ async function waitForFile(path: string, timeoutMs = 5_000): Promise<string> {
   throw new Error(`Timed out waiting for file: ${path}`);
 }
 
+const FAKE_RT_TEST_ENV_KEYS: readonly string[] = [
+  "FAKE_RT_MODE",
+  "FAKE_RT_IMAGE_FRAMES",
+  "FAKE_RT_ARGS_FILE",
+  "FAKE_RT_PID_FILE",
+  "FAKE_RT_READY_FILE",
+  "FAKE_RT_SIGTERM_FILE",
+  "FAKE_RT_PLAN_PATH_FILE",
+  "FAKE_RT_OUT_REPEAT",
+  "FAKE_RT_ERR_REPEAT",
+  "FAKE_RT_LEAK_GRANDCHILD_MS",
+  "FAKE_RT_GRANDCHILD_PID_FILE"
+];
+
 describe("nodetool-realtime execution helpers", () => {
   it("resolves via @nodetool-ai/daemon-<target>, stages plan + byte slots, and reads manifest/WAV/frames", async () => {
     const { pkgDir, binaryPath } = createFakeRealtimePackage();
@@ -613,6 +627,7 @@ describe("nodetool-realtime execution helpers", () => {
       fps: "60",
       slots: { "sample.in": pcmBytes },
       env: { ...process.env, FAKE_RT_IMAGE_FRAMES: "2" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS,
       binaryOptions: {
         env: {},
         execPath: "/nonexistent/node",
@@ -654,7 +669,8 @@ describe("nodetool-realtime execution helpers", () => {
       binaryPath,
       plan: compiled.plan,
       outputDir: join(work, "diag"),
-      env: { ...process.env, FAKE_RT_MODE: "diag" }
+      env: { ...process.env, FAKE_RT_MODE: "diag" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(diagResult.ok).toBe(false);
     if (!diagResult.ok) {
@@ -670,7 +686,8 @@ describe("nodetool-realtime execution helpers", () => {
       binaryPath,
       plan: compiled.plan,
       outputDir: join(work, "cli"),
-      env: { ...process.env, FAKE_RT_MODE: "cli-error" }
+      env: { ...process.env, FAKE_RT_MODE: "cli-error" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(cliResult.ok).toBe(false);
     if (!cliResult.ok) {
@@ -697,7 +714,8 @@ describe("nodetool-realtime execution helpers", () => {
     const bad = await checkRealtimePlan({
       binaryPath,
       plan: compiled.plan,
-      env: { ...process.env, FAKE_RT_MODE: "diag" }
+      env: { ...process.env, FAKE_RT_MODE: "diag" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(bad.ok).toBe(false);
     if (!bad.ok) {
@@ -756,7 +774,8 @@ describe("nodetool-realtime execution helpers", () => {
       plan: compiled.plan,
       profile: "gpu",
       seconds: 0.5,
-      env: { ...process.env, FAKE_RT_MODE: "bench-error" }
+      env: { ...process.env, FAKE_RT_MODE: "bench-error" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(errored.ok).toBe(false);
     if (!errored.ok) {
@@ -789,7 +808,8 @@ describe("nodetool-realtime execution helpers", () => {
       outputDir: "render",
       catalogPath: "catalog.json",
       slots: { "sample.in": "slot.bin" },
-      env: { ...process.env, FAKE_RT_ARGS_FILE: argsFile }
+      env: { ...process.env, FAKE_RT_ARGS_FILE: argsFile },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
 
     expect(result.ok).toBe(true);
@@ -1042,7 +1062,8 @@ describe("nodetool-realtime execution helpers", () => {
         FAKE_RT_MODE: "hang",
         FAKE_RT_PID_FILE: abortPidFile,
         FAKE_RT_READY_FILE: abortReadyFile
-      }
+      },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     void abortPromise.catch(() => {});
     const abortPid = Number(await waitForFile(abortReadyFile));
@@ -1078,7 +1099,8 @@ describe("nodetool-realtime execution helpers", () => {
           FAKE_RT_MODE: "hang",
           FAKE_RT_PID_FILE: timeoutPidFile,
           FAKE_RT_READY_FILE: timeoutReadyFile
-        }
+        },
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       });
       void timeoutPromise.catch(() => {});
       const timeoutPid = Number(await waitForFile(timeoutReadyFile));
@@ -1098,7 +1120,8 @@ describe("nodetool-realtime execution helpers", () => {
         binaryPath,
         plan: compiled.plan,
         timeoutMs: 150,
-        env: { ...process.env, FAKE_RT_MODE: "hang" }
+        env: { ...process.env, FAKE_RT_MODE: "hang" },
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       })
     ).rejects.toMatchObject({ code: "ETIMEDOUT" });
 
@@ -1139,7 +1162,8 @@ describe("nodetool-realtime execution helpers", () => {
           FAKE_RT_READY_FILE: abortReadyFile,
           FAKE_RT_SIGTERM_FILE: abortSigtermFile,
           FAKE_RT_PLAN_PATH_FILE: planPathFile
-        }
+        },
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       });
       void abortPromise.catch(() => {});
 
@@ -1190,7 +1214,8 @@ describe("nodetool-realtime execution helpers", () => {
             FAKE_RT_READY_FILE: timeoutReadyFile,
             FAKE_RT_SIGTERM_FILE: timeoutSigtermFile,
             FAKE_RT_PLAN_PATH_FILE: timeoutPlanFile
-          }
+          },
+          allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
         });
         void timeoutPromise.catch(() => {});
         const timeoutPid = Number(await waitForFile(timeoutReadyFile));
@@ -1226,7 +1251,8 @@ describe("nodetool-realtime execution helpers", () => {
       outputDir: join(work, "capped"),
       maxStdoutBytes: 63,
       maxStderrBytes: 47,
-      env: { ...process.env, FAKE_RT_MODE: "flood-output" }
+      env: { ...process.env, FAKE_RT_MODE: "flood-output" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(capped.ok).toBe(false);
     expect(Buffer.byteLength(capped.stdout, "utf8")).toBeLessThanOrEqual(63);
@@ -1244,7 +1270,8 @@ describe("nodetool-realtime execution helpers", () => {
       plan: compiled.plan,
       maxStdoutBytes: 0,
       maxStderrBytes: 0,
-      env: { ...process.env, FAKE_RT_MODE: "flood-output" }
+      env: { ...process.env, FAKE_RT_MODE: "flood-output" },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(zeroCapped.ok).toBe(false);
     expect(zeroCapped.stdout).toBe("");
@@ -1259,7 +1286,8 @@ describe("nodetool-realtime execution helpers", () => {
         FAKE_RT_MODE: "flood-output",
         FAKE_RT_OUT_REPEAT: String(300_000),
         FAKE_RT_ERR_REPEAT: String(150_000)
-      }
+      },
+      allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
     });
     expect(defaultCapped.ok).toBe(false);
     expect(Buffer.byteLength(defaultCapped.stdout, "utf8")).toBeLessThanOrEqual(1024 * 1024);
@@ -1417,7 +1445,8 @@ describe("nodetool-realtime execution helpers", () => {
         nullGpu: true,
         budget: { audio: { meanRenderMs: 1.5 } },
         pipeCloseGraceMs: 150,
-        env: leakEnv("bench-pass")
+        env: leakEnv("bench-pass"),
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       });
       const passElapsed = Date.now() - passStart;
       recordGrandchildPid("bench-pass");
@@ -1440,7 +1469,8 @@ describe("nodetool-realtime execution helpers", () => {
         nullGpu: true,
         budget: { audio: { meanRenderMs: 0.01 } },
         pipeCloseGraceMs: 150,
-        env: leakEnv("bench-miss")
+        env: leakEnv("bench-miss"),
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       });
       const missElapsed = Date.now() - missStart;
       recordGrandchildPid("bench-miss");
@@ -1461,7 +1491,8 @@ describe("nodetool-realtime execution helpers", () => {
         profile: "gpu",
         seconds: 0.5,
         pipeCloseGraceMs: 150,
-        env: leakEnv("bench-err", { FAKE_RT_MODE: "bench-error" })
+        env: leakEnv("bench-err", { FAKE_RT_MODE: "bench-error" }),
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       });
       const errElapsed = Date.now() - errStart;
       recordGrandchildPid("bench-err");
@@ -1479,7 +1510,8 @@ describe("nodetool-realtime execution helpers", () => {
         binaryPath,
         plan: compiled.plan,
         pipeCloseGraceMs: 150,
-        env: leakEnv("offline-diag", { FAKE_RT_MODE: "diag" })
+        env: leakEnv("offline-diag", { FAKE_RT_MODE: "diag" }),
+        allowEnvKeys: FAKE_RT_TEST_ENV_KEYS
       });
       const diagElapsed = Date.now() - diagStart;
       recordGrandchildPid("offline-diag");
@@ -1517,6 +1549,147 @@ describe("nodetool-realtime execution helpers", () => {
           process.kill(pid, "SIGKILL");
         } catch {
           // Ignore if already exited.
+        }
+      }
+    }
+  });
+
+  it("PR3: isolates nodetool-realtime child env from provider keys, master key, and sidecar credentials", async () => {
+    const compiled = compileRealtimeGraph(audioFixture());
+    expect(compiled.status).toBe("ok");
+    if (compiled.status !== "ok") {
+      return;
+    }
+
+    const work = makeTempDir("nodetool-rt-env-iso-");
+    const envDumpFile = join(work, "child-env.json");
+    const binDir = join(work, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const scriptPath = join(binDir, "env-probe.mjs");
+    const probeBinary = join(
+      binDir,
+      process.platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime"
+    );
+    const probeScript = `import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+writeFileSync(${JSON.stringify(envDumpFile)}, JSON.stringify(process.env), "utf8");
+const args = process.argv.slice(2);
+if (args[0] === "live" && args[1] === "bench") {
+  process.stdout.write(JSON.stringify({
+    profile: "idle",
+    seconds: 0.5,
+    audio: {
+      quanta: 1, renderedQuanta: 1, meanRenderMs: 0.1, maxRenderMs: 0.1, p999RenderMs: 0.1,
+      quantaOverBudget: 0, longestOverBudgetRun: 0, underruns: 0, missingFrames: 0,
+      minRingFillFrames: 256, devicePeriodFrames: 256, nonFiniteSamples: 0, planSwaps: 1
+    },
+    frames: {
+      adapter: "null", targetFps: 60, framesRendered: 1, missedRefreshes: 0,
+      visualClockCorrections: 0, meanIntervalMs: 16.6, p999IntervalMs: 16.6, maxIntervalMs: 16.6,
+      measuredRefreshPeriodMs: 16.6, batchUnitsSubmitted: 0, batchUnitsCompleted: 0,
+      maxBatchesAheadOfFrame: 0, renderScale: 1, scaleStepDowns: 0, scaleStepUps: 0,
+      pollCycles: 1, deviceLost: false
+    },
+    worker: { stalls: 0, planUpdates: 0 }
+  }) + "\\n");
+  process.exit(0);
+}
+const outIdx = args.indexOf("--out");
+const outDir = args[outIdx + 1];
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, "audio.wav"), Buffer.alloc(58));
+writeFileSync(join(outDir, "manifest.json"), JSON.stringify({
+  schemaVersion: 1, mode: "offline-audio", duration: "0.01", fps: "60",
+  sampleRate: 48000, channels: 2, samples: 0, controlFrames: 1,
+  imageFrames: 0, quanta: 1, sanitizedSamples: 0, audioFiles: ["audio.wav"]
+}));
+process.exit(0);
+`;
+    writeFileSync(scriptPath, probeScript, "utf8");
+    if (process.platform === "win32") {
+      writeFileSync(probeBinary, "", "utf8");
+      fakeCmdScripts.set(probeBinary, scriptPath);
+    } else {
+      writeFileSync(probeBinary, `#!/usr/bin/env node\n${probeScript}`, "utf8");
+      chmodSync(probeBinary, 0o755);
+    }
+
+    const pollutedParentVars: Record<string, string> = {
+      OPENAI_API_KEY: "sk-rt-openai-secret",
+      ANTHROPIC_API_KEY: "sk-rt-anthropic-secret",
+      FAL_KEY: "fal-rt-secret",
+      SECRETS_MASTER_KEY: "master-rt-secret",
+      DATABASE_URL: "postgres://user:pass@localhost/nodetool",
+      NODETOOL_SIDECAR_TOKEN: "sidecar-rt-token-secret",
+      NODETOOL_SIDECAR_URL: "http://127.0.0.1:41234",
+      WGPU_BACKEND: "vulkan",
+      VK_ICD_FILENAMES: "/usr/share/vulkan/icd.d/lvp_icd.json",
+      RUST_LOG: "warn",
+      NODETOOL_LOG_LEVEL: "info"
+    };
+    const saved = new Map<string, string | undefined>();
+    for (const [key, value] of Object.entries(pollutedParentVars)) {
+      saved.set(key, process.env[key]);
+      process.env[key] = value;
+    }
+
+    const assertIsolatedEnv = (captured: Record<string, string>): void => {
+      expect(captured["WGPU_BACKEND"]).toBe("vulkan");
+      expect(captured["VK_ICD_FILENAMES"]).toBe("/usr/share/vulkan/icd.d/lvp_icd.json");
+      expect(captured["RUST_LOG"]).toBe("warn");
+      expect(captured["NODETOOL_LOG_LEVEL"]).toBe("info");
+      expect(captured["OPENAI_API_KEY"]).toBeUndefined();
+      expect(captured["ANTHROPIC_API_KEY"]).toBeUndefined();
+      expect(captured["FAL_KEY"]).toBeUndefined();
+      expect(captured["SECRETS_MASTER_KEY"]).toBeUndefined();
+      expect(captured["DATABASE_URL"]).toBeUndefined();
+      expect(captured["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+      expect(captured["NODETOOL_SIDECAR_URL"]).toBeUndefined();
+    };
+
+    try {
+      // 1. Default ambient process.env on runRealtimeOffline
+      const offline = await runRealtimeOffline({
+        binaryPath: probeBinary,
+        plan: compiled.plan,
+        outputDir: join(work, "offline-out")
+      });
+      expect(offline.ok).toBe(true);
+      assertIsolatedEnv(JSON.parse(readFileSync(envDumpFile, "utf8")) as Record<string, string>);
+
+      // 2. Default ambient process.env on checkRealtimePlan
+      const checked = await checkRealtimePlan({
+        binaryPath: probeBinary,
+        plan: compiled.plan
+      });
+      expect(checked.ok).toBe(true);
+      assertIsolatedEnv(JSON.parse(readFileSync(envDumpFile, "utf8")) as Record<string, string>);
+
+      // 3. Explicit caller-supplied polluted env + attempted sidecar allowEnvKeys bypass on runRealtimeBench
+      const benched = await runRealtimeBench({
+        binaryPath: probeBinary,
+        plan: compiled.plan,
+        profile: "idle",
+        seconds: 0.5,
+        env: {
+          ...process.env,
+          OPENAI_API_KEY: "sk-override-secret",
+          ANTHROPIC_API_KEY: "sk-ant-override-secret",
+          NODETOOL_SIDECAR_TOKEN: "override-sidecar-secret",
+          CUSTOM_ALLOWED_VAR: "allowed-value"
+        },
+        allowEnvKeys: ["CUSTOM_ALLOWED_VAR", "NODETOOL_SIDECAR_TOKEN", "NODETOOL_SIDECAR_URL"]
+      });
+      expect(benched.ok).toBe(true);
+      const benchEnv = JSON.parse(readFileSync(envDumpFile, "utf8")) as Record<string, string>;
+      assertIsolatedEnv(benchEnv);
+      expect(benchEnv["CUSTOM_ALLOWED_VAR"]).toBe("allowed-value");
+    } finally {
+      for (const [key, prev] of saved) {
+        if (prev === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = prev;
         }
       }
     }
