@@ -350,6 +350,23 @@ export interface DocumentSessionHandle<
   release(): Promise<void>;
 }
 
+/** Exit status delivered once a document service child process actually terminates. */
+export interface DocumentServiceExitInfo {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
+/**
+ * Error shape thrown by {@link openDocument}, {@link openSharedDocument}, or
+ * `handle.release()` when child termination could not be confirmed before returning.
+ */
+export interface UnconfirmedDocumentServiceTerminationError extends Error {
+  readonly terminationUnconfirmed: true;
+  readonly terminationError: Error;
+  readonly startupError?: unknown;
+  readonly exitConfirmed: Promise<DocumentServiceExitInfo>;
+}
+
 /** Minimum project row shape confirmed by {@link saveToProject}. */
 export interface ProjectRowRef {
   readonly id: string;

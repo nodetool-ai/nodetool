@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1826,5 +1826,170 @@ describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
     expect(exitResult, `stderr: ${stderr}`).toEqual({ code: 0, signal: null });
     expect(JSON.parse(stdout.trim())).toEqual({ ok: true, attempts: 2 });
     expect(existsSync(targetDir)).toBe(false);
+  });
+
+  it("ASTRA2-10: restricts priorityFiles to contained relative paths and rejects absolute, escaping, and symlink-parent paths", async () => {
+    const outer = await makeTempDir("native-runtime-priority-outer-");
+    const stagingDir = join(outer, "staging");
+    const outsideDir = join(outer, "outside");
+    await mkdir(stagingDir, { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+
+    const outsideAbsTarget = join(outsideDir, "abs-target.txt");
+    const outsideRelTarget = join(outer, "escape-target.txt");
+    const outsideSymlinkTarget = join(outsideDir, "symlink-target.txt");
+    await writeFile(outsideAbsTarget, "keep-abs", "utf8");
+    await writeFile(outsideRelTarget, "keep-rel", "utf8");
+    await writeFile(outsideSymlinkTarget, "keep-symlink", "utf8");
+    await writeFile(join(stagingDir, "inside.txt"), "inside", "utf8");
+
+    const removeSpy = vi.fn(async () => {});
+
+    // 1. Absolute paths (POSIX & Windows), drive-relative, empty, NUL, and '.' rejected without touching targets.
+    for (const invalidPath of [
+      outsideAbsTarget,
+      "/etc/passwd",
+      "C:\\Windows\\secret.json",
+      "C:/Windows/secret.json",
+      "C:relative.json",
+      "\\\\server\\share\\secret.json",
+      "",
+      "   ",
+      "secrets\0.json",
+      ".",
+      "./inside.txt",
+      "nested/",
+      "nested//file.txt"
+    ]) {
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: [invalidPath],
+          removeFile: removeSpy,
+          remove: removeSpy
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+    }
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(existsSync(outsideAbsTarget)).toBe(true);
+    expect(await readFile(outsideAbsTarget, "utf8")).toBe("keep-abs");
+
+    // 2. Parent traversal escaping staging dir rejected without touching targets.
+    for (const traversalPath of [
+      "../escape-target.txt",
+      "..\\escape-target.txt",
+      "sub/../../escape-target.txt",
+      "sub/../inside.txt",
+      ".."
+    ]) {
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: [traversalPath],
+          removeFile: removeSpy,
+          remove: removeSpy
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+    }
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(existsSync(outsideRelTarget)).toBe(true);
+    expect(await readFile(outsideRelTarget, "utf8")).toBe("keep-rel");
+
+    // 3. Intermediate symlinked parent directory inside staging dir (and symlinked staging dir itself) rejected.
+    if (process.platform !== "win32") {
+      const linkedParent = join(stagingDir, "linked-parent");
+      await symlink(outsideDir, linkedParent);
+
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: ["linked-parent/symlink-target.txt"]
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+
+      const realSub = join(stagingDir, "real-sub");
+      await mkdir(realSub, { recursive: true });
+      await symlink(outsideDir, join(realSub, "nested-link"));
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: ["real-sub/nested-link/symlink-target.txt"]
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+
+      const symlinkStaging = join(outer, "symlink-staging");
+      await symlink(outsideDir, symlinkStaging);
+      await expect(
+        cleanupTempDir(`${symlinkStaging}/`, {
+          priorityFiles: ["symlink-target.txt"]
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+    }
+
+    // 4. Valid relative paths strictly contained inside staging dir (including nested real dir) succeed.
+    const validStaging = join(outer, "valid-staging");
+    const nestedReal = join(validStaging, "nested");
+    await mkdir(nestedReal, { recursive: true });
+    await writeFile(join(validStaging, "secrets.json"), JSON.stringify({ TOKEN: "secret" }), "utf8");
+    await writeFile(join(nestedReal, "extra.json"), "extra", "utf8");
+
+    const removedOrder: string[] = [];
+    const ok = await cleanupTempDir(validStaging, {
+      priorityFiles: ["secrets.json", "nested/extra.json"],
+      removeFile: async (target) => {
+        removedOrder.push(target);
+        await rm(target, { force: true });
+      },
+      remove: async (target) => {
+        removedOrder.push(target);
+        await rm(target, { recursive: true, force: true });
+      }
+    });
+    expect(ok).toBe(true);
+    expect(removedOrder).toEqual([
+      join(validStaging, "secrets.json"),
+      join(validStaging, "nested", "extra.json"),
+      validStaging
+    ]);
+    expect(existsSync(validStaging)).toBe(false);
+
+    // 5. runGraph rejects out-of-tree priorityFiles up front and still cleans default staged secrets.json cleanly.
+    const okStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { ok: [true] } }
+      }) + "\\n");
+    `);
+    await expect(
+      runGraph({
+        binary: okStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: "secret" },
+        noDaemon: true,
+        cleanupOptions: { priorityFiles: [outsideAbsTarget] }
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    await expect(
+      runGraph({
+        binary: okStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: "secret" },
+        noDaemon: true,
+        cleanupOptions: { priorityFiles: ["../escape-target.txt"] }
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    expect(existsSync(outsideAbsTarget)).toBe(true);
+    expect(existsSync(outsideRelTarget)).toBe(true);
+
+    const runResult = await runGraph({
+      binary: okStub.runner,
+      graph: { nodes: [], edges: [] },
+      secrets: { API_KEY: "secret" },
+      noDaemon: true
+    });
+    expect(runResult.status).toBe("completed");
   });
 });
