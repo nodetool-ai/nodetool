@@ -1,15 +1,20 @@
 export {
   DOCUMENT_SERVICE_EXECUTABLE_NAME,
   DOCUMENT_SERVICE_PROTOCOL_VERSION,
-  GRAPH_RUNNER_EXECUTABLE_NAME,
-  SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
   documentServiceBinary,
+  GRAPH_RUNNER_EXECUTABLE_NAME,
   graphRunnerBinary,
   graphRunnerGuestBundle,
   isSupportedNativeRuntimePlatform,
   nativeRuntimePackageDir,
   nativeRuntimePlatformPackageName,
-  type NativeRuntimeBinaryOptions
+  resolveDocumentService,
+  resolveGraphRunnerService,
+  SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
+  type NativeRuntimeBinaryOptions,
+  type ResolvedService,
+  type ResolveNativeRuntimeServiceOptions,
+  type ResolveServiceOptions
 } from "./locator.js";
 
 export {
@@ -21,6 +26,7 @@ export {
   parseGraphRunnerLine,
   parseGraphRunnerOutput,
   resolveGraphRunnerRuntime,
+  resolveGraphRunnerSidecarNodeEnv,
   runGraph,
   startGraphRun,
   summarizeGraphRunnerMessages,
@@ -42,6 +48,7 @@ export {
   type GraphRunnerRunOptions,
   type GraphRunnerRunResult,
   type GraphRunnerRuntimePaths,
+  type GraphRunnerSidecarNodeEnv,
   type GraphRunnerTriggerEvent,
   type JobUpdateMessage,
   type NodeProgressMessage,

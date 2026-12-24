@@ -14,8 +14,10 @@ import {
   mcpRelayPlatformPackageName,
   readNativeRelayEntry,
   relayCandidates,
+  relayProcessEnv,
   removeNativeRelayEntry,
   resolveRelay,
+  resolveRelayService,
   writeNativeRelayEntry
 } from "../src/commands/timeline-relay.js";
 
@@ -717,5 +719,84 @@ describe("nodetool-mcp install --node-editor", () => {
     expect(await run(["install", "--timeline", "--node-editor", "--claude", "--no-verify"])).toBe(1);
     expect(await run(["status", "--timeline", "--node-editor"])).toBe(1);
     expect(await run(["uninstall", "--timeline", "--node-editor", "--claude"])).toBe(1);
+  });
+});
+
+describe("resolveRelayService and relayProcessEnv", () => {
+  it("exposes typed ResolvedService diagnostics including ephemeral_cache_excluded", () => {
+    const ephemeralDir = join(
+      home,
+      ".npm",
+      "_npx",
+      "deadbeef",
+      "node_modules",
+      "@nodetool-ai",
+      "daemon-linux-x64"
+    );
+    writeFakeExecutable(join(ephemeralDir, "bin", "nodetool-mcp-relay"));
+    expect(
+      resolveRelayService({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => ephemeralDir
+      })
+    ).toMatchObject({
+      status: "unavailable",
+      service: "nodetool-mcp-relay",
+      reason: "ephemeral_cache_excluded"
+    });
+  });
+
+  it("populates NODETOOL_NODE via resolveSidecarNode without passing Electron without ELECTRON_RUN_AS_NODE=1", () => {
+    const nodeEnv = relayProcessEnv(
+      { PATH: "/usr/bin" },
+      {
+        platform: "linux",
+        execPath: "/usr/local/bin/node",
+        versions: { node: "24.0.0" },
+        isExecutable: (p) => p === "/usr/local/bin/node"
+      }
+    );
+    expect(nodeEnv["NODETOOL_NODE"]).toBe("/usr/local/bin/node");
+    expect(nodeEnv["ELECTRON_RUN_AS_NODE"]).toBeUndefined();
+
+    const electronBlocked = relayProcessEnv(
+      { PATH: "/usr/bin" },
+      {
+        platform: "darwin",
+        execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+        versions: { node: "24.0.0", electron: "35.0.0" },
+        isExecutable: () => true
+      }
+    );
+    expect(electronBlocked["NODETOOL_NODE"]).toBeUndefined();
+
+    const electronRunAsNode = relayProcessEnv(
+      { PATH: "/usr/bin", ELECTRON_RUN_AS_NODE: "1" },
+      {
+        platform: "darwin",
+        execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+        versions: { node: "24.0.0", electron: "35.0.0" },
+        isExecutable: () => true
+      }
+    );
+    expect(electronRunAsNode["NODETOOL_NODE"]).toBe(
+      "/Applications/Nodetool.app/Contents/MacOS/Nodetool"
+    );
+    expect(electronRunAsNode["ELECTRON_RUN_AS_NODE"]).toBe("1");
+
+    const preserved = relayProcessEnv(
+      { NODETOOL_NODE: "/custom/node" },
+      {
+        platform: "linux",
+        execPath: "/usr/local/bin/node",
+        versions: { node: "24.0.0" },
+        isExecutable: () => true
+      }
+    );
+    expect(preserved["NODETOOL_NODE"]).toBe("/custom/node");
   });
 });

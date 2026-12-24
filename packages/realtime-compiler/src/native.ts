@@ -4,13 +4,22 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import {
-  dirname,
   join,
   posix as posixPath,
   resolve,
   win32 as win32Path
 } from "node:path";
+import {
+  binaryFilename,
+  platformPackageName
+} from "@nodetool-ai/native-services/catalog";
+import {
+  resolveService,
+  type ResolvedService
+} from "@nodetool-ai/native-services/locator";
 import type { Diagnostic, RealtimePlan } from "./Types.js";
+
+export type { ResolvedService };
 
 type DaemonClientModule = Pick<
   typeof import("@nodetool-ai/daemon-client"),
@@ -72,57 +81,10 @@ function loadDaemonClient(): DaemonClientModule | null {
   return loaded;
 }
 
-function findPackageRoot(entryPath: string, packageName: string): string | null {
-  let dir = dirname(entryPath);
-  for (;;) {
-    const manifest = join(dir, "package.json");
-    if (existsSync(manifest)) {
-      try {
-        const parsed: unknown = JSON.parse(readFileSync(manifest, "utf8"));
-        if (
-          typeof parsed === "object" &&
-          parsed !== null &&
-          "name" in parsed &&
-          parsed.name === packageName
-        ) {
-          return dir;
-        }
-      } catch {
-        // Keep walking if an intermediate directory has an unreadable package.json.
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-function defaultResolvePackageDir(packageName: string): string | null {
-  const req = getRequireFromHere();
-  try {
-    return dirname(req.resolve(`${packageName}/package.json`));
-  } catch (error) {
-    if (getErrorCode(error) === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
-      try {
-        return findPackageRoot(req.resolve(packageName), packageName);
-      } catch (fallbackError) {
-        if (isModuleNotFoundError(fallbackError)) {
-          return null;
-        }
-        throw fallbackError;
-      }
-    }
-    if (isModuleNotFoundError(error)) {
-      return null;
-    }
-    throw error;
-  }
-}
-
-export const REALTIME_EXECUTABLE_NAME =
-  process.platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime";
+export const REALTIME_EXECUTABLE_NAME = binaryFilename(
+  "nodetool-realtime",
+  process.platform
+);
 
 const DEFAULT_OFFLINE_TIMEOUT_MS = 60_000;
 const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
@@ -407,16 +369,54 @@ export interface RealtimeWavData {
   readonly samples: Float32Array;
 }
 
+/** Options accepted by the strict typed `resolveRealtimeService()` adapter. */
+export interface ResolveRealtimeServiceOptions extends RealtimeBinaryOptions {
+  readonly invocationDir?: string;
+  readonly managedHostRoot?: string;
+  readonly managedHostExecutable?: string;
+  readonly expectedVersion?: string;
+  readonly isFile?: (path: string) => boolean;
+  readonly isExecutable?: (path: string) => boolean;
+  readonly readFile?: (path: string) => string;
+}
+
 /** Optional npm package name holding the prebuilt daemon/realtime bundle for one platform/arch pair. */
 export function realtimePlatformPackageName(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch
 ): string {
-  return `@nodetool-ai/daemon-${platform}-${arch}`;
+  return platformPackageName("nodetool-realtime", platform, arch);
 }
 
 function executableNameFor(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime";
+  return binaryFilename("nodetool-realtime", platform);
+}
+
+/**
+ * Resolve `nodetool-realtime` as a typed `ResolvedService` through
+ * `@nodetool-ai/native-services/locator` (host-anchored).
+ */
+export function resolveRealtimeService(
+  explicitPath?: string,
+  options?: ResolveRealtimeServiceOptions
+): ResolvedService {
+  return resolveService("nodetool-realtime", {
+    explicitPath,
+    invocationDir: options?.invocationDir,
+    managedHostRoot: options?.managedHostRoot,
+    managedHostExecutable: options?.managedHostExecutable,
+    platform: options?.platform,
+    arch: options?.arch,
+    execPath: options?.execPath,
+    env: options?.env,
+    resolveFrom: import.meta.url,
+    resolvePackageDir: options?.resolvePackageDir,
+    expectedVersion: options?.expectedVersion,
+    exists: options?.exists,
+    isFile: options?.isFile,
+    isExecutable: options?.isExecutable,
+    readFile: options?.readFile
+  });
 }
 
 /**
@@ -440,25 +440,21 @@ export function realtimeBinary(
   }
   const platform = options?.platform ?? process.platform;
   const arch = options?.arch ?? process.arch;
-  const exe = executableNameFor(platform);
-  const pathOps =
-    platform === "win32"
-      ? win32Path
-      : platform === process.platform
-        ? { dirname, join }
-        : posixPath;
   const exists = options?.exists ?? existsSync;
-  const self = pathOps.dirname(options?.execPath ?? process.execPath);
-  const beside = pathOps.join(self, exe);
-  if (exists(beside)) {
-    return beside;
+
+  const localResolved = resolveService("nodetool-realtime", {
+    platform,
+    arch,
+    execPath: options?.execPath ?? process.execPath,
+    env: {},
+    resolvePackageDir: () => null,
+    isFile: exists,
+    isExecutable: exists
+  });
+  if (localResolved.status === "found") {
+    return localResolved.executable;
   }
-  if (platform === "darwin") {
-    const helper = pathOps.join(pathOps.dirname(self), "Helpers", exe);
-    if (exists(helper)) {
-      return helper;
-    }
-  }
+
   const daemonClient = loadDaemonClient();
   if (daemonClient) {
     const fromDaemonClient = daemonClient.daemonBundledBinary("nodetool-realtime", {
@@ -471,19 +467,46 @@ export function realtimeBinary(
       return fromDaemonClient;
     }
   }
-  const resolvePackageDir = options?.resolvePackageDir ?? defaultResolvePackageDir;
-  const pkgDir = resolvePackageDir(realtimePlatformPackageName(platform, arch));
-  if (pkgDir !== null) {
-    const inBin = pathOps.join(pkgDir, "bin", exe);
-    if (exists(inBin)) {
-      return inBin;
-    }
-    const atRoot = pathOps.join(pkgDir, exe);
-    if (exists(atRoot)) {
-      return atRoot;
-    }
-  }
-  return null;
+
+  const pkgName = realtimePlatformPackageName(platform, arch);
+  const pathOps =
+    platform === "win32"
+      ? win32Path
+      : platform === process.platform
+        ? { join }
+        : posixPath;
+  const useLegacyCompat =
+    options?.exists !== undefined || options?.resolvePackageDir !== undefined;
+  let syntheticManifestPath: string | null = null;
+  const compatResolvePackageDir = options?.resolvePackageDir
+    ? (packageName: string): string | null => {
+        const dir = options.resolvePackageDir?.(packageName) ?? null;
+        if (dir !== null && useLegacyCompat) {
+          const manifestPath = pathOps.join(dir, "package.json");
+          if (!exists(manifestPath)) {
+            syntheticManifestPath = manifestPath;
+          }
+        }
+        return dir;
+      }
+    : undefined;
+
+  const pkgResolved = resolveService("nodetool-realtime", {
+    platform,
+    arch,
+    execPath: "",
+    env: {},
+    resolveFrom: import.meta.url,
+    resolvePackageDir: compatResolvePackageDir,
+    isFile: (filePath: string): boolean =>
+      filePath === syntheticManifestPath || exists(filePath),
+    isExecutable: (filePath: string): boolean => exists(filePath),
+    readFile: (filePath: string): string =>
+      filePath === syntheticManifestPath
+        ? JSON.stringify({ name: pkgName })
+        : readFileSync(filePath, "utf8")
+  });
+  return pkgResolved.status === "found" ? pkgResolved.executable : null;
 }
 
 /** Resolve `nodetool-realtime` or throw `RealtimeBinaryNotFoundError`. */

@@ -13,8 +13,13 @@ import {
   win32 as win32Path
 } from "node:path";
 import {
+  resolveSidecarNode,
+  type ResolveSidecarNodeOptions
+} from "@nodetool-ai/native-services/locator";
+import {
   graphRunnerBinary,
   graphRunnerGuestBundle,
+  resolveGraphRunnerService,
   type NativeRuntimeBinaryOptions
 } from "./locator.js";
 
@@ -378,6 +383,47 @@ function isTerminalJobStatus(value: unknown): value is GraphRunnerJobStatus {
   return typeof value === "string" && TERMINAL_JOB_STATUSES.has(value as GraphRunnerJobStatus);
 }
 
+export interface GraphRunnerSidecarNodeEnv {
+  readonly nodeExecutable: string | null;
+  readonly requiresRunAsNode: boolean;
+}
+
+/**
+ * Resolve the explicit `NODETOOL_NODE` executable passed to `nodetool-graph-runner`
+ * so its provider sidecar stops falling back to ambient `PATH`. Preserves an
+ * explicit `NODETOOL_NODE` override and refuses Electron `process.execPath`
+ * unless `ELECTRON_RUN_AS_NODE=1` is set.
+ */
+export function resolveGraphRunnerSidecarNodeEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  options?: Pick<
+    ResolveSidecarNodeOptions,
+    "bundledBackendDir" | "execPath" | "versions" | "platform" | "exists" | "isFile" | "isExecutable"
+  >
+): GraphRunnerSidecarNodeEnv {
+  const explicitNode = env["NODETOOL_NODE"]?.trim();
+  if (explicitNode) {
+    return { nodeExecutable: explicitNode, requiresRunAsNode: false };
+  }
+  const resolved = resolveSidecarNode({
+    env,
+    bundledBackendDir: options?.bundledBackendDir,
+    execPath: options?.execPath,
+    versions: options?.versions,
+    platform: options?.platform,
+    exists: options?.exists,
+    isFile: options?.isFile,
+    isExecutable: options?.isExecutable
+  });
+  if (resolved.status === "found") {
+    return {
+      nodeExecutable: resolved.executable,
+      requiresRunAsNode: resolved.requiresRunAsNode
+    };
+  }
+  return { nodeExecutable: null, requiresRunAsNode: false };
+}
+
 /**
  * Resolve both `nodetool-graph-runner` and its QuickJS guest bundle using the
  * standard `@nodetool-ai/native-runtime` locator precedence.
@@ -385,6 +431,25 @@ function isTerminalJobStatus(value: unknown): value is GraphRunnerJobStatus {
 export function resolveGraphRunnerRuntime(
   options: GraphRunnerLocatorOptions = {}
 ): GraphRunnerRuntimePaths {
+  if (
+    !options.binary?.trim() &&
+    !options.guestBundle?.trim() &&
+    options.locatorOptions?.exists === undefined
+  ) {
+    const unit = resolveGraphRunnerService(undefined, {
+      ...options.locatorOptions,
+      requireCompanionAssets: true,
+      requireGuestAssets: false
+    });
+    if (unit.status === "found") {
+      const unitGuest = unit.assets["guestBundle"] ?? null;
+      if (unitGuest !== null) {
+        return { binary: unit.executable, guestBundle: unitGuest };
+      }
+    } else if (unit.status === "invalid" && unit.reason === "version_mismatch") {
+      return { binary: unit.executable ?? null, guestBundle: null };
+    }
+  }
   const binary = graphRunnerBinary(options.binary, options.locatorOptions);
   const guestOptions: NativeRuntimeBinaryOptions =
     binary !== null
@@ -1647,6 +1712,15 @@ export async function startGraphRun(
       : guestBundle;
 
   const childEnv: NodeJS.ProcessEnv = { ...baseEnv };
+  const sidecarNode = resolveGraphRunnerSidecarNodeEnv(locatorEnv);
+  if (sidecarNode.nodeExecutable !== null) {
+    childEnv.NODETOOL_NODE = sidecarNode.nodeExecutable;
+    if (sidecarNode.requiresRunAsNode) {
+      childEnv.ELECTRON_RUN_AS_NODE = "1";
+    }
+  } else if (options.locatorOptions?.env !== undefined) {
+    delete childEnv.NODETOOL_NODE;
+  }
   const explicitGuestBundle = locatorEnv.NODETOOL_GUEST_BUNDLE?.trim();
   if (explicitGuestBundle) {
     childEnv.NODETOOL_GUEST_BUNDLE = explicitGuestBundle;

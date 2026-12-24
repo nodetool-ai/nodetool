@@ -43,8 +43,11 @@ export {
   daemonPackageDir,
   daemonPlatformPackageName,
   discoverOptionalNativeRuntime,
+  resolveDaemonService,
   type DaemonBinaryOptions,
-  type OptionalNativeRuntimePaths
+  type OptionalNativeRuntimePaths,
+  type ResolveDaemonServiceOptions,
+  type ResolvedService
 } from "./launch.js";
 export {
   DaemonCapability,

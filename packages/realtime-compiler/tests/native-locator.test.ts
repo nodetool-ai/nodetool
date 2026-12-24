@@ -9,7 +9,8 @@ import {
   RealtimeBinaryNotFoundError,
   realtimeBinary,
   realtimePlatformPackageName,
-  requireRealtimeBinary
+  requireRealtimeBinary,
+  resolveRealtimeService
 } from "../src/native.js";
 
 const tempDirs: string[] = [];
@@ -238,6 +239,64 @@ describe("realtimeBinary", () => {
     expect(result.firstErrorName).toBe("SyntaxError");
     expect(result.recovered).toBe("/loaded-from-recovered-daemon-client");
   });
+
+  it("resolveRealtimeService returns typed ResolvedService results with version and override checks", () => {
+    const pkgDir = "/nm/@nodetool-ai/daemon-linux-arm64";
+    const binPath = `${pkgDir}/bin/nodetool-realtime`;
+    const manifestPath = `${pkgDir}/package.json`;
+    const files = new Set<string>([binPath, manifestPath]);
+    let version = "0.8.21";
+    const baseOpts = {
+      platform: "linux" as const,
+      arch: "arm64",
+      execPath: "/usr/bin/node",
+      env: {},
+      expectedVersion: "0.8.21",
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/daemon-linux-arm64" ? pkgDir : null,
+      isFile: (p: string) => files.has(p),
+      isExecutable: (p: string) => p === binPath,
+      readFile: (p: string) => {
+        if (p === manifestPath) {
+          return JSON.stringify({ name: "@nodetool-ai/daemon-linux-arm64", version });
+        }
+        throw new Error(`ENOENT: ${p}`);
+      }
+    };
+
+    expect(resolveRealtimeService(undefined, baseOpts)).toMatchObject({
+      status: "found",
+      service: "nodetool-realtime",
+      source: "npm-package",
+      executable: binPath,
+      version: "0.8.21"
+    });
+
+    version = "0.8.20";
+    expect(resolveRealtimeService(undefined, baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "npm-package",
+      reason: "version_mismatch"
+    });
+
+    expect(resolveRealtimeService("/missing/nodetool-realtime", baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "explicit",
+      reason: "invalid_override"
+    });
+
+    expect(
+      resolveRealtimeService(undefined, {
+        ...baseOpts,
+        platform: "freebsd" as NodeJS.Platform,
+        arch: "x64",
+        resolvePackageDir: () => null
+      })
+    ).toMatchObject({
+      status: "unavailable",
+      reason: "unsupported_target"
+    });
+  });
 });
 
 describe("browser-safety boundary", () => {
@@ -254,7 +313,7 @@ describe("browser-safety boundary", () => {
     return out;
   }
 
-  it("keeps root src/index.ts and ./browser-audio free of node:*, daemon-client, and ./native imports", () => {
+  it("keeps root src/index.ts and ./browser-audio free of node:*, daemon-client, native-services/locator, and ./native imports", () => {
     const srcDir = resolve(import.meta.dirname, "../src");
     const nonNativeFiles = collectTsFiles(srcDir).filter(
       (file) => file !== join(srcDir, "native.ts")
@@ -265,6 +324,9 @@ describe("browser-safety boundary", () => {
       expect(text, `${file} must not import node:*`).not.toMatch(/from\s+["']node:/);
       expect(text, `${file} must not import @nodetool-ai/daemon-client`).not.toMatch(
         /from\s+["']@nodetool-ai\/daemon-client/
+      );
+      expect(text, `${file} must not import @nodetool-ai/native-services/locator`).not.toMatch(
+        /from\s+["']@nodetool-ai\/native-services\/(?:locator|process)/
       );
       expect(text, `${file} must not import ./native`).not.toMatch(/from\s+["']\.\/native(?:\.js)?["']/);
     }

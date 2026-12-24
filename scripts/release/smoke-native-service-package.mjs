@@ -139,7 +139,7 @@ export function stripNonTargetPlatformOptionalDeps(manifest, service, targetPlat
 }
 
 /** Collect workspace dependency packages needed when packing host packages offline. */
-function packWorkspaceClosure(rootPackageDirs, workDir, { service, platformPackage } = {}) {
+export function packWorkspaceClosure(rootPackageDirs, workDir, { service, platformPackage } = {}) {
   const tarballs = {};
   const queue = [...rootPackageDirs];
   const visited = new Set();

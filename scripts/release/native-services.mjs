@@ -23,54 +23,73 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { STAGE_MARKER_FILE } from "../../electron/scripts/stage-daemon.mjs";
-import { NOTICES_FILE } from "./daemon-notices.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
+/** Repository-relative path to the single declarative native services catalog. */
+export const CATALOG_FILE = "packages/native-services/catalog.json";
+
 /**
- * Canonical catalog of NodeTool's native npm platform package families. Keep
- * each host package's `platforms.json` and binary locators in sync with this
- * table (enforced by scripts/__tests__/native-services.test.mjs).
+ * Load the declarative native service catalog directly from disk via `readFileSync`
+ * so CI `plan` jobs and release scripts can read it before `npm ci`.
  */
-export const NATIVE_SERVICES = Object.freeze([
-  Object.freeze({
-    id: "daemon",
-    packagePrefix: "daemon",
-    bundlePrefix: "nodetool-daemon",
-    hostPackage: "@nodetool-ai/daemon-client",
-    hostDir: "packages/daemon-client",
-    platformsFile: "packages/daemon-client/platforms.json",
-    repoDirectory: "native/daemon",
-    executables: Object.freeze([
-      "nodetool-daemon",
-      "nodetool-scheduler",
-      "nodetool-migrate",
-      "nodetool-realtime",
-      "nodetool-mcp-relay"
-    ]),
-    dataFiles: Object.freeze(["modules/descriptors.json", "modules/migrate.bin", NOTICES_FILE]),
-    description: target => `The native NodeTool daemon, realtime audio, and MCP relay binaries for ${target}`,
-    readmeBody: "the local NodeTool database daemon plus the lightweight `nodetool-realtime` and `nodetool-mcp-relay` executables. `@nodetool-ai/daemon-client` installs this package on a matching host.",
-    manifestExtras: Object.freeze({})
-  }),
-  Object.freeze({
-    id: "native-runtime",
-    packagePrefix: "native-runtime",
-    bundlePrefix: "nodetool-native-runtime",
-    hostPackage: "@nodetool-ai/native-runtime",
-    hostDir: "packages/native-runtime",
-    platformsFile: "packages/native-runtime/platforms.json",
-    repoDirectory: "native/graph-runner",
-    executables: Object.freeze([
-      "nodetool-graph-runner",
-      "timeline-document-service"
-    ]),
-    dataFiles: Object.freeze([NOTICES_FILE]),
-    description: target => `The native NodeTool graph runner and shared document service binaries for ${target}`,
-    readmeBody: "the `nodetool-graph-runner` and `timeline-document-service` executables sharing one runtime library directory. `@nodetool-ai/native-runtime` installs this package on a matching host.",
-    manifestExtras: Object.freeze({ protocolVersion: 2 })
-  })
-]);
+export function loadNativeServicesCatalog(root = ROOT) {
+  const catalogPath = join(root, CATALOG_FILE);
+  const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
+  if (catalog?.schemaVersion !== 1) {
+    throw new Error(`Unsupported ${CATALOG_FILE} schemaVersion: ${String(catalog?.schemaVersion)}`);
+  }
+  if (typeof catalog.noticesFile !== "string" || catalog.noticesFile.length === 0) {
+    throw new Error(`${CATALOG_FILE} must declare a non-empty noticesFile`);
+  }
+  if (!catalog.families || typeof catalog.families !== "object" || Object.keys(catalog.families).length === 0) {
+    throw new Error(`${CATALOG_FILE} must declare at least one native service family`);
+  }
+  return catalog;
+}
+
+function freezeFamily(family) {
+  const entry = {
+    id: family.id,
+    packagePrefix: family.packagePrefix,
+    bundlePrefix: family.bundlePrefix,
+    hostPackage: family.hostPackage,
+    hostDir: family.hostDir,
+    platformsFile: family.platformsFile,
+    repoDirectory: family.repoDirectory,
+    targets: Object.freeze([...family.targets]),
+    executables: Object.freeze([...family.executables]),
+    dataFiles: Object.freeze([...family.dataFiles]),
+    hostAssets: Object.freeze([...(family.hostAssets ?? [])]),
+    linuxLibc: family.linuxLibc,
+    linuxSymbolCeilings: Object.freeze({ ...family.linuxSymbolCeilings }),
+    macosMinOs: family.macosMinOs,
+    descriptionTemplate: family.descriptionTemplate,
+    description: target => family.descriptionTemplate.replaceAll("{target}", target),
+    readmeBody: family.readmeBody,
+    manifestExtras: Object.freeze({ ...(family.manifestExtras ?? {}) })
+  };
+  if (family.sharedLibDir !== undefined) {
+    entry.sharedLibDir = family.sharedLibDir;
+  }
+  if (family.protocolVersion !== undefined) {
+    entry.protocolVersion = family.protocolVersion;
+  }
+  return Object.freeze(entry);
+}
+
+export const NATIVE_SERVICES_CATALOG = loadNativeServicesCatalog(ROOT);
+export const NOTICES_FILE = NATIVE_SERVICES_CATALOG.noticesFile;
+
+/**
+ * Canonical catalog of NodeTool's native npm platform package families, derived
+ * directly from `packages/native-services/catalog.json`. Keep each host
+ * package's `platforms.json` and binary locators in sync with this catalog
+ * (enforced by scripts/__tests__/native-services.test.mjs).
+ */
+export const NATIVE_SERVICES = Object.freeze(
+  Object.values(NATIVE_SERVICES_CATALOG.families).map(freezeFamily)
+);
 
 const BY_ID = new Map(NATIVE_SERVICES.map(service => [service.id, service]));
 
@@ -106,7 +125,30 @@ export function executablesForTarget(serviceOrId, target) {
 
 export function supportedTargets(serviceOrId, root = ROOT) {
   const service = typeof serviceOrId === "string" ? nativeServiceById(serviceOrId) : serviceOrId;
-  const targets = JSON.parse(readFileSync(join(root, service.platformsFile), "utf8"));
+  const catalogPath = join(root, CATALOG_FILE);
+  const platformsPath = join(root, service.platformsFile);
+  if (existsSync(catalogPath)) {
+    const catalog = loadNativeServicesCatalog(root);
+    const family = catalog.families[service.id];
+    if (!family || !Array.isArray(family.targets) || family.targets.length === 0) {
+      throw new Error(`${CATALOG_FILE} must list at least one platform target for ${service.id}`);
+    }
+    const targets = [...family.targets];
+    if (existsSync(platformsPath)) {
+      const legacyTargets = JSON.parse(readFileSync(platformsPath, "utf8"));
+      if (
+        !Array.isArray(legacyTargets) ||
+        legacyTargets.length !== targets.length ||
+        legacyTargets.some((target, index) => target !== targets[index])
+      ) {
+        throw new Error(
+          `${service.platformsFile} (${JSON.stringify(legacyTargets)}) disagrees with ${CATALOG_FILE} (${JSON.stringify(targets)}) for ${service.id}`
+        );
+      }
+    }
+    return targets;
+  }
+  const targets = JSON.parse(readFileSync(platformsPath, "utf8"));
   if (!Array.isArray(targets) || targets.length === 0) {
     throw new Error(`${service.platformsFile} must list at least one platform target`);
   }
@@ -125,9 +167,9 @@ export function serviceManifest(serviceOrId, target, hostManifest) {
     os: [os],
     cpu: [cpu]
   };
-  // The Linux build links glibc.
+  // The Linux build links the family's declared libc (glibc).
   if (os === "linux") {
-    manifest.libc = ["glibc"];
+    manifest.libc = [service.linuxLibc ?? "glibc"];
   }
   Object.assign(manifest, service.manifestExtras, {
     files: ["bin", "LICENSE", "README.md"],
@@ -193,7 +235,7 @@ export function writeNativeServicePackages({ service: serviceOrId, bundles, root
       for (const name of executablesForTarget(service, target)) {
         chmodSync(join(bin, name), 0o755);
       }
-      const lib = join(bin, "lib");
+      const lib = join(bin, service.sharedLibDir ?? "lib");
       for (const name of existsSync(lib) ? readdirSync(lib) : []) {
         chmodSync(join(lib, name), 0o755);
       }

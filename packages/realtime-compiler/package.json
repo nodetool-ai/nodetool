@@ -40,6 +40,7 @@
     "lint": "node scripts/prepare-schema.mjs && node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
+    "@nodetool-ai/native-services": "*",
     "@nodetool-ai/protocol": "*"
   },
   "peerDependencies": {
