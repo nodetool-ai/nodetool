@@ -10,7 +10,6 @@ import {
   posix as posixPath,
   relative,
   resolve,
-  sep,
   win32 as win32Path
 } from "node:path";
 import {
@@ -950,7 +949,8 @@ function resolveContainedPriorityFile(dir: string, entry: string): ValidatedPrio
   if (
     rel.length === 0 ||
     rel === ".." ||
-    rel.startsWith(`..${sep}`) ||
+    rel.startsWith("../") ||
+    rel.startsWith("..\\") ||
     isAbsolute(rel)
   ) {
     throw new GraphRunnerError(
