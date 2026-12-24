@@ -70,6 +70,7 @@ Most people need one row from the first table. The other tables are for running 
 | Morse | GLM, DeepSeek, Qwen, Kimi, and other downloadable models, including uncensored variants |
 | Atlara | DeepSeek, GLM, Qwen, and other downloadable models, plus Claude, GPT, and Gemini |
 | bf16.ai | Uncensored DeepSeek, GLM, Qwen, and Kimi models, plus `bf16/auto*` smart router aliases |
+| AIGROW | Claude, GPT, Gemini, and other chat models |
 | Evolink | GPT, Claude, Gemini, and DeepSeek |
 | kie.ai | GPT, Claude, Grok, Kimi, DeepSeek, and Gemini |
 | FAL | The OpenRouter catalog, on your FAL key |

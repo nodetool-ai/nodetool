@@ -9849,6 +9849,10 @@
           "button": "Получить API-ключ bf16.ai",
           "tooltip": "Перейти на страницу API-ключей bf16.ai"
         },
+        "AIGROW_API_KEY": {
+          "button": "Получить API-ключ AIGROW",
+          "tooltip": "Перейти на страницу API-ключей AIGROW"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"

@@ -820,6 +820,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://bf16.ai/docs"
   },
   {
+    key: "AIGROW_API_KEY",
+    providerId: PROVIDER_IDS.AIGROW,
+    name: "AIGROW",
+    description: "Claude, GPT, Gemini and other chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://aigrow.gg/ai-api/guide"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

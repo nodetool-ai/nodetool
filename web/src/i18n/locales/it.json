@@ -9702,6 +9702,10 @@
           "button": "Ottieni la chiave API bf16.ai",
           "tooltip": "Vai alla piattaforma bf16.ai per ottenere la tua chiave API"
         },
+        "AIGROW_API_KEY": {
+          "button": "Ottieni la chiave API AIGROW",
+          "tooltip": "Vai alla piattaforma AIGROW per ottenere la tua chiave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Ottieni la chiave del percorso API",
           "tooltip": "Vai alla pagina delle chiavi API del percorso API"
