@@ -41,6 +41,10 @@ import {
   SCENE_CLIP_MIN_SHOTS
 } from "@nodetool-ai/protocol";
 import {
+  clearAcknowledgedStoryboardSnapshot,
+  setAcknowledgedStoryboardSnapshot
+} from "../../serverState/storyboardAcknowledgedSnapshot";
+import {
   pushHistory,
   undoHistory,
   redoHistory,
@@ -181,14 +185,18 @@ interface StoryboardStoreState {
   boards: Record<string, StoryboardBoard>;
   /** Server `updated_at` token per board — the CAS base for the next save. */
   serverRevisions: Record<string, string>;
-  /** Last acknowledged server board snapshot matching `serverRevisions[boardId]`. */
-  serverSnapshots: Record<string, { revision: string; board: StoryboardBoard }>;
   /** Per-board undo/redo checkpoints of the {@link StoryboardBoard} document. */
   history: HistoryMap<StoryboardBoard>;
+  /**
+   * Record the server CAS revision token. When `acknowledgedBoard` is supplied,
+   * stores that exact server-acknowledged snapshot in TanStack Query; omitting
+   * it invalidates any cached baseline rather than assuming the live draft
+   * matches the server.
+   */
   setServerRevision: (
     boardId: string,
     revision: string | null,
-    snapshot?: StoryboardBoard
+    acknowledgedBoard?: StoryboardBoard
   ) => void;
 
   /** Restore the previous document checkpoint for a board. */
@@ -1233,7 +1241,6 @@ const patchShot = (
 export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
   boards: {},
   serverRevisions: {},
-  serverSnapshots: {},
   history: {},
 
   undo: (boardId) =>
@@ -1266,24 +1273,22 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       };
     }),
 
-  setServerRevision: (boardId, revision, snapshot) =>
+  setServerRevision: (boardId, revision, acknowledgedBoard) => {
     set((state) => {
       const serverRevisions = { ...state.serverRevisions };
-      const serverSnapshots = { ...state.serverSnapshots };
       if (revision === null) {
         delete serverRevisions[boardId];
-        delete serverSnapshots[boardId];
       } else {
         serverRevisions[boardId] = revision;
-        const baseline = snapshot ?? state.boards[boardId];
-        if (baseline) {
-          serverSnapshots[boardId] = { revision, board: baseline };
-        } else {
-          delete serverSnapshots[boardId];
-        }
       }
-      return { serverRevisions, serverSnapshots };
-    }),
+      return { serverRevisions };
+    });
+    if (revision !== null && acknowledgedBoard) {
+      setAcknowledgedStoryboardSnapshot(boardId, revision, acknowledgedBoard);
+    } else {
+      clearAcknowledgedStoryboardSnapshot(boardId);
+    }
+  },
 
   loadBoard: (id, board, options) =>
     set((state) => {
@@ -1426,7 +1431,8 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       };
     }),
 
-  removeBoard: (id) =>
+  removeBoard: (id) => {
+    clearAcknowledgedStoryboardSnapshot(id);
     set((state) => {
       // A board entry can be gone while its revision/history linger — e.g.
       // useStoryboardServerSync sets the CAS token after `create` before any
@@ -1434,7 +1440,6 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       if (
         !(id in state.boards) &&
         !(id in state.serverRevisions) &&
-        !(id in state.serverSnapshots) &&
         !(id in state.history)
       ) {
         return state;
@@ -1445,15 +1450,13 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       // stale revision (mirrors ScriptStore.removeScript).
       const serverRevisions = { ...state.serverRevisions };
       delete serverRevisions[id];
-      const serverSnapshots = { ...state.serverSnapshots };
-      delete serverSnapshots[id];
       return {
         boards,
         serverRevisions,
-        serverSnapshots,
         history: clearHistory(state.history, id)
       };
-    }),
+    });
+  },
 
   setScreenplay: (boardId, rawScreenplay) =>
     set((state) => {

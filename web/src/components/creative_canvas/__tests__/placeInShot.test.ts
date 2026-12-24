@@ -4,10 +4,15 @@ import type { ClipEdit, Shot, TakeNote } from "@nodetool-ai/protocol";
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { resetImageUploadState } from "../imageUploadState";
 import { placeInShot, StoryboardReconcileConflictError } from "../placeInShot";
+import { persistStoryboard } from "../StoryboardStripNode";
 import type { ImageItem, StoryboardShotItem, StoryboardStripItem } from "../types";
 import { getMedia } from "../mediaStore";
 import { trpcClient } from "../../../trpc/client";
 import { queryClient } from "../../../queryClient";
+import {
+  clearAllAcknowledgedStoryboardSnapshots,
+  getAcknowledgedStoryboardSnapshot
+} from "../../../serverState/storyboardAcknowledgedSnapshot";
 import {
   blankStoryboardFields,
   useStoryboardStore
@@ -16,6 +21,11 @@ import { registerStoryboardSaver } from "../../../hooks/storyboard/storyboardSav
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { asMock } from "../../../test-utils/doubles";
+
+jest.mock("@xyflow/react", () => ({
+  Handle: () => null,
+  Position: { Left: "left", Right: "right", Top: "top", Bottom: "bottom" }
+}));
 
 jest.mock("../mediaStore", () => ({
   getMedia: jest.fn()
@@ -69,10 +79,10 @@ describe("placeInShot", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetImageUploadState();
+    clearAllAcknowledgedStoryboardSnapshots();
     useStoryboardStore.setState({
       boards: {},
       serverRevisions: {},
-      serverSnapshots: {},
       history: {}
     });
     useNotificationStore.setState({ notifications: [] });
@@ -107,7 +117,13 @@ describe("placeInShot", () => {
         })
       ]
     });
-    useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+    useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
     const strip: StoryboardStripItem = {
       id: "strip-1",
@@ -432,7 +448,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       const firstDrop = placeInShot({
         storyboardId: boardId,
@@ -481,7 +503,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       // Agent edits the storyboard on the server while no storyboard tab is open.
       server.revision = 2;
@@ -526,7 +554,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
       updateMutate.mockRejectedValueOnce(new Error("Internal server error"));
 
       await expect(
@@ -563,7 +597,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await expect(
         placeInShot({
@@ -599,7 +639,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       const concurrentClip = {
         type: "video" as const,
@@ -688,7 +734,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await placeInShot({
         storyboardId: boardId,
@@ -748,7 +800,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await expect(
         placeInShot({
@@ -835,7 +893,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await placeInShot({
         storyboardId: boardId,
@@ -879,7 +943,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await placeInShot({
         storyboardId: boardId,
@@ -926,7 +996,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await placeInShot({
         storyboardId: boardId,
@@ -1003,7 +1079,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       let caught: unknown;
       try {
@@ -1062,7 +1144,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       await expect(
         placeInShot({
@@ -1105,7 +1193,13 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: reorderShots
       });
-      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+      useStoryboardStore
+      .getState()
+      .setServerRevision(
+        boardId,
+        "rev-1",
+        useStoryboardStore.getState().getBoard(boardId)
+      );
 
       let caught: unknown;
       try {
@@ -1160,7 +1254,7 @@ describe("placeInShot", () => {
         title: "Laundry",
         shots: initialShots
       });
-      sb.setServerRevision(boardId, "rev-1");
+      sb.setServerRevision(boardId, "rev-1", sb.getBoard(boardId));
 
       sb.reorderShots(boardId, ["shot-2", "shot-1", "shot-3"]);
       sb.removeShot(boardId, "shot-3");
@@ -1204,7 +1298,9 @@ describe("placeInShot", () => {
       server.revision = 2;
       wireMocks();
 
-      // Populate dirty state and a server revision WITHOUT an acknowledged server snapshot.
+      // Populate dirty state and a server revision WITHOUT an explicit
+      // acknowledged snapshot: omitting the snapshot must invalidate any cached
+      // baseline rather than implicitly capturing the dirty live draft.
       const sb = useStoryboardStore.getState();
       sb.loadBoard(boardId, {
         ...blankStoryboardFields(),
@@ -1216,10 +1312,9 @@ describe("placeInShot", () => {
           })
         ]
       });
-      useStoryboardStore.setState({
-        serverRevisions: { [boardId]: "rev-1" },
-        serverSnapshots: {}
-      });
+      sb.setServerRevision(boardId, "rev-1");
+      expect(getAcknowledgedStoryboardSnapshot(boardId, "rev-1")).toBeNull();
+      expect("serverSnapshots" in useStoryboardStore.getState()).toBe(false);
 
       let caught: unknown;
       try {
@@ -1239,6 +1334,92 @@ describe("placeInShot", () => {
       const liveShot1 = liveBoard?.shots.find((s) => s.id === "shot-1");
       expect(liveShot1?.take_notes?.[0]?.text).toBe("Unsaved local note");
       expect(liveShot1?.keyframe?.asset_id).not.toBe(newAssetId);
+    });
+
+    it("records the submitted snapshot rather than the live draft across a deferred strip save (F23/F33)", async () => {
+      const baseNote: TakeNote = {
+        id: "note-deferred",
+        take_asset_id: hex("5"),
+        seconds: 1.0,
+        text: "old",
+        marks: [],
+        created_by: "user"
+      };
+      const initialShots = [
+        makeShot("shot-1", 0, { take_notes: [baseNote] }),
+        makeShot("shot-2", 1)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+      wireMocks();
+
+      const sb = useStoryboardStore.getState();
+      sb.loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      sb.setServerRevision(boardId, "rev-1", sb.getBoard(boardId));
+
+      // 1. Strip starts persisting the board containing "old".
+      let resolveStripSave!: (value: {
+        id: string;
+        name: string;
+        document: Record<string, unknown>;
+        createdAt: string;
+        updatedAt: string;
+      }) => void;
+      updateMutate.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStripSave = resolve;
+          })
+      );
+      const stripSavePromise = persistStoryboard(boardId);
+
+      // 2. While the strip save is pending, the user edits the note to "dirty".
+      sb.setShotTakeNotes(boardId, "shot-1", () => [
+        { ...baseNote, text: "dirty" }
+      ]);
+
+      // 3. The strip save finishes at rev-2. The acknowledged snapshot in
+      // TanStack Query must retain "old", NOT the newer unsaved "dirty" note.
+      server.revision = 2;
+      resolveStripSave({
+        id: boardId,
+        name: "Laundry",
+        document: {},
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "rev-2"
+      });
+      await stripSavePromise;
+
+      const acked = getAcknowledgedStoryboardSnapshot(boardId, "rev-2");
+      expect(acked?.shots[0]?.take_notes?.[0]?.text).toBe("old");
+
+      // 4. Another client adds an unrelated shot at rev-3 (server still has "old").
+      server.revision = 3;
+      server.shots = [
+        makeShot("shot-1", 0, { take_notes: [baseNote] }),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2, { action: "Other client added shot 3" })
+      ];
+
+      // 5. Direct canvas placement encounters CAS conflict on rev-2 -> rev-3
+      // and must preserve the unsaved "dirty" note plus the server's new shot.
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      expect(server.shots.map((s) => s.id)).toEqual([
+        "shot-1",
+        "shot-2",
+        "shot-3"
+      ]);
+      expect(server.shots[0].take_notes?.[0]?.text).toBe("dirty");
+      expect(server.shots[1].keyframe?.asset_id).toBe(newAssetId);
     });
   });
 });

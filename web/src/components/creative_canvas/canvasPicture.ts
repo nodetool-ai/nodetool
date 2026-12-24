@@ -55,8 +55,13 @@ export const drawCanvasPicture = async (
         .catch(() => null);
       const store = useStoryboardStore.getState();
       if (response && !store.boards[boardId]) {
-        store.loadBoard(boardId, responseToBoard(response));
-        store.setServerRevision(boardId, response.updatedAt);
+        const serverBoard = responseToBoard(response);
+        store.loadBoard(boardId, serverBoard);
+        store.setServerRevision(boardId, response.updatedAt, {
+          ...serverBoard,
+          id: boardId,
+          updatedAt: 0
+        });
       }
     })
   );

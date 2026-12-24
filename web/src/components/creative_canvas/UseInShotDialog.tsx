@@ -150,8 +150,13 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
           return;
         }
         const sbStore = useStoryboardStore.getState();
-        sbStore.loadBoard(selectedStoryboardId, responseToBoard(res));
-        sbStore.setServerRevision(selectedStoryboardId, res.updatedAt);
+        const serverBoard = responseToBoard(res);
+        sbStore.loadBoard(selectedStoryboardId, serverBoard);
+        sbStore.setServerRevision(selectedStoryboardId, res.updatedAt, {
+          ...serverBoard,
+          id: selectedStoryboardId,
+          updatedAt: 0
+        });
       })
       .catch((err: unknown) => {
         if (!cancelled) {

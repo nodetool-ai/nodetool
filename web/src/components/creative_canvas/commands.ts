@@ -648,7 +648,7 @@ export const makeStoryboardFromSelection = async (
 
   const sbStore = useStoryboardStore.getState();
   sbStore.loadBoard(boardId, board);
-  sbStore.setServerRevision(boardId, created.updatedAt);
+  sbStore.setServerRevision(boardId, created.updatedAt, board);
   invalidateStoryboardQueries(boardId);
 
   const latest = store.getState();

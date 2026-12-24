@@ -35,7 +35,6 @@ import {
 import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
 import {
   boardToDocument,
-  responseToBoard,
   useStoryboardServerSync
 } from "../../hooks/storyboard/useStoryboardServerSync";
 import {
@@ -252,7 +251,7 @@ export const persistStoryboard = async (boardId: string): Promise<void> => {
       document: boardToDocument(board),
       timelineId: board.timelineId
     });
-    store.setServerRevision(boardId, updated.updatedAt);
+    store.setServerRevision(boardId, updated.updatedAt, board);
     void queryClient.invalidateQueries({ queryKey: [["storyboards"]] });
   } catch (error) {
     console.error("Failed to persist storyboard from canvas strip:", error);

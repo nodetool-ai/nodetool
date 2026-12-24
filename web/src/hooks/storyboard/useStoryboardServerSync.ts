@@ -264,8 +264,8 @@ export const useStoryboardServerSync = (
           });
           if (disposed) return false;
           revisionRef.current = created.updatedAt;
-          store.getState().setServerRevision(boardId, created.updatedAt);
-          syncedRef.current = store.getState().boards[boardId] ?? null;
+          store.getState().setServerRevision(boardId, created.updatedAt, local);
+          syncedRef.current = local ?? store.getState().boards[boardId] ?? null;
           initialLoadReady = true;
           void utilsRef.current.storyboards.list.invalidate();
           return true;

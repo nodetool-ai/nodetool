@@ -41,8 +41,13 @@ export const useCanvasBoard = (boardId: string): CanvasBoard => {
         }
         const store = useStoryboardStore.getState();
         if (!store.boards[boardId]) {
-          store.loadBoard(boardId, responseToBoard(res));
-          store.setServerRevision(boardId, res.updatedAt);
+          const serverBoard = responseToBoard(res);
+          store.loadBoard(boardId, serverBoard);
+          store.setServerRevision(boardId, res.updatedAt, {
+            ...serverBoard,
+            id: boardId,
+            updatedAt: 0
+          });
         }
         setLoading(false);
       })

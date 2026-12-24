@@ -16,6 +16,7 @@ import { completeImageUploadRecord } from "./imageUploadState";
 import { newId } from "./layout";
 import { getMedia } from "./mediaStore";
 import type { CanvasItem, CanvasRelationship, ImageItem } from "./types";
+import { getAcknowledgedStoryboardSnapshot } from "../../serverState/storyboardAcknowledgedSnapshot";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import {
@@ -217,8 +218,13 @@ const hydrateBoardFromServer = async (
 ): Promise<{ board: StoryboardBoard; revision: string }> => {
   const res = await trpcClient.storyboards.get.query({ id: storyboardId });
   const sbStore = useStoryboardStore.getState();
-  sbStore.loadBoard(storyboardId, responseToBoard(res));
-  sbStore.setServerRevision(storyboardId, res.updatedAt);
+  const serverBoard = responseToBoard(res);
+  sbStore.loadBoard(storyboardId, serverBoard);
+  sbStore.setServerRevision(storyboardId, res.updatedAt, {
+    ...serverBoard,
+    id: storyboardId,
+    updatedAt: 0
+  });
   const loaded = useStoryboardStore.getState().getBoard(storyboardId);
   if (!loaded) {
     throw new Error("Could not load storyboard.");
@@ -1039,13 +1045,8 @@ export const placeInShot = async (
         throw new Error("Storyboard is unavailable.");
       }
       const initialRevision = initialStoreState.serverRevisions[storyboardId];
-      const initialSnapshot = initialStoreState.serverSnapshots[storyboardId];
       let serverBaseline: StoryboardBoard | null =
-        initialRevision &&
-        initialSnapshot &&
-        initialSnapshot.revision === initialRevision
-          ? initialSnapshot.board
-          : null;
+        getAcknowledgedStoryboardSnapshot(storyboardId, initialRevision);
 
       for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
         const currentBoard = useStoryboardStore.getState().getBoard(storyboardId);
