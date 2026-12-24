@@ -239,12 +239,9 @@ jobs:
           /opt/nodetool-bin/patchelf --version | grep -Fx "patchelf 0.17.2"
           echo "/opt/nodetool-bin" >> "$GITHUB_PATH"
 
-          # Qt 6 Core/Network for timeline-document-service
-          qtv="${QT_VERSION//./}"
-          python3 native/timeline/scripts/fetch-qt.py \
-            "https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_${qtv}/qt6_${qtv}" \
-            "$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" \
-            "qt.qt6.${qtv}.linux_gcc_64"
+          # Qt 6 Core/Network for timeline-document-service (use aqtinstall's py7zr
+          # extractor rather than EPEL 7z 26.06, which rejects chained Qt symlinks)
+          pipx run aqtinstall==3.3.0 install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/qt"
           echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
 
           # LGPL FFmpeg (headless service build disables VAAPI and excludes openh264)

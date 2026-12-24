@@ -291,7 +291,7 @@ async function findAuthorizedDocumentRow<T extends TimelineSequence | Storyboard
           (grant) =>
             grant.document_type === kind &&
             grant.role === "editor" &&
-            grant.document_id.startsWith(documentId)
+            grant.document_id.startsWith(documentId) // key-boundary-ok: exact 12-char short id; ambiguity refused below
         )
         .map((grant) => grant.document_id)
     )
